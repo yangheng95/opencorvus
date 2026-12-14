@@ -1556,7 +1556,8 @@ export namespace Message {
     )
   }
 
-  export async function filterCompacted(stream: AsyncIterable<Message.WithParts>) {
+  /** Project newest-first durable input into chronological model history. */
+  export async function filterCompacted(stream: AsyncIterable<Message.WithParts> | Iterable<Message.WithParts>) {
     const result = [] as Message.WithParts[]
     const sources = new Map<string, Message.WithParts>()
     const completed = new Map<string, { part: Message.CompactionPart; summaryID: string }>()

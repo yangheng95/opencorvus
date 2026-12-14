@@ -125,7 +125,6 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
                 SessionCompaction.process({
                   sessionID: session.id,
                   parentID: source.id,
-                  messages: await Message.filterCompacted(MessageStore.stream(session.id)),
                   abort: new AbortController().signal,
                   auto: true,
                   overflow: false,

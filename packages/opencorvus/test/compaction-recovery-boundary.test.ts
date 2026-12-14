@@ -86,7 +86,6 @@ for (const overflow of [false, true]) {
                   SessionCompaction.process({
                     sessionID: session.id,
                     parentID: source.id,
-                    messages: await Message.filterCompacted(MessageStore.stream(session.id)),
                     abort: signal,
                     auto: true,
                     overflow,

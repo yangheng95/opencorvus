@@ -804,6 +804,11 @@ owner。资源释放只加入已经释放中的同一 owner，不能把“已关
 尚未有首次发布的输入为undefined，不能把getExecution的展示默认idle当作已结束事实。
 物理取消receipt保存该边界的精确未结束输入，不按最后Message或pending callback猜测。
 
+Compaction reads the owning Session's persisted messages once per attempt after checking Project
+ownership. The caller supplies the source Message ID. Checkpoint selection, retained user inputs
+and the previous MEMORY.MD document use that same history. Reading the previous checkpoint
+still verifies its parent. The publication transaction checks coverage against the durable parts.
+
 Compaction history reconstruction preserves the original dispatch authority input across incremental
 continuations. During newest-first traversal, a completed assistant-step tail already encountered before
 the checkpoint's source input satisfies that boundary immediately; reconstruction continues toward the

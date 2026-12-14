@@ -2072,10 +2072,6 @@ export namespace SessionLoop {
                     ownerGeneration,
                     run: async (leaseSignal) =>
                       SessionCompaction.process({
-                        messages: SessionObservationMicroCompactor.projectLatchedReceipts(
-                          sessionID,
-                          await Message.filterCompacted(MessageStore.stream(sessionID)),
-                        ),
                         parentID: sourceUserMessageID,
                         abort,
                         leaseSignal,

@@ -472,7 +472,6 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         try {
           const compaction = await SessionCompaction.process({
             parentID: compactSource.id,
-            messages: await Session.messages({ sessionID: session.id }),
             sessionID: session.id,
             abort: AbortSignal.timeout(10_000),
             auto: false,
@@ -493,6 +492,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             }),
           )
           const nextCompactionContext = await SessionCompaction.TestHooks.runtimeContext({
+            sessionMemory: await SessionMemory.read(session.id),
             config: await EffectiveConfig.effective({ sessionID: session.id }),
             sessionID: session.id,
             selectedHead: [],
@@ -685,7 +685,6 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
               run: async () =>
                 SessionCompaction.process({
                   parentID: compactSource.id,
-                  messages: await Session.messages({ sessionID: session.id }),
                   sessionID: session.id,
                   abort: AbortSignal.timeout(10_000),
                   auto: false,
@@ -896,7 +895,6 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             run: async () =>
               SessionCompaction.process({
                 parentID: compactSource.id,
-                messages: await Session.messages({ sessionID: session.id }),
                 sessionID: session.id,
                 abort: AbortSignal.timeout(10_000),
                 auto: true,

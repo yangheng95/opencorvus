@@ -565,18 +565,14 @@ try {
               SessionLoop.TestHooks.executeCompactionControl({
                 control,
                 sessionID: session.id,
-                run: async () =>
-                  SessionCompaction.process(
-                    {
-                      sessionID: session.id,
-                      parentID: source.id,
-                      messages: await Message.filterCompacted(MessageStore.stream(session.id)),
-                      abort,
-                      auto: true,
-                      model: target,
-                    },
-                    { prepareProviderTool: SessionLoop.prepareProviderTool },
-                  ),
+                run: () =>
+                  SessionCompaction.process({
+                    sessionID: session.id,
+                    parentID: source.id,
+                    abort,
+                    auto: true,
+                    model: target,
+                  }),
               }),
             )
             entry.outcome = outcome

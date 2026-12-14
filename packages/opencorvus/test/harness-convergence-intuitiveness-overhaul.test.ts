@@ -760,7 +760,6 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         try {
           const outcome = await SessionCompaction.process({
             parentID: userID,
-            messages: await Session.messages({ sessionID: session.id }),
             sessionID: session.id,
             abort: AbortSignal.timeout(30_000),
             auto: false,

@@ -23,10 +23,10 @@ import { resolveAgentModel } from "@/agent/model"
 import { ContextBudget } from "./context-budget"
 import { RequestBudget } from "./request-budget"
 import { CompactionHandoff } from "./compaction-handoff"
+import { completedCompactionForSource } from "@/runtime/turn-budget"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { InstructionPrompt } from "./instruction"
-import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { SessionMemory } from "@/memory/session-memory"
 import { Snapshot } from "@/snapshot"
 import { isStepCount, type ModelMessage, type Tool as AITool } from "ai"
@@ -124,11 +124,6 @@ export namespace SessionCompaction {
     anchor_id?: string
     head: Message.WithParts[]
     tail_start_id?: string
-  }
-
-  type CompletedCompaction = {
-    userIndex: number
-    assistantIndex: number
   }
 
   export type DispatchAnchorReference = {
@@ -869,24 +864,6 @@ export namespace SessionCompaction {
     })
   }
 
-  function completedCompactions(messages: Message.WithParts[]) {
-    const users = new Map<string, number>()
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i]
-      if (msg.info.role !== "user") continue
-      users.set(msg.info.id, i)
-    }
-
-    return messages.flatMap((msg, assistantIndex): CompletedCompaction[] => {
-      if (msg.info.role !== "assistant") return []
-      if (!CompactionHandoff.isValidSummaryMessage(msg.info)) return []
-      if (!msg.parts.some((part) => part.type === "compaction")) return []
-      const userIndex = users.get(msg.info.parentID)
-      if (userIndex === undefined) return []
-      return [{ userIndex, assistantIndex }]
-    })
-  }
-
   function patchEvidence(messages: Message.WithParts[]) {
     const lines: string[] = []
     for (const msg of messages) {
@@ -1147,12 +1124,13 @@ export namespace SessionCompaction {
   async function runtimeContext(input: {
     sessionID: string
     config: Config.Info
+    sessionMemory: SessionMemory.Document | null
     selectedHead: Message.WithParts[]
     focus?: string
   }) {
     const instructionPaths = Array.from(await InstructionPrompt.systemPaths(input.config))
     const todos = TodoStore.get(input.sessionID)
-    const sessionMemory = await SessionMemory.read(input.sessionID)
+    const { sessionMemory } = input
     const patches = patchEvidence(input.selectedHead)
     const executionLedger = formatDeterministicExecutionLedger(
       extractDeterministicExecutionLedger({
@@ -1347,21 +1325,10 @@ export namespace SessionCompaction {
     messages: Message.WithParts[],
     sourceUserMessageID: string,
   ): SelectedCompactionInput | undefined {
-    const prior = completedCompactions(messages).filter(
-      (item) => messages[item.userIndex]?.info.id === sourceUserMessageID,
-    )
-    const latest = prior.at(-1)
-    if (!latest) return undefined
-    const checkpoint = messages[latest.assistantIndex]!.parts.find(
-      (part): part is Message.CompactionPart => part.type === "compaction",
-    )!
-    const head = messages.slice(latest.assistantIndex)
-    return head.length
-      ? {
-          anchor_id: checkpoint.anchor_id,
-          head,
-        }
-      : { head: [] }
+    const summary = completedCompactionForSource(messages, sourceUserMessageID)
+    if (!summary) return undefined
+    const checkpoint = summary.parts.find((part) => part.type === "compaction")!
+    return { anchor_id: checkpoint.anchor_id, head: messages.slice(messages.indexOf(summary)) }
   }
 
   export interface CompactionPrefixContext {
@@ -1373,7 +1340,6 @@ export namespace SessionCompaction {
 
   export async function process(input: {
     parentID: string
-    messages: Message.WithParts[]
     sessionID: string
     abort: AbortSignal
     leaseSignal?: AbortSignal
@@ -1387,19 +1353,17 @@ export namespace SessionCompaction {
     prefixContext?: CompactionPrefixContext
   }) {
     await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
-    const history = SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, input.messages)
+    // Keep durable chronology for retained users. Checkpoint projection and
+    // the latest memory document both consume the same rows newest first.
+    const sourceHistory = await Session.messages({ sessionID: input.sessionID })
+    const newestFirst = sourceHistory.toReversed()
+    const history = await Message.filterCompacted(newestFirst)
     const parent = history.findLast((m) => m.info.id === input.parentID)
     if (!parent || parent.info.role !== "user") {
       throw new Error(`Compaction parent must be a user message: ${input.parentID}`)
     }
     const userMessage = parent.info as Message.User
-    const completedSummary = history.findLast(
-      (message): message is Message.WithParts & { info: Message.Assistant } =>
-        message.info.role === "assistant" &&
-        message.info.parentID === input.parentID &&
-        CompactionHandoff.isValidSummaryMessage(message.info) &&
-        message.parts.some((part) => part.type === "compaction"),
-    )
+    const completedSummary = completedCompactionForSource(history, input.parentID)
     const compactionPart = completedSummary?.parts.find(
       (part): part is Message.CompactionPart => part.type === "compaction",
     )
@@ -1457,7 +1421,6 @@ export namespace SessionCompaction {
       : undefined
     const sourceTokens = await estimate({ messages: selected.head, model: continuationModel })
     const coveredParts = CompactionCoverage.snapshot(selected.head)
-    const sourceHistory = await Session.messages({ sessionID: input.sessionID })
     const replacedIDs = new Set(selected.head.map((message) => message.info.id))
     const wholeRetainedIDs = new Set(
       history.filter((message) => !replacedIDs.has(message.info.id)).map((message) => message.info.id),
@@ -1564,6 +1527,7 @@ export namespace SessionCompaction {
     )
     const runtime = await runtimeContext({
       sessionID: input.sessionID,
+      sessionMemory: await SessionMemory.fromMessages(newestFirst),
       config,
       selectedHead: selected.head,
       focus: input.focus ?? compactionPart?.focus,

@@ -54,7 +54,7 @@ describe("compaction request and continuation contracts", () => {
         await expect(SessionCompaction.create({ sessionID, source, auto: true })).rejects.toMatchObject(missing)
         await expect(SessionLoop.loop({ sessionID })).rejects.toMatchObject(missing)
         await expect(SessionCompaction.process({
-          sessionID, parentID: source.id, messages: await Session.messages({ sessionID }),
+          sessionID, parentID: source.id,
           auto: true, abort: AbortSignal.timeout(5_000),
         })).rejects.toMatchObject(missing)
       },
@@ -63,6 +63,11 @@ describe("compaction request and continuation contracts", () => {
       directory: home.path,
       fn: async () => {
         expect(await port.snapshot()).toMatchObject({ sessionID, title: "Home session" })
+        const peer = await Session.create({ kind: "assistant", title: "Independent peer" })
+        const otherSource = await user(peer.id, "Unrelated conversation")
+        await expect(SessionCompaction.process({
+          sessionID, parentID: otherSource.id, auto: false, abort: AbortSignal.timeout(5_000),
+        })).rejects.toThrow(`Compaction parent must be a user message: ${otherSource.id}`)
         const receipt = await port.submit({ type: "compact", wait: false })
         expect(SessionControl.pending(sessionID)).toMatchObject([{
           id: receipt.detail?.controlID, kind: "manual_summarize", payload: { source_user_message_id: source.id },
@@ -650,16 +655,13 @@ describe("real local streaming compaction transport", () => {
                 control,
                 sessionID: session.id,
                 run: () =>
-                  Session.messages({ sessionID: session.id }).then((messages) =>
-                    SessionCompaction.process({
-                      sessionID: session.id,
-                      parentID: next.id,
-                      messages,
-                      abort: AbortSignal.timeout(30_000),
-                      auto: true,
-                      model: target,
-                    }),
-                  ),
+                  SessionCompaction.process({
+                    sessionID: session.id,
+                    parentID: next.id,
+                    abort: AbortSignal.timeout(30_000),
+                    auto: true,
+                    model: target,
+                  }),
               })
             } catch (error) {
               outcome = error
@@ -707,6 +709,7 @@ describe("real local streaming compaction transport", () => {
               expect(outcome).toBe("continue")
               const messages = requests[0]!.messages as Array<{ content: string }>
               const transcript = messages.map((message) => message.content).join("\n")
+              expect(transcript).toContain("Current Session MEMORY.MD:\nExisting valid checkpoint.")
               const covered = transcript.match(/<covered-request>([^<]+)<\/covered-request>/)
               expect(JSON.parse(covered?.[1] ?? "null")).toEqual({
                 userMessageID: next.id,
@@ -790,7 +793,6 @@ describe("real local streaming compaction transport", () => {
                   SessionCompaction.process({
                     sessionID: session.id,
                     parentID: next.id,
-                    messages: await Message.filterCompacted(MessageStore.stream(session.id)),
                     abort: AbortSignal.timeout(30_000),
                     auto: true,
                     model: target,

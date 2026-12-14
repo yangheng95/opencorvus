@@ -377,7 +377,6 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         try {
           const res = await SessionCompaction.process({
             parentID: u1ID,
-            messages: history,
             sessionID: session.id,
             abort: new AbortController().signal,
             auto: true,

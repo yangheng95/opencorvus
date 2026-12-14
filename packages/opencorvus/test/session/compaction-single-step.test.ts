@@ -256,7 +256,6 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               SessionCompaction.process({
                 sessionID: session.id,
                 parentID: latest.info.id,
-                messages: await Message.filterCompacted(MessageStore.stream(session.id)),
                 abort: AbortSignal.timeout(20_000),
                 auto: true,
                 model: target,
@@ -382,7 +381,6 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               SessionCompaction.process({
                 sessionID: session.id,
                 parentID: latest.info.id,
-                messages: await Message.filterCompacted(MessageStore.stream(session.id)),
                 abort: AbortSignal.timeout(30_000),
                 auto: true,
                 model: target,

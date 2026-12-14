@@ -27,12 +27,18 @@ export namespace SessionMemory {
     return content
   }
 
-  export async function read(sessionID: string): Promise<Document | null> {
-    for await (const message of MessageStore.stream(sessionID)) {
+  export function read(sessionID: string): Promise<Document | null> {
+    return fromMessages(MessageStore.stream(sessionID))
+  }
+
+  export async function fromMessages(
+    newestFirst: AsyncIterable<Message.WithParts> | Iterable<Message.WithParts>,
+  ): Promise<Document | null> {
+    for await (const message of newestFirst) {
       if (message.info.role !== "assistant") continue
       if (!CompactionHandoff.isValidSummaryMessage(message.info) || message.info.time.completed === undefined) continue
       if (!message.parts.some((part) => part.type === "compaction")) continue
-      const parent = await MessageStore.get({ sessionID, messageID: message.info.parentID })
+      const parent = await MessageStore.get({ sessionID: message.info.sessionID, messageID: message.info.parentID })
       if (parent.info.role !== "user") continue
       return {
         filename,

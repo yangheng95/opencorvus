@@ -244,11 +244,9 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
         })
 
         try {
-          const history = await Session.messages({ sessionID: session.id })
           // 1. Predictive compaction (~91% of usableBudget, overflow=false) hits same-prefix hot cache
           const predictive = await SessionCompaction.process({
             parentID: u2ID,
-            messages: history,
             sessionID: session.id,
             abort: new AbortController().signal,
             auto: true,
@@ -284,7 +282,6 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
           // 2. Reactive overflow compaction (overflow=true) routes directly to XML compaction with empty tools
           const overflowRes = await SessionCompaction.process({
             parentID: u2ID,
-            messages: history,
             sessionID: session.id,
             abort: new AbortController().signal,
             auto: true,

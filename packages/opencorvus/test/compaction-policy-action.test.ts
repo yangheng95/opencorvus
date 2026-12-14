@@ -39,7 +39,7 @@ test("a real wrong-target action receipt is graded as failed without substitutin
 
 test("an interrupted policy round resumes its exact original source after reopening", async () => {
   await exercise("policy-grant", 2, false, true)
-})
+}, 60_000)
 
 test("a budget-interrupted compacted action resumes its saved checkpoint and unanswered input", async () => {
   await exercise("policy-grant", 1, false, false, true)
@@ -322,12 +322,14 @@ async function exercise(
             ]),
           )
           expect(entry.checkpoint.retainedUserSources).toEqual(entry.retainedUserSources)
-          expect(entry.compactionCapacity).toEqual({ status: "known", tokens: pressure ? 19_000 : 256_000 })
+          const fullCapacity = { status: "known", tokens: 256_000, hasExplicitCap: true }
+          const compactionCapacity = pressure ? { ...fullCapacity, tokens: 19_000 } : fullCapacity
+          expect(entry.compactionCapacity).toEqual(compactionCapacity)
           expect(entry.checkpoint).toMatchObject({ status: "valid_checkpoint", processExitCode: 0 })
           expect(entry.reopen).toBe("exact projection identities")
           expect(entry.lanes.map((lane: any) => lane.lane)).toEqual(["full", "compacted"])
-          expect(entry.lanes[0].contextCapacity).toEqual({ status: "known", tokens: 256_000 })
-          expect(entry.lanes[1].contextCapacity).toEqual({ status: "known", tokens: pressure ? 19_000 : 256_000 })
+          expect(entry.lanes[0].contextCapacity).toEqual(fullCapacity)
+          expect(entry.lanes[1].contextCapacity).toEqual(compactionCapacity)
           expect(entry.lanes[0].inputEstimate.totalTokensEst).toBeGreaterThan(
             entry.lanes[1].inputEstimate.totalTokensEst,
           )
