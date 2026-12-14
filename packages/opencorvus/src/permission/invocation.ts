@@ -14,6 +14,7 @@ import { realpathSync } from "node:fs"
 import path from "node:path"
 import z from "zod"
 import { Shell } from "@/shell/shell"
+import type { Config } from "@/config/config"
 import { canonicalShellScope } from "./shell-scope"
 
 import { PermissionProviderKind } from "./types"
@@ -286,7 +287,7 @@ function filesystemScope(toolName: string, args: unknown): Record<string, unknow
   }
 }
 
-async function shellScope(args: unknown): Promise<Record<string, unknown>> {
+async function shellScope(args: unknown, config?: Config.Info): Promise<Record<string, unknown>> {
   const input = inputRecord(args)
   const workingDirectory = canonicalPath(input.workdir ?? Instance.directory)
   if (!workingDirectory) throw new Error("Permission shell working directory is required")
@@ -303,7 +304,7 @@ async function shellScope(args: unknown): Promise<Record<string, unknown>> {
   return {
     ...(await canonicalShellScope({
       command: typeof input.command === "string" ? input.command : "",
-      shell: Shell.acceptable(),
+      shell: Shell.forTool(Instance.directory, config).shell,
       workingDirectory,
     })),
     background: input.background === true,
@@ -357,8 +358,9 @@ async function canonicalResourceScope(
   toolName: string,
   effectClass: PermissionEffectClass,
   args: unknown,
+  config?: Config.Info,
 ): Promise<Record<string, unknown>> {
-  if (providerKind === "builtin" && toolName === "bash") return shellScope(args)
+  if (providerKind === "builtin" && toolName === "bash") return shellScope(args, config)
   if (providerKind === "builtin" && toolName === "schedule") return scheduleScope(args)
   if (providerKind === "builtin" && toolName === "skill_market") return skillMarketScope(args)
   if (providerKind === "builtin" && (effectClass === "read_local" || effectClass === "write_local")) {
@@ -560,7 +562,7 @@ export async function permissionDescriptor(input: {
   providerDigest?: string
   toolName: string
   args: unknown
-}): Promise<InvocationPermissionDescriptor | undefined> {
+}, config?: Config.Info): Promise<InvocationPermissionDescriptor | undefined> {
   if (input.providerKind === "internal") return undefined
   if (input.providerKind !== "builtin" && !input.providerDigest) {
     throw new Error(
@@ -630,7 +632,7 @@ export async function permissionDescriptor(input: {
     throw new Error(`Unclassified built-in Tool provider: ${input.toolName}`)
   }
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
-  const resource = await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args)
+  const resource = await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args, config)
   if (input.providerKind === "builtin" && input.toolName === "bash" && resource.safety_tier === "destructive") {
     effectClass = "destructive"
   }

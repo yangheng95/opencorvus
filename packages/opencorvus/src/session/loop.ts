@@ -972,6 +972,7 @@ export namespace SessionLoop {
               pendingSkillBaselineCommit = sessionSkillSections?.commitBaseline
               const skillsSection = sessionSkillSections?.stable
               const environmentSystem = await SystemPrompt.environment(input.model, {
+                config,
                 sessionID: stepInput.sessionID,
               })
               const calendarBaseline = SystemPrompt.sessionCalendarBaseline({

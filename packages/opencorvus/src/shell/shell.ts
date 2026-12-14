@@ -1,4 +1,6 @@
 import { Flag } from "@/flag/flag"
+import type { Config } from "@/config/config"
+import { Sandbox } from "@/sandbox"
 import { lazy } from "@/util/lazy"
 import { Filesystem } from "@/util/filesystem"
 import path from "path"
@@ -469,6 +471,20 @@ export namespace Shell {
       if (base === "powershell.exe" || base === "pwsh.exe" || base === "cmd.exe") return undefined
     }
     return shell
+  }
+
+  /** A low-integrity MSYS process cannot join the object directory of an
+   * ordinary Git Bash process from the same installation. Select a native
+   * shell before rendering the tool or parsing its command, never on retry. */
+  export function forTool(workspaceRoot: string, config?: Pick<Config.Info, "sandbox" | "security_preset">) {
+    const restricted = process.platform === "win32" && Sandbox.resolvePolicy(workspaceRoot, {
+      config: config?.sandbox,
+      securityPreset: config?.security_preset,
+    }).mode === "read-only"
+    if (!restricted) return { shell: acceptable(), supportsTty: true }
+    const windows = process.env.SystemRoot
+    if (!windows) throw new Error("SystemRoot is required for the Windows read-only shell")
+    return { shell: path.join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), supportsTty: false }
   }
 
   export const preferred = lazy(() => {

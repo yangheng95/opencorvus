@@ -332,8 +332,9 @@ export namespace SystemPrompt {
     return sessionCalendar(input?.sessionID, input?.now ?? new Date())
   }
 
-  export async function environment(model: Provider.Model, opts?: { sessionID?: string }) {
-    const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}` : undefined
+  export async function environment(model: Provider.Model, opts?: { sessionID?: string; config?: Config.Info }) {
+    const { shell } = Shell.forTool(Instance.directory, opts?.config ?? (await EffectiveConfig.effective()))
+    const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}\0${shell}` : undefined
     if (cacheKey) {
       const snapshots = sessionEnvironmentState()
       const existing = snapshots.get(cacheKey)
@@ -348,7 +349,6 @@ export namespace SystemPrompt {
     const platform = platformName()
     const arch = process.arch
     const hostname = os.hostname()
-    const shell = Shell.acceptable()
     const display = displayServer()
 
     const rendered = [

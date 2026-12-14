@@ -12,7 +12,7 @@ import { Config } from "@/config/config"
 import { Format } from "@/format"
 import { Identifier } from "@/id/id"
 import { MemoryInjection } from "@/memory/injection"
-import { isWorkspaceReadOnlyBuiltin, isWorkspaceSerializedBuiltin } from "@/permission/invocation"
+import { isWorkspaceReadOnlyBuiltin, isWorkspaceSerializedBuiltin, permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import {
   AgentLoop,
@@ -34,6 +34,9 @@ import { SessionObservationMicroCompactor } from "@/session/observation-micro-co
 import { SessionProcessor } from "@/session/processor"
 import { SessionStatus } from "@/session/status"
 import { SystemPrompt } from "@/session/system"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { Shell } from "@/shell/shell"
+import { Filesystem } from "@/util/filesystem"
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { BashTool } from "@/tool/bash"
 import { ReadTool } from "@/tool/read"
@@ -756,8 +759,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
 
         if (process.platform === "win32") {
           const readableFile = path.join(project.path, "readonly-probe.txt")
-          const blockedFile = path.join(project.path, "kernel-blocked-write.txt")
-          await fs.writeFile(readableFile, "windows-low-il-read-ok", "utf8")
+          await fs.writeFile(readableFile, "只读文件 🪶", "utf8")
 
           await Config.updateProjectPatch({
             permission_mode: "full_access",
@@ -766,19 +768,45 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           const bash = await BashTool.init()
           const bashCtx = makeToolCtx(session.id, ["bash"])
 
-          const readRes = await bash.execute(
-            { command: `cat readonly-probe.txt`, description: "Read workspace file under Windows Low-Integrity" },
-            bashCtx,
+          const command = "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt"
+          const native = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+          const config = await Config.get()
+          expect(bash.description).toContain(native)
+          expect((await SystemPrompt.environment(mockModel(), { sessionID: session.id, config }))[0]).toContain(native)
+          const descriptor = await permissionDescriptor(
+            { providerKind: "builtin", providerID: "bash", toolName: "bash", args: { command } },
+            config,
           )
-          expect(readRes.metadata.exit).toBe(0)
-          expect(readRes.output).toContain("windows-low-il-read-ok")
+          expect(descriptor?.scope.resource).toMatchObject({ shell: Filesystem.normalizePath(native), parse_mode: "ast" })
+
+          const ordinary = Shell.acceptable()
+          const peer = /^bash(?:\.exe)?$/i.test(path.basename(ordinary))
+            ? await ProcessSupervisor.spawnHostShell({
+                shell: ordinary, command: "printf ready; read -r done", cwd: project.path, stdin: "pipe",
+              })
+            : undefined
+          try {
+            if (peer) {
+              const ready = new Promise<string>((resolve) => peer.stdout!.once("data", (data) => resolve(String(data))))
+              expect(await Promise.race([ready, peer.exited])).toBe("ready")
+            }
+            const readRes = await bash.execute({ command, description: "Read UTF-8 alongside ordinary Bash" }, bashCtx)
+            expect(readRes.metadata.exit).toBe(0)
+            expect(readRes.output).toContain("只读文件 🪶")
+          } finally {
+            if (peer) await ProcessSupervisor.disposeAndWaitForExit(peer, "concurrent ordinary Bash check complete")
+          }
 
           const writeRes = await bash.execute(
-            { command: `echo blocked > kernel-blocked-write.txt`, description: "Attempt kernel-blocked write under Low-Integrity" },
+            { command: `Set-Content -LiteralPath kernel-blocked-write.txt -Value blocked`, description: "Attempt kernel-blocked write under Low-Integrity" },
             bashCtx,
           )
-          expect(writeRes.metadata.exit).not.toBe(0)
-          expect(await fs.access(blockedFile).then(() => true, () => false)).toBe(false)
+          expect(writeRes.metadata.exit).toBe(1)
+          expect(writeRes.output).toContain("PermissionDenied")
+          await expect(bash.execute(
+            { command: "Get-Content readonly-probe.txt", description: "Require console isolation", tty: true },
+            bashCtx,
+          )).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE", mode: "read-only" })
         }
       },
     })

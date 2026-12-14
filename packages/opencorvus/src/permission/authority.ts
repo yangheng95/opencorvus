@@ -3,6 +3,7 @@ import { permissionRequestIdentity as requestIdentity, permissionAttemptIdentity
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Config } from "@/config/config"
+import { EffectiveConfig } from "@/config/effective"
 import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-integrity"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
@@ -1209,8 +1210,10 @@ export namespace PermissionAuthority {
         `Permission invocation project ${input.projectID} does not match active project ${Instance.project.id}`,
       )
     }
-    const currentConfig = await Config.get().catch(() => undefined)
-    const descriptor = await permissionDescriptor(input)
+    const currentConfig = input.providerKind === "builtin" && input.toolName === "bash"
+      ? await EffectiveConfig.effective({ sessionID: input.sessionID })
+      : await Config.get().catch(() => undefined)
+    const descriptor = await permissionDescriptor(input, currentConfig)
     if (!descriptor) {
       if (currentConfig?.permission_rules?.deny?.length) {
         const deniedCheck = await PermissionPolicyRules.evaluatePermissionRules(

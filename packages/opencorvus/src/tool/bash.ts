@@ -28,7 +28,7 @@ import { assertBuildWriteDirectory } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { detectPersistentShellFlavor, PersistentShellRegistry, POWERSHELL_UTF8 } from "@/shell/persistent-shell"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -293,10 +293,8 @@ function resolveWorkdir(rawCwd: string): string {
   return path.isAbsolute(nativeCwd) ? nativeCwd : path.resolve(Instance.directory, nativeCwd)
 }
 
-// TODO: we may wanna rename this tool so it works better on other shells
-export const BashTool = Tool.define("bash", async () => {
-  const shell = Shell.acceptable()
-  log.info("bash tool using shell", { shell })
+export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
+  const declared = Shell.forTool(Instance.directory, init?.config ?? (await EffectiveConfig.effective()))
 
   return {
     repeatCallPolicy({ args }) {
@@ -316,7 +314,7 @@ export const BashTool = Tool.define("bash", async () => {
       }
     },
     description: DESCRIPTION.replaceAll("${directory}", Instance.directory)
-      .replaceAll("${shell}", shell)
+      .replaceAll("${shell}", declared.shell)
       .replaceAll("${maxLines}", String(Truncate.MAX_LINES))
       .replaceAll("${maxBytes}", String(Truncate.MAX_BYTES))
       .replaceAll("${defaultTimeout}", String(DEFAULT_TIMEOUT))
@@ -355,7 +353,9 @@ export const BashTool = Tool.define("bash", async () => {
         .max(500)
         .describe("Required reason for 'require_escalated'")
         .optional(),
-      tty: z.boolean().describe("Allocate PTY for REPLs/TUIs").optional(),
+      tty: z.boolean().describe(declared.supportsTty
+        ? "Allocate PTY for REPLs/TUIs"
+        : "Use pipes (false) in Windows read-only mode").optional(),
       cols: z.coerce.number().int().min(20).max(500).describe("PTY cols (default 120)").optional(),
       rows: z.coerce.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
     }),
@@ -367,6 +367,8 @@ export const BashTool = Tool.define("bash", async () => {
       // canonical shape. Without this, containsPath silently mismatches the
       // project root and an external_directory permission ask is raised for
       // workdirs that are actually inside the project.
+      const effectiveConfig = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      const { shell } = Shell.forTool(Instance.directory, effectiveConfig)
       const rawCwd = params.workdir || Instance.directory
       const cwd = resolveWorkdir(rawCwd)
       await assertBuildWriteDirectory(ctx, cwd, { kind: "cwd" })
@@ -480,9 +482,6 @@ export const BashTool = Tool.define("bash", async () => {
       const executionAuthority = Tool.requireExecutionAuthority(ctx)
       const executionCapsuleActive =
         executionAuthority.kind === "task" && Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
-      const effectiveConfig = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-        .catch(() => EffectiveConfig.effective())
-        .catch(() => undefined)
       const baseSandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
         config: effectiveConfig?.sandbox,
         securityPreset: effectiveConfig?.security_preset,
@@ -540,6 +539,11 @@ export const BashTool = Tool.define("bash", async () => {
           : executionCapsuleActive
             ? "execution-capsule"
             : (detectedSandboxBackend?.backend ?? "none")
+      // The native PTY launch does not accept the supervisor's low-integrity token.
+      if (params.tty && sandboxPolicy.mode === "read-only" && detectedSandboxBackend?.backend === "windows-restricted-token") {
+        throw new Sandbox.SandboxUnavailableError(sandboxPolicy.mode, detectedSandboxBackend,
+          "Windows read-only commands require supervised pipes. Use a foreground, background or persistent shell.")
+      }
       const degradedShellOnHost =
         sandboxPolicy.mode !== "full-access" &&
         !executionCapsuleActive &&
@@ -577,7 +581,9 @@ export const BashTool = Tool.define("bash", async () => {
           Object.assign(childEnv, sandboxProxy.proxyEnv())
         }
       }
-      const runnableCommand = localEnvironment.command
+      const runnableCommand = !params.shell_id && detectPersistentShellFlavor(shell) === "powershell"
+        ? `${POWERSHELL_UTF8}\n${localEnvironment.command}`
+        : localEnvironment.command
       let sandboxWrapped: ReturnType<typeof Sandbox.wrapShellCommand> | undefined
       if (!params.shell_id && sandboxPolicy.mode !== "full-access") {
         try {

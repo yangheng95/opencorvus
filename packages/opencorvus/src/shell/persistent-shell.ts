@@ -165,6 +165,9 @@ export function buildPersistentPosixWorkerScript(): string {
   ].join("\n")
 }
 
+export const POWERSHELL_UTF8 =
+  "[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false)"
+
 /**
  * Native PowerShell (`pwsh` 7+ and Windows PowerShell 5.1) persistent command worker loop:
  * - Forces UTF-8 without BOM across Console input, output, and native pipeline `$OutputEncoding`;
@@ -176,12 +179,9 @@ export function buildPersistentPosixWorkerScript(): string {
  */
 export function buildPersistentPowerShellWorkerScript(): string {
   return [
-    `$__oc_utf8 = [System.Text.UTF8Encoding]::new($false)`,
-    `[Console]::InputEncoding = $__oc_utf8`,
-    `[Console]::OutputEncoding = $__oc_utf8`,
-    `$OutputEncoding = $__oc_utf8`,
+    POWERSHELL_UTF8,
     `$ErrorActionPreference = 'Continue'`,
-    `$__oc_in = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $__oc_utf8)`,
+    `$__oc_in = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [Console]::InputEncoding)`,
     `while ($true) {`,
     `  $__oc_hdr = $__oc_in.ReadLine()`,
     `  if ($null -eq $__oc_hdr) { break }`,
