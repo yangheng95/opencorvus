@@ -45,6 +45,7 @@ import {
 } from "@/tool/execution-mode"
 import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { historicalObservationPolicy } from "./fixture/observation-pruning"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
 function makeModel(overrides?: Partial<Provider.Model>): Provider.Model {
@@ -314,7 +315,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         })
       }
       userTurn("Summarize the observations")
-      const policy = SessionObservationMicroCompactor.DEFAULT_POLICY
+      const policy = historicalObservationPolicy
       const historicalReceipts: Record<string, ToolContextPruning.Receipt> = {}
       for (const msg of messages.slice(0, -2)) {
         if (msg.info.role !== "assistant") continue

@@ -29,6 +29,7 @@ import { DelegateAgentTool } from "../src/tool/delegate-agent"
 import { ProcessTool } from "../src/tool/process"
 import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { historicalObservationPolicy } from "./fixture/observation-pruning"
 
 afterEach(async () => {
   await LspManager.disposeAll()
@@ -282,7 +283,7 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
         expect(SessionEventLog.latestSeq(session.id)).toBe(152)
 
         // Pre-checkpoint receipt must be filtered out in SQL once a compaction_checkpoint is logged
-        const policy = SessionObservationMicroCompactor.DEFAULT_POLICY
+        const policy = historicalObservationPolicy
         const oldReceipt = ToolContextPruning.Receipt.parse({
           version: ToolContextPruning.CURRENT_VERSION,
           actor: "orchestrator",
@@ -332,6 +333,10 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           },
         })
 
+        SessionEventLog.append({
+          sessionID: session.id, kind: "session_control", refID: "other",
+          payload: { control_kind: "other", receipts: { prt_other: oldReceipt } },
+        })
         const latched = SessionObservationMicroCompactor.loadLatchedReceipts(session.id)
         expect([...latched.keys()]).toEqual(["prt_new"])
         expect(latched.get("prt_new")?.charsBefore).toBe(9000)

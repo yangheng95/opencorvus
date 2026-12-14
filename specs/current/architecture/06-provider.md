@@ -223,7 +223,7 @@ Part metadata不改写，其他协议沿其普通文本交接合同，不增加�
 
 当前普通自动压力和Provider确认overflow在90%预算线进入既有可见流式摘要与retry围栏；
 常规执行步严格保持历史消息纯追加（Append-Only）字节不变以最大化 Provider KV Cache 前缀命中率，不在运行中途对早期历史工具输出发起 68% 回溯式改写；`src/session/observation-micro-compaction.ts` 仅对存量数据库已落盘的历史 `session_control`（`control_kind: "observation_micro_compaction"`）事实执行幂等只读投影（`projectLatchedReceipts`）。
-回执 `version` 决定存量标记字节：版本 1 回执按原标记 `[... tool result middle pruned ...]` 只读重放；版本 2 回执标记写明“省略字符数 / 原始字符数”并提示必要时重新调用原工具。
+历史投影只读取本会话最近一次压缩检查点之后的裁剪回执。版本 2 回执自带裁剪参数，重放时的标记写明省略字符数、原始字符数以及如何重新获取内容。
 若有效摘要保留的明确尾段仍使当前完整请求超预算，允许现有重复范围选择一次覆盖该摘要与
 尚未覆盖的整个尾段。旧控制恢复仍绑定原summary，
 新压力控制须在该checkpoint之后以规范Session事件seq产生；覆盖完成后不因同一旧尾段重放摘要。

@@ -32,6 +32,7 @@ import { Tool } from "../../src/tool/tool"
 import { Truncate } from "../../src/tool/truncation"
 import { listWorkLedger, readWorkLedgerSelection } from "../../src/work-ledger/projection"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { historicalObservationPolicy } from "../fixture/observation-pruning"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -562,7 +563,7 @@ describe("SOTA Session Fork contracts", () => {
         })
         await Session.persistMessage(a1)
 
-        const policy = SessionObservationMicroCompactor.DEFAULT_POLICY
+        const policy = historicalObservationPolicy
         const charsBefore = 5_000
         const charsAfter = ToolContextPruning.projectedChars(
           policy,

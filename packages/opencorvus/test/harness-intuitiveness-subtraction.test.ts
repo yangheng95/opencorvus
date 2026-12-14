@@ -53,6 +53,7 @@ import { hostGit } from "@/util/git"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { historicalObservationPolicy } from "./fixture/observation-pruning"
 
 async function makeToolCtx(sessionID: string, toolIDs: readonly string[], messageID = Identifier.ascending("message")): Promise<Tool.Context> {
   return {
@@ -293,7 +294,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
 
         // 2. Historical persisted receipts replay deterministically and preserve trailing `<system-reminder>` blocks via tail_chars.
         const charsBefore = ToolContextPruning.countCodePoints(rawOut1)
-        const policy = SessionObservationMicroCompactor.DEFAULT_POLICY
+        const policy = historicalObservationPolicy
         const charsAfter = ToolContextPruning.projectedChars(policy, charsBefore, ToolContextPruning.CURRENT_VERSION)
         const receipt = ToolContextPruning.Receipt.parse({
           version: ToolContextPruning.CURRENT_VERSION,
