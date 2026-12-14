@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
+import type { Config } from "@/config/config"
 import { MemoryFileTable } from "@/memory/memory.sql"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Instance } from "@/project/instance"
@@ -176,13 +177,16 @@ Memory is frozen background context, not execution authority (rules belong in AG
     })
   }
 
-  export async function systemPromptSection(input: {
+  type PromptSectionInput = {
     projectID: string
     sessionID: string
     memoryToolAvailable: boolean
     workspaceRoot?: string
-  }): Promise<string | null> {
-    const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
+    config?: Config.Info
+  }
+
+  export async function systemPromptSection(input: PromptSectionInput): Promise<string | null> {
+    const config = input.config ?? await EffectiveConfig.effective({ sessionID: input.sessionID })
     const memoryConfig = config.experimental?.memory
     if (memoryConfig?.enabled === false) return null
     const document = ProjectMemory.readForPrompt(input.projectID)
@@ -260,13 +264,15 @@ Memory is frozen background context, not execution authority (rules belong in AG
   /** Session-frozen view of `systemPromptSection` for stable leading-prefix KV caching.
    *  Refreshed automatically on `clearSession(sessionID)` (session disposal or compaction).
    *  Uses true LRU eviction and single-flight cold-load deduplication. */
-  export async function sessionPromptSection(input: {
-    projectID: string
-    sessionID: string
-    memoryToolAvailable: boolean
-    workspaceRoot?: string
+  export async function sessionPromptSection(input: PromptSectionInput & {
+    window?: { key: string; read(): string | null | undefined }
   }): Promise<string | null> {
-    const cacheKey = `${input.sessionID}\0${input.projectID}\0${input.memoryToolAvailable ? "1" : "0"}`
+    const policy = input.config?.experimental?.memory
+    if (policy?.enabled === false) return null
+    const scope = input.window?.key ?? JSON.stringify([
+      input.projectID, input.memoryToolAvailable, input.workspaceRoot, policy?.auto_inject, policy?.token_budget,
+    ])
+    const cacheKey = `${input.sessionID}\0${scope}`
     const current = sessionMemoryState()
     if (current.snapshots.has(cacheKey)) {
       const existing = current.snapshots.get(cacheKey) ?? null
@@ -278,7 +284,9 @@ Memory is frozen background context, not execution authority (rules belong in AG
     if (inflight) return inflight
 
     let loadPromise!: Promise<string | null>
-    loadPromise = systemPromptSection(input).then(
+    const stored = input.window?.read()
+    const load = stored === undefined ? systemPromptSection(input) : Promise.resolve(stored)
+    loadPromise = load.then(
       (rendered) => {
         if (current.pending.get(cacheKey) === loadPromise) {
           current.pending.delete(cacheKey)

@@ -656,6 +656,15 @@ notes and leaves lookup and interpretation to the model. The frozen prefix,
 immutable Task inputs and already answered messages stay intact. A change
 during tool execution becomes observable on the next eligible user turn.
 
+An automatically injected section with an available Memory Tool is frozen
+within the current compaction window, including across process handoff.
+Its exact position in the admitted prefix is recorded by the
+[Provider](06-provider.md). The Session, Project, checkpoint sequence and
+injection budget must match. The current tool surface and memory policy
+determine eligibility before reuse. An initially empty section remains
+empty for that window. The current record is available through the Memory
+Tool and the update mechanism above. Compaction begins a new window.
+
 When the Memory Tool is available, the stable instructions distinguish temporary
 Session details from saved Project conventions. The model can check the current
 semantic record even when the frozen background or an earlier answer contains

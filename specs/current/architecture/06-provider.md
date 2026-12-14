@@ -789,6 +789,18 @@ The complete stored attachment and its identity remain authoritative for replay.
 - [17-code-work-agent-platform.md](17-code-work-agent-platform.md) — 哪些 agent 消费 Provider
 - [04-extensions.md](04-extensions.md) — Provider 与 Expert Squad/Plugin/MCP/ACP 的独立关系
 
+An admitted `active_prefix_snapshot` may include a version 1
+`project_memory_range` derived from the exact, uniquely located injected
+text in `system0`. It holds the window key, start and length in 16-bit Unicode
+Transformation Format (UTF-16) code units. Zero length represents a known
+empty section. An older snapshot
+retains its original compaction semantics. The next eligible admission
+automatically adds the index even for identical prefix text. A missing,
+ambiguous, replaced or out-of-bounds section requires fresh assembly.
+Only the indexed text can be reused under the
+[Project memory contract](project-memory.md). Tool definitions, permissions
+and the other system blocks are assembled from the current request.
+
 The Codex Responses transport uses the frozen `ProviderRequestContext` bound to the individual fetch options object. Session headers identify the conversation. The first successful `x-codex-turn-state` value is local to the account, API model, Session, executing agent and triggering input occurrence. A retry or tool continuation may reuse it within that turn. A client error invalidates only the state it actually sent. Late responses cannot write to a replacement entry. Requests without a known account and matching caller context run independently. The bounded map lives in the credential loader and starts empty after restart. Prompt caching has its own prefix and accounting rules.
 
 Physical stream error provenance: session.error retains optional streamRequest containing the actual requestID, agentID, providerID, catalog modelID and apiModelID for LLM.stream errors. Session channel/agent routing remains derived from the persisted Session and is separate from the physical caller. Non-stream processor, command and preparation errors retain their existing failure-occurrence or Session authority and do not invent a stream request. Worker and Orchestrator collectors match the Session and, when physical provenance exists, the executing agent identity. Auxiliary errors remain persisted/replayable and cannot become another agent's stream-failure evidence merely because both use the same Session. This diagnostic contract does not itself provide a visible helper transcript or UI attribution acceptance.

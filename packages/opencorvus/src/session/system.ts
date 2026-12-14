@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import os from "os"
 import { asSchema, jsonSchema, type Tool as AITool } from "ai"
+import z from "zod"
 import { Instance } from "../project/instance"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { createInstanceState } from "../project/instance-state"
@@ -56,6 +57,44 @@ export namespace SystemPrompt {
   }
 
   export const ACTIVE_PREFIX_CONTROL_KIND = "active_prefix_snapshot" as const
+
+  export type ProjectMemorySource = { key: string; text: string | null }
+
+  // Index only the exact injected section in the admitted prefix. Persisting
+  // a second copy would let compaction and a reopened turn disagree.
+  const memoryRange = z.object({
+    version: z.literal(1),
+    key: z.string(),
+    start: z.number().int().nonnegative(),
+    length: z.number().int().nonnegative(),
+  })
+
+  function locateMemory(system0: string, source?: ProjectMemorySource) {
+    if (!source) return
+    const text = source.text ?? ""
+    const start = system0.indexOf(text)
+    if (start < 0 || (text && system0.lastIndexOf(text) !== start)) return
+    return { version: 1, key: source.key, start, length: text.length }
+  }
+
+  export function projectMemoryWindow(input: { sessionID: string; projectID: string; tokenBudget?: number }) {
+    const { sessionID, projectID, tokenBudget } = input
+    const checkpoint = SessionEventLog.list(sessionID, {
+      kinds: ["compaction_checkpoint"], newestFirst: true, limit: 1,
+    })[0]?.seq ?? 0
+    const key = JSON.stringify([sessionID, projectID, checkpoint, tokenBudget ?? null])
+    return {
+      key,
+      read() {
+        const prefix = latestPrefixPayload(sessionID)
+        const range = memoryRange.safeParse(prefix?.project_memory_range).data
+        if (!range || range.key !== key || typeof prefix?.system0 !== "string") return
+        const end = range.start + range.length
+        if (end > prefix.system0.length) return
+        return range.length ? prefix.system0.slice(range.start, end) : null
+      },
+    }
+  }
 
   type PersistedWireToolDefinition = {
     readonly name: string
@@ -131,12 +170,14 @@ export namespace SystemPrompt {
     })[0]?.payload
   }
 
-  export function recordActivePrefix(sessionID: string, snapshot: ActivePrefixSnapshot): void {
+  export function recordActivePrefix(sessionID: string, snapshot: ActivePrefixSnapshot, memory?: ProjectMemorySource): void {
     const tools = serializeWireTools(snapshot.tools)
     const digest = activePrefixDigest(snapshot, tools)
+    const range = locateMemory(snapshot.system0, memory)
     // A peer can replace the prefix or publish a checkpoint between two steps.
     Database.immediateTransaction((db) => {
-      if (latestPrefixPayload(sessionID)?.digest === digest) return
+      const previous = latestPrefixPayload(sessionID)
+      if (previous?.digest === digest && JSON.stringify(previous.project_memory_range) === JSON.stringify(range)) return
       SessionEventLog.appendInTransaction(db, {
         sessionID,
         kind: "session_control",
@@ -147,6 +188,7 @@ export namespace SystemPrompt {
           provider_id: snapshot.providerID,
           model_id: snapshot.modelID,
           system0: snapshot.system0,
+          ...(range && { project_memory_range: range }),
           tools,
         },
       })

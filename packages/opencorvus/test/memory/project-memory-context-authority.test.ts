@@ -49,7 +49,7 @@ test("dynamic Project context preserves organized goals and identifies delivered
     try {
       for (const sessionID of [session.id, peer.id]) {
         for (const memoryToolAvailable of [true, false]) {
-          const context = await SessionLoop.TestHooks.projectMemoryContext({ projectID, sessionID, memoryToolAvailable })
+          const { text: context } = await SessionLoop.TestHooks.projectMemoryContext({ projectID, sessionID, memoryToolAvailable })
           expect(context).toContain(markdown.trim())
           expect(context).toContain("Derive work and live progress from the delivered conversation")
           expect(context).toContain("latest explicit user corrections")

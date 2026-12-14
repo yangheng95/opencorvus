@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net"
 import type { ModelMessage } from "ai"
 import { CodexAuthPlugin } from "@/plugin/openai/codex"
 import { Provider } from "@/provider/provider"
+import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { ProviderTransform } from "@/provider/transform"
 import { LLM } from "@/session/llm"
@@ -13,6 +14,7 @@ import { MemoryInjection } from "@/memory/injection"
 import { ProjectMemory } from "@/memory/project-memory"
 import { createContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { SessionLoop } from "@/session/loop"
+import { SessionEventLog } from "@/session/event-log"
 import { Session } from "@/session"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
@@ -392,6 +394,14 @@ describe("global KV prompt cache prefix architecture", () => {
         const projectID = Instance.project.id
         const session = await Session.create({ kind: "assistant", title: "KV Memory Freeze" })
         const sessionID = session.id
+        const emptyOwner = await Session.create({ kind: "assistant", title: "Initially empty" })
+        const emptyInput = { projectID, sessionID: emptyOwner.id, memoryToolAvailable: true }
+        const empty = await SessionLoop.TestHooks.projectMemoryContext(emptyInput)
+        expect(empty.text).toBe("")
+        SystemPrompt.recordActivePrefix(emptyOwner.id, {
+          providerID: model.providerID, modelID: model.id, system0: "ENV_STATIC", tools: {},
+        }, empty.source)
+        MemoryInjection.clearSession(emptyOwner.id)
         const msg1ID = Identifier.ascending("message")
         await Session.persistMessage({
           info: {
@@ -418,7 +428,7 @@ describe("global KV prompt cache prefix architecture", () => {
           })
         })
 
-        const memTurn1 = await SessionLoop.TestHooks.projectMemoryContext({
+        const { text: memTurn1, source } = await SessionLoop.TestHooks.projectMemoryContext({
           projectID,
           sessionID,
           memoryToolAvailable: true,
@@ -451,7 +461,7 @@ describe("global KV prompt cache prefix architecture", () => {
             markdown: "# Project context\n\nRevision 2 updated facts.\n",
           })
         })
-        const memTurn2 = await SessionLoop.TestHooks.projectMemoryContext({
+        const { text: memTurn2 } = await SessionLoop.TestHooks.projectMemoryContext({
           projectID,
           sessionID,
           memoryToolAvailable: true,
@@ -486,14 +496,47 @@ describe("global KV prompt cache prefix architecture", () => {
         const transformed = await ProviderTransform.message(msgs, model, {})
         expect(transformed.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool"])
 
-        // Clearing the session snapshot (compaction / disposal) picks up Revision 2 cleanly
+        expect((await SessionLoop.TestHooks.projectMemoryContext(emptyInput)).text).toBe("")
+        const admitted = {
+          providerID: model.providerID, modelID: model.id, system0: composed[0]!, tools: {},
+        }
+        // An unchanged prefix created before ranges were recorded gains its
+        // binding on the first admitted step with known provenance.
+        SystemPrompt.recordActivePrefix(sessionID, admitted)
+        SystemPrompt.recordActivePrefix(sessionID, admitted, source)
+        SystemPrompt.recordActivePrefix(sessionID, admitted, source)
+        expect(SessionEventLog.list(sessionID, {
+          kinds: ["session_control"], controlKind: SystemPrompt.ACTIVE_PREFIX_CONTROL_KIND,
+        })).toHaveLength(2)
         MemoryInjection.clearSession(sessionID)
+        const reopened = await SessionLoop.TestHooks.projectMemoryContext({
+          projectID, sessionID, memoryToolAvailable: true,
+        })
+        expect(reopened.text).toBe(memTurn1)
+        const readWith = (memory: Record<string, unknown>, id = sessionID) =>
+          SessionLoop.TestHooks.projectMemoryContext({
+            sessionID: id, projectID, memoryToolAvailable: true,
+            config: Config.Info.parse({ experimental: { memory } }),
+          })
+        expect((await readWith({ enabled: false })).text).toBe("")
+        expect((await readWith({ auto_inject: false })).text).toContain("memory.project_read")
+        expect((await readWith({ token_budget: 100 })).text).toContain("Revision 2 updated facts.")
+        const sibling = await Session.create({ kind: "assistant", title: "Independent memory view" })
+        SystemPrompt.recordActivePrefix(sibling.id, admitted, source)
+        expect((await readWith({}, sibling.id)).text).toContain("Revision 2 updated facts.")
+        SystemPrompt.recordActivePrefix(sessionID, { ...admitted, system0: "Plugin-replaced prefix" }, source)
+        MemoryInjection.clearSession(sessionID)
+        expect((await readWith({})).text).toContain("Revision 2 updated facts.")
+        SystemPrompt.recordActivePrefix(sessionID, admitted, source)
+        MemoryInjection.clearSession(sessionID)
+        expect((await readWith({})).text).toBe(memTurn1)
+        SessionEventLog.append({ sessionID, kind: "compaction_checkpoint", refID: "next-window", payload: {} })
         const memAfterRefresh = await SessionLoop.TestHooks.projectMemoryContext({
           projectID,
           sessionID,
           memoryToolAvailable: true,
         })
-        expect(memAfterRefresh).toContain("Revision 2 updated facts.")
+        expect(memAfterRefresh.text).toContain("Revision 2 updated facts.")
       },
     })
   })

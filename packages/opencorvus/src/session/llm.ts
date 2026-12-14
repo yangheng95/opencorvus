@@ -94,6 +94,7 @@ export namespace LLM {
     runtimeSystemMode?: "complete"
     /** Caller already ran PromptAssembler (`assembleRequestSystemPrompt`) so `LLM.prepare` skips re-assembly. */
     systemPrecomposed?: boolean
+    projectMemorySource?: SystemPrompt.ProjectMemorySource
     /** Caller already resolved and policy-filtered tools (e.g. `ToolSurfaceResolver`) so `LLM.prepare` skips redundant re-filtering. */
     toolsPreResolved?: boolean
     /** Logical pre-join system blocks retained strictly for AgentTrace prompt-composition diagnostics. */
@@ -453,7 +454,7 @@ export namespace LLM {
                 modelID: input.model.id,
                 system0: stepSystem[0] ?? "",
                 tools: activeTools,
-              })
+              }, input.projectMemorySource)
             }
             return prepared
           },
