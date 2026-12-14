@@ -11,6 +11,7 @@ import { Token } from "../util/token"
 import { Log } from "../util/log"
 import { SessionProcessor } from "./processor"
 import { LLM } from "./llm"
+import { assembleRequestSystemPrompt } from "./prompt-assembler"
 import { collectLLMText } from "@/llm/activity"
 import { fn } from "@/util/fn"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -1644,19 +1645,22 @@ export namespace SessionCompaction {
     }
 
     let finalMessages: ModelMessage[]
+    let assembledSystemPrompt: string[] | undefined
     let compactionMode: "same-prefix" | "xml-single-pass" | "xml-chunked-map-reduce" = "same-prefix"
     let chunkCount = 1
     if (useSamePrefixRequest && samePrefixMessages) {
       finalMessages = samePrefixMessages
     } else {
       compactionMode = "xml-single-pass"
-      const systemPrompt = await LLM.composeSystem({
+      const systemPrompt = await assembleRequestSystemPrompt({
         agentID: agent.name,
         agent: runtimeAgent,
         model,
+        user: userMessage,
         sessionID: input.sessionID,
         system: [],
       })
+      assembledSystemPrompt = systemPrompt
       const singlePass = createCompactionTranscript(selected.head, prunedToolText).render({
         system: systemPrompt,
         promptText: staticPromptText,
@@ -1736,8 +1740,8 @@ export namespace SessionCompaction {
       ...(useSamePrefixRequest && prefixContext && Object.keys(prefixContext.tools).length > 0
         ? { toolChoice: "none" as const }
         : {}),
-      system: useSamePrefixRequest && prefixContext ? [prefixContext.system0] : [],
-      ...(useSamePrefixRequest ? { systemPrecomposed: true } : {}),
+      system: useSamePrefixRequest && prefixContext ? [prefixContext.system0] : (assembledSystemPrompt ?? []),
+      systemPrecomposed: Boolean((useSamePrefixRequest && prefixContext) || assembledSystemPrompt),
       messages: finalMessages,
       model,
       stopWhen: isStepCount(1),

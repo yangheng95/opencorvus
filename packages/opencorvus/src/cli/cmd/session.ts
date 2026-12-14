@@ -3,7 +3,7 @@ import { cmd } from "./cmd"
 import { Session } from "../../session"
 import { SessionContextDiagnostics } from "../../session/context-diagnostics"
 import { SessionEventLog } from "../../session/event-log"
-import { SessionHarnessDriver } from "../../session/harness-driver"
+import { Plugin } from "@/plugin"
 import { HarnessOpSchema } from "../../runtime/harness-protocol"
 import { SessionRewind } from "../../session/rewind"
 import fs from "node:fs/promises"
@@ -177,9 +177,15 @@ const SessionEventsCommand = cmd({
         describe: "continue streaming live committed events until interrupted or --idle-exit settles",
         default: false,
       })
+      .option("live", {
+        type: "boolean",
+        describe:
+          "stream real-time token deltas, tool progress, permission requests, and status transitions alongside committed events",
+        default: false,
+      })
       .option("idle-exit", {
         type: "boolean",
-        describe: "when paired with --follow, exit automatically once the session is no longer busy",
+        describe: "when paired with --follow or --live, exit automatically once the session is no longer busy",
         default: false,
       })
       .option("max-events", {
@@ -188,7 +194,18 @@ const SessionEventsCommand = cmd({
       }),
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
-      const port = SessionHarnessDriver.open(args.sessionID)
+      const port = await Plugin.openHarnessPort(args.sessionID)
+      if (args.live) {
+        for await (const frame of port.stream({
+          afterSeq: args.afterSeq,
+          follow: true,
+          stopWhenIdle: Boolean(args.idleExit),
+          maxEvents: args.maxEvents,
+        })) {
+          process.stdout.write(JSON.stringify(frame) + EOL)
+        }
+        return
+      }
       for await (const event of port.events({
         afterSeq: args.afterSeq,
         follow: Boolean(args.follow),
@@ -225,7 +242,8 @@ const SessionSubmitCommand = cmd({
         throw new Error(`Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
       }
       const op = HarnessOpSchema.parse(rawParsed)
-      const receipt = await SessionHarnessDriver.open(args.sessionID).submit(op)
+      const port = await Plugin.openHarnessPort(args.sessionID)
+      const receipt = await port.submit(op)
       process.stdout.write(JSON.stringify(receipt) + EOL)
     })
   },

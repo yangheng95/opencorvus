@@ -1,4 +1,4 @@
-import type { ModelMessage, StopCondition, Tool, ToolSet } from "ai"
+import type { ModelMessage, Tool, ToolSet } from "ai"
 import { copyToolCoordinationBindings, requiresSettledSiblings, toolExecutionModeOf } from "@/tool/execution-mode"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
@@ -25,16 +25,6 @@ export type CollectedToolCall = {
   toolName: string
   input: unknown
   stepKey?: string
-  providerMetadata?: Record<string, unknown>
-}
-
-export type CollectedReasoningPart = {
-  text: string
-  providerMetadata?: Record<string, unknown>
-}
-
-export type CollectedTextPart = {
-  text: string
   providerMetadata?: Record<string, unknown>
 }
 
@@ -176,6 +166,7 @@ export function startSpeculativeToolExecution(input: {
   return {
     promise,
     abort() {
+      input.externalAbort.removeEventListener("abort", onExternalAbort)
       if (!controller.signal.aborted) {
         controller.abort(new Error("Speculative read-only tool execution cancelled"))
       }
@@ -386,6 +377,7 @@ export async function executeCollectedToolCalls(input: {
           Promise.allSettled(pendingSpecs.map((spec) => spec.promise)),
           new Promise<void>((resolve) => {
             timer = setTimeout(resolve, 250)
+            ;(timer as { unref?: () => void }).unref?.()
           }),
         ])
       } finally {
@@ -393,132 +385,4 @@ export async function executeCollectedToolCalls(input: {
       }
     }
   }
-}
-
-export async function isStopConditionMet(
-  stopWhen: StopCondition<ToolSet> | Array<StopCondition<ToolSet>> | undefined,
-  completedStepCount: number,
-): Promise<boolean> {
-  if (!stopWhen) return true
-  const conditions = Array.isArray(stopWhen) ? stopWhen : [stopWhen]
-  if (conditions.length === 0) return true
-  const steps = Array.from({ length: completedStepCount }, () => ({}) as never)
-  for (const condition of conditions) {
-    if (await condition({ steps })) return true
-  }
-  return false
-}
-
-export async function buildFollowUpToolStepMessages(input: {
-  reasoning?: readonly CollectedReasoningPart[]
-  text?: string
-  textParts?: readonly CollectedTextPart[]
-  calls: readonly CollectedToolCall[]
-  outcomes: readonly ToolBatchCallOutcome[]
-  tools: ToolSet
-}): Promise<ModelMessage[]> {
-  const assistantContent: Array<
-    | { type: "reasoning"; text: string; providerOptions?: Record<string, unknown> }
-    | { type: "text"; text: string; providerOptions?: Record<string, unknown> }
-    | {
-        type: "tool-call"
-        toolCallId: string
-        toolName: string
-        input: unknown
-        providerOptions?: Record<string, unknown>
-      }
-  > = []
-  if (input.reasoning) {
-    for (const item of input.reasoning) {
-      if (!item.text && !item.providerMetadata) continue
-      assistantContent.push({
-        type: "reasoning",
-        text: item.text,
-        ...(item.providerMetadata ? { providerOptions: item.providerMetadata } : {}),
-      })
-    }
-  }
-  if (input.textParts && input.textParts.length > 0) {
-    for (const part of input.textParts) {
-      if (!part.text && !part.providerMetadata) continue
-      assistantContent.push({
-        type: "text",
-        text: part.text,
-        ...(part.providerMetadata ? { providerOptions: part.providerMetadata } : {}),
-      })
-    }
-  } else if (input.text) {
-    assistantContent.push({ type: "text", text: input.text })
-  }
-  const callMetadataByID = new Map<string, Record<string, unknown>>()
-  for (const call of input.calls) {
-    if (call.providerMetadata) {
-      callMetadataByID.set(call.toolCallId, call.providerMetadata)
-    }
-    assistantContent.push({
-      type: "tool-call",
-      toolCallId: call.toolCallId,
-      toolName: call.toolName,
-      input: call.input,
-      ...(call.providerMetadata ? { providerOptions: call.providerMetadata } : {}),
-    })
-  }
-
-  const toolContent: Array<{
-    type: "tool-result"
-    toolCallId: string
-    toolName: string
-    output:
-      | { type: "text"; value: string }
-      | { type: "json"; value: unknown }
-      | { type: "error-text"; value: string }
-      | Record<string, unknown>
-    providerOptions?: Record<string, unknown>
-  }> = []
-
-  for (const outcome of input.outcomes) {
-    const callProviderOptions = callMetadataByID.get(outcome.toolCallId)
-    if (outcome.status === "completed") {
-      const def = input.tools[outcome.toolName] as Tool | undefined
-      let modelOutput: Record<string, unknown>
-      if (typeof def?.toModelOutput === "function") {
-        modelOutput = (await def.toModelOutput({
-          toolCallId: outcome.toolCallId,
-          input: outcome.input,
-          output: outcome.output,
-        } as never)) as unknown as Record<string, unknown>
-      } else if (
-        outcome.output &&
-        typeof outcome.output === "object" &&
-        typeof (outcome.output as { output?: unknown }).output === "string"
-      ) {
-        modelOutput = { type: "text", value: (outcome.output as { output: string }).output }
-      } else if (typeof outcome.output === "string") {
-        modelOutput = { type: "text", value: outcome.output }
-      } else {
-        modelOutput = { type: "json", value: outcome.output ?? null }
-      }
-      toolContent.push({
-        type: "tool-result",
-        toolCallId: outcome.toolCallId,
-        toolName: outcome.toolName,
-        output: modelOutput,
-        ...(callProviderOptions ? { providerOptions: callProviderOptions } : {}),
-      })
-    } else {
-      const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
-      toolContent.push({
-        type: "tool-result",
-        toolCallId: outcome.toolCallId,
-        toolName: outcome.toolName,
-        output: { type: "error-text", value: message },
-        ...(callProviderOptions ? { providerOptions: callProviderOptions } : {}),
-      })
-    }
-  }
-
-  return [
-    { role: "assistant", content: assistantContent as never },
-    { role: "tool", content: toolContent as never },
-  ]
 }

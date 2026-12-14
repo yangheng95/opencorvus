@@ -397,9 +397,11 @@ export const BashTool = Tool.define("bash", async () => {
         assertToolExecutionDurations(Math.ceil(timeout + 100), ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS)
       let shouldAppendForegroundLifecycleHint = false
       let astParsed = false
+      let parsedWriteRedirectTargets: string[] = []
       const parsedInvocations = await shellCommandAnalysis(params.command, { shell })
         .then((analysis) => {
           astParsed = true
+          parsedWriteRedirectTargets = analysis.fileWriteRedirectTargets
           return analysis.invocations
         })
         .catch((error) => {
@@ -538,6 +540,19 @@ export const BashTool = Tool.define("bash", async () => {
           : executionCapsuleActive
             ? "execution-capsule"
             : (detectedSandboxBackend?.backend ?? "none")
+      const degradedShellOnHost =
+        sandboxPolicy.mode !== "full-access" &&
+        !executionCapsuleActive &&
+        (reusingPersistentShell
+          ? persistentSandboxBackend === "none"
+          : Sandbox.describeEnforcement(sandboxPolicy, detectedSandboxBackend).degradedShellOnHost)
+      if (degradedShellOnHost && parsedWriteRedirectTargets.length > 0) {
+        for (const rawTarget of parsedWriteRedirectTargets) {
+          if (!rawTarget || /[`$]/.test(rawTarget)) continue
+          const resolvedTarget = path.resolve(cwd, rawTarget)
+          Sandbox.assertFileWriteAllowed(sandboxPolicy, resolvedTarget)
+        }
+      }
       if (
         !reusingPersistentShell &&
         sandboxPolicy.mode !== "full-access" &&

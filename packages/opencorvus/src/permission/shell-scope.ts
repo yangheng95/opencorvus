@@ -391,15 +391,21 @@ export async function shellCommandAnalysis(
 ): Promise<{
   invocations: Array<{ executable: string; arguments: string[] }>
   hasFileWriteRedirect: boolean
+  fileWriteRedirectTargets: string[]
   safetyTier: ShellSafetyTier
 }> {
   const effectiveShell = options?.shell ?? Shell.acceptable()
   if (detectPersistentShellFlavor(effectiveShell) === "powershell") {
     const ps = parsePowerShellCommandAst(command)
     if (!ps.ok) throw new Error(`Permission PowerShell scope requires a syntactically valid static command: ${ps.reason}`)
+    const fileWriteRedirectTargets = ps.redirects
+      .filter((r) => r.isFileWrite)
+      .map((r) => stripQuotes(r.target).trim())
+      .filter((target) => target.length > 0)
     return {
       invocations: ps.invocations,
       hasFileWriteRedirect: ps.hasFileWriteRedirect,
+      fileWriteRedirectTargets,
       safetyTier: classifyShellSafety({
         invocations: ps.invocations,
         hasFileWriteRedirect: ps.hasFileWriteRedirect,
@@ -416,12 +422,23 @@ export async function shellCommandAnalysis(
       const tokens = commandTokens(node)
       return tokens.length > 0 ? [unwrapCommandWrappers(tokens)] : []
     })
-    const hasFileWriteRedirect = syntax.rootNode
-      .descendantsOfType("file_redirect")
-      .some((node) => Boolean(node?.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))))
+    const fileWriteRedirectTargets: string[] = []
+    let hasFileWriteRedirect = false
+    for (const node of syntax.rootNode.descendantsOfType("file_redirect")) {
+      if (!node) continue
+      const isWrite = node.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))
+      if (!isWrite) continue
+      hasFileWriteRedirect = true
+      const targetNode = node.namedChildren.filter((child): child is SyntaxNode => Boolean(child)).at(-1)
+      if (!targetNode) continue
+      const target = stripQuotes(targetNode.text).trim()
+      if (!target || target === "/dev/null" || target.startsWith("&")) continue
+      fileWriteRedirectTargets.push(target)
+    }
     return {
       invocations,
       hasFileWriteRedirect,
+      fileWriteRedirectTargets,
       safetyTier: classifyShellSafety({
         invocations,
         hasFileWriteRedirect,

@@ -727,9 +727,15 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
               },
             },
           })
+        },
+      })
 
-          const captureWire = async (providerID: string, modelID: string, profileID: "studio-full" | "cli-minimal") => {
-            process.env.OPENCORVUS_RUNTIME_PROFILE = profileID
+      const captureWire = async (providerID: string, modelID: string, profileID: "studio-full" | "cli-minimal") => {
+        await Instance.disposeAll()
+        process.env.OPENCORVUS_RUNTIME_PROFILE = profileID
+        return Instance.provide({
+          directory: project.path,
+          fn: async () => {
             let toolNames: string[] = []
             let system0 = ""
             using _spy = spyOn(Provider, "getLanguage").mockResolvedValue(
@@ -771,28 +777,28 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
               parts: [{ type: "text", text: "hi" }],
             })
             return { toolNames, system0 }
-          }
+          },
+        })
+      }
 
-          const deepseekFull = await captureWire("deepseek", "deepseek-reasoner", "studio-full")
-          expect(deepseekFull.toolNames).toEqual(
-            [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort(),
-          )
-          expect(deepseekFull.system0).toContain("Deferred authorized tools")
-          expect(deepseekFull.system0).toContain("apply_patch")
+      const deepseekFull = await captureWire("deepseek", "deepseek-reasoner", "studio-full")
+      expect(deepseekFull.toolNames).toEqual(
+        [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort(),
+      )
+      expect(deepseekFull.system0).toContain("Deferred authorized tools")
+      expect(deepseekFull.system0).toContain("apply_patch")
 
-          const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner", "cli-minimal")
-          expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "process", "read", "search_code", "write"])
-          expect(deepseekMinimal.system0).toContain(
-            "The tools declared in your active tool definitions are the complete callable surface for this role.",
-          )
+      const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner", "cli-minimal")
+      expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "process", "read", "search_code", "write"])
+      expect(deepseekMinimal.system0).toContain(
+        "The tools declared in your active tool definitions are the complete callable surface for this role.",
+      )
 
-          const gpt5Minimal = await captureWire("openai", "gpt-5.4", "cli-minimal")
-          expect(gpt5Minimal.toolNames).toEqual(["apply_patch", "bash", "glob", "process", "read", "search_code", "write"])
-          expect(gpt5Minimal.system0).toContain(
-            "The tools declared in your active tool definitions are the complete callable surface for this role.",
-          )
-        },
-      })
+      const gpt5Minimal = await captureWire("openai", "gpt-5.4", "cli-minimal")
+      expect(gpt5Minimal.toolNames).toEqual(["apply_patch", "bash", "glob", "process", "read", "search_code", "write"])
+      expect(gpt5Minimal.system0).toContain(
+        "The tools declared in your active tool definitions are the complete callable surface for this role.",
+      )
     } finally {
       if (prevProfile === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
       else process.env.OPENCORVUS_RUNTIME_PROFILE = prevProfile

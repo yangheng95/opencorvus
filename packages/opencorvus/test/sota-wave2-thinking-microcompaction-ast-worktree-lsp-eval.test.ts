@@ -13,7 +13,6 @@ import { canonicalShellScope, shellCommandAnalysis } from "@/permission/shell-sc
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
-import { buildFollowUpToolStepMessages } from "@/runtime/tool-pipeline"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import { Message } from "@/session/message"
@@ -71,7 +70,7 @@ afterEach(async () => {
 })
 
 describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-Compaction / AST / Worktree, P2 LSP & Scorecard)", () => {
-  test("1. [P0-1] buildFollowUpToolStepMessages preserves reasoning + tool signatures byte-identically to SQLite Message.toModelMessages and DeepSeek/Kimi interleavedReasoning", async () => {
+  test("1. [P0-1] SQLite Message.toModelMessages preserves reasoning + tool signatures as the single continuation source and normalizes DeepSeek/Kimi interleavedReasoning", async () => {
     await using project = await memoryProject("wave2-p0-thinking-continuity")
     await Instance.provide({
       directory: project.path,
@@ -82,36 +81,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           npm: "@ai-sdk/anthropic",
         })
 
-        // Construct inline Step-2 messages via buildFollowUpToolStepMessages
-        const inlineFollowUp = await buildFollowUpToolStepMessages({
-          reasoning: [
-            {
-              text: "Let me inspect src/index.ts first.",
-              providerMetadata: { anthropic: { signature: "crypto_sig_step_1" } },
-            },
-          ],
-          textParts: [{ text: "Reading src/index.ts." }],
-          calls: [
-            {
-              toolCallId: "call_step_1",
-              toolName: "read",
-              input: { filePath: "src/index.ts" },
-              providerMetadata: { google: { thoughtSignature: "gemini_thought_sig_1" } },
-            },
-          ],
-          outcomes: [
-            {
-              status: "completed",
-              toolCallId: "call_step_1",
-              toolName: "read",
-              input: { filePath: "src/index.ts" },
-              output: { output: "export const version = 2" },
-            },
-          ],
-          tools: {},
-        })
-
-        // Persist the exact same turn in SQLite and reload via Message.toModelMessages
+        // Persist a reasoning + tool-call step in SQLite and reload via Message.toModelMessages
         const session = await Session.create({ kind: "assistant", title: "Thinking byte-identity" })
         const now = Date.now()
         const userID = Identifier.ascending("message")
@@ -207,8 +177,42 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
 
         const persisted = await Session.messages({ sessionID: session.id })
         const reloadedModelMsgs = await Message.toModelMessages(persisted, claudeModel)
-        // Slice off leading user message to compare the [assistant, tool] pair directly
-        expect(inlineFollowUp).toEqual(reloadedModelMsgs.slice(1))
+        const followUpPair = reloadedModelMsgs.slice(1)
+        expect(followUpPair).toEqual([
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "reasoning",
+                text: "Let me inspect src/index.ts first.",
+                providerOptions: { anthropic: { signature: "crypto_sig_step_1" } },
+              },
+              {
+                type: "text",
+                text: "Reading src/index.ts.",
+              },
+              {
+                type: "tool-call",
+                toolCallId: "call_step_1",
+                toolName: "read",
+                input: { filePath: "src/index.ts" },
+                providerOptions: { google: { thoughtSignature: "gemini_thought_sig_1" } },
+              },
+            ],
+          },
+          {
+            role: "tool",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "call_step_1",
+                toolName: "read",
+                output: { type: "text", value: "export const version = 2" },
+                providerOptions: { google: { thoughtSignature: "gemini_thought_sig_1" } },
+              },
+            ],
+          },
+        ])
 
         // Verify DeepSeek Reasoner & Kimi K2 Thinking interleaved reasoning normalization
         const deepseekModel = makeModel({
@@ -228,7 +232,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           { role: "user" as const, content: "Hi" },
           { role: "assistant" as const, content: [{ type: "text" as const, text: "Hello!" }] },
           { role: "user" as const, content: "Check file" },
-          ...inlineFollowUp,
+          ...followUpPair,
         ]
         const dsNormalized = await ProviderTransform.message(plainAndToolHistory, deepseekModel, {})
         // Plain text assistant turn has no bogus empty reasoning_content injected

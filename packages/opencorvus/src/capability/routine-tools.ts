@@ -20,28 +20,38 @@ export {
 export type RoutineEditToolModelHint = {
   readonly id: string
   readonly providerID?: string
+  readonly family?: string
   readonly api?: { readonly id?: string }
+  readonly options?: Readonly<Record<string, unknown>>
 }
 
 /**
- * Select the single primary file-editing primitive for Revision 0 based on model family:
- * - OpenAI GPT-4.1 / GPT-5 / GPT-6 / Codex / o1 / o3 / o4 (excluding gpt-4o / gpt-4-turbo / oss) -> `apply_patch`
+ * Select the single primary file-editing primitive for Revision 0 based on
+ * explicit model metadata override (`options.preferred_edit_tool`) or model
+ * family:
+ * - Explicit `model.options.preferred_edit_tool` (`"apply_patch"` | `"edit"`) wins.
+ * - OpenAI GPT-4.1 / GPT-5+ / Codex / o1 / o3+ (excluding gpt-4o / gpt-4-turbo / oss) -> `apply_patch`
  * - Claude / DeepSeek / Gemini / Qwen / all other models -> `edit`
  *
  * The secondary edit tool remains authorized in the role's harness grants and is
  * indexed in zero-schema `deferredRoutineToolNames` for 1-step on-demand reveal.
  */
 export function preferredPrimaryEditToolForModel(model: RoutineEditToolModelHint): "apply_patch" | "edit" {
+  const explicit = model.options?.preferred_edit_tool
+  if (explicit === "apply_patch" || explicit === "edit") {
+    return explicit
+  }
   const raw = `${model.api?.id || model.id}`.toLowerCase()
   const stripped = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw
+  const family = (model.family ?? "").toLowerCase()
   if (stripped.includes("oss") || stripped.startsWith("gpt-4o") || stripped.startsWith("gpt-4-turbo")) {
     return "edit"
   }
-  if (
-    stripped.includes("codex") ||
-    /^gpt-(?:4\.1|5|6)(?:$|[.\-_])/.test(stripped) ||
-    /^o[134](?:$|[.\-_])/.test(stripped)
-  ) {
+  const matchesApplyPatchFamily = (name: string) =>
+    name.includes("codex") ||
+    /^gpt-(?:4\.1|[5-9]|\d{2,})(?:$|[.\-_])/.test(name) ||
+    /^o(?:1|[3-9]|\d{2,})(?:$|[.\-_])/.test(name)
+  if (matchesApplyPatchFamily(stripped) || (family.length > 0 && matchesApplyPatchFamily(family))) {
     return "apply_patch"
   }
   return "edit"

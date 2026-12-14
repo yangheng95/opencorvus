@@ -98,7 +98,7 @@ import {
 } from "@/capability/reveal-receipt"
 import { CAPABILITY_SEARCH_TOOL_ID } from "@/tool/capability-search"
 import { routineToolRefs } from "@/capability/routine-tools"
-import { isExtensionToolProviderWithDynamicTools, resolveRuntimeProfile } from "@/runtime/extension-host"
+import { isExtensionToolProviderWithDynamicTools } from "@/runtime/extension-host"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -109,6 +109,7 @@ import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
 import {
   bindToolExecutionMode,
   bindToolRepeatCallPolicy,
+  bindToolSelfCommittedCompletion,
   copyToolCoordinationBindings,
   ToolTurnExecutionCoordinator,
   toolDecisionDeclarationOf,
@@ -817,6 +818,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         : never
       executionMode?: ToolExecutionModeDeclaration
       repeatCallPolicy?: ToolRepeatCallPolicyResolver
+      selfCommittedCompletion?: boolean
     },
     options: { declaredRuntimeFinalization?: boolean; bind?: boolean } = {},
   ) => {
@@ -922,6 +924,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     )
     if (item.repeatCallPolicy) {
       bindToolRepeatCallPolicy(preparedRegistryTool as object, item.repeatCallPolicy)
+    }
+    if (item.selfCommittedCompletion) {
+      bindToolSelfCommittedCompletion(preparedRegistryTool as object, true)
     }
     if (options.bind !== false) {
       admitProviderToolName(
@@ -1247,7 +1252,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   // Phase A: Immutable permanent base tools in deterministic canonical order.
   const explicitProductionSkillNames = visibleChatSkillNames(input.messages)
-  const runtimeProfile = resolveRuntimeProfile()
+  const runtimeProfile = Plugin.activeRuntimeProfile()
   const permanentRefs = routineToolRefs({
     harness: executionHarnessProjection,
     visibleToolIDs: visibleOccurrenceToolIDs,

@@ -28,6 +28,7 @@ import {
   type LLMActivityRun,
 } from "@/llm/activity"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
+import { isSelfCommittedCompletionTool, isSelfCommittedToolMetadata } from "@/tool/execution-mode"
 import {
   ToolPersistenceConvergenceFailure,
   failureOccurrenceAnchor,
@@ -41,14 +42,10 @@ import {
 import { toolResultControl, toolResultDisposition, type ToolResultControl } from "./tool-result-control"
 import { parsePartialJson } from "ai"
 import {
-  buildFollowUpToolStepMessages,
   createToolExecutionBatchMonitor,
   executeCollectedToolCalls,
-  isStopConditionMet,
   projectWireToolsForStream,
   startSpeculativeToolExecution,
-  type CollectedReasoningPart,
-  type CollectedTextPart,
   type CollectedToolCall,
   type SpeculativeToolExecution,
   type ToolExecutionBatchMonitor,
@@ -716,33 +713,38 @@ export namespace SessionProcessor {
     const priorToolPart = async (toolCallID: string): Promise<Message.ToolPart | undefined> =>
       toolcalls[toolCallID] ?? (await persistedToolPart(toolCallID))
 
-    const preserveCompletedCapabilitySearch = (
+    const preserveSelfCommittedToolPart = (
       part: Message.ToolPart | undefined,
       toolName: string,
       toolInput?: unknown,
+      toolDef?: object,
     ): Message.ToolPart | undefined => {
       if (!part || part.state.status !== "completed") return undefined
-      if (part.tool !== "capability_search" && toolName !== "capability_search") return undefined
-      if (part.tool !== "capability_search" || toolName !== "capability_search") {
-        throw new Error(`Capability search call ${part.callID} changed Tool identity from ${part.tool} to ${toolName}.`)
+      const partSelfCommitted = isSelfCommittedToolMetadata(part.state.metadata)
+      const toolSelfCommitted = isSelfCommittedCompletionTool(toolDef)
+      if (!partSelfCommitted && !toolSelfCommitted) return undefined
+      if (part.tool !== toolName) {
+        throw new Error(`Self-committed Tool call ${part.callID} changed Tool identity from ${part.tool} to ${toolName}.`)
       }
       if (
         toolInput !== undefined &&
         canonicalJSONValue(part.state.input) !== canonicalJSONValue(cloneToolInputForPersistence(toolInput))
       ) {
-        throw new Error(`Capability search call ${part.callID} changed persisted input during replay.`)
+        throw new Error(`Self-committed Tool call ${part.callID} changed persisted input during replay.`)
       }
       return part
     }
 
-    const confirmCapabilitySearchCompletion = (
+    const confirmSelfCommittedCompletion = (
       part: Message.ToolPart,
       value: {
         input?: unknown
         output: { output: string; title: string; metadata: Record<string, unknown> }
       },
+      toolDef?: object,
     ): boolean => {
-      if (part.state.status !== "completed" || part.tool !== "capability_search") return false
+      if (part.state.status !== "completed") return false
+      if (!isSelfCommittedToolMetadata(part.state.metadata) && !isSelfCommittedCompletionTool(toolDef)) return false
       const resolvedInput = value.input === undefined ? part.state.input : cloneToolInputForPersistence(value.input)
       if (
         canonicalJSONValue(part.state.input) !== canonicalJSONValue(resolvedInput) ||
@@ -750,7 +752,7 @@ export namespace SessionProcessor {
         part.state.title !== value.output.title ||
         canonicalJSONValue(part.state.metadata) !== canonicalJSONValue(value.output.metadata)
       ) {
-        throw new Error(`Capability search call ${part.callID} replay result changed after its CAS completion.`)
+        throw new Error(`Self-committed Tool call ${part.callID} replay result changed after its CAS completion.`)
       }
       return true
     }
@@ -912,6 +914,7 @@ export namespace SessionProcessor {
         }
       },
       onPartCreated: (partID: string) => void = () => {},
+      toolDef?: object,
     ): Promise<ToolResultControl | undefined> => {
       const metadata = value.output.metadata
       const control = toolResultControl(metadata)
@@ -921,11 +924,11 @@ export namespace SessionProcessor {
         : []
       const alreadyCommitted = await withToolPartLock(value.toolCallId, async () => {
         const persisted = await persistedToolPart(value.toolCallId)
-        const match =
-          persisted?.tool === "capability_search" && persisted.state.status === "completed"
-            ? persisted
-            : (toolcalls[value.toolCallId] ?? persisted)
-        if (match && confirmCapabilitySearchCompletion(match, value)) {
+        const persistedSelfCommitted =
+          persisted?.state.status === "completed" &&
+          (isSelfCommittedToolMetadata(persisted.state.metadata) || isSelfCommittedCompletionTool(toolDef))
+        const match = persistedSelfCommitted ? persisted : (toolcalls[value.toolCallId] ?? persisted)
+        if (match && confirmSelfCommittedCompletion(match, value, toolDef)) {
           delete toolcalls[value.toolCallId]
           return true
         }
@@ -987,7 +990,7 @@ export namespace SessionProcessor {
       async ensureToolPart(toolCallID: string, toolName: string, toolInput: Record<string, unknown>) {
         return withToolPartLock(toolCallID, async () => {
           const existing = await priorToolPart(toolCallID)
-          const committed = preserveCompletedCapabilitySearch(existing, toolName, toolInput)
+          const committed = preserveSelfCommittedToolPart(existing, toolName, toolInput)
           if (committed) {
             toolcalls[toolCallID] = committed
             return committed
@@ -1426,30 +1429,27 @@ export namespace SessionProcessor {
             }
 
             const wireTools = projectWireToolsForStream(streamInput.tools)
-            let currentMessages = [...streamInput.messages]
-            let inlineStepIndex = 0
+            const stepMessages = [...streamInput.messages]
             let nextStepSequence = 0
 
-            while (true) {
-              attemptScopes.clear()
-              let pendingBatchToolCalls: CollectedToolCall[] = []
-              let streamSettledToolCallIDs = new Set<string>()
-              let stepTextBuffer = ""
-              let stepReasoningParts: CollectedReasoningPart[] = []
-              let stepTextParts: CollectedTextPart[] = []
-              let deferredStepFinish:
-                | {
-                    reason: string
-                    tokens: Message.StepFinishPart["tokens"]
-                    cost: number
-                    billing?: Message.StepFinishPart["billing"]
-                  }
-                | undefined
-              let lastStepKey: string | undefined
-              let lastAttemptNumber = 0
+            attemptScopes.clear()
+            let pendingBatchToolCalls: CollectedToolCall[] = []
+            let streamSettledToolCallIDs = new Set<string>()
+            let deferredStepFinish:
+              | {
+                  reason: string
+                  tokens: Message.StepFinishPart["tokens"]
+                  cost: number
+                  billing?: Message.StepFinishPart["billing"]
+                }
+              | undefined
+            let lastStepKey: string | undefined
+            let lastAttemptNumber = 0
 
-              // Phase 1: Pure LLM streaming (wire tools omit `.execute`, so zero local side effects start mid-stream).
-              await withLLMActivity(
+            // Single authoritative provider step (multi-step continuation is owned exclusively
+            // by AgentLoop via persisted SQLite messages and Message.toModelMessages).
+            // Phase 1: Pure LLM streaming (wire tools omit `.execute`, so zero local side effects start mid-stream).
+            await withLLMActivity(
                 {
                   sessionID: input.sessionID,
                   provider: input.model.providerID,
@@ -1461,9 +1461,6 @@ export namespace SessionProcessor {
                   abortSpeculativeExecutions()
                   pendingBatchToolCalls = []
                   streamSettledToolCallIDs = new Set()
-                  stepTextBuffer = ""
-                  stepReasoningParts = []
-                  stepTextParts = []
                   deferredStepFinish = undefined
                   lastStepKey = undefined
                   lastAttemptNumber = run.attempt
@@ -1537,7 +1534,7 @@ export namespace SessionProcessor {
                   }
                   const request = await LLM.prepare({
                     ...streamInput,
-                    messages: currentMessages,
+                    messages: stepMessages,
                     abort: run.signal,
                     activity,
                     tools: wireTools,
@@ -1552,7 +1549,7 @@ export namespace SessionProcessor {
                           type: "step-start",
                         })
                         const stepState: PreparedStepState = {
-                          stepKey: `${input.assistantMessage.id}:${run.attempt}:${nextStepSequence++}`,
+                          stepKey: `${input.assistantMessage.id}:${stepStartPartID}:${run.attempt}:${nextStepSequence++}`,
                         }
                         preparedSteps.push(stepState)
                         activeStepState = stepState
@@ -1643,10 +1640,6 @@ export namespace SessionProcessor {
                             }
                             if (value.providerMetadata) part.metadata = value.providerMetadata
                             await Session.updatePartWithSignal(run.signal, part)
-                            stepReasoningParts.push({
-                              text: part.text,
-                              ...(part.metadata ? { providerMetadata: part.metadata } : {}),
-                            })
                             delete reasoningMap[value.id]
                             semanticChunkAccepted = true
                           } else {
@@ -1672,7 +1665,12 @@ export namespace SessionProcessor {
                           }
                           await withToolPartLock(toolCallID, async () => {
                             const existing = await priorToolPart(toolCallID)
-                            const committed = preserveCompletedCapabilitySearch(existing, value.toolName)
+                            const committed = preserveSelfCommittedToolPart(
+                              existing,
+                              value.toolName,
+                              undefined,
+                              streamInput.tools[value.toolName] as object | undefined,
+                            )
                             if (committed) return committed
                             const start = existing ? toolStartTime(existing) : Date.now()
                             const part = await Session.updatePartWithSignal(run.signal, {
@@ -1757,7 +1755,12 @@ export namespace SessionProcessor {
                           const persistedToolInput = cloneToolInputForPersistence(value.input)
                           await withToolPartLock(value.toolCallId, async () => {
                             const match = await priorToolPart(value.toolCallId)
-                            const committed = preserveCompletedCapabilitySearch(match, value.toolName, persistedToolInput)
+                            const committed = preserveSelfCommittedToolPart(
+                              match,
+                              value.toolName,
+                              persistedToolInput,
+                              streamInput.tools[value.toolName] as object | undefined,
+                            )
                             if (committed) return committed
                             if (match?.state.status === "pending") trackCreatedPart(run.attempt, match.id)
                             trackToolCall(run.attempt, value.toolCallId)
@@ -1835,7 +1838,7 @@ export namespace SessionProcessor {
                                   startSpeculativeToolExecution({
                                     call: collectedCall,
                                     execute,
-                                    messages: currentMessages,
+                                    messages: stepMessages,
                                     externalAbort: input.abort,
                                   }),
                                 )
@@ -2017,7 +2020,6 @@ export namespace SessionProcessor {
                         case "text-delta":
                           if (currentText && value.id === currentTextStreamID) {
                             currentText.text += value.text
-                            stepTextBuffer += value.text
                             if (value.providerMetadata) currentText.metadata = value.providerMetadata
                             scheduleStreamedPartFlush(run.signal)
                             await Session.updatePartDeltaWithSignal(run.signal, {
@@ -2058,10 +2060,6 @@ export namespace SessionProcessor {
                             if (value.providerMetadata) currentText.metadata = value.providerMetadata
 
                             await Session.updatePartWithSignal(run.signal, currentText)
-                            stepTextParts.push({
-                              text: currentText.text,
-                              ...(currentText.metadata ? { providerMetadata: currentText.metadata } : {}),
-                            })
                             semanticChunkAccepted = true
                             currentText = undefined
                             currentTextStreamID = undefined
@@ -2142,10 +2140,6 @@ export namespace SessionProcessor {
                       part.text = part.text.trimEnd()
                       part.time = { ...part.time, end: Date.now() }
                       await Session.updatePartWithSignal(run.signal, part)
-                      stepReasoningParts.push({
-                        text: part.text,
-                        ...(part.metadata ? { providerMetadata: part.metadata } : {}),
-                      })
                       delete reasoningMap[reasoningID]
                     }
                   }
@@ -2155,10 +2149,6 @@ export namespace SessionProcessor {
                     currentText.text = currentText.text.trimEnd()
                     currentText.time = { ...time, end: Date.now() }
                     await Session.updatePartWithSignal(run.signal, currentText)
-                    stepTextParts.push({
-                      text: currentText.text,
-                      ...(currentText.metadata ? { providerMetadata: currentText.metadata } : {}),
-                    })
                     currentText = undefined
                     currentTextStreamID = undefined
                   }
@@ -2209,17 +2199,13 @@ export namespace SessionProcessor {
                 },
               )
 
-              if (requestDeferred) {
-                abortSpeculativeExecutions()
-                break
-              }
-
               // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
-              const batchCalls = pendingBatchToolCalls.filter((call) => !streamSettledToolCallIDs.has(call.toolCallId))
+              const batchCalls = requestDeferred
+                ? []
+                : pendingBatchToolCalls.filter((call) => !streamSettledToolCallIDs.has(call.toolCallId))
               if (batchCalls.length === 0) {
                 abortSpeculativeExecutions()
-                break
-              }
+              } else {
 
               let stepPreSnapshot: string | undefined
               let stepSnapshotTracked = false
@@ -2258,7 +2244,7 @@ export namespace SessionProcessor {
                 batchResult = await executeCollectedToolCalls({
                   calls: batchCalls,
                   tools: streamInput.tools,
-                  messages: currentMessages,
+                  messages: stepMessages,
                   monitor: batchMonitor,
                   externalAbort: input.abort,
                   speculativeExecutions: speculativeStepExecutions,
@@ -2317,9 +2303,12 @@ export namespace SessionProcessor {
                         toolCallId: call.toolCallId,
                       })
                     }
-                    let persistedOutput = advisory ? withSystemReminder(output.output, advisory) : output.output
+                    const toolDef = streamInput.tools[call.toolName] as object | undefined
+                    const selfCommitted =
+                      isSelfCommittedCompletionTool(toolDef) || isSelfCommittedToolMetadata(output.metadata)
+                    let persistedOutput = !selfCommitted && advisory ? withSystemReminder(output.output, advisory) : output.output
                     let persistedMetadata = output.metadata
-                    if (advisory && guardDecision) {
+                    if (!selfCommitted && advisory && guardDecision) {
                       const guardTelemetry: RepeatCallGuardTelemetry = {
                         action: "advisory",
                         count: guardDecision.count,
@@ -2334,7 +2323,7 @@ export namespace SessionProcessor {
                     // persist the date update once on this settled ToolPart so UI, later
                     // steps, and compaction share one append-only record.
                     let recordedCalendar = false
-                    if (!calendarRecordedThisStep) {
+                    if (!selfCommitted && !calendarRecordedThisStep) {
                       const calendarUpdate = SessionRuntimeContext.pendingCalendarUpdate(input.sessionID)
                       if (calendarUpdate) {
                         calendarRecordedThisStep = true
@@ -2349,7 +2338,7 @@ export namespace SessionProcessor {
                       }
                     }
                     let recordedSkillCatalog = false
-                    if (!skillCatalogRecordedThisStep && input.resolvePendingSkillCatalogUpdate) {
+                    if (!selfCommitted && !skillCatalogRecordedThisStep && input.resolvePendingSkillCatalogUpdate) {
                       const skillUpdate = await input.resolvePendingSkillCatalogUpdate()
                       if (skillUpdate) {
                         skillCatalogRecordedThisStep = true
@@ -2379,6 +2368,7 @@ export namespace SessionProcessor {
                         },
                       },
                       (partID) => trackCreatedPart(lastAttemptNumber, partID),
+                      toolDef,
                     )
                     applyToolResultControl(control)
                     if (!advisory && !recordedCalendar && !recordedSkillCatalog) return undefined
@@ -2494,21 +2484,7 @@ export namespace SessionProcessor {
                 }
                 snapshot = undefined
               }
-
-              inlineStepIndex += 1
-              if (needsCompaction || parkAfterToolResult || coordinationHandoff) break
-              if (await isStopConditionMet(streamInput.stopWhen, inlineStepIndex)) break
-
-              const followUp = await buildFollowUpToolStepMessages({
-                reasoning: stepReasoningParts,
-                textParts: stepTextParts,
-                text: stepTextBuffer.trimEnd() || undefined,
-                calls: batchCalls,
-                outcomes: batchResult.outcomes,
-                tools: streamInput.tools,
-              })
-              currentMessages = [...currentMessages, ...followUp]
-            }
+              }
           } catch (e: any) {
             abortSpeculativeExecutions()
             // withLLMActivity rethrows LLMActivityError only after exhausting

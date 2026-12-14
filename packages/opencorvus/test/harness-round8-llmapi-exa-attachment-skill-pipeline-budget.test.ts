@@ -9,7 +9,6 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import {
-  buildFollowUpToolStepMessages,
   createToolExecutionBatchMonitor,
   executeCollectedToolCalls,
   startSpeculativeToolExecution,
@@ -367,15 +366,10 @@ describe("Harness Round 8: LLM Proxy, Exa Sandbox/Abort, Bounded Attachments, Sk
       })
       expect(errorsRecorded[0]).toContain(`Tool "unmounted_tool" is not available`)
 
-      // Verify 1:1 tool_call <-> tool_result pairing in follow-up messages.
-      const followUp = await buildFollowUpToolStepMessages({
-        calls,
-        outcomes: result.outcomes,
-        tools,
-      })
-      const toolMessage = followUp[1] as { role: string; content: Array<{ toolCallId: string; output: { type: string } }> }
-      expect(toolMessage.content.map((item) => item.toolCallId)).toEqual(["call_missing", "call_ok"])
-      expect(toolMessage.content[0]!.output.type).toBe("error-text")
+      // Verify 1:1 tool_call <-> outcome pairing in batch execution results.
+      expect(result.outcomes.map((item) => item.toolCallId)).toEqual(["call_missing", "call_ok"])
+      expect(result.outcomes[0]!.status).toBe("error")
+      expect(result.outcomes[1]!.status).toBe("completed")
 
       // Verify leftover speculative execution in finally settles before executeCollectedToolCalls resolves.
       speculativeSettledBeforeReturn = false

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { stepCountIs } from "ai"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
@@ -285,7 +284,14 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
           "Mutating then read-only step",
         )
         const abort = new AbortController().signal
-        const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
+        const processor = SessionProcessor.create({
+          assistantMessage: assistant,
+          sessionID: session.id,
+          model,
+          abort,
+          retainAssistantOnToolContinuation: true,
+          retainAssistantForNextProviderStep: () => true,
+        })
 
         const trackSpy = spyOn(Snapshot, "track")
         const patchSpy = spyOn(Snapshot, "patch")
@@ -345,7 +351,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
         })
 
         try {
-          const outcome = await processor.process({
+          const outcome1 = await processor.process({
             user,
             agentID: "coding",
             agent,
@@ -354,7 +360,22 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
             system: [],
             messages: [],
             tools: { write: writeTool as never },
-            stopWhen: stepCountIs(2),
+            model,
+          })
+          expect({ outcome: outcome1, finish: assistant.finish, error: assistant.error }).toEqual({
+            outcome: "continue",
+            finish: "tool-calls",
+            error: undefined,
+          })
+          const outcome = await processor.process({
+            user,
+            agentID: "coding",
+            agent,
+            abort,
+            sessionID: session.id,
+            system: [],
+            messages: await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model),
+            tools: { write: writeTool as never },
             model,
           })
           expect({ outcome, error: assistant.error }).toEqual({ outcome: "continue", error: undefined })

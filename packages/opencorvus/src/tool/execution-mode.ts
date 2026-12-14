@@ -6,10 +6,13 @@ type ToolExecutionModeResolver = (args: unknown) => ToolExecutionMode
 // Their invocation still takes the coordinator's serialized slot.
 export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionModeResolver | "after_siblings"
 
+export const TOOL_SELF_COMMITTED_METADATA_KEY = "_tool_self_committed" as const
+
 interface ToolCoordinationMeta {
   executionMode?: ToolExecutionModeDeclaration
   decision?: ToolDecisionDeclaration
   repeatCallPolicy?: ToolRepeatCallPolicyResolver
+  selfCommittedCompletion?: boolean
 }
 
 const coordinationMetaByTool = new WeakMap<object, ToolCoordinationMeta>()
@@ -113,6 +116,26 @@ export function toolRepeatCallPolicyOf(
 ): ToolRepeatCallPolicy | undefined {
   if (!tool) return undefined
   return coordinationMetaByTool.get(tool)?.repeatCallPolicy?.(context)
+}
+
+/**
+ * Mark a tool whose `execute()` commits its own completed `ToolPart` via CAS
+ * before returning to `SessionProcessor` (e.g. monotonic capability reveal).
+ * Enables generic replay-idempotent completion verification without hardcoding
+ * tool names in the session processor.
+ */
+export function bindToolSelfCommittedCompletion<T extends object>(tool: T, selfCommitted = true): T {
+  ensureCoordinationMeta(tool).selfCommittedCompletion = selfCommitted
+  return tool
+}
+
+export function isSelfCommittedCompletionTool(tool: object | undefined): boolean {
+  if (!tool) return false
+  return coordinationMetaByTool.get(tool)?.selfCommittedCompletion === true
+}
+
+export function isSelfCommittedToolMetadata(metadata: Record<string, unknown> | undefined): boolean {
+  return metadata?.[TOOL_SELF_COMMITTED_METADATA_KEY] === true
 }
 
 /** Carry all coordination bindings onto a wrapped Tool in one atomic copy. */

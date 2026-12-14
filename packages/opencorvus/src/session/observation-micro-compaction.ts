@@ -49,6 +49,11 @@ export namespace SessionObservationMicroCompactor {
     readonly totalMaskedCount: number
     readonly charsSavedThisBatch: number
     readonly cutoffMessageID?: string
+    /**
+     * When `deferCommit: true` is passed and a new batch is latched, invokes the
+     * durable `SessionEventLog.append` commit once the turn is admitted.
+     */
+    readonly commit?: () => void
   }
 
   /**
@@ -213,6 +218,12 @@ export namespace SessionObservationMicroCompactor {
     systemTokens?: number
     promptGeneration?: string
     policy?: ToolContextPruning.Policy
+    /**
+     * When true, computes the projected messages in memory without immediately
+     * appending to `SessionEventLog`; the caller invokes `result.commit?.()`
+     * once the provider turn is admitted (preventing phantom events on pre-admission defer/abort).
+     */
+    deferCommit?: boolean
   }): MicroCompactionResult {
     const policy = input.policy ? ToolContextPruning.Policy.parse(input.policy) : DEFAULT_POLICY
     const latchedReceipts = loadLatchedReceipts(input.sessionID)
@@ -250,6 +261,7 @@ export namespace SessionObservationMicroCompactor {
     let newlyMaskedCount = 0
     let charsSavedThisBatch = 0
     let cutoffMessageID: string | undefined
+    let pendingCommit: (() => void) | undefined
 
     if (totalEstimatedTokens >= triggerTokens) {
       const preserveRecentTokens = ContextBudget.preserveRecent({
@@ -312,38 +324,50 @@ export namespace SessionObservationMicroCompactor {
         }
 
         if (candidateReceipts.size > 0 && candidateCharsSaved >= MIN_BATCH_SAVINGS_CHARS && lastColdMessageID) {
-          cutoffMessageID = lastColdMessageID
+          const committedCutoffID = lastColdMessageID
+          cutoffMessageID = committedCutoffID
           newlyMaskedCount = candidateReceipts.size
           charsSavedThisBatch = candidateCharsSaved
-          SessionEventLog.append({
-            sessionID: input.sessionID,
-            kind: "session_control",
-            refID: cutoffMessageID,
-            payload: {
-              control_kind: CONTROL_KIND,
-              cutoff_message_id: cutoffMessageID,
-              prompt_generation: promptGeneration,
-              part_count: newlyMaskedCount,
-              chars_saved: charsSavedThisBatch,
-              estimated_tokens_before: totalEstimatedTokens,
-              trigger_tokens: triggerTokens,
-              usable_budget_tokens: usableBudget,
-              policy,
-              receipts: Object.fromEntries(candidateReceipts),
-            },
-            timeCreated: now,
-          })
+          const serializedReceipts = Object.fromEntries(candidateReceipts)
+          let committed = false
+          const commitBatch = () => {
+            if (committed) return
+            committed = true
+            SessionEventLog.append({
+              sessionID: input.sessionID,
+              kind: "session_control",
+              refID: committedCutoffID,
+              payload: {
+                control_kind: CONTROL_KIND,
+                cutoff_message_id: committedCutoffID,
+                prompt_generation: promptGeneration,
+                part_count: newlyMaskedCount,
+                chars_saved: charsSavedThisBatch,
+                estimated_tokens_before: totalEstimatedTokens,
+                trigger_tokens: triggerTokens,
+                usable_budget_tokens: usableBudget,
+                policy,
+                receipts: serializedReceipts,
+              },
+              timeCreated: now,
+            })
+            log.info("latched observation micro-compaction watermark", {
+              sessionID: input.sessionID,
+              cutoffMessageID: committedCutoffID,
+              newlyMaskedCount,
+              charsSavedThisBatch,
+              totalEstimatedTokens,
+              triggerTokens,
+            })
+          }
           for (const [partID, receipt] of candidateReceipts) {
             latchedReceipts.set(partID, receipt)
           }
-          log.info("latched observation micro-compaction watermark", {
-            sessionID: input.sessionID,
-            cutoffMessageID,
-            newlyMaskedCount,
-            charsSavedThisBatch,
-            totalEstimatedTokens,
-            triggerTokens,
-          })
+          if (input.deferCommit) {
+            pendingCommit = commitBatch
+          } else {
+            commitBatch()
+          }
         }
       }
     }
@@ -355,6 +379,7 @@ export namespace SessionObservationMicroCompactor {
       totalMaskedCount: latchedReceipts.size,
       charsSavedThisBatch,
       ...(cutoffMessageID ? { cutoffMessageID } : {}),
+      ...(pendingCommit ? { commit: pendingCommit } : {}),
     }
   }
 }

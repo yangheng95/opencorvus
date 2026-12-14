@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { tool, stepCountIs } from "ai"
+import { tool } from "ai"
 import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
@@ -14,6 +14,7 @@ import type { Provider } from "@/provider/provider"
 import { Provider as ProviderRuntime } from "@/provider/provider"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
+import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
@@ -156,19 +157,26 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
             sessionID: session.id,
             model,
             abort: AbortSignal.timeout(30_000),
+            retainAssistantOnToolContinuation: true,
+            retainAssistantForNextProviderStep: () => true,
           })
-          const outcome = await processor.process({
-            user,
-            sessionID: session.id,
-            model,
-            agentID: "chat",
-            agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
-            system: [],
-            messages: [{ role: "user", content: "Wait until service is healthy." }],
-            tools: { check_health: healthTool },
-            stopWhen: stepCountIs(8),
-            abort: AbortSignal.timeout(30_000),
-          })
+          const chatAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat"))
+          let outcome: Awaited<ReturnType<typeof processor.process>> = "continue"
+          for (let step = 0; step < 8; step++) {
+            const stepMessages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model)
+            outcome = await processor.process({
+              user,
+              sessionID: session.id,
+              model,
+              agentID: "chat",
+              agent: chatAgent,
+              system: [],
+              messages: stepMessages,
+              tools: { check_health: healthTool },
+              abort: AbortSignal.timeout(30_000),
+            })
+            if (outcome !== "continue" || processor.message.finish !== "tool-calls") break
+          }
           expect(outcome).toBe("continue")
           expect(attempts).toBe(4)
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })

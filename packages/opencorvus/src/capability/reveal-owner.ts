@@ -30,6 +30,7 @@ import {
   type NormalizedProviderToolDefinition,
 } from "./reveal-receipt"
 import { canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
+import { TOOL_SELF_COMMITTED_METADATA_KEY } from "@/tool/execution-mode"
 import { CapabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { capabilityRecoveryGuidance } from "./recovery-guidance"
 
@@ -512,6 +513,7 @@ export function createCapabilityRevealOwner(input: {
           ? { requested_product_pillar: requestedProductPillar }
           : {}),
         ...(search.filterDiagnostic ? { filter_diagnostic_code: search.filterDiagnostic.code } : {}),
+        [TOOL_SELF_COMMITTED_METADATA_KEY]: true,
         [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: receipt,
         truncated: false,
       }

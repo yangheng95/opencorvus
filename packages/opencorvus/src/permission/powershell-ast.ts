@@ -68,6 +68,40 @@ const FILE_WRITE_CMDLETS = new Set([
   "ni",
 ])
 
+const POWERSHELL_PATH_FLAGS = new Set(["-path", "-literalpath", "-filepath"])
+
+function extractPowerShellWriteCmdletTarget(args: readonly string[]): string {
+  for (let idx = 0; idx < args.length; idx += 1) {
+    const token = args[idx]!
+    const lower = token.toLowerCase()
+    if (POWERSHELL_PATH_FLAGS.has(lower)) {
+      return args[idx + 1] ?? ""
+    }
+    const colonIdx = lower.indexOf(":")
+    if (colonIdx > 0 && POWERSHELL_PATH_FLAGS.has(lower.slice(0, colonIdx))) {
+      return token.slice(colonIdx + 1)
+    }
+  }
+  for (let idx = 0; idx < args.length; idx += 1) {
+    const token = args[idx]!
+    if (!token.startsWith("-")) return token
+    // Skip flag value if followed by a non-flag argument for common value flags like `-Value`, `-Encoding`, `-InputObject`
+    const lower = token.toLowerCase()
+    if (
+      lower === "-value" ||
+      lower === "-encoding" ||
+      lower === "-inputobject" ||
+      lower === "-width" ||
+      lower === "-itemtype" ||
+      lower === "-type" ||
+      lower === "-name"
+    ) {
+      idx += 1
+    }
+  }
+  return args[0] ?? ""
+}
+
 function normalizeCmdletName(name: string): string {
   const base = name.replace(/^.*[\\/]/, "").toLowerCase()
   return base.replace(/\.(exe|cmd|bat|ps1)$/i, "")
@@ -642,7 +676,7 @@ export function parsePowerShellCommandAst(command: string, depth = 0): PowerShel
       if (FILE_WRITE_CMDLETS.has(normalizedExe)) {
         redirects.push({
           operator: `cmdlet:${normalizedExe}`,
-          target: args[0] ?? "",
+          target: extractPowerShellWriteCmdletTarget(args),
           isFileWrite: true,
         })
       }

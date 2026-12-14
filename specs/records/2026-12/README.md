@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 直觉化收敛与深度减法重构方案（消除处理器内联幽灵双循环、微压缩预准入落盘收口、`HarnessPort` 实时增量流、压缩单通道系统提示装配、`ExtensionHost` 真消费与 `capability_search` 解耦/前向编辑工具选择/Windows 降级沙箱写重定向守卫）](2026-12-14-harness-convergence-and-intuitiveness-overhaul.md)
+
 - [Harness 第二十轮根因治理（`reveal-receipt` 单次测量与不可变 `WeakMap` 缓存及零分配有序性检验、`ProviderError` JSONC 快速短路与 $O(R \log R)$ 线性脱敏组装、`Process` 零拷贝 `Uint8Array` 视图与末字节直检、`SessionProcessor` 结构化失败签名 `safeStringify`、`CapabilityRules`/`Wildcard` 逆序零分配求值与通配短路及 `Truncate.cleanup` 懒加载引用扫描）与第二十一轮深度审计方案](2026-12-14-harness-round20-reveal-error-process-processor-rules-wildcard-truncate-fixes.md)
 
 - [Harness 第十九轮根因治理（`BashTool` 代理对安全截断与零重复预览字节长、`materializeMcpToolResult` 并发落盘与文本内联 `data:` URL 物化、`ApplyPatchTool` 零回读免格式化分支、`PromptComposition` 流式零拷贝消息与工具哈希、`CompactionCoverage` 流式 `canonicalWireSha256` 与未覆盖短路、`ShellOutputAccumulator` 分块队列 $O(N)$ 滞回裁剪及 `PromptAssembler` 去重过滤）与第二十轮深度审计方案](2026-12-14-harness-round19-bash-mcp-patch-composition-coverage-shell-assembler-fixes.md)

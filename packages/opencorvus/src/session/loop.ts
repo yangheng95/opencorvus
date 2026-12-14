@@ -76,7 +76,6 @@ import { CapabilityRules } from "@/capability/rules"
 import { harnessGrantedRefs, type HarnessGrantSet } from "@/capability/harness-projection"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { deferredRoutineToolNames, routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
-import { resolveRuntimeProfile } from "@/runtime/extension-host"
 import {
   bindReservedProviderTool,
   capabilityProjectionForResolvedTools as capabilityProjectionForResolvedToolsImpl,
@@ -913,6 +912,7 @@ export namespace SessionLoop {
             | { readonly permanentToolIDs: readonly string[]; readonly deferredToolIDs: readonly string[] }
             | undefined
           let pendingSkillBaselineCommit: (() => void) | undefined
+          let pendingMicroCompactionCommit: (() => void) | undefined
           let pendingRuntimeContextParts: Array<{
             kind: "calendar" | "skills_catalog"
             snapshot: string
@@ -943,6 +943,9 @@ export namespace SessionLoop {
             const commitSkillBaseline = pendingSkillBaselineCommit
             pendingSkillBaselineCommit = undefined
             commitSkillBaseline?.()
+            const commitMicroCompaction = pendingMicroCompactionCommit
+            pendingMicroCompactionCommit = undefined
+            commitMicroCompaction?.()
             SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
             turnAdmitted = true
             await SessionStatus.set(
@@ -1095,7 +1098,7 @@ export namespace SessionLoop {
                 permission: CapabilityRules.merge(agent.permission, input.session.permission),
                 switches: toolSwitches,
               })
-              const activeRuntimeProfile = resolveRuntimeProfile()
+              const activeRuntimeProfile = Plugin.activeRuntimeProfile()
               const permanentRefs =
                 permanentToolRefsForResolvedTools(tools) ??
                 routineToolRefs({
@@ -1248,7 +1251,9 @@ export namespace SessionLoop {
                   RequestBudget.estimateSystemPayload(cachedAssembledSystem).tokensEst +
                   RequestBudget.estimateToolPayload(tools).tokensEst,
                 promptGeneration: assistantMessage.id,
+                deferCommit: true,
               })
+              pendingMicroCompactionCommit = microCompacted.commit
 
               const { system, systemLabels, modelMessages } = await providerInputProjection({
                 system: initialSystem,
@@ -1322,6 +1327,7 @@ export namespace SessionLoop {
               })
             },
             async onPredictiveCompaction({ assistantMessageID }) {
+              pendingMicroCompactionCommit = undefined
               if (turnAdmitted && !openTaskRootAssistant && !taskRootPrepared.taskRootActivation) {
                 await Session.removeMessage({
                   sessionID: stepInput.sessionID,
@@ -1354,6 +1360,7 @@ export namespace SessionLoop {
               } satisfies Message.TextPart)
             },
             cleanup() {
+              pendingMicroCompactionCommit = undefined
               InstructionPrompt.clear(processor.message.id)
             },
           }

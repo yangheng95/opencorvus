@@ -1,17 +1,22 @@
 import { randomUUID } from "node:crypto"
+import { Bus } from "@/bus"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
   createHarnessEventStream,
+  createHarnessLiveEventStream,
   HarnessOpSchema,
   type HarnessEvent,
   type HarnessEventStreamOptions,
+  type HarnessLiveEvent,
+  type HarnessLiveStreamOptions,
   type HarnessOp,
   type HarnessPort,
   type HarnessSessionSnapshot,
   type HarnessSubmissionReceipt,
+  type HarnessTransientLiveEvent,
 } from "@/runtime/harness-protocol"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -25,8 +30,9 @@ import { SessionContext } from "./context"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
-import type { Message } from "./message"
+import { Message } from "./message"
 import { SessionPrompt } from "./prompt"
+import { SessionStatus } from "./status"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
 import {
   assertOwnedChildSession,
@@ -496,6 +502,156 @@ export namespace SessionHarnessDriver {
               }
             },
             subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
+            isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
+          },
+          options,
+        )
+      },
+
+      stream(options?: HarnessLiveStreamOptions): AsyncIterable<HarnessLiveEvent> {
+        return createHarnessLiveEventStream(
+          {
+            listAfter: (afterSeq, kinds) =>
+              SessionEventLog.list(sessionID, {
+                afterSeq,
+                ...(kinds && kinds.length > 0 ? { kinds } : {}),
+              }),
+            subscribeWake: (listener) => {
+              const unsubHub = SessionWakeHub.subscribe({
+                sessionID,
+                sources: ["event_log", "status"],
+                onWake: () => listener(),
+              })
+              const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
+              return () => {
+                unsubHub()
+                unsubAsync()
+              }
+            },
+            subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
+            subscribeLive: (listener: (event: HarnessTransientLiveEvent) => void) => {
+              const unsubPartDelta = Bus.subscribe(Message.Event.PartDelta, (event) => {
+                const props = event.properties
+                if (props.sessionID !== sessionID) return
+                if (props.partType !== "text" && props.partType !== "reasoning") return
+                listener({
+                  version: 1,
+                  type: props.partType === "reasoning" ? "reasoning_delta" : "text_delta",
+                  sessionID,
+                  messageID: props.messageID,
+                  partID: props.partID,
+                  delta: props.delta,
+                  value: props.value,
+                  timestamp: Date.now(),
+                })
+              })
+              const unsubPartUpdated = Bus.subscribe(Message.Event.PartUpdated, (event) => {
+                const part = event.properties.part
+                if (part.sessionID !== sessionID || part.type !== "tool") return
+                const state = part.state
+                const outputPreview =
+                  state.status === "completed"
+                    ? state.output.length > 512
+                      ? state.output.slice(0, 512)
+                      : state.output
+                    : undefined
+                listener({
+                  version: 1,
+                  type: "tool_progress",
+                  sessionID,
+                  messageID: part.messageID,
+                  partID: part.id,
+                  callID: part.callID,
+                  tool: part.tool,
+                  status: state.status,
+                  ...(state.status === "running" || state.status === "completed"
+                    ? {
+                        ...(state.title ? { title: state.title } : {}),
+                        ...(state.metadata ? { metadata: state.metadata } : {}),
+                      }
+                    : {}),
+                  ...(outputPreview !== undefined ? { outputPreview } : {}),
+                  ...(state.status === "error"
+                    ? {
+                        error: state.failure.message,
+                        ...(state.metadata ? { metadata: state.metadata } : {}),
+                      }
+                    : {}),
+                  timestamp: Date.now(),
+                })
+              })
+              const unsubPermissionAsked = Bus.subscribe(PermissionAuthority.Event.Asked, (event) => {
+                const req = event.properties
+                if (req.sessionID !== sessionID) return
+                listener({
+                  version: 1,
+                  type: "permission_asked",
+                  sessionID,
+                  requestID: req.id,
+                  messageID: req.messageID,
+                  toolCallID: req.toolCallID,
+                  toolName: req.toolName,
+                  effectClass: req.effectClass,
+                  summary: req.summary,
+                  choices: [...req.choices],
+                  projectGrantEligible: req.projectGrantEligible,
+                  timestamp: req.timeCreated,
+                })
+              })
+              const unsubStatus = Bus.subscribe(SessionStatus.Event.Status, (event) => {
+                const props = event.properties
+                if (props.sessionID !== sessionID) return
+                const status = props.status
+                listener({
+                  version: 1,
+                  type: "status",
+                  sessionID,
+                  inputMessageID: props.inputMessageID,
+                  status:
+                    status.type === "terminal"
+                      ? {
+                          type: "terminal",
+                          reason: status.reason,
+                          ...(status.error !== undefined ? { error: status.error } : {}),
+                          ...(status.final_message_id !== undefined ? { finalMessageID: status.final_message_id } : {}),
+                        }
+                      : status.type === "retry"
+                        ? {
+                            type: "retry",
+                            attempt: status.attempt,
+                            message: status.message,
+                            next: status.next,
+                          }
+                        : { type: status.type },
+                  timestamp: Date.now(),
+                })
+              })
+              const unsubError = Bus.subscribe(Session.Event.Error, (event) => {
+                const props = event.properties
+                if (props.sessionID !== sessionID) return
+                const err = props.error as { name?: string; data?: { message?: unknown } }
+                const message =
+                  typeof err.data?.message === "string"
+                    ? err.data.message
+                    : (props.summary ?? err.name ?? "Unknown session error")
+                listener({
+                  version: 1,
+                  type: "error",
+                  sessionID,
+                  name: err.name ?? "SessionError",
+                  message,
+                  ...(props.summary ? { summary: props.summary } : {}),
+                  timestamp: Date.now(),
+                })
+              })
+              return () => {
+                unsubPartDelta()
+                unsubPartUpdated()
+                unsubPermissionAsked()
+                unsubStatus()
+                unsubError()
+              }
+            },
             isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
           },
           options,

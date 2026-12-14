@@ -51,7 +51,13 @@ import {
   registerExtensionHostHookDispatcher,
 } from "@/hooks/runtime"
 import { DeclarativeHooks } from "@/hooks"
-import { ExtensionHost, resolveRuntimeProfile, type ExtensionHostInstance } from "@/runtime/extension-host"
+import {
+  ExtensionHost,
+  resolveRuntimeProfile,
+  type ExtensionHostInstance,
+  type RuntimeProfile,
+} from "@/runtime/extension-host"
+import type { HarnessPort } from "@/runtime/harness-protocol"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { SessionEventLog } from "@/session/event-log"
@@ -847,9 +853,17 @@ export namespace Plugin {
     }
   }
 
+  const activeProfilesByDirectory = new Map<string, RuntimeProfile>()
+
   const state = createInstanceState(
-    async () => loadState((await Config.get()).plugin ?? []),
+    async () => {
+      const directory = Instance.directory
+      const loaded = await loadState((await Config.get()).plugin ?? [])
+      activeProfilesByDirectory.set(directory, loaded.host.profile)
+      return { ...loaded, directory }
+    },
     async (loaded) => {
+      activeProfilesByDirectory.delete(loaded.directory)
       await loaded.host.dispose()
     },
     "plugin",
@@ -952,6 +966,36 @@ export namespace Plugin {
 
   export async function extensionHost(): Promise<ExtensionHostInstance> {
     return (await state()).host
+  }
+
+  /**
+   * Return the authoritative `RuntimeProfile` mounted on the current Project
+   * Instance's active `ExtensionHost` when initialized, falling back to
+   * `resolveRuntimeProfile()` outside an initialized Instance context.
+   */
+  export function activeRuntimeProfile(): RuntimeProfile {
+    const ctx = ProjectInstanceContext.tryUse()
+    if (ctx) {
+      const mounted = activeProfilesByDirectory.get(ctx.directory)
+      if (mounted) return mounted
+    }
+    return resolveRuntimeProfile()
+  }
+
+  /**
+   * Open a session `HarnessPort` through the active Instance's `ExtensionHost`
+   * service registry (`builtin:harness-protocol`). Fails explicitly when the
+   * active runtime profile disables `agentLoop`.
+   */
+  export async function openHarnessPort(sessionID: string): Promise<HarnessPort> {
+    const host = await extensionHost()
+    const service = host.getService<{ open: (sessionID: string) => Promise<HarnessPort> }>("builtin:harness-protocol")
+    if (!service) {
+      throw new Error(
+        `Harness protocol service 'builtin:harness-protocol' is unavailable in runtime profile '${host.profile.id}'.`,
+      )
+    }
+    return service.open(sessionID)
   }
 
   /**

@@ -58,6 +58,7 @@ export namespace Tool {
       parameters: Parameters
       executionMode?: ToolExecutionModeDeclaration
       repeatCallPolicy?: ToolRepeatCallPolicyResolver
+      selfCommittedCompletion?: boolean
       previewDirection?: Truncate.Options["direction"]
       execute(
         args: z.infer<Parameters>,
