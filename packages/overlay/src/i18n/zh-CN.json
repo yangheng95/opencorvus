@@ -4157,7 +4157,7 @@
   "queue.clear_all": "清空",
   "queue.edit": "编辑排队消息",
   "queue.edit_input_aria": "编辑排队消息正文",
-  "queue.edit_unsupported": "包含附件的排队消息不支持行内编辑",
+  "queue.edit_unsupported": "这条消息的正文无法在单个输入框中编辑",
   "queue.save_edit": "保存修改",
   "queue.cancel_edit": "取消编辑",
   "queue.finish_edit": "请先保存或取消修改，再发送消息或恢复队列。",

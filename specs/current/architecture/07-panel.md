@@ -2368,7 +2368,12 @@ within the bubble's available width and keep their full frame. Mixed
 file types keep their submitted attachment order.
 Visible queued entries use the stored image thumbnails from their own
 ordered file parts. File-only entries show file names in the preview.
-Opening an image uses the same original reader as the Composer.
+While editing the message text, keep the count, image previews and other
+file names visible in submission order. Duplicate names use positions among
+all attachments, including documents between images. A file-only entry starts
+with an empty editor. Saving
+changes only the instruction. Opening an image uses the same original reader
+as the Composer.
 Batch capacity feedback is presented when the input is accepted, before awaiting
 its parallel uploads. The already-known file limit belongs to that input rather
 than to the workspace selected when its final upload happens to complete.

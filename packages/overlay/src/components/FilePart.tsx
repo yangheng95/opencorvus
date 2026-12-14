@@ -103,11 +103,15 @@ export function messageAttachmentDisplayLabel(
 ): string | undefined {
   if (!part.id || !part.filename) return undefined
   const files = parts.filter((entry) => entry.type === "file" && entry.messageID === part.messageID)
-  const position = files.findIndex((entry) => entry.id === part.id)
-  if (position < 0 || files.filter((entry) => entry.filename === part.filename).length < 2) return undefined
+  return duplicateAttachmentLabel(files, files.findIndex((entry) => entry.id === part.id))
+}
+
+export function duplicateAttachmentLabel(files: readonly { filename?: string }[], position: number): string | undefined {
+  const name = files[position]?.filename
+  if (!name || files.filter((entry) => entry.filename === name).length < 2) return undefined
   return t("chat.attachment.duplicate_label", {
     position: new Intl.NumberFormat(localeTag()).format(position + 1),
-    name: part.filename,
+    name,
   })
 }
 

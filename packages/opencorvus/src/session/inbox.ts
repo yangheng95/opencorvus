@@ -207,26 +207,6 @@ export namespace SessionInbox {
     return parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n")
   }
 
-  function summarizeParts(parts: readonly PartInput[]): {
-    textPreview: string
-    editable: boolean
-    attachmentCount: number
-  } {
-    const textPieces: string[] = []
-    let attachmentCount = 0
-    for (const part of parts) {
-      if (part.type === "text") {
-        const trimmed = part.text.trim()
-        if (trimmed) textPieces.push(trimmed)
-      } else {
-        attachmentCount += 1
-      }
-    }
-    const textPreview = textPieces.join("\n").replace(/\s+/g, " ").trim()
-    const editable = parts.length > 0 && attachmentCount === 0 && parts.every((part) => part.type === "text")
-    return { textPreview, editable, attachmentCount }
-  }
-
   function itemRowToEntry(
     row: typeof SessionInboxItemTable.$inferSelect,
     lane: Lane,
@@ -234,7 +214,17 @@ export namespace SessionInbox {
     timeUpdated = row.time_created,
   ): Entry {
     const parts = overrideParts ? [...overrideParts] : z.array(PartInput).parse(row.parts)
-    const { textPreview, editable, attachmentCount } = summarizeParts(parts)
+    const body = parts.filter((part) => part.type === "text")
+    const attachmentCount = parts.length - body.length
+    // One editor represents one contiguous user body. Files between captions
+    // carry meaning, and a file-only submission gets a leading instruction.
+    const start = parts.findIndex((part) => part.type === "text")
+    const editable = row.author === "user" && parts.length > 0 && body.every((part, index) =>
+      parts[start + index] === part &&
+      (part.kind === undefined || part.kind === "user_content") &&
+      (part.source === undefined || part.source === "user"),
+    )
+    const textPreview = body.map((part) => part.text).join("\n").replace(/\s+/g, " ").trim()
     const metadata = overrideParts ? UserInputProvenance.edit(row.metadata ?? undefined, literalText(parts)) : row.metadata
     return {
       id: row.id,
@@ -248,7 +238,7 @@ export namespace SessionInbox {
       parts,
       ...(metadata ? { metadata } : {}),
       textPreview,
-      editable: row.author === "user" && editable,
+      editable,
       attachmentCount,
       timeCreated: row.time_created,
       timeUpdated,
@@ -752,7 +742,7 @@ export namespace SessionInbox {
         throw new EditUnsupportedError({
           sessionID: input.sessionID,
           itemID: input.itemID,
-          message: "Only text-only queued messages can be edited inline",
+          message: "Inline editing requires a single user text block or a file-only user message",
         })
       }
       // Compare only this item's literal text. Moving it or editing a sibling
@@ -766,7 +756,13 @@ export namespace SessionInbox {
           message: "The queued message changed. Review the saved text before editing again.",
         })
       }
-      const nextParts: PartInput[] = [{ type: "text", text: input.text }]
+      // An edited event replaces the entire message on replay. Replace only
+      // the contiguous user text range and carry every original file in order.
+      const nextParts = [...target.parts]
+      const first = nextParts.find((part) => part.type === "text")
+      nextParts.splice(first ? nextParts.indexOf(first) : 0, nextParts.length - target.attachmentCount, {
+        ...first, type: "text", text: input.text,
+      })
       appendEvent(db, queue, "edited", {
         itemID: input.itemID,
         parts: nextParts,

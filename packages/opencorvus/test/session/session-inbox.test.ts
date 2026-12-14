@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
+import { UserInputProvenance } from "@/memory/user-input-provenance"
+import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { Session, SessionStatus } from "@/session"
@@ -11,6 +13,8 @@ import { SessionLoop } from "@/session/loop"
 import { holdPromptOwner } from "../fixture/session-prompt-owner"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
+import { SessionInboxEventTable } from "@/session/session.sql"
+import { Database, and, eq } from "@/storage/db"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { goalContinuationFrontier } from "@/continuous-goal/controller"
@@ -49,6 +53,76 @@ afterEach(async () => {
 })
 
 describe("SessionInbox durable reducer and operations", () => {
+  test("text edits keep ordered originals through steer replay, claim and owner recovery", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review diagrams" })
+        const image = { type: "file", mime: "image/jpeg", filename: "review.jpg", presentation: "attachment-index" } as const
+        const left = { ...image, url: "/attachment/project/left.jpg" }
+        const right = { ...image, url: "/attachment/project/right.jpg" }
+        const note = { type: "file", url: "data:text/plain;base64,aGVsbG8=", mime: "text/plain", filename: "note.txt" } as const
+        const body = { type: "text", text: "First", source: "user", kind: "user_content" } as const
+        const input: SessionInbox.EnqueueInput = {
+          sessionID, lane: "next_step", requestID: "review-steer",
+          parts: [left, body, note, right],
+          metadata: UserInputProvenance.create({ surface: "chat", literalText: body.text }),
+        }
+        const { item } = SessionInbox.enqueue(input)
+        const draft = { sessionID, itemID: item.id, expectedText: body.text, text: "  Both\nviews  " }
+        const saved = SessionInbox.edit(draft)
+        const parts = [left, { ...body, text: draft.text }, note, right]
+        expect(saved.item.parts).toEqual(parts)
+        // Every process replays edited.parts as the complete saved message.
+        const event = SessionInboxEventTable
+        const stored = Database.use((db) => db.select().from(event)
+          .where(and(eq(event.session_id, sessionID), eq(event.kind, "edited"))).get())
+        expect(stored?.payload).toEqual({ itemID: item.id, parts })
+        expect(UserInputProvenance.read(saved.item.metadata)).toMatchObject({ literalText: draft.text, surface: "chat" })
+        expect(SessionInbox.edit(draft).view.revision).toBe(saved.view.revision)
+        expect(() => SessionInbox.edit({ ...draft, text: "Competing draft" })).toThrow(SessionInbox.EditConflictError)
+        const replay = SessionInbox.enqueue(input)
+        expect(replay.deduplicated).toBe(true)
+        expect(replay.item.parts).toEqual(parts)
+        {
+          using owner = holdPromptOwner(sessionID)
+          const batch = SessionInbox.claim({ sessionID, target: "next_step", ownerGeneration: owner.generation })
+          expect(batch?.claim.items[0]?.parts).toEqual(parts)
+          expect(() => SessionInbox.edit(draft)).toThrow(SessionInbox.ItemNotPendingError)
+        }
+        expect(SessionInbox.recoverDeadOwnerClaim(sessionID)).toBe(true)
+        expect(SessionInbox.view(sessionID).nextTurn[0]?.parts).toEqual(parts)
+      },
+    })
+  })
+
+  test("file-only messages accept a leading instruction and structured text has an explicit error", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await ensureMissionSession({
+          missionID: "document-corrections",
+          defaultCwd: project.path,
+          productPillar: "code",
+          heldExpertSquadIDs: ["base"],
+        })
+        const file = { type: "file", url: "data:text/plain;base64,aGVsbG8=", mime: "text/plain", filename: "note.txt" } as const
+        const { item } = SessionInbox.enqueue({ sessionID, sourceKind: "mission", parts: [file] })
+        const text = "Read this"
+        const edited = SessionInbox.edit({ sessionID, itemID: item.id, expectedText: "", text })
+        expect(edited.item.parts).toEqual([{ type: "text", text }, file])
+        const caption = { type: "text", text: "caption" } as const
+        for (const parts of [[caption, file, caption], [{ ...caption, kind: "control" as const }, file]]) {
+          const { item } = SessionInbox.enqueue({ sessionID, parts })
+          expect(() => SessionInbox.edit({ sessionID, itemID: item.id, expectedText: SessionInbox.literalText(parts), text }))
+            .toThrow(SessionInbox.EditUnsupportedError)
+        }
+      },
+    })
+  })
+
   test("enforces requestID idempotency, edit/reorder/remove/clear, one-send-one-turn claiming, and dead-owner recovery", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -100,15 +174,13 @@ describe("SessionInbox durable reducer and operations", () => {
             { type: "file", url: "data:text/plain;base64,aGVsbG8=", mime: "text/plain", filename: "note.txt" },
           ],
         })
-        expect(withAttachment.item.editable).toBe(false)
+        expect(withAttachment.item.editable).toBe(true)
         expect(withAttachment.item.attachmentCount).toBe(1)
 
-        // Non-text items reject inline edit cleanly.
-        expect(() =>
-          SessionInbox.edit({
-            sessionID: session.id, itemID: withAttachment.item.id, expectedText: "With attachment", text: "nope",
-          }),
-        ).toThrow(SessionInbox.EditUnsupportedError)
+        const corrected = SessionInbox.edit({
+          sessionID: session.id, itemID: withAttachment.item.id, expectedText: "With attachment", text: "Read note",
+        })
+        expect(corrected.item.parts).toEqual([{ type: "text", text: "Read note" }, withAttachment.item.parts[1]])
 
         // Edit text-only item and reorder second before first.
         const edited = SessionInbox.edit({

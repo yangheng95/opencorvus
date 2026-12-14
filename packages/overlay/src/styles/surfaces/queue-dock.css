@@ -153,7 +153,7 @@
   min-width: 0;
 }
 
-.oc-queue-dock__images {
+.oc-queue-dock__files {
   display: flex;
   flex: none;
   flex-wrap: wrap;
@@ -161,6 +161,11 @@
   gap: var(--ui-gap-xs);
   min-width: 0;
   max-width: 50%;
+}
+
+.oc-queue-dock__row[data-editing] .oc-queue-dock__files {
+  flex: 1 1 auto;
+  max-width: none;
 }
 
 .oc-queue-dock__preview {
@@ -171,6 +176,10 @@
   white-space: nowrap;
   font-size: var(--ui-font-secondary);
   color: var(--text-soft);
+}
+
+.oc-queue-dock__files .oc-queue-dock__preview {
+  flex: 0 1 auto;
 }
 
 .oc-queue-dock__lane-badge,
@@ -185,7 +194,7 @@
   gap: var(--ui-gap-3xs);
 }
 
-.oc-queue-dock__edit,
+.oc-queue-dock__body,
 .oc-queue-dock__unsent {
   display: flex;
   flex: 1 1 auto;

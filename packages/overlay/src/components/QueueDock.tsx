@@ -22,7 +22,7 @@ import {
 } from "../store/session-inbox"
 import { sizeChat } from "../utils/dom-utils"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { FilePart, isImageFilePart, type MessageFilePart } from "./FilePart"
+import { duplicateAttachmentLabel, FilePart, isImageFilePart, type MessageFilePart } from "./FilePart"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
@@ -299,12 +299,16 @@ export function QueueDock(props: QueueDockProps) {
       )
     }
     const isSingleStrip = () => !showHeader()
-    const files = createMemo(() => entry.parts.filter((part): part is MessageFilePart => part.type === "file"))
-    const fileNames = createMemo(() => files().map((file) => file.filename).filter(Boolean).join(t("card.meta_separator")))
+    const files = createMemo(() => {
+      const parts = entry.parts.filter((part): part is MessageFilePart => part.type === "file")
+      return parts.map((part, index) => ({ ...part, displayLabel: duplicateAttachmentLabel(parts, index) ?? part.filename }))
+    })
+    const fileNames = createMemo(() => files().map((file) => file.displayLabel).filter(Boolean).join(t("card.meta_separator")))
     const preview = () => entry.textPreview || fileNames() || t("queue.attachment_only_preview")
     const images = createMemo(() => files().filter((part) =>
       isImageFilePart(part) && typeof part.url === "string" && isStoredAttachmentUrl(part.url),
     ))
+    const visibleFiles = () => isEditing() ? files() : images()
 
     return (
       <li
@@ -324,9 +328,8 @@ export function QueueDock(props: QueueDockProps) {
           </span>
         </Show>
 
-        <Show
-          when={isEditing()}
-          fallback={
+        <div class="oc-queue-dock__body">
+          <Show when={!isEditing() || entry.attachmentCount > 0}>
             <div class="oc-queue-dock__content">
               <Show when={entry.attachmentCount > 0}>
                 <Badge tone="muted" size="sm" class="oc-queue-dock__attachment-badge">
@@ -338,27 +341,34 @@ export function QueueDock(props: QueueDockProps) {
                   </span>
                 </Badge>
               </Show>
-              <Show when={listVisible() && images().length}>
-                <div class="oc-queue-dock__images">
-                  <For each={images()}>
+              <Show when={visibleFiles().length > 0}>
+                <div class="oc-queue-dock__files">
+                  <For each={visibleFiles()}>
                     {(part) => (
-                      <FilePart
-                        part={part}
-                        imageGroup={images()}
-                        presentation="composer-thumbnail"
-                        displayLabel={part.filename || t("queue.attachment_only_preview")}
-                      />
+                      <Show when={images().includes(part)} fallback={
+                        <span class="oc-queue-dock__preview" title={part.displayLabel}>
+                          {part.displayLabel || part.mime || t("queue.attachment_only_preview")}
+                        </span>
+                      }>
+                        <FilePart
+                          part={part}
+                          imageGroup={images()}
+                          presentation="composer-thumbnail"
+                          displayLabel={part.displayLabel || t("queue.attachment_only_preview")}
+                        />
+                      </Show>
                     )}
                   </For>
                 </div>
               </Show>
-              <span class="oc-queue-dock__preview" title={[entryEditableText(entry), fileNames()].filter(Boolean).join("\n")}>
-                {preview()}
-              </span>
+              <Show when={!isEditing()}>
+                <span class="oc-queue-dock__preview" title={[entryEditableText(entry), fileNames()].filter(Boolean).join("\n")}>
+                  {preview()}
+                </span>
+              </Show>
             </div>
-          }
-        >
-          <div class="oc-queue-dock__edit">
+          </Show>
+          <Show when={isEditing()}>
             <Show when={conflict()}>
               <div class="oc-queue-dock__comparison">
                 <div class="oc-queue-dock__comparison-heading">
@@ -415,8 +425,8 @@ export function QueueDock(props: QueueDockProps) {
                 }
               }}
             />
-          </div>
-        </Show>
+          </Show>
+        </div>
 
         <Show when={canMutate() && !conflict()}>
           <div class="oc-queue-dock__actions">

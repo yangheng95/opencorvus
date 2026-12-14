@@ -4157,7 +4157,7 @@
   "queue.clear_all": "Clear",
   "queue.edit": "Edit queued message",
   "queue.edit_input_aria": "Edit queued message text",
-  "queue.edit_unsupported": "Queued messages with attachments cannot be edited inline",
+  "queue.edit_unsupported": "This message cannot be edited in a single text box",
   "queue.save_edit": "Save edit",
   "queue.cancel_edit": "Cancel edit",
   "queue.finish_edit": "Save or cancel your edits before sending or resuming.",

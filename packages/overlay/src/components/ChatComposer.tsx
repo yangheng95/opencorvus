@@ -57,7 +57,7 @@ import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { SelectControl } from "./ui/SelectControl"
-import { FilePart } from "./FilePart"
+import { duplicateAttachmentLabel, FilePart } from "./FilePart"
 import {
   clampComposerTextareaHeight,
   composerTextareaResizeBounds,
@@ -718,12 +718,7 @@ export function ChatComposer(props: ChatComposerProps) {
   // manual file/folder/image add, remove and clear operation uses it.
   const attachments = () => messageStore.chatAttachments as ChatAttachment[]
   const attachmentDisplayLabel = (attachment: ChatAttachment, position: number) =>
-    attachments().filter((entry) => entry.filename === attachment.filename).length > 1
-      ? t("chat.attachment.duplicate_label", {
-          position: new Intl.NumberFormat(localeTag()).format(position + 1),
-          name: attachment.filename,
-        })
-      : attachment.filename
+    duplicateAttachmentLabel(attachments(), position) ?? attachment.filename
   const attachmentParts = createMemo(() => attachments().map((att, index) => ({
     type: "file" as const, ...att, displayLabel: attachmentDisplayLabel(att, index),
   })))
