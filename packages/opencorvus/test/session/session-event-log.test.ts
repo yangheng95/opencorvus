@@ -5,7 +5,10 @@ import { FormatError } from "@/cli/error"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { createHarnessLiveEventStream, type HarnessTransientLiveEvent } from "@/runtime/harness-protocol"
-import { Session } from "@/session"
+import { Session, Message } from "@/session"
+import { Config } from "@/config/config"
+import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { streamingModelMetadata } from "../fixture/streaming-language"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
 import { SessionControlEventTable, ToolPartOutcomeTable } from "@/session/session.sql"
@@ -280,7 +283,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           time: { created: now },
         })
         const assistantID = Identifier.ascending("message")
-        // Both parts receive the same creation time, so their identities break the tie.
+        // The parts receive the same creation time, so their identities break the tie.
         const assistantTime = now + 60_000
         await Session.updateMessage({
           id: assistantID,
@@ -329,10 +332,14 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
             },
           },
         })
-        const literal = `Original reference ${toolPartID}`
+        const literal = `Original reference ${toolPartID} and data:text/plain;base64,SGVsbG8=`
         const textPartID = Identifier.ascending("part")
         await Session.updatePart({
           id: textPartID, sessionID: session.id, messageID: assistantID, type: "text", text: literal,
+        })
+        await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: session.id, messageID: assistantID, type: "reasoning",
+          text: literal, time: { start: assistantTime, end: assistantTime + 1 },
         })
         const control = SessionControl.create({
           sessionID: session.id,
@@ -388,7 +395,14 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           }
         }
         const binary = "data:text/plain;base64,SGVsbG8="
-        await damaged(([first]) => { first.payload._rollout_hydration.messages[1].parts[0].data.text = binary }, textPartID)
+        await damaged(([first]) => {
+          first.payload._rollout_hydration.messages[1].parts[0].data.metadata = { evidence: binary }
+        }, textPartID)
+        await damaged(([first]) => {
+          Object.assign(first.payload._rollout_hydration.messages[1].parts[0].data, {
+            kind: "context", source: "system", text: binary,
+          })
+        }, textPartID)
         await damaged(([first]) => {
           first.payload._rollout_hydration.messages[1].tool_requests[0].data.metadata = { source: binary }
         }, toolPartID)
@@ -415,7 +429,9 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         const [parent, answer] = await Session.messages({ sessionID: replay.id })
         expect(answer!.info).toMatchObject({ parentID: parent!.info.id })
         expect(imported[1]!.payload).toMatchObject({ parent_id: parent!.info.id, message_id: answer!.info.id })
-        expect(answer!.parts).toMatchObject([{ type: "tool", callID: "call_read_1" }, { type: "text", text: literal }])
+        expect(answer!.parts).toMatchObject([
+          { type: "tool", callID: "call_read_1" }, { type: "text", text: literal }, { type: "reasoning", text: literal },
+        ])
         const copied = answer!.parts[0]!
         const outcome = Database.use(db => db.select().from(ToolPartOutcomeTable)
           .where(eq(ToolPartOutcomeTable.request_part_id, copied.id)).get())
@@ -490,3 +506,47 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     })
   })
 })
+
+test("preserves a streamed code literal across chunk boundaries, completion, import and fork", async () => {
+  await using project = await memoryProject("streamed-literal")
+  const chunks = ["A short example:\n", "const x='data:text/plain;base", "64,SGV", "sbG8=';"]
+  const provider = startControlledStreamingProvider({ promptTextChunks: chunks })
+  const model = { providerID: "local-e2e", modelID: "session-prompt-owner-model" }
+  const release = setInterval(() => provider.promptRequests().forEach(request => request.release()), 25)
+  try {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({
+        enabled_providers: [model.providerID], model: `${model.providerID}/${model.modelID}`,
+        provider: { [model.providerID]: {
+          name: "Local streaming fixture", npm: "@ai-sdk/openai-compatible", api: provider.apiURL,
+          options: { apiKey: "local-test-fixture" },
+          models: { [model.modelID]: {
+            name: model.modelID, tool_call: true, modalities: { input: ["text"], output: ["text"] },
+            limit: { context: 128_000, output: 8192 },
+          } },
+        } },
+      })
+      const session = await Session.create({ kind: "assistant", title: "Source example" })
+      const text = "Explain this line: const x='data:text/plain;base64,SGVsbG8=';"
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text, model, wait: true })
+      expect(provider.promptRequests().map(request => request.body)).toMatchObject([{ stream: true, model: model.modelID }])
+      const imported = await Session.create({ kind: "assistant", title: "Imported example" })
+      await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
+      const fork = await Session.fork({ sessionID: imported.id })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      for (const copy of [session, imported, fork]) {
+        const messages = await Session.messages({ sessionID: copy.id })
+        const reply = messages.find(row => row.info.role === "assistant")!
+        expect(reply.info).toMatchObject({ finish: "stop" })
+        expect(reply.parts.filter(p => p.type === "text").map(p => p.text)).toEqual([chunks.join("")])
+        const replay = await Message.toModelMessages(messages, streamingModelMetadata)
+        expect(replay.find(row => row.role === "assistant")?.content)
+          .toMatchObject([{ type: "text", text: chunks.join("") }])
+      }
+    } })
+  } finally {
+    clearInterval(release)
+    await provider.server.stop(true)
+  }
+}, 90_000)

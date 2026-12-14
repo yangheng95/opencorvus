@@ -89,6 +89,7 @@ export function startControlledStreamingProvider(options?: {
   failPromptFrom?: number
   memoryModelID?: string
   firstPromptToolCall?: { name: string; arguments: Record<string, unknown> }
+  promptTextChunks?: readonly string[]
 }) {
   const requests: ControlledProviderRequest[] = []
   const server = Bun.serve({
@@ -128,30 +129,18 @@ export function startControlledStreamingProvider(options?: {
           ? controlledMemoryReply(messages)
           : `provider reply ${requests.filter((candidate) => candidate.kind === "prompt").length}`
       const toolCall = kind === "prompt" && promptOrdinal === 1 ? options?.firstPromptToolCall : undefined
-      const chunks = [
-        {
-          id,
-          object: "chat.completion.chunk",
-          created,
-          model: "session-prompt-owner-model",
-          choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }],
-        },
-        {
-          id,
-          object: "chat.completion.chunk",
-          created,
-          model: "session-prompt-owner-model",
-          choices: [{ index: 0, delta: toolCall ? { tool_calls: [{ index: 0, id: "call_controlled_recovery_next",
-            type: "function", function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) } }] } : { content }, finish_reason: null }],
-        },
-        {
-          id,
-          object: "chat.completion.chunk",
-          created,
-          model: "session-prompt-owner-model",
-          choices: [{ index: 0, delta: {}, finish_reason: toolCall ? "tool_calls" : "stop" }],
-        },
-      ]
+      const textChunks = kind === "prompt" && options?.promptTextChunks ? options.promptTextChunks : [content]
+      const deltas = toolCall
+        ? [{ tool_calls: [{
+            index: 0, id: "call_controlled_recovery_next", type: "function",
+            function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) },
+          }] }]
+        : textChunks.map(content => ({ content }))
+      const finish = toolCall ? "tool_calls" : "stop"
+      const chunks = [{ role: "assistant" }, ...deltas, {}].map((delta, position, all) => ({
+        id, object: "chat.completion.chunk", created, model: "session-prompt-owner-model",
+        choices: [{ index: 0, delta, finish_reason: position === all.length - 1 ? finish : null }],
+      }))
       const payload = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`
       responded.resolve()
       return new Response(payload, {

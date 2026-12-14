@@ -23,9 +23,12 @@ export function assertOrdinaryPartStorable(
   data: PartData | Record<string, unknown>,
   owner: Pick<Message.Info, "role" | "author">,
 ) {
-  // Literal source is input. Everything surrounding it, including metadata,
-  // still has to use stored references for binary data.
-  if (owner.role === "user" && owner.author === "user" && UserInputProvenance.isUserTextPart(data)) {
+  // Message text can itself discuss or generate source code. Only its
+  // authored string is literal. Binary outputs and metadata still need references.
+  const userText = owner.role === "user" && owner.author === "user" && UserInputProvenance.isUserTextPart(data)
+  const assistantText = owner.role === "assistant" && "text" in data && typeof data.text === "string" &&
+    (data.type === "reasoning" || (data.type === "text" && data.kind === undefined && data.source === undefined))
+  if (userText || assistantText) {
     const { text: _literal, ...fields } = data
     assertPartDataHasNoInlineBase64(partID, fields)
     return
