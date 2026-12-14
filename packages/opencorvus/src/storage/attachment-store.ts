@@ -144,6 +144,17 @@ export namespace AttachmentStore {
     return MIME_EXT[mediaTypeOf(mime)] ?? "bin"
   }
 
+  /** Calculate the canonical identity without publishing any bytes. */
+  export function describe(projectID: string, data: Buffer, mime: string, displayName?: string | { generatedStem: string }) {
+    const sha = crypto.createHash("sha256").update(data).digest("hex")
+    const ext = extensionFor(mime, typeof displayName === "string" ? displayName : undefined)
+    const filename = typeof displayName === "object"
+      ? contentAddressedDisplayFilename(`${displayName.generatedStem}.${ext}`, sha)
+      : displayName
+    const name = `${sha}.${ext}`
+    return { name, reference: { sha, url: `${ROUTE_PREFIX}/${projectID}/${name}`, mime, size: data.byteLength, filename } }
+  }
+
   export const ROUTE_PREFIX = ATTACHMENT_ROUTE_PREFIX
   export const MAX_LOCAL_FILE_ATTACHMENT_BYTES = 50 * 1024 * 1024
   export const SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
@@ -396,24 +407,11 @@ export namespace AttachmentStore {
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
     const project = Project.get(projectID)
     if (!project) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
-    const sha = crypto.createHash("sha256").update(data).digest("hex")
-    const ext = extensionFor(mime, typeof displayName === "string" ? displayName : undefined)
-    // Generated captures reuse their source label for many different frames.
-    // User-supplied filenames retain their original spelling.
-    const filename = typeof displayName === "object"
-      ? contentAddressedDisplayFilename(`${displayName.generatedStem}.${ext}`, sha)
-      : displayName
-    const name = `${sha}.${ext}`
+    const { name, reference } = describe(projectID, data, mime, displayName)
+    const { sha } = reference
     const dir = storageDir(project.worktree)
     await fs.mkdir(dir, { recursive: true })
     const abs = path.join(dir, name)
-    const reference = {
-      sha,
-      url: `${ROUTE_PREFIX}/${projectID}/${name}`,
-      mime,
-      size: data.byteLength,
-      filename,
-    }
     const metadataAbs = metadataPath(abs)
     return await withAttachmentPairLock(abs, async () => {
       const published = await inspectPublishedPair({ projectID, name, abs, metadataAbs, sha, size: data.byteLength })

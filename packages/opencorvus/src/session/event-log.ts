@@ -20,7 +20,7 @@ import { fileSource } from "@/tool/source"
 import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
 import {
   invalidRollout,
-  materializeRolloutResources,
+  prepareRolloutResources,
   packRolloutResources,
   readRolloutArtifacts,
   RolloutImportError,
@@ -460,12 +460,11 @@ function emptyRolloutProject(db: Database.TxOrDb, sessionID: string) {
   return target.projectID
 }
 
-function hydrateRolloutMessagesInTransaction(
-  db: Database.TxOrDb,
+function prepareRolloutMessages(
   sourceSessionID: string,
   targetSessionID: string,
   messages: readonly RolloutHydrationMessage[],
-  resources: Awaited<ReturnType<typeof materializeRolloutResources>>,
+  resources: Awaited<ReturnType<typeof prepareRolloutResources>>,
 ) {
   const msgIdMap = new Map<string, string>()
   const partIdMap = new Map<string, string>()
@@ -509,9 +508,9 @@ function hydrateRolloutMessagesInTransaction(
           acceptedInputMessageIDs: source.acceptedInputMessageIDs?.map(copiedUser),
         })
       : { ...source, id, sessionID: targetSessionID }
-    const tools = new Set(msg.tool_requests.map((p) => p.id))
+    const tools = new Map(msg.tool_requests.map((req) => [req.id, req]))
     if (source.copySources) {
-      const local = new Set([...tools, ...msg.parts.map((part) => part.id)])
+      const local = new Set([...tools.keys(), ...msg.parts.map((part) => part.id)])
       info.copySources = source.copySources.map((entry) => {
         if ("field" in entry) return entry
         if (!local.has(entry.partID)) invalidRollout(`Copied Part ${entry.partID} is outside Message ${msg.id}`)
@@ -531,7 +530,9 @@ function hydrateRolloutMessagesInTransaction(
         data.sourceId = local.sourceId
       }
       if ("toolPartID" in data && data.toolPartID) {
-        if (!tools.has(data.toolPartID)) invalidRollout(`Missing Tool ${data.toolPartID} on Message ${msg.id}`)
+        if (tools.get(data.toolPartID)?.outcome?.data.outcome !== "completed") {
+          invalidRollout(`Missing completed Tool ${data.toolPartID} on Message ${msg.id}`)
+        }
         data.toolPartID = partIdMap.get(data.toolPartID)!
       }
       if (data.type === "compaction") {
@@ -576,13 +577,21 @@ function hydrateRolloutMessagesInTransaction(
     return CompactionCoverage.copy(entry, pair.source, pair.target, partIdMap)
   }
 
-  // Freeze users before their assistants reference them. Finalize each
-  // assistant only after its requests, outcomes and ordinary parts exist.
   const rows = [...prepared.values()]
-  for (const { msg, info, parts, requests, artifacts } of [
-    ...rows.filter(({ info }) => info.role === "user"),
-    ...rows.filter(({ info }) => info.role === "assistant"),
-  ]) {
+  for (const { parts } of rows) {
+    for (const { data } of parts) {
+      if (data.type === "compaction" && data.covered_parts) {
+        data.covered_parts = data.covered_parts.map(copyCoverage)
+      }
+    }
+  }
+  // User rows must exist before their assistants reference them.
+  const ordered = [...rows.filter(({ info }) => info.role === "user"), ...rows.filter(({ info }) => info.role === "assistant")]
+  return { msgIdMap, partIdMap, ordered, resources }
+}
+
+function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof prepareRolloutMessages>) {
+  for (const { msg, info, parts, requests, artifacts } of prepared.ordered) {
     const { id, sessionID, ...data } = info
     let initial: typeof MessageTable.$inferInsert["data"] = data
     if (data.role === "assistant" && data.time.completed !== undefined) {
@@ -603,7 +612,7 @@ function hydrateRolloutMessagesInTransaction(
 
     for (const [original, artifactID] of artifacts) {
       db.insert(InteractiveArtifactTable)
-        .values({ ...resources.artifacts.get(original)!, id: artifactID, message_id: id })
+        .values({ ...prepared.resources.artifacts.get(original)!, id: artifactID, message_id: id })
         .run()
     }
     for (const { outcome, ...request } of requests) {
@@ -611,9 +620,6 @@ function hydrateRolloutMessagesInTransaction(
       if (outcome) db.insert(ToolPartOutcomeTable).values({ ...outcome, request_part_id: request.id }).run()
     }
     for (const part of parts) {
-      if (part.data.type === "compaction" && part.data.covered_parts) {
-        part.data.covered_parts = CompactionCoverage.Schema.parse(part.data.covered_parts).map(copyCoverage)
-      }
       db.insert(PartTable).values({ ...part, message_id: id }).run()
     }
     if (initial !== data) {
@@ -623,8 +629,21 @@ function hydrateRolloutMessagesInTransaction(
         .run()
     }
   }
+}
 
-  return { msgIdMap, partIdMap }
+async function prepareRolloutImport(targetSessionID: string, lines: SessionEventRolloutLine[]) {
+  const { messages, resources } = parseRolloutHydrationMessages(lines)
+  if (!messages.length) return
+  const sourceSessionID = lines[0]!.session_id
+  const projectID = Database.use((db) => emptyRolloutProject(db, targetSessionID))
+  // Version 1 omitted resource bodies. Upgrade only from the destination project's own facts.
+  const bundle = resources ?? await packRolloutResources(
+    projectID, messages, Database.transaction((db) => readRolloutArtifacts(db, sourceSessionID, projectID, messages)),
+  )
+  const assets = await prepareRolloutResources(projectID, messages, bundle)
+  const prepared = prepareRolloutMessages(sourceSessionID, targetSessionID, messages, assets)
+  await assets.publish()
+  return { ...prepared, projectID }
 }
 
 export namespace SessionEventLog {
@@ -777,23 +796,13 @@ export namespace SessionEventLog {
   export async function importJsonl(targetSessionID: string, jsonl: string): Promise<SessionEventRecord[]> {
     const lines = parseJsonl(jsonl)
     if (lines.length === 0) return []
-    const { messages, resources } = parseRolloutHydrationMessages(lines)
-    const sourceSessionID = lines[0]!.session_id
-    let prepared: Awaited<ReturnType<typeof materializeRolloutResources>> | undefined
-    let projectID: string | undefined
-    if (messages.length) {
-      projectID = Database.use((db) => emptyRolloutProject(db, targetSessionID))
-      // Version 1 omitted resource bodies. Upgrade using only verified facts from the destination project.
-      const bundle = resources ?? await packRolloutResources(
-        projectID, messages, Database.transaction((db) => readRolloutArtifacts(db, sourceSessionID, projectID!, messages)),
-      )
-      prepared = await materializeRolloutResources(projectID, messages, bundle)
-    }
+    const prepared = await prepareRolloutImport(targetSessionID, lines)
     return Database.immediateTransaction((db) => {
-      if (prepared && emptyRolloutProject(db, targetSessionID) !== projectID) invalidRollout("Target project changed")
-      const { msgIdMap, partIdMap } = prepared
-        ? hydrateRolloutMessagesInTransaction(db, sourceSessionID, targetSessionID, messages, prepared)
-        : { msgIdMap: new Map<string, string>(), partIdMap: new Map<string, string>() }
+      if (prepared) {
+        if (emptyRolloutProject(db, targetSessionID) !== prepared.projectID) invalidRollout("Target project changed")
+        insertRolloutMessages(db, prepared)
+      }
+      const { msgIdMap, partIdMap } = prepared ?? { msgIdMap: new Map<string, string>(), partIdMap: new Map<string, string>() }
       let nextSeq = prepared ? 1 : latestSeq(targetSessionID) + 1
       const inserted: SessionEventRecord[] = lines.map((line) => {
         let cleanPayload = line.payload

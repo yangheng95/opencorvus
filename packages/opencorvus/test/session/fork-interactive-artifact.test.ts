@@ -270,6 +270,11 @@ test("a portable rollout restores actual file bytes and local bindings after the
     const first = JSON.parse(lines[0]!)
     const files = first.payload._rollout_hydration.resources.files
     expect(files).toHaveLength(2)
+    const detached = structuredClone(first)
+    detached.payload._rollout_hydration.messages.shift()
+    for (const file of detached.payload._rollout_hydration.resources.files) file.filename = "invalid-" + file.filename
+    await expect(SessionEventLog.importJsonl(replay.id, [JSON.stringify(detached), ...lines.slice(1)].join("\n")))
+      .rejects.toMatchObject({ data: { code: "invalid_bundle" } })
     files[0].base64 = Buffer.from("changed").toString("base64")
     lines[0] = JSON.stringify(first)
     await expect(SessionEventLog.importJsonl(replay.id, lines.join("\n"))).rejects.toMatchObject({
@@ -287,7 +292,9 @@ test("a portable rollout restores actual file bytes and local bindings after the
       expect(record.payload.source.url).toBe(text!.url)
       for (const file of [binary!, text!]) {
         expect(file).toMatchObject({ sessionID: session.id, messageID: assistant.info.id })
-        expect(AttachmentStore.nameFromUrl(file.url)?.projectID).toBe(projectID)
+        const location = AttachmentStore.nameFromUrl(file.url)!
+        expect(location.projectID).toBe(projectID)
+        expect((await AttachmentStore.readReference(projectID, location.name)).filename).toBe(file.filename)
       }
       const manual = (await Session.messages({ sessionID: session.id })).at(-1)!.parts[0]!
       expect(attachmentIndexText(manual)).toBe(`[Attached file index: copy.txt — text/plain — ${text!.url}]`)
@@ -345,5 +352,37 @@ test("a cited attachment is recoverable after its original directory is retired"
       for await (const chunk of original.stream) chunks.push(chunk)
       expect(Buffer.concat(chunks)).toEqual(Buffer.from(content))
     }
+  } })
+}, 60_000)
+
+test("a model archive validates the original glTF bytes before publishing its destination name", async () => {
+  await using source = await memoryProject("model-export")
+  await using target = await memoryProject("model-restore")
+  const jsonl = await Instance.provide({ directory: source.path, fn: async () => {
+    const data = Buffer.from(JSON.stringify({ asset: { version: "2.0" }, scenes: [{}], scene: 0 }))
+    const ref = await AttachmentStore.write(Instance.project.id, data, "model/gltf+json", "original.gltf")
+    const original = await delivery({ schemaVersion: "1", renderer: "model-3d@1", title: "Scene", alt: "Scene", source: ref })
+    return SessionEventLog.exportJsonl(original.session.id)
+  } })
+  await Instance.provide({ directory: target.path, fn: async () => {
+    const targetSession = await Session.create({ kind: "assistant", title: "Restore model" })
+    const lines = jsonl.split("\n")
+    const first = JSON.parse(lines[0]!)
+    const { files, artifacts } = first.payload._rollout_hydration.resources
+    // A valid attachment address by itself says nothing about the model format.
+    const invalid = Buffer.from(JSON.stringify({ asset: { version: "1.0" } }))
+    const { reference } = AttachmentStore.describe(Instance.project.id, invalid, "model/gltf+json", "unsupported.gltf")
+    files[0] = { ...reference, base64: invalid.toString("base64") }
+    artifacts[0].payload.source = reference
+    lines[0] = JSON.stringify(first)
+    await expect(SessionEventLog.importJsonl(targetSession.id, lines.join("\n")))
+      .rejects.toThrow("3D model glTF attachment must declare asset.version 2.0")
+    const published = await AttachmentStore.write(Instance.project.id, invalid, reference.mime, "diagnostic.gltf")
+    const { name } = AttachmentStore.nameFromUrl(published.url)!
+    expect((await AttachmentStore.readReference(Instance.project.id, name)).filename).toBe("diagnostic.gltf")
+    await SessionEventLog.importJsonl(targetSession.id, jsonl)
+    expect((await copied(targetSession.id)).record.payload).toMatchObject({
+      renderer: "model-3d@1", source: { filename: "original.gltf", mime: "model/gltf+json" },
+    })
   } })
 }, 60_000)

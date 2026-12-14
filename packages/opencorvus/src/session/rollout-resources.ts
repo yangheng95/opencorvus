@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import type { AttachmentStore as Store } from "@/storage/attachment-store"
 import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -147,7 +147,7 @@ export async function packRolloutResources(
 }
 
 /** Decode only the bytes carried by this archive. An imported locator is never read from the source project. */
-export async function materializeRolloutResources(
+export async function prepareRolloutResources(
   projectID: string,
   messages: readonly RolloutHydrationMessage[],
   resources: Resources,
@@ -161,6 +161,7 @@ export async function materializeRolloutResources(
   if (artifacts.size !== owners.size) invalidRollout("Missing artifact snapshot")
 
   const { refs, sources } = await fileReferences(messages, resources.artifacts)
+  const verified = new Map<string, { reference: Store.Reference; bytes: Buffer }>()
   const urls = new Map<string, string>()
   const sourcePaths = new Map<string, string>()
   if (refs.size || sources.size || resources.files.length) {
@@ -182,28 +183,32 @@ export async function materializeRolloutResources(
       if (!refs.has(url)) refs.set(url, [])
     }
     if (refs.size !== resources.files.length) invalidRollout("Invalid attachment inventory")
-    const verified = resources.files.map((file) => {
+    for (const file of resources.files) {
       const group = refs.get(file.url)
       if (!group) invalidRollout("Unreferenced attachment")
       const bytes = Buffer.from(file.base64, "base64")
-      const sha = createHash("sha256").update(bytes).digest("hex")
-      verifyFileReferences(group, { mime: file.mime, sha, size: bytes.byteLength })
-      const name = `${sha}.${AttachmentStore.extensionFor(file.mime, file.filename)}`
+      const { name, reference } = AttachmentStore.describe(projectID, bytes, file.mime, file.filename)
+      verifyFileReferences(group, reference)
       if (names.get(name) !== file.url || bytes.toString("base64") !== file.base64) invalidRollout("Corrupt attachment bytes")
-      return { file, bytes }
-    })
-    for (const { file, bytes } of verified) {
-      const written = await AttachmentStore.write(projectID, bytes, file.mime, file.filename)
-      urls.set(file.url, written.url)
+      verified.set(file.url, { reference, bytes })
+      urls.set(file.url, reference.url)
     }
   }
 
   if (artifacts.size) {
     const { interactiveArtifactAttachments, validateInteractiveArtifact } = await import("@/interactive-artifact/persist")
     for (const { payload } of artifacts.values()) {
+      await validateInteractiveArtifact(payload, async ({ url }) => verified.get(url)!)
       for (const ref of interactiveArtifactAttachments(payload)) ref.url = urls.get(ref.url)!
-      await validateInteractiveArtifact(payload, projectID)
     }
   }
-  return { artifacts, urls, sourcePaths }
+  async function publish() {
+    if (!verified.size) return
+    const { AttachmentStore } = await import("@/storage/attachment-store")
+    for (const { reference, bytes } of verified.values()) {
+      await AttachmentStore.write(projectID, bytes, reference.mime, reference.filename)
+    }
+    verified.clear()
+  }
+  return { artifacts, urls, sourcePaths, publish }
 }

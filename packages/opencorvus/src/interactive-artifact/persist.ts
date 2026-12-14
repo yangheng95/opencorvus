@@ -93,12 +93,7 @@ function gltfUsesOnlyEmbeddedResources(value: unknown): boolean {
   return true
 }
 
-async function validateEmbeddedGltf(input: { projectID: string; url: string }) {
-  const located = AttachmentStore.nameFromUrl(input.url)
-  if (!located || located.projectID !== input.projectID) {
-    throw new Error(`3D model attachment URL is not canonical: ${input.url}`)
-  }
-  const bytes = await AttachmentStore.read(located.projectID, located.name)
+function validateEmbeddedGltf(bytes: Buffer) {
   let document: unknown
   try {
     document = JSON.parse(bytes.toString("utf8"))
@@ -122,7 +117,10 @@ async function validateEmbeddedGltf(input: { projectID: string; url: string }) {
   }
 }
 
-export async function validateInteractiveArtifact(payload: InteractiveArtifactPayload, projectID: string) {
+export async function validateInteractiveArtifact(
+  payload: InteractiveArtifactPayload,
+  read: (ref: { url: string; mime: string }) => ReturnType<typeof AttachmentStore.readVerifiedReference>,
+) {
   if (payload.renderer === "candlestick@1") {
     const projection = projectCandlestickSeries(payload.series)
     if (projection.kind === "time-out-of-range") {
@@ -149,19 +147,15 @@ export async function validateInteractiveArtifact(payload: InteractiveArtifactPa
   }
   await Promise.all(
     interactiveArtifactAttachments(payload).map(async (reference) => {
-      const canonical = await AttachmentStore.requireReference({
-        projectID,
-        url: reference.url,
-        mime: reference.mime,
-      })
-      if (canonical.sha !== reference.sha || canonical.size !== reference.size) {
+      const { reference: canonical, bytes } = await read(reference)
+      if (canonical.sha !== reference.sha || canonical.size !== reference.size || canonical.mime !== reference.mime) {
         throw new Error(`attachment payload does not match canonical metadata: ${reference.url}`)
+      }
+      if (payload.renderer === "model-3d@1" && reference === payload.source && reference.mime.toLowerCase() === "model/gltf+json") {
+        validateEmbeddedGltf(bytes)
       }
     }),
   )
-  if (payload.renderer === "model-3d@1" && payload.source.mime.toLowerCase() === "model/gltf+json") {
-    await validateEmbeddedGltf({ projectID, url: payload.source.url })
-  }
 }
 
 export async function publishInteractiveArtifact(input: {
@@ -179,7 +173,9 @@ export async function publishInteractiveArtifact(input: {
       .get(),
   )
   if (!owner) throw new Error(`Interactive artifact owner message not found: ${input.messageID}`)
-  await validateInteractiveArtifact(payload, owner.projectID)
+  await validateInteractiveArtifact(payload, ({ url, mime }) =>
+    AttachmentStore.readVerifiedReference({ projectID: owner.projectID, url, mime }),
+  )
   const timeCreated = Date.now()
   const id = Identifier.ascending("artifact")
   Database.use((db) => {
