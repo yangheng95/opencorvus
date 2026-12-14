@@ -452,6 +452,8 @@ export function shortRelativePath(p: string, base = ""): string {
 // Display names and icons share one exact-ID registry. Protocol names remain
 // available in disclosures and continue to drive argument/result parsing.
 const TOOL_PRESENTATIONS: { names: string[]; icon: IconName; label: string }[] = [
+  { names: ["browser_session", "browser_observe", "browser_act", "browser_eval"], icon: "web-search", label: "browser.live.browser" },
+  { names: ["computer_session", "computer_discover", "computer_observe", "computer_act"], icon: "inspect", label: "tool.native.desktop" },
   { names: ["read", "read_file"], icon: "file-document", label: "tool.action.read" },
   { names: ["edit", "edit_file", "apply_patch"], icon: "edit", label: "tool.action.edit" },
   { names: ["write", "write_file"], icon: "file-document", label: "tool.action.write" },
@@ -643,10 +645,12 @@ export function readToolResultSummary(metadata: unknown): string | undefined {
  * @param base Active working directory (for path shortening)
  */
 function nativeToolDetail(name: string, input: Record<string, any>, state: Record<string, any>): string | undefined {
+  const active = state.status === "pending" || state.status === "running"
   const browser = state.metadata?.browser
   const computer = state.metadata?.computer
   switch (name) {
     case "browser_session":
+      if (active) return t("tool.native.managing_browser")
       switch (input.action) {
         case "open": return browser?.mode === "isolated" ? t("tool.native.browser_open_isolated") : t("tool.native.browser_open")
         case "tabs": return t("tool.native.browser_tabs")
@@ -661,6 +665,7 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
       }
       return t("browser.live.session")
     case "browser_observe":
+      if (active) return t("tool.native.reading_page")
       if (browser?.snapshotStatus === "target_missing") return t("tool.native.page_missing")
       switch (input.mode) {
         case "text": return t("tool.native.page_text")
@@ -670,8 +675,10 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
         default: return t("tool.native.page_snapshot")
       }
     case "browser_eval":
+      if (active) return t(input.read_only === false ? "tool.native.running_script" : "tool.native.reading_page")
       return input.read_only === false ? t("tool.native.page_eval") : t("tool.native.page_eval_read")
     case "computer_session":
+      if (active) return t("tool.native.managing_desktop")
       switch (input.action) {
         case "attach": return t("tool.native.desktop_attach")
         case "status": return t("tool.native.desktop_status")
@@ -681,6 +688,7 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
       }
       return t("computer.control.computer")
     case "computer_discover": {
+      if (active) return t("tool.native.discovering_desktop")
       if (input.action === "desktop_tree") return t("tool.native.desktop_tree")
       const apps = input.action === "list_apps"
       const count = apps ? computer?.appCount : computer?.windowCount
@@ -688,6 +696,10 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
       return Number.isSafeInteger(count) ? [label, count.toLocaleString(localeTag())].join(t("card.meta_separator")) : label
     }
     case "computer_observe":
+      if (active) {
+        if (input.mode === "zoom") return t("tool.native.magnifying_region")
+        return t(input.mode === "desktop" ? "tool.native.reading_desktop" : "tool.native.reading_window")
+      }
       switch (input.mode) {
         case "desktop": return t("tool.native.desktop_screen")
         case "zoom": return t("tool.native.desktop_zoom")
@@ -702,6 +714,12 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
       }
     case "browser_act":
     case "computer_act": {
+      if (active) {
+        const count = state.status === "running" && Array.isArray(input.actions) ? input.actions.length : 0
+        return count
+          ? tc("tool.native.batch_requested", count, { count: count.toLocaleString(localeTag()) })
+          : toolStatusLabel(state.status)
+      }
       const receipt = conversationToolIdentity(name, input, state.metadata, state.output)
       if (receipt?.kind !== "native_action") return
       if (!receipt.ok) {
@@ -711,10 +729,10 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
         const step = (receipt.index + 1).toLocaleString(localeTag())
         return [t("tool.native.batch_step", { step }), cause].join(t("card.meta_separator"))
       }
-      if (computer?.observeError) return t("tool.native.readback_error")
-      if (receipt.partialReadback) return t("tool.native.readback_partial")
-      if (!Array.isArray(input.actions)) return toolStatusLabel("completed")
-      const count = input.actions.length
+      if (receipt.readback === "failed") return t("tool.native.readback_error")
+      if (receipt.readback === "partial") return t("tool.native.readback_partial")
+      const count = receipt.completedCount
+      if (count === undefined) return toolStatusLabel("completed")
       return tc("tool.native.batch_completed", count, { count: count.toLocaleString(localeTag()) })
     }
   }
@@ -742,9 +760,9 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
-  if (status === "completed") {
+  if (status === "completed" || status === "running" || status === "pending") {
     const native = nativeToolDetail(name, safeInput, safeState)
-    if (native) return native
+    if (native) return status === "pending" ? t("tool.receiving_input") : native
   }
   if (n === "delegateagent") {
     if (status === "cancelled") return statusLabel

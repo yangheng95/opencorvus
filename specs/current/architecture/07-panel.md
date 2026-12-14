@@ -5330,6 +5330,11 @@ desktop control revocation count as cancellations. Other failed batches
 count as errors in both the operation group and session diagnostics. The
 bounded conversation identity carries these facts when the body is deferred.
 Headers localize the operation and display step numbers starting at one.
+Browser and desktop headers name the surface. While an action batch runs,
+the count describes the request. On success only the native receipt supplies
+the completed count. An unsuccessful readback or a partial window observation
+is disclosed separately from execution success, including deferred results.
+Input details retain the protocol name and the original arguments.
 The original result, successful prefix and attachments stay readable.
 Desktop window observation headers report the actual number of nodes visited
 when supplied by the driver. Truncated, incomplete or degraded window reads

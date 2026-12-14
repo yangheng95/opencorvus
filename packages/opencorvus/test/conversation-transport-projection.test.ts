@@ -214,7 +214,42 @@ test("successful desktop actions retain partial readback independently of execut
     if (state.status !== "completed") throw new Error("Expected a returned desktop action")
     expect(toolExecutionStatus(state, tool)).toBe("completed")
     expect(conversationToolIdentity(tool, state.input, state.metadata, state.output))
-      .toEqual({ kind: "native_action", ok: true, partialReadback: true })
+      .toEqual({ kind: "native_action", ok: true, completedCount: 1, readback: "partial" })
+  }
+})
+
+test.each([
+  { tool: "browser_act", field: "readback_error", code: "BROWSER_TAB_NOT_FOUND" },
+  { tool: "computer_act", field: "observe_error", code: "COMPUTER_BACKEND_ERROR" },
+])("successful actions keep the completed count and failed readback on every projection: $tool", ({ tool, field, code }) => {
+  const steps = [{ index: 0, kind: "click" }, { index: 1, kind: "scroll" }]
+  for (const large of [false, true]) {
+    const header = { ok: true, completed_actions: steps, [field]: { code, message: "Readback interrupted" } }
+    const part = completedTool({
+      id: "prt_readback_failure", tool, input: { actions: [{ kind: "click" }, { kind: "scroll" }] },
+      output: JSON.stringify(header), metadata: { ok: true, preview: large ? "x".repeat(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES) : "" },
+    })
+    for (const { state } of [part, ...projectedTools(part)]) {
+      if (state.status !== "completed") throw new Error("Expected a returned action receipt")
+      expect(toolExecutionStatus(state, tool)).toBe("completed")
+      expect(conversationToolIdentity(tool, state.input, state.metadata, state.output))
+        .toEqual({ kind: "native_action", ok: true, completedCount: 2, readback: "failed" })
+    }
+  }
+})
+
+test("action totals come from the receipt even when its input is bounded", () => {
+  const tool = "browser_act"
+  const part = completedTool({
+    id: "prt_action_succeeded", tool,
+    input: { actions: [{ kind: "fill", value: "x".repeat(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES) }] },
+    output: JSON.stringify({ ok: true, completed_actions: [{ index: 0, kind: "fill" }] }),
+    metadata: { ok: true },
+  })
+  for (const { state } of [part, ...projectedTools(part)]) {
+    if (state.status !== "completed") throw new Error("Expected a returned action receipt")
+    expect(conversationToolIdentity(tool, state.input, state.metadata, state.output))
+      .toEqual({ kind: "native_action", ok: true, completedCount: 1 })
   }
 })
 

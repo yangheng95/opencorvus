@@ -795,7 +795,7 @@ function scheduleToolAction(value: unknown): value is ConversationScheduleAction
 
 /** Finite identity facts survive omission of large Tool result bodies. */
 export type ConversationToolIdentity =
-  | { kind: "native_action"; ok: boolean; index?: number; code?: string; partialReadback?: true }
+  | { kind: "native_action"; ok: boolean; index?: number; code?: string; completedCount?: number; readback?: "partial" | "failed" }
   | { kind: "window_observation"; partial?: true; visited?: number }
   | { kind: "question"; count: number; status?: "answered" | "expired" }
   | { kind: "patch"; count: number; path?: string }
@@ -877,13 +877,27 @@ export function conversationToolIdentity(
 ): ConversationToolIdentity | undefined {
   const meta = toolIdentityRecord(metadata) ? metadata : {}
   const native = nativeActionIdentity(tool, meta, output)
-  if (native?.ok && tool === "computer_act") {
+  if (native?.ok) {
+    // Keep presentation facts out of the status-only path. A failed
+    // readback cannot turn an already executed batch into a failed action.
     if (conversationDeferredToolState(meta)) {
       const facts = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
-      if (toolIdentityRecord(facts) && facts.partialReadback === true) return { ...native, partialReadback: true }
-    } else {
-      const observe = nativeReceiptHeader(output)?.observe
-      if (toolIdentityRecord(observe) && partialWindowRead(observe.coverage)) return { ...native, partialReadback: true }
+      if (toolIdentityRecord(facts)) {
+        if (typeof facts.completedCount === "number" && Number.isSafeInteger(facts.completedCount) && facts.completedCount >= 0) {
+          native.completedCount = facts.completedCount
+        }
+        if (facts.readback === "failed" || facts.readback === "partial") native.readback = facts.readback
+      }
+      return native
+    }
+    const header = nativeReceiptHeader(output)
+    if (header?.ok === true) {
+      if (Array.isArray(header.completed_actions)) native.completedCount = header.completed_actions.length
+      const error = tool === "browser_act" ? header.readback_error : header.observe_error
+      if (toolIdentityRecord(error)) native.readback = "failed"
+      else if (tool === "computer_act" && toolIdentityRecord(header.observe) && partialWindowRead(header.observe.coverage)) {
+        native.readback = "partial"
+      }
     }
   }
   if (native) return native
