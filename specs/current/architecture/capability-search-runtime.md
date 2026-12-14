@@ -253,6 +253,10 @@ in activation order, active refs, and active Provider payload digest/size. Its
 reducer requires a continuous revision chain and preserves monotonic append
 order so previously revealed tools stay at stable prefix positions in the
 Provider `tools` array. Valid receipts remain ordinary visible Tool results.
+Session forks and full rollout imports rebind each search receipt to the
+copied user occurrence. They preserve the call identity and activation order.
+History reads verify both the owning occurrence and the search call. The
+destination's current grants and switches govern which tools are available.
 
 Candidate definition initialization, MCP inspection, plugin definition hooks,
 and Provider normalization happen outside SQLite. The short immediate

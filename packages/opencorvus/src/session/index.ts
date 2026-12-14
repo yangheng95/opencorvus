@@ -110,7 +110,7 @@ import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-r
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
 import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, CapabilityRevealReceiptV3 } from "@/capability/reveal-receipt"
+import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Todo } from "./todo"
 import {
@@ -749,38 +749,12 @@ export namespace Session {
               if (messageID === undefined) return undefined
               return copiedMessageID(messageID, `Compaction Part ${part.id}`)
             }
-            let remappedPartInfo = partInfo
-            if (
-              part.type === "tool" &&
-              part.tool === "capability_search" &&
-              part.state.status === "completed" &&
-              part.state.metadata &&
-              part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] !== undefined
-            ) {
-              const parsedReceipt = CapabilityRevealReceiptV3.safeParse(
-                part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY],
-              )
-              if (parsedReceipt.success) {
-                const mappedOccurrence = idMap.get(parsedReceipt.data.occurrence_id)
-                if (mappedOccurrence && mappedOccurrence !== parsedReceipt.data.occurrence_id) {
-                  remappedPartInfo = {
-                    ...partInfo,
-                    state: {
-                      ...part.state,
-                      metadata: {
-                        ...part.state.metadata,
-                        [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: {
-                          ...parsedReceipt.data,
-                          occurrence_id: mappedOccurrence,
-                        },
-                      },
-                    },
-                  } as typeof partInfo
-                }
-              }
-            }
+            const search = part.type === "tool" && part.tool === "capability_search" && part.state.status === "completed"
+              ? part.state
+              : undefined
             return {
-              ...remappedPartInfo,
+              ...partInfo,
+              ...(search && { state: { ...search, metadata: copiedCapabilityRevealMetadata(search.metadata, idMap) } }),
               id: partIDs.get(part.id)!,
               messageID: clonedInfo.id,
               sessionID: prepared.id,

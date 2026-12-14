@@ -15,6 +15,7 @@ import {
 } from "./session.sql"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { completedToolOutcomeOutputs, toolOutcomePartIdentity } from "./tool-outcome-facts"
+import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { Message } from "./message"
@@ -454,13 +455,7 @@ function hydrateRolloutMessagesInTransaction(
       if (req.outcome) {
         let data = req.outcome.data
         if (req.data.tool === "capability_search" && data.outcome === "completed") {
-          const receipt = data.metadata.capability_reveal_receipt
-          if (receipt && typeof receipt === "object" && "occurrence_id" in receipt && typeof receipt.occurrence_id === "string") {
-            const occurrence_id = msgIdMap.get(receipt.occurrence_id)
-            if (occurrence_id) {
-              data = { ...data, metadata: { ...data.metadata, capability_reveal_receipt: { ...receipt, occurrence_id } } }
-            }
-          }
+          data = { ...data, metadata: copiedCapabilityRevealMetadata(data.metadata, msgIdMap) }
         }
         request.outcome = { ...req.outcome, id: partIdMap.get(req.outcome.id)!, data }
       }

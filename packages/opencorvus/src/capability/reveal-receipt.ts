@@ -319,6 +319,17 @@ export const CapabilityRevealReceiptV3 = z
   })
 export type CapabilityRevealReceiptV3 = z.infer<typeof CapabilityRevealReceiptV3>
 
+/** Only the user occurrence is local. Call IDs and provider definitions are historical facts. */
+export function copiedCapabilityRevealMetadata(metadata: Record<string, unknown>, messageIDs: ReadonlyMap<string, string>) {
+  const raw = metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]
+  if (raw === undefined) return metadata
+  const parsed = CapabilityRevealReceiptV3.safeParse(raw)
+  if (!parsed.success) return metadata
+  const occurrence_id = messageIDs.get(parsed.data.occurrence_id)
+  if (!occurrence_id) return metadata
+  return { ...metadata, [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: { ...parsed.data, occurrence_id } }
+}
+
 export type PriorSessionRevealedCapability = Readonly<{
   requestedRef: CapabilityRef
   executableRef: CapabilityRef
@@ -339,26 +350,35 @@ export function priorSessionRevealedCapabilities(input: {
 }): PriorSessionRevealedCapability[] {
   const boundary = input.messages.findIndex(({ info }) => info.role === "user" && info.id === input.occurrenceID)
   const limit = boundary >= 0 ? boundary : input.messages.length
-  const candidates = new Map<string, PriorSessionRevealedCapability>()
-  const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
-
+  const searches: PriorSearch[] = []
   for (let i = 0; i < limit; i += 1) {
     const { info, parts } = input.messages[i]!
     if (info.role !== "assistant" || info.sessionID !== input.sessionID || info.agent !== input.agentID) continue
     if (info.parentID === input.occurrenceID) continue
     for (const part of parts) {
       if (part.type !== "tool" || part.tool !== "capability_search" || part.state.status !== "completed") continue
-      const parsed = CapabilityRevealReceiptV3.safeParse(part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY])
-      if (!parsed.success) continue
-      const receipt = parsed.data
-      if (receipt.occurrence_id !== info.parentID || receipt.search_call_id !== part.callID) continue
-      let bucket = receiptsByOccurrence.get(info.parentID)
-      if (!bucket) {
-        bucket = []
-        receiptsByOccurrence.set(info.parentID, bucket)
-      }
-      bucket.push(receipt)
+      searches.push({
+        parentID: info.parentID,
+        callID: part.callID,
+        receipt: part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY],
+      })
     }
+  }
+  return priorCapabilitiesFromSearches(searches)
+}
+
+type PriorSearch = { parentID: string | null; callID: string | null; receipt: unknown }
+
+export function priorCapabilitiesFromSearches(searches: readonly PriorSearch[]): PriorSessionRevealedCapability[] {
+  const candidates = new Map<string, PriorSessionRevealedCapability>()
+  const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
+  for (const { parentID, callID, receipt } of searches) {
+    if (!parentID || !callID || receipt == null) continue
+    const parsed = CapabilityRevealReceiptV3.safeParse(receipt)
+    if (!parsed.success || parsed.data.occurrence_id !== parentID || parsed.data.search_call_id !== callID) continue
+    const bucket = receiptsByOccurrence.get(parentID)
+    if (bucket) bucket.push(parsed.data)
+    else receiptsByOccurrence.set(parentID, [parsed.data])
   }
 
   for (const receipts of receiptsByOccurrence.values()) {

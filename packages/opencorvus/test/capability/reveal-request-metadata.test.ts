@@ -14,6 +14,7 @@ import { Message, Session } from "../../src/session"
 import { SystemPrompt } from "../../src/session/system"
 import { Shell } from "../../src/shell/shell"
 import { SessionLoop } from "../../src/session/loop"
+import { SessionEventLog } from "../../src/session/event-log"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
 import { ToolPartRequestTable } from "../../src/session/session.sql"
@@ -182,6 +183,45 @@ test("name queries activate only the requested tool and fuzzy browsing preserves
   } })
 }, 30_000)
 
+test("import and fork preserve a completed search under the destination project's current grants", async () => {
+  await using source = await memoryProject("reveal-export")
+  await using target = await memoryProject("reveal-import")
+  const { jsonl, receipt, base } = await Instance.provide({
+    directory: source.path,
+    fn: async () => {
+      const first = await occurrence()
+      const base = Object.keys(first.resolved.tools)
+      const { receipt } = await executeSearch(first, "call_across_projects", ["browser_observe"], {})
+      return { jsonl: SessionEventLog.exportJsonl(first.session.id), receipt, base }
+    },
+  })
+  await Instance.provide({
+    directory: target.path,
+    fn: async () => {
+      const imported = await Session.create({ kind: "assistant", title: "Imported search" })
+      SessionEventLog.importJsonl(imported.id, jsonl)
+      Database.close()
+      const fork = await Session.fork({ sessionID: imported.id })
+      for (const copy of [imported, fork]) {
+        const [user, assistant] = await Session.messages({ sessionID: copy.id })
+        expect(assistant!.parts).toContainEqual(expect.objectContaining({
+          tool: "capability_search",
+          state: expect.objectContaining({
+            metadata: expect.objectContaining({
+              [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: { ...receipt, occurrence_id: user!.info.id },
+            }),
+          }),
+        }))
+        expect(Object.keys((await occurrence(copy)).resolved.tools)).toEqual([...base, "browser_observe"])
+      }
+      await Config.updateProjectPatch({ browser: { enabled: false } })
+      expect(Object.keys((await occurrence(imported)).resolved.tools)).toEqual(base)
+      await Config.updateProjectPatch({ browser: { enabled: true } })
+      expect(Object.keys((await occurrence(imported)).resolved.tools)).toEqual([...base, "browser_observe"])
+    },
+  })
+}, 60_000)
+
 test("cached session tools follow the current native settings and declared shell on each step", async () => {
   await using project = await memoryProject("live-native-settings")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -273,9 +313,9 @@ test("a live conversation monotonically carries forward revealed tools in activa
         grants: next.resolved.occurrence.grants.grants.filter((grant) => grant.ref.local_ref !== "browser_act"),
       }
       expect(Object.keys(await resolve({ grants: withoutBrowserActGrants }))).toEqual([...core, "browser_observe", "browser_session"])
-      // A post-compaction epoch (history starting at the new turn) cleanly resets carried-forward tools back to core.
+      // A shorter model context keeps the durable reveal order under the current grants.
       cache.clear()
-      expect(Object.keys(await resolve({ history: [messages[2]!] }))).toEqual(core)
+      expect(Object.keys(await resolve({ history: [messages[2]!] }))).toEqual(names)
     },
   })
 }, 30_000)

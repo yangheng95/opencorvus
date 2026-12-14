@@ -13,7 +13,7 @@ import { harnessGrantAllows, type HarnessGrantSet, type HarnessProjection } from
 import {
   assertCapabilityToolDefinitionBudget,
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
-  CapabilityRevealReceiptV3,
+  priorCapabilitiesFromSearches,
   ActivatedCapability,
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
@@ -314,7 +314,8 @@ export function persistedPriorSessionRevealedCapabilities(input: {
         .select({
           parentID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')`,
           callID: sql<string | null>`json_extract(${ToolPartRequestTable.data}, '$.callID')`,
-          outcomeData: ToolPartOutcomeTable.data,
+          receipt: sql`${ToolPartOutcomeTable.data} -> ${"$.metadata." + CAPABILITY_REVEAL_RECEIPT_METADATA_KEY}`
+            .mapWith((value: string): unknown => JSON.parse(value)),
         })
         .from(ToolPartRequestTable)
         .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
@@ -328,38 +329,7 @@ export function persistedPriorSessionRevealedCapabilities(input: {
         )
         .all()
 
-      const candidates = new Map<string, PriorSessionRevealedCapability>()
-      const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
-      for (const row of rows) {
-        if (!row.parentID || !row.callID || row.outcomeData.outcome !== "completed") continue
-        const rawReceipt = row.outcomeData.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]
-        const parsed = CapabilityRevealReceiptV3.safeParse(rawReceipt)
-        if (!parsed.success) continue
-        const receipt = parsed.data
-        if (receipt.occurrence_id !== row.parentID || receipt.search_call_id !== row.callID) continue
-        let bucket = receiptsByOccurrence.get(row.parentID)
-        if (!bucket) {
-          bucket = []
-          receiptsByOccurrence.set(row.parentID, bucket)
-        }
-        bucket.push(receipt)
-      }
-
-      for (const receipts of receiptsByOccurrence.values()) {
-        receipts.sort((left, right) => left.revision - right.revision)
-        for (const receipt of receipts) {
-          for (const activation of receipt.activated) {
-            const key = CapabilityRefCodec.encode(activation.executable_ref)
-            if (candidates.has(key)) continue
-            candidates.set(key, {
-              requestedRef: activation.requested_ref,
-              executableRef: activation.executable_ref,
-              providerName: activation.provider_name,
-            })
-          }
-        }
-      }
-      return [...candidates.values()]
+      return priorCapabilitiesFromSearches(rows)
     })
   } catch {
     return []
