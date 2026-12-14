@@ -114,7 +114,7 @@ presentation. Existing immutable requests retain their original scope.
 - `allow_project`: the `v3` typed capability pattern (`grant_key`) within the project, only for canonical built-in local reads, workspace edits, and a normalized built-in `webfetch` origin (never for `destructive`, `credential_release`, or `raw` shell);
 - `deny`: the exact request.
 
-Destructive, credential-release, and general external-effect operations cannot receive project-wide grants. Revocation appends a ledger fact and prevents later grant use. Project deletion appends an `expired` fact for every still-active project-wide grant inside the same fenced database transaction that deletes the Project row. A same-path Project occurrence may reuse durable Project identity, but it cannot inherit reusable authorization across that explicit deletion boundary.
+Destructive, credential-release, and general external-effect operations cannot receive project-wide grants. Revocation and expiry resolve the grant through its original request in the active Project. A missing or foreign grant returns `NotFoundError`. The first terminal fact prevents later use. Repeated termination preserves the original event, actor, and reason, including after restart. Project deletion appends an `expired` fact for every still-active project-wide grant inside the same fenced database transaction that deletes the Project row. A same-path Project occurrence may reuse durable Project identity, but it cannot inherit reusable authorization across that explicit deletion boundary.
 
 ## Durable ledger and recovery
 

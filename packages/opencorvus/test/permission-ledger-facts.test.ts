@@ -102,6 +102,42 @@ test("a later operator reply returns the real slot winner while real SQL errors 
   } })
 })
 
+test("grant termination follows the owning project and keeps the first conclusion after reopen", async () => {
+  await using owner = await memoryProject("permission-grant-owner"), peer = await memoryProject("permission-grant-peer")
+  const grantID = await Instance.provide({ directory: owner.path, fn: async () => {
+    await Config.updateProjectPatch({ permission_mode: "ask" })
+    const session = await Session.create({ kind: "assistant", title: "Scoped grant" })
+    const first = await pending(session.id, "scope")
+    const decision = await PermissionAuthority.reply({
+      requestID: first.request.id, decision: "allow_project", actorID: "operator", autoReply: false,
+    })
+    expect(await first.execution).toEqual({ output: "scope report" })
+    return decision.eventID
+  } })
+  await Instance.provide({ directory: peer.path, fn: async () => {
+    const response = await Server.App().request(`/permission/grants/${grantID}/revoke`, {
+      method: "POST", headers: { "x-opencorvus-directory": peer.path },
+    })
+    expect({ status: response.status, body: await response.json() }).toMatchObject({
+      status: 404, body: { name: "NotFoundError" },
+    })
+    await expect(PermissionAuthority.expire(grantID, "different owner")).rejects.toMatchObject({ name: "NotFoundError" })
+  } })
+  await Instance.provide({ directory: owner.path, fn: async () => {
+    expect((await PermissionAuthority.grants()).map(row => row.id)).toEqual([grantID])
+    await PermissionAuthority.expire(grantID, "end of approval", "owner")
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    await PermissionAuthority.revoke(grantID, "later operator")
+    await PermissionAuthority.expire(grantID, "later reason")
+    expect((await PermissionAuthority.history()).filter(row => row.source_event_id === grantID &&
+      (row.event_type === "expired" || row.event_type === "revoked"))).toMatchObject([
+      { event_type: "expired", actor_id: "owner", reason: "end of approval" },
+    ])
+    Database.use(validateCurrentPermissionLedger)
+  } })
+}, 60_000)
+
 test("grant revoke commits before another capture and the new request receives its own real decision", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -111,6 +147,8 @@ test("grant revoke commits before another capture and the new request receives i
     const approved = await PermissionAuthority.reply({ requestID: first.request.id, decision: "allow_project", actorID: "operator", autoReply: false })
     await first.execution
     await PermissionAuthority.revoke(approved.eventID, "revoker")
+    await PermissionAuthority.revoke(approved.eventID, "retry")
+    await PermissionAuthority.expire(approved.eventID, "later expiry")
     const next = await pending(session.id, "after-revoke")
     expect(await PermissionAuthority.list()).toEqual([next.request])
     const denied = await PermissionAuthority.reply({ requestID: next.request.id, decision: "deny", actorID: "operator", autoReply: false })

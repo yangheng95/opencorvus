@@ -8,7 +8,7 @@ import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-in
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
-import { Database, and, asc, desc, eq, inArray, isNotNull, or, sql } from "@/storage/db"
+import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { fn } from "@/util/fn"
 import { Log } from "@/util/log"
@@ -786,6 +786,15 @@ export namespace PermissionAuthority {
     return facts && !facts.authority ? facts.requested : undefined
   }
 
+  function activeGrantRequest(db: Database.TxOrDb, grant: LedgerRow): Request | undefined {
+    const facts = readPermissionRequestFacts(db, grant.request_id)
+    if (facts?.authority?.id !== grant.id)
+      throw new PermissionLedgerIntegrityError("grant_source_invalid", grant.request_id, [grant.id])
+    if (facts.rows.some(row => row.source_event_id === grant.id &&
+      (row.event_type === "revoked" || row.event_type === "expired"))) return undefined
+    return facts.request
+  }
+
   function activeGrant(db: Database.TxOrDb, request: Request): LedgerRow | undefined {
     const requestGrantKey =
       request.scopeVersion === "3" && typeof request.scope.grant_key === "string" && request.scope.grant_key.length > 0
@@ -832,29 +841,9 @@ export namespace PermissionAuthority {
         seenGrantIDs.add(grant.id)
         return true
       })
-    if (grants.length === 0) return undefined
-    const grantRequestIDs = [...new Set(grants.map((grant) => grant.request_id))]
-    const inactive = new Set<string | null>()
-    for (let offset = 0; offset < grantRequestIDs.length; offset += 256) {
-      const terminal = db
-        .select({ source: PermissionLedgerTable.source_event_id })
-        .from(PermissionLedgerTable)
-        .where(
-          and(
-            inArray(PermissionLedgerTable.request_id, grantRequestIDs.slice(offset, offset + 256)),
-            inArray(PermissionLedgerTable.event_type, ["revoked", "expired"]),
-            isNotNull(PermissionLedgerTable.source_event_id),
-          ),
-        )
-        .all()
-      for (const row of terminal) inactive.add(row.source)
-    }
     return grants.find(grant => {
-      const facts = readPermissionRequestFacts(db, grant.request_id)
-      if (!facts?.authority || facts.authority.id !== grant.id)
-        throw new PermissionLedgerIntegrityError("grant_source_invalid", grant.request_id, [grant.id])
-      if (inactive.has(grant.id)) return false
-      const ownerReq = facts.request
+      const ownerReq = activeGrantRequest(db, grant)
+      if (!ownerReq) return false
       if (
         ownerReq.projectID !== request.projectID ||
         ownerReq.scopeVersion !== request.scopeVersion ||
@@ -1949,26 +1938,30 @@ export namespace PermissionAuthority {
     return rows.filter((row) => row.event_type === "grant_created" && !inactive.has(row.id))
   }
 
-  export async function revoke(grantID: string, actorID = "local-operator"): Promise<void> {
+  function terminateGrant(grantID: string, actorID: string, action: { type: "revoked" } | { type: "expired"; reason: string }) {
     Database.immediateTransaction(db => {
-      const grant = db.select().from(PermissionLedgerTable)
-        .where(and(eq(PermissionLedgerTable.id, grantID), eq(PermissionLedgerTable.event_type, "grant_created"))).get()
-      if (!grant) throw new Error(`Permission grant not found: ${grantID}`)
-      const facts = readPermissionRequestFacts(db, grant.request_id)
-      if (facts?.authority?.id !== grant.id) throw new PermissionLedgerIntegrityError("grant_source_invalid", grant.request_id, [grant.id])
-      appendEvent(facts.request, "revoked", { source_event_id: grant.id, actor_id: actorID })
+      const grant = db.select().from(PermissionLedgerTable).where(and(
+        eq(PermissionLedgerTable.id, grantID),
+        eq(PermissionLedgerTable.event_type, "grant_created"),
+        permissionRequestOwnerBelongsToProject(Instance.project.id),
+      )).get()
+      if (!grant) throw new NotFoundError({ message: `Permission grant not found: ${grantID}` })
+      const request = activeGrantRequest(db, grant)
+      if (!request) return
+      appendEvent(request, action.type, {
+        source_event_id: grant.id,
+        actor_id: actorID,
+        ...(action.type === "expired" ? { reason: action.reason } : {}),
+      })
     })
   }
 
+  export async function revoke(grantID: string, actorID = "local-operator"): Promise<void> {
+    terminateGrant(grantID, actorID, { type: "revoked" })
+  }
+
   export async function expire(grantID: string, reason: string, actorID = "system"): Promise<void> {
-    Database.immediateTransaction(db => {
-      const grant = db.select().from(PermissionLedgerTable)
-        .where(and(eq(PermissionLedgerTable.id, grantID), eq(PermissionLedgerTable.event_type, "grant_created"))).get()
-      if (!grant) throw new Error(`Permission grant not found: ${grantID}`)
-      const facts = readPermissionRequestFacts(db, grant.request_id)
-      if (facts?.authority?.id !== grant.id) throw new PermissionLedgerIntegrityError("grant_source_invalid", grant.request_id, [grant.id])
-      appendEvent(facts.request, "expired", { source_event_id: grant.id, actor_id: actorID, reason })
-    })
+    terminateGrant(grantID, actorID, { type: "expired", reason })
   }
 
   export async function settleStale(requestIDValue: string, reason: string, actorID = "system"): Promise<Resolution> {
