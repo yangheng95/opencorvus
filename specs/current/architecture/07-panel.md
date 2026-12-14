@@ -4619,6 +4619,13 @@ The changing Raw/Readable action is an ordinary button; choosing a format reveal
 an initially collapsed payload through its existing expansion state. Output's
 bounded preview keeps its independent full-height expansion. Controls reference
 the currently mounted body, and copy continues to use the complete original value.
+While arguments are arriving, only the expanded input reader projects the
+bounded tail of the current JSON prefix. Readable decodes a single layer of
+complete string escapes, preserving literal backslashes in source code. Raw
+shows the same window as received. Both identify a clipped window. Copy uses
+the complete prefix received at the time of the click, including the portion
+outside the window. Pending input is never interpreted as a committed object.
+Running output and final structured payloads keep their own readers.
 Tool payload format, expansion and JSON node expansion/item limits belong to
 the current conversation presentation record. Keys use the canonical producing
 Session, Message and Part, the input/metadata/output slot, and the JSON field

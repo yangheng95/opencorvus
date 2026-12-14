@@ -3,6 +3,7 @@ import stripAnsi from "strip-ansi"
 import { decodeNativeToolReceipt } from "@opencorvus-ai/transport-protocol"
 import { conversationUiStore, setToolPayloadDisplayState, toolPayloadDisplayState } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
+import { jsonStringWindow } from "../utils/json-string-window"
 import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conversation-reading-anchor"
 import { t, tc } from "../utils/i18n"
 import {
@@ -19,6 +20,7 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { Feedback } from "./ui/Feedback"
 import { createClipboardCopy } from "./ui/clipboard-copy"
+import { STREAMING_ACTIVE_TEXT_LIMIT } from "./text-part-model"
 
 function scalarDataType(value: unknown): string {
   if (value === null) return "null"
@@ -237,7 +239,7 @@ export function ToolPayload(props: {
   value: string
   readableText?: string
   nativeReceipt?: boolean
-  live?: boolean
+  live?: "input" | "output"
   collapsed?: boolean
   children?: JSX.Element
 }) {
@@ -297,10 +299,12 @@ export function ToolPayload(props: {
   }))
   const formatLabel = () => t(raw() ? "tool.readable_payload" : "tool.raw_payload", { label: props.label })
   const expansionLabel = () => t(expanded() ? "tool.collapse_payload" : "tool.expand_payload", { label: props.label })
+  const liveInput = () => props.live === "input"
+  const hasReadableText = () => liveInput() || props.readableText !== undefined
   const clipboard = createClipboardCopy({
     text: () => props.value,
     label: () => t("tool.copy_payload", {
-      label: props.readableText === undefined ? props.label : t("tool.raw_payload", { label: props.label }),
+      label: hasReadableText() ? t("tool.raw_payload", { label: props.label }) : props.label,
     }),
     diagnosticID: "tool-payload",
   })
@@ -317,7 +321,11 @@ export function ToolPayload(props: {
       return undefined
     }
   })
-  const displayedText = () => raw() ? props.value : props.readableText ?? props.value
+  const displayedText = () => {
+    if (!liveInput()) return raw() ? props.value : props.readableText ?? props.value
+    const text = jsonStringWindow(props.value, STREAMING_ACTIVE_TEXT_LIMIT)
+    return raw() ? text.raw : stripAnsi(text.readable)
+  }
   return (
     <section
       class="msg-tool-payload"
@@ -328,7 +336,7 @@ export function ToolPayload(props: {
     >
       <div class="msg-tool-payload__toolbar">
         <span id={`${id}-label`} class="msg-tool-payload__label">{props.label}</span>
-        <Show when={parsed() || props.readableText !== undefined}>
+        <Show when={parsed() || hasReadableText()}>
           <Button
             variant="outline"
             tone="neutral"
@@ -373,6 +381,9 @@ export function ToolPayload(props: {
       </Show>
       {props.children}
       <Show when={contentVisible()}>
+        <Show when={liveInput() && props.value.length > STREAMING_ACTIVE_TEXT_LIMIT}>
+          <div class="msg-tool-state">{t("tool.input_tail")}</div>
+        </Show>
         <div
           ref={setContent}
           id={`${id}-content`}

@@ -217,11 +217,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     const raw = display().detail
     return raw && raw.toLowerCase() !== toolName().toLowerCase() ? raw : ""
   }
-  const raw = () => {
-    const st = state()
-    const r = typeof st.raw === "string" ? st.raw : ""
-    return status() === "completed" ? r : visibleStreamingText(r)
-  }
+  const raw = () => typeof state().raw === "string" ? state().raw : ""
   const originalOutput = () => state().output || ""
   const output = () => stripAnsi(originalOutput())
   const failure = createMemo(() => toolFailurePresentation(state().failure))
@@ -598,7 +594,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
               messageID={part().messageID}
               label={t("tool.input_for", { name: toolName() })}
               value={inputPayload()}
-              live={status() === "pending"}
+              live={status() === "pending" ? "input" : undefined}
               collapsed
             />
           </Show>
@@ -743,7 +739,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     messageID={part().messageID}
                     label={t(status() === "running" ? "tool.live_output" : "tool.recorded_output")}
                     value={progressOutput()}
-                    live={status() === "running"}
+                    live={status() === "running" ? "output" : undefined}
                   />
                 </Show>
               </>

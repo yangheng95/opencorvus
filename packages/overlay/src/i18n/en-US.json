@@ -1519,6 +1519,7 @@
   "tool.context_pruned": "Model history text: {{before}} → {{after}} characters. The original tool result is shown here.",
   "tool.open_complete_output": "Open complete tool result",
   "tool.receiving_input": "Receiving arguments…",
+  "tool.input_tail": "Showing the latest part. Copy includes all input received so far.",
   "tool.input_chars": "{{count}} chars",
   "tool.awaiting_result": "Running · waiting for result…",
   "tool.live_output": "Live output",
