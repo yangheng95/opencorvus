@@ -306,11 +306,26 @@
 
 .msg-text a,
 .md-content a,
+.md-history-citation,
 .md-growing-link {
   color: color-mix(in srgb, var(--accent) 70%, var(--text-strong));
   text-decoration: underline;
   text-underline-offset: calc(2px * var(--ui-scale));
 }
+.md-history-citation {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.md-history-citation:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--ui-gap-3xs);
+}
+.md-history-citation code,
 .msg-text a code,
 .md-content a code {
   color: inherit;
@@ -323,6 +338,7 @@ a[data-api-resource-url][aria-busy="true"],
   cursor: progress;
   text-decoration-style: dotted;
 }
+.md-history-citation:hover,
 .msg-text a:hover,
 .md-content a:hover {
   color: color-mix(in srgb, var(--accent) 52%, var(--text-strong));

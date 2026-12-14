@@ -195,6 +195,7 @@ import {
 } from "./services/diagnostics"
 import { formatErrorSummary } from "./utils/error-details"
 import { showAppDialog } from "./services/app-dialog"
+import { openHistoryCitation } from "./components/HistoryCitation"
 import {
   applyDirectory,
   activeDirectory,
@@ -2125,7 +2126,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-async function openRenderedFileLink(element: HTMLElement, open: () => Promise<void>): Promise<void> {
+async function openRenderedLink(element: HTMLElement, open: () => void | Promise<void>): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const reveal = fileEditorRevealRevision()
@@ -2162,6 +2163,12 @@ document.addEventListener(
       openImagePreview({ src, alt, filename: imageTrigger.getAttribute("data-image-preview-filename") ?? undefined })
       return
     }
+    const citation = target.closest<HTMLButtonElement>("button[data-history-citation]")
+    if (citation) {
+      ev.preventDefault()
+      runMainAsync("conversation.history-citation", () => openRenderedLink(citation, () => openHistoryCitation(citation)))
+      return
+    }
     const link = target.closest<HTMLElement>(`[${FILE_REFERENCE_PATH_ATTRIBUTE}], [${PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE}]`)
     if (!link) return
     const codeReference = link.hasAttribute(FILE_REFERENCE_PATH_ATTRIBUTE)
@@ -2174,7 +2181,7 @@ document.addEventListener(
       ? { target: documentTarget, position: captureFileDocumentPosition(preview, link, reference.path) }
       : undefined
     runMainAsync(codeReference ? "workspace.open-file-link" : "workspace.open-project-file", () =>
-      openRenderedFileLink(link, async () => {
+      openRenderedLink(link, async () => {
         if (codeReference) {
           await openPathInSelectedEditor(reference.path, reference, documentOrigin)
           return
@@ -2201,7 +2208,7 @@ document.addEventListener(
     const resourceUrl = anchor.getAttribute("data-api-resource-url")
     if (resourceUrl) {
       ev.preventDefault()
-      runMainAsync("attachment.open-source", () => openRenderedFileLink(anchor, async () => {
+      runMainAsync("attachment.open-source", () => openRenderedLink(anchor, async () => {
         openAttachmentPreview({
           url: resourceUrl,
           downloadFilename: anchor.dataset.apiResourceFilename,

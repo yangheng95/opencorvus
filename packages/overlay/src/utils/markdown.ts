@@ -1,6 +1,7 @@
 // ── Markdown Renderer (powered by marked + highlight.js) ──
 
 import { createMarkdownParser } from "@opencorvus-ai/util/markdown-preview"
+import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
 import { Tokenizer, type Token, type Tokens, type TokensList } from "marked"
 import { LinkifyIt } from "linkify-it"
 import hljs from "highlight.js/lib/core"
@@ -258,6 +259,9 @@ marked.use({
     },
     link(this: any, token: { href: string; title?: string | null; tokens?: any[]; text?: string }) {
       const label = token.tokens ? this.parser.parseInline(token.tokens) : escapeHtml(token.text || token.href || "")
+      if (parseHistoryCitation(token.href)) {
+        return `<button type="button" class="md-history-citation" aria-haspopup="dialog" data-history-citation="${escapeAttr(token.href)}">${label}</button>`
+      }
       const projectFile = markdownProjectFileReference(token.href)
       if (projectFile) {
         const attributes = fileReferenceHtmlAttributes(PROJECT_FILE_REFERENCE_PATH_ATTRIBUTE, projectFile, escapeAttr)

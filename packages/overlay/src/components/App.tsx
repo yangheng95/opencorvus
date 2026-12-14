@@ -12,6 +12,7 @@ import { GoalDialogHost } from "./GoalDialogHost"
 import { Icon } from "./ui/Icon"
 import { ImagePreviewHost } from "./ImagePreview"
 import { AttachmentPreviewHost } from "./AttachmentPreview"
+import { HistoryCitationHost } from "./HistoryCitation"
 import { InteractionDialogHost } from "./InteractionDialogHost"
 import { SidebarVersionLabel } from "./SidebarVersionLabel"
 import { SidebarUpdateButton } from "./SidebarUpdateButton"
@@ -1138,6 +1139,7 @@ export function App(props: AppProps) {
         <ImagePreviewHost />
       </div>
       <AttachmentPreviewHost />
+      <HistoryCitationHost />
       <div id="solidLogViewer">{props.logViewer}</div>
     </>
   )

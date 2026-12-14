@@ -4387,6 +4387,15 @@ numbers do not imply attachment-upload order or a conversation-wide index.
 An explicit attachment reference replaces the bare group index on that row.
 Its localized number stays visible as the filename shrinks. The path truncation
 rules apply to file locations only.
+
+Markdown links to a conversation history citation open a read-only dialog
+on activation. The dialog reads the original message in the current Project
+using `session.message`, verifies its Session, Message and Part ownership and
+shows the current user-authored text as plain text with a localized timestamp.
+Readers can copy the text, dismiss the dialog and return to the citation.
+Unavailable sources offer retry. A change of workspace selection or server
+retires the read. These internal citations never dispatch an external URL.
+
 Native Markdown tables share one intrinsic-width policy within a bounded local
 horizontal scroll surface. Headers keep Chinese, Japanese and Korean (CJK) character sequences together to
 provide their intrinsic column width, while body cells retain normal wrapping.
