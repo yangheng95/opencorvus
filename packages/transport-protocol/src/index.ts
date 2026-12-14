@@ -746,7 +746,8 @@ function scheduleToolAction(value: unknown): value is ConversationScheduleAction
 
 /** Finite identity facts survive omission of large Tool result bodies. */
 export type ConversationToolIdentity =
-  | { kind: "native_action"; ok: boolean; index?: number; code?: string }
+  | { kind: "native_action"; ok: boolean; index?: number; code?: string; partialReadback?: true }
+  | { kind: "window_observation"; partial?: true; visited?: number }
   | { kind: "question"; count: number; status?: "answered" | "expired" }
   | { kind: "patch"; count: number; path?: string }
   | { kind: "mcp"; ref: string }
@@ -763,6 +764,30 @@ function boundedIdentityText(value: unknown): value is string {
   )
 }
 
+// Only the native receipt header describes execution and coverage. The tree
+// following the blank line belongs to the observed page or application.
+function nativeReceiptHeader(output: unknown): Record<string, unknown> | undefined {
+  if (typeof output !== "string") return
+  const end = output.indexOf("\n\n")
+  try {
+    const header: unknown = JSON.parse(end < 0 ? output : output.slice(0, end))
+    if (toolIdentityRecord(header)) return header
+  } catch {
+    // A bounded tool output can end before the header is complete.
+  }
+}
+
+function partialWindowRead(coverage: unknown): boolean {
+  return toolIdentityRecord(coverage) &&
+    (coverage.truncated === true || coverage.degraded === true || coverage.elements_complete === false)
+}
+
+function windowObservationIdentity(partial: boolean, visited: unknown): ConversationToolIdentity | undefined {
+  const measured = typeof visited === "number" && Number.isSafeInteger(visited) && visited >= 0
+  if (!partial && !measured) return
+  return { kind: "window_observation", ...(partial ? { partial: true } : {}), ...(measured ? { visited } : {}) }
+}
+
 // Both native action producers return an ordered receipt before any optional
 // accessibility tree. Keep its execution outcome independent of RPC completion.
 function nativeActionIdentity(
@@ -777,14 +802,9 @@ function nativeActionIdentity(
   if (facts.ok) return { kind: "native_action", ok: true }
 
   let failure: unknown = deferred ? facts : undefined
-  if (!deferred && typeof output === "string") {
-    const end = output.indexOf("\n\n")
-    try {
-      const receipt: unknown = JSON.parse(end < 0 ? output : output.slice(0, end))
-      if (toolIdentityRecord(receipt) && receipt.ok === false) failure = receipt.failed_action
-    } catch {
-      // Truncation can remove the step details. The producer's outcome survives.
-    }
+  if (!deferred) {
+    const receipt = nativeReceiptHeader(output)
+    if (receipt?.ok === false) failure = receipt.failed_action
   }
   if (toolIdentityRecord(failure) && typeof failure.index === "number" && Number.isSafeInteger(failure.index) &&
       failure.index >= 0 && boundedIdentityText(failure.code)) {
@@ -808,7 +828,30 @@ export function conversationToolIdentity(
 ): ConversationToolIdentity | undefined {
   const meta = toolIdentityRecord(metadata) ? metadata : {}
   const native = nativeActionIdentity(tool, meta, output)
+  if (native?.ok && tool === "computer_act") {
+    if (conversationDeferredToolState(meta)) {
+      const facts = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
+      if (toolIdentityRecord(facts) && facts.partialReadback === true) return { ...native, partialReadback: true }
+    } else {
+      const observe = nativeReceiptHeader(output)?.observe
+      if (toolIdentityRecord(observe) && partialWindowRead(observe.coverage)) return { ...native, partialReadback: true }
+    }
+  }
   if (native) return native
+  if (tool === "computer_observe") {
+    if (conversationDeferredToolState(meta)) {
+      const facts = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
+      if (toolIdentityRecord(facts) && facts.kind === "window_observation") {
+        return windowObservationIdentity(facts.partial === true, facts.visited)
+      }
+      return
+    }
+    const header = nativeReceiptHeader(output)
+    if (header?.mode === "window" && toolIdentityRecord(header.coverage)) {
+      return windowObservationIdentity(partialWindowRead(header.coverage), header.coverage.nodes_visited)
+    }
+    return
+  }
   if (conversationDeferredToolState(meta)) {
     const value = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
     if (!toolIdentityRecord(value)) return undefined

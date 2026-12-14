@@ -664,7 +664,14 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
       switch (input.mode) {
         case "desktop": return t("tool.native.desktop_screen")
         case "zoom": return t("tool.native.desktop_zoom")
-        default: return t("tool.native.desktop_window")
+        default: {
+          const receipt = conversationToolIdentity(name, input, state.metadata, state.output)
+          if (receipt?.kind !== "window_observation") return t("tool.native.desktop_window")
+          const label = receipt.partial ? t("tool.native.desktop_partial") : t("tool.native.desktop_window")
+          if (receipt.visited === undefined) return label
+          const nodes = tc("tool.native.nodes_visited", receipt.visited, { count: receipt.visited.toLocaleString(localeTag()) })
+          return [label, nodes].join(t("card.meta_separator"))
+        }
       }
     case "browser_act":
     case "computer_act": {
@@ -678,6 +685,7 @@ function nativeToolDetail(name: string, input: Record<string, any>, state: Recor
         return [t("tool.native.batch_step", { step }), cause].join(t("card.meta_separator"))
       }
       if (computer?.observeError) return t("tool.native.readback_error")
+      if (receipt.partialReadback) return t("tool.native.readback_partial")
       if (!Array.isArray(input.actions)) return toolStatusLabel("completed")
       const count = input.actions.length
       return tc("tool.native.batch_completed", count, { count: count.toLocaleString(localeTag()) })

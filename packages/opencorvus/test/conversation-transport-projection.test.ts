@@ -181,6 +181,43 @@ test.each([
   }
 })
 
+test("desktop reads carry actual walk coverage across full and deferred conversation deliveries", () => {
+  for (const { coverage, expected } of [
+    { coverage: { max_nodes: 400, truncated: true, nodes_visited: 5000 }, expected: { partial: true, visited: 5000 } },
+    { coverage: { elements_complete: true, nodes_visited: 8099 }, expected: { visited: 8099 } },
+    { coverage: { degraded: true, nodes_visited: 0 }, expected: { partial: true, visited: 0 } },
+    { coverage: { elements_complete: false }, expected: { partial: true } },
+  ]) {
+    for (const large of [false, true]) {
+      const output = JSON.stringify({ mode: "window", element_count: 3, coverage }, null, 2)
+        + "\n\n" + "Document \"Results\"\n".repeat(large ? 2000 : 1)
+      const part = completedTool({
+        id: "prt_window_read", tool: "computer_observe", output, input: { mode: "window" },
+        metadata: { computer: { snapshotId: "wsnap_test" } },
+      })
+      for (const { state, tool } of [part, ...projectedTools(part)]) {
+        if (state.status !== "completed") throw new Error("Expected a returned window observation")
+        expect(conversationToolIdentity(tool, state.input, state.metadata, state.output))
+          .toEqual({ kind: "window_observation", ...expected })
+      }
+    }
+  }
+})
+
+test("successful desktop actions retain partial readback independently of execution status", () => {
+  const header = { ok: true, completed_actions: [{ index: 0 }], observe: { coverage: { truncated: true } } }
+  const part = completedTool({
+    id: "prt_window_action", tool: "computer_act", input: { actions: [{ kind: "click" }] },
+    output: JSON.stringify(header) + "\n\n" + "Document\n".repeat(2000), metadata: { ok: true },
+  })
+  for (const { state, tool } of [part, ...projectedTools(part)]) {
+    if (state.status !== "completed") throw new Error("Expected a returned desktop action")
+    expect(toolExecutionStatus(state, tool)).toBe("completed")
+    expect(conversationToolIdentity(tool, state.input, state.metadata, state.output))
+      .toEqual({ kind: "native_action", ok: true, partialReadback: true })
+  }
+})
+
 test("ordinary tool results and completed native actions retain their reported status", () => {
   expect(toolExecutionStatus({ status: "completed", metadata: { ok: false } }, "read")).toBe("completed")
   expect(toolExecutionStatus({ status: "completed", metadata: { ok: true } }, "computer_act")).toBe("completed")

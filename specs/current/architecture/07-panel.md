@@ -5314,6 +5314,12 @@ count as errors in both the operation group and session diagnostics. The
 bounded conversation identity carries these facts when the body is deferred.
 Headers localize the operation and display step numbers starting at one.
 The original result, successful prefix and attachments stay readable.
+Desktop window observation headers report the actual number of nodes visited
+when supplied by the driver. Truncated, incomplete or degraded window reads
+are marked as partial, including readbacks after successful actions. The
+bounded identity preserves this distinction when the tool body is deferred.
+The traversal count describes the walk before filtering, independent of the
+requested budget and the number of controls shown.
 Question summaries localize the actual request's question count and retain an
 explicit expired outcome from its result metadata. Completed patch summaries
 identify the original target path for one file, or the distinct recorded target
