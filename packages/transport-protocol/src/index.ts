@@ -125,6 +125,55 @@ export const ReadToolResultFacts = z
   )
 export type ReadToolResultFacts = z.infer<typeof ReadToolResultFacts>
 
+export type ReadOutputSection = {
+  path: string
+  kind: "file" | "directory" | "binary"
+  body: string
+  note?: string
+}
+
+/** Decode a whole read receipt or leave it intact. File text is numbered, so
+ * only a header at a section boundary can start a new result. File contents
+ * never establish the instruction boundary. Offsets refer to the original text. */
+export function decodeReadOutput(output: string, metadata: Record<string, unknown>) {
+  const start = metadata.instructionStart
+  let page = output
+  let reminder: string | undefined
+  if (start !== undefined) {
+    if (typeof start !== "number" || !Number.isSafeInteger(start) || start < 0) return
+    const open = "\n\n<system-reminder>\n"
+    const close = "\n</system-reminder>"
+    if (!output.startsWith(open, start) || !output.endsWith(close)) return
+    reminder = output.slice(start + open.length, -close.length)
+    page = output.slice(0, start)
+  }
+  const blocks = page.split(/\n\n(?=<path>)/)
+  if (blocks.length !== (metadata.batchCount ?? 1)) return
+  const sections: ReadOutputSection[] = []
+  for (const block of blocks) {
+    const header = /^<path>(.+)<\/path>\n<type>(file|directory|binary)<\/type>\n/.exec(block)
+    if (!header) return
+    const [, path, kind] = header
+    const content = block.slice(header[0].length)
+    if (kind === "binary") {
+      sections.push({ path, kind, body: content })
+      continue
+    }
+    if (kind !== "file" && kind !== "directory") return
+    const tag = kind === "file" ? "content" : "entries"
+    const open = `<${tag}>\n`
+    const close = `\n</${tag}>`
+    if (!content.startsWith(open) || !content.endsWith(close)) return
+    const inner = content.slice(open.length, -close.length)
+    const boundary = inner.lastIndexOf("\n\n")
+    if (boundary < 0) return
+    const note = inner.slice(boundary + 2)
+    if (!note.startsWith("(") || !note.endsWith(")") || note.includes("\n")) return
+    sections.push({ path, kind, body: inner.slice(0, boundary), note })
+  }
+  return { sections, reminder }
+}
+
 export const DEFAULT_COMPOSER_INTENT: ComposerIntent = {
   productPillar: "work",
   conversationTarget: "chat",

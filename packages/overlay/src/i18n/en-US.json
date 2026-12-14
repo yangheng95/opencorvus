@@ -1290,6 +1290,7 @@
   "tool.card.todos": "Todos",
   "tool.action.read": "Read file",
   "tool.action.read_directory": "Read directory",
+  "tool.action.read_batch": "Read batch",
   "tool.action.edit": "Modify file",
   "tool.action.write": "Write file",
   "tool.action.work_artifact_author": "Create work file",
@@ -1477,6 +1478,27 @@
   "tool.input": "Input",
   "tool.read_result_summary": "Read result: {{summary}}",
   "tool.read_original_note": "Original read note",
+  "tool.read_original_batch": "Original batch result",
+  "tool.read_batch_count": {
+    "one": "{{count}} item",
+    "other": "{{count}} items"
+  },
+  "tool.read_lines_count": {
+    "one": "{{count}} line",
+    "other": "{{count}} lines"
+  },
+  "tool.read_entries_count": {
+    "one": "{{count}} entry",
+    "other": "{{count}} entries"
+  },
+  "tool.read_lines_range": {
+    "one": "line {{range}} of {{total}}",
+    "other": "lines {{range}} of {{total}}"
+  },
+  "tool.read_entries_range": {
+    "one": "entry {{range}} of {{total}}",
+    "other": "entries {{range}} of {{total}}"
+  },
   "tool.read_line_columns_range": {
     "one": "line {{line}}, columns {{start}}–{{end}} of {{total}} line",
     "other": "line {{line}}, columns {{start}}–{{end}} of {{total}} lines"

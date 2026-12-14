@@ -154,6 +154,7 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
     keys: [
       "exit",
       "readType",
+      "batchCount",
       "offset",
       "lines",
       "totalLines",

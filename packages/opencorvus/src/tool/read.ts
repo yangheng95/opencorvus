@@ -32,6 +32,32 @@ function renderReadTextBlock(filepath: string, page: TextFilePage): string {
   return [`<path>${filepath}</path>`, "<type>file</type>", "<content>", renderTextFilePage(page), "</content>"].join("\n")
 }
 
+async function readDirectoryPage(files: ReturnType<typeof executionFiles>, filepath: string, offset: number, limit: number) {
+  const dirents = await files.readdir(filepath, { withFileTypes: true })
+  const entries = await Promise.all(
+    dirents.map(async (dirent) => {
+      if (dirent.isDirectory()) return dirent.name + "/"
+      if (dirent.isSymbolicLink()) {
+        const target = await files.stat(path.join(filepath, dirent.name)).catch(() => undefined)
+        if (target?.isDirectory()) return dirent.name + "/"
+      }
+      return dirent.name
+    }),
+  )
+  entries.sort((a, b) => a.localeCompare(b))
+  const total = entries.length
+  const sliced = entries.slice(offset - 1, offset - 1 + limit)
+  const last = offset - 1 + sliced.length
+  const truncated = last < total
+  const range = sliced.length === 0 ? "0 entries" : sliced.length === 1 ? `entry ${offset}` : `entries ${offset}-${last}`
+  const next = truncated ? ` Use offset=${last + 1} to continue.` : ""
+  const output = [
+    `<path>${filepath}</path>`, "<type>directory</type>", "<entries>", sliced.join("\n"),
+    `\n(Showing ${range} of ${total}.${next})`, "</entries>",
+  ].join("\n")
+  return { output, sliced, total, truncated }
+}
+
 async function readObservedTextPage(input: {
   ctx: Tool.Context
   files: ReturnType<typeof executionFiles>
@@ -327,39 +353,16 @@ export const ReadTool = Tool.define("read", {
 
         if (stat.isDirectory()) {
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
-          const dirents = await fsAdapter.readdir(filepath, { withFileTypes: true })
-          const dirEntries = await Promise.all(
-            dirents.map(async (dirent) => {
-              if (dirent.isDirectory()) return dirent.name + "/"
-              if (dirent.isSymbolicLink()) {
-                const target = await fsAdapter.stat(path.join(filepath, dirent.name)).catch(() => undefined)
-                if (target?.isDirectory()) return dirent.name + "/"
-              }
-              return dirent.name
-            }),
+          const { output: block, sliced, total, truncated } = await readDirectoryPage(
+            fsAdapter, filepath, entry.offset ?? 1, effectiveLimit,
           )
-          dirEntries.sort((a, b) => a.localeCompare(b))
-          const offset = entry.offset ?? 1
-          const start = offset - 1
-          const sliced = dirEntries.slice(start, start + effectiveLimit)
-          const truncated = start + sliced.length < dirEntries.length
           if (truncated) anyTruncated = true
           totalReadLines += sliced.length
-          totalSourceLines += dirEntries.length
+          totalSourceLines += total
           remainingLines = Math.max(20, remainingLines - sliced.length)
-          const block = [
-            `<path>${filepath}</path>`,
-            `<type>directory</type>`,
-            `<entries>`,
-            sliced.join("\n"),
-            truncated
-              ? `\n(Showing ${sliced.length} of ${dirEntries.length} entries. Use 'offset' parameter to read beyond entry ${offset + sliced.length})`
-              : `\n(${dirEntries.length} entries)`,
-            `</entries>`,
-          ].join("\n")
           remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
           sections.push(block)
-          previewParts.push(`${path.relative(Instance.worktree, filepath)}/ (${sliced.length}/${dirEntries.length})`)
+          previewParts.push(`${path.relative(Instance.worktree, filepath)}/ (${sliced.length}/${total})`)
           continue
         }
 
@@ -486,35 +489,8 @@ export const ReadTool = Tool.define("read", {
 
     if (stat.isDirectory()) {
       if (params.column !== undefined) throw new Error("Column is only available for text files")
-      const dirents = await files.readdir(filepath, { withFileTypes: true })
-      const entries = await Promise.all(
-        dirents.map(async (dirent) => {
-          if (dirent.isDirectory()) return dirent.name + "/"
-          if (dirent.isSymbolicLink()) {
-            const target = await files.stat(path.join(filepath, dirent.name)).catch(() => undefined)
-            if (target?.isDirectory()) return dirent.name + "/"
-          }
-          return dirent.name
-        }),
-      )
-      entries.sort((a, b) => a.localeCompare(b))
-
-      const limit = params.limit ?? DEFAULT_READ_LIMIT
       const offset = params.offset ?? 1
-      const start = offset - 1
-      const sliced = entries.slice(start, start + limit)
-      const truncated = start + sliced.length < entries.length
-
-      const output = [
-        `<path>${filepath}</path>`,
-        `<type>directory</type>`,
-        `<entries>`,
-        sliced.join("\n"),
-        truncated
-          ? `\n(Showing ${sliced.length} of ${entries.length} entries. Use 'offset' parameter to read beyond entry ${offset + sliced.length})`
-          : `\n(${entries.length} entries)`,
-        `</entries>`,
-      ].join("\n")
+      const { output, sliced, total, truncated } = await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_READ_LIMIT)
 
       return {
         title,
@@ -523,7 +499,7 @@ export const ReadTool = Tool.define("read", {
         metadata: {
           preview: sliced.slice(0, 20).join("\n"),
           truncated,
-          ...ReadToolResultFacts.parse({ readType: "directory", offset, lines: sliced.length, totalLines: entries.length }),
+          ...ReadToolResultFacts.parse({ readType: "directory", offset, lines: sliced.length, totalLines: total }),
         },
       }
     }

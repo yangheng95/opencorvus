@@ -1192,6 +1192,16 @@ result summary. The producer's original read note remains available through the
 existing lossless Tool payload disclosure, initially collapsed and keyed by the
 original Part identity. Its instructions and byte limits are preserved verbatim;
 the interface does not parse that authored English note to infer read counts.
+Single and batch directory reads share the same one-based window. A continuation
+names the first unread entry. Bounded tool metadata retains the actual batch
+count. Expanded reads decode all returned sections in order from the original
+output, keeping numbered text literal and using only the producer's
+`instructionStart` for appended instructions. A batch names each section and
+associates images by snapshot index and resource URL. Its original result is
+available in one disclosure. A batch counts items, which can include repeated
+directory pages. Explicit requested windows stay labelled as requests.
+Aggregate counts do not label individual files.
+An incomplete or unrecognized envelope is displayed as a whole tool payload.
 Errors retain their canonical failure text. Expanded Input still shows the exact
 request locator and bounds. Main, child and card summaries share this owner.
 The create/get/update continuous-goal Tool summaries format known Goal statuses

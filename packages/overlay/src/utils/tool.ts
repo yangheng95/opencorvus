@@ -16,7 +16,7 @@ import {
 
 // ── Helpers ──
 
-function record(value: any): boolean {
+function record(value: unknown): value is Record<string, any> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
@@ -587,6 +587,27 @@ export function normalizeToolStatus(status: unknown): Exclude<ToolDisplayStatus,
 
 // ── Tool detail ──
 
+function readBatchCount(key: string, input: unknown, state: unknown) {
+  if (key !== "read" && key !== "readfile") return
+  const count = record(state) && state.status === "completed"
+    ? record(state.metadata) && state.metadata.batchCount
+    : record(input) && Array.isArray(input.files) && input.files.length
+  return typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : undefined
+}
+
+export function requestedReadWindow(input: unknown) {
+  if (!record(input)) return ""
+  const format = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? value.toLocaleString(localeTag()) : undefined
+  const start = format(input.startLine)
+  const end = format(input.endLine)
+  if (start && end) return t("tool.read_requested_range", { range: `${start}–${end}` })
+  const offset = format(input.offset)
+  const limit = format(input.limit)
+  if (limit) return t("tool.read_requested_window", { offset: offset ?? 1, limit })
+  return offset ? t("tool.read_requested_offset", { offset }) : ""
+}
+
 /** Format only the producer's validated read window, shared by summary and body. */
 export function readToolResultSummary(metadata: unknown): string | undefined {
   const parsed = ReadToolResultFacts.safeParse(metadata)
@@ -600,13 +621,19 @@ export function readToolResultSummary(metadata: unknown): string | undefined {
     }
     return tc(facts.lines === 1 ? "tool.read_line_columns_range" : "tool.read_lines_columns_range", facts.totalLines, columnRange)
   }
-  const unit = facts.readType === "text" ? "lines" : "entries"
+  const text = facts.readType === "text"
+  const locale = localeTag()
   if (facts.lines === 0 || (facts.offset === 1 && facts.lines === facts.totalLines)) {
-    return tc(`tool.read_${unit}_count`, facts.lines)
+    return tc(text ? "tool.read_lines_count" : "tool.read_entries_count", facts.lines, {
+      count: facts.lines.toLocaleString(locale),
+    })
   }
-  const end = facts.offset + facts.lines - 1
-  const range = facts.lines === 1 ? String(facts.offset) : `${facts.offset}–${end}`
-  return tc(`tool.read_${unit}_range`, facts.lines, { range, total: facts.totalLines })
+  const first = facts.offset.toLocaleString(locale)
+  const end = (facts.offset + facts.lines - 1).toLocaleString(locale)
+  return tc(text ? "tool.read_lines_range" : "tool.read_entries_range", facts.lines, {
+    range: facts.lines === 1 ? first : `${first}–${end}`,
+    total: facts.totalLines.toLocaleString(locale),
+  })
 }
 
 /** Returns a human-readable detail string for a tool invocation.
@@ -860,11 +887,9 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
       ? firstNonEmptyString(safeInput.summary) || statusLabel
       : statusLabel
   }
-  if ((n === "read" || n === "readfile") && Array.isArray(safeInput.files)) {
-    const count = status === "completed" ? safeState.metadata?.batchCount : safeInput.files.length
-    if (Number.isSafeInteger(count) && count > 1) {
-      return tc("tool.artifact.file_count", count, { count: count.toLocaleString(localeTag()) })
-    }
+  const batchCount = readBatchCount(n, safeInput, safeState)
+  if (batchCount) {
+    return tc("tool.read_batch_count", batchCount, { count: batchCount.toLocaleString(localeTag()) })
   }
   if (n === "applypatch" && safeState.status === "completed") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
@@ -953,22 +978,8 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
         const summary = readToolResultSummary((safeState as any).metadata)
         return summary ? `${shortPath} · ${summary}` : shortPath
       }
-      const startLine = (safeInput as any).startLine
-      const endLine = (safeInput as any).endLine
-      const hasStartLine = typeof startLine === "number" && Number.isFinite(startLine)
-      const hasEndLine = typeof endLine === "number" && Number.isFinite(endLine)
-      const offset = (safeInput as any).offset
-      const limit = (safeInput as any).limit
-      const hasOffset = typeof offset === "number" && Number.isFinite(offset)
-      const hasLimit = typeof limit === "number" && Number.isFinite(limit)
-      if (hasStartLine && hasEndLine) {
-        return `${shortPath} · ${t("tool.read_requested_range", { range: `${startLine}–${endLine}` })}`
-      }
-      if (hasLimit) {
-        return `${shortPath} · ${t("tool.read_requested_window", { offset: hasOffset ? offset : 1, limit })}`
-      }
-      if (hasOffset) return `${shortPath} · ${t("tool.read_requested_offset", { offset })}`
-      return shortPath
+      const requested = requestedReadWindow(safeInput)
+      return requested ? `${shortPath} · ${requested}` : shortPath
     }
     return shortPath
   }
@@ -1050,6 +1061,7 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
     name: toolName,
     icon: readsDirectory ? "folder-open" : skillDiscovery ? "search" : displayToolIconName(toolName),
     label: mcp ? `${t("tool.action.mcp")}${t("card.meta_separator")}${mcp.ref.slice(mcp.ref.lastIndexOf("/") + 1)}`
+      : readBatchCount(key, input, facts) ? t("tool.action.read_batch")
       : readsDirectory ? t("tool.action.read_directory") : skillDiscovery
       ? t(firstNonEmptyString(fields?.query) ? "tool.action.skill_search" : "tool.action.skill_list")
       : displayToolLabel(toolName, fields?.action),

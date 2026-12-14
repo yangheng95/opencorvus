@@ -10,6 +10,8 @@ import {
   displayToolDetail,
   TODO_TOOLS,
   readToolResultSummary,
+  requestedReadWindow,
+  shortRelativePath,
   toolNameKey,
   toolInputProgress,
   toolInputCommand,
@@ -39,7 +41,7 @@ import { BrowserLiveViewSurface } from "./BrowserLiveViewSurface"
 import { ToolPayload } from "./ToolPayload"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { shouldCollapseCompletedToolOutput, unwrapSkillToolOutput } from "../utils/tool-payload-format"
-import { conversationDeferredToolState, conversationToolIdentity, ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
+import { conversationDeferredToolState, conversationToolIdentity, decodeReadOutput, ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
 
 // Same tool-kind sets used to drive code rendering below.
 const FILE_WRITE_TOOLS = new Set(["write", "writefile"])
@@ -92,24 +94,12 @@ function visibleToolAttachments(part: any): ToolAttachment[] {
     ]
   })
 }
-const READ_NOTE_RE = /^\((?:Showing|End of file|Output capped at)/
-
-interface ParsedReadOutput {
-  kind: "file" | "directory"
-  body: string
-  note?: string
-  reminder?: string
-}
-
-function isFileContentTool(key: string): boolean {
-  return FILE_WRITE_TOOLS.has(key) || FILE_EDIT_TOOLS.has(key) || FILE_READ_TOOLS.has(key)
-}
 
 function extractFilePath(inp: any): string {
   return inp?.file_path ?? inp?.filePath ?? inp?.path ?? inp?.filename ?? ""
 }
 
-function extractCodeContent(key: string, inp: any, out: string): string {
+function extractCodeContent(key: string, inp: any): string {
   if (FILE_WRITE_TOOLS.has(key)) return inp?.content ?? inp?.text ?? ""
   if (FILE_EDIT_TOOLS.has(key)) {
     const oldStr = inp?.old_string ?? ""
@@ -117,48 +107,7 @@ function extractCodeContent(key: string, inp: any, out: string): string {
     if (oldStr && newStr) return `--- old\n${oldStr}\n--- new\n${newStr}`
     return newStr || (inp?.content ?? "")
   }
-  if (FILE_READ_TOOLS.has(key)) return out
   return ""
-}
-
-function extractTaggedBlock(text: string, tag: string): string | null {
-  const open = `<${tag}>`
-  const close = `</${tag}>`
-  const start = text.indexOf(open)
-  if (start < 0) return null
-  const end = text.indexOf(close, start + open.length)
-  if (end < 0) return null
-  let inner = text.slice(start + open.length, end)
-  if (inner.startsWith("\n")) inner = inner.slice(1)
-  if (inner.endsWith("\n")) inner = inner.slice(0, -1)
-  return inner
-}
-
-function splitReadBody(block: string): { body: string; note?: string } {
-  const lines = block.split("\n")
-  while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop()
-  const last = lines[lines.length - 1]?.trim() ?? ""
-  if (!READ_NOTE_RE.test(last)) {
-    return { body: lines.join("\n") }
-  }
-  lines.pop()
-  while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop()
-  return { body: lines.join("\n"), note: last }
-}
-
-function parseReadOutput(output: string): ParsedReadOutput | null {
-  const type = extractTaggedBlock(output, "type")
-  if (type !== "file" && type !== "directory") return null
-  const block = extractTaggedBlock(output, type === "file" ? "content" : "entries")
-  if (block === null) return null
-  const { body, note } = splitReadBody(block)
-  const reminder = extractTaggedBlock(output, "system-reminder")?.trim() || undefined
-  return {
-    kind: type,
-    body,
-    note,
-    reminder,
-  }
 }
 
 function ToolDiffList(props: { items: ToolFileChange[]; status?: ToolDisplayStatus }) {
@@ -298,29 +247,40 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
       attachments().length === (metadata.batchCount ?? 1) && attachments().every(isImageFilePart)
   })
   const readView = createMemo(() => {
-    if (imageRead()) return null
-    if (status() !== "completed") return null
-    if (!FILE_READ_TOOLS.has(key())) return null
-    return parseReadOutput(output())
+    if (status() !== "completed" || !FILE_READ_TOOLS.has(key()) || imageRead()) return
+    const metadata = state().metadata
+    if (!ReadToolResultFacts.safeParse(metadata).success) return
+    const receipt = decodeReadOutput(originalOutput(), metadata)
+    if (!receipt) return
+    const snapshots = Array.isArray(metadata.snapshots) ? metadata.snapshots : []
+    const remaining = [...attachments()]
+    const sections = receipt.sections.map((section, index) => {
+      const snapshot = snapshots.find((item: unknown) => isRecord(item) && item.index === index)
+      const url = snapshot?.source?.url
+      const at = section.kind === "binary" ? remaining.findIndex((file) => file.url === url) : -1
+      const attachment = at >= 0 ? remaining.splice(at, 1)[0] : undefined
+      const name = firstString(attachment?.filename, snapshot?.source?.filename) ||
+        shortRelativePath(section.path, selectedConversationDirectory())
+      const lang = section.kind === "directory" ? "plaintext" : extToLang(section.path)
+      const code = section.body && section.kind !== "binary" ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined
+      return { ...section, name, code, attachment }
+    })
+    return { sections, remaining, reminder: receipt.reminder }
   })
-  const readSummary = createMemo(() => readView() ? readToolResultSummary(state().metadata) : undefined)
+  const readSummary = createMemo(() => readView() && !state().metadata.batchCount ? readToolResultSummary(state().metadata) : undefined)
 
   // Code rendering for completed file-content tools — always full (no
   // truncation) because block mode lives inside its own <Card> body
   // which is only rendered when the user expanded it.
   const codeResult = createMemo(() => {
     const k = key()
-    if (!isFileContentTool(k) || imageRead()) return null
-    if (FILE_READ_TOOLS.has(k) && status() !== "completed") return null
+    if (!FILE_WRITE_TOOLS.has(k) && !FILE_EDIT_TOOLS.has(k)) return null
     if (status() !== "completed" && status() !== "running" && status() !== "pending") return null
-    const parsedRead = readView()
-    const fullContent = FILE_READ_TOOLS.has(k)
-      ? (parsedRead?.body ?? extractCodeContent(k, input(), output()))
-      : extractCodeContent(k, input(), output())
+    const fullContent = extractCodeContent(k, input())
     const content =
       status() === "completed" ? fullContent : visibleStreamingText(fullContent, STREAMING_ACTIVE_TEXT_LIMIT)
     if (!content) return null
-    const lang = parsedRead?.kind === "directory" ? "plaintext" : extToLang(extractFilePath(input()))
+    const lang = extToLang(extractFilePath(input()))
     return renderCodeBlock(content, lang, Infinity)
   })
 
@@ -381,7 +341,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     if (!image && !location && !title && !facts) return
     return { image, label, location, title: title === location ? "" : title, facts }
   })
-  const otherAttachments = createMemo(() => attachments().filter((file) => file !== evidence()?.image))
+  const otherAttachments = createMemo(() => readView()?.remaining ?? attachments().filter((file) => file !== evidence()?.image))
   const imageGallery = createMemo(() =>
     otherAttachments().length > 1 && otherAttachments().every(isImageFilePart) &&
     (!FILE_READ_TOOLS.has(key()) || imageRead()),
@@ -413,7 +373,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const showPlainOutput = createMemo(() => {
     if (status() !== "completed" || !output().trim() || readView()) return false
     if (showStructuredOutput()) return /<diagnostics\b/i.test(output())
-    return !FILE_READ_TOOLS.has(key()) || !codeResult()
+    return true
   })
   const readableShellOutput = createMemo(() => {
     const exitCode = display().commandExitCode
@@ -445,8 +405,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
       (todoItems()?.length ?? 0) > 0 ||
         showStructuredOutput() ||
         codeResult() ||
-        readView()?.note ||
-        readView()?.reminder ||
+        readView() ||
         evidence() ||
         browserLiveView() ||
         computerControl() ||
@@ -460,10 +419,6 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const inputPayload = () => (status() === "pending" && raw() ? raw() : toolPayloadText(state().input))
   const payloadStateKey = (section: "input" | "metadata" | "output" | "read-note" | "read-reminder") =>
     JSON.stringify([part().sessionID, part().messageID, part().id, section])
-  const hasReadOutputBody = () =>
-    status() === "completed" &&
-    FILE_READ_TOOLS.has(key()) &&
-    Boolean((codeResult() && !showStructuredOutput()) || readView()?.note || readView()?.reminder)
 
   const ResultMedia = () => (
     <>
@@ -707,35 +662,55 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                 <Show when={showStructuredOutput()}>
                   <ToolDiffList items={toolDiffs()!} status={display().status} />
                 </Show>
-                <Show
-                  when={hasReadOutputBody()}
-                  fallback={
-                    <Show when={codeResult() && !showStructuredOutput() && !FILE_READ_TOOLS.has(key())}>
-                      <div class="msg-tool-code md-content" innerHTML={codeResult()!.html} />
-                    </Show>
-                  }
-                >
+                <Show when={codeResult() && !showStructuredOutput()}>
+                  <div class="msg-tool-code md-content" innerHTML={codeResult()!.html} />
+                </Show>
+                <Show when={readView()}>
                   <section class="msg-tool-payload" aria-label={t("tool.output")}>
                     <div class="msg-tool-payload__label">{t("tool.output")}</div>
-                    <Show when={codeResult() && !showStructuredOutput()}>
-                      <div class="msg-tool-code md-content" innerHTML={codeResult()!.html} />
-                    </Show>
-                    <Show when={readView()?.note}>
-                      {(note) => (
-                        <>
-                          <Show when={readSummary()}>
-                            {(summary) => <div class="msg-read-meta">{t("tool.read_result_summary", { summary: summary() })}</div>}
+                    <For each={readView()?.sections}>
+                      {(section, index) => (
+                        <div class="msg-read-section">
+                          <Show when={state().metadata.batchCount}>
+                            <div class="msg-read-section__name" title={section.path}>
+                              {t("chat.attachment.duplicate_label", {
+                                position: (index() + 1).toLocaleString(localeTag()),
+                                name: [
+                                  section.kind === "directory" ? `${section.name}/` : section.name,
+                                  requestedReadWindow(input().files?.[index()]),
+                                ].filter(Boolean).join(t("card.meta_separator")),
+                              })}
+                            </div>
                           </Show>
-                          <ToolPayload
-                            stateKey={payloadStateKey("read-note")}
-                            messageID={part().messageID}
-                            label={t("tool.read_original_note")}
-                            value={note()}
-                            collapsed
-                          />
-                        </>
+                          <Show when={section.code}>
+                            {(code) => <div class="msg-tool-code md-content" innerHTML={code().html} />}
+                          </Show>
+                          <Show when={section.attachment}>
+                            {(file) => (
+                              <div class="msg-tool-attachments">
+                                <FilePart part={file()} presentation="thumbnail" displayLabel={section.name} />
+                              </div>
+                            )}
+                          </Show>
+                          <Show when={section.kind === "binary" && !section.attachment}>
+                            <div class="msg-read-meta">{section.body}</div>
+                          </Show>
+                          <Show when={state().metadata.batchCount && section.kind !== "binary" && !section.body}>
+                            <div class="msg-read-meta">{tc(section.kind === "directory" ? "tool.read_entries_count" : "tool.read_lines_count", 0)}</div>
+                          </Show>
+                        </div>
                       )}
+                    </For>
+                    <Show when={readSummary()}>
+                      {(summary) => <div class="msg-read-meta">{t("tool.read_result_summary", { summary: summary() })}</div>}
                     </Show>
+                    <ToolPayload
+                      stateKey={payloadStateKey("read-note")}
+                      messageID={part().messageID}
+                      label={state().metadata.batchCount ? t("tool.read_original_batch") : t("tool.read_original_note")}
+                      value={state().metadata.batchCount ? originalOutput() : readView()?.sections[0]?.note ?? ""}
+                      collapsed
+                    />
                     <Show when={readView()?.reminder}>
                       {(reminder) => (
                         <ToolPayload

@@ -1290,6 +1290,7 @@
   "tool.card.todos": "待办",
   "tool.action.read": "读取文件",
   "tool.action.read_directory": "读取目录",
+  "tool.action.read_batch": "批量读取",
   "tool.action.edit": "修改文件",
   "tool.action.write": "写入文件",
   "tool.action.work_artifact_author": "生成工作文件",
@@ -1477,6 +1478,27 @@
   "tool.input": "输入",
   "tool.read_result_summary": "读取结果：{{summary}}",
   "tool.read_original_note": "原始读取说明",
+  "tool.read_original_batch": "原始批量读取结果",
+  "tool.read_batch_count": {
+    "one": "{{count}} 项",
+    "other": "{{count}} 项"
+  },
+  "tool.read_lines_count": {
+    "one": "{{count}} 行",
+    "other": "{{count}} 行"
+  },
+  "tool.read_entries_count": {
+    "one": "{{count}} 项",
+    "other": "{{count}} 项"
+  },
+  "tool.read_lines_range": {
+    "one": "第 {{range}} 行，共 {{total}} 行",
+    "other": "第 {{range}} 行，共 {{total}} 行"
+  },
+  "tool.read_entries_range": {
+    "one": "第 {{range}} 项，共 {{total}} 项",
+    "other": "第 {{range}} 项，共 {{total}} 项"
+  },
   "tool.read_line_columns_range": {
     "one": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行",
     "other": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行"
