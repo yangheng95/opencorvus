@@ -189,3 +189,12 @@
 - 目标在单次调用内取得当前所属根会话并按原项目核对祖先，直接读取根上的覆盖与项目目录。保留显式任务与会话的绑定校验、缺失任务根的模型错误、无显式目标的环境根语义、任务执行目录与项目工作目录的区别、当前真实配置与模型选择。避免引入持久缓存或跨请求复用，上一轮模型步骤的权限重读独立保留。验收使用隔离项目、根与多级子会话、显式与环境来源、覆盖修改、真实任务、错误任务组合、流式工具及现有回归。无数据库、界面或发布变更。
 - 第十九轮 09a95dcfd 已推送。对相同的 0、1、5、10 层会话重复 6 次，每次配置解析合计通过 Session.get 和 Session.getInProject 读取 1、2、6、11 个会话，根各一次。原 5、7、15、25 次。同机每次平均 12.76、11.46、15.08、17.57 毫秒，作为运行样本，不设耗时门槛。真实 Task 组合验证中，当前环境模型 other/model，任务根及其两层后代配置均解析为 firmware/gpt-5，错误的显式会话组合得到 MissingModelConfigError。独立执行子目录与配置项目根分别验证，修改根覆盖后下次读取可见。
 - 配置层、Mission、会话创建、侧聊与压缩 55 项、任务绑定及冲突 2 项、真实流式委派 2 项，共 59 项通过，类型检查、文档与架构索引通过。调用方检索发现 tool/external-directory、webfetch、code-intel、edit、write、apply_patch 等路径在显式会话读取失败时捕获全部异常并改读环境配置。下一轮需用真实项目核验影响与失效边界，不把代码线索单独当作运行故障。
+
+## 第二十一轮 Recall 与计划：已删除会话的工具执行
+
+- 上一轮 d2e06579a 已推送。独立临时项目创建会话，通过 resolveSessionExecutionAuthority 取得真实归属，EngineService.deleteSession 返回 physically_deleted，显式 EffectiveConfig.effective 报 NotFoundError，持原上下文的 WriteTool.execute 却返回 Wrote file successfully，实际文件读回隔离样本。仅在直接调用公开工具边界的隔离重放中验证该问题，不推断删除过程中完整调度分派仍会放行。
+- 全仓检索 assertBuildWriteDirectory、assertExternalDirectory、Tool.sessionOptions、EffectiveConfig.effective 及异常处理、executionFiles、shell、真实工具测试。已读 security-permission、03-control、05-config 与 12 月 10 日沙箱记录。原检查吞掉 Session.get 错误，无法解析会话就失去 build 身份。目录/沙箱读取还有降级到当前进程或环境配置的路径。普通写入、附件、编辑、补丁源和移动目标均走同一层。补丁逐路径查相同配置，写入后语言服务又重新获取并回退。网页和代码查询也重新选择配置，shell 本身读显式配置但路径检查重复查询。
+- 复用现有会话和项目读、沙箱、任务进程边界及 Tool.sessionOptions，在每次工具调用前拿到对应会话和有效配置。各路径仍逐一校验，诊断复用本次配置。普通/任务/委派、单路径/多路径、跨项目、已删除/恢复共享该入参合同。保留工具流、权限账本、原事务与已启动操作的取消机制，不增加主机决策、持久化结构或缓存。校验聚焦失效会话、真实文件写入与诊断、补丁、沙箱、命令和外部读取，旧的无会话测试按现有执行上下文补成真实会话。无界面或发布工作。
+- 复审发现两处旧测试仍直接导入已移除的路径检查，另一处语言服务用虚设编号，已改用真实会话。后台命令回归 39 项中 1 项失败，background-command-receipt 的 process(input) 期望分页结果第 4 次发出提醒。核对 35dbae54d、ae08301d4、ToolRepeatCallPolicy、process、maxRepeatCycle、会话重复测试与 03-control。首轮已把比较器返回 undefined 定义为证据不足并从下次重新计数，历史测试沿用此前行为。独立子进程每次输出递增编号和 300 个字符，连续 8 次得到 hasMore、256 字符、计数 1。相同脚本完整回复固定在第 4 次提醒、第 7 次中止，交替在第 8 次提醒，持续进展 8 次全部执行。补齐分页页长、状态和计数正向断言，保留其他三组对照和运行策略。
+- 第二十一轮回验。原隔离重放在物理删除后得到 NotFoundError 和磁盘 ENOENT。write、edit、apply_patch、bash、code_intel、webfetch 分别核验到包含原会话编号的 NotFoundError。独立正常流程实际读回 start、middle，移动并更新和新增的双文件补丁只解析一次有效配置，磁盘分别是 finish 与 side。项目切到只读后同一个写工具收到 SANDBOX_WRITE_DENIED。build 会话的目录链接越界得到明确拒绝，合法子路径读回 inside build。测试涉及直接调用的前置验证，未声称中途撤销已通过检查的操作或重放完整调度删除竞态。
+- 真实会话、文件格式、附件及修改冲突 42 项，补丁、语言服务、回滚和重定向等 9 项，命令与网页读取 39 项，独立分页与不完整结果 2 项，另有沙箱、目录与网址 3 项，去重 95 项通过。重新运行变更后的会话和目录套件、后端类型检查均通过。生产路径删除 97 行，增加 52 行。落实同一次调用内共享配置，不跨调用缓存。

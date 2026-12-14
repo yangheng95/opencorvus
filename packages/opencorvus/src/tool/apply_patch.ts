@@ -6,7 +6,7 @@ import { Bus } from "../bus"
 import { FileWatcher } from "../file/watcher"
 import { Instance } from "../project/instance"
 import { Patch } from "../patch"
-import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-directory"
+import { assertExternalDirectory, writeScope } from "./external-directory"
 import { boundedEditDiffSnippet, trimDiff } from "./edit"
 import DESCRIPTION from "./apply_patch.txt"
 import { File } from "../file"
@@ -16,7 +16,6 @@ import { formattingFeedback } from "./formatting-feedback"
 import { FileTime } from "../file/time"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
-import { EffectiveConfig } from "@/config/effective"
 import { Filesystem } from "../util/filesystem"
 
 export const MAX_PATCH_INLINE_DIFF_CHARS = 256 * 1024
@@ -64,6 +63,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }> = []
 
     const taskFileHost = executionFiles(ctx)
+    const scope = await writeScope(ctx)
     const seenSourcePaths = new Set<string>()
     const seenDestPaths = new Set<string>()
 
@@ -78,7 +78,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
       }
       seenSourcePaths.add(filePath)
       await assertExternalDirectory(ctx, filePath)
-      await assertBuildWriteDirectory(ctx, filePath)
+      await scope.checkWrite(filePath)
 
       switch (hunk.type) {
         case "add": {
@@ -121,7 +121,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
             seenDestPaths.add(movePath)
             await assertExternalDirectory(ctx, movePath)
-            await assertBuildWriteDirectory(ctx, movePath)
+            await scope.checkWrite(movePath)
             await Patch.assertNewFileTargetDoesNotExist(movePath, "Move to", taskFileHost)
           }
 
@@ -357,9 +357,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         }
       })
 
-    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-      .catch(() => EffectiveConfig.effective())
-      .catch(() => undefined)
     const lspFeedback = (
       await Promise.all(
         lspTargets.map((target) =>
@@ -367,7 +364,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             workspaceRoot: Instance.directory,
             filePath: target.filePath,
             content: target.content,
-            config: cfg?.lsp,
+            config: scope.config.lsp,
           }).catch(() => ""),
         ),
       )

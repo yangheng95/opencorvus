@@ -11,6 +11,10 @@ import { Config } from "../src/config/config"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../src/agent/session-agent-runtime"
 import { materializeUserMessage, preparedUserMessageFromPreflight } from "../src/session/prompt/parts"
+import { EngineService } from "../src/task-api"
+import { ApplyPatchTool } from "../src/tool/apply_patch"
+import { CodeIntelTool } from "../src/tool/code-intel"
+import { EditTool } from "../src/tool/edit"
 import { BashTool } from "../src/tool/bash"
 import { GlobTool } from "../src/tool/glob"
 import { SearchCodeTool } from "../src/tool/grep"
@@ -25,7 +29,54 @@ afterAll(async () => {
   await resetMemoryDatabase()
 })
 
+async function conversationContext(): Promise<Tool.Context> {
+  const session = await Session.create({ kind: "assistant", title: "Conversation execution authority" })
+  return {
+    sessionID: session.id,
+    messageID: Identifier.ascending("message"),
+    callID: Identifier.ascending("call"),
+    agent: "coding",
+    abort: new AbortController().signal,
+    messages: [],
+    executionAuthority: await resolveSessionExecutionAuthority({
+      sessionID: session.id,
+      projectID: Instance.project.id,
+      expected: { kind: "conversation" },
+    }),
+    executionSurface: Tool.executionSurface(
+      ["write", "edit", "apply_patch", "read", "glob", "search_code", "list", "bash", "webfetch", "code_intel"],
+      [],
+    ),
+    metadata() {},
+  }
+}
+
 describe("conversation Tool execution authority", () => {
+  test("session-bound tools report the deleted session when replaying a previously valid context", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const context = await conversationContext()
+        const { sessionID } = context
+        const [write, edit, patch, shell, intel] = await Promise.all([
+          WriteTool.init(), EditTool.init(), ApplyPatchTool.init(), BashTool.init(), CodeIntelTool.init(),
+        ])
+        const deletion = await EngineService.deleteSession(sessionID, { projectID: Instance.project.id })
+        expect(deletion).toMatchObject({ status: "physically_deleted", sessionID })
+        const missing = { name: "NotFoundError", data: { message: `Session not found: ${sessionID}` } }
+        const filePath = path.join(project.path, "sample.txt")
+        await expect(write.execute({ filePath, content: "sample" }, context)).rejects.toMatchObject(missing)
+        await expect(edit.execute({ filePath, oldString: "", newString: "sample" }, context)).rejects.toMatchObject(missing)
+        const patchText = "*** Begin Patch\n*** Add File: sample.txt\n+sample\n*** End Patch"
+        await expect(patch.execute({ patchText }, context)).rejects.toMatchObject(missing)
+        await expect(shell.execute({ command: "echo sample", description: "Print sample" }, context)).rejects.toMatchObject(missing)
+        await expect(intel.execute({ action: "workspace_symbols", query: "sample" }, context)).rejects.toMatchObject(missing)
+        await expect(executeWebFetch({ url: "http://127.0.0.1:1/sample", format: "text" }, context)).rejects.toMatchObject(missing)
+      },
+    })
+  }, 30_000)
+
   test("materializes a Task-owned worker bootstrap message with its verified occurrence authority", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -138,29 +189,8 @@ describe("conversation Tool execution authority", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Conversation execution authority" })
-        const executionAuthority = await resolveSessionExecutionAuthority({
-          sessionID: session.id,
-          projectID: Instance.project.id,
-          expected: { kind: "conversation" },
-        })
-        const abort = new AbortController().signal
-        const context: Tool.Context = {
-          sessionID: session.id,
-          messageID: "message_conversation_authority",
-          callID: "tool_conversation_authority",
-          agent: "coding",
-          abort,
-          messages: [],
-          executionAuthority,
-          executionSurface: Tool.executionSurface(
-            ["write", "read", "glob", "search_code", "list", "bash", "webfetch"],
-            [],
-          ),
-          metadata() {},
-          async ask() {},
-        }
-
+        const context = await conversationContext()
+        const { executionAuthority, sessionID } = context
         const file = path.join(project.path, "authority-fixture.txt")
         await WriteTool.init().then((tool) =>
           tool.execute({ filePath: file, content: "conversation-authority-value\n" }, context),
@@ -199,7 +229,7 @@ describe("conversation Tool execution authority", () => {
           }).toEqual({
             authority: {
               kind: "conversation",
-              sessionID: session.id,
+              sessionID,
               projectID: Instance.project.id,
               directory: project.path,
             },

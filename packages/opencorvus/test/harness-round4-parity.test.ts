@@ -7,6 +7,7 @@ import os from "node:os"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { DeclarativeHooks } from "@/hooks"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { LspManager } from "@/lsp/manager"
 import { PermissionAuthority } from "@/permission/authority"
@@ -942,7 +943,7 @@ process.stdin.on("data", (chunk) => {
     expect(results).toEqual([expectedFailure, expectedFailure])
   })
 
-  test("10. Round 6 hardening: single-flight background stop, CodeIntel workspace boundary & output cap, and per-workspace LSP idle timeout", async () => {
+  test("10. Round 6 hardening: single-flight background stop, CodeIntel authority & output cap, and per-workspace LSP idle timeout", async () => {
     // BackgroundProcessRegistry.stop single-flights concurrent stop callers.
     let stopCalls = 0
     const bgID = "bg_round6_single_flight"
@@ -968,7 +969,6 @@ process.stdin.on("data", (chunk) => {
     expect(stopB?.snapshot.status).toBe("stopped")
     await BackgroundProcessRegistry.disposeSession("ses_round6_single_flight")
 
-    // CodeIntelTool enforces workspace boundary via assertExternalDirectory (triggers external_directory ask).
     await using project = await memoryProject("round6-code-intel-boundary")
     await using otherProject = await memoryProject("round6-code-intel-other")
     const outsideFile = path.join(otherProject.path, "secret.ts")
@@ -1030,40 +1030,27 @@ process.stdin.on("data", (chunk) => {
           },
         })
         const tool = await CodeIntelTool.init()
-        // CodeIntelTool enforces assertExternalDirectory (which requires a Session-bound execution authority).
-        await expect(
-          tool.execute(
-            { action: "document_symbols", filePath: outsideFile },
-            {
-              sessionID: "ses_round6_boundary",
-              messageID: "msg_round6_boundary",
-              agent: "coding",
-              abort: new AbortController().signal,
-              messages: [],
-              metadata() {},
-              async ask() {},
-            } as any,
-          ),
-        ).rejects.toThrow("This tool requires a Session-bound execution authority.")
+        const session = await Session.create({ kind: "assistant", title: "CodeIntel authority and output cap" })
+        const context: Tool.Context = {
+          sessionID: session.id,
+          messageID: Identifier.ascending("message"),
+          agent: "coding",
+          abort: new AbortController().signal,
+          messages: [],
+          executionSurface: Tool.executionSurface(["code_intel"], []),
+          metadata() {},
+        }
+        await expect(tool.execute({ action: "document_symbols", filePath: outsideFile }, context))
+          .rejects.toThrow("This tool requires a Session-bound execution authority.")
 
-        // In-workspace huge LSP response is capped cleanly at 64 KiB.
+        const executionAuthority = await resolveSessionExecutionAuthority({
+          sessionID: session.id,
+          projectID: Instance.project.id,
+          expected: { kind: "conversation" },
+        })
         const capped = await tool.execute(
           { action: "document_symbols", filePath: insideFile },
-          {
-            sessionID: "ses_round6_cap",
-            messageID: "msg_round6_cap",
-            agent: "coding",
-            abort: new AbortController().signal,
-            messages: [],
-            executionAuthority: {
-              kind: "conversation",
-              sessionID: "ses_round6_cap",
-              projectID: Instance.project.id,
-              directory: Instance.directory,
-            },
-            metadata() {},
-            async ask() {},
-          } as any,
+          { ...context, executionAuthority },
         )
         expect(capped.metadata.truncated).toBe(true)
         expect(capped.output).toContain("Output truncated at 65536 bytes")

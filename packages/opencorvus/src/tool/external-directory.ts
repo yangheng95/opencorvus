@@ -5,7 +5,6 @@ import { Instance } from "../project/instance"
 import { Session } from "../session"
 import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "@/sandbox"
-import { EffectiveConfig } from "@/config/effective"
 import { readTaskProcessBinding, TASK_NATIVE_PROCESS_BINDING_PROTOCOL } from "@/engine/task-execution-capsule-binding"
 
 type Kind = "file" | "directory"
@@ -52,54 +51,35 @@ async function resolveThroughExistingAncestor(target: string): Promise<string> {
   }
 }
 
-export async function assertBuildWriteDirectory(
-  ctx: Tool.Context,
-  target?: string,
-  options?: { kind?: "write" | "cwd" },
-) {
-  if (!target) return
-  let session: Awaited<ReturnType<typeof Session.get>> | undefined
-  try {
-    session = await Session.get(ctx.sessionID)
-  } catch {
-    session = undefined
-  }
-  if (session?.kind === "build") {
-    const anchoredTarget = path.isAbsolute(target) ? target : path.resolve(session.directory, target)
-    const [resolvedSessionDir, resolvedTarget] = await Promise.all([
-      resolveThroughExistingAncestor(session.directory),
-      resolveThroughExistingAncestor(anchoredTarget),
-    ])
-    if (!Filesystem.contains(resolvedSessionDir, resolvedTarget)) {
+/** One live session and policy per invocation, with a separate check for each resolved path. */
+export async function writeScope(ctx: Tool.Context) {
+  const session = await Session.getInProject({ sessionID: ctx.sessionID, projectID: Instance.project.id })
+  const { config } = await Tool.sessionOptions(ctx)
+  const workspaceRoot = Instance.directory
+  const policy = Sandbox.resolvePolicy(workspaceRoot, { config: config.sandbox, securityPreset: config.security_preset })
+  const buildRoot = session.kind === "build" ? await resolveThroughExistingAncestor(session.directory) : undefined
+  const writePolicy =
+    buildRoot && session.directory !== workspaceRoot
+      ? { ...policy, extraWritablePaths: [...policy.extraWritablePaths, session.directory] }
+      : policy
+
+  async function checkDirectory(target: string) {
+    if (!buildRoot) return
+    const resolved = await resolveThroughExistingAncestor(path.resolve(session.directory, target))
+    if (!Filesystem.contains(buildRoot, resolved)) {
       throw new Error(
-        `build session ${ctx.sessionID} cannot write outside its assigned directory ${session.directory}: ${target}`,
+        `build session ${session.id} cannot write outside its assigned directory ${session.directory}: ${target}`,
       )
     }
   }
-  if (options?.kind !== "cwd") {
-    let workspaceRoot: string | undefined
-    try {
-      workspaceRoot = Instance.directory
-    } catch {
-      workspaceRoot = undefined
-    }
-    if (workspaceRoot) {
-      const cfg = await EffectiveConfig.effective(ctx.sessionID ? { sessionID: ctx.sessionID } : undefined)
-        .catch(() => EffectiveConfig.effective())
-        .catch(() => undefined)
-      const basePolicy = Sandbox.resolvePolicy(workspaceRoot, {
-        config: cfg?.sandbox,
-        securityPreset: cfg?.security_preset,
-      })
-      const policy =
-        session?.kind === "build" && session.directory !== workspaceRoot
-          ? {
-              ...basePolicy,
-              extraWritablePaths: [...basePolicy.extraWritablePaths, session.directory],
-            }
-          : basePolicy
-      Sandbox.assertFileWriteAllowed(policy, target)
-    }
+
+  return {
+    config,
+    checkDirectory,
+    async checkWrite(target: string) {
+      await checkDirectory(target)
+      Sandbox.assertFileWriteAllowed(writePolicy, target)
+    },
   }
 }
 

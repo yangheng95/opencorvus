@@ -9,13 +9,12 @@ import { FileWatcher } from "../file/watcher"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
 import { trimDiff } from "./edit"
-import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-directory"
+import { assertExternalDirectory, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
 import type { FileDiff } from "../snapshot/types"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
-import { EffectiveConfig } from "@/config/effective"
 import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
@@ -60,7 +59,8 @@ export const WriteTool = Tool.define("write", {
       ? normalizedFilePath
       : path.join(Instance.directory, normalizedFilePath)
     await assertExternalDirectory(ctx, filepath)
-    await assertBuildWriteDirectory(ctx, filepath)
+    const scope = await writeScope(ctx)
+    await scope.checkWrite(filepath)
 
     const written = await FileTime.withLock(filepath, async () => {
       ctx.abort.throwIfAborted()
@@ -169,16 +169,13 @@ export const WriteTool = Tool.define("write", {
       return { exists, attachment, textChange, formatting, finalContentForLsp }
     })
 
-    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-      .catch(() => EffectiveConfig.effective())
-      .catch(() => undefined)
     const lspDiagnostics =
       written.finalContentForLsp !== undefined
         ? await LspManager.postEditDiagnostics({
             workspaceRoot: Instance.directory,
             filePath: filepath,
             content: written.finalContentForLsp,
-            config: cfg?.lsp,
+            config: scope.config.lsp,
           }).catch(() => "")
         : ""
 

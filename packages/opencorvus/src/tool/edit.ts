@@ -12,8 +12,7 @@ import { Snapshot } from "@/snapshot"
 import { replaceExact } from "@/util/replace-exact"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
-import { EffectiveConfig } from "@/config/effective"
-import { assertBuildWriteDirectory, assertExternalDirectory } from "./external-directory"
+import { assertExternalDirectory, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
@@ -104,7 +103,8 @@ export const EditTool = Tool.define("edit", {
       : path.join(Instance.directory, normalizedFilePath)
     const files = executionFiles(ctx)
     await assertExternalDirectory(ctx, filePath)
-    await assertBuildWriteDirectory(ctx, filePath)
+    const scope = await writeScope(ctx)
+    await scope.checkWrite(filePath)
 
     let diff = ""
     let contentOld = ""
@@ -220,14 +220,11 @@ export const EditTool = Tool.define("edit", {
       }).catch(() => undefined)
     })
 
-    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-      .catch(() => EffectiveConfig.effective())
-      .catch(() => undefined)
     const lspDiagnostics = await LspManager.postEditDiagnostics({
       workspaceRoot: Instance.directory,
       filePath,
       content: contentNew,
-      config: cfg?.lsp,
+      config: scope.config.lsp,
     }).catch(() => "")
 
     const computeInlineDiff = contentOld.length + contentNew.length <= MAX_EDIT_INLINE_DIFF_CHARS

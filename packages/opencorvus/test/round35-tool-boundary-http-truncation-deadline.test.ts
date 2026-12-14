@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { createToolExecutionDeadline } from "../src/tool/execution-deadline"
-import { assertBuildWriteDirectory } from "../src/tool/external-directory"
+import { writeScope } from "../src/tool/external-directory"
 import { Tool } from "../src/tool/tool"
 import { Truncate } from "../src/tool/truncation"
 import { executeWebFetch } from "../src/tool/webfetch"
+import { WriteTool } from "../src/tool/write"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -18,7 +19,7 @@ afterEach(async () => {
 })
 
 describe("Round 35 tool boundary, webfetch, truncation, and execution deadline hardening", () => {
-  test("assertBuildWriteDirectory blocks symlink escapes outside build session directory while allowing valid descendants", async () => {
+  test("a build write scope resolves each target against the assigned directory", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "oc-r35-build-sym-"))
     const projectDir = path.join(root, "workspace")
     const outsideDir = path.join(root, "outside")
@@ -40,20 +41,26 @@ describe("Round 35 tool boundary, webfetch, truncation, and execution deadline h
             agent: "build",
             abort: new AbortController().signal,
             messages: [],
+            executionAuthority: await resolveSessionExecutionAuthority({
+              sessionID: session.id,
+              projectID: Instance.project.id,
+              expected: { kind: "conversation" },
+            }),
             executionSurface: Tool.executionSurface(["write"], []),
             metadata() {},
           }
 
-          // Symlink inside session.directory pointing outside must be rejected.
-          await expect(assertBuildWriteDirectory(ctx, path.join(escapeLink, "pwned.txt"))).rejects.toThrow(
+          const scope = await writeScope(ctx)
+          await expect(scope.checkWrite(path.join(escapeLink, "pwned.txt"))).rejects.toThrow(
             "cannot write outside its assigned directory",
           )
 
-          // Relative path inside session.directory resolves cleanly against session.directory.
-          expect(await assertBuildWriteDirectory(ctx, "nested/output.txt")).toBeUndefined()
-
-          // Non-directory ancestor (ENOTDIR) inside session.directory still resolves without crashing.
-          expect(await assertBuildWriteDirectory(ctx, path.join(regularFile, "child.txt"))).toBeUndefined()
+          // An in-scope file ancestor is a filesystem concern, independent of the build boundary.
+          await scope.checkWrite(path.join(regularFile, "child.txt"))
+          const filePath = "nested/output.txt"
+          await scope.checkWrite(filePath)
+          await (await WriteTool.init()).execute({ filePath, content: "inside build\n" }, ctx)
+          expect(await readFile(path.join(session.directory, filePath), "utf8")).toBe("inside build\n")
         },
       })
     } finally {

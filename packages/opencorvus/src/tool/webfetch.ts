@@ -7,7 +7,6 @@ import TurndownService from "turndown"
 import DESCRIPTION from "./webfetch.txt"
 import { abortAfterAny } from "../util/abort"
 import { Truncate } from "./truncation"
-import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "../project/instance"
 import { Sandbox } from "../sandbox"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
@@ -129,14 +128,8 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     Accept: acceptHeader,
     "Accept-Language": "en-US,en;q=0.9",
   }
-  const config = await EffectiveConfig.effective({ sessionID: ctx.sessionID }).catch(() => EffectiveConfig.effective())
-  let workspaceRoot = process.cwd()
-  try {
-    workspaceRoot = Instance.directory
-  } catch {
-    // Standalone tool invocation outside Instance context still enforces env/global sandbox policy.
-  }
-  const sandboxPolicy = Sandbox.resolvePolicy(workspaceRoot, {
+  const { config } = await Tool.sessionOptions(ctx)
+  const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
     config: config.sandbox,
     securityPreset: config.security_preset,
   })

@@ -31,6 +31,13 @@ mounted Skill metadata, `SKILL.md` instructions, and bundled supporting files, s
 and `CapabilityRules` remain enforced. External non-builtin Tools named `skill` or
 `mission_skill` retain their own provider authorization.
 
+At invocation, `write`, `edit`, `apply_patch` and `bash` resolve the live Session in
+the executing Project. File targets and move destinations are checked individually
+against that invocation's build directory and sandbox policy. Post-edit diagnostics
+use the same configuration. These Tools, `code_intel` and `webfetch` propagate errors
+resolving the explicit Session and its effective configuration. A deleted Session
+returns `NotFoundError` before the requested operation starts.
+
 The built-in `run_script` Tool operates in two explicit modes governed by `allow_mutations`
 (default `false`). When `allow_mutations` is omitted or `false`, `run_script` is classified as an
 observation-only built-in (`isWorkspaceReadOnlyBuiltin === true`) matching its isolated QuickJS

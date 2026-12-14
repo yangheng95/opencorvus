@@ -262,7 +262,7 @@ test("two Projects own parallel background snapshots and each exact physical cle
   } finally { await Promise.all([first, second].map(project => ProcessSupervisor.disposeLiveProcessesUnder(project.path))) }
 }, 30_000)
 
-test("repeated input compares full replies while cursors grow for changing, stable and alternating output", async () => {
+test("repeated input compares complete replies and starts a fresh run after each partial page", async () => {
   await using project = await memoryProject()
   await fs.writeFile(path.join(project.path, "ledger.cjs"), [
     "const lines = require('node:readline').createInterface({ input: process.stdin })",
@@ -283,7 +283,7 @@ test("repeated input compares full replies while cursors grow for changing, stab
       }, ctx)
       const tool = await ProcessTool.init()
       const definition = bindToolRepeatCallPolicy({}, tool.repeatCallPolicy!)
-      for (const [mode, allowed] of [["advancing", 8], ["stable", 3], ["alternating", 7], ["paged", 3]] as const) {
+      for (const [mode, allowed] of [["advancing", 8], ["stable", 3], ["alternating", 7], ["paged", 8]] as const) {
         const run = SessionProcessor.createToolLoopState(ctx.sessionID)
         const args = { action: "input" as const, process_id: started.metadata.process_id!,
           input: mode + "\n", wait_ms: 5000, max_chars: 256 }
@@ -297,6 +297,10 @@ test("repeated input compares full replies while cursors grow for changing, stab
           const result = await tool.execute(args, ctx)
           const value = mode === "stable" ? 1 : mode === "alternating" ? step % 2 : step
           expect(result.output).toContain("凭证🙂" + value)
+          if (mode === "paged") {
+            expect(result.metadata).toMatchObject({ hasMore: true, pageChars: args.max_chars })
+            expect(decision.count).toBe(1)
+          }
           const reminder = decision.recordCompletion?.(result)
           if (step > allowed) {
             expect(reminder).toEqual(expect.any(String))

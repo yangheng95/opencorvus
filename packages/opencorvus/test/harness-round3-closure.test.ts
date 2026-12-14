@@ -13,7 +13,8 @@ import { PersistentShellRegistry } from "../src/shell/persistent-shell"
 import { ProcessSupervisor } from "../src/shell/process-supervisor"
 import { Shell } from "../src/shell/shell"
 import { Snapshot } from "../src/snapshot"
-import { assertBuildWriteDirectory } from "../src/tool/external-directory"
+import { writeScope } from "../src/tool/external-directory"
+import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -66,22 +67,27 @@ describe("Harness Round 3: full closure verification", () => {
     }
     expect(sensitiveErr).toBeInstanceOf(Sandbox.SandboxWriteDeniedError)
 
-    // assertBuildWriteDirectory enforces sandbox write boundary when OPENCORVUS_SANDBOX_MODE=read-only.
     const prevMode = process.env.OPENCORVUS_SANDBOX_MODE
     process.env.OPENCORVUS_SANDBOX_MODE = "read-only"
     try {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          const fakeCtx = { sessionID: "ses_any" } as any
-          await assertBuildWriteDirectory(fakeCtx, project.path, { kind: "cwd" })
-          let writeErr: unknown
-          try {
-            await assertBuildWriteDirectory(fakeCtx, insideFile)
-          } catch (err) {
-            writeErr = err
-          }
-          expect(writeErr).toBeInstanceOf(Sandbox.SandboxWriteDeniedError)
+          const session = await Session.create({ kind: "assistant", title: "Read-only workspace" })
+          const scope = await writeScope({
+            sessionID: session.id,
+            messageID: Identifier.ascending("message"),
+            agent: "coding",
+            abort: new AbortController().signal,
+            messages: [],
+            executionSurface: Tool.executionSurface(["write"], []),
+            metadata() {},
+          })
+          await scope.checkDirectory(project.path)
+          await expect(scope.checkWrite(insideFile)).rejects.toMatchObject({
+            code: "SANDBOX_WRITE_DENIED",
+            mode: "read-only",
+          })
         },
       })
     } finally {

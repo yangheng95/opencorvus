@@ -24,7 +24,7 @@ import { Truncate } from "./truncation"
 import { Plugin } from "@/plugin"
 import { PidGuard } from "@/shell/pid-guard"
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
-import { assertBuildWriteDirectory } from "./external-directory"
+import { writeScope } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -350,18 +350,12 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       rows: z.coerce.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
     }),
     async execute(params, ctx) {
-      // Workdir from the LLM can arrive in Git Bash / Cygwin / WSL form
-      // (`/c/Users/...`, `/mnt/c/...`) on Windows. Translate to native form
-      // up front so every downstream consumer (containsPath, ProcessSupervisor
-      // spawn cwd, the resolveStaticPathArg call below) sees a single
-      // canonical shape. Without this, containsPath silently mismatches the
-      // project root and an external_directory permission ask is raised for
-      // workdirs that are actually inside the project.
-      const effectiveConfig = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      const scope = await writeScope(ctx)
+      const effectiveConfig = scope.config
       const { shell } = Shell.forTool(Instance.directory, effectiveConfig)
-      const rawCwd = params.workdir || Instance.directory
-      const cwd = resolveWorkdir(rawCwd)
-      await assertBuildWriteDirectory(ctx, cwd, { kind: "cwd" })
+      // Normalize Git Bash, Cygwin and WSL paths before checking or spawning on Windows.
+      const cwd = resolveWorkdir(params.workdir || Instance.directory)
+      await scope.checkDirectory(cwd)
       if (params.timeout !== undefined && params.timeout < 0) {
         throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number.`)
       }
@@ -442,7 +436,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             if (arg.startsWith("-")) continue
             const resolved = await resolveStaticPathArg(arg, cwd)
             log.info("resolved path", { arg, resolved })
-            if (resolved) await assertBuildWriteDirectory(ctx, resolved)
+            if (resolved) await scope.checkWrite(resolved)
           }
         }
       }
@@ -473,8 +467,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const executionCapsuleActive =
         executionAuthority.kind === "task" && Boolean(process.env.OPENCORVUS_EXECUTION_CAPSULE_DESCRIPTOR?.trim())
       const baseSandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
-        config: effectiveConfig?.sandbox,
-        securityPreset: effectiveConfig?.security_preset,
+        config: effectiveConfig.sandbox,
+        securityPreset: effectiveConfig.security_preset,
         env: childEnv,
         cwd,
       })
@@ -725,7 +719,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           })
           liveOutput.end()
           if (!res.timedOut && !res.aborted && res.cwd) {
-            await assertBuildWriteDirectory(ctx, res.cwd, { kind: "cwd" }).catch(() => undefined)
+            await scope.checkDirectory(res.cwd)
           }
           const resultMetadata: string[] = [`persistent shell_id: ${shellID}`, `persistent shell cwd: ${res.cwd}`]
           if (sandboxPolicyDrifted) {

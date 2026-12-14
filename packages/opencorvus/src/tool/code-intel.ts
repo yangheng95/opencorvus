@@ -1,6 +1,5 @@
 import path from "node:path"
 import z from "zod"
-import { EffectiveConfig } from "@/config/effective"
 import { LspManager } from "@/lsp/manager"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
@@ -41,9 +40,7 @@ export const CodeIntelTool = Tool.define("code_intel", {
     if (resolvedFilePath) {
       await assertExternalDirectory(ctx, resolvedFilePath)
     }
-    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-      .catch(() => EffectiveConfig.effective())
-      .catch(() => undefined)
+    const { config } = await Tool.sessionOptions(ctx)
     const response = await LspManager.queryCodeIntelligence({
       workspaceRoot: Instance.directory,
       action: params.action,
@@ -51,7 +48,7 @@ export const CodeIntelTool = Tool.define("code_intel", {
       line: params.line,
       character: params.character,
       query: params.query,
-      config: cfg?.lsp,
+      config: config.lsp,
       signal: ctx.abort,
     })
     const serialized = redactInlinePayloads(JSON.stringify(response.result ?? null, null, 2))
