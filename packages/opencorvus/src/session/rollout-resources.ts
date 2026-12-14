@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
@@ -76,13 +77,17 @@ type FileRef = { url: string; mime: string; sha?: string; size?: number }
 
 async function fileReferences(messages: readonly RolloutHydrationMessage[], artifacts: Snapshot[]) {
   const refs = new Map<string, FileRef[]>()
+  const sources = new Set<string>()
   function add(ref: FileRef) {
     const group = refs.get(ref.url)
     if (group) group.push(ref)
     else refs.set(ref.url, [ref])
   }
   for (const msg of messages) {
-    for (const { data } of msg.parts) if (data.type === "file") add(data)
+    for (const { data } of msg.parts) {
+      if (data.type === "file") add(data)
+      if (data.type === "source-file" && data.origin === "attachment") sources.add(data.path)
+    }
     for (const { outcome } of msg.tool_requests) {
       if (outcome?.data.outcome === "completed") outcome.data.attachments?.forEach(add)
     }
@@ -91,7 +96,27 @@ async function fileReferences(messages: readonly RolloutHydrationMessage[], arti
     const { interactiveArtifactAttachments } = await import("@/interactive-artifact/persist")
     for (const { payload } of artifacts) interactiveArtifactAttachments(payload).forEach(add)
   }
-  return refs
+  return { refs, sources }
+}
+
+/** A citation is an observation at an absolute path. Only a verified project blob is portable. */
+async function addSourceFiles(projectID: string, paths: Set<string>, refs: Map<string, FileRef[]>) {
+  if (!paths.size) return
+  const { Project } = await import("@/project/project")
+  const { PromotionJournal } = await import("@/project/promotion-journal")
+  const { AttachmentStore } = await import("@/storage/attachment-store")
+  const owner = Project.occurrence(projectID)
+  if (!owner) invalidRollout("Missing attachment source project")
+  for (const file of paths) {
+    if (!path.isAbsolute(file)) invalidRollout("Expected an absolute attachment citation")
+    const current = await PromotionJournal.resolveSourcePath({
+      projectID, projectGeneration: owner.generation, worktree: owner.project.worktree, file,
+    })
+    const located = AttachmentStore.nameFromAbsolutePath(projectID, current)
+    if (!located) invalidRollout("Attachment citation is outside its project store")
+    const url = `${AttachmentStore.ROUTE_PREFIX}/${projectID}/${located.name}`
+    if (!refs.has(url)) refs.set(url, [])
+  }
 }
 
 function verifyFileReferences(group: FileRef[], file: { mime: string; sha: string; size: number }) {
@@ -106,7 +131,8 @@ export async function packRolloutResources(
   messages: readonly RolloutHydrationMessage[],
   artifacts: Snapshot[],
 ): Promise<Resources> {
-  const refs = await fileReferences(messages, artifacts)
+  const { refs, sources } = await fileReferences(messages, artifacts)
+  await addSourceFiles(projectID, sources, refs)
   const files: Resources["files"] = []
   if (refs.size) {
     const { AttachmentStore } = await import("@/storage/attachment-store")
@@ -134,20 +160,39 @@ export async function materializeRolloutResources(
   }
   if (artifacts.size !== owners.size) invalidRollout("Missing artifact snapshot")
 
-  const refs = await fileReferences(messages, resources.artifacts)
+  const { refs, sources } = await fileReferences(messages, resources.artifacts)
   const urls = new Map<string, string>()
-  if (refs.size !== resources.files.length) invalidRollout("Invalid attachment inventory")
-  if (refs.size) {
+  const sourcePaths = new Map<string, string>()
+  if (refs.size || sources.size || resources.files.length) {
     const { AttachmentStore } = await import("@/storage/attachment-store")
+    // Windows basename also recognizes POSIX separators. Never open an archived source path.
+    const names = new Map<string, string>()
     for (const file of resources.files) {
-      const group = refs.get(file.url)
-      if (!group || urls.has(file.url)) invalidRollout("Unreferenced or duplicate attachment")
       const located = attachmentNameFromUrl(file.url)
+      if (!located || names.has(located.name)) invalidRollout("Invalid or duplicate attachment address")
+      names.set(located.name, file.url)
+    }
+    for (const file of sources) {
+      const name = path.win32.basename(file).toLowerCase()
+      const url = names.get(name)
+      if (!url) invalidRollout("Missing original bytes for an attachment citation")
+      const absolute = AttachmentStore.resolveAbsolute(projectID, name)
+      if (!absolute) invalidRollout("Missing destination attachment store")
+      sourcePaths.set(file, absolute)
+      if (!refs.has(url)) refs.set(url, [])
+    }
+    if (refs.size !== resources.files.length) invalidRollout("Invalid attachment inventory")
+    const verified = resources.files.map((file) => {
+      const group = refs.get(file.url)
+      if (!group) invalidRollout("Unreferenced attachment")
       const bytes = Buffer.from(file.base64, "base64")
       const sha = createHash("sha256").update(bytes).digest("hex")
       verifyFileReferences(group, { mime: file.mime, sha, size: bytes.byteLength })
       const name = `${sha}.${AttachmentStore.extensionFor(file.mime, file.filename)}`
-      if (located?.name !== name || bytes.toString("base64") !== file.base64) invalidRollout("Corrupt attachment bytes")
+      if (names.get(name) !== file.url || bytes.toString("base64") !== file.base64) invalidRollout("Corrupt attachment bytes")
+      return { file, bytes }
+    })
+    for (const { file, bytes } of verified) {
       const written = await AttachmentStore.write(projectID, bytes, file.mime, file.filename)
       urls.set(file.url, written.url)
     }
@@ -160,5 +205,5 @@ export async function materializeRolloutResources(
       await validateInteractiveArtifact(payload, projectID)
     }
   }
-  return { artifacts, urls }
+  return { artifacts, urls, sourcePaths }
 }

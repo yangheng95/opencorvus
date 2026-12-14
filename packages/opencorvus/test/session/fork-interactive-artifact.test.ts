@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { Identifier } from "../../src/id/id"
+import { File } from "../../src/file"
+import { fileSource } from "../../src/tool/source"
 import { findInteractiveArtifact, publishInteractiveArtifact, updateMcpAppToolLifecycle } from "../../src/interactive-artifact/persist"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -25,7 +27,12 @@ const table = {
   rows: [{ passed: "false" }, { passed: false }, { passed: null }],
 }
 
-async function delivery(payload: unknown, attachments: Message.FilePart[] = [], sourceSha?: string) {
+async function delivery(
+  payload: unknown,
+  attachments: Message.FilePart[] = [],
+  sourceSha?: string,
+  sources: Message.SourcePayload[] = [],
+) {
   const session = await Session.create({ kind: "assistant", title: "Artifact copy source" })
   const user = await Session.updateMessage({
     id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user",
@@ -47,7 +54,7 @@ async function delivery(payload: unknown, attachments: Message.FilePart[] = [], 
       attachments: attachments.map(part => ({ ...part, sessionID: session.id, messageID: assistant.id })),
     },
   }
-  await Session.persistCompletedToolResult({ tool, display: [0, 1].map(() => ({
+  await Session.persistCompletedToolResult({ tool, sources, display: [0, 1].map(() => ({
     id: Identifier.ascending("part"), sessionID: session.id, messageID: assistant.id,
     type: "interactive-artifact", artifactID: artifact.id,
   })) })
@@ -288,6 +295,55 @@ test("a portable rollout restores actual file bytes and local bindings after the
       expect(downloaded.status).toBe(200)
       expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(bytes)
       expect((await AttachmentStore.readVerifiedReference({ projectID, url: text!.url })).bytes).toEqual(previewBytes)
+    }
+  } })
+}, 60_000)
+
+test("a cited attachment is recoverable after its original directory is retired", async () => {
+  const content = "first\noriginal line\nthird\n"
+  const citation = { title: "记录.txt", origin: "attachment" as const, snippet: "original line",
+    provider: "opencorvus-read", range: { startLine: 2, endLine: 2 } }
+  const exportSource = async () => {
+    await using source = await memoryProject("only-a-citation")
+    return await Instance.provide({ directory: source.path, fn: async () => {
+      const ref = await AttachmentStore.write(Instance.project.id, Buffer.from(content), "text/plain", citation.title)
+      const { name, projectID } = AttachmentStore.nameFromUrl(ref.url)!
+      const path = AttachmentStore.resolveAbsolute(projectID, name)!
+      const original = await delivery(table, [], undefined, [fileSource({ ...citation, path })])
+      return { jsonl: await SessionEventLog.exportJsonl(original.session.id), name }
+    } })
+  }
+  const { jsonl, name } = await exportSource()
+  const lines = jsonl.split("\n")
+  const first = JSON.parse(lines[0]!)
+  const files = first.payload._rollout_hydration.resources.files
+  expect(files).toHaveLength(1)
+  files.pop()
+  lines[0] = JSON.stringify(first)
+  await using target = await memoryProject("restore-citation")
+  await Instance.provide({ directory: target.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Imported citation" })
+    await expect(SessionEventLog.importJsonl(session.id, lines.join("\n"))).rejects.toMatchObject({
+      data: { code: "invalid_bundle" },
+    })
+    await SessionEventLog.importJsonl(session.id, jsonl)
+    Database.close()
+    const expectedPath = AttachmentStore.resolveAbsolute(Instance.project.id, name)!
+    const fork = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
+    for (const copy of [session, fork]) {
+      const { assistant } = await copied(copy.id)
+      const source = assistant.parts.find((part) => part.type === "source-file")!
+      const tool = assistant.parts.find((part) => part.type === "tool")!
+      expect(source).toMatchObject({
+        ...fileSource({ ...citation, path: expectedPath }),
+        sessionID: copy.id, messageID: assistant.info.id, toolPartID: tool.id,
+      })
+      expect(await File.readSource(source.path)).toEqual({ type: "text", content })
+      const original = await File.openDownload(source.path, undefined, "source")
+      expect(original.filename).toBe(citation.title)
+      const chunks: Buffer[] = []
+      for await (const chunk of original.stream) chunks.push(chunk)
+      expect(Buffer.concat(chunks)).toEqual(Buffer.from(content))
     }
   } })
 }, 60_000)

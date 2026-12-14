@@ -16,6 +16,7 @@ import {
 } from "./session.sql"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { completedToolOutcomeOutputs, copiedToolResultBindings, toolOutcomePartIdentity } from "./tool-outcome-facts"
+import { fileSource } from "@/tool/source"
 import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
 import {
   invalidRollout,
@@ -524,6 +525,11 @@ function hydrateRolloutMessagesInTransaction(
       const data = { ...part.data }
       if (data.type === "interactive-artifact") data.artifactID = artifacts.get(data.artifactID)!
       if (data.type === "file") data.url = resources.urls.get(data.url)!
+      if (data.type === "source-file" && data.origin === "attachment") {
+        const local = fileSource({ ...data, path: resources.sourcePaths.get(data.path)! })
+        data.path = local.path
+        data.sourceId = local.sourceId
+      }
       if ("toolPartID" in data && data.toolPartID) {
         if (!tools.has(data.toolPartID)) invalidRollout(`Missing Tool ${data.toolPartID} on Message ${msg.id}`)
         data.toolPartID = partIdMap.get(data.toolPartID)!
