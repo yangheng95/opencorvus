@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from "bun:test"
+import { once } from "node:events"
+import { createServer } from "node:http"
 import { configure } from "../src/services/api"
 import { composerDraftText, setComposerDraft, workspaceComposerDraftKey } from "../src/services/composer-draft"
 import { createConversationSession, createGlobalConversationSession } from "../src/services/conversation-session"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
+import { createTauriTransport } from "../src/services/tauri-transport"
 import { boardStore } from "../src/store/board"
 import { DEFAULT_SETTINGS } from "../src/store/settings"
 
@@ -38,12 +41,14 @@ test("project conversation retry preserves the exact authored draft and repeats 
   setComposerDraft(draftKey, "A user-authored draft")
   const interrupted = new TypeError("The create receipt was interrupted")
   const requests = interruptCreation(interrupted)
-  const options = { directory, experience: "chat" as const, composerDraftKey: draftKey, selectionEpoch: boardStore.selectEpoch }
+  const { signal } = new AbortController()
+  const options = { directory, experience: "chat" as const, composerDraftKey: draftKey, selectionEpoch: boardStore.selectEpoch, signal }
   await expect(createConversationSession(options)).rejects.toBe(interrupted)
   await expect(createConversationSession({ ...options, model: "  " })).rejects.toBe(interrupted)
 
   const [first, retry] = requests
-  expect(first).toMatchObject({ path: "coding/chat/session", method: "POST", query: { directory } })
+  expect(first).toMatchObject({ path: "coding/chat/session", method: "POST", query: { directory }, timeoutMilliseconds: null })
+  expect(first?.signal).toBe(signal)
   expect(first?.body).toMatchObject({ kind: "json", value: { requestID: expect.stringMatching(/^msg_/) } })
   expect(retry?.body).toEqual(first?.body)
   expect(composerDraftText(draftKey)).toBe("A user-authored draft")
@@ -59,8 +64,36 @@ test("global Work retry keeps its own request identity and authored input", asyn
   await expect(createGlobalConversationSession(options)).rejects.toBe(interrupted)
 
   const [first, retry] = requests
-  expect(first).toMatchObject({ path: "global/work", method: "POST" })
+  expect(first).toMatchObject({ path: "global/work", method: "POST", timeoutMilliseconds: null })
   expect(first?.body).toMatchObject({ kind: "json", value: { requestID: expect.stringMatching(/^msg_/) } })
   expect(retry?.body).toEqual(first?.body)
   expect(composerDraftText(globalDraftKey)).toBe("An authored Work request")
 })
+
+test("a slow global creation delivers the server's conflict receipt to the original draft", async () => {
+  const server = createServer(async (request, response) => {
+    request.resume()
+    await new Promise(resolve => setTimeout(resolve, 16_500))
+    response.writeHead(409, { "Content-Type": "application/json", "x-opencorvus-request-id": "req_creation" })
+    response.end(JSON.stringify({ name: "GlobalCreationAcceptedTargetConflictError" }))
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  try {
+    const address = server.address()
+    if (!address || typeof address === "string") throw new Error("Expected an HTTP listener")
+    configure({ serverUrl: `http://127.0.0.1:${address.port}`, directory: "" })
+    __setHostTransportForTest(createTauriTransport("browser"))
+    setComposerDraft(globalDraftKey, "A slow project")
+    await expect(createGlobalConversationSession({
+      experience: "work", composerDraftKey: globalDraftKey, selectionEpoch: boardStore.selectEpoch,
+    })).rejects.toMatchObject({
+      name: "ApiError", method: "POST", path: "global/work", status: 409,
+      body: { name: "GlobalCreationAcceptedTargetConflictError" }, requestID: "req_creation",
+    })
+    expect(composerDraftText(globalDraftKey)).toBe("A slow project")
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+  }
+}, 30_000)

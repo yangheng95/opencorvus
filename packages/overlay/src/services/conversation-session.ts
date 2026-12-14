@@ -331,13 +331,13 @@ async function createConversationSessionFromPath(options: {
   assertApiAuthorityCurrent(authority)
   if (!ownsWorkspaceSelection(selectionEpoch)) throw new DOMException("Conversation creation superseded", "AbortError")
   assertNotAborted(options.signal)
-  const response = (await apiJson(options.path, {
+  const response = await apiJson<ConversationSessionResponse>(options.path, serverSettledRequest({
     authority,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal: options.signal,
-  })) as ConversationSessionResponse
+  }))
   if (!isApiAuthorityCurrent(authority)) return sessionIDFromResponse(response)
   if (!ownsWorkspaceSelection(selectionEpoch)) {
     throw new DOMException("Conversation creation superseded", "AbortError")

@@ -59,7 +59,10 @@ function installTransport(reply?: (request: TransportRequest) => Promise<unknown
     kind: "browser",
     capabilities: HOST_CAPABILITIES.browser,
     async request<T>(request: TransportRequest) {
-      if (request.path === "global/projects/anonymous") creations.push(request.method)
+      if (request.path === "global/projects/anonymous") {
+        expect(request.timeoutMilliseconds).toBeNull()
+        creations.push(request.method)
+      }
       const body = request.path === "global/health"
         ? { healthy: true, version: "fixture" }
         : reply

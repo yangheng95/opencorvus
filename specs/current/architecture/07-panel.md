@@ -2268,6 +2268,10 @@ source while retaining the independently scoped file owner and tools.
 
 Concurrent global Composer attachments share the existing single allocation
 owner across admission, anonymous Project creation and complete activation.
+Anonymous Project creation and both global and project-scoped conversation
+creation await the server's mutation receipt. The ordinary read deadline
+cannot settle these writes. Explicit cancellation, authority and selection
+checks still govern the caller. Subsequent reads keep their own deadlines.
 Inputs capture their source epoch and begin transient byte capture immediately.
 The resolver synchronously returns one readonly operation whose Promise yields
 the exact directory/accepted epoch receipt. It explicitly accepts either

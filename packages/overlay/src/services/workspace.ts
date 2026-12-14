@@ -1492,7 +1492,7 @@ export async function ensureDefaultDirectory(authority = captureApiAuthority()):
 }
 
 async function createAnonymousProject(authority: ApiAuthority): Promise<string> {
-  const result: unknown = await apiJson("global/projects/anonymous", { method: "POST", authority })
+  const result: unknown = await apiJson("global/projects/anonymous", serverSettledRequest({ method: "POST", authority }))
   if (
     !result ||
     typeof result !== "object" ||
