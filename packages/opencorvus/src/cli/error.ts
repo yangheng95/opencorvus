@@ -8,6 +8,13 @@ import { AttachError } from "./cmd/attach"
 export function FormatError(input: unknown) {
   // yargs wraps option errors before logging starts and does not export YError.
   if (input instanceof Error && input.name === "YError") return input.message
+  if (input instanceof Error && "code" in input && input.code === "SQLITE_BUSY") {
+    return [
+      `${input.message} (SQLITE_BUSY)`,
+      "Wait for other database operations to finish and try again.",
+      "If upgrading, first close older OpenCorvus instances using the same data directory.",
+    ].join("\n")
+  }
   if (AttachError.isInstance(input)) {
     const { operation, baseUrl, status, detail } = input.data
     return [

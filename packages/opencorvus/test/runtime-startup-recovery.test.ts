@@ -1,4 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
+import { Database as SQLite } from "bun:sqlite"
+import { Database } from "@/storage/db"
 import { listenForAcp } from "@/cli/cmd/acp"
 import {
   listenWithRecoveredServerRuntime,
@@ -260,6 +262,31 @@ describe("runtime startup recovery", () => {
       "held-project:mission-b:started",
       "held-project:mission-b:completed",
     ])
+  }, 60_000)
+
+  test("reports the database lock before recovery and prepares the same database after release", async () => {
+    const identity = Database.Identity()
+    Database.close()
+    const writer = new SQLite(Database.Path(), { readwrite: true })
+    try {
+      writer.exec("BEGIN IMMEDIATE")
+      await expect(prepareServerRuntimeForListener({ disposeInstances: async () => {} }))
+        .rejects.toMatchObject({ code: "SQLITE_BUSY" })
+    } finally {
+      if (writer.inTransaction) writer.exec("ROLLBACK")
+      writer.close(true)
+    }
+
+    const prepared = await prepareServerRuntimeForListener({ disposeInstances: async () => {} })
+    try {
+      expect(prepared.occurrence).toEqual(currentRuntimeProcessOccurrence())
+      expect(Database.Identity()).toBe(identity)
+    } finally {
+      const terminated = await Server.settleCurrentProcessExecution("database startup retry complete", {
+        disposeInstances: async () => {},
+      })
+      await Server.releaseRuntimeHandoff(terminated.releaseHandoff)
+    }
   }, 60_000)
 
   test("settles failed foundational preparation and prepares the next attempt", async () => {

@@ -1,5 +1,6 @@
 import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
 import { Server } from "@/server/server"
+import { Database } from "@/storage/db"
 import {
   cachedRuntimeProcessOccurrenceObserver,
   currentRuntimeProcessOccurrence,
@@ -52,6 +53,9 @@ export async function prepareServerRuntimeForListener(input: {
   disposeInstances(): Promise<void>
 }): Promise<{ occurrence: RuntimeProcessOccurrenceInfo }> {
   const occurrence = currentRuntimeProcessOccurrence()
+  // Opening owns its own rollback. Runtime settlement needs the database
+  // itself, so entering it on an open failure would retry and mask the cause.
+  Database.Client()
   try {
     // Project promotion changes both filesystem and database authority. It is
     // the first recovery owner and must settle before a listener can expose a
