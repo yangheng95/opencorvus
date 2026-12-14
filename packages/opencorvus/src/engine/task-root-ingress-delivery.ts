@@ -245,12 +245,6 @@ function cancellationReconciler(): TaskCancellationReconciler | undefined {
   return runtimeState().cancellationReconciler
 }
 
-function stableInlineSource(event: OrchestratorEvent): string {
-  return createHash("sha256")
-    .update(JSON.stringify(OrchestratorEventSchema.parse(event)))
-    .digest("hex")
-}
-
 function sourceForEvent(event: OrchestratorEvent, identity: Record<string, string | undefined>) {
   const messageID = identity.messageID?.trim()
   if (messageID) return { source: "message" as const, sourceID: messageID }
@@ -263,8 +257,8 @@ function sourceForEvent(event: OrchestratorEvent, identity: Record<string, strin
   if (taskCreationID) return { source: "task" as const, sourceID: taskCreationID }
   return {
     source: "inline" as const,
-    sourceID: identity.waitJobID?.trim() || stableInlineSource(event),
-    inlinePayload: OrchestratorEventSchema.parse(event) as Record<string, unknown>,
+    sourceID: identity.waitJobID?.trim() || createHash("sha256").update(JSON.stringify(event)).digest("hex"),
+    inlinePayload: event,
   }
 }
 
@@ -285,12 +279,10 @@ export function persistTaskRootIngressInTransaction(
 ): string {
   if (!task.session_id)
     throw new TaskRootIngressError(`Task ${task.id} has no root Session`, "session_not_bound", task.id)
-  const epoch = currentTaskIngressEpochInTransaction(db, task.id)
-  const source = sourceForEvent(OrchestratorEventSchema.parse(event), identity)
   return acceptTaskRootIngressInTransaction(db, {
     taskID: task.id,
-    executionEpoch: epoch,
-    ...source,
+    executionEpoch: "current",
+    ...sourceForEvent(OrchestratorEventSchema.parse(event), identity),
     ...DEFAULT_TASK_ROOT_INGRESS_POLICY,
     now,
   }).id

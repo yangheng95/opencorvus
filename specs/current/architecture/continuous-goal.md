@@ -149,9 +149,10 @@ SessionPromptOwner observes physical execution across processes. Outstanding Tas
 ingress, Interaction, worker dispatch settlement and scheduled wait facts keep their
 current authority. Goal mode cannot bypass them. Chat uses SessionWake. Mission also
 uses its exact opened execution admission. Task uses the original root Message, ingress
-and first-in-first-out pipeline. A current active goal receipt adds narrowly scoped
-authority to reopen a completed/failed Task at epoch+1. Cancelled Tasks still require
-an explicit operator Message; ordinary scheduler input retains its original permission.
+and first-in-first-out pipeline. A continuation appends an input in the current
+Task epoch. Its sequence follows the last accepted input in that epoch. Stopping
+the Task pauses its active goal. Resuming the goal requires an explicit user
+decision and retains the same input admission and ownership checks.
 
 An unanswered accepted Mission goal wake can resume its original Message through
 SessionWake under the same opened occurrence. The existing Mission process-recovery

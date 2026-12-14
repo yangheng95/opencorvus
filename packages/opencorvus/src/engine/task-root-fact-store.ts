@@ -10,7 +10,7 @@ import {
   ToolPartRequestTable,
   SessionTable,
 } from "@/session/session.sql"
-import { Database, and, asc, desc, eq, lt, sql } from "@/storage/db"
+import { Database, and, asc, eq, lt, sql } from "@/storage/db"
 import {
   EngineControlActivationLeaseTable,
   EngineArtifactTable,
@@ -33,7 +33,7 @@ import {
   type TaskRootIngressProjection,
 } from "./task-root-ingress-reducer"
 import {
-  currentTaskIngressEpochInTransaction,
+  latestTaskIngressFrontierInTransaction,
   findPendingTaskStopWaveInTransaction,
   listTaskStopWavesInTransaction,
   taskStopCoversIngress,
@@ -140,7 +140,7 @@ export function ensureTaskRootIngressPolicyInTransaction(
 
 export type AcceptTaskRootIngressInput = {
   taskID: string
-  executionEpoch: number
+  executionEpoch: number | "current"
   source: EngineTaskRootIngressSource
   sourceID: string
   inlinePayload?: Record<string, unknown>
@@ -152,9 +152,11 @@ export type AcceptTaskRootIngressInput = {
 
 export function acceptTaskRootIngressInTransaction(
   db: Database.TxOrDb,
-  input: AcceptTaskRootIngressInput,
+  request: AcceptTaskRootIngressInput,
 ): typeof EngineTaskRootIngressTable.$inferSelect {
-  if (taskDeletedInTransaction(db, input.taskID)) throw new TaskDeletedError(input.taskID)
+  if (taskDeletedInTransaction(db, request.taskID)) throw new TaskDeletedError(request.taskID)
+  const frontier = latestTaskIngressFrontierInTransaction(db, request.taskID)
+  const input = { ...request, executionEpoch: request.executionEpoch === "current" ? frontier.epoch : request.executionEpoch }
   if (!Number.isSafeInteger(input.executionEpoch) || input.executionEpoch <= 0) {
     throw new Error("Task-root ingress execution epoch must be a positive safe integer")
   }
@@ -204,10 +206,9 @@ export function acceptTaskRootIngressInTransaction(
     .where(eq(EngineTaskTable.id, input.taskID))
     .get()
   if (!task) throw new Error(`Task-root ingress Task does not exist: ${input.taskID}`)
-  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
-  if (currentEpoch !== input.executionEpoch) {
+  if (frontier.epoch !== input.executionEpoch) {
     throw new Error(
-      `Task-root source ${input.source}:${input.sourceID} targets epoch ${input.executionEpoch}, current epoch is ${currentEpoch}`,
+      `Task-root source ${input.source}:${input.sourceID} targets epoch ${input.executionEpoch}, current epoch is ${frontier.epoch}`,
     )
   }
   if (input.source === "message") {
@@ -251,36 +252,24 @@ export function acceptTaskRootIngressInTransaction(
   }
   const dueWaitID = exactDueTaskWaitForIngressInTransaction(db, input)
   const policyID = ensureTaskRootIngressPolicyInTransaction(db, input)
-  const previous = db
-    .select({ sequence: EngineTaskRootIngressTable.sequence })
-    .from(EngineTaskRootIngressTable)
-    .where(
-      and(
-        eq(EngineTaskRootIngressTable.task_id, input.taskID),
-        eq(EngineTaskRootIngressTable.execution_epoch, input.executionEpoch),
-      ),
-    )
-    .orderBy(desc(EngineTaskRootIngressTable.sequence))
-    .get()
-  const id = taskRootIngressID({ taskID: input.taskID, source: input.source, sourceID: input.sourceID })
-  db.insert(EngineTaskRootIngressTable)
+  const accepted = db.insert(EngineTaskRootIngressTable)
     .values({
-      id,
+      id: taskRootIngressID(input),
       task_id: input.taskID,
       project_id: task.projectID,
-      execution_epoch: input.executionEpoch,
-      sequence: (previous?.sequence ?? 0) + 1,
+      execution_epoch: frontier.epoch,
+      sequence: frontier.sequence + 1,
       source: input.source,
       source_id: input.sourceID,
       inline_payload: input.inlinePayload ?? null,
       policy_id: policyID,
       time_accepted: input.now,
     })
-    .run()
-  const accepted = db.select().from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.id, id)).get()!
+    .returning()
+    .get()
   supersedeCurrentTaskWaitsForIngressInTransaction(db, {
-    taskID: input.taskID,
-    executionEpoch: input.executionEpoch,
+    taskID: accepted.task_id,
+    executionEpoch: accepted.execution_epoch,
     ingressID: accepted.id,
     ...(dueWaitID ? { exceptWaitID: dueWaitID } : {}),
     now: input.now,

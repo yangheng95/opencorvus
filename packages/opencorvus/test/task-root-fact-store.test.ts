@@ -7,8 +7,10 @@ import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
   assertTaskRootActivationLeaseFenceInTransaction,
+  listTaskRootIngresses,
   projectTaskRootIngress,
 } from "@/engine/task-root-fact-store"
+import { persistTaskRootIngressInTransaction } from "@/engine/task-root-ingress-delivery"
 import { Identifier } from "@/id/id"
 import { ProtocolStore } from "@/protocol/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -210,6 +212,26 @@ describe("Task-root fact persistence", () => {
             }),
           ),
         ).toThrow("already accepted in epoch 1")
+
+        const task = { id: taskID, session_id: root.id }
+        const activity = { source: "wait", detail: "settled", jobIDs: ["job-a"] }
+        const inline = Database.immediateTransaction((db) =>
+          persistTaskRootIngressInTransaction(db, task, { note: "activity", taskWaitActivity: activity }, {}, now + 7),
+        )
+        const repeated = Database.immediateTransaction((db) =>
+          persistTaskRootIngressInTransaction(db, task, {
+            taskWaitActivity: { jobIDs: ["job-a"], detail: "settled", source: "wait" }, note: "activity",
+          }, {}, now + 8),
+        )
+        expect(repeated).toBe(inline)
+        expect(listTaskRootIngresses(taskID, 1)).toEqual([
+          first,
+          second,
+          expect.objectContaining({
+            id: inline, execution_epoch: 1, sequence: 3, time_accepted: now + 7,
+            inline_payload: { note: "activity", taskWaitActivity: activity },
+          }),
+        ])
       },
     })
   })

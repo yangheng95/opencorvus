@@ -1115,7 +1115,7 @@ async function appendAndWakeTaskOperatorMessage(input: {
   identity?: TaskOperatorMessageIdentity
   explicitModel?: NonNullable<Message.User["model"]>
   /** Caller-prepared durable facts that belong to this message's acceptance —
-   *  model overlay, attachment references, reopen epoch — committed in the
+   *  model overlay and attachment references — committed in the
    *  same transaction as the Message and its ingress. */
   acceptanceEffects?: (db: Database.TxOrDb) => void
 }) {
@@ -4220,7 +4220,7 @@ export namespace EngineService {
     }
     const preparedAttachments =
       attachmentRefs.length > 0 ? await prepareTaskAttachmentAppends(taskID, attachmentRefs) : undefined
-    // The operator Message, overlay, attachment references, reopened epoch and
+    // The operator Message, overlay, attachment references and
     // exact ingress either commit together or the original receipt wins.
     return response(await appendAndWakeTaskOperatorMessage({
       taskID,
