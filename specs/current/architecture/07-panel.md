@@ -7722,8 +7722,12 @@ owner retain their existing identities when this disclosure opens or closes.
 Resource byte counts in the same inspector use the current locale.
 
 Conversation delivery records derive a localized Saved files caption from an
-actual snapshot locator; simultaneous snapshots use the existing distinguishing
-identity suffix. Snapshot and resource secondary labels use product names,
+actual snapshot locator. Conversation files, saved snapshot records and the
+Deliverables panel identify immutable snapshots by their task catalog publication
+sequence, formatted in the current locale. The Deliverables panel presents
+newer conversation cards first, preserving each card's resource order.
+File paths and list order cannot
+identify a revision. Snapshot and resource secondary labels use product names,
 while original file paths, authored labels and Engine artifact types retain
 their identity. The complete snapshot identifier is readable inside File
 information. Catalog labels and locators remain unchanged. A record's optional

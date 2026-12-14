@@ -27,6 +27,7 @@ import type { ScreenshotBrowserItem } from "../utils/screenshot-browser"
 import type { ContextKind } from "../utils/message-origin"
 import { emptyUsageAggregate, type PromptUsage, type UsageAggregate } from "../utils/format-usage"
 import type { SessionStatus } from "@opencorvus-ai/sdk"
+import type { ArtifactCatalogEntry } from "@opencorvus-ai/plugin/artifact-catalog"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
 
 export type CardKind =
@@ -185,14 +186,7 @@ export interface CardNode {
         sha256: string
       }>
     }>
-    entries: Array<{
-      source: "engine_artifact" | "task_artifact"
-      kind: string
-      artifact_type: string
-      label?: string | null
-      resource_count: number
-      locator: unknown
-    }>
+    entries: ArtifactCatalogEntry[]
     catalogComplete: boolean
     providerErrors: Array<{
       source: "engine_artifact" | "task_artifact"

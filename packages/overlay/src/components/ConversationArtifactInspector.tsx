@@ -188,7 +188,7 @@ function useObjectURL(content: () => ConversationArtifactContent): () => string 
   return url
 }
 
-function artifactByteCount(bytes: number): string {
+export function artifactByteCount(bytes: number): string {
   return t("chat.artifacts.byte_count", { count: new Intl.NumberFormat(localeTag()).format(bytes) })
 }
 

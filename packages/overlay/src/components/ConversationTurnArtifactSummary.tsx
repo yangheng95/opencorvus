@@ -2,10 +2,9 @@ import { For, Show, createMemo } from "solid-js"
 
 import type { CardNode } from "../store/card-tree"
 import type { ArtifactReadLocator } from "../services/conversation-artifact"
-import type { TaskArtifactSnapshotIdentity } from "@opencorvus-ai/plugin/task-artifact"
 import { localeTag, t, tc } from "../utils/i18n"
-import { distinctIdentitySuffix } from "../utils/identity-suffix"
-import { ConversationArtifactInspector } from "./ConversationArtifactInspector"
+import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
+import { artifactByteCount, ConversationArtifactInspector } from "./ConversationArtifactInspector"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -38,13 +37,6 @@ function artifactTypeLabel(entry: Entry): string {
   if (locator.source === "task_artifact_snapshot") return t("chat.artifacts.snapshot_kind")
   if (locator.source === "task_artifact_resource") return t("chat.artifacts.file_kind")
   return entry.artifact_type || entry.kind
-}
-
-function artifactSnapshotID(entry: Entry): string | undefined {
-  const locator = entry.locator as ArtifactReadLocator
-  return locator.source === "task_artifact_snapshot"
-    ? (locator.snapshot as TaskArtifactSnapshotIdentity).snapshot_id
-    : undefined
 }
 
 function artifactResourceLabel(entry: Entry): string {
@@ -88,9 +80,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
   const recordsExpanded = () => display()?.recordsExpanded ?? false
   const openOutputID = () => display()?.openOutputID ?? ""
   const openArtifactID = () => display()?.openArtifactID ?? ""
-  const snapshotIDs = createMemo(() =>
-    props.summary.entries.map(artifactSnapshotID).filter((id): id is string => id !== undefined),
-  )
+  const snapshots = createMemo(() => deliverySnapshotLabels(props.summary.entries))
   const outputRows = createMemo<DeclaredOutputRow[]>(() => {
     const rows: DeclaredOutputRow[] = []
     const resources = new Map<string, Extract<DeclaredOutputRow, { kind: "resource" }>>()
@@ -205,10 +195,11 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           <span class="conversation-artifact-summary__artifact-copy">
                             <strong>{title}</strong>
                             <span>
-                              {outputSecondaryLabel(output)} ·{" "}
-                              {output.resource.bytes < 1024
-                                ? `${output.resource.bytes} B`
-                                : `${(output.resource.bytes / 1024).toFixed(1)} KB`}
+                              {[
+                                snapshots().get(String(output.resource.snapshot.snapshot_id)),
+                                outputSecondaryLabel(output),
+                                artifactByteCount(output.resource.bytes),
+                              ].filter(Boolean).join(" · ")}
                             </span>
                           </span>
                           <span class="conversation-artifact-summary__preview-label">
@@ -301,10 +292,8 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                     const identity = artifactIdentity(entry)
                     const originalTitle = entry.label || entry.artifact_type || entry.kind
                     const title = createMemo(() => {
-                      const snapshotID = artifactSnapshotID(entry)
-                      if (snapshotID === undefined) return originalTitle
-                      const suffix = distinctIdentitySuffix(snapshotID, snapshotIDs())
-                      return [t("chat.artifacts.saved_files"), suffix].filter(Boolean).join(" · ")
+                      if (entry.locator.source !== "task_artifact_snapshot") return originalTitle
+                      return [t("chat.artifacts.saved_files"), snapshots().get(entry.locator.snapshot.snapshot_id)].filter(Boolean).join(" · ")
                     })
                     const open = () => openArtifactID() === identity
                     return (

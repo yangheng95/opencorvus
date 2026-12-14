@@ -27,7 +27,7 @@ import { createToolExecutionSurface } from "../src/tool/execution-surface"
 import type { TaskToolExecutionScope } from "../src/tool/task-tool-execution-scope"
 import { hostGit } from "../src/util/git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { ArtifactSnapshotTool } from "../src/tool/artifact-catalog"
+import { ArtifactSnapshotTool, createArtifactSnapshotAiTool } from "../src/tool/artifact-catalog"
 import { requireTask } from "../src/engine/store"
 import { Database } from "../src/storage/db"
 import { asSchema } from "ai"
@@ -315,6 +315,8 @@ describe("Task Artifact immutable Git commit publication", () => {
 
   test("projects snapshot inputs from the frozen current-project or managed-Build authority", async () => {
     const current = await ArtifactSnapshotTool.init({ artifactSnapshotSource: "current_task_project" })
+    expect(current.description).toContain("take a fresh snapshot of the final reviewed set")
+    expect(createArtifactSnapshotAiTool("snapshot-description").description).toBe(current.description)
     const managed = await ArtifactSnapshotTool.init({ artifactSnapshotSource: "merged_primary_commit" })
     const currentSchema = asSchema(current.parameters as never).jsonSchema as Record<string, any>
     const managedSchema = asSchema(managed.parameters as never).jsonSchema as Record<string, any>

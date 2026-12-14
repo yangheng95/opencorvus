@@ -98,6 +98,7 @@ const ARTIFACT_PUBLISH_DESCRIPTION =
 
 const CURRENT_PROJECT_ARTIFACT_SNAPSHOT_DESCRIPTION =
   "Publish real files from the canonical current Task primary project as one immutable Task Artifact snapshot. " +
+  "After editing captured files, take a fresh snapshot of the final reviewed set before handing it off. Earlier snapshots retain their original bytes. " +
   "A successful result has already preserved the captured bytes; source selection is a separate semantic provenance operation. " +
   "This tool never reads a projected worker's mutable managed worktree and does not claim Build merge authority. " +
   "Supply canonical project-relative paths and normalized media types. The Host validates Task ownership and stable " +

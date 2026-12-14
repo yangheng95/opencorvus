@@ -17,9 +17,10 @@ import { Dialog } from "./ui/Dialog"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
+import { deliverySnapshotLabels } from "../utils/delivery-snapshot"
 
 type Delivery = { id: string; title: string; description: string } & (
-  | { kind: "resource"; taskID: string; locator: ArtifactReadLocator }
+  | { kind: "resource"; taskID: string; locator: ArtifactReadLocator; snapshotLabel?: string }
   | { kind: "interactive"; part: any }
 )
 
@@ -27,8 +28,12 @@ type Delivery = { id: string; title: string; description: string } & (
 export function currentConversationDeliveries(): Delivery[] {
   if (!boardStore.selectedSource || boardStore.taskSwitching) return []
   const rows = new Map<string, Delivery>()
-  for (const card of Object.values(cardTreeStore.cards)) {
+  const cards = Object.values(cardTreeStore.cards)
+    .filter((card) => card.turnArtifacts?.length || card.parts.some((part) => part.type === "interactive-artifact"))
+    .sort((a, b) => b.time - a.time)
+  for (const card of cards) {
     for (const summary of card.turnArtifacts ?? []) {
+      const snapshots = deliverySnapshotLabels(summary.entries)
       for (const output of summary.declaredOutputs) {
         for (const resource of output.resources) {
           const locator = { source: "task_artifact_resource", ref: resource }
@@ -38,6 +43,7 @@ export function currentConversationDeliveries(): Delivery[] {
             kind: "resource",
             title: resource.path,
             description: summary.task.title,
+            snapshotLabel: snapshots.get(String(resource.snapshot.snapshot_id)),
             taskID: summary.task.id,
             locator,
           })
@@ -66,6 +72,7 @@ function formatDeliveryPresentation(
   description: string,
   kind: Delivery["kind"],
   activeTaskTitle?: string,
+  snapshotLabel?: string,
 ): { headline: string; subtitle?: string } {
   if (kind !== "resource") {
     return {
@@ -78,7 +85,7 @@ function formatDeliveryPresentation(
   const headline = slashIndex >= 0 ? normalized.slice(slashIndex + 1) || normalized : normalized
   const directory = slashIndex > 0 ? normalized.slice(0, slashIndex) : ""
   const distinctTask = description && description !== activeTaskTitle && description !== rawTitle ? description : ""
-  const subtitle = [directory, distinctTask].filter(Boolean).join(" · ") || undefined
+  const subtitle = [snapshotLabel, directory, distinctTask].filter(Boolean).join(" · ") || undefined
   return { headline, subtitle }
 }
 
@@ -166,7 +173,10 @@ export function ProjectDeliveriesPanel() {
                   ? boardStore.tasks.find((item) => item.id === boardStore.selectedSource?.id)?.title
                   : undefined
               const presentation = () =>
-                formatDeliveryPresentation(title(), delivery.description, delivery.kind, activeTaskTitle())
+                formatDeliveryPresentation(
+                  title(), delivery.description, delivery.kind, activeTaskTitle(),
+                  delivery.kind === "resource" ? delivery.snapshotLabel : undefined,
+                )
               return (
                 <div class="project-delivery-row">
                   <Button
