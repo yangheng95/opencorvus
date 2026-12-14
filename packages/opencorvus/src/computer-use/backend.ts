@@ -30,6 +30,13 @@ export interface RawWindowState {
   tree_markdown: string
   degraded?: boolean
   degradedReason?: string
+  walk?: {
+    elements_complete?: boolean
+    truncated?: boolean
+    truncation_reason?: string
+    nodes_visited?: number
+    nodes_pending?: number
+  }
   elementCount: number
   elements: Array<Record<string, unknown>>
   screenshotBase64?: string
@@ -76,6 +83,7 @@ export interface ComputerBackend {
     query?: string
     maxElements?: number
     maxDepth?: number
+    timeoutMs?: number
   }): Promise<RawWindowState>
   zoom(input: {
     sessionId: string
@@ -412,6 +420,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     query?: string
     maxElements?: number
     maxDepth?: number
+    timeoutMs?: number
   }): Promise<RawWindowState> {
     const result = await this.call("get_window_state", {
       session: input.sessionId,
@@ -422,6 +431,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       ...(input.query ? { query: input.query } : {}),
       ...(typeof input.maxElements === "number" ? { max_elements: input.maxElements } : {}),
       ...(typeof input.maxDepth === "number" ? { max_depth: input.maxDepth } : {}),
+      ...(typeof input.timeoutMs === "number" ? { timeout_ms: input.timeoutMs } : {}),
     }, { capture: input.includeScreenshot })
     const parsed = parseStructured(result)
     const [image] = result.images
@@ -440,6 +450,13 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       tree_markdown: treeMarkdown,
       ...(result.degraded || parsed.degraded === true ? { degraded: true } : {}),
       ...(typeof parsed.degraded_reason === "string" ? { degradedReason: parsed.degraded_reason } : {}),
+      walk: {
+        ...(typeof parsed.elements_complete === "boolean" ? { elements_complete: parsed.elements_complete } : {}),
+        ...(typeof parsed.truncated === "boolean" ? { truncated: parsed.truncated } : {}),
+        ...(typeof parsed.truncation_reason === "string" ? { truncation_reason: parsed.truncation_reason } : {}),
+        ...(typeof parsed.nodes_visited === "number" ? { nodes_visited: parsed.nodes_visited } : {}),
+        ...(typeof parsed.nodes_pending === "number" ? { nodes_pending: parsed.nodes_pending } : {}),
+      },
       elementCount: Number(parsed.total_element_count),
       elements,
       ...(image ? { screenshotBase64: image.dataBase64 } : {}),

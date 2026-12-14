@@ -5,6 +5,7 @@ import sharp from "sharp"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import {
   COMPUTER_USE_TOOL_IDS,
+  ComputerObserveParamsSchema,
   ComputerUseConfigSchema,
   ComputerUseError,
   type ComputerAction,
@@ -432,6 +433,53 @@ describe("Desktop execution lifetime", () => {
     } finally {
       await service.disposeAll()
     }
+  })
+
+  test("a targeted window read carries the requested walk budget and the actual partial result", async () => {
+    const { service, request, backend, observe } = await attached()
+    const get = backend.getWindowState
+    backend.getWindowState = async (input) => {
+      expect(input).toMatchObject({ query: "Editor", maxElements: 12000, timeoutMs: 5000 })
+      return {
+        ...await get(input),
+        walk: { elements_complete: false, truncated: true, truncation_reason: "timeout", nodes_visited: 21, nodes_pending: 3 },
+      }
+    }
+    const result = await service.observe(owner, ComputerObserveParamsSchema.parse({
+      session_id: request.session_id, mode: "window", ...target, query: "Editor",
+      max_elements: 12000, timeout_ms: 5000, include_screenshot: false,
+    }), options)
+    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
+      snapshot_kind: "full",
+      coverage: {
+        max_nodes: 12000, timeout_ms: 5000, tree_query: "Editor", elements_complete: false,
+        truncated: true, truncation_reason: "timeout", nodes_visited: 21, nodes_pending: 3,
+      },
+    })
+    backend.getWindowState = get
+    expect((await observe()).snapshot_kind).toBe("full")
+    await service.disposeAll()
+  })
+
+  test("an implicitly truncated action readback starts a new full window comparison", async () => {
+    const { service, request, backend, observe } = await attached()
+    const get = backend.getWindowState
+    backend.getWindowState = async (input) => ({
+      ...await get(input),
+      walk: { elements_complete: false, truncated: true, truncation_reason: "node_budget", nodes_visited: 5000 },
+    })
+    const result = await service.act(owner, { ...request, return_observe: "diff" }, options)
+    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
+      ok: true,
+      observe: {
+        snapshot_kind: "full",
+        coverage: { truncated: true, truncation_reason: "node_budget", nodes_visited: 5000 },
+      },
+    })
+    backend.getWindowState = get
+    expect((await observe()).snapshot_kind).toBe("full")
+    expect((await observe()).snapshot_kind).toBe("diff")
+    await service.disposeAll()
   })
 
   test("a limited or degraded window observation reports coverage and starts a fresh full comparison", async () => {

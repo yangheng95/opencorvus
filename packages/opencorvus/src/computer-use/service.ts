@@ -60,13 +60,18 @@ interface WindowObservation {
 const WINDOW_CONTROL_SAMPLE_LIMIT = 120
 
 function observationCoverage(state: RawWindowState, request?: ComputerObserveParams) {
-  if (!state.degraded && !request?.query && !request?.max_elements && !request?.max_depth) return undefined
+  // A driver can exhaust its own traversal budget even for an unbounded
+  // request. A partial tree cannot establish the next diff's baseline.
+  const partial = state.degraded || state.walk?.truncated || state.walk?.elements_complete === false
+  if (!partial && !request?.query && !request?.max_elements && !request?.max_depth) return undefined
   return {
+    ...state.walk,
     ...(request?.query ? {
       tree_query: request.query, elements_scope: "query_tree", sample_scope: "query_tree",
     } : {}),
     ...(request?.max_elements ? { max_nodes: request.max_elements } : {}),
     ...(request?.max_depth ? { max_depth: request.max_depth } : {}),
+    ...(request?.timeout_ms ? { timeout_ms: request.timeout_ms } : {}),
     ...(state.degraded ? { degraded: true, degraded_reason: state.degradedReason } : {}),
   }
 }
@@ -616,6 +621,7 @@ export class ComputerUseService {
         query: params.query,
         maxElements: params.max_elements,
         maxDepth: params.max_depth,
+        timeoutMs: params.timeout_ms,
       })
       signal.throwIfAborted()
       const appName = state.app_name || targetWindow?.app_name || "unknown"

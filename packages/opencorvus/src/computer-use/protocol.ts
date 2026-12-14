@@ -136,9 +136,10 @@ export const ComputerObserveParamsSchema = z
     window_id: z.number().int().optional(),
     include_screenshot: z.boolean().default(true),
     diff: z.boolean().default(true),
-    query: z.string().min(1).optional().describe("Filter the tree with ancestors. Samples follow its indexed rows. Indices and element_count refer to the full walk."),
-    max_elements: z.number().int().min(1).max(5000).optional().describe("Total nodes to traverse before filtering, including containers and labels. Omit for a targeted query."),
+    query: z.string().min(1).optional().describe("Case-insensitive substring with ancestors. Indices refer to the walked tree. Browser windows can expose inactive documents. Check the document ancestor of each match."),
+    max_elements: z.number().int().positive().optional().describe("Requested node budget before filtering. Queries use at least the platform default. Increase it for node_budget truncation."),
     max_depth: z.number().int().min(1).max(30).optional().describe("Limit native tree traversal depth before filtering."),
+    timeout_ms: z.number().int().min(100).max(120_000).optional().describe("Window accessibility walk budget in milliseconds. Increase for timeout truncation."),
     region: z
       .object({
         x1: z.number().nonnegative(),
@@ -147,7 +148,8 @@ export const ComputerObserveParamsSchema = z
         y2: z.number().positive(),
       })
       .strict()
-      .optional(),
+      .optional()
+      .describe("Zoom uses pixel coordinates from a recent screenshot of this window, not accessibility frame coordinates."),
   })
   .strict()
 export type ComputerObserveParams = z.infer<typeof ComputerObserveParamsSchema>
