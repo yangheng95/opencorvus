@@ -6,6 +6,7 @@ import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
+import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Session, SessionStatus } from "@/session"
 import { settleInboxOnLoopExit } from "@/session/conversation-turn-adapter"
 import { SessionInbox } from "@/session/inbox"
@@ -14,6 +15,47 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("queue replay reads the pending and claimed originals and restores the latest edited input", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Live queue entries" })
+      const enqueue = (text: string) => SessionInbox.enqueue({
+        sessionID, requestID: text,
+        parts: [{ type: "text", text }],
+        metadata: UserInputProvenance.create({ surface: "chat", literalText: text }),
+      })
+      const past = enqueue("removed")
+      SessionInbox.remove({ sessionID, itemID: past.item.id })
+      const original = enqueue("claimed")
+      const text = "  edited\nwith detail  "
+      SessionInbox.edit({ sessionID, itemID: original.item.id, expectedText: "claimed", text })
+      const active = SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: "queue-owner" })!
+      const pending = enqueue("pending")
+
+      const decoded: unknown[] = []
+      const column = SessionInboxItemTable.parts
+      const decode = column.mapFromDriverValue.bind(column)
+      const replay = (() => {
+        using _read = spyOn(column, "mapFromDriverValue").mockImplementation((value) => {
+          const parts = decode(value)
+          decoded.push(parts[0]?.text)
+          return parts
+        })
+        return SessionInbox.state(sessionID)
+      })()
+      expect(decoded.sort()).toEqual(["claimed", "pending"])
+      expect(replay.nextTurn).toEqual([pending.item])
+      expect(replay.activeClaim).toEqual(active.claim)
+      expect(UserInputProvenance.read(replay.activeClaim!.items[0]!.metadata)?.literalText).toBe(text)
+      const returned = SessionInbox.returnClaim({ sessionID, claimID: active.claim.claimID, reason: "interrupted" })!
+      expect(returned.nextTurn.map((entry) => SessionInbox.literalText(entry.parts))).toEqual([text, "pending"])
+      expect(enqueue("removed")).toMatchObject({ item: { id: past.item.id }, deduplicated: true, position: -1 })
+    },
+  })
+})
 
 test("a peer queue replacement becomes visible with its own revision at the next scheduling read", async () => {
   await using project = await memoryProject()

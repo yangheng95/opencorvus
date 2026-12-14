@@ -5,7 +5,7 @@ import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
-import { Database, and, asc, desc, eq } from "@/storage/db"
+import { Database, and, asc, desc, eq, sql } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
   SessionInboxEventTable,
@@ -147,20 +147,20 @@ export namespace SessionInbox {
     }),
   )
 
-  export interface ActiveClaim {
+  export interface ActiveClaim<T = Entry> {
     readonly claimID: string
     readonly ownerGeneration: string
     readonly targetLane: Lane
-    readonly items: readonly Entry[]
+    readonly items: readonly T[]
     readonly timeCreated: number
   }
 
-  export interface ProjectionState {
+  export interface ProjectionState<T = Entry> {
     readonly sessionID: string
     readonly revision: number
-    readonly nextTurn: readonly Entry[]
-    readonly nextStep: readonly Entry[]
-    readonly activeClaim?: ActiveClaim
+    readonly nextTurn: readonly T[]
+    readonly nextStep: readonly T[]
+    readonly activeClaim?: ActiveClaim<T>
   }
 
   export const EnqueueInput = z.object({
@@ -258,6 +258,7 @@ export namespace SessionInbox {
   ): Entry {
     const parts = overrideParts ? [...overrideParts] : z.array(PartInput).parse(row.parts)
     const { textPreview, editable, attachmentCount } = summarizeParts(parts)
+    const metadata = overrideParts ? UserInputProvenance.edit(row.metadata ?? undefined, literalText(parts)) : row.metadata
     return {
       id: row.id,
       sessionID: row.session_id,
@@ -268,7 +269,7 @@ export namespace SessionInbox {
       agent: row.agent,
       ...(row.model ? { model: row.model } : {}),
       parts,
-      ...(row.metadata ? { metadata: row.metadata } : {}),
+      ...(metadata ? { metadata } : {}),
       textPreview,
       editable: row.author === "user" && editable,
       attachmentCount,
@@ -310,30 +311,24 @@ export namespace SessionInbox {
     })
   }
 
-  /** Pure deterministic fold of immutable inbox items and ordered events. */
-  export function reduce(
-    sessionID: string,
-    items: readonly (typeof SessionInboxItemTable.$inferSelect)[],
-    events: readonly (typeof SessionInboxEventTable.$inferSelect)[],
-  ): ProjectionState {
-    const itemByID = new Map(items.map((item) => [item.id, item]))
-    let nextTurn: Entry[] = []
-    let nextStep: Entry[] = []
-    let activeClaim: ActiveClaim | undefined
+  type Position = Pick<Entry, "id" | "lane" | "timeUpdated"> & { edit?: PartInput[] }
+
+  type QueueEvent = Pick<typeof SessionInboxEventTable.$inferSelect, "seq" | "kind" | "payload" | "time_created"> & {
+    enqueuedID: string | null
+  }
+
+  /** Replay order and claims before reading the submitted bodies that are still needed. */
+  function reduce(sessionID: string, events: readonly QueueEvent[]): ProjectionState<Position> {
+    let nextTurn: Position[] = []
+    let nextStep: Position[] = []
+    let activeClaim: ActiveClaim<Position> | undefined
     let revision = 0
 
-    const removeByID = (itemID: string): { entry: Entry; lane: Lane; index: number } | undefined => {
+    const removeByID = (itemID: string): Position | undefined => {
       const turnIdx = nextTurn.findIndex((entry) => entry.id === itemID)
-      if (turnIdx >= 0) {
-        const [entry] = nextTurn.splice(turnIdx, 1)
-        return { entry: entry!, lane: "next_turn", index: turnIdx }
-      }
+      if (turnIdx >= 0) return nextTurn.splice(turnIdx, 1)[0]
       const stepIdx = nextStep.findIndex((entry) => entry.id === itemID)
-      if (stepIdx >= 0) {
-        const [entry] = nextStep.splice(stepIdx, 1)
-        return { entry: entry!, lane: "next_step", index: stepIdx }
-      }
-      return undefined
+      if (stepIdx >= 0) return nextStep.splice(stepIdx, 1)[0]
     }
 
     for (const event of events) {
@@ -341,12 +336,11 @@ export namespace SessionInbox {
       const payload = event.payload
       switch (event.kind) {
         case "enqueued": {
-          const itemID = String(payload.itemID ?? "")
+          const itemID = event.enqueuedID
+          if (!itemID) continue
           const lane: Lane = payload.lane === "next_step" ? "next_step" : "next_turn"
-          const row = itemByID.get(itemID)
-          if (!row) continue
           if (nextTurn.some((e) => e.id === itemID) || nextStep.some((e) => e.id === itemID)) continue
-          const entry = itemRowToEntry(row, lane, undefined, event.time_created)
+          const entry = { id: itemID, lane, timeUpdated: event.time_created }
           if (lane === "next_step") nextStep.push(entry)
           else nextTurn.push(entry)
           break
@@ -355,24 +349,11 @@ export namespace SessionInbox {
           const itemID = String(payload.itemID ?? "")
           const parts = z.array(PartInput).safeParse(payload.parts)
           if (!parts.success) continue
-          const { textPreview, editable, attachmentCount } = summarizeParts(parts.data)
-          const text = literalText(parts.data)
-          const applyEdit = (list: Entry[]) =>
-            list.map((entry) =>
-              entry.id === itemID
-                ? {
-                    ...entry,
-                    parts: parts.data,
-                    metadata: UserInputProvenance.edit(entry.metadata, text),
-                    textPreview,
-                    editable,
-                    attachmentCount,
-                    timeUpdated: event.time_created,
-                  }
-                : entry,
-            )
-          nextTurn = applyEdit(nextTurn)
-          nextStep = applyEdit(nextStep)
+          const entry = nextTurn.find((item) => item.id === itemID) ?? nextStep.find((item) => item.id === itemID)
+          if (entry) {
+            entry.edit = parts.data
+            entry.timeUpdated = event.time_created
+          }
           break
         }
         case "moved": {
@@ -381,7 +362,7 @@ export namespace SessionInbox {
           const removed = removeByID(itemID)
           if (!removed) continue
           const clamped = Math.max(0, Math.min(rawIndex, nextTurn.length))
-          nextTurn.splice(clamped, 0, { ...removed.entry, lane: "next_turn", timeUpdated: event.time_created })
+          nextTurn.splice(clamped, 0, { ...removed, lane: "next_turn", timeUpdated: event.time_created })
           break
         }
         case "promoted": {
@@ -407,10 +388,10 @@ export namespace SessionInbox {
           const ownerGeneration = String(payload.ownerGeneration ?? "")
           const targetLane: Lane = payload.targetLane === "next_step" ? "next_step" : "next_turn"
           const itemIDs = Array.isArray(payload.itemIDs) ? payload.itemIDs.map(String) : []
-          const claimedItems: Entry[] = []
+          const claimedItems: Position[] = []
           for (const itemID of itemIDs) {
             const removed = removeByID(itemID)
-            if (removed) claimedItems.push(removed.entry)
+            if (removed) claimedItems.push(removed)
           }
           if (claimID && claimedItems.length > 0) {
             activeClaim = {
@@ -455,20 +436,44 @@ export namespace SessionInbox {
     }
   }
 
-  function loadStateInTransaction(db: Database.TxOrDb, sessionID: string): ProjectionState {
-    const items = db
-      .select()
-      .from(SessionInboxItemTable)
-      .where(eq(SessionInboxItemTable.session_id, sessionID))
-      .orderBy(asc(SessionInboxItemTable.time_created), asc(SessionInboxItemTable.id))
-      .all()
+  function readPositions(db: Database.TxOrDb, sessionID: string) {
+    const event = SessionInboxEventTable
+    const item = SessionInboxItemTable
     const events = db
-      .select()
-      .from(SessionInboxEventTable)
-      .where(eq(SessionInboxEventTable.session_id, sessionID))
-      .orderBy(asc(SessionInboxEventTable.seq))
+      .select({
+        seq: event.seq, kind: event.kind, payload: event.payload, time_created: event.time_created,
+        enqueuedID: item.id,
+      })
+      .from(event)
+      .leftJoin(item, and(
+        eq(event.kind, "enqueued"),
+        eq(item.session_id, event.session_id),
+        eq(item.id, sql`json_extract(${event.payload}, '$.itemID')`),
+      ))
+      .where(eq(event.session_id, sessionID))
+      .orderBy(asc(event.seq))
       .all()
-    return reduce(sessionID, items, events)
+    return reduce(sessionID, events)
+  }
+
+  function loadStateInTransaction(db: Database.TxOrDb, sessionID: string): ProjectionState {
+    const { revision, nextTurn, nextStep, activeClaim } = readPositions(db, sessionID)
+    const ids = [...nextTurn, ...nextStep, ...(activeClaim?.items ?? [])].map((entry) => entry.id)
+    const rows = ids.length ? db.select().from(SessionInboxItemTable)
+      .where(and(
+        eq(SessionInboxItemTable.session_id, sessionID),
+        sql`${SessionInboxItemTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
+      )).all() : []
+    const originals = new Map(rows.map((row) => [row.id, row]))
+    const hydrate = (position: Position) =>
+      itemRowToEntry(originals.get(position.id)!, position.lane, position.edit, position.timeUpdated)
+    return {
+      sessionID,
+      revision,
+      nextTurn: nextTurn.map(hydrate),
+      nextStep: nextStep.map(hydrate),
+      ...(activeClaim ? { activeClaim: { ...activeClaim, items: activeClaim.items.map(hydrate) } } : {}),
+    }
   }
 
   function appendEventInTransaction(
@@ -573,12 +578,12 @@ export namespace SessionInbox {
   }
 
   export function hasPending(sessionID: string): boolean {
-    const current = state(sessionID)
+    const current = Database.transaction((db) => readPositions(db, sessionID))
     return current.nextTurn.length > 0 || current.nextStep.length > 0
   }
 
   export function hasPendingNextStep(sessionID: string): boolean {
-    return state(sessionID).nextStep.length > 0
+    return Database.transaction((db) => readPositions(db, sessionID).nextStep.length > 0)
   }
 
   export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState) => void
