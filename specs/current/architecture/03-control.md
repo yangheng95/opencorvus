@@ -585,6 +585,7 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。
 - **原子准入与崩溃自愈**：主循环只使用与本次取消信号绑定的 `SessionPromptOwner` 代次。`claimAndAdmitSessionInbox` 在认领和准备结束后的提交事务内分别核对会话、持有代次与进程身份，失效时报告 `SessionPromptGenerationLostError`。规范用户 `Message`/`Part` 与 `admitted` 事件在同一 SQLite immediate transaction 提交；准入前若取消或失败则追加 `returned` 将原条目归还 `next_turn` 队头；若持有认领的进程异常退出，后续读/唤醒通过 `SessionPromptOwner.observation === "dead_or_reused"` 确定性回收认领。
 - **停止即驻留（Park on Stop）**：`POST /session/:sessionID/abort` 默认保留队列（`clearInbox !== true`），取消当前执行后未准入条目进入 `parked: true` 驻留态，不自动续跑，等待用户在队列面板或 API 显式执行单条立即发送（`send_now`）、恢复全部（`POST /session/:sessionID/inbox/resume`）或清空（`DELETE /session/:sessionID/inbox`）。
+- **启动前停止**。异步用户输入和主动排队在回执交付前登记本会话、目录的执行预留。尚未取得持有权时停止只取消当时已登记的预留，等待它们释放；实际取得持有权前再次检查取消信号。已经提交的规范消息保留原编号。后续输入有独立的唤醒范围。
 - **明确清空**。单独清空包括失主的未准入输入，保留仍由有效执行者准备的批次。`clearInbox: true` 在停止时一并清空被中断代次的未准入批次。同一事务先归还该批次再清空，记录完整条目标识。停止后新提交的输入保留。
 - **Mission 停止后恢复**。操作员停止后，如原队列仍有待处理或已领取但尚未准入的条目，后续用户输入可按原顺序追加。恢复全部、单条立即发送及新的主动输入只允许重新开启它们所针对的停止轮次。实际准入的第一条用户消息使用队列条目标识作为 Mission 操作员请求标识，与开启事件、唤醒原因、出队记录在同一事务提交。关闭中的操作、归档和删除均不提供此授权。重复提交仅返回原回执。普通会话和 Mission 在原请求结束后仍需在原项目内发布暂停状态，客户端可据此直接恢复。
 - **新一轮与中途更正**：只有当前轮的步边界可以一并准入本步的多条更正。开启新一轮时，尚未消费的更正按面板顺序转到下一轮队首，每轮只认领一条。驻留时点单条立即发送，两条车道均可选。整理车道及将选中条目移至最前在同一事务内完成，其余各项按原顺序逐轮交付。转移使用原 `moved` 事件，保留请求身份。

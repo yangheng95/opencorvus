@@ -48,35 +48,6 @@ import { SessionWakeHub } from "./wake-hub"
 
 const log = Log.create({ service: "session.harness-driver" })
 const REPLAY_PAGE_SIZE = 128
-const activeAsyncUserTurns = new Map<string, number>()
-const asyncTurnWakeListeners = new Map<string, Set<() => void>>()
-
-function hasActiveAsyncUserTurn(sessionID: string): boolean {
-  return (activeAsyncUserTurns.get(sessionID) ?? 0) > 0
-}
-
-function notifyAsyncTurnWake(sessionID: string): void {
-  const listeners = asyncTurnWakeListeners.get(sessionID)
-  if (!listeners) return
-  for (const listener of [...listeners]) {
-    listener()
-  }
-}
-
-function subscribeAsyncTurnWake(sessionID: string, listener: () => void): () => void {
-  let listeners = asyncTurnWakeListeners.get(sessionID)
-  if (!listeners) {
-    listeners = new Set()
-    asyncTurnWakeListeners.set(sessionID, listeners)
-  }
-  listeners.add(listener)
-  return () => {
-    listeners?.delete(listener)
-    if (listeners && listeners.size === 0) {
-      asyncTurnWakeListeners.delete(sessionID)
-    }
-  }
-}
 
 /**
  * Transport-agnostic bidirectional Harness Session Driver implementing
@@ -91,7 +62,7 @@ export namespace SessionHarnessDriver {
     }
 
     function busy() {
-      return hasActiveAsyncUserTurn(sessionID) || SessionInboxRunner.isDraining(sessionID) || SessionInbox.isSessionActive(sessionID)
+      return SessionInboxRunner.isDraining(sessionID) || SessionInbox.isSessionActive(sessionID)
     }
 
     function eventSource(): HarnessEventStreamSource {
@@ -111,16 +82,11 @@ export namespace SessionHarnessDriver {
           }
         },
         subscribeWake: (listener) => {
-          const unsubHub = SessionWakeHub.subscribe({
+          return SessionWakeHub.subscribe({
             sessionID,
             sources: ["event_log", "status", "inbox"],
             onWake: () => listener(),
           })
-          const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
-          return () => {
-            unsubHub()
-            unsubAsync()
-          }
         },
         subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
         isBusy: busy,
@@ -159,10 +125,7 @@ export namespace SessionHarnessDriver {
               parts,
             }
             if (op.wait === false && op.noReply !== true) {
-              const sessionBusy =
-                SessionInbox.isSessionActive(sessionID) ||
-                SessionStatus.isActive(sessionID) ||
-                hasActiveAsyncUserTurn(sessionID)
+              const sessionBusy = busy() || SessionStatus.isActive(sessionID)
               const canRouteThroughInbox =
                 sessionBusy &&
                 !op.messageID &&
@@ -223,8 +186,6 @@ export namespace SessionHarnessDriver {
                 ? AbortSignal.any([options.signal, reservation.signal])
                 : reservation.signal
 
-              activeAsyncUserTurns.set(sessionID, (activeAsyncUserTurns.get(sessionID) ?? 0) + 1)
-              notifyAsyncTurnWake(sessionID)
               const turnRun = SessionContext.provide(session, () =>
                 provideInitializedProjectExecution({
                   directory: session.directory,
@@ -232,14 +193,13 @@ export namespace SessionHarnessDriver {
                   fn: () =>
                     SessionPrompt.withPromptOwnerCapture(
                       sessionID,
-                      (owner) => {
-                        cancellationBridge.captureOwner(owner)
-                      },
+                      cancellationBridge.captureOwner,
                       () =>
                         SessionPrompt.loop({
                           sessionID,
                           reply_to_message_id: persisted.info.id,
                         }),
+                      () => turnSignal.throwIfAborted(),
                     ),
                 }),
               )
@@ -257,13 +217,9 @@ export namespace SessionHarnessDriver {
                     error: error instanceof Error ? error.message : String(error),
                   })
                 })
-                .finally(() => {
-                  const remaining = (activeAsyncUserTurns.get(sessionID) ?? 1) - 1
-                  if (remaining <= 0) activeAsyncUserTurns.delete(sessionID)
-                  else activeAsyncUserTurns.set(sessionID, remaining)
-                  notifyAsyncTurnWake(sessionID)
-                })
-              reservation.settleWith(turnRun)
+              SessionInboxRunner.trackTurn(sessionID, {
+                kind: "user_turn", directory: session.directory, reservation, done: turnRun,
+              })
               return {
                 submissionID,
                 sessionID,
@@ -333,7 +289,7 @@ export namespace SessionHarnessDriver {
 
           case "interrupt": {
             const wasActive =
-              SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || SessionInbox.isSessionActive(sessionID)
+              SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || busy()
             const origin = createExecutionCancellationOrigin({
               actor: "user",
               source: "session.abort",

@@ -9,6 +9,7 @@ import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt"
 import {
   createExecutionCancellationOrigin,
+  ExecutionCancellationError,
   isExecutionCancellationError,
   type ExecutionCancellationOrigin,
 } from "./prompt/cancellation"
@@ -19,10 +20,34 @@ import { SessionStatus } from "./status"
 const log = Log.create({ service: "session.inbox" })
 
 export namespace SessionInboxRunner {
-  const activeDrains = new Map<string, Promise<void>>()
+  interface BackgroundTurn {
+    kind: "inbox" | "user_turn"
+    directory: string
+    reservation: RuntimeExecutionReservation
+    done: Promise<unknown>
+  }
+
+  const turns = new Map<string, Set<BackgroundTurn>>()
+
+  export function trackTurn(sessionID: string, turn: BackgroundTurn) {
+    const current = turns.get(sessionID) ?? new Set<BackgroundTurn>()
+    current.add(turn)
+    turns.set(sessionID, current)
+    turn.done = turn.done.finally(() => {
+      current.delete(turn)
+      if (!current.size) turns.delete(sessionID)
+      SessionInbox.notifyWake(sessionID)
+    })
+    turn.reservation.settleWith(turn.done)
+    if (turn.kind === "user_turn") SessionInbox.notifyWake(sessionID)
+  }
+
+  function currentDrain(sessionID: string) {
+    return [...(turns.get(sessionID) ?? [])].find((turn) => turn.kind === "inbox" && !turn.reservation.signal.aborted)
+  }
 
   export function isDraining(sessionID: string) {
-    if (activeDrains.has(sessionID)) return true
+    if (turns.has(sessionID)) return true
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID)) return false
     // A peer may have accepted the wake but not yet created an assistant row.
     return Boolean(SessionPromptOwner.livePeer(sessionID)?.inbox_wake_seq)
@@ -72,7 +97,7 @@ export namespace SessionInboxRunner {
    * SessionInbox work under an independent initialized Project owner.
    */
   export function scheduleDrain(sessionID: string, directory: string): void {
-    if (activeDrains.has(sessionID)) {
+    if (currentDrain(sessionID)) {
       // The prompt may already be released while its project is still unwinding.
       SessionInbox.latchPostCancelWake(sessionID)
       return
@@ -104,6 +129,7 @@ export namespace SessionInboxRunner {
                   SessionInbox.clearPostCancelWakeLatch(sessionID)
                 },
                 () => SessionPrompt.drainInbox(sessionID, resumeFrom),
+                () => reservation.signal.throwIfAborted(),
               )
               if (result === "handed_off") return
               if (!SessionInbox.hasPending(sessionID) && !MessageStore.hasPendingInput(sessionID)) break
@@ -122,26 +148,17 @@ export namespace SessionInboxRunner {
       }
     }
 
-    const run = Promise.resolve().then(async () => {
-      try {
-        do {
-          await drain()
-        } while (
-          !reservation.signal.aborted &&
-          !SessionPromptState.hasOwnedPrompt(sessionID, directory) &&
-          SessionInbox.consumePostCancelWakeLatch(sessionID)
-        )
-      } finally {
-        // Do not yield between the last wake check and retiring this driver.
-        if (activeDrains.get(sessionID) === run) {
-          activeDrains.delete(sessionID)
-          SessionInbox.notifyWake(sessionID)
-        }
-      }
+    const done = Promise.resolve().then(async () => {
+      do {
+        if (reservation.signal.aborted) return
+        await drain()
+      } while (
+        !reservation.signal.aborted &&
+        !SessionPromptState.hasOwnedPrompt(sessionID, directory) &&
+        SessionInbox.consumePostCancelWakeLatch(sessionID)
+      )
     })
-
-    activeDrains.set(sessionID, run)
-    reservation.settleWith(run)
+    trackTurn(sessionID, { kind: "inbox", directory, reservation, done })
   }
 
   function wakeAfterCommit(sessionID: string, directory: string, action: "enqueue" | "resume") {
@@ -236,30 +253,39 @@ export namespace SessionInboxRunner {
     origin: ExecutionCancellationOrigin
     clearInbox?: boolean
   }): Promise<{ aborted: true; view: SessionInbox.View }> {
+    // Freeze this stop's scope before cancellation can synchronously accept another turn.
+    const starting = [...(turns.get(input.session.id) ?? [])].filter((turn) => turn.directory === input.session.directory)
+    SessionInbox.clearPostCancelWakeLatch(input.session.id)
     if (input.clearInbox === true) {
-      SessionInbox.clearPostCancelWakeLatch(input.session.id)
       SessionInbox.clear({
         sessionID: input.session.id,
         reason: "abort_clear_inbox",
         interruptGeneration: SessionPromptState.localOwnerGeneration(input.session.id, input.session.directory),
       })
     }
-    cancelSessionPromptInScope({
+    const cancellation = cancelSessionPromptInScope({
       session: input.session,
       origin: input.origin,
       settleBeforeReuse: true,
     })
+    if (!cancellation && starting.length) {
+      const reason = new ExecutionCancellationError({
+        source: "session_prompt", sessionID: input.session.id, message: input.origin.reason, origin: input.origin,
+      })
+      for (const turn of starting) turn.reservation.cancel(reason)
+    }
     await awaitSessionPromptFinishedInScope({
       session: input.session,
       handle: "session.abort",
     })
+    if (!cancellation) await Promise.all(starting.map((turn) => turn.done))
     SessionInbox.recoverDeadOwnerClaim(input.session.id)
     const view = SessionInbox.publishCurrentView(input.session.id)
     return { aborted: true, view }
   }
 
   export async function waitForDrainForTest(sessionID: string): Promise<void> {
-    await activeDrains.get(sessionID)
+    await currentDrain(sessionID)?.done
   }
 }
 

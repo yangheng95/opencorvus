@@ -223,6 +223,73 @@ test("a competing drain hands off to the exact local owner and a fresh owner tak
   })
 })
 
+test("interrupt covers accepted queue work before ownership and isolates later submissions", async () => {
+  await withInboxModel(async (model, provider) => {
+    const parked = await Session.create({ kind: "assistant", title: "Early stop" })
+    const port = SessionHarnessDriver.open(parked.id)
+    const release = setInterval(() => {
+      for (const request of provider.promptRequests()) request.release()
+    }, 25)
+    const submit = (text: string, wakeup = true) =>
+      port.submit({ type: "steer", text, wakeup, model, lane: "next_turn" })
+    try {
+      await submit("first")
+      await submit("second")
+      expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
+      expect(SessionInbox.view(parked.id)).toMatchObject({
+        parked: true, nextTurn: [{ textPreview: "first" }, { textPreview: "second" }],
+      })
+      const fresh = await submit("later")
+      expect(fresh.detail?.position).toBe(2)
+      await SessionInboxRunner.waitForDrainForTest(parked.id)
+      const history = await Session.messages({ sessionID: parked.id })
+      expect(history.filter((message) => message.info.role === "user").map((user) =>
+        user.parts.find((part) => part.type === "text")?.text)).toEqual(["first", "second", "later"])
+      expect(provider.promptRequests()).toHaveLength(3)
+    } finally {
+      clearInterval(release)
+    }
+  })
+}, 90_000)
+
+test("an early clear preserves only the passive input submitted after the interrupt", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Clear at startup" })
+      const port = SessionHarnessDriver.open(session.id)
+      await port.submit({ type: "steer", text: "old", wakeup: true })
+      const stopped = port.submit({ type: "interrupt", clearInbox: true })
+      const later = await port.submit({ type: "steer", text: "keep", lane: "next_turn", wakeup: false })
+      expect((await stopped).detail).toMatchObject({ interrupted: true, aborted: true })
+      expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 1 })
+      expect(SessionInbox.view(session.id)).toMatchObject({
+        parked: true, nextTurn: [{ id: later.detail?.itemID, textPreview: "keep" }],
+      })
+    },
+  })
+})
+
+test("an asynchronous direct receipt can be interrupted before the first model step", async () => {
+  await withInboxModel(async (model, provider) => {
+    const session = await Session.create({ kind: "assistant", title: "Interrupt direct input" })
+    const port = SessionHarnessDriver.open(session.id)
+    const release = setInterval(() => {
+      for (const request of provider.promptRequests()) request.release()
+    }, 25)
+    try {
+      const sent = await port.submit({ type: "user_turn", text: "canonical", model, agent: "chat", wait: false })
+      expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
+      expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 0 })
+      expect((await Session.messages({ sessionID: session.id })).map((message) => message.info.id))
+        .toEqual([sent.detail?.messageID])
+    } finally {
+      clearInterval(release)
+    }
+  })
+}, 60_000)
+
 test("an old wake stops at its submitted revision and cannot follow a new owner", async () => {
   await using project = await memoryProject()
   await Instance.provide({
