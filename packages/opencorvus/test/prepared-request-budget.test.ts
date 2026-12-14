@@ -21,7 +21,7 @@ const target = { providerID: "prepared-budget", modelID: "continuation" }
 const answer = "The local streaming response completed."
 
 async function withProvider(
-  options: { context: number; output: number; budget: number; threshold: number; usage?: number },
+  options: { context: number; output: number; budget: number; threshold: number; usage?: number; firstAnswer?: string },
   run: (fixture: { project: string; requests: Record<string, unknown>[] }) => Promise<void>,
 ) {
   const requests: Record<string, unknown>[] = []
@@ -43,7 +43,8 @@ async function withProvider(
           } : {}),
         })}\n\n`
       return new Response(
-        event({ role: "assistant", content: answer }, null) + event({}, "stop") + "data: [DONE]\n\n",
+        event({ role: "assistant", content: requests.length === 1 ? options.firstAnswer ?? answer : answer }, null) +
+          event({}, "stop") + "data: [DONE]\n\n",
         { headers: { "content-type": "text/event-stream" } },
       )
     },
@@ -54,6 +55,7 @@ async function withProvider(
       directory: project.path,
       fn: async () => {
         await Config.updateGlobalPatch({
+          model: `${target.providerID}/${target.modelID}`,
           compaction: { max_context_tokens: options.budget, threshold: options.threshold },
           provider: {
             [target.providerID]: {
@@ -160,6 +162,41 @@ function providerOutcomes(messageID: string) {
     .from(ProviderActivityRequestTable)
     .innerJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
     .where(eq(ProviderActivityRequestTable.assistant_message_id, messageID)).all().map((row) => row.data))
+}
+
+for (const mode of ["retry", "summary"] as const) {
+  test(`a pending follow-up is accepted after a preparation ${mode}`, async () => {
+    await withProvider({
+      context: 120_000, output: 20_000, budget: 100_000, threshold: 0.9,
+      firstAnswer: mode === "summary" ? "Old ".repeat(83_000) : answer,
+    }, async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: mode })
+      const send = (text: string) => SessionPrompt.prompt({
+        sessionID, agent: "chat", author: "user", model: target, parts: [{ type: "text", text }],
+      })
+      await send("Start here.")
+      const pending: number[] = []
+      using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output) => {
+        if (name === "chat.params") {
+          pending.push(MessageStore.pendingInputCount(sessionID))
+          if (mode === "retry" && pending.length === 1) {
+            throw Object.assign(new Error("connection reset"), { code: "ECONNRESET" })
+          }
+        }
+        return output
+      })
+      const reply = await send("Now follow up.")
+      const history = await Session.messages({ sessionID })
+      const followUp = history.findLast(({ info }) => info.role === "user")!
+      expect(pending).toEqual(mode === "retry" ? [1, 1] : [1, 1, 1])
+      expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+      expect(reply.info).toMatchObject({
+        role: "assistant", finish: "stop", parentID: followUp.info.id, acceptedInputMessageIDs: [followUp.info.id],
+      })
+      expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: mode === "retry" ? 2 : 1 }])
+      if (mode === "summary") expect(history.at(-2)?.info).toMatchObject({ author: "compaction", finish: "stop" })
+    })
+  }, 90_000)
 }
 
 test("a preparation retry admits the original input and settles one activity for the successful send", async () => {

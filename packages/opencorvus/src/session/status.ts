@@ -2,7 +2,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { Bus } from "@/bus"
 import z from "zod"
 import type { StreamActivityMonitor } from "@/util/stream-activity"
-import { Database, and, eq } from "@/storage/db"
+import { Database, and, eq, sql } from "@/storage/db"
 import { MessageTable, SessionTable } from "./session.sql"
 import { Identifier } from "@/id/id"
 import { timelineOrderKey, timelineOrderKeyDomain } from "@/timeline/order"
@@ -263,8 +263,7 @@ export namespace SessionStatus {
 
   export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner?: AbortSignal): void {
     settledSessionOrder.delete(sessionID)
-    const orderKey = requireDurableInputMessage(sessionID, inputMessageID)
-    verifiedOccurrences.set(sessionID, { inputMessageID, orderKey })
+    verifyExecutionInput(sessionID, inputMessageID, true)
     const current = executionOccurrences[sessionID]
     if (current?.inputMessageID === inputMessageID && current.owner === owner) return
     executionOccurrences[sessionID] = { inputMessageID, owner }
@@ -452,16 +451,10 @@ export namespace SessionStatus {
     }
     const isCurrentOccurrence = executionOccurrences[sessionID]?.inputMessageID === inputMessageID
     const verified = verifiedOccurrences.get(sessionID)
-    const cachedOrderKey =
-      isCurrentOccurrence && verified?.inputMessageID === inputMessageID
-        ? verified.orderKey
-        : (() => {
-            const orderKey = requireDurableInputMessage(sessionID, inputMessageID)
-            if (isCurrentOccurrence || !executionOccurrences[sessionID]) {
-              verifiedOccurrences.set(sessionID, { inputMessageID, orderKey })
-            }
-            return orderKey
-          })()
+    const cachedOrderKey = isCurrentOccurrence && verified?.inputMessageID === inputMessageID
+      ? verified.orderKey
+      : verifyExecutionInput(sessionID, inputMessageID, isCurrentOccurrence || !executionOccurrences[sessionID])
+    if (cachedOrderKey === undefined) return Promise.resolve()
     if (!executionOccurrences[sessionID]) {
       executionOccurrences[sessionID] = { inputMessageID, owner: options?.promptGenerationOwner }
     }
@@ -554,21 +547,29 @@ export namespace SessionStatus {
     }
   }
 
-  function requireDurableInputMessage(sessionID: string, inputMessageID: string): string {
+  function verifyExecutionInput(sessionID: string, inputMessageID: string, cache: boolean) {
     const message = Database.use((db) =>
       db
-        .select({ sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created, data: MessageTable.data })
+        .select({
+          timeCreated: MessageTable.time_created,
+          pending: sql<number | null>`json_extract(${MessageTable.data}, '$.pendingDelivery')`,
+        })
         .from(MessageTable)
-        .where(eq(MessageTable.id, inputMessageID))
+        .where(and(eq(MessageTable.id, inputMessageID), eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`))
         .get(),
     )
-    if (!message || message.sessionID !== sessionID || message.data.role !== "user") {
+    if (!message) {
       throw new Error(`Execution occurrence ${sessionID}/${inputMessageID} is not its durable user message`)
     }
-    return timelineOrderKey({
-      domain: "session",
-      time: message.timeCreated,
-      id: inputMessageID,
-    })
+    // Lifecycle facts freeze their input. A retry or summary can run before
+    // the reply transaction consumes pendingDelivery. Only cache acceptance.
+    if (message.pending === 1) {
+      if (cache) verifiedOccurrences.delete(sessionID)
+      return
+    }
+    const orderKey = timelineOrderKey({ domain: "session", time: message.timeCreated, id: inputMessageID })
+    if (cache) verifiedOccurrences.set(sessionID, { inputMessageID, orderKey })
+    return orderKey
   }
 }

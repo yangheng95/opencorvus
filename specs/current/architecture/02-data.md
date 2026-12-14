@@ -875,7 +875,8 @@ conflict，同样不得先创建 Fire。
 批次。新 assistant Message 持久化完整的 accepted input Message identity 集合，且
 `parentID` 等于集合尾项；删除这些输入的 `pendingDelivery` 标记与插入 assistant
 Message 必须属于同一个 SQLite transaction，并发生在 streaming status 发布与
-Provider 请求之前。进程内 callback 与跨进程公开请求 replay 都按该持久化集合的成员关系
+Provider 请求之前。准备重试或辅助摘要仍由当前持有者驱动。带有 `pendingDelivery` 的用户消息
+不能作为执行事件的已接纳输入。首次发布状态前重新读取尚未接纳的标记，只缓存已完成接纳的身份。进程内 callback 与跨进程公开请求 replay 都按该持久化集合的成员关系
 收敛到同一 assistant Message；peer 不得创建第二个本地 prompt loop。Session 尚未接受更新 user Turn 时，失败重试选择与
 当前调用方 identity 相交的最新失败批次；一旦 Session 已接受更新 user Turn，旧失败
 identity 的公开 replay 返回 typed conflict 并要求新 identity，不能用更新 transcript
