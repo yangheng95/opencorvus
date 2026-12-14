@@ -8,7 +8,6 @@ import {
   MANIFEST_WORKSPACE_READ_ONLY_BUILTINS,
 } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
-import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
@@ -248,15 +247,12 @@ export async function resolveSessionOwnedToolOutputDir(input: {
 }): Promise<string | undefined> {
   if (!input.sessionID) return undefined
   try {
-    let rawDir: string
-    if (input.taskID) {
-      const { taskPrimaryProjectRoot } = await import("@/project/task-runtime-root")
-      const projectRoot = taskPrimaryProjectRoot(input.taskID, { activeProjectID: Instance.project.id })
-      rawDir = ProjectRuntimePaths.toolOutputDir(projectRoot, input.taskID, input.sessionID)
-    } else {
-      rawDir = ProjectRuntimePaths.rootSessionToolOutputDir(Instance.project.worktree, input.sessionID)
-    }
-    return canonicalPath(rawDir)
+    const { sessionToolOutputLocation } = await import("@/project/task-runtime-root")
+    const { directory } = sessionToolOutputLocation({
+      projectID: Instance.project.id, worktree: Instance.project.worktree,
+      sessionID: input.sessionID, taskID: input.taskID,
+    })
+    return canonicalPath(directory)
   } catch {
     return undefined
   }

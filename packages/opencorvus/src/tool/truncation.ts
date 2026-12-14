@@ -10,7 +10,8 @@ import { Glob } from "../util/glob"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
+import { sessionToolOutputLocation } from "@/project/task-runtime-root"
+import { toolOutputRecoveryHint } from "@/session/tool-output-authority"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import type { ToolExecutionSurface } from "./execution-surface"
 import { Database, sql } from "@/storage/db"
@@ -411,20 +412,17 @@ export namespace Truncate {
       throw new Error("Truncate.output: execution authority does not own the requested Session output")
     }
     const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
-    const projectRoot = taskID
-      ? taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.project.id })
-      : Instance.project.worktree
-    const outputDir = taskID
-      ? ProjectRuntimePaths.toolOutputDir(projectRoot, taskID, sessionID)
-      : ProjectRuntimePaths.rootSessionToolOutputDir(projectRoot, sessionID)
-    const filepath = path.join(outputDir, id)
+    const { directory } = sessionToolOutputLocation({
+      projectID: Instance.project.id, worktree: Instance.project.worktree, taskID, sessionID,
+    })
+    const filepath = path.join(directory, id)
     if (CapabilityRules.evaluate("read", filepath, surface.permission).action === "deny") {
       return { content: headTailPreview(false), truncated: true }
     }
 
     await Filesystem.write(filepath, text)
 
-    const hint = `The tool output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`
+    const hint = toolOutputRecoveryHint(filepath)
     if (direction === "both") {
       const preview = headTailPreview(true)
       return { content: `${preview}\n\n${hint}`, truncated: true, outputPath: filepath }

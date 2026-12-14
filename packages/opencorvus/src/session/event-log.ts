@@ -26,6 +26,7 @@ import {
   RolloutImportError,
   RolloutResources,
 } from "./rollout-resources"
+import { packRolloutOutputs, prepareRolloutOutputs, rebindRolloutOutput, RolloutOutputs } from "./rollout-outputs"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { Message } from "./message"
@@ -390,12 +391,13 @@ const HydrationMessages = z.array(
 const HydrationBundle = z.discriminatedUnion("version", [
   z.object({ version: z.literal(1), messages: HydrationMessages }).strict(),
   z.object({ version: z.literal(2), messages: HydrationMessages, resources: RolloutResources }).strict(),
+  z.object({ version: z.literal(3), messages: HydrationMessages, resources: RolloutResources, outputs: RolloutOutputs }).strict(),
 ])
 
 function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]) {
   const first = lines[0]!
   const index = lines.findIndex((line) => ROLLOUT_HYDRATION_KEY in line.payload)
-  if (index === -1) return { messages: [], resources: undefined }
+  if (index === -1) return { messages: [], resources: undefined, outputs: undefined }
   if (index !== 0 || lines.some((line, i) =>
     line.session_id !== first.session_id || (i > 0 && ROLLOUT_HYDRATION_KEY in line.payload)
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
@@ -433,7 +435,8 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
   }
   return {
     messages: bundle.data.messages as RolloutHydrationMessage[],
-    resources: bundle.data.version === 2 ? bundle.data.resources : undefined,
+    resources: bundle.data.version === 1 ? undefined : bundle.data.resources,
+    outputs: bundle.data.version === 3 ? bundle.data.outputs : undefined,
   }
 }
 
@@ -486,6 +489,7 @@ function prepareRolloutMessages(
   targetSessionID: string,
   messages: readonly RolloutHydrationMessage[],
   resources: Awaited<ReturnType<typeof prepareRolloutResources>>,
+  outputPaths: ReadonlyMap<string, string>,
 ) {
   const msgIdMap = new Map<string, string>()
   const partIdMap = new Map<string, string>()
@@ -567,7 +571,9 @@ function prepareRolloutMessages(
       if (req.outcome) {
         let data = req.outcome.data
         if (data.outcome === "completed") {
-          data = { ...data, ...copiedToolResultBindings(req.data.tool, data, info, msgIdMap, resources.urls) }
+          if (data.output === undefined) invalidRollout("Missing completed tool output")
+          const bindings = copiedToolResultBindings(req.data.tool, data, info, msgIdMap, resources.urls)
+          data = { ...data, ...bindings, ...rebindRolloutOutput({ output: data.output, metadata: bindings.metadata }, outputPaths) }
         }
         request.outcome = { ...req.outcome, id: partIdMap.get(req.outcome.id)!, data }
       }
@@ -654,7 +660,7 @@ function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof 
 }
 
 async function prepareRolloutImport(targetSessionID: string, lines: SessionEventRolloutLine[]) {
-  const { messages, resources } = parseRolloutHydrationMessages(lines)
+  const { messages, resources, outputs } = parseRolloutHydrationMessages(lines)
   if (!messages.length) return
   const sourceSessionID = lines[0]!.session_id
   const projectID = Database.use((db) => emptyRolloutProject(db, targetSessionID))
@@ -663,8 +669,18 @@ async function prepareRolloutImport(targetSessionID: string, lines: SessionEvent
     projectID, messages, Database.transaction((db) => readRolloutArtifacts(db, sourceSessionID, projectID, messages)),
   )
   const assets = await prepareRolloutResources(projectID, messages, bundle)
-  const prepared = prepareRolloutMessages(sourceSessionID, targetSessionID, messages, assets)
+  const originals = outputs ?? await packRolloutOutputs(projectID, sourceSessionID, messages, () =>
+    Database.transaction(db => {
+      const source = db.select({ projectID: SessionTable.project_id }).from(SessionTable)
+        .where(eq(SessionTable.id, sourceSessionID)).get()
+      if (source?.projectID !== projectID) invalidRollout("Missing project source for legacy tool output")
+      return buildRolloutHydrationMessages(db, sourceSessionID)
+    }),
+  )
+  const files = await prepareRolloutOutputs(projectID, targetSessionID, messages, originals)
+  const prepared = prepareRolloutMessages(sourceSessionID, targetSessionID, messages, assets, files.paths)
   await assets.publish()
+  await files.publish()
   return { ...prepared, projectID }
 }
 
@@ -781,7 +797,8 @@ export namespace SessionEventLog {
     const { events, messages, projectID, artifacts } = snapshot
     if (messages.length) {
       const resources = await packRolloutResources(projectID, messages, artifacts)
-      events[0]!.payload = { ...events[0]!.payload, [ROLLOUT_HYDRATION_KEY]: { version: 2, messages, resources } }
+      const outputs = await packRolloutOutputs(projectID, sessionID, messages)
+      events[0]!.payload = { ...events[0]!.payload, [ROLLOUT_HYDRATION_KEY]: { version: 3, messages, resources, outputs } }
     }
     return events.map((event) => JSON.stringify({ version: 1, ...event })).join("\n")
   }

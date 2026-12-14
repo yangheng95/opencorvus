@@ -191,7 +191,7 @@ test("rollout retains one owned snapshot for both display rows across upgrade, r
     const lines = jsonl.split("\n")
     const first = JSON.parse(lines[0]!)
     const bundle = first.payload._rollout_hydration
-    expect(bundle.version).toBe(2)
+    expect(bundle.version).toBe(3)
     expect(bundle.resources.artifacts).toHaveLength(1)
     first.payload._rollout_hydration = { version: 1, messages: bundle.messages }
     const legacy = [JSON.stringify(first), ...lines.slice(1)].join("\n")

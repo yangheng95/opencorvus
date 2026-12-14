@@ -6,7 +6,13 @@ import { Bus } from "@/bus"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Truncate } from "@/tool/truncation"
-import { Session } from "@/session"
+import { Session, Message } from "@/session"
+import { SessionEventLog } from "@/session/event-log"
+import { Tool } from "@/tool/tool"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { persistEstablishedTask } from "./fixture/engine-task"
+import { streamingModelMetadata } from "./fixture/streaming-language"
 import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
 import { PermissionAuthority } from "@/permission/authority"
@@ -18,6 +24,33 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 afterAll(async () => {
   await resetMemoryDatabase()
 })
+
+async function createToolMessage(sessionID: string) {
+  const source = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID,
+    role: "user",
+    author: "user",
+    agent: "chat",
+    model: { providerID: "local", modelID: "retention" },
+    time: { created: Date.now() },
+  })
+  const assistant = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID,
+    parentID: source.id,
+    role: "assistant",
+    author: "chat",
+    agent: "chat",
+    modelID: "retention",
+    providerID: "local",
+    time: { created: Date.now() },
+    path: { cwd: Instance.directory, root: Instance.directory },
+    cost: 0,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+  })
+  return assistant
+}
 
 async function publishRecoveryReceipt(sessionID: string, outputPath: string, beforeResult?: () => Promise<void>) {
   await Config.updateProjectPatch({ permission_mode: "ask" })
@@ -105,29 +138,7 @@ test.each(["conversation", "task"] as const)(
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Long-lived exact evidence" })
-        const source = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "user",
-          agent: "chat",
-          model: { providerID: "local", modelID: "retention" },
-          time: { created: Date.now() },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          parentID: source.id,
-          role: "assistant",
-          author: "chat",
-          agent: "chat",
-          modelID: "retention",
-          providerID: "local",
-          time: { created: Date.now() },
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-        })
+        const assistant = await createToolMessage(session.id)
         const directory =
           layout === "task"
             ? ProjectRuntimePaths.toolOutputDir(project.path, Identifier.ascending("task"), session.id)
@@ -302,4 +313,105 @@ test("observes references committed after cleanup starts while reclaiming aged o
       )
     },
   })
+})
+
+test("a retained result travels with its archive, including old local exports and Task imports", async () => {
+  await using source = await memoryProject("output-source")
+  await using destination = await memoryProject("output-target")
+  const full = "首行🙂\n".repeat(1800) + "Only the full evidence contains 1927\n" + "末行🙂\n".repeat(1800)
+  const saved = await Instance.provide({ directory: source.path, fn: async () => {
+    const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "Source" })
+    const assistant = await createToolMessage(sessionID)
+    const executionAuthority = await resolveSessionExecutionAuthority({ projectID, sessionID, expected: { kind: "conversation" } })
+    const preview = await Truncate.output(full, { sessionID, executionAuthority, direction: "both" }, Tool.executionSurface(["read"], []))
+    if (!preview.truncated || !preview.outputPath) throw Error("Expected a materialized preview")
+    const input = { command: "show report", literal: preview.outputPath }
+    const storedPath = process.platform === "win32" ? preview.outputPath.toUpperCase().replaceAll("\\", "/") : preview.outputPath
+    await Session.updatePart({
+      id: Identifier.ascending("part"), type: "tool", tool: "bash", callID: "call_report", messageID: assistant.id, sessionID,
+      state: { status: "completed", input, title: "Report", output: preview.content,
+        metadata: { outputPath: storedPath, truncated: true }, time: { start: 1, end: 2 } },
+    })
+    const archive = await SessionEventLog.exportJsonl(sessionID)
+    const lines = archive.split("\n")
+    const first = JSON.parse(lines[0]!)
+    const bundle = first.payload._rollout_hydration
+    expect(bundle.outputs).toMatchObject([{ path: storedPath, text: full }])
+    const legacy = { version: 2, resources: bundle.resources, messages: bundle.messages }
+    const replace = (value: unknown) => {
+      first.payload._rollout_hydration = value
+      return [JSON.stringify(first), ...lines.slice(1)].join("\n")
+    }
+    const old = replace(legacy)
+    const local = await Session.create({ kind: "assistant", title: "Upgraded local" })
+    await SessionEventLog.importJsonl(local.id, old)
+    const localPart = (await Session.messages({ sessionID: local.id })).flatMap(m => m.parts)
+      .find(p => p.type === "tool") as CompletedToolPart
+    expect(path.dirname(String(localPart.state.metadata.outputPath))).toBe(
+      ProjectRuntimePaths.rootSessionToolOutputDir(source.path, local.id),
+    )
+    await fs.unlink(preview.outputPath)
+    await expect(SessionEventLog.exportJsonl(sessionID)).rejects.toMatchObject({
+      data: { code: "invalid_bundle", message: "Missing original tool output" },
+    })
+    expect((await authoritativeToolOutput(localPart)).output).toBe(full)
+    bundle.outputs[0].text = "incomplete"
+    return { archive, old, damaged: replace(bundle), input, preview: preview.content, original: preview.outputPath }
+  } })
+  await Instance.provide({ directory: destination.path, fn: async () => {
+    const root = Session.prepareRootNext({ kind: "root", directory: Instance.directory, title: "Task import" })
+    const taskID = Identifier.ascending("task"), now = Date.now(), projectID = Instance.project.id
+    const packageRevision = { scope: "built_in" as const, projectID: null, namespace: "builtin", id: "base",
+      version: "2026.08.28.1", packageDigest: "a".repeat(64) }
+    persistEstablishedTask({ taskID, rootSession: root, now, title: "Task import", request: "Recover originals",
+      productPillar: "code", source: "test", priority: "normal", metadata: { actor: "user" }, projectID, packageRevision,
+      executionCapsuleBinding: await prepareTaskProcessBinding({
+        mode: "native", taskID, projectID, rootDirectory: Instance.directory,
+        packageRevisionSHA256: packageRevision.packageDigest, timeCreated: now,
+      }) })
+    const target = await Session.create({ kind: "assistant", parentID: root.id, title: "Task worker" })
+    for (const bad of [saved.old, saved.damaged]) {
+      await expect(SessionEventLog.importJsonl(target.id, bad)).rejects.toMatchObject({
+        name: "SessionRolloutImportError", data: { code: "invalid_bundle" },
+      })
+    }
+    await SessionEventLog.importJsonl(target.id, saved.archive)
+    const replay = await Session.create({ kind: "assistant", title: "Re-exported" })
+    await SessionEventLog.importJsonl(replay.id, await SessionEventLog.exportJsonl(target.id))
+    const copy = await Session.fork({ sessionID: replay.id })
+    Database.close()
+    for (const session of [target, replay, copy]) {
+      const messages = await Session.messages({ sessionID: session.id })
+      const part = messages.flatMap(m => m.parts).find(p => p.type === "tool") as CompletedToolPart
+      const file = String(part.state.metadata.outputPath)
+      expect(path.dirname(file)).toBe(session.id === target.id
+        ? ProjectRuntimePaths.toolOutputDir(destination.path, taskID, target.id)
+        : ProjectRuntimePaths.rootSessionToolOutputDir(destination.path, replay.id))
+      expect(await authoritativeToolOutput(part)).toEqual({ source: "truncation-file", output: full })
+      expect(part.state.input).toEqual(saved.input)
+      const model = await Message.toModelProjection(messages, streamingModelMetadata)
+      expect(model.toolResults.get(part.id)?.result.output).toEqual({
+        type: "text", value: saved.preview.replace(saved.original, () => file),
+      })
+    }
+  } })
+}, 90_000)
+
+test("export checks that a full output reference belongs to the project tool store", async () => {
+  await using project = await memoryProject("output-origin")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Ordinary project file" })
+    const assistant = await createToolMessage(sessionID)
+    const file = path.join(project.path, Identifier.ascending("tool"))
+    await fs.writeFile(file, "Ordinary project text")
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool", tool: "read",
+      callID: "call_outside_store", state: { status: "completed", title: "Result", input: {}, output: "Preview",
+        metadata: { truncated: true, outputPath: file }, time: { start: 1, end: 2 } },
+    })
+    await expect(SessionEventLog.exportJsonl(sessionID)).rejects.toMatchObject({
+      name: "SessionRolloutImportError",
+      data: { code: "invalid_bundle", message: "Tool output is outside its project store" },
+    })
+  } })
 })

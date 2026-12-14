@@ -5,7 +5,14 @@ export type CompletedToolPart = Message.ToolPart & {
   state: Extract<Message.ToolPart["state"], { status: "completed" }>
 }
 
-export function materializedToolOutputPath(part: CompletedToolPart): string | undefined {
+export function toolOutputRecoveryHint(file: string) {
+  return `The tool output was truncated. Full output saved to: ${file}\nUse Read with offset/limit to view the required sections.`
+}
+
+export function materializedToolOutputPath(part: {
+  id: string
+  state: Pick<CompletedToolPart["state"], "metadata">
+}): string | undefined {
   const outputPath = part.state.metadata.outputPath
   if (outputPath === undefined) return undefined
   if (part.state.metadata.truncated !== true) {
