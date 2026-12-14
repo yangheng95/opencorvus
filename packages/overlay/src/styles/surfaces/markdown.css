@@ -431,10 +431,9 @@ a[data-api-resource-url][aria-busy="true"],
 .msg-text table code {
   overflow-wrap: normal;
 }
-/* Hyphens and spaces are ordinary line breaks, even with overflow-wrap:
-   normal. Let short identifiers and emphasized amounts size the column as
-   a unit. Longer phrases can wrap, and paths keep their explicit breaks. */
-:is(.md-content, .msg-text) td > code:not(:has(wbr, a)),
+/* Move a short identifier to the next line as a unit. Paths wider than
+   the cell still wrap at their explicit break opportunities inside it. */
+:is(.md-content, .msg-text) td > code:not(:has(a)),
 :is(.md-content, .msg-text) td:is([align="right"], [align="center"]) > strong {
   display: inline-block;
   min-inline-size: min-content;

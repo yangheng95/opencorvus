@@ -34,6 +34,14 @@ releases that subscription through the tooltip's existing presence owner. Its
 absolute Started/Created timestamp, original title and project folder remain
 the same persisted facts, and clock ticks do not reload ledger or Task data.
 
+Selecting a tooltip trigger, leaving it or moving focus away ends both pending
+and visible hints. The shared Kobalte tooltip cancels a delayed opening only
+for its registered owner, including when the trigger or root unmounts. The
+pointer may stay on the selected row while the user types in the composer.
+For ledger and usage hints an enter event at the last recorded pointer
+position after layout changes preserves keyboard access without opening a hover.
+A later hover or keyboard focus can show that row's summary again.
+
 Shared Checkbox, Switch and Radio roots establish their own relative positioning
 context in `selection-control.css`. Their visually hidden absolute inputs remain
 anchored to the visible control during native keyboard focus. A nested scrolling
@@ -4399,9 +4407,10 @@ leaving Markdown source and copied code intact.
 Ordinary links can wrap within their cell. Plain inline code in body cells
 can break at path, extension and fragment separators. Unbroken identifiers
 retain their intrinsic width. Original text and destinations remain intact.
-Short inline identifiers without explicit break opportunities and emphasized
-amounts in right- or center-aligned cells stay together at ordinary spaces and
-hyphens. Longer phrases wrap within the space allocated by the column. The
+Short inline identifiers, including those with separators, move together
+to the next line when they fit the cell. Emphasized amounts in right- or
+center-aligned cells also stay together at ordinary spaces and hyphens.
+Longer phrases wrap within the space allocated by the column. The
 table owns horizontal overflow.
 A bare inline HTML line break in a table cell is rendered as a Markdown break.
 Code spans, escaped text and tags with attributes retain their literal content.

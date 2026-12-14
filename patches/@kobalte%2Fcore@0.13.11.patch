@@ -392,10 +392,24 @@ diff --git a/dist/chunk/ZKYDDHM6.js b/dist/chunk/ZKYDDHM6.js
  }
  function disableBodyPointerEvents(node) {
 diff --git a/dist/chunk/2N4PRSLE.jsx b/dist/chunk/2N4PRSLE.jsx
-index 65184a8c6..ab17efad7 100644
 --- a/dist/chunk/2N4PRSLE.jsx
 +++ b/dist/chunk/2N4PRSLE.jsx
-@@ -355,7 +355,7 @@ function TooltipRoot(props) {
+@@ -292,12 +292,13 @@
+     }
+   };
+   const cancelOpening = () => {
+-    if (isServer) {
++    if (isServer || globalWarmUpTimeout === void 0 || tooltips[tooltipId] !== hideTooltip) {
+       return;
+     }
+     window.clearTimeout(globalWarmUpTimeout);
+     globalWarmUpTimeout = void 0;
+     globalWarmedUp = false;
++    delete tooltips[tooltipId];
+   };
+   const cancelClosing = () => {
+     if (isServer) {
+@@ -355,7 +356,7 @@
      }
      const handleScroll = (event) => {
        const target = event.target;
@@ -404,11 +418,87 @@ index 65184a8c6..ab17efad7 100644
          hideTooltip(true);
        }
      };
+@@ -366,6 +367,7 @@
+     });
+   });
+   onCleanup2(() => {
++    cancelOpening();
+     clearTimeout(closeTimeoutId);
+     const tooltip = tooltips[tooltipId];
+     if (tooltip) {
+@@ -428,8 +430,12 @@
+     }
+   };
+   const handleHide = (immediate) => {
+-    if (context.isOpen() && !isHovered && !isFocused) {
++    isHovered = false;
++    isFocused = false;
++    if (context.isOpen()) {
+       context.hideTooltip(immediate);
++    } else {
++      context.cancelOpening();
+     }
+   };
+   const onPointerEnter = (e) => {
+@@ -445,13 +451,7 @@
+     if (e.pointerType === "touch") {
+       return;
+     }
+-    isHovered = false;
+-    isFocused = false;
+-    if (context.isOpen()) {
+-      handleHide();
+-    } else {
+-      context.cancelOpening();
+-    }
++    handleHide();
+   };
+   const onPointerDown = (e) => {
+     callHandler(e, local.onPointerDown);
+@@ -462,8 +462,6 @@
+   };
+   const onClick = (e) => {
+     callHandler(e, local.onClick);
+-    isHovered = false;
+-    isFocused = false;
+     handleHide(true);
+   };
+   const onFocus = (e) => {
+@@ -480,14 +478,13 @@
+     if (context.isTargetOnTooltip(relatedTarget)) {
+       return;
+     }
+-    isHovered = false;
+-    isFocused = false;
+     handleHide(true);
+   };
+   onCleanup3(() => {
+     if (isServer2) {
+       return;
+     }
++    context.cancelOpening();
+     getDocument2(ref).removeEventListener("pointerup", handlePointerUp);
+   });
+   return <Polymorphic
 diff --git a/dist/chunk/JTUFZ2M6.js b/dist/chunk/JTUFZ2M6.js
-index f03fbb435..6f385ebf6 100644
 --- a/dist/chunk/JTUFZ2M6.js
 +++ b/dist/chunk/JTUFZ2M6.js
-@@ -307,7 +307,7 @@ function TooltipRoot(props) {
+@@ -244,12 +244,13 @@
+     }
+   };
+   const cancelOpening = () => {
+-    if (isServer) {
++    if (isServer || globalWarmUpTimeout === void 0 || tooltips[tooltipId] !== hideTooltip) {
+       return;
+     }
+     window.clearTimeout(globalWarmUpTimeout);
+     globalWarmUpTimeout = void 0;
+     globalWarmedUp = false;
++    delete tooltips[tooltipId];
+   };
+   const cancelClosing = () => {
+     if (isServer) {
+@@ -307,7 +308,7 @@
      }
      const handleScroll = (event) => {
        const target = event.target;
@@ -417,11 +507,88 @@ index f03fbb435..6f385ebf6 100644
          hideTooltip(true);
        }
      };
+@@ -322,6 +323,7 @@
+     });
+   });
+   onCleanup(() => {
++    cancelOpening();
+     clearTimeout(closeTimeoutId);
+     const tooltip = tooltips[tooltipId];
+     if (tooltip) {
+@@ -375,8 +377,12 @@
+     }
+   };
+   const handleHide = (immediate) => {
+-    if (context.isOpen() && !isHovered && !isFocused) {
++    isHovered = false;
++    isFocused = false;
++    if (context.isOpen()) {
+       context.hideTooltip(immediate);
++    } else {
++      context.cancelOpening();
+     }
+   };
+   const onPointerEnter = (e) => {
+@@ -392,13 +398,7 @@
+     if (e.pointerType === "touch") {
+       return;
+     }
+-    isHovered = false;
+-    isFocused = false;
+-    if (context.isOpen()) {
+-      handleHide();
+-    } else {
+-      context.cancelOpening();
+-    }
++    handleHide();
+   };
+   const onPointerDown = (e) => {
+     callHandler(e, local.onPointerDown);
+@@ -409,8 +409,6 @@
+   };
+   const onClick = (e) => {
+     callHandler(e, local.onClick);
+-    isHovered = false;
+-    isFocused = false;
+     handleHide(true);
+   };
+   const onFocus = (e) => {
+@@ -427,14 +425,13 @@
+     if (context.isTargetOnTooltip(relatedTarget)) {
+       return;
+     }
+-    isHovered = false;
+-    isFocused = false;
+     handleHide(true);
+   };
+   onCleanup(() => {
+     if (isServer) {
+       return;
+     }
++    context.cancelOpening();
+     getDocument(ref).removeEventListener("pointerup", handlePointerUp);
+   });
+   return createComponent(Polymorphic, mergeProps({
 diff --git a/src/tooltip/tooltip-root.tsx b/src/tooltip/tooltip-root.tsx
-index dc2d6c5fb..1eb0ca5b7 100644
 --- a/src/tooltip/tooltip-root.tsx
 +++ b/src/tooltip/tooltip-root.tsx
-@@ -362,7 +362,8 @@ export function TooltipRoot(props: TooltipRootProps) {
+@@ -270,13 +270,14 @@
+ 	};
+ 
+ 	const cancelOpening = () => {
+-		if (isServer) {
++		if (isServer || globalWarmUpTimeout === undefined || tooltips[tooltipId] !== hideTooltip) {
+ 			return;
+ 		}
+ 
+ 		window.clearTimeout(globalWarmUpTimeout);
+ 		globalWarmUpTimeout = undefined;
+ 		globalWarmedUp = false;
++		delete tooltips[tooltipId];
+ 	};
+ 
+ 	const cancelClosing = () => {
+@@ -362,7 +363,8 @@
  		const handleScroll = (event: Event) => {
  			const target = event.target as HTMLElement;
  
@@ -431,6 +598,78 @@ index dc2d6c5fb..1eb0ca5b7 100644
  				hideTooltip(true);
  			}
  		};
+@@ -377,6 +379,7 @@
+ 	});
+ 
+ 	onCleanup(() => {
++		cancelOpening();
+ 		clearTimeout(closeTimeoutId);
+ 
+ 		const tooltip = tooltips[tooltipId];
+diff --git a/src/tooltip/tooltip-trigger.tsx b/src/tooltip/tooltip-trigger.tsx
+--- a/src/tooltip/tooltip-trigger.tsx
++++ b/src/tooltip/tooltip-trigger.tsx
+@@ -86,8 +86,12 @@
+ 	};
+ 
+ 	const handleHide = (immediate?: boolean) => {
+-		if (context.isOpen() && !isHovered && !isFocused) {
++		isHovered = false;
++		isFocused = false;
++		if (context.isOpen()) {
+ 			context.hideTooltip(immediate);
++		} else {
++			context.cancelOpening();
+ 		}
+ 	};
+ 
+@@ -119,15 +123,7 @@
+ 			return;
+ 		}
+ 
+-		// No matter how the trigger is left, we should close the tooltip.
+-		isHovered = false;
+-		isFocused = false;
+-
+-		if (context.isOpen()) {
+-			handleHide();
+-		} else {
+-			context.cancelOpening();
+-		}
++		handleHide();
+ 	};
+ 
+ 	const onPointerDown: JSX.EventHandlerUnion<HTMLElement, PointerEvent> = (
+@@ -143,10 +139,6 @@
+ 
+ 	const onClick: JSX.EventHandlerUnion<HTMLElement, MouseEvent> = (e) => {
+ 		callHandler(e, local.onClick);
+-
+-		// No matter how the trigger is left, we should close the tooltip.
+-		isHovered = false;
+-		isFocused = false;
+ 
+ 		handleHide(true);
+ 	};
+@@ -172,10 +164,6 @@
+ 			return;
+ 		}
+ 
+-		// No matter how the trigger is left, we should close the tooltip.
+-		isHovered = false;
+-		isFocused = false;
+-
+ 		handleHide(true);
+ 	};
+ 
+@@ -184,6 +172,7 @@
+ 			return;
+ 		}
+ 
++		context.cancelOpening();
+ 		getDocument(ref).removeEventListener("pointerup", handlePointerUp);
+ 	});
+ 
 diff --git a/dist/chunk/V6FPT6B6.jsx b/dist/chunk/V6FPT6B6.jsx
 index b14503f11af619c445f9ea78c5f0adf77a98f8aa..d465e35248daea62752ed02addad22f720cd4642 100644
 --- a/dist/chunk/V6FPT6B6.jsx

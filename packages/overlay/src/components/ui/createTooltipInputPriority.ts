@@ -32,7 +32,10 @@ export function createTooltipInputPriority() {
     if (event.type === "pointerenter" && event.currentTarget instanceof Element) {
       const last = documentPointer.get(event.currentTarget.ownerDocument)
       // Layout changes can enter a new trigger without physically moving the pointer.
-      if (last?.id === event.pointerId && last.x === event.clientX && last.y === event.clientY) return
+      if (last?.id === event.pointerId && last.x === event.clientX && last.y === event.clientY) {
+        preferFocus()
+        return
+      }
     }
     setFocusOnly(false)
   }
