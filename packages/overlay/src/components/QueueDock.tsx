@@ -34,6 +34,7 @@ export interface QueueDockProps {
   sessionID: string
   directory: string
   busy: boolean
+  parkedEditPending: boolean
   disabled?: boolean
 }
 
@@ -80,6 +81,7 @@ export function QueueDock(props: QueueDockProps) {
   const running = createMemo(() => props.busy && !parked())
   const canMutate = createMemo(() => !props.disabled && Boolean(props.sessionID && props.directory))
   const anyActionBusy = createMemo(() => mutatingID() !== null || bulkBusy() !== null)
+  const resumeDisabled = () => anyActionBusy() || props.parkedEditPending
 
   createEffect(() => {
     if (totalCount() === 0) {
@@ -152,7 +154,7 @@ export function QueueDock(props: QueueDockProps) {
   }
 
   async function handleResumeAll() {
-    if (!canMutate() || anyActionBusy()) return
+    if (!canMutate() || resumeDisabled()) return
     setBulkBusy("resume")
     setErrorMessage(null)
     try {
@@ -438,7 +440,7 @@ export function QueueDock(props: QueueDockProps) {
                         class="oc-queue-dock__action"
                         data-ui="queue-dock-send-now"
                         aria-label={t("queue.send_now")}
-                        disabled={anyActionBusy()}
+                        disabled={resumeDisabled()}
                         onClick={() =>
                           void runRowAction(
                             entry.id,
@@ -589,6 +591,9 @@ export function QueueDock(props: QueueDockProps) {
               </button>
 
               <Show when={parked() && canMutate()}>
+                <Show when={props.parkedEditPending}>
+                  <span class="oc-queue-dock__edit-hint" role="status">{t("queue.finish_edit")}</span>
+                </Show>
                 <div class="oc-queue-dock__parked-actions">
                   <Button
                     type="button"
@@ -596,7 +601,7 @@ export function QueueDock(props: QueueDockProps) {
                     size="mini"
                     tone="accent"
                     data-ui="queue-dock-resume-all"
-                    disabled={anyActionBusy()}
+                    disabled={resumeDisabled()}
                     onClick={() => void handleResumeAll()}
                   >
                     <Icon name="run" size="compact" />

@@ -81,6 +81,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.oc-queue-dock__edit-hint {
+  min-width: 0;
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
 .oc-queue-dock__parked-actions {
   display: inline-flex;
   flex: none;

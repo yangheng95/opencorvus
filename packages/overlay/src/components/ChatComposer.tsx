@@ -80,7 +80,9 @@ import { FloatingStatusHud } from "./FloatingStatusHud"
 import { QueueDock } from "./QueueDock"
 import {
   busyEnterBehavior,
+  entryEditableText,
   laneForBusyEnterBehavior,
+  sessionInboxEdits,
   sessionInboxHasPending,
   sessionInboxView,
   setBusyEnterBehavior,
@@ -611,11 +613,21 @@ function utf8ByteLength(value: string): number {
 
 export function ChatComposer(props: ChatComposerProps) {
   const busy = () => props.stopAction !== undefined
-  const sessionInboxParked = createMemo(() => {
+  const parkedInbox = createMemo(() => {
     const target = props.sessionInbox
-    if (!target) return false
+    if (!target) return
     const view = sessionInboxView(target.sessionID)
-    return Boolean(view?.parked && (view.nextTurn.length > 0 || view.nextStep.length > 0))
+    if (view?.parked && (view.nextTurn.length || view.nextStep.length)) return view
+  })
+  // A new submission also resumes a parked queue. Edits retained for copying
+  // after an item left the queue are independent of the current pending items.
+  const parkedEditPending = createMemo(() => {
+    const view = parkedInbox()
+    if (!view) return false
+    return sessionInboxEdits(view.sessionID).some((edit) => {
+      const entry = view.nextTurn.find((item) => item.id === edit.id) ?? view.nextStep.find((item) => item.id === edit.id)
+      return entry && entryEditableText(entry) !== edit.text
+    })
   })
   const busyQueueModeActive = createMemo(() => Boolean(props.sessionInbox && busy()))
   const activeBusyLane = createMemo<SessionInboxLane>(() => laneForBusyEnterBehavior(busyEnterBehavior(), false))
@@ -1196,6 +1208,7 @@ export function ChatComposer(props: ChatComposerProps) {
     if (submitting()) return
     if (uploadingCount() > 0) return
     if (!composerEnabled()) return
+    if (parkedEditPending() && !localCommand()) return
     if (!modelAvailable() && !localCommand()) return
     if (!hasDraft()) return
     const authoredText = text()
@@ -1355,7 +1368,7 @@ export function ChatComposer(props: ChatComposerProps) {
       if (!composerEnabled() || primaryAction() === "stop") return
       if (busyQueueModeActive()) {
         pendingSubmitLane = laneForBusyEnterBehavior(busyEnterBehavior(), hasPrimaryModifier)
-      } else if (props.sessionInbox && sessionInboxParked()) {
+      } else if (parkedInbox()) {
         pendingSubmitLane = "next_turn"
       } else {
         pendingSubmitLane = undefined
@@ -1474,6 +1487,7 @@ export function ChatComposer(props: ChatComposerProps) {
     if (submitting() || props.availability === "submitting") return "submitting"
     if (uploadingCount() > 0) return "uploading"
     if (!composerEnabled()) return "unavailable"
+    if (parkedEditPending() && !localCommand()) return "queue-edit"
     if (!modelAvailable() && !localCommand()) return "model-required"
     if (!hasDraft()) return "empty"
     return undefined
@@ -1487,6 +1501,7 @@ export function ChatComposer(props: ChatComposerProps) {
     if (reason === "submitting") return t("chat.disabled_submitting")
     if (reason === "uploading") return t("chat.attachment_loader.uploading", { count: uploadingCount() })
     if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
+    if (reason === "queue-edit") return t("queue.finish_edit")
     if (reason === "model-required") return t("chat.disabled_model_required")
     if (reason === "empty") return t("chat.disabled_empty")
     if (localCommand()?.kind === "goal") return t("continuous_goal.open")
@@ -1807,6 +1822,7 @@ export function ChatComposer(props: ChatComposerProps) {
             sessionID={inbox().sessionID}
             directory={inbox().directory}
             busy={busy()}
+            parkedEditPending={parkedEditPending()}
             disabled={!composerEnabled()}
           />
         )}

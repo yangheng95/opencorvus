@@ -4108,6 +4108,7 @@
   "queue.edit_unsupported": "包含附件的排队消息不支持行内编辑",
   "queue.save_edit": "保存修改",
   "queue.cancel_edit": "取消编辑",
+  "queue.finish_edit": "请先保存或取消修改，再发送消息或恢复队列。",
   "queue.unsent_edit": "原消息已离开队列，下面的修改尚未发送。",
   "queue.discard_edit": "丢弃修改",
   "queue.move_up": "上移优先级",
