@@ -117,6 +117,15 @@ export namespace SessionInboxRunner {
       surface: "session-inbox-drain",
     })
 
+    const withdrawn = new Error("Inbox wake withdrawn before acquisition")
+    const inboxWake = () => {
+      // Preparation and waiting for a closing owner may span edits, removals
+      // or a later explicit resume. Only an outstanding request can start work.
+      const revision = Math.max(through, turn.retryThrough ?? 0)
+      if (revision && !SessionInbox.hasPendingThrough(sessionID, revision)) throw withdrawn
+      return revision
+    }
+
     const drain = async () => {
       try {
         // Capture the stop before asynchronously acquiring a project. This
@@ -133,9 +142,10 @@ export namespace SessionInboxRunner {
                 (owner) => {
                   cancellationBridge.captureOwner(owner)
                   // Submissions before the first owner arrived belong to this run.
+                  through = 0
                   turn.retryThrough = undefined
                 },
-                () => SessionPrompt.drainInbox(sessionID, resumeFrom),
+                () => SessionPrompt.drainInbox(sessionID, inboxWake, resumeFrom),
                 () => reservation.signal.throwIfAborted(),
               )
               if (result === "handed_off") return
@@ -144,6 +154,7 @@ export namespace SessionInboxRunner {
           },
         })
       } catch (error) {
+        if (error === withdrawn) return
         if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
           log.info("session inbox drain cancelled", { sessionID })
           return

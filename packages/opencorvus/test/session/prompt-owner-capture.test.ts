@@ -171,7 +171,7 @@ test("prompt owner acquisition reobserves a changed exact authority before decid
         observed: [first.generation, second.generation],
         current: second,
       })
-      expect(await SessionPrompt.drainInbox(session.id)).toBe("handed_off")
+      expect(await SessionPrompt.drainInbox(session.id, () => 1)).toBe("handed_off")
     },
   })
 }, 30_000)

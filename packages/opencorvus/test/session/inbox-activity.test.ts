@@ -205,13 +205,13 @@ test("a competing drain hands off to the exact local owner and a fresh owner tak
       const input = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "pending" }] })
       const owner = SessionPromptState.start(sessionID, project.path)!
       try {
-        expect(await SessionPrompt.drainInbox(sessionID)).toBe("handed_off")
+        expect(await SessionPrompt.drainInbox(sessionID, () => input.view.revision)).toBe("handed_off")
         expect(SessionPromptState.promptOwner(sessionID)).toBe(owner)
       } finally {
         await SessionPromptState.finish(sessionID, owner, project.path)
       }
       const started = SessionPromptOwner.acquire({
-        sessionID, projectID: session.projectID, directory: session.directory, drainInbox: true,
+        sessionID, projectID: session.projectID, directory: session.directory, inboxWake: () => input.view.revision,
       })
       if (!started.acquired) throw new Error("Expected a new inbox owner")
       try {
@@ -226,6 +226,40 @@ test("a competing drain hands off to the exact local owner and a fresh owner tak
     },
   })
 })
+
+test("withdrawing a wake during project startup leaves a passive replacement parked until resume", async () => {
+  await withInboxModel(async (model, provider) => {
+    const release = setInterval(() => {
+      for (const request of provider.promptRequests()) request.release()
+    }, 25)
+    try {
+      for (const action of ["clear", "remove", "background"] as const) {
+        const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: action })
+        const enqueue = (requestID: string, wakeup: boolean) => SessionInboxRunner.enqueueAndWake({
+          sessionID, directory, requestID, model, wakeup, lane: "next_turn",
+          parts: [{ type: "text", text: requestID }],
+        })
+        const old = enqueue("job:old", true)
+        if (action === "clear") SessionInbox.clear({ sessionID })
+        if (action === "remove") SessionInbox.remove({ sessionID, itemID: old.item.id })
+        if (action === "background") SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "job:" })
+        const replacement = enqueue("later", false)
+        await SessionInboxRunner.waitForDrainForTest(sessionID)
+        expect(SessionInbox.view(sessionID)).toMatchObject({
+          parked: true, revision: replacement.view.revision, nextTurn: [{ id: replacement.item.id }],
+        })
+        expect(SessionInboxRunner.resumeParked({ sessionID, directory }).resumed).toBe(true)
+        await SessionInboxRunner.waitForDrainForTest(sessionID)
+        const history = await Session.messages({ sessionID })
+        expect(history.flatMap(({ info }) => info.role === "user" ? [info.extra?.sessionInboxItemID] : []))
+          .toEqual([replacement.item.id])
+      }
+      expect(provider.promptRequests()).toHaveLength(3)
+    } finally {
+      clearInterval(release)
+    }
+  })
+}, 90_000)
 
 test("interrupt covers accepted queue work before ownership and isolates later submissions", async () => {
   await withInboxModel(async (model, provider) => {

@@ -1396,14 +1396,14 @@ export namespace SessionLoop {
   export const loop = fn(LoopInput, (input) => runLoop(input))
 
   /** Queue drivers need one owner to execute the work, not a reply attachment. */
-  export function drainInbox(sessionID: string, resumeFrom?: string) {
-    return runLoop({ sessionID, resume_mission_from: resumeFrom }, true)
+  export function drainInbox(sessionID: string, inboxWake: SessionPromptOwner.InboxWake, resumeFrom?: string) {
+    return runLoop({ sessionID, resume_mission_from: resumeFrom }, inboxWake)
   }
 
   type LoopRequest = z.infer<typeof LoopInput>
   function runLoop(input: LoopRequest): Promise<Message.WithParts>
-  function runLoop(input: LoopRequest, drainInbox: true): Promise<Message.WithParts | "handed_off">
-  async function runLoop(input: LoopRequest, drainInbox = false) {
+  function runLoop(input: LoopRequest, inboxWake: SessionPromptOwner.InboxWake): Promise<Message.WithParts | "handed_off">
+  async function runLoop(input: LoopRequest, inboxWake?: SessionPromptOwner.InboxWake) {
     const { sessionID, resume_existing } = input
     const resultMode = input.result_mode ?? "reply"
     if (resultMode === "summary" && (!input.summary_source_message_id || !input.summary_control_id)) {
@@ -1419,7 +1419,7 @@ export namespace SessionLoop {
         sessionID,
         directory,
         resumeExisting: resume_existing === true,
-        drainInbox,
+        inboxWake,
         resultMode,
         replyToMessageID: input.reply_to_message_id,
         summaryControlID: input.summary_control_id,
@@ -1428,7 +1428,7 @@ export namespace SessionLoop {
         admitted = candidate
         break
       }
-      if (drainInbox) return "handed_off" as const
+      if (inboxWake) return "handed_off" as const
       if (resume_existing) {
         throw new SessionPromptLoopFinishedError(sessionID)
       }
@@ -1871,7 +1871,7 @@ export namespace SessionLoop {
                 const tail = msgs.at(-1)?.info
                 const hasUser = tail?.role === "user" || msgs.some((message) => message.info.role === "user")
                 const startsWithQueuedInput =
-                  drainInbox && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
+                  inboxWake && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
                   tail?.role === "user" && !tail.deliveryLane && !tail.extra?.wake_reason &&
                   !isStructuredOutputEnforcementMessage(tail)
                 if (!hasUser || startsWithQueuedInput) {
