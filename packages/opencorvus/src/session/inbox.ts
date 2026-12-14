@@ -552,7 +552,7 @@ export namespace SessionInbox {
   }
 
   export function state(sessionID: string): ProjectionState {
-    return Database.use((db) => loadStateInTransaction(db, sessionID))
+    return Database.transaction((db) => loadStateInTransaction(db, sessionID))
   }
 
   export function view(sessionID: string, options?: { activeExecution?: boolean }): View {

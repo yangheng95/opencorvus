@@ -1,4 +1,7 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { Database as SQLite } from "bun:sqlite"
+import { Database } from "@/storage/db"
+import { SessionInboxItemTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
@@ -11,6 +14,47 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("a peer queue replacement becomes visible with its own revision at the next scheduling read", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Queue replacement" })
+      const first = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "First input" }] })
+      const nextID = Identifier.ascending("session_inbox_item")
+      const peer = new SQLite(Database.Path())
+      try {
+        // Commit after the original item rows are fetched. Decode the real stored value unchanged.
+        const column = SessionInboxItemTable.parts
+        const decode = column.mapFromDriverValue.bind(column)
+        using _read = spyOn(column, "mapFromDriverValue").mockImplementationOnce((value) => {
+          peer.transaction(() => {
+            const now = Date.now()
+            peer.run(
+              "INSERT INTO session_inbox_item(id,session_id,source_kind,author,agent,parts,time_created) VALUES(?,?,?,?,?,?,?)",
+              [nextID, sessionID, "user", "user", "chat", JSON.stringify([{ type: "text", text: "Replacement" }]), now],
+            )
+            for (const [seq, kind, payload] of [
+              [2, "removed", { itemID: first.item.id }],
+              [3, "enqueued", { itemID: nextID, lane: "next_step" }],
+            ] as const) {
+              peer.run(
+                "INSERT INTO session_inbox_event(id,session_id,seq,kind,payload,time_created) VALUES(?,?,?,?,?,?)",
+                [Identifier.ascending("session_inbox_event"), sessionID, seq, kind, JSON.stringify(payload), now],
+              )
+            }
+          }).immediate()
+          return decode(value)
+        })
+        expect(SessionInbox.state(sessionID)).toMatchObject({ revision: 1, nextTurn: [{ id: first.item.id }] })
+        expect(SessionInbox.state(sessionID)).toMatchObject({ revision: 3, nextStep: [{ id: nextID }] })
+      } finally {
+        peer.close(true)
+      }
+    },
+  })
+})
 
 test.each(["assistant", "mission"] as const)("%s publishes the parked inbox after the originating request exits", async (kind) => {
   await using project = await memoryProject(`inbox-exit-${kind}`)
