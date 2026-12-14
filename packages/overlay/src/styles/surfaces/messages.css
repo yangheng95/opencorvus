@@ -1054,6 +1054,7 @@
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   padding: var(--ui-gap-3xl) var(--ui-gap-4xl);
   background: transparent;
   cursor: grab;
@@ -1176,6 +1177,19 @@
   .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"]:focus-visible {
   --oc-button-bg: var(--surface-hover);
   --oc-button-border: 0 solid transparent;
+}
+
+.image-preview-dialog__zoom .image-preview-dialog__link.oc-button {
+  --oc-button-height: calc(36px * var(--ui-scale));
+  --oc-button-padding-x: var(--ui-gap-lg);
+  margin-inline-end: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+}
+
+.image-preview-dialog__zoom .image-preview-dialog__link.oc-button[aria-pressed="true"] {
+  --oc-button-bg: var(--accent-dim);
+  --oc-button-color: var(--text-strong);
+  --oc-button-border: var(--oc-border-width) solid var(--accent);
 }
 
 .image-preview-dialog__scale {

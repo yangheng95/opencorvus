@@ -1,15 +1,13 @@
 import { createSignal } from "solid-js"
 import { adjacentImage, type ImageSequence, type ImageSource } from "../utils/image-sequence"
 
-export interface ImagePreviewState {
+export interface ImagePreviewState extends ImageSequence {
   open: boolean
   src: string
   alt: string
   filename?: string
   label?: string
   revision: number
-  index: number
-  count: number
   resourceUrl?: string
   returnFocusTarget?: () => HTMLElement | null
 }
@@ -23,7 +21,7 @@ export function imagePreviewState(): ImagePreviewState {
   const { items, index, revision, returnFocusTarget } = session()
   const item = items[index]
   return {
-    open: !!item, index, count: items.length, revision, returnFocusTarget,
+    open: !!item, index, items, revision, returnFocusTarget,
     src: item?.src ?? "", alt: item?.alt ?? "", filename: item?.filename, label: item?.label,
     resourceUrl: item?.resourceUrl ?? (item?.src.startsWith("/") ? item.src : undefined),
   }

@@ -18,6 +18,7 @@ import {
   calculateImagePreviewOpenScale,
   calculateImagePreviewWidthScale,
   clampImagePreviewScale,
+  imageScrollProgress,
   orientedImagePreviewSize,
   type ImagePreviewRotation,
   type ImagePreviewSize,
@@ -159,6 +160,13 @@ export function PreviewableImage(props: {
   )
 }
 
+type ReadingView = {
+  scale: number
+  rotation: ImagePreviewRotation
+  horizontal: number
+  vertical: number
+}
+
 export function ImagePreviewHost() {
   createEffect(() => {
     if (!imagePreviewState().open) return
@@ -182,6 +190,10 @@ export function ImagePreviewHost() {
   }
   const [scale, setScale] = createSignal(1)
   const [rotation, setRotation] = createSignal<ImagePreviewRotation>(0)
+  const [linkedView, setLinkedView] = createSignal<ReadingView>()
+  const views = new Map<number, ReadingView>()
+  let group: ImageSequence["items"] | undefined
+  let positioned = false
   const [imageSize, setImageSize] = createSignal<ImagePreviewSize>({ width: 0, height: 0 })
   const [imageFailed, setImageFailed] = createSignal(false)
   const imageUnavailable = () => imageFailed() || Boolean(imagePreviewState().resourceUrl && resource.error)
@@ -224,6 +236,12 @@ export function ImagePreviewHost() {
   createEffect(() => {
     const state = imagePreviewState()
     const src = previewSource()
+    if (group !== state.items) {
+      views.clear()
+      setLinkedView(undefined)
+      group = state.items
+    }
+    positioned = false
     copyGeneration += 1
     downloadGeneration += 1
     downloadController?.abort()
@@ -308,10 +326,13 @@ export function ImagePreviewHost() {
   }
 
   function resetReadingOrigin(): void {
+    saveView({ scale: scale(), rotation: rotation(), horizontal: 0, vertical: 0 })
     afterImageLayout(body => body.scrollTo(0, 0))
   }
 
   function measureLoadedImage(image: HTMLImageElement): void {
+    // A cached image can already be complete when its native load event arrives.
+    if (imageReady()) return
     const nextSize = {
       width: image.naturalWidth,
       height: image.naturalHeight,
@@ -321,10 +342,42 @@ export function ImagePreviewHost() {
       setImageSize({ width: 0, height: 0 })
       return
     }
+    const view = linkedView() ?? views.get(imagePreviewState().index)
     setImageFailed(false)
     setImageSize(nextSize)
-    setScale(calculateImagePreviewOpenScale(nextSize, readViewportSize()))
-    resetReadingOrigin()
+    setRotation(view?.rotation ?? 0)
+    setScale(view?.scale ?? calculateImagePreviewOpenScale(nextSize, readViewportSize()))
+    afterImageLayout(body => {
+      body.scrollTo(
+        (view?.horizontal ?? 0) * (body.scrollWidth - body.clientWidth),
+        (view?.vertical ?? 0) * (body.scrollHeight - body.clientHeight),
+      )
+      positioned = true
+    })
+  }
+
+  function readView(): ReadingView | undefined {
+    const body = bodyRef
+    if (!body?.isConnected || !imageReady() || !positioned) return
+    const view = linkedView() ?? views.get(imagePreviewState().index)
+    return {
+      scale: scale(),
+      rotation: rotation(),
+      horizontal: imageScrollProgress(body.scrollLeft, body.scrollWidth - body.clientWidth, view?.horizontal),
+      vertical: imageScrollProgress(body.scrollTop, body.scrollHeight - body.clientHeight, view?.vertical),
+    }
+  }
+
+  function saveView(view = readView()): ReadingView | undefined {
+    if (!view) return
+    if (linkedView()) setLinkedView(view)
+    else views.set(imagePreviewState().index, view)
+    return view
+  }
+
+  function changeImage(direction: -1 | 1): void {
+    saveView()
+    stepImagePreview(direction)
   }
 
   function applyScale(nextScale: number, anchor?: { x: number; y: number }): void {
@@ -541,13 +594,13 @@ export function ImagePreviewHost() {
   }
 
   function navigateImages(event: KeyboardEvent): void {
-    if (imagePreviewState().count < 2 || event.defaultPrevented || event.isComposing ||
+    if (imagePreviewState().items.length < 2 || event.defaultPrevented || event.isComposing ||
         event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea, [contenteditable="true"]')) return
     event.preventDefault()
     event.stopPropagation()
-    stepImagePreview(event.key === "ArrowLeft" ? -1 : 1)
+    changeImage(event.key === "ArrowLeft" ? -1 : 1)
     // A retry or download control may disappear or become disabled on a new source.
     const revision = imagePreviewState().revision
     queueMicrotask(() => {
@@ -661,24 +714,24 @@ export function ImagePreviewHost() {
               })}
             </span>
           </Show>
-          <Show when={imagePreviewState().count > 1}>
+          <Show when={imagePreviewState().items.length > 1}>
             <div class="image-preview-dialog__navigation">
               <Button type="button" class="image-preview-dialog__header-action" data-chrome="icon-action"
                 size="icon" variant="ghost" tone="neutral" aria-keyshortcuts="ArrowLeft"
                 title={t("image_preview.previous")} aria-label={t("image_preview.previous")}
-                aria-disabled={imagePreviewState().index === 0} onClick={() => stepImagePreview(-1)}>
+                aria-disabled={imagePreviewState().index === 0} onClick={() => changeImage(-1)}>
                 <Icon name="chevron" class="image-preview-dialog__previous" />
               </Button>
               <span role="status" aria-atomic="true">
                 {t("image_preview.position", {
                   current: dimensionFormat().format(imagePreviewState().index + 1),
-                  total: dimensionFormat().format(imagePreviewState().count),
+                  total: dimensionFormat().format(imagePreviewState().items.length),
                 })}
               </span>
               <Button type="button" class="image-preview-dialog__header-action" data-chrome="icon-action"
                 size="icon" variant="ghost" tone="neutral" aria-keyshortcuts="ArrowRight"
                 title={t("image_preview.next")} aria-label={t("image_preview.next")}
-                aria-disabled={imagePreviewState().index + 1 === imagePreviewState().count} onClick={() => stepImagePreview(1)}>
+                aria-disabled={imagePreviewState().index + 1 === imagePreviewState().items.length} onClick={() => changeImage(1)}>
                 <Icon name="chevron" />
               </Button>
             </div>
@@ -880,6 +933,16 @@ export function ImagePreviewHost() {
         >
           <Icon name="plus" />
         </Button>
+        <Show when={imagePreviewState().items.length > 1}>
+          <Button type="button" class="image-preview-dialog__link" size="sm" variant="ghost" tone="neutral"
+            aria-pressed={Boolean(linkedView())}
+            aria-disabled={!imageReady() && !linkedView()}
+            title={t("image_preview.link_views_hint")}
+            onClick={() => setLinkedView(linkedView() ? undefined : saveView())}>
+            <Icon name="channel-link" size="compact" />
+            {t("image_preview.link_views")}
+          </Button>
+        </Show>
       </div>
     </Dialog>
   )

@@ -9,6 +9,17 @@ export interface ImagePreviewSize {
 
 export type ImagePreviewRotation = 0 | 90 | 180 | 270
 
+/** Position within the available travel, so the first and last rows stay reachable at any size. */
+export function imageScrollProgress(offset: number, travel: number, previous?: number): number {
+  if (travel <= 0) return previous ?? 0.5
+  // Scroll offsets can be fractional even though layout dimensions are rounded.
+  if (offset < 1 && offset < travel / 2) return 0
+  if (travel - offset < 1 && offset > travel / 2) return 1
+  // Do not accumulate scroll rounding errors on successive changes of resolution.
+  if (previous !== undefined && Math.abs(offset - previous * travel) < 1) return previous
+  return offset / travel
+}
+
 export function orientedImagePreviewSize(size: ImagePreviewSize, rotation: ImagePreviewRotation): ImagePreviewSize {
   return rotation === 90 || rotation === 270 ? { width: size.height, height: size.width } : size
 }

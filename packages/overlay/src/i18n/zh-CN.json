@@ -2618,6 +2618,8 @@
   "image_preview.previous": "上一张图片",
   "image_preview.next": "下一张图片",
   "image_preview.position": "第 {{current}} 张，共 {{total}} 张",
+  "image_preview.link_views": "同步视图",
+  "image_preview.link_views_hint": "切换图片时沿用相同的缩放比例、旋转角度和相对滚动位置",
   "image_preview.actions": "图片操作",
   "image_preview.open_trigger": "打开图片预览",
   "image_preview.open_trigger_with_alt": "打开图片预览：{{alt}}",

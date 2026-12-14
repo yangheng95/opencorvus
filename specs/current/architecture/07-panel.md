@@ -6194,9 +6194,18 @@ does not rename the downloaded file or replace the image description. Zoom
 controls occupy their own row outside the scrolling canvas and stay mounted
 across source changes. Deferred pan and zoom corrections apply only to the
 image revision, orientation and canvas that scheduled them.
-Its shared header and context menus expose orthogonal reading rotation. One
-preview-local angle resets with the existing source/revision lifecycle; it does
-not alter image bytes, original dimensions, copied image content or original
+Within the open group, each visited position retains its reading zoom,
+orthogonal rotation and progress along each scrollable axis. First visits
+use the initial sizing policy. The optional Link views control applies the
+same zoom, angle and relative scroll progress when changing images.
+Enabling the link first saves the current image's independent reading
+position. Other images' independent views survive linked navigation.
+An axis with no scroll range retains its linked position for the next image.
+Explicit rotation, fit and original size start a new reading origin.
+Only a decoded and positioned image can update the reading position.
+Opening another group or closing the dialog clears these views and the link.
+The shared header and context menus expose reading rotation. It does not
+alter image bytes, original dimensions, copied image content or original
 download identity. The existing geometry utility supplies the oriented rectangle to stage layout and
 fit actions. Rotating fits that rectangle to the current viewport and resets
 the reading origin. The same original image uses a centered CSS transform in

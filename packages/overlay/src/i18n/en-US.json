@@ -2618,6 +2618,8 @@
   "image_preview.previous": "Previous image",
   "image_preview.next": "Next image",
   "image_preview.position": "{{current}} of {{total}}",
+  "image_preview.link_views": "Link views",
+  "image_preview.link_views_hint": "Keep the same zoom, rotation and relative scroll position when switching images",
   "image_preview.actions": "Image actions",
   "image_preview.open_trigger": "Open image preview",
   "image_preview.open_trigger_with_alt": "Open image preview: {{alt}}",
