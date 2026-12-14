@@ -1388,10 +1388,10 @@ describe("prompt ownership termination", () => {
         const durableOwner = SessionPromptOwner.current(session.id)
         if (!durableOwner) throw new Error("Expected a durable prompt owner")
 
-        const releaseOwner = SessionPromptOwner.release
+        const releaseOwner = SessionPromptOwner.releaseWithInboxWake
         let attempts = 0
         const firstFailure = Promise.withResolvers<void>()
-        const release = spyOn(SessionPromptOwner, "release").mockImplementation((authority) => {
+        const release = spyOn(SessionPromptOwner, "releaseWithInboxWake").mockImplementation((authority) => {
           attempts += 1
           if (attempts === 1) {
             firstFailure.resolve()
@@ -1427,11 +1427,13 @@ describe("prompt ownership termination", () => {
               cancellationReceipts: 0,
             },
           })
-          expect(SessionPromptOwner.current(session.id)).toBeUndefined()
-
           const replacement = SessionPromptState.start(session.id, session.directory)
           expect(replacement).toBeInstanceOf(AbortSignal)
-          expect(SessionPromptOwner.current(session.id)?.generation).not.toBe(durableOwner.generation)
+          expect(SessionPromptOwner.current(session.id)).toMatchObject({
+            generation: SessionPromptState.localOwnerGeneration(session.id, session.directory),
+            inbox_closing: false,
+            inbox_wake_seq: 0,
+          })
           await SessionPromptState.release(session.id, session.directory)
         } finally {
           release.mockRestore()

@@ -90,7 +90,7 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     expect(Database.Identity()).toBe(newIdentity)
   })
 
-  test.each([1, 2])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
+  test.each([1, 2, 3])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
     await resetDatabase()
     const dbPath = Database.Path()
     fs.mkdirSync(path.dirname(dbPath), { recursive: true })
@@ -100,7 +100,7 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     try {
       baseline.exec("PRAGMA journal_mode=WAL")
       baseline.exec(DATABASE_MIGRATIONS[0]!.ddl!)
-      if (from === 2) baseline.exec(DATABASE_MIGRATIONS[1]!.sql!)
+      for (const migration of DATABASE_MIGRATIONS.slice(1, from)) baseline.exec(migration.sql!)
       baseline.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}; PRAGMA user_version = ${from}`)
       baseline.run("INSERT INTO database_authority(key, instance_id, time_created) VALUES('primary', ?, 1)", [identity])
       baseline.run(
@@ -112,13 +112,14 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
           VALUES('s', 'p', 'slug', '/p', 'Activation lookup', '1', 'assistant', '{}', 2, 2);
         INSERT INTO message(id, session_id, time_created, time_updated, data)
           VALUES('source', 's', 2, 2, '{"role":"user","author":"user"}');
-        INSERT INTO session_prompt_owner
+        INSERT INTO session_prompt_owner(session_id,project_id,directory,generation,owner_pid,owner_process_instance_id,owner_occurrence_id,time_acquired)
           VALUES('s','p','/p','generation-1',12,'instance','occurrence',2);
         INSERT INTO session_inbox_item(id,session_id,source_kind,author,agent,parts,time_created)
           VALUES('item','s','user','user','chat','[{"type":"text","text":"still parked"}]',4);
         INSERT INTO session_inbox_event(id,session_id,seq,kind,payload,time_created)
           VALUES('event','s',1,'enqueued','{"itemID":"item","lane":"next_turn"}',4);
       `)
+      if (from === 3) baseline.run("UPDATE session_prompt_owner SET inbox_wake_seq = 1")
       baseline.run(
         "INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES(47, 'reply', 's', 3, 4, ?)",
         [content],
@@ -152,8 +153,8 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
       const retained = [{ generation: "generation-1", seq: 1, text: "still parked" }]
       expect(queryAllFinalized(original, queue)).toEqual(retained)
       expect(Database.allFinalized(queue)).toEqual(retained)
-      expect(Database.allFinalized("SELECT generation, inbox_wake_seq FROM session_prompt_owner"))
-        .toEqual([{ generation: "generation-1", inbox_wake_seq: 0 }])
+      expect(Database.allFinalized("SELECT generation, inbox_wake_seq, inbox_closing FROM session_prompt_owner"))
+        .toEqual([{ generation: "generation-1", inbox_wake_seq: from === 3 ? 1 : 0, inbox_closing: 0 }])
       expect(queryAllFinalized(original, "SELECT instance_id FROM database_authority WHERE key='primary'")).toEqual([
         { instance_id: identity },
       ])

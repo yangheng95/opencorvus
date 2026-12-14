@@ -105,10 +105,14 @@ test("compound queue changes return the exact committed order and preserve origi
     directory: project.path,
     fn: async () => {
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Compound queue transitions" })
-      const enqueue = (requestID: string, lane: SessionInbox.Lane, deferSteer = false) =>
-        SessionInbox.enqueue({ sessionID, requestID, lane, parts: [{ type: "text", text: requestID }] }, { deferSteer })
+      const enqueue = (requestID: string, lane: SessionInbox.Lane) =>
+        SessionInbox.enqueue({ sessionID, requestID, lane, parts: [{ type: "text", text: requestID }] })
 
-      const first = enqueue("deferred", "next_step", true)
+      const first = (() => {
+        using closing = holdPromptOwner(sessionID)
+        SessionPromptOwner.beginInboxClose(sessionID, closing.generation)
+        return enqueue("deferred", "next_step")
+      })()
       const a = enqueue("a", "next_step")
       const b = enqueue("b", "next_step")
       const moved = SessionInbox.move({ sessionID, itemID: first.item.id, forResume: true })
@@ -374,7 +378,9 @@ test("interrupt clears the in-flight batch and preserves a new input received wh
       session, ownerGeneration: SessionPromptOwner.current(sessionID)!.generation, target: "next_step", abort: owner,
     }).catch((error) => error.name).finally(() => SessionPromptState.finish(sessionID, owner, session.directory))
     const stopping = SessionHarnessDriver.open(sessionID).submit({ type: "interrupt", clearInbox: true })
-    const fresh = enqueue("new during release", "next_turn")
+    const fresh = SessionInbox.enqueue({
+      sessionID, model, lane: "next_turn", parts: [{ type: "text", text: "new during release" }],
+    }, { wakeup: false }).item.id
     expect(await pending).toBe("ExecutionCancellationError")
     expect((await stopping).detail).toMatchObject({ aborted: true, inboxRevision: 7 })
     expect(SessionInbox.view(sessionID).nextTurn.map((item) => item.id)).toEqual([fresh])
@@ -387,6 +393,37 @@ test("interrupt clears the in-flight batch and preserves a new input received wh
     ])
   })
 })
+
+test("a closing generation hands off committed steering and same-revision resume in queue order", async () => {
+  await withInboxModel(async (model, provider) => {
+    const release = setInterval(() => {
+      for (const request of provider.promptRequests()) request.release()
+    }, 25)
+    try {
+      for (const mode of ["steer", "resume"] as const) {
+        const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: mode })
+        const owner = SessionPromptState.start(sessionID, directory)!
+        const submit = (requestID: string, lane: SessionInbox.Lane) => SessionInbox.enqueue({
+          sessionID, model, requestID, lane, parts: [{ type: "text", text: requestID }],
+        })
+        submit("earlier", "next_turn")
+        SessionPromptState.beginTermination(sessionID, owner, directory)
+        // The committing process has no access to the driver's in-memory state.
+        if (mode === "steer") expect(submit("after", "next_step").item.lane).toBe("next_turn")
+        else expect(SessionInbox.requestResume(sessionID).view.revision).toBe(1)
+        SessionPromptState.beginTermination(sessionID, owner, directory)
+        await SessionPromptState.finish(sessionID, owner, directory)
+        await SessionInboxRunner.waitForDrainForTest(sessionID)
+        const history = await Session.messages({ sessionID })
+        expect(history.flatMap(({ info }) => info.role === "user" ? [info.extra?.sessionInboxRequestID] : []))
+          .toEqual(mode === "steer" ? ["earlier", "after"] : ["earlier"])
+      }
+      expect(provider.promptRequests()).toHaveLength(3)
+    } finally {
+      clearInterval(release)
+    }
+  })
+}, 90_000)
 
 test("an explicit clear counts stranded inputs and publishes the committed revision", async () => {
   await using project = await memoryProject()
@@ -426,7 +463,6 @@ test("queue events, wakeups and cancellation handoff use the outer commit", asyn
       SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "initial" }] })
       const views: SessionInbox.View[] = []
       const wakes: number[] = []
-      const handoffs: string[] = []
       const unsubscribe = Bus.subscribe(SessionInbox.Event.Updated, ({ properties }) => {
         if (properties.sessionID === sessionID) views.push(properties.view)
       })
@@ -447,18 +483,17 @@ test("queue events, wakeups and cancellation handoff use the outer commit", asyn
           sessionID, directory, parts: [{ type: "text", text }],
         })
         rollback(() => enqueue("cancelled"))
-        if (SessionInbox.consumePostCancelWakeLatch(sessionID)) handoffs.push("cancelled")
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_closing: true, inbox_wake_seq: 0 })
         const accepted = Database.immediateTransaction(() => enqueue("accepted"))
-        if (SessionInbox.consumePostCancelWakeLatch(sessionID)) handoffs.push("accepted")
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_closing: true, inbox_wake_seq: 2 })
 
         expect(views).toEqual([accepted.view])
         expect(wakes).toEqual([1, 2])
-        expect(handoffs).toEqual(["accepted"])
         expect(accepted.view.nextTurn.map((item) => item.textPreview)).toEqual(["initial", "accepted"])
       } finally {
         stop()
         unsubscribe()
-        await SessionPromptState.finish(sessionID, owner, directory)
+        await SessionPromptState.release(sessionID, directory)
       }
     },
   })

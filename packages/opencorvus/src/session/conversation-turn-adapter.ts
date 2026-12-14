@@ -87,10 +87,7 @@ export async function settleInboxOnLoopExit(input: {
 }): Promise<void> {
   if (!isInboxEligibleSession(input.session)) return
   const sessionID = input.session.id
-  if (!SessionInbox.hasPending(sessionID, { includeClaim: true })) {
-    SessionInbox.clearPostCancelWakeLatch(sessionID)
-    return
-  }
+  if (!SessionInbox.hasPending(sessionID, { includeClaim: true })) return
   // The turn's serving lease ends before this detached finalizer runs.
   // Publish under the original project and observe any successor on re-entry.
   await InstanceLifecycleContext.use().reenter({
@@ -98,8 +95,7 @@ export async function settleInboxOnLoopExit(input: {
     admission: "identity",
     fn: () => {
       SessionInbox.recoverDeadOwnerClaim(sessionID)
-      const replayed = SessionInbox.replayPostCancelWakeIfLatched(sessionID, input.directory)
-      if (!replayed && SessionInbox.hasPending(sessionID)) SessionInbox.publishCurrentView(sessionID)
+      if (SessionInbox.hasPending(sessionID)) SessionInbox.publishCurrentView(sessionID)
     },
   })
 }

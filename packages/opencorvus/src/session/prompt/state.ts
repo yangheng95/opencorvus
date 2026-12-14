@@ -461,6 +461,7 @@ export namespace SessionPromptState {
   export function beginTermination(sessionID: string, owner: AbortSignal, directory?: string): boolean {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match || match.abort.signal !== owner) return false
+    if (!match.terminating && !match.cancellation) SessionPromptOwner.beginInboxClose(sessionID, match.durableOwner.generation)
     match.terminating ??= "closing"
     return true
   }
@@ -960,6 +961,7 @@ export namespace SessionPromptState {
         ? occurrence.inputMessageID
         : undefined
     if (options.settlementRequired) match.cancellationSettlementRequired = true
+    SessionPromptOwner.beginInboxClose(sessionID, match.durableOwner.generation)
     match.cancellation = error
     const resourceSettlement = createFinishSignal()
     const reuseSettlement = createFinishSignal()
@@ -1054,12 +1056,12 @@ export namespace SessionPromptState {
 
   async function releaseDurableOwnerUntilSettled(
     authority: SessionPromptOwner.Authority,
-  ): Promise<"released" | "superseded"> {
+  ): Promise<number | undefined> {
     let attempts = 0
     while (true) {
       attempts += 1
       try {
-        return SessionPromptOwner.release(authority) ? "released" : "superseded"
+        return SessionPromptOwner.releaseWithInboxWake(authority)
       } catch (error) {
         log.warn("retrying exact durable Session prompt owner release", {
           sessionID: authority.session_id,
@@ -1077,18 +1079,22 @@ export namespace SessionPromptState {
     abort?: AbortSignal
     directory?: string
     reason?: unknown
-  }): Promise<boolean> {
+  }) {
     const entry =
       (input.abort ? existingStateEntryByAbort(input.sessionID, input.abort) : undefined) ??
       existingStateEntryForSession(input.sessionID, input.directory)
     const { key, promptState } = entry
     const match = promptState?.[input.sessionID]
-    if (input.abort && match && match.abort.signal !== input.abort) return false
+    if (input.abort && match && match.abort.signal !== input.abort) return
     if (match?.terminating === "releasing") {
       await match.finished
-      return true
+      return
     }
-    if (match) match.terminating = "releasing"
+    if (match) {
+      beginTermination(input.sessionID, match.abort.signal, key)
+      match.terminating = "releasing"
+    }
+    let through = 0
     const errors: unknown[] = []
     let worktreeReleaseError: unknown
     try {
@@ -1127,7 +1133,8 @@ export namespace SessionPromptState {
           errors.push(releaseError)
         }
         const durableOwnerRelease = await releaseDurableOwnerUntilSettled(match.durableOwner)
-        if (durableOwnerRelease === "superseded") {
+        if (durableOwnerRelease !== undefined) through = durableOwnerRelease
+        else {
           log.warn("Session prompt owner release settled after generation was superseded", {
             sessionID: input.sessionID,
             generation: match.durableOwner.generation,
@@ -1169,11 +1176,14 @@ export namespace SessionPromptState {
     }
     match?.finish(terminalError)
     if (terminalError) throw terminalError
-    return Boolean(match)
+    if (through && key) return { directory: key, through }
   }
 
   export async function finish(sessionID: string, abort?: AbortSignal, directory?: string, reason?: unknown) {
-    await terminatePromptResources({ sessionID, abort, directory, reason })
+    const wake = await terminatePromptResources({ sessionID, abort, directory, reason })
+    if (!wake) return false
+    const { SessionInboxRunner } = await import("../inbox-runner")
+    return SessionInboxRunner.wakeReleased(sessionID, wake.directory, wake.through)
   }
 
   export async function release(sessionID: string, directory?: string): Promise<void> {

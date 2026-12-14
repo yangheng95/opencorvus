@@ -178,12 +178,6 @@ export namespace SessionInbox {
   export type EnqueueInput = z.input<typeof EnqueueInput>
 
   const wakeWaiters = new Map<string, Set<() => void>>()
-  const postCancelWakeLatches = new Set<string>()
-  let postCancelWakeHandler: ((sessionID: string, directory: string) => void) | undefined
-
-  export function registerPostCancelWakeHandler(handler: (sessionID: string, directory: string) => void): void {
-    postCancelWakeHandler = handler
-  }
 
   export function subscribeWake(sessionID: string, wake: () => void): () => void {
     let waiters = wakeWaiters.get(sessionID)
@@ -203,24 +197,6 @@ export namespace SessionInbox {
     const waiters = wakeWaiters.get(sessionID)
     if (!waiters) return
     for (const wake of [...waiters]) wake()
-  }
-
-  export function latchPostCancelWake(sessionID: string): void {
-    postCancelWakeLatches.add(sessionID)
-  }
-
-  export function consumePostCancelWakeLatch(sessionID: string): boolean {
-    return postCancelWakeLatches.delete(sessionID) && hasPending(sessionID)
-  }
-
-  export function clearPostCancelWakeLatch(sessionID: string): void {
-    postCancelWakeLatches.delete(sessionID)
-  }
-
-  export function replayPostCancelWakeIfLatched(sessionID: string, directory: string): boolean {
-    if (!consumePostCancelWakeLatch(sessionID)) return false
-    postCancelWakeHandler?.(sessionID, directory)
-    return true
   }
 
   export function hasPartsContent(parts: readonly PartInput[]): boolean {
@@ -535,7 +511,10 @@ export namespace SessionInbox {
   }
 
   export function isSessionActive(sessionID: string): boolean {
-    return localExecution(sessionID) ?? (SessionPromptOwner.activeExecution(sessionID) !== undefined)
+    const local = localExecution(sessionID)
+    if (local !== undefined) return local
+    const active = SessionPromptOwner.activeExecution(sessionID)
+    return !!active && !active.authority.inbox_closing
   }
 
   /** A nested queue write releases a savepoint. Only the outer commit may
@@ -605,19 +584,25 @@ export namespace SessionInbox {
       .where(eq(SessionPromptOwnerTable.session_id, queue.sessionID)).run()
   }
 
+  export function hasPendingThrough(sessionID: string, through: number): boolean {
+    if (through <= 0) return false
+    const { nextTurn, nextStep } = membership(sessionID)
+    const requested = (item: Position) => item.enqueueSeq <= through
+    return nextTurn.some(requested) || nextStep.some(requested)
+  }
+
   /** Only an explicit wake issued to this physical owner can leave standby.
    * Later passive inputs must not inherit an already satisfied request. */
   export function shouldWakeFromStandby(sessionID: string, signal: AbortSignal): boolean {
     const owner = SessionPromptOwner.current(sessionID)
-    if (!owner?.inbox_wake_seq || SessionPromptState.promptOwner(sessionID) !== signal ||
+    if (!owner?.inbox_wake_seq || owner.inbox_closing || SessionPromptState.promptOwner(sessionID) !== signal ||
       SessionPromptState.localOwnerGeneration(sessionID, owner.directory) !== owner.generation) return false
-    const { nextTurn, nextStep } = membership(sessionID)
-    const requested = (item: Position) => item.enqueueSeq <= owner.inbox_wake_seq
-    if (nextTurn.some(requested) || nextStep.some(requested)) return true
+    if (hasPendingThrough(sessionID, owner.inbox_wake_seq)) return true
     // A concurrent, newer wake must survive this owner's return to standby.
     const table = SessionPromptOwnerTable
     Database.immediateTransaction((db) => db.update(table).set({ inbox_wake_seq: 0 }).where(and(
-      eq(table.session_id, sessionID), eq(table.generation, owner.generation), eq(table.inbox_wake_seq, owner.inbox_wake_seq),
+      eq(table.session_id, sessionID), eq(table.generation, owner.generation),
+      eq(table.inbox_closing, false), eq(table.inbox_wake_seq, owner.inbox_wake_seq),
     )).run())
     return false
   }
@@ -634,7 +619,7 @@ export namespace SessionInbox {
 
   export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
 
-  export function enqueue(rawInput: EnqueueInput, options?: { wakeup?: boolean; deferSteer?: boolean; admitNew?: NewItemAdmission }): {
+  export function enqueue(rawInput: EnqueueInput, options?: { wakeup?: boolean; admitNew?: NewItemAdmission }): {
     item: Entry
     view: View
     deduplicated: boolean
@@ -714,7 +699,8 @@ export namespace SessionInbox {
       }, now)
       // The original lane belongs to request identity. Move a deferred steer
       // atomically so readers only ever see it at the tail of the next turn.
-      const deferred = options?.deferSteer && input.lane === "next_step"
+      const deferred = input.lane === "next_step" && options?.wakeup !== false &&
+        SessionPromptOwner.currentInTransaction(db, input.sessionID)?.inbox_closing
       if (deferred) {
         appendEvent(db, queue, "moved", { itemID, toIndex: queue.nextTurn.length }, now)
       }
@@ -830,7 +816,7 @@ export namespace SessionInbox {
       if (active === undefined) {
         const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, input.sessionID, observed)
         if (!owner.stable) throw conflict()
-        active = owner.active !== undefined
+        active = !!owner.active && !owner.active.authority.inbox_closing
       }
       if (forResume && active) throw conflict()
       const current = readPositions(db, input.sessionID)

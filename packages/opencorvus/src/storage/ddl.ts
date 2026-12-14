@@ -304,8 +304,7 @@ function renderTable(table: unknown) {
   const config = getTableConfig(table as never)
   // Version 1 is immutable. Columns delivered by ALTER TABLE are appended
   // below for both new databases and upgrades.
-  const definitions = config.columns.filter((column) => column !== ApplicationSchema.SessionPromptOwnerTable.inbox_wake_seq)
-    .map(renderColumn)
+  const definitions = config.columns.filter((column) => !incrementalColumns.has(column)).map(renderColumn)
 
   for (const primaryKey of config.primaryKeys) {
     definitions.push(`PRIMARY KEY (${primaryKey.columns.map((column) => quoteIdentifier(column.name)).join(", ")})`)
@@ -4819,6 +4818,9 @@ WHEN EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type = 'session' AND a
 BEGIN SELECT RAISE(ABORT, 'session_event: deleted Session rejects new events'); END;
 `
 
+const promptOwner = ApplicationSchema.SessionPromptOwnerTable
+const incrementalColumns = new Set<Column>([promptOwner.inbox_wake_seq, promptOwner.inbox_closing])
+
 export const OCV2_BASELINE_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
 
 // Cross-session recovery must see every claimant, including conflicting messages.
@@ -4828,4 +4830,6 @@ export const MESSAGE_ACTIVATION_INDEX_DDL = `CREATE INDEX IF NOT EXISTS message_
 
 export const INBOX_WAKE_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(ApplicationSchema.SessionPromptOwnerTable.inbox_wake_seq)};`
 
-export const SCHEMA_DDL = [OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL].join("\n\n")
+export const INBOX_CLOSING_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.inbox_closing)};`
+
+export const SCHEMA_DDL = [OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL].join("\n\n")

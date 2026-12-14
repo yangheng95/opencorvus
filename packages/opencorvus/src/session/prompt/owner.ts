@@ -140,7 +140,7 @@ export namespace SessionPromptOwner {
   export function requireGenerationInTransaction(db: Database.TxOrDb, sessionID: string, generation: string) {
     Database.requireActiveTransaction("SessionPromptOwner.requireGenerationInTransaction")
     const authority = currentInTransaction(db, sessionID)
-    if (authority?.generation !== generation || !ownedByProcess(authority, currentRuntimeProcessOccurrence())) {
+    if (authority?.generation !== generation || authority.inbox_closing || !ownedByProcess(authority, currentRuntimeProcessOccurrence())) {
       throw new GenerationLostError(sessionID)
     }
   }
@@ -437,6 +437,7 @@ export namespace SessionPromptOwner {
           owner_process_instance_id: owner.processInstanceID,
           owner_occurrence_id: owner.occurrenceID,
           time_acquired: Date.now(),
+          inbox_closing: false,
           // A queue wake may have committed before any owner existed. Publish
           // acceptance together with this generation, before the first message.
           inbox_wake_seq: input.drainInbox
@@ -453,22 +454,27 @@ export namespace SessionPromptOwner {
     }
   }
 
-  export function release(authority: Authority): boolean {
+  /** Stop owns all earlier wake requests, including one at the same revision as a later resume. */
+  export function beginInboxClose(sessionID: string, generation: string) {
+    const table = SessionPromptOwnerTable
+    Database.immediateTransaction((db) => db.update(table).set({ inbox_closing: true, inbox_wake_seq: 0 })
+      .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run())
+  }
+
+  /** Undefined means superseded. Only wakes committed during close may start a successor. */
+  export function releaseWithInboxWake(authority: Authority): number | undefined {
+    const table = SessionPromptOwnerTable
     return Database.immediateTransaction((db) => {
-      const currentAuthority = currentInTransaction(db, authority.session_id)
-      if (!currentAuthority) return true
-      if (currentAuthority.generation !== authority.generation) return false
-      const removed = db
-        .delete(SessionPromptOwnerTable)
-        .where(
-          and(
-            eq(SessionPromptOwnerTable.session_id, authority.session_id),
-            eq(SessionPromptOwnerTable.generation, authority.generation),
-          ),
-        )
-        .returning({ sessionID: SessionPromptOwnerTable.session_id })
+      const removed = db.delete(table)
+        .where(and(eq(table.session_id, authority.session_id), eq(table.generation, authority.generation)))
+        .returning({ closing: table.inbox_closing, through: table.inbox_wake_seq })
         .get()
-      return removed?.sessionID === authority.session_id
+      if (removed) return removed.closing ? removed.through : 0
+      return currentInTransaction(db, authority.session_id) ? undefined : 0
     })
+  }
+
+  export function release(authority: Authority): boolean {
+    return releaseWithInboxWake(authority) !== undefined
   }
 }

@@ -2350,9 +2350,9 @@ export namespace SessionLoop {
       } finally {
         const s = state(directory)[sessionID]
         try {
-          if (s?.abort.signal === abort) await finish(sessionID, abort, directory)
+          const resumed = s?.abort.signal === abort && await finish(sessionID, abort, directory)
           SessionRuntimeContractStore.settleConsumedWake(sessionID)
-          await settleInboxOnLoopExit({ session, directory })
+          if (!resumed) await settleInboxOnLoopExit({ session, directory })
         } catch (error) {
           SessionRuntimeContractStore.failConsumedWake(sessionID, error)
           log.error("session prompt resources failed to settle", {

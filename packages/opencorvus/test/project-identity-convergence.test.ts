@@ -646,6 +646,7 @@ describe("explicit Project identity convergence", () => {
       owner_occurrence_id: `occurrence_${crypto.randomUUID()}`,
       time_acquired: now,
       inbox_wake_seq: 0,
+      inbox_closing: false,
     }
     Database.use((db) => {
       db.insert(SessionTable).values(session).run()
