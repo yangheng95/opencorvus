@@ -441,8 +441,8 @@ describe("LLM semantic activity", () => {
   test("classifies only accepted nonempty chunk payloads as semantic progress", () => {
     expect([
       chunkHeartbeatKind({ type: "start" }),
-      chunkHeartbeatKind({ type: "tool-input-delta", toolCallId: "call-1", inputTextDelta: "" }),
-      chunkHeartbeatKind({ type: "tool-input-delta", toolCallId: "call-1", inputTextDelta: " \t\n" }),
+      chunkHeartbeatKind({ type: "tool-input-delta", id: "call-1", delta: "" }),
+      chunkHeartbeatKind({ type: "tool-input-delta", id: "call-1", delta: " \t\n" }),
       chunkHeartbeatKind({ type: "text-delta", id: "text-1", text: " \t\n" }),
       chunkHeartbeatKind({ type: "reasoning-delta", id: "reasoning-1", text: "" }),
       chunkHeartbeatKind({ type: "reasoning-delta", id: "reasoning-1", text: " [ ] \n" }),
@@ -450,8 +450,8 @@ describe("LLM semantic activity", () => {
       chunkHeartbeatKind({ type: "reasoning-delta", id: "reasoning-1", text: "[working]" }),
       chunkHeartbeatKind({
         type: "tool-input-delta",
-        toolCallId: "call-1",
-        inputTextDelta: '{"query":"NVDA"}',
+        id: "call-1",
+        delta: '{"query":"NVDA"}',
       }),
       chunkHeartbeatKind({ type: "text-delta", id: "text-1", text: "NVIDIA" }),
     ]).toEqual([null, null, null, null, null, null, null, "reasoning-delta", "tool-input-delta", "text-delta"])

@@ -300,13 +300,8 @@ describe("native Session MCP search lifecycle", () => {
               stream: (async function* () {
                 yield { type: "start" }
                 if (scenario.partialInput) {
-                  yield { type: "tool-input-start", id: toolCallID, toolCallId: toolCallID, toolName: TOOL_ID }
-                  yield {
-                    type: "tool-input-delta",
-                    id: toolCallID,
-                    toolCallId: toolCallID,
-                    inputTextDelta: JSON.stringify(toolInput),
-                  }
+                  yield { type: "tool-input-start", id: toolCallID, toolName: TOOL_ID }
+                  yield { type: "tool-input-delta", id: toolCallID, delta: JSON.stringify(toolInput) }
                 }
                 yield { type: "tool-call", toolCallId: toolCallID, toolName: TOOL_ID, input: toolInput }
                 for (const event of finish("tool-calls")) yield event

@@ -33,7 +33,7 @@ test("received SDK deltas and actual heartbeat decisions retain distinct scalar 
 test("whitespace, unsupported SDK events and fixed rejection reasons have explicit counts", () => {
   const observation = createLLMStreamObservation({ now: () => 20 })
   observation.start()
-  observation.received({ type: "tool-input-delta", inputTextDelta: " \t\n" })
+  observation.received({ type: "tool-input-delta", id: "draft", delta: " \t\n" })
   observation.hookFinished()
   observation.reject("empty_delta")
   observation.decision(false, false)

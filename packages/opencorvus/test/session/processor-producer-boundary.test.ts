@@ -636,6 +636,7 @@ test("processor observation records accepted and rejected current event identiti
       yield { type: "text-end", id: "text-one" }
       yield { type: "tool-input-start", id: "known-call", toolName: "echo" }
       yield { type: "tool-input-delta", id: "known-call", delta: "{}" }
+      yield { type: "tool-input-start", id: "known-call", toolName: "echo" }
       yield { type: "tool-input-delta", id: "known-call", delta: " " }
       yield { type: "tool-input-delta", id: "unknown-call", delta: "{}" }
       yield { type: "tool-input-delta", delta: "{}" }
@@ -648,11 +649,11 @@ test("processor observation records accepted and rejected current event identiti
       await process({})
       const settled = recorded.find((entry) => entry.phase === "settled")
       expect(settled).toMatchObject({ taskID, sessionID, activity: { assistantMessageID: processor.message.id, attempt: 0 },
-        observation: { phase: "awaiting_event", received: 18, finished: 18,
-          types: { "tool-input-delta": 5, "text-delta": 3, "reasoning-start": 2 },
-          acceptedTypes: { "tool-input-delta": 2, "text-delta": 2, "reasoning-start": 1 },
-          heartbeatTypes: { "tool-input-delta": 1, "text-delta": 1, "text-start": 1, "text-end": 1 },
-          reasons: { missing_id: 1, unknown_tool: 1, not_pending: 1, stream_mismatch: 1, duplicate_start: 1, nonsemantic: 2 } } })
+        observation: { phase: "awaiting_event", received: 19, finished: 19,
+          types: { "tool-input-start": 2, "tool-input-delta": 5, "text-delta": 3, "reasoning-start": 2 },
+          acceptedTypes: { "tool-input-start": 1, "tool-input-delta": 2, "text-delta": 2, "reasoning-start": 1 },
+          heartbeatTypes: { "tool-input-start": 1, "tool-input-delta": 1, "text-delta": 1, "text-start": 1, "text-end": 1 },
+          reasons: { missing_id: 1, unknown_tool: 1, not_pending: 1, stream_mismatch: 1, duplicate_start: 2, nonsemantic: 2 } } })
       expect(await MessageStore.parts(processor.message.id)).toContainEqual(expect.objectContaining({ type: "text", text: "actual answer " }))
       expect(AgentTrace.readTaskEvents(taskID)).toContainEqual(expect.objectContaining({ kind: "llm_stream_observation",
         taskID, sessionID, payload: expect.objectContaining({ phase: "settled", observation: settled!.observation }) }))
@@ -822,7 +823,9 @@ for (const boundary of ["complete", "cancel"] as const) {
         stream: (async function* () {
           yield { type: "start" }
           yield { type: "tool-input-start", id: "partial-input", toolName: "echo" }
-          yield { type: "tool-input-delta", id: "partial-input", delta: '{"value":"visible' }
+          yield { type: "tool-input-delta", id: "partial-input", delta: '{"value":"' }
+          yield { type: "tool-input-start", id: "partial-input", toolName: "echo" }
+          yield { type: "tool-input-delta", id: "partial-input", delta: "visible" }
           yield { type: "tool-input-start", id: "parallel-input", toolName: "echo" }
           yield { type: "tool-input-delta", id: "parallel-input", delta: '{"value":"second' }
           entered.resolve()

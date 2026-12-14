@@ -96,10 +96,8 @@ export function reasoningDeltaHasSemanticContent(value: unknown): boolean {
  * chunks prove only that bytes are moving and cannot extend semantic idle.
  */
 export function chunkHeartbeatKind(chunk: Record<string, unknown>): HeartbeatKind | null {
-  const nonEmpty = (...keys: string[]) =>
-    keys.some((key) => typeof chunk[key] === "string" && (chunk[key] as string).length > 0)
-  const content = (...keys: string[]) =>
-    keys.some((key) => typeof chunk[key] === "string" && (chunk[key] as string).trim().length > 0)
+  const nonEmpty = (value: unknown) => typeof value === "string" && value.length > 0
+  const content = (value: unknown) => typeof value === "string" && value.trim().length > 0
   switch (chunk?.type) {
     case "start":
       return null
@@ -111,22 +109,22 @@ export function chunkHeartbeatKind(chunk: Record<string, unknown>): HeartbeatKin
       return null
     case "text-start":
     case "text-end":
-      return nonEmpty("id") ? "text-delta" : null
+      return nonEmpty(chunk.id) ? "text-delta" : null
     case "text-delta":
-      return content("text") ? "text-delta" : null
+      return content(chunk.text) ? "text-delta" : null
     case "reasoning-start":
     case "reasoning-end":
-      return nonEmpty("id") ? "reasoning-delta" : null
+      return nonEmpty(chunk.id) ? "reasoning-delta" : null
     case "reasoning-delta":
       return reasoningDeltaHasSemanticContent(chunk.text) ? "reasoning-delta" : null
     case "tool-input-start":
-      return nonEmpty("toolCallId", "id") && nonEmpty("toolName") ? "tool-input-start" : null
+      return nonEmpty(chunk.id) && nonEmpty(chunk.toolName) ? "tool-input-start" : null
     case "tool-input-delta":
-      return nonEmpty("toolCallId", "id") && content("inputTextDelta", "delta") ? "tool-input-delta" : null
+      return nonEmpty(chunk.id) && content(chunk.delta) ? "tool-input-delta" : null
     case "tool-input-end":
-      return nonEmpty("toolCallId", "id") ? "tool-input-end" : null
+      return nonEmpty(chunk.id) ? "tool-input-end" : null
     case "tool-call":
-      return nonEmpty("toolCallId") && nonEmpty("toolName") ? "tool-call" : null
+      return nonEmpty(chunk.toolCallId) && nonEmpty(chunk.toolName) ? "tool-call" : null
     case "tool-result":
       return "tool-result"
     case "tool-error":

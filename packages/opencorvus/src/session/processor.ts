@@ -1675,79 +1675,54 @@ export namespace SessionProcessor {
                         }
 
                         case "tool-input-start": {
-                          const toolCallID =
-                            typeof (value as any).toolCallId === "string"
-                              ? (value as any).toolCallId
-                              : typeof (value as any).id === "string"
-                                ? (value as any).id
-                                : ""
+                          const { id: toolCallID, toolName } = value
                           if (!toolCallID) {
                             observation.reject("missing_id")
                             break
                           }
-                          const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
-                          if (mcpAppLifecycle) {
-                            await mcpAppLifecycle.start(toolCallID)
-                            mcpAppCalls.set(toolCallID, mcpAppLifecycle)
-                          }
-                          await withToolPartLock(toolCallID, async () => {
-                            const existing = await priorToolPart(toolCallID)
-                            const committed = preserveSelfCommittedToolPart(
-                              existing,
-                              value.toolName,
-                              undefined,
-                              streamInput.tools[value.toolName] as object | undefined,
-                            )
-                            if (committed) return committed
-                            const start = existing ? toolStartTime(existing) : Date.now()
-                            const part = await Session.updatePartWithSignal(run.signal, {
-                              id: existing?.id ?? Identifier.ascending("part"),
+                          semanticChunkAccepted = await withToolPartLock(toolCallID, async () => {
+                            // A repeated start cannot replace an existing prefix or reopen a durable call.
+                            if (await priorToolPart(toolCallID)) {
+                              observation.reject("duplicate_start")
+                              return false
+                            }
+                            const lifecycle = mcpAppToolLifecycles.get(toolName)
+                            if (lifecycle) {
+                              await lifecycle.start(toolCallID)
+                              mcpAppCalls.set(toolCallID, lifecycle)
+                            }
+                            const part: Message.ToolPart = {
+                              id: Identifier.ascending("part"),
                               messageID: input.assistantMessage.id,
                               sessionID: input.assistantMessage.sessionID,
                               type: "tool",
-                              tool: value.toolName,
+                              tool: toolName,
                               callID: toolCallID,
-                              state: {
-                                status: "pending",
-                                input: {},
-                                raw: "",
-                                time: { start },
-                              },
-                            })
+                              state: { status: "pending", input: {}, raw: "", time: { start: Date.now() } },
+                            }
+                            await Session.updatePartWithSignal(run.signal, part)
                             trackToolCall(run.attempt, toolCallID)
-                            activeToolParts.set(toolCallID, part as Message.ToolPart)
-                            await publishToolInputDraft(part as Message.ToolPart, run.signal)
-                            return part
+                            activeToolParts.set(toolCallID, part)
+                            await publishToolInputDraft(part, run.signal)
+                            return true
                           })
-                          semanticChunkAccepted = true
                           break
                         }
 
                         case "tool-input-delta": {
-                          const toolCallID =
-                            typeof (value as any).toolCallId === "string"
-                              ? (value as any).toolCallId
-                              : typeof (value as any).id === "string"
-                                ? (value as any).id
-                                : ""
-                          const delta =
-                            typeof (value as any).inputTextDelta === "string"
-                              ? (value as any).inputTextDelta
-                              : typeof (value as any).delta === "string"
-                                ? (value as any).delta
-                                : ""
+                          const { id: toolCallID, delta } = value
                           if (!toolCallID || !delta) {
                             observation.reject(!toolCallID ? "missing_id" : "empty_delta")
                             break
                           }
                           const match = activeToolParts.get(toolCallID)
                           if (match && match.state.status === "pending") {
-                            ;(match.state as any).raw += delta
+                            match.state.raw += delta
                             dirtyDrafts.add(match)
                             draftPublisher.schedule(run.signal)
                             const lifecycle = mcpAppCalls.get(toolCallID)
                             if (lifecycle) {
-                              const partial = await parsePartialJson((match.state as { raw: string }).raw)
+                              const partial = await parsePartialJson(match.state.raw)
                               if (partial.value && typeof partial.value === "object" && !Array.isArray(partial.value)) {
                                 await lifecycle.partial(toolCallID, partial.value as Record<string, unknown>)
                               }

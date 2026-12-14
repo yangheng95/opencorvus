@@ -139,9 +139,7 @@ export function createLLMStreamObservation({ now = Date.now }: { now?: () => num
         state.types[known]++
         const delta =
           known === "tool-input-delta"
-            ? typeof value?.inputTextDelta === "string"
-              ? value.inputTextDelta
-              : value?.delta
+            ? value?.delta
             : known === "text-delta" || known === "reasoning-delta"
               ? value?.text
               : undefined
