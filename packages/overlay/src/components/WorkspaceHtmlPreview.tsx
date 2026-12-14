@@ -68,7 +68,11 @@ export function WorkspaceHtmlPreview(props: {
       pages = result.pages
       if (pages.length) window.addEventListener("message", navigate)
       if (result.missing.size) {
-        setFailure({ names: [...result.missing.keys()], cause: new AggregateError([...result.missing.values()]) })
+        const errors = [...result.missing.values()]
+        setFailure({
+          names: [...result.missing.keys()],
+          cause: errors.length === 1 ? errors[0]!.cause : new AggregateError(errors),
+        })
       }
       setDocument(result.html)
     }, cause => {

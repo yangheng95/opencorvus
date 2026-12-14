@@ -486,6 +486,17 @@ code .file-link:focus-visible {
   overscroll-behavior: contain;
 }
 
+/* Resource diagnostics share this column with a working preview. */
+.file-editor-load-feedback:has(+ .file-editor-html-preview) {
+  max-block-size: 45%;
+}
+
+.file-editor-load-feedback:has(+ .file-editor-html-preview) .oc-feedback__diagnostic {
+  max-block-size: min(18vh, calc(128px * var(--ui-scale)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .file-editor-failure-path {
   margin-bottom: var(--ui-gap-sm);
   overflow-wrap: anywhere;

@@ -2,6 +2,7 @@ import { parser as cssParser } from "@lezer/css"
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
 import { parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
+import { projectModules, type ModuleEntry } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
@@ -59,6 +60,22 @@ export async function projectHtml(input: {
   const reads = new Map<string, Promise<FileContent>>()
   const pages: string[] = []
   const missing = new Map<string, ProjectAssetError>()
+  function read(path: string) {
+    let pending = reads.get(path)
+    if (!pending) {
+      pending = input.read(path)
+      reads.set(path, pending)
+    }
+    return pending
+  }
+
+  async function script(path: string) {
+    if (!/\.(?:m?js|cjs)$/i.test(path)) throw new TypeError("Expected a static script")
+    const file = await read(path)
+    if (file.type !== "text" || file.encoding) throw new TypeError("Unsupported preview resource")
+    return file.content
+  }
+
   function resource(reference: string, kind: AssetKind, owner: string, imports: string[] = []): Promise<string> | undefined {
     let resolved: ReturnType<typeof projectWebResource>
     try {
@@ -69,20 +86,17 @@ export async function projectHtml(input: {
     if (!resolved) return
     const { path, fragment } = resolved
     if (imports.includes(path)) return Promise.reject(new ProjectAssetError(path, new Error("Circular stylesheet import")))
-    if ((kind === "style" && !/\.css$/i.test(path)) || (kind === "script" && !/\.(?:m?js|cjs)$/i.test(path))) {
+    if (kind === "script") {
+      return script(path).then(source => textUrl("javascript", source), cause => { throw new ProjectAssetError(path, cause) })
+    }
+    if (kind === "style" && !/\.css$/i.test(path)) {
       return Promise.reject(new ProjectAssetError(path, new TypeError("Expected a static web resource")))
     }
-    let pending = reads.get(path)
-    if (!pending) {
-      pending = input.read(path)
-      reads.set(path, pending)
-    }
-    return pending.then(async (file) => {
+    return read(path).then(async (file) => {
       if (kind === "image" && file.encoding === "base64" && file.mimeType?.startsWith("image/")) {
         return "data:" + file.mimeType + ";base64," + file.content + fragment
       }
       if (kind === "image" || file.type !== "text" || file.encoding) throw new TypeError("Unsupported preview resource")
-      if (kind === "script") return textUrl("javascript", file.content)
       const css = await stylesheet(file.content, path, [...imports, path])
       return textUrl("css", css)
     }).catch((cause) => {
@@ -131,6 +145,7 @@ export async function projectHtml(input: {
   }
 
   const spans: Replacement[] = []
+  const scripts: { entry: ModuleEntry; tag: number; start: number; end: number }[] = []
   for (const node of elements) {
     const location = node.sourceCodeLocation
     if (!location) continue
@@ -164,7 +179,22 @@ export async function projectHtml(input: {
           value: Promise.resolve(`href="#project-page-${index}" data-project-page="${index}"`) })
         break
       }
-      case "script": link("src", "script"); break
+      case "script": {
+        if (attr("type")?.trim().toLowerCase() !== "module") {
+          link("src", "script")
+          break
+        }
+        const tag = location.startOffset
+        const src = attr("src")
+        const range = location.attrs?.src
+        if (src && range) {
+          scripts.push({ entry: { src }, tag, start: range.startOffset, end: range.endOffset })
+        } else if (src === undefined && location.startTag && location.endTag) {
+          const start = location.startTag.endOffset, end = location.endTag.startOffset
+          scripts.push({ entry: { source: html.slice(start, end) }, tag, start, end })
+        }
+        break
+      }
       case "link":
         if (attr("rel")?.toLowerCase().split(/\s+/).includes("stylesheet")) link("href", "style")
         break
@@ -177,6 +207,27 @@ export async function projectHtml(input: {
           spans.push({ start, end, value: stylesheet(html.slice(start, end), owner, []) })
         }
         break
+    }
+  }
+  if (scripts.length) {
+    const graph = projectModules(scripts.map(s => s.entry), { directory, path: owner }, script)
+    const first = scripts[0]!.tag
+    spans.push({ start: first, end: first, value: graph.then(({ modules, failures }) => {
+      for (const [path, cause] of failures) missing.set(path, new ProjectAssetError(path, cause))
+      if (!modules.size) return ""
+      // Distinct URLs keep byte-identical files from sharing one module instance.
+      const imports: Record<string, string> = {}
+      for (const [id, source] of modules) imports[id] = textUrl("javascript", source) + "#" + id
+      return '<script type="importmap">' + JSON.stringify({ imports }) + '</script>'
+    }) })
+    for (const [index, { entry, start, end }] of scripts.entries()) {
+      spans.push({ start, end, value: graph.then(({ roots }) => {
+        const root = roots[index]
+        if (root === undefined) return html.slice(start, end)
+        if ("source" in entry) return root
+        // Import maps resolve specifiers, not script src attributes.
+        return 'src="' + textUrl("javascript", "import " + JSON.stringify(root)) + '"'
+      }) })
     }
   }
   const result = await replaceSpans(html, spans)

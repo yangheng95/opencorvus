@@ -1916,6 +1916,16 @@ stylesheet links, image sources, video posters and stylesheet imports and
 image URLs from the declaring file using the accepted project directory and
 file reader authority. Only the preview copy receives data URLs. The source
 editor, its save baseline and all on-disk files retain the authored text.
+Inline and external module scripts share one graph per preview. Relative
+JavaScript imports, re-exports and literal dynamic imports resolve from the
+declaring file. The preview reads their sources up front and uses a native
+import map so the browser handles cycles, shared instances and execution
+on demand. Queries and fragments distinguish module instances while file
+reads use the project path. Missing modules are reported alongside the page.
+When a page remains available, resource diagnostics scroll independently
+so opening the details keeps the preview visible.
+Computed imports and resources constructed from import.meta.url are outside
+this static resolver.
 The reader shares each file read within one render, tracks those paths for
 disk checks and cancels outstanding reads when replaced. Failed reads name
 the resource and expose a localized retry. Missing images allow the remaining
