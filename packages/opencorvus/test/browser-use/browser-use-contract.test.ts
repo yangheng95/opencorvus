@@ -12,7 +12,7 @@ import {
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
-import { BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
+import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
@@ -26,6 +26,35 @@ import { Instance } from "@/project/instance"
 import { tmpdir } from "../fixture/fixture"
 
 describe("Next-Gen Native Browser Use contract", () => {
+  test("tab activation belongs to the isolated context even when every tab has the same URL", () => {
+    const tab = { type: "tab", title: "Same", url: "https://example.org", embedderData: { tabActive: true } }
+    const targets = [
+      { ...tab, browserContextId: "other", targetId: "another-project" },
+      { ...tab, browserContextId: "work", targetId: "background", embedderData: { tabActive: false } },
+      { ...tab, browserContextId: "work", targetId: "chosen" },
+    ]
+    expect(activeTabTarget("work", targets)).toBe("chosen")
+    expect(activeTabTarget("other", targets)).toBe("another-project")
+  })
+
+  test("returning an isolated browser publishes the human-selected page before the next observation", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      override async request(owner: string, method: string, params: Record<string, unknown> = {}) {
+        expect({ owner, method, params }).toEqual({
+          owner: "session:qa", method: "sync_selection", params: { session_id: "bs_qa", returning: true },
+        })
+        return { selection: { title: "Manually selected", url: "https://example.org/first" } }
+      }
+    }()
+    host.registerSessionOwnership("bs_qa", "qa", "session:qa", { mode: "isolated", title: "Second" })
+    const service = new BrowserUseService(host)
+    await service.takeover("bs_qa")
+    expect(await service.returnControl("bs_qa")).toMatchObject({
+      ownership: "agent", title: "Manually selected", url: "https://example.org/first", freshObservationRequired: true,
+    })
+    await host.dispose()
+  })
+
   test("owned pages preserve their opener, selection and independent session lifetimes", () => {
     type Tab = { tabId: string; openerTabId?: string }
     const selected: string[] = []

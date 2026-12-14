@@ -29,6 +29,7 @@ export type BrowserScreencastListener = (frame: BrowserScreencastFrameEvent["pay
 
 interface SessionScreencast {
   started: Promise<Record<string, unknown>>
+  following?: AbortSignal
   consumers: Set<{ frame: BrowserScreencastListener; close?: () => void }>
   latest?: BrowserScreencastFrameEvent["payload"]
 }
@@ -359,7 +360,31 @@ export class BrowserRuntimeHost {
     entry.state = { ...entry.state, ownership: "human", freshObservationRequired: false }
     previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
     this.recordOwnershipEvent(entry.state)
+    this.followHumanSelection(browserSessionId)
     return entry.state
+  }
+
+  // Chromium does not emit targetInfoChanged for ordinary tab-strip switches.
+  // One reader per live stream, only while the user is in control.
+  private followHumanSelection(browserSessionId: string): void {
+    const stream = this.screencasts.get(browserSessionId)
+    const entry = this.ownership.get(browserSessionId)
+    if (!stream || entry?.state.ownership !== "human" || entry.state.mode !== "isolated") return
+    const signal = entry.control.signal
+    if (signal.aborted || stream.following === signal) return
+    stream.following = signal
+    const active = () => !signal.aborted && this.screencasts.get(browserSessionId) === stream
+    const refresh = async () => {
+      if (!active()) return
+      try {
+        await this.request(entry.ownerKey, "sync_selection", { session_id: browserSessionId }, signal)
+      } catch {
+        // Stream teardown and return abort the read. Return performs its own
+        // checked synchronization and reports any error to the caller.
+      }
+      if (active()) setTimeout(refresh, 500).unref()
+    }
+    void refresh()
   }
 
   async returnControl(browserSessionId: string): Promise<BrowserOwnershipState> {
@@ -370,14 +395,24 @@ export class BrowserRuntimeHost {
     const previous = entry.control
     previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
     try {
-      await this.request(entry.ownerKey, "invalidate_snapshot", { session_id: browserSessionId })
+      const { selection } = await this.request(entry.ownerKey, "sync_selection", {
+        session_id: browserSessionId, returning: true,
+      })
       if (this.ownership.get(browserSessionId) !== entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
       if (entry.control !== previous) throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
+      if (selection && typeof selection === "object" &&
+          "url" in selection && typeof selection.url === "string" &&
+          "title" in selection && typeof selection.title === "string") {
+        this.updateSessionMetadata(browserSessionId, { url: selection.url, title: selection.title })
+      }
       entry.state = { ...entry.state, ownership: "agent", freshObservationRequired: true }
       this.recordOwnershipEvent(entry.state)
       return entry.state
     } finally {
-      if (entry.control === previous) entry.control = new AbortController()
+      if (entry.control === previous) {
+        entry.control = new AbortController()
+        if (entry.state.ownership === "human") this.followHumanSelection(browserSessionId)
+      }
     }
   }
 
@@ -429,6 +464,7 @@ export class BrowserRuntimeHost {
     try {
       if (stream.latest) listener(stream.latest)
       await stream.started
+      this.followHumanSelection(browserSessionId)
     } catch (error) {
       stream.consumers.delete(consumer)
       if (this.screencasts.get(browserSessionId) === stream && stream.consumers.size === 0) {

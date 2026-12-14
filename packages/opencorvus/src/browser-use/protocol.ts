@@ -349,7 +349,7 @@ export interface BrowserWorkerRequest {
     | "observe"
     | "act"
     | "eval"
-    | "invalidate_snapshot"
+    | "sync_selection"
     | "start_screencast"
     | "stop_screencast"
     | "dispose_owner"

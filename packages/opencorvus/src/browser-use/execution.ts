@@ -25,6 +25,19 @@ export async function configureIsolatedTabViewport(
   return viewport
 }
 
+// Chromium exposes a tab-strip target separately from the page target.
+// Each window has an active tab, so only a unique match is authoritative.
+export function activeTabTarget(context: string, targets: readonly {
+  targetId: string
+  browserContextId?: string
+  type: string
+  embedderData?: Record<string, unknown>
+}[]) {
+  const active = targets.filter((target) => target.type === "tab" &&
+    target.browserContextId === context && target.embedderData?.tabActive === true)
+  return active.length === 1 ? active[0]!.targetId : undefined
+}
+
 // One selection per browser session. A popup belongs to its opener, even
 // when another tab is selected before the popup event arrives.
 export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {

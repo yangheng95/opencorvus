@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import readline from "node:readline"
-import type { Locator, Page } from "playwright-core"
+import type { Browser, CDPSession, Locator, Page } from "playwright-core"
 import { BrowserRuntime } from "../browser/runtime/index"
 import {
   BrowserActParamsSchema,
@@ -22,7 +22,7 @@ import {
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
-import { BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "./execution"
+import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { FifoPermitPool } from "../util/queue"
@@ -57,6 +57,7 @@ interface DownloadRecord {
 
 interface ManagedTab {
   tabId: string
+  chromium?: { page: string; context: string; tab?: string }
   openerTabId?: string
   sessionId: string
   page: PlaywrightPage
@@ -249,6 +250,77 @@ function registerTab(
   attachTabListeners(session, tab)
   session.tabs.add(tab)
   return tab
+}
+
+async function chromiumPage(tab: ManagedTab) {
+  if (tab.chromium) return tab.chromium
+  const page: Page = tab.page
+  const channel = await page.context().newCDPSession(page)
+  try {
+    const { targetInfo } = await channel.send("Target.getTargetInfo")
+    if (targetInfo.browserContextId) {
+      tab.chromium = { page: targetInfo.targetId, context: targetInfo.browserContextId }
+    }
+    return tab.chromium
+  } finally {
+    await channel.detach().catch(() => {})
+  }
+}
+
+// A tab-strip ID and a Playwright page ID are different. Ask Chromium for
+// the page belonging to this specific tab; never infer it from URL or order.
+async function selectedPage(session: ManagedSession, channel: CDPSession, signal: AbortSignal) {
+  const pages = [...session.tabs.values()]
+  const current = await chromiumPage(requireTab(session))
+  if (!current) return
+  const { targetInfos } = await channel.send("Target.getTargets", { filter: [{ type: "tab" }] })
+  const target = activeTabTarget(current.context, targetInfos)
+  if (!target) return
+  const known = pages.find((tab) => tab.chromium?.tab === target)
+  if (known) return known
+  signal.throwIfAborted()
+  const related = new Set<string>()
+  channel.on("Target.attachedToTarget", ({ targetInfo }) => {
+    if (targetInfo.type === "page" && targetInfo.browserContextId === current.context && !targetInfo.subtype) {
+      related.add(targetInfo.targetId)
+    }
+  })
+  await channel.send("Target.autoAttachRelated", {
+    targetId: target, waitForDebuggerOnStart: false, filter: [{ type: "page" }],
+  })
+  if (related.size !== 1) return
+  for (const tab of pages) {
+    signal.throwIfAborted()
+    const identity = await chromiumPage(tab)
+    if (identity && related.has(identity.page)) {
+      identity.tab = target
+      return tab
+    }
+  }
+}
+
+async function syncSelection(session: ManagedSession, returning: boolean, signal: AbortSignal) {
+  // The shared isolated browser owns only tool contexts. Attached browsers
+  // can contain unrelated tabs and must not be enumerated.
+  if (session.ownsContext && session.tabs.size > 1) {
+    const previous = session.tabs.activeId
+    const channel = await (session.browser as Browser).newBrowserCDPSession()
+    try {
+      const selected = await selectedPage(session, channel, signal)
+      signal.throwIfAborted()
+      if (selected && session.tabs.activeId === previous && session.tabs.get(selected.tabId) === selected) {
+        session.tabs.select(selected)
+      }
+    } finally {
+      await channel.detach().catch(() => {})
+    }
+  }
+  if (!returning) return {}
+  const tab = requireTab(session)
+  const title = await tab.page.title()
+  signal.throwIfAborted()
+  for (const page of session.tabs.values()) invalidateSnapshot(page)
+  return { selection: session.tabs.activeId === tab.tabId ? { url: tab.page.url(), title } : undefined }
 }
 
 function requireSession(ownerKey: string, sessionId: string): ManagedSession {
@@ -1294,11 +1366,10 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
       case "eval":
         result = await calls.run(req, (signal) => handleEval(req.ownerKey, req.params ?? {}, signal))
         break
-      case "invalidate_snapshot": {
+      case "sync_selection": {
         const sessionId = String(req.params?.session_id ?? "")
         const session = requireSession(req.ownerKey, sessionId)
-        for (const tab of session.tabs.values()) invalidateSnapshot(tab)
-        result = { invalidated: true }
+        result = await calls.run(req, (signal) => syncSelection(session, req.params?.returning === true, signal))
         break
       }
       case "start_screencast": {
