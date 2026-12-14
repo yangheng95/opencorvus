@@ -9,7 +9,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
-import { REPEAT_CALL_GUARD_METADATA_KEY, SessionEventLog } from "@/session/event-log"
+import { REPEAT_CALL_GUARD_METADATA_KEY, SessionEventLog, type SessionEventRecord } from "@/session/event-log"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
 import {
@@ -325,12 +325,55 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
         expect(scorecard.findings.some((f) => f.includes("capability_search tool-table reveal(s)"))).toBe(true)
 
         const formatted = SessionEventLog.formatHarnessScorecard(scorecard)
-        expect(formatted).toContain(
-          "Capability reveals: searches=2 | tool_table_reveals=1 | post_reveal_turns=1 (hit=0%, steady=92.31%, est_loss_tokens=10000)",
-        )
+        expect(formatted).toContain("same_input_steady=1 (hit=92.31%) | post_reveal=1 (hit=0%)")
+        expect(formatted).toContain("Capability reveals: searches=2 | tool_table_reveals=1 | est_loss_tokens=10000")
       },
     })
   }, 30_000)
+
+  test("cache attribution follows the actual input and tool owner across handoffs and model changes", () => {
+    const events: SessionEventRecord[] = []
+    const append = (kind: SessionEventRecord["kind"], ref_id: string, payload: Record<string, unknown>) => {
+      const seq = events.length + 1
+      events.push({ session_id: "s", seq, time_created: seq, kind, ref_id, payload })
+    }
+    function step(id: string, parent: string, input: number, read: number, overrides: Record<string, unknown> = {}) {
+      append("assistant_turn", id, {
+        message_id: id, parent_id: parent, agent: "work", provider_id: "p", model_id: "m",
+        finish: "tool-calls", tokens: { input, cache: { read } }, ...overrides,
+      })
+    }
+    const reveal = { tool: "capability_search", outcome: "completed", capability_reveal_tools: 1 }
+    step("a", "one", 1000, 0)
+    append("tool_result", "r1", { ...reveal, message_id: "a" })
+    step("b", "one", 300, 200)
+    // A reveal at the end of an input cannot explain a new input's tool list.
+    append("tool_result", "r2", { ...reveal, message_id: "b" })
+    step("c", "two", 500, 0)
+    step("d", "two", 100, 900)
+    // A late receipt for an earlier step still belongs to its own message.
+    append("tool_result", "r3", { ...reveal, message_id: "a" })
+    append("tool_result", "unowned", reveal)
+    events.push({ ...events[0]!, session_id: "peer", ref_id: "parallel" })
+    step("e", "two", 100, 900)
+    step("f", "three", 200, 800)
+    step("g", "three", 1000, 0, { model_id: "other" })
+    step("h", "three", 1000, 0, { model_id: "other", agent: "coding" })
+    step("i", "three", 1000, 0, { model_id: "other", agent: "coding", provider_id: "second" })
+    step("j", "three", 0, 0, { finish: "error" })
+    step("k", "three", 1000, 0)
+    step("l", "", 1000, 0)
+
+    const score = SessionEventLog.evaluateHarnessScorecard("s", events)
+    expect(score).toMatchObject({
+      assistantTurns: 12, capabilityToolRevealEvents: 4,
+      postRevealFollowUpTurns: 1, postRevealCacheHitRatePct: 40, estimatedRevealCacheLossTokens: 300,
+      steadyFollowUpTurns: 2, steadyFollowUpCacheHitRatePct: 90,
+      crossInputTurns: 2, crossInputCacheHitRatePct: 53.33,
+      otherFollowUpTurns: 6,
+    })
+    expect(SessionEventLog.formatHarnessScorecard(score)).toContain("cross_input=2 (hit=53.33%)")
+  })
 
   test("analyzePromptCompositionSeries separates Byte-0 tool-table divergences from system drift and append-only growth", () => {
     const baseSystem = ["STATIC_SYSTEM_PREFIX ".repeat(400)]

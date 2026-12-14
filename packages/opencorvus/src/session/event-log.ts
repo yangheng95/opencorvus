@@ -147,7 +147,11 @@ export interface HarnessBenchmarkScorecard {
   readonly capabilityToolRevealEvents: number
   readonly postRevealFollowUpTurns: number
   readonly postRevealCacheHitRatePct: number | null
+  readonly steadyFollowUpTurns: number
   readonly steadyFollowUpCacheHitRatePct: number | null
+  readonly crossInputTurns: number
+  readonly crossInputCacheHitRatePct: number | null
+  readonly otherFollowUpTurns: number
   readonly estimatedRevealCacheLossTokens: number
   readonly microCompactionEvents: number
   readonly microCompactionPartsMasked: number
@@ -566,18 +570,17 @@ export namespace SessionEventLog {
     sessionID: string,
     preloadedEvents?: readonly SessionEventRecord[],
   ): HarnessBenchmarkScorecard {
-    const events = preloadedEvents ?? list(sessionID)
+    const events = preloadedEvents?.filter((event) => event.session_id === sessionID) ?? list(sessionID)
     const timeline = projectTimeline(events)
 
     interface CompletedAssistantSample {
       readonly refID: string
+      readonly identity: SessionEventRecord["payload"]
       readonly promptTokens: number
       readonly cacheReadTokens: number
-      readonly cacheWriteTokens: number
     }
     const completedAssistantByRef = new Map<string, CompletedAssistantSample>()
     const revealAssistantRefIDs = new Set<string>()
-    let lastCompletedAssistantRefID: string | undefined
     let repeatCallAdvisories = 0
     let repeatCallSoftWarnings = 0
     let repeatCallHardBreaks = 0
@@ -601,9 +604,9 @@ export namespace SessionEventLog {
           p.capability_reveal_tools > 0
         ) {
           capabilityToolRevealEvents += 1
-          const owningMessageID =
-            typeof p.message_id === "string" && p.message_id.length > 0 ? p.message_id : lastCompletedAssistantRefID
-          if (owningMessageID) revealAssistantRefIDs.add(owningMessageID)
+          // Completion and delivery order can differ. Only the persisted
+          // owner can associate a reveal with an assistant step.
+          if (typeof p.message_id === "string" && p.message_id) revealAssistantRefIDs.add(p.message_id)
         }
         continue
       }
@@ -631,12 +634,11 @@ export namespace SessionEventLog {
         out > 0 ||
         reas > 0
       if (!isCompleted) continue
-      lastCompletedAssistantRefID = event.ref_id
       completedAssistantByRef.set(event.ref_id, {
         refID: event.ref_id,
+        identity: p,
         promptTokens,
         cacheReadTokens: cRead,
-        cacheWriteTokens: cWrite,
       })
     }
 
@@ -655,46 +657,58 @@ export namespace SessionEventLog {
       totalPromptTokens > 0 ? Number(((cacheReadTokens / totalPromptTokens) * 100).toFixed(2)) : 0
     const cacheTelemetryActive = cacheReadTokens > 0 || cacheWriteTokens > 0
 
-    let followUpPromptTokens = 0
-    let followUpCacheReadTokens = 0
-    let postRevealFollowUpTurns = 0
-    let postRevealPromptTokens = 0
-    let postRevealCacheReadTokens = 0
-    let steadyFollowUpTurns = 0
-    let steadyFollowUpPromptTokens = 0
-    let steadyFollowUpCacheReadTokens = 0
+    function cacheGroup() {
+      return { turns: 0, prompt: 0, read: 0 }
+    }
+    function count(group: ReturnType<typeof cacheGroup>, sample: CompletedAssistantSample) {
+      group.turns++
+      group.prompt += sample.promptTokens
+      group.read += sample.cacheReadTokens
+    }
+    function rate({ prompt, read }: ReturnType<typeof cacheGroup>) {
+      return prompt > 0 ? Number(((read / prompt) * 100).toFixed(2)) : null
+    }
+    const followUp = cacheGroup()
+    const postReveal = cacheGroup()
+    const steady = cacheGroup()
+    const crossInput = cacheGroup()
+    let otherFollowUpTurns = 0
     let estimatedRevealCacheLossTokens = 0
 
     for (let idx = 1; idx < completedSamples.length; idx += 1) {
       const prev = completedSamples[idx - 1]!
       const curr = completedSamples[idx]!
-      followUpPromptTokens += curr.promptTokens
-      followUpCacheReadTokens += curr.cacheReadTokens
-      if (revealAssistantRefIDs.has(prev.refID)) {
-        postRevealFollowUpTurns += 1
-        postRevealPromptTokens += curr.promptTokens
-        postRevealCacheReadTokens += curr.cacheReadTokens
-        if (cacheTelemetryActive && prev.promptTokens > curr.cacheReadTokens) {
-          estimatedRevealCacheLossTokens += prev.promptTokens - curr.cacheReadTokens
+      count(followUp, curr)
+      // A new input rematerializes the role's tool surface. It may drop
+      // closed connections even when no capability search occurred.
+      const before = prev.identity
+      const after = curr.identity
+      if (
+        prev.promptTokens <= 0 ||
+        curr.promptTokens <= 0 ||
+        typeof before.parent_id !== "string" || !before.parent_id ||
+        typeof after.parent_id !== "string" || !after.parent_id ||
+        !["agent", "provider_id", "model_id"].every(
+          (key) => typeof before[key] === "string" && before[key] && before[key] === after[key],
+        )
+      ) {
+        otherFollowUpTurns++
+      } else if (before.parent_id !== after.parent_id) {
+        count(crossInput, curr)
+      } else if (revealAssistantRefIDs.has(prev.refID)) {
+        count(postReveal, curr)
+        if (cacheTelemetryActive) {
+          const overlap = Math.min(prev.promptTokens, curr.promptTokens)
+          estimatedRevealCacheLossTokens += Math.max(0, overlap - curr.cacheReadTokens)
         }
       } else {
-        steadyFollowUpTurns += 1
-        steadyFollowUpPromptTokens += curr.promptTokens
-        steadyFollowUpCacheReadTokens += curr.cacheReadTokens
+        count(steady, curr)
       }
     }
-    const followUpCacheHitRatePct =
-      followUpPromptTokens > 0
-        ? Number(((followUpCacheReadTokens / followUpPromptTokens) * 100).toFixed(2))
-        : cacheHitRatePct
-    const postRevealCacheHitRatePct =
-      postRevealFollowUpTurns > 0 && postRevealPromptTokens > 0
-        ? Number(((postRevealCacheReadTokens / postRevealPromptTokens) * 100).toFixed(2))
-        : null
-    const steadyFollowUpCacheHitRatePct =
-      steadyFollowUpTurns > 0 && steadyFollowUpPromptTokens > 0
-        ? Number(((steadyFollowUpCacheReadTokens / steadyFollowUpPromptTokens) * 100).toFixed(2))
-        : null
+    const followUpCacheHitRatePct = rate(followUp) ?? cacheHitRatePct
+    const postRevealFollowUpTurns = postReveal.turns
+    const postRevealCacheHitRatePct = rate(postReveal)
+    const steadyFollowUpCacheHitRatePct = rate(steady)
 
     const toolCalls = timeline.summary.counts.tool_call
     const toolErrorCount = timeline.totals.toolErrorCount
@@ -746,7 +760,7 @@ export namespace SessionEventLog {
       }
       if (assistantTurns >= 2 && cacheTelemetryActive && followUpCacheHitRatePct < 50) {
         findings.push(
-          `Follow-up KV cache hit rate is ${followUpCacheHitRatePct}% (<50%); check for mid-prefix mutations or volatile system[0] drift.`,
+          `Follow-up KV cache hit rate is ${followUpCacheHitRatePct}% (<50%). Compare same-input and cross-input steps before attributing a prefix change.`,
         )
       }
       const revealDropPct =
@@ -797,7 +811,11 @@ export namespace SessionEventLog {
       capabilityToolRevealEvents,
       postRevealFollowUpTurns,
       postRevealCacheHitRatePct,
+      steadyFollowUpTurns: steady.turns,
       steadyFollowUpCacheHitRatePct,
+      crossInputTurns: crossInput.turns,
+      crossInputCacheHitRatePct: rate(crossInput),
+      otherFollowUpTurns,
       estimatedRevealCacheLossTokens,
       microCompactionEvents,
       microCompactionPartsMasked,
@@ -815,12 +833,19 @@ export namespace SessionEventLog {
       scorecard.repeatCallSoftWarnings > 0 ||
       scorecard.repeatCallHardBreaks > 0
     const hasCapabilityReveal = scorecard.capabilitySearchCalls > 0 || scorecard.capabilityToolRevealEvents > 0
+    const formatRate = (value: number | null) => value === null ? "n/a" : `${value}%`
     const lines = [
       `Harness Benchmark Scorecard: ${scorecard.sessionID}`,
       `Verdict: ${scorecard.verdict.toUpperCase()}`,
       `Turns: ${scorecard.userTurns} user / ${scorecard.assistantTurns} assistant (avg ${scorecard.avgAssistantTurnsPerUserTurn} assistant/user)`,
       `Prompt tokens: first_turn=${scorecard.firstTurnPromptTokens} | total_prompt=${scorecard.totalPromptTokens} (uncached=${scorecard.uncachedInputTokens}, cache_read=${scorecard.cacheReadTokens}, cache_write=${scorecard.cacheWriteTokens})`,
       `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${scorecard.followUpCacheHitRatePct}%`,
+      [
+        `same_input_steady=${scorecard.steadyFollowUpTurns} (hit=${formatRate(scorecard.steadyFollowUpCacheHitRatePct)})`,
+        `post_reveal=${scorecard.postRevealFollowUpTurns} (hit=${formatRate(scorecard.postRevealCacheHitRatePct)})`,
+        `cross_input=${scorecard.crossInputTurns} (hit=${formatRate(scorecard.crossInputCacheHitRatePct)})`,
+        `unclassified=${scorecard.otherFollowUpTurns}`,
+      ].join(" | "),
       `Output tokens: output=${scorecard.outputTokens} | reasoning=${scorecard.reasoningTokens} | cost=$${scorecard.totalCost}`,
       `Tools: calls=${scorecard.toolCalls} | errors=${scorecard.toolErrorCount} (${scorecard.toolErrorRatePct}%) | duration=${scorecard.totalToolDurationMs}ms | ptc_scripts=${scorecard.ptcScriptCalls}`,
       ...(hasRepeatGuard
@@ -830,7 +855,7 @@ export namespace SessionEventLog {
         : []),
       ...(hasCapabilityReveal
         ? [
-            `Capability reveals: searches=${scorecard.capabilitySearchCalls} | tool_table_reveals=${scorecard.capabilityToolRevealEvents} | post_reveal_turns=${scorecard.postRevealFollowUpTurns} (hit=${scorecard.postRevealCacheHitRatePct === null ? "n/a" : `${scorecard.postRevealCacheHitRatePct}%`}, steady=${scorecard.steadyFollowUpCacheHitRatePct === null ? "n/a" : `${scorecard.steadyFollowUpCacheHitRatePct}%`}, est_loss_tokens=${scorecard.estimatedRevealCacheLossTokens})`,
+            `Capability reveals: searches=${scorecard.capabilitySearchCalls} | tool_table_reveals=${scorecard.capabilityToolRevealEvents} | est_loss_tokens=${scorecard.estimatedRevealCacheLossTokens}`,
           ]
         : []),
       `Context management: micro_compactions=${scorecard.microCompactionEvents} (masked_parts=${scorecard.microCompactionPartsMasked}, chars_saved=${scorecard.microCompactionCharsSaved}) | full_compactions=${scorecard.compactionCheckpoints}`,
