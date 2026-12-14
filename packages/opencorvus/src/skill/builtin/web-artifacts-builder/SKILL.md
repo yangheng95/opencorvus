@@ -54,16 +54,23 @@ Select the cleanest architecture for the user's request — never deliver a half
 1. **Standalone Interactive HTML (`*.html`)** — Default when the user asks for "a webpage", "an interactive report", "a showcase page", "a calculator/tool", or a portable single-file deliverable outside an existing frontend app.
    - Must be **100% self-contained and offline-ready**: inline CSS (`<style>`) with a full design-token system, crisp inline SVG icons and charts (or bundled/gracefully degrading visualization), and clean modular vanilla JS (`<script type="module">` or IIFE) driving genuine interactivity.
    - Load `references/standalone-html-architecture.md`.
+   - For copy controls, report success only after `navigator.clipboard.writeText(text)` fulfills. Embedded previews can deny access. If unavailable or rejected, show and select the exact read-only text and explain how to copy it manually in the page language. A legacy `execCommand("copy")` result cannot confirm delivery. Clear stale feedback when the text changes.
 2. **Project Web Application (`React` / `Solid` / `Vue` + `Vite` / framework)** — Default when working inside an existing frontend project or when the user asks for a multi-route/full-stack app.
    - Reuse the repository's existing framework, component primitives (Radix / shadcn / Kobalte / Tailwind), and token system.
    - Load `references/webapp-engineering-standards.md`.
+
+### Working from screenshots and existing interfaces
+
+The requested region and reference design take precedence over generic layout defaults. Preserve its hierarchy, density, spacing, labels and control order. Exclude surrounding host controls. Before reusing a shared label, check ambiguous glyphs against repeated occurrences in the original images and the source.
+
+Across images, track each item by identity through reordering. Distinguish focus, selection and unsaved edits from committed values. Implement the transitions between views using the existing data and business rules. Check each state against its own reference.
 
 ## 2. Non-Negotiable Craft Floor (Never Ship "Simple / Naive" Pages)
 
 Every webpage produced under this Skill must meet ALL six pillars:
 
 1. **Cohesive Visual Identity**: Define a complete `:root` CSS token system (4-tier surface ladder, ink ramp, single intentional accent, semantic tones, radius scale, shadow scale, typography scale, spacing scale). Support crisp light/dark theming when appropriate for dashboards/tools.
-2. **Rich, Domain-Authentic Content & Structure**: Compose 4–6 purposeful sections or coordinated workbench regions with real hierarchy (not a single narrow column of unstyled paragraphs or 3 empty equal cards). Every number, label, and insight must be grounded in the user's data or verified research.
+2. **Rich, Domain-Authentic Content & Structure**: For open-ended briefs, aim for 4–6 purposeful sections or coordinated workbench regions with clear hierarchy. Every number, label, and insight must be grounded in the user's data or verified research.
 3. **Genuine Interactivity**: Include meaningful interactive controls tailored to the page job — e.g., cross-filtering charts & KPIs, sortable/searchable tables with detail drawers, scenario sliders / live calculators, tabbed views, step-by-step interactive walkthroughs, keyboard shortcuts, or theme/density toggles. Every visible control must work cleanly.
 4. **Publication-Grade Data Visualization & SVG Craft**: Never use ASCII bars, ugly raw `<progress>`, or stretched bitmap placeholders. Build clean responsive inline SVG charts (bar, grouped bar, line/area with interactive hover crosshairs & tooltips, donut/ring, sparklines, waterfall, comparison bars) or use a real charting library with explicit axis labels, units, legends, and zero overlapping text.
 5. **Crisp Iconography & Micro-Craft**: Use a single consistent `16px–20px` `stroke-width="1.65"` geometric SVG icon set (`viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`). Never sprinkle raw emoji (`🚀`, `🔥`, `💡`, `✅`) as UI chrome.
@@ -71,9 +78,9 @@ Every webpage produced under this Skill must meet ALL six pillars:
 
 ## 3. Mandatory Visual Self-QA Loop
 
-Never stop at writing the file:
+Respect the user's tool and browser restrictions. Report which checks you could perform and which remain unverified.
 
 1. Serve or open the generated webpage in a real browser (using available Browser tools, local preview server, or task-scoped render review) at desktop resolution (`1440×900`).
 2. Inspect the actual rendered screenshot(s) — verify above-the-fold composition, typography scale, alignment, chart legibility, contrast, and zero clipped text.
-3. Exercise the interactive controls (filters, tabs, sort headers, modals/drawers, inputs) and verify live DOM updates and zero console errors.
+3. Exercise the interactive controls (filters, tabs, sort headers, modals/drawers, inputs) and verify live DOM updates and zero console errors. When permitted in an isolated session, verify the first copy by pasting a distinct, non-sensitive sample into a scratch field. Check the pasted content against the intended value.
 4. Fix every visual or functional flaw found and re-inspect before handing off the deliverable.
