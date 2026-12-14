@@ -30,6 +30,7 @@ import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { Message } from "./message"
 import { assembleToolPart, isToolRequestPartData } from "./tool-part-facts"
+import { assertPartDataHasNoInlineBase64, assertToolFactsStorable } from "./part-storage"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
 
@@ -391,6 +392,7 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
     for (const part of msg.parts) {
       const value = Message.Part.safeParse({ ...part.data, id: part.id, messageID: msg.id, sessionID: first.session_id })
       if (!value.success || value.data.type === "tool") invalidRollout(`Invalid ordinary Part ${part.id}`)
+      assertPartDataHasNoInlineBase64(part.id, part.data)
     }
     for (const request of msg.tool_requests) {
       if (!isToolRequestPartData(request.data) || typeof request.data.time?.start !== "number") {
@@ -404,6 +406,7 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
         time: { start: request.data.time.start, end: outcome?.time.end },
       })
       if (!state.success) invalidRollout(`Invalid Tool state on request ${request.id}`)
+      assertToolFactsStorable(request.id, request.data, outcome)
       const result = results.get(request.id)
       if (result && (!outcome || result.message_id !== msg.id || result.part_id !== request.id ||
         result.outcome_id !== request.outcome!.id || result.outcome !== outcome.outcome)) {

@@ -615,6 +615,7 @@ describe("Persisted append-only runtime context", () => {
         const conflicting = prepared()
         process.env.TZ = "Asia/Shanghai"
         const filePath = path.join(project.path, "proof.txt")
+        const content = 'const sample = "data:text/plain;base64,SGVsbG8="\n'
         const target = { providerID: "notice", modelID: "runner" }
         const requests: { messages: { role: string; tool_call_id?: string; content: unknown }[] }[] = []
         const callID = "notice_write"
@@ -637,7 +638,7 @@ describe("Persisted append-only runtime context", () => {
             const delta = first
               ? { role: "assistant", tool_calls: [{
                   index: 0, id: callID, type: "function",
-                  function: { name: "write", arguments: JSON.stringify({ filePath, content: "receipt\n" }) },
+                  function: { name: "write", arguments: JSON.stringify({ filePath, content }) },
                 }] }
               : { role: "assistant", content: "Written." }
             return new Response(
@@ -690,7 +691,7 @@ describe("Persisted append-only runtime context", () => {
         const written = await result(sessionID)
         const receipt = Database.use(db => completedToolExecutionResult(db, written))
         expect(receipt?.value).toMatchObject({ output: "Wrote file successfully." })
-        expect(await Bun.file(filePath).text()).toBe("receipt\n")
+        expect(await Bun.file(filePath).text()).toBe(content)
         const notice = SessionRuntimeContext.formatCalendarUpdateText(SessionRuntimeContext.formatCalendar())
         const output = `Wrote file successfully.\n\n${notice}`
         expect(written.state).toMatchObject({ output })
@@ -701,8 +702,9 @@ describe("Persisted append-only runtime context", () => {
         const system = (i: number) => requests[i]?.messages.find(m => m.role === "system")?.content
         expect(system(0)).toContain(originalCalendar)
         expect(system(1)).toBe(system(0))
+        Database.close()
         for (const copy of [session, replay, fork]) {
-          expect((await result(copy.id)).state).toMatchObject({ output })
+          expect((await result(copy.id)).state).toMatchObject({ output, input: { filePath, content } })
           expect(SessionRuntimeContext.calendarBaseline(copy.id, copy.time.created).text).toBe(originalCalendar)
           const baselines = SessionEventLog.list(copy.id, { controlKind: SessionRuntimeContext.CALENDAR_BASELINE })
           expect(baselines.map(event => event.payload.snapshot)).toEqual([originalCalendar])

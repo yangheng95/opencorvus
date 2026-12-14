@@ -67,7 +67,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { iife } from "@/util/iife"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
-import { findNextInlineBase64DataUrl, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
+import * as PartStorage from "./part-storage"
 import { withKeyedLock } from "@/util/lock"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -2607,52 +2607,18 @@ export namespace Session {
 
   const UpdatePartInput = Message.Part
 
-  /** Detector for inline base64 image / pdf / audio / video data URLs inside
-   *  a part's serialized data. Single source for the write-boundary guard
-   *  (see attachment-store single-source contract):
-   *
-   *  - This is the inverse pattern of `AttachmentStore` refs
-   *    (`/attachment/<projectID>/<sha>.<ext>`). Every inline-base64 producer
-   *    that survived the migration must route through `AttachmentStore.write`
-   *    instead of stuffing data URLs into `part.state.attachments[].url`
-   *    (or `part.url`, for user file parts).
-   *
-   *  - rule 6.1 second branch: this is a data-integrity gate, not an
-   *    LLM-decision shortcut. The producer code path is the bug; this
-   *    guard surfaces the regression at the write boundary so it cannot
-   *    silently bloat the DB. */
-  export class InlineBase64InPartError extends Error {
-    constructor(
-      public readonly partID: string,
-      snippet: string,
-    ) {
-      super(
-        `Session.updatePart: refusing inline base64 data URL in part ${partID}. ` +
-          `Route the producer through AttachmentStore.write so part.data stores a ` +
-          `/attachment/<sha>.<ext> ref instead of MB of inline bytes. ` +
-          `(attachment-store single-source contract). ` +
-          `Offending snippet: ${snippet}`,
-      )
-      this.name = "InlineBase64InPartError"
-    }
-  }
-
-  function assertPartDataHasNoInlineBase64(partID: string, data: unknown): void {
-    // Cheap regex on the serialized string is O(N) over the part payload,
-    // dominated by the JSON.stringify cost the insert below would pay
-    // anyway. Triggers before the row touches SQLite — keeps the DB clean.
-    const span = findNextInlineBase64DataUrl(JSON.stringify(data))
-    if (span) throw new InlineBase64InPartError(partID, inlineBase64DataUrlSnippet(span))
-  }
+  export const InlineBase64InPartError = PartStorage.InlineBase64InPartError
+  export type InlineBase64InPartError = PartStorage.InlineBase64InPartError
 
   export function assertPartHasNoInlineBase64(part: Message.Part): void {
-    const { id } = part
-    const data = { ...part } as Record<string, unknown>
-    delete data.id
-    delete data.messageID
-    delete data.sessionID
-    delete data.orderKey
-    assertPartDataHasNoInlineBase64(id, data)
+    if (part.type === "tool") {
+      if (part.state.status !== "pending") {
+        PartStorage.assertToolFactsStorable(part.id, toolRequestData(part), toolOutcomeData(part))
+      }
+      return
+    }
+    const { id, messageID: _message, sessionID: _session, orderKey: _order, ...data } = part
+    PartStorage.assertPartDataHasNoInlineBase64(id, data)
   }
 
   const UpdatePartDataInput = z.object({
@@ -2661,7 +2627,7 @@ export namespace Session {
   })
 
   export const updatePartData = fn(UpdatePartDataInput, async (input) => {
-    assertPartDataHasNoInlineBase64(input.partID, input.data)
+    PartStorage.assertPartDataHasNoInlineBase64(input.partID, input.data)
     const row = Database.immediateTransaction((db) => {
       const toolRequest = db
         .select({ id: ToolPartRequestTable.id })

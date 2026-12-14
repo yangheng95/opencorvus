@@ -1,0 +1,24 @@
+import { findNextInlineBase64DataUrl, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
+import type { ToolRequestPartData } from "./session.sql"
+
+export class InlineBase64InPartError extends Error {
+  constructor(public readonly partID: string, snippet: string) {
+    super(
+      `Part ${partID} contains an inline base64 data URL. Store the bytes through AttachmentStore.write ` +
+        `and use the returned attachment URL. ${snippet}`,
+    )
+    this.name = "InlineBase64InPartError"
+  }
+}
+
+export function assertPartDataHasNoInlineBase64(partID: string, data: unknown) {
+  const span = findNextInlineBase64DataUrl(JSON.stringify(data))
+  if (span) throw new InlineBase64InPartError(partID, inlineBase64DataUrlSnippet(span))
+}
+
+export function assertToolFactsStorable(partID: string, request: ToolRequestPartData, outcome?: unknown) {
+  // Execution, recovery and permission receipts compare the exact input.
+  // Source code in an argument can itself contain a data URL literal.
+  const { input: _input, ...fields } = request
+  assertPartDataHasNoInlineBase64(partID, [fields, outcome])
+}

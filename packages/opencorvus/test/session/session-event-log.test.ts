@@ -330,8 +330,9 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           },
         })
         const literal = `Original reference ${toolPartID}`
+        const textPartID = Identifier.ascending("part")
         await Session.updatePart({
-          id: Identifier.ascending("part"), sessionID: session.id, messageID: assistantID, type: "text", text: literal,
+          id: textPartID, sessionID: session.id, messageID: assistantID, type: "text", text: literal,
         })
         const control = SessionControl.create({
           sessionID: session.id,
@@ -375,12 +376,25 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         expect(parsed[0]!.version).toBe(1)
 
         const replay = await Session.create({ kind: "assistant", title: "Replay Target" })
-        const damaged = async (mutate: (lines: any[]) => void) => {
+        const damaged = async (mutate: (lines: any[]) => void, inlinePartID?: string) => {
           const rows = structuredClone(parsed)
           mutate(rows)
           const invalid = rows.map((row) => JSON.stringify(row)).join("\n")
-          await expect(SessionEventLog.importJsonl(replay.id, invalid)).rejects.toThrow(SessionEventLog.ImportError)
+          const imported = SessionEventLog.importJsonl(replay.id, invalid)
+          if (inlinePartID) {
+            await expect(imported).rejects.toMatchObject({ name: "InlineBase64InPartError", partID: inlinePartID })
+          } else {
+            await expect(imported).rejects.toThrow(SessionEventLog.ImportError)
+          }
         }
+        const binary = "data:text/plain;base64,SGVsbG8="
+        await damaged(([first]) => { first.payload._rollout_hydration.messages[1].parts[0].data.text = binary }, textPartID)
+        await damaged(([first]) => {
+          first.payload._rollout_hydration.messages[1].tool_requests[0].data.metadata = { source: binary }
+        }, toolPartID)
+        await damaged(([first]) => {
+          first.payload._rollout_hydration.messages[1].tool_requests[0].outcome.data.output = binary
+        }, toolPartID)
         await damaged(([first]) => { first.payload._rollout_hydration.messages[0].time_created = null })
         await damaged(([first]) => { first.payload._rollout_hydration.messages.shift() })
         await damaged(([first]) => { first.payload._rollout_hydration.messages[1].tool_requests[0].outcome.data.output = null })
