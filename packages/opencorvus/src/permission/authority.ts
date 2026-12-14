@@ -695,8 +695,31 @@ export namespace PermissionAuthority {
     return waiters.size
   }
 
-  async function releaseDecisionWaiters(request: Request): Promise<number> {
-    return releaseWaiters((await state()).waiters, request.id)
+  function permissionSessionOwner(request: Request) {
+    return Database.use((db) => db
+      .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
+      .from(SessionTable)
+      .where(and(eq(SessionTable.id, request.sessionID), eq(SessionTable.project_id, request.projectID)))
+      .get())
+  }
+
+  async function releaseDecisionWaiters(
+    request: Request,
+    owner = permissionSessionOwner(request),
+    projectDeletionAdmission?: ProjectDeletionAdmission,
+  ): Promise<number> {
+    // Decisions are project-wide, but the suspended invocation belongs to a directory.
+    if (!owner) return 0
+    const released = await Instance.tryProvideActive({
+      directory: owner.directory,
+      admission: "identity",
+      projectDeletionAdmission,
+      fn: async () => {
+        if (Instance.project.id !== owner.projectID) throw new Error(`Permission ${request.id} Project changed`)
+        return releaseWaiters((await state()).waiters, request.id)
+      },
+    })
+    return released ?? 0
   }
 
   function assertSessionDeletionDeadline(deadline: number | undefined, label: string): void {
@@ -2016,11 +2039,7 @@ export namespace PermissionAuthority {
         for (const row of pending) {
           assertSessionDeletionDeadline(options.deadline, `settling Permission request ${row.request_id}`)
           const request = requestFromRow(row)
-          const owner = Database.use((db) => db
-            .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
-            .from(SessionTable)
-            .where(and(eq(SessionTable.id, request.sessionID), eq(SessionTable.project_id, request.projectID)))
-            .get())
+          const owner = permissionSessionOwner(request)
           if (!owner) throw new Error(`Permission ${request.id} has no owning Session in Project ${request.projectID}`)
           const { settled, won } = await settlePendingTermination(request, "cancelled", {
             decision_scope: "invocation",
@@ -2028,15 +2047,7 @@ export namespace PermissionAuthority {
             reason,
           }, owner)
           const waiterCount = await awaitWithinSessionDeletionDeadline(
-            Instance.tryProvideActive({
-              directory: owner.directory,
-              admission: "identity",
-              projectDeletionAdmission: options.projectDeletionAdmission,
-              fn: () => {
-                if (Instance.project.id !== owner.projectID) throw new Error(`Permission ${request.id} Project changed`)
-                return releaseDecisionWaiters(request)
-              },
-            }),
+            releaseDecisionWaiters(request, owner, options.projectDeletionAdmission),
             options.deadline,
             `releasing Permission waiters for ${request.id}`,
           )

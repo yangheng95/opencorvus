@@ -290,6 +290,9 @@ permission approval does not widen it.
 - Large Language Model telemetry may record operational metadata; prompt, message, response, and Tool content capture remains disabled without a separate opt-in contract.
 - OAuth diagnostics may record server/host/correlation metadata but never authorization URLs, state, code, token values, or pending-state lists.
 - Public unknown HTTP errors use a generic body and a request identifier; full diagnostics remain server-side.
+- A reply can arrive from any directory of the same Project. Release live waiters in the
+  active directory of the persisted owning Session for approvals, denials and retirement.
+  Verify Project ownership there and leave inactive directories closed.
 - A no-waiter permission reply commits its real decision and authored outbox before awaiting
   continuation recovery. A subsequent retirement failure follows that public error contract;
   it does not revoke or roll back the already committed operator decision.

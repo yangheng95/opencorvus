@@ -15,7 +15,7 @@ import {
   PermissionPolicyTable,
 } from "@/permission/permission.sql"
 import { Identifier } from "@/id/id"
-import { Instance } from "@/project/instance"
+import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { Project } from "@/project/project"
 import { deleteProject } from "@/project/delete"
 import { Session } from "@/session"
@@ -425,6 +425,49 @@ async function nextRequest(run: () => Promise<unknown>) {
 }
 
 describe("two-mode permission authority", () => {
+  for (const decision of ["allow_once", "deny"] as const) {
+    test(`a primary directory reply releases the live invocation in its session directory (${decision})`, async () => {
+      await using project = await memoryProject()
+      const worker = await mkdtemp(path.join(project.path, "worker-"))
+      await Instance.provide({ directory: project.path, fn: () => Project.addSandbox(Instance.project.id, worker) })
+      await Instance.provide({
+        directory: worker,
+        fn: async () => {
+          await Config.updateProjectPatch({ permission_mode: "ask" })
+          const session = await Session.create({ kind: "assistant", title: "Worker approval" })
+          const controller = new AbortController()
+          const pending = await nextRequest(() => PermissionAuthority.authorizeAndExecute(
+            invocation(session.id, "directory-approval"), async () => Instance.directory, controller.signal,
+          ).catch(error => error))
+          try {
+            await runOutsideInstanceContext(() => Instance.provide({
+              directory: project.path,
+              fn: async () => {
+                expect(Instance.project.id).toBe(session.projectID)
+                await PermissionAuthority.reply({
+                  requestID: pending.request.id, decision, actorID: "operator", autoReply: false,
+                })
+              },
+            }))
+            if (decision === "allow_once") {
+              expect(await pending.execution).toBe(worker)
+              expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual([
+                "execution_succeeded", "execution_started", "allowed_once", "requested",
+              ])
+            } else {
+              expect(await pending.execution).toBeInstanceOf(PermissionAuthority.RejectedError)
+              expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual(["denied", "requested"])
+            }
+            Database.use(validateCurrentPermissionLedger)
+          } finally {
+            controller.abort()
+            await pending.execution
+          }
+        },
+      })
+    }, 30_000)
+  }
+
   test("cancelling one approval waiter keeps the same request available to its live sibling", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
