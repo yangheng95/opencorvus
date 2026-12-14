@@ -3,6 +3,7 @@ import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "./filesystem"
+import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { hostGit, type GitResult } from "./git"
 
 export const GitSourceEnumerationError = NamedError.create(
@@ -196,6 +197,9 @@ export async function gitSourceSnapshot(
   const replacedDirectories = trackedDirChecks.filter((pathname): pathname is string => pathname !== undefined)
 
   async function visit(pathname: string, candidates: string[]) {
+    // Linked worktrees can predate the primary checkout's runtime ignore rule.
+    // Only prune discovery. Indexed entries above retain their actual Git state.
+    if (!ProjectRuntimePaths.isSourceEnumerationAllowed(pathname)) return
     await assertAncestors(root, pathname, inspected)
     const absolute = path.join(root, pathname)
     const before = await fs.lstat(absolute)

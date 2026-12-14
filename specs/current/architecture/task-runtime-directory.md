@@ -22,6 +22,15 @@ Frontend Design projects the physical authoring directory and capture binding
 from the same primary Task-root path. File tools use that absolute skeleton
 directory even inside a Session worktree; capture and structured Artifact
 locators remain relative to the declared frontend-design artifact root.
+Only the task-bound frontend-design Session uses the skeleton as a file
+authoring workspace. The process boundary, sandbox mode and protected paths
+still apply. Linked entries cannot redirect writes through this directory.
+
+Git source discovery skips untracked internal runtime paths even in a child
+worktree created before the primary ignore rules were committed. A Session
+diff cache therefore stays outside source staging and merge readiness checks.
+Tracked entries retain their index state and committed runtime files remain
+subject to the merge guard.
 
 ## Non-Task namespaces
 

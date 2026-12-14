@@ -7,6 +7,8 @@ import { ensureGitProjectMetadata } from "../src/engine/git"
 import { Instance } from "../src/project/instance"
 import { InstanceBootstrap } from "../src/project/bootstrap"
 import { Worktree } from "../src/worktree"
+import { SessionSummary } from "../src/session/summary"
+import { Identifier } from "../src/id/id"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const testDirectories: string[] = []
@@ -177,6 +179,7 @@ test("bootstrapping a managed child worktree keeps it clean for merge_back when 
           await fs.writeFile(deliverable, "export const delivered = true\n")
           await runGit(worktree.directory, ["add", "src/feature.ts"])
           await runGit(worktree.directory, ["commit", "-m", "deliver feature"])
+          await SessionSummary.writeDiff(Identifier.ascending("session"), [])
         },
       })
 

@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Identifier } from "../src/id/id"
 import { hostGit } from "../src/util/git"
 import { stageGitSourceEntries } from "../src/util/git-source-stage"
 import { Vcs } from "../src/project/vcs"
@@ -13,6 +14,21 @@ import { gitSourceStatus } from "../src/util/git-source-links"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
+
+test("an isolated worktree stages source and project settings alongside a live session cache", async () => {
+  await using project = await memoryProject("stage-with-runtime")
+  const cache = ProjectRuntimePaths.sessionDiffPath(project.path, "project", Identifier.ascending("session"))
+  await fs.mkdir(path.dirname(cache), { recursive: true })
+  await fs.writeFile(cache, JSON.stringify({ version: 2, changes: [] }))
+  await fs.writeFile(path.join(project.path, ".opencorvus", "opencorvus.json"), "{}")
+  await fs.writeFile(path.join(project.path, "source.txt"), "source")
+  const entries = [".opencorvus/opencorvus.json", "source.txt"]
+  expect((await gitSourceStatus({ cwd: project.path }, "lines")).text()).toBe(
+    entries.map(entry => `?? ${entry}\n`).join(""),
+  )
+  await stageGitSourceEntries({ cwd: project.path })
+  expect((await git(project.path, ["diff", "--cached", "--name-only"])).text().trim().split("\n")).toEqual(entries)
+})
 
 test("tracked files under ignored directories retain their current contents in source staging and Build pins", async () => {
   await using project = await memoryProject("stage-tracked-ignored")
@@ -332,6 +348,29 @@ test("native filters, literal path names, deletion and subdirectory index names 
   expect((await git(project.path, ["diff", "--cached", "--name-status", "-z"])).text()).toBe(
     `A\0 sub/${filename}\0A\0 sub/alias\0D\0old.txt\0`,
   )
+}, 60_000)
+
+test("source staging commits the prepared entry when a concurrent observer reads refreshed file times", async () => {
+  await using project = await memoryProject("stage-status-reader")
+  const cwd = project.path
+  const file = path.join(cwd, "entry.txt")
+  await fs.writeFile(file, "first\n")
+  await git(cwd, ["add", "entry.txt"])
+  await fs.utimes(file, 1000000000, 1000000000)
+  await fs.writeFile(path.join(cwd, "new.txt"), "source\n")
+  let observation: string | undefined
+  await stageGitSourceEntries({
+    cwd,
+    run: async (args, options) => {
+      const result = await hostGit(args, options)
+      if (options.env?.GIT_INDEX_FILE && observation === undefined) {
+        observation = (await gitSourceStatus({ cwd }, "lines")).text()
+      }
+      return result
+    },
+  })
+  expect(observation).toBe("A  entry.txt\n?? new.txt\n")
+  expect((await git(cwd, ["show", ":new.txt"])).text()).toBe("source\n")
 }, 60_000)
 
 test("an actual concurrent canonical index write returns the predecessor conflict and preserves that index", async () => {

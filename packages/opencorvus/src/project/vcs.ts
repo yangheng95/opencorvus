@@ -812,7 +812,7 @@ export namespace Vcs {
     const [, text, source, configuredRemote] = await Promise.all([
       ensureMonitoring(),
       gitText(
-        gitSourceEntryGit(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"], {
+        gitSourceEntryGit(["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"], {
           cwd: directory,
           abort,
           timeoutProfile: "fast",

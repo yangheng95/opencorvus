@@ -162,7 +162,7 @@ function normalizeGitSourceLinkStatus(text: string, links: Map<string, GitSource
 export async function gitSourceStatus(options: GitSourceOptions, format: "nul" | "lines" = "nul") {
   const run = gitSourceRunner(options)
   const [native, source] = await Promise.all([
-    checkedSourceGit(run, gitSourceEntryArgs(["status", "--porcelain=v1", "-z", "--untracked-files=no"])),
+    checkedSourceGit(run, gitSourceEntryArgs(["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no"])),
     gitSourceSnapshot(options.cwd, run),
   ])
   const links = await gitSourceLinkDiffs(options, "index", undefined, { source })
