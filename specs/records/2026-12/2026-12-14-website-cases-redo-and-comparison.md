@@ -70,7 +70,22 @@
 2. **Bug #2（诊断准确性）：`run_script`（PTC）调用非桥接顶层工具（如 `read_agent_message`）时误报 `denied by the current execution surface`**
    - **现象**：`ledger-core` 中 `base-tester` 尝试在 `run_script` 内调用其自身已授权的 `read_agent_message` 时，收到误导性错误 `Tool 'read_agent_message' is denied by the current execution surface`。
    - **根因**：`packages/opencorvus/src/tool/run-script.ts` 仅检查 `!binding`，未区分「不在执行面 / 被策略拒绝」与「在执行面上但 `ptcAccess === "none"` 或缺少 `allow_mutations: true`」。
-   - **修复**：新增 `describeUnboundScriptTool()` 精确区分三类原因，并在 `run-script-result-integrity.test.ts` 补充正向单测。
+   - **修复**：新增 `describeUnboundScriptTool()` 精确区分三类原因，并在 `run-script-result-integrity.test.ts` 补充正向单测（已提交 `f775140cb`）。
+3. **Bug #3（严重 / 并发 Worktree 阻断）：托管子工作树（`Worktree.create`）启动 `InstanceBootstrap` 时被 OpenCorvus 自身写入未跟踪控制文件，导致全部并行工人 `merge_back` 被拒**
+   - **现象**：`obsidian-bastion` 4 路并行 `implementation-engineer` 在各自托管 Worktree（`.opencorvus/.r/tasks/<tid>/sessions/<sid>/worktree`）完成编码并提交后调用 `merge_back`，全部触发 `status: "blocked"`（`worktree is dirty: ?? .gitattributes, ?? .gitignore, ?? .opencorvus/opencorvus.jsonc`），迫使主控耗费额外轮次手工逐一收口。
+   - **根因**：当目标 Git 仓库 `HEAD` 尚未跟踪 OpenCorvus 控制的 `.gitignore` / `.gitattributes` / `.opencorvus/opencorvus.jsonc` 时，在托管子工作树中运行 `Instance.provide(..., InstanceBootstrap)` 会：
+     1. 在 `packages/opencorvus/src/project/instance.ts` 对 `ctx.directory`（子工作树）执行 `ensureGitProjectMetadata()`，写入未跟踪 `.gitignore` 与 `.gitattributes`；
+     2. 在 `packages/opencorvus/src/project/bootstrap.ts` 执行 `TerminalProfile.ensureProjectDefaultProfile()`，向子工作树写入未跟踪 `.opencorvus/opencorvus.jsonc`。
+   - **修复**：复用项目既有原语 `ProjectRuntimePaths.isManagedWorktreePath(Filesystem.resolve(projectWorktree), Filesystem.resolve(directory))`：
+     - `instance.ts` 在打开托管子工作树时将 `ensureGitProjectMetadata` 指向主项目根 `ctx.project.worktree` 而非污染子工作树；
+     - `bootstrap.ts` 对托管子工作树跳过 `TerminalProfile.ensureProjectDefaultProfile()`；
+     - 在 `engine-git-project-metadata.test.ts` 新增端到端正向测试，复现主仓未跟踪元数据时在托管子工作树内执行 `InstanceBootstrap` 后 `Worktree.mergeSafely` 一次合并成功。
+4. **Bug #4（高频工具失败）：`artifact_search` 与 `artifact_read` 在 `tool-manifest.ts` 误标为 `ptcAccess: "readonly"`，导致在 `run_script` 内获取的 `al_*` / `ar_*` 引用被下游 `artifact_read` / `artifact_select` 100% 拒绝**
+   - **现象**：`obsidian-bastion` 4 路并行工人合计产生 20+ 次 `Artifact read reference is not backed by complete persisted reads` / `Artifact locator reference is not a prior persisted catalog or snapshot fact` 错误。
+   - **根因**：`artifact-read-facts.ts:129` 与 `artifact-provenance-facts.ts:250,370` 仅承认当前物理轮次中顶层持久化的 `artifact_search` / `artifact_read` 工具调用记录作为有效溯源凭据；将二者暴露给 `run_script` 会产生永远无法通过校验的伪引用。
+   - **修复**：在 `packages/opencorvus/src/tool/tool-manifest.ts` 将 `artifact_search` 与 `artifact_read` 收口为 `ptcAccess: "none"`（与 `artifact_select` / `artifact_snapshot` / `artifact_publish` / `read_agent_message` 一致），并在 `run-script-result-integrity.test.ts` 补充正向测试。
 
-### Wave 2：旗舰案例 1 — `obsidian-bastion`（待启动）
+### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中 · T+25m）
+- **实时遥测（T+25m）**：12 会话 / 251 轮 / 19.14M input tokens / **KV Cache 命中率 93.6%**（各 `implementation-engineer` 达 **95.5%–96.4%**，远超旧基线 87.2%）、**0 消息报错**；原生 `browser_session`/`browser_observe`/`browser_act`/`browser_eval`（得益于 Bug #1 修复）已实测 0 报错运行；主控正在整合 4 路并行提交（首笔核心提交 `0e0648c` 已并入 `master`）。
+
 

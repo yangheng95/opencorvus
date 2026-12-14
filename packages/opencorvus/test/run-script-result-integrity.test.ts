@@ -418,9 +418,18 @@ test("a script exceeding its declared call budget returns the exact execution er
 })
 
 test("unbound PTC tool diagnostics distinguish non-bridged top-level tools and mutation-gated tools from denied surface tools", () => {
-  const surface = Tool.executionSurface(["read", "edit", "read_agent_message", "run_script"], [])
+  const surface = Tool.executionSurface(
+    ["read", "edit", "read_agent_message", "artifact_search", "artifact_read", "run_script"],
+    [],
+  )
   expect(describeUnboundScriptTool("read_agent_message", { executionSurface: surface }, false)).toBe(
     "Tool 'read_agent_message' is not bridged inside run_script; invoke 'read_agent_message' directly as a top-level tool call.",
+  )
+  expect(describeUnboundScriptTool("artifact_search", { executionSurface: surface }, false)).toBe(
+    "Tool 'artifact_search' is not bridged inside run_script; invoke 'artifact_search' directly as a top-level tool call.",
+  )
+  expect(describeUnboundScriptTool("artifact_read", { executionSurface: surface }, false)).toBe(
+    "Tool 'artifact_read' is not bridged inside run_script; invoke 'artifact_read' directly as a top-level tool call.",
   )
   expect(describeUnboundScriptTool("edit", { executionSurface: surface }, false)).toBe(
     "Tool 'edit' requires allow_mutations: true inside run_script.",

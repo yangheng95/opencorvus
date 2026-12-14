@@ -224,17 +224,21 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     microCompactionProtected: false,
     ptcAccess: "none",
   },
+  // artifact_search and artifact_read emit turn-bound provenance references
+  // (al_*, ar_*) verified against persisted top-level tool parts in
+  // artifact-read-facts.ts and artifact-provenance-facts.ts; bridging them
+  // inside run_script produces unselectable references that fail downstream.
   artifact_search: {
     observationOnly: true,
     workspaceReadOnly: true,
     microCompactionProtected: false,
-    ptcAccess: "readonly",
+    ptcAccess: "none",
   },
   artifact_read: {
     observationOnly: true,
     workspaceReadOnly: true,
     microCompactionProtected: false,
-    ptcAccess: "readonly",
+    ptcAccess: "none",
   },
   artifact_select: {
     observationOnly: true,

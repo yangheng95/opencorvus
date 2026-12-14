@@ -5,6 +5,7 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { ensureGitProjectMetadata } from "../src/engine/git"
 import { Instance } from "../src/project/instance"
+import { InstanceBootstrap } from "../src/project/bootstrap"
 import { Worktree } from "../src/worktree"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -156,6 +157,34 @@ test("managed worktree merge materializes an exact parseable PDF in the primary 
       const document = await pdfjs.getDocument({ data: new Uint8Array(materialized) }).promise
       expect(document.numPages).toBe(1)
       await document.destroy()
+    },
+  })
+}, 120_000)
+
+test("bootstrapping a managed child worktree keeps it clean for merge_back when primary metadata is untracked", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    init: InstanceBootstrap,
+    fn: async () => {
+      const worktree = await Worktree.create({ name: `clean-bootstrap-${crypto.randomUUID().slice(0, 8)}` })
+      await Instance.provide({
+        directory: worktree.directory,
+        init: InstanceBootstrap,
+        fn: async () => {
+          const deliverable = path.join(worktree.directory, "src", "feature.ts")
+          await fs.mkdir(path.dirname(deliverable), { recursive: true })
+          await fs.writeFile(deliverable, "export const delivered = true\n")
+          await runGit(worktree.directory, ["add", "src/feature.ts"])
+          await runGit(worktree.directory, ["commit", "-m", "deliver feature"])
+        },
+      })
+
+      const merged = await Worktree.mergeSafely({ branch: worktree.branch, worktreeDir: worktree.directory })
+      expect(merged.status).toBe("merged")
+      expect((await fs.readFile(path.join(project.path, "src", "feature.ts"), "utf8")).trim()).toBe(
+        "export const delivered = true",
+      )
     },
   })
 }, 120_000)

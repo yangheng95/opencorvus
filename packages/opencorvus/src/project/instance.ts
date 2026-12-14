@@ -1138,10 +1138,18 @@ function needsProjectRefresh(ctx: Context) {
 
 async function bootstrapContext(ctx: Context, entry: CacheEntry, inits: readonly InstanceInit[]) {
   const lifecycleContext = { directory: ctx.directory, worktree: ctx.worktree, projectID: ctx.project.id }
-  // Project metadata upkeep runs inside the established project context.
+  // Project metadata upkeep targets the primary project root so opening a
+  // managed child worktree never dirties its branch with untracked control files
+  // that would block merge_back.
+  const managedWorktree =
+    ctx.project.worktree !== "/" &&
+    ProjectRuntimePaths.isManagedWorktreePath(
+      Filesystem.resolve(ctx.project.worktree),
+      Filesystem.resolve(ctx.directory),
+    )
   const { ensureGitProjectMetadata } = await import("@/engine/git-project-metadata")
   await ProjectOpenLifecycle.stage("engine.git.ensure-project-metadata", lifecycleContext, () =>
-    ensureGitProjectMetadata(),
+    ensureGitProjectMetadata(managedWorktree ? ctx.project.worktree : ctx.directory),
   )
   const { ExpertSquadRegistry } = await import("@/expert-squad/registry")
   await ProjectOpenLifecycle.stage("expert-squad.discover", lifecycleContext, async () => {

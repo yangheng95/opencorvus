@@ -119,21 +119,33 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     // makes the whole Project permanently unopenable.
     await registerStudioSubsystem("studio:terminal-profile", "terminalProfile", async () => {
       const { TerminalProfile } = await import("@/system-terminal/profile")
-      await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
-        try {
-          await TerminalProfile.ensureProjectDefaultProfile()
-        } catch (error) {
-          // A host without a resolvable shell is an explicit degraded terminal
-          // outcome. Config commit or runtime-settlement failures are not: they
-          // must fail this stage so Instance rollback remains the one cleanup
-          // authority instead of reporting a partially committed stage complete.
-          if (!(error instanceof TerminalProfile.ConfigError)) throw error
-          Log.Default.warn("default terminal profile unavailable; Project opens without one", {
-            ...lifecycleContext,
-            error: error.message,
-          })
-        }
-      })
+      const [{ ProjectRuntimePaths }, { Filesystem }] = await Promise.all([
+        import("./runtime-paths"),
+        import("@/util/filesystem"),
+      ])
+      const managedWorktree =
+        Instance.project.worktree !== "/" &&
+        ProjectRuntimePaths.isManagedWorktreePath(
+          Filesystem.resolve(Instance.project.worktree),
+          Filesystem.resolve(Instance.directory),
+        )
+      if (!managedWorktree) {
+        await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
+          try {
+            await TerminalProfile.ensureProjectDefaultProfile()
+          } catch (error) {
+            // A host without a resolvable shell is an explicit degraded terminal
+            // outcome. Config commit or runtime-settlement failures are not: they
+            // must fail this stage so Instance rollback remains the one cleanup
+            // authority instead of reporting a partially committed stage complete.
+            if (!(error instanceof TerminalProfile.ConfigError)) throw error
+            Log.Default.warn("default terminal profile unavailable; Project opens without one", {
+              ...lifecycleContext,
+              error: error.message,
+            })
+          }
+        })
+      }
       return { subsystem: "terminal-profile", TerminalProfile }
     })
     await registerStudioSubsystem("studio:channel-supervisor", "channelSupervisor", async () => {
