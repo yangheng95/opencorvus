@@ -1385,6 +1385,8 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
 连接、断开、授权启动及当前项目提示和资源读取先等待本项目已观察配置的运行态结算。具名操作以同一精确连接配置和代际执行，遇到操作中的配置更换返回 `MCPConnectionConfigurationChangedError`。
 Conversation capability catalog 由唯一 `mcp-config` owner 一次发布外部 configured server 与当前精确投影的 MCP tool 完整集合，重复 owner 继续失败关闭。`tool` 与 `mcp_tool` 是不同 canonical kind；跨类型搜索使用 `next_owner_kinds:["call_tool"]`，禁止 generic source merge、kind alias 或隐藏扩展。
 
+浏览器和桌面工具抛出的协议错误以命名错误进入共用工具失败链路。原始说明保留在 `message`，`data.canonical_error_metadata.code` 保存协议错误码。工作进程、宿主、持久化与模型重放使用同一条失败事实，原生调试上下文不进入错误元数据。已返回的动作批次按其 `completed_actions` 和 `failed_action` 分辨各步结果。
+
 ### Browser / Computer 按需操作指南
 
 `skill/builtin/browser-use/SKILL.md` 与 `skill/builtin/computer-use/SKILL.md` 是操作指南唯一源，沿现有 generated builtin payload 分发。Skill 元数据供能力发现使用，正文通过实际的 Skill 加载或 `browser_session(open)` / `computer_session(attach)` 结果自然进入上下文，不新增强制加载 gate。

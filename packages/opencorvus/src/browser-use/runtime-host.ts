@@ -51,6 +51,7 @@ const WORKER_BUILD_KEY_FILES = [
   "security.ts",
   "../util/accessibility-diff.ts",
   "../util/queue.ts",
+  "../../../util/src/error.ts",
 ]
 
 async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; packaged: boolean }> {

@@ -27,7 +27,7 @@ Use the 4 native Computer Use tools (`computer_session`, `computer_discover`, `c
    - Pass `session_id` plus `snapshot_id` (from window mode) or `observation_digest` (from desktop mode) verbatim from the latest observation.
    - Prefer the observed `element_token` for `click`, `double_click`, `right_click`, `set_value` and `type_text`. For `set_value` pass the target `pid`, control and `value` directly.
    - Use `delivery_mode: "background"` where supported. Only the three click actions, `type_text`, `press_key` and `hotkey` accept `delivery_mode`.
-   - Group predictable sequential actions into one `actions` array; stop the group before dialogs, mode transitions, or uncertain outcomes.
+   - Group predictable actions for one observed window. When switching windows, observe the new target and use a separate batch, including for `close_app`. Stop the group before dialogs, mode transitions, or uncertain outcomes.
    - Set `delivery_mode: "foreground"` for Windows clicks with modifiers, or when the target rejects background input. Use `bring_to_front` for an occluded target. Verify a modified click by reading the whole selection, including the items that should remain selected.
 
 ## Errors, Safety & Human Takeover

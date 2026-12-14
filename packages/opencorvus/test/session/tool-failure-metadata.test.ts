@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { BrowserUseError } from "@/browser-use/protocol"
+import { ComputerUseError } from "@/computer-use/protocol"
 import { ExaMcpFailure } from "@/tool/exa-mcp"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { Instance } from "@/project/instance"
@@ -7,6 +9,27 @@ import { Identifier } from "@/id/id"
 import { Database, eq } from "@/storage/db"
 import { ToolPartOutcomeTable } from "@/session/session.sql"
 import { memoryProject } from "../fixture/memory"
+
+test("native control failures retain their protocol codes and original messages through tool replay", () => {
+  const context = { originSite: "session.processor.tool-error", classification: "tool-execution" } as const
+  const cause = new Error("Driver diagnostic")
+  const cases = [
+    { toolName: "browser_act", error: new BrowserUseError("STALE_SNAPSHOT", "Observe the tab again.", { tab: "t1" }, { cause }) },
+    { toolName: "computer_act", error: new ComputerUseError("STALE_OBSERVATION", "Observe the window again.", { index: 0 }, { cause }) },
+  ]
+  for (const { toolName, error } of cases) {
+    const expected = toolName === "browser_act"
+      ? { code: "STALE_SNAPSHOT", message: "Observe the tab again." }
+      : { code: "STALE_OBSERVATION", message: "Observe the window again." }
+    const failure = toolFailureCauseFromUnknown({ ...context, error, data: { toolName } })
+    expect(failure).toEqual({
+      ...context, kind: "tool-execution", name: error.name, message: expected.message,
+      data: { toolName, canonical_error_metadata: { code: expected.code } },
+    })
+    expect(error.cause).toBe(cause)
+    expect(toolFailureCauseFromUnknown({ ...context, error: JSON.parse(JSON.stringify(failure)) })).toEqual(failure)
+  }
+})
 
 test("ordinary errors retain the explicit caller diagnostic record", () => {
   const failure = toolFailureCauseFromUnknown({

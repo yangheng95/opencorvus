@@ -1,3 +1,4 @@
+import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
 export const COMPUTER_USE_TOOL_IDS = [
@@ -63,15 +64,22 @@ export const ComputerErrorCodeSchema = z.enum([
 ])
 export type ComputerErrorCode = z.infer<typeof ComputerErrorCodeSchema>
 
-export class ComputerUseError extends Error {
-  override readonly name = "ComputerUseError"
+export class ComputerUseError extends NamedError.create("ComputerUseError", z.object({
+  code: ComputerErrorCodeSchema,
+  message: z.string(),
+})) {
   constructor(
-    readonly code: ComputerErrorCode,
+    code: ComputerErrorCode,
     message: string,
     readonly details: Record<string, unknown> = {},
     options?: ErrorOptions,
   ) {
-    super(message, options)
+    super({ code, message }, options)
+    this.message = message
+  }
+
+  get code() {
+    return this.data.code
   }
 }
 
@@ -292,7 +300,9 @@ export const ComputerActParamsSchema = z
     session_id: z.string().min(1),
     snapshot_id: z.string().min(1).optional(),
     observation_digest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-    actions: z.array(ComputerActionSchema).min(1).max(15),
+    actions: z.array(ComputerActionSchema).min(1).max(15).describe(
+      "One observation per batch. All window actions, including close_app, target that same window. Observe each other window before its own batch. Launching an app needs no observation.",
+    ),
     return_observe: z.enum(["diff", "tree", "screenshot", "none"]).default("diff"),
   })
   .strict()

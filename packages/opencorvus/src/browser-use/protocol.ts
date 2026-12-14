@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from "node:util"
+import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
 export const BROWSER_USE_TOOL_IDS = [
@@ -58,15 +59,23 @@ export const BrowserErrorCodeSchema = z.enum([
 ])
 export type BrowserErrorCode = z.infer<typeof BrowserErrorCodeSchema>
 
-export class BrowserUseError extends Error {
-  override readonly name = "BrowserUseError"
+export class BrowserUseError extends NamedError.create("BrowserUseError", z.object({
+  code: BrowserErrorCodeSchema,
+  message: z.string(),
+})) {
   constructor(
-    readonly code: BrowserErrorCode,
+    code: BrowserErrorCode,
     message: string,
     readonly details: Record<string, unknown> = {},
     options?: ErrorOptions,
   ) {
-    super(message, options)
+    super({ code, message }, options)
+    // The host reconstructs the worker's error. Preserve its message verbatim.
+    this.message = message
+  }
+
+  get code() {
+    return this.data.code
   }
 }
 
