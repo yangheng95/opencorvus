@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { ApiError, captureApiAuthority } from "../services/api"
 import {
   clearSessionInbox,
@@ -61,6 +61,7 @@ function describeInboxError(error: unknown, fallback: string): string {
 
 export function QueueDock(props: QueueDockProps) {
   const listID = createUniqueId()
+  let list: HTMLUListElement | undefined
   const [collapsed, setCollapsed] = createSignal(true)
   let focusEditorID: string | undefined
   const [mutatingID, setMutatingID] = createSignal<string | null>(null)
@@ -70,17 +71,37 @@ export function QueueDock(props: QueueDockProps) {
   const view = createMemo(() => sessionInboxView(props.sessionID))
   const nextStep = createMemo(() => view()?.nextStep ?? [])
   const nextTurn = createMemo(() => view()?.nextTurn ?? [])
+  const entries = createMemo(() => {
+    // Reconciliation may detach even a keyed row during a swap. Capture
+    // the focused range before the old order is replaced.
+    onCleanup(preserveEditorSelection)
+    return [...nextStep(), ...nextTurn()]
+  })
+
+  function preserveEditorSelection() {
+    const container = list
+    if (!container) return
+    const doc = container.ownerDocument
+    const editor = doc.activeElement
+    if (!(editor instanceof HTMLTextAreaElement) || !container.contains(editor)) return
+    const { id, selectionStart, selectionEnd, selectionDirection } = editor
+    queueMicrotask(() => {
+      if (!container.isConnected || doc.activeElement !== doc.body) return
+      const current = doc.getElementById(id)
+      if (!(current instanceof HTMLTextAreaElement) || !container.contains(current) || current.disabled) return
+      current.focus({ preventScroll: true })
+      current.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
+    })
+  }
+
   const edits = () => sessionInboxEdits(props.sessionID)
   const unsent = createMemo(() => {
-    const pending = new Set([...nextStep(), ...nextTurn()].map((entry) => entry.id))
+    const pending = new Set(entries().map((entry) => entry.id))
     return edits().filter((edit) => !pending.has(edit.id))
   })
   const pendingSubmissions = createMemo(() => {
     const admittedRequestIDs = new Set<string>()
-    for (const item of nextStep()) {
-      if (item.requestID) admittedRequestIDs.add(item.requestID)
-    }
-    for (const item of nextTurn()) {
+    for (const item of entries()) {
       if (item.requestID) admittedRequestIDs.add(item.requestID)
     }
     return sessionPendingInboxSubmissions(props.sessionID).filter(
@@ -88,9 +109,9 @@ export function QueueDock(props: QueueDockProps) {
     )
   })
 
-  const totalCount = createMemo(() => nextStep().length + nextTurn().length + pendingSubmissions().length)
-  const parked = createMemo(() => Boolean(view()?.parked && (nextStep().length > 0 || nextTurn().length > 0)))
-  const movable = createMemo(() => parked() ? [...nextStep(), ...nextTurn()] : nextTurn())
+  const totalCount = createMemo(() => entries().length + pendingSubmissions().length)
+  const parked = createMemo(() => Boolean(view()?.parked && entries().length))
+  const movable = createMemo(() => parked() ? entries() : nextTurn())
   const running = createMemo(() => props.busy && !parked())
   const canMutate = createMemo(() => !props.disabled && Boolean(props.sessionID && props.directory))
   const anyActionBusy = createMemo(() => mutatingID() !== null || bulkBusy() !== null)
@@ -243,7 +264,8 @@ export function QueueDock(props: QueueDockProps) {
     )
   }
 
-  function renderEntryRow(entry: SessionInboxEntry, lane: "next_step" | "next_turn", indexInLane: () => number) {
+  function renderEntryRow(entry: SessionInboxEntry, index: () => number) {
+    const lane = entry.lane
     const editing = () => edits().find((item) => item.id === entry.id)
     const isEditing = () => Boolean(editing())
     const conflict = createMemo(() => {
@@ -257,7 +279,7 @@ export function QueueDock(props: QueueDockProps) {
     const showSteerAction = () => lane === "next_turn" && running() && Boolean(view()?.capabilities.steer)
     const showSendNowAction = () => parked()
     const showMoveActions = () => (parked() || lane === "next_turn") && movable().length > 1
-    const moveIndex = () => indexInLane() + (parked() && lane === "next_turn" ? nextStep().length : 0)
+    const moveIndex = () => index() - (parked() ? 0 : nextStep().length)
     function moveBy(offset: -1 | 1) {
       const toIndex = moveIndex() + offset
       const neighbor = movable()[toIndex]
@@ -360,6 +382,7 @@ export function QueueDock(props: QueueDockProps) {
               </div>
             </Show>
             <textarea
+              id={`${listID}-edit-${entry.id}`}
               rows={3}
               class="oc-queue-dock__editor"
               data-ui="queue-dock-inline-editor"
@@ -626,7 +649,7 @@ export function QueueDock(props: QueueDockProps) {
             )}
           </Show>
 
-          <ul id={listID} class="oc-queue-dock__list" hidden={!listVisible()}>
+          <ul ref={list} id={listID} class="oc-queue-dock__list" hidden={!listVisible()}>
             <Show when={listVisible()}>
               <For each={unsent()}>
                 {(edit) => {
@@ -674,12 +697,7 @@ export function QueueDock(props: QueueDockProps) {
                   )
                 }}
               </For>
-              <For each={nextStep()}>
-                {(entry, index) => renderEntryRow(entry, "next_step", index)}
-              </For>
-              <For each={nextTurn()}>
-                {(entry, index) => renderEntryRow(entry, "next_turn", index)}
-              </For>
+              <For each={entries()}>{renderEntryRow}</For>
               <For each={pendingSubmissions()}>
                 {(pending) => (
                   <li class="oc-queue-dock__row oc-queue-dock__row--pending" data-lane={pending.lane}>

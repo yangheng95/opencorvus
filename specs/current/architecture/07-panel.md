@@ -2389,7 +2389,9 @@ For a running Session the queue total includes messages awaiting the next
 step of the current turn. Only later turns can be reordered during execution.
 When paused, every pending row can move within the displayed resume order.
 Each arrow identifies its neighbor so that a concurrent change can be shown
-for review before retrying. Moving a row leaves the queue paused.
+for review before retrying. Moving a row leaves the queue paused. When another
+view reorders messages, the focused inline editor keeps its text selection
+with the same queued message, including moves across the old lane boundary.
 The row action names the selected message as the first to send
 and makes clear that the remaining queue resumes too. A stationary pointer
 over a replaced row action does not open the new action's tooltip.
