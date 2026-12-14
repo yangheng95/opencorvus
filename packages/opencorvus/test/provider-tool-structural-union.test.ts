@@ -16,6 +16,54 @@ const target = z
   .strict()
 const input = z.union([target.extend({ content: z.string() }), target.extend({ attachmentUrl: z.string() })])
 
+test("one original schema serves repeated strict inputs while each invocation validates its own value", async () => {
+  const strict = { id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } as Provider.Model
+  const loose = { id: "other", providerID: "other", api: { id: "other", npm: "@ai-sdk/openai-compatible" } } as Provider.Model
+  const conversions: string[] = []
+  const declaration = (kind: string) => ({
+    "~standard": {
+      version: 1, vendor: "receipt",
+      jsonSchema: {
+        input() {
+          conversions.push(kind)
+          return { anyOf: [
+            { type: "object", properties: { kind: { const: kind }, note: { type: "string" } }, required: ["kind"] },
+            { type: "object", properties: { kind: { const: "count" }, count: { type: "integer" } }, required: ["kind", "count"] },
+          ] }
+        },
+      },
+      validate: async (value: unknown) => ({ value: { kind, input: value } }),
+    },
+  })
+  const source = declaration("read")
+  const prepared = ProviderSchema.input(strict, source)
+  const args = { operation: { kind: "read", note: null } }
+  expect(await prepared.validate!(args)).toEqual({ success: true, value: { kind: "read", input: { kind: "read" } } })
+  expect(await prepared.validate!({ operation: { kind: "count", count: 3 } })).toEqual({
+    success: true, value: { kind: "read", input: { kind: "count", count: 3 } },
+  })
+  expect(ProviderSchema.materializeInput(strict, source, args)).toEqual({ kind: "read" })
+  expect(ProviderSchema.materializeInput(loose, source, args)).toEqual(args)
+  expect(materializeToolExecutionInput(declaration("write"), { operation: { kind: "write", note: null } })).toEqual({ kind: "write" })
+  expect(conversions).toEqual(["read", "write"])
+})
+
+test("a lazy tool uses the current declaration at each binding and retains its own validation rules", async () => {
+  const model = {
+    id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
+  } as Provider.Model
+  const optional = z.object({ note: z.string().optional() })
+  const nullable = z.object({ note: z.string().nullable() })
+  let allowNull = false
+  const lazy = () => allowNull ? asSchema(nullable) : asSchema(optional)
+  const first = ProviderSchema.input(model, lazy)
+  allowNull = true
+  const second = ProviderSchema.input(model, lazy)
+  expect(await first.validate!({ note: null })).toEqual({ success: true, value: {} })
+  expect(await second.validate!({ note: null })).toEqual({ success: true, value: { note: null } })
+  expect(ProviderSchema.materializeInput(model, lazy, { note: null })).toEqual({ note: null })
+})
+
 test("materializes both uniquely shaped object branches through the root Provider envelope", () => {
   const providerValues = [
     { operation: { filePath: "/project/report.txt", content: "Report", note: null } },

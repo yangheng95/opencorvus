@@ -1,32 +1,25 @@
-import { asSchema, jsonSchema, type Schema } from "ai"
+import { jsonSchema, type Schema } from "ai"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import z from "zod"
 import type { Provider } from "./provider"
 import { ProviderTransform } from "./transform"
 import { requiresOpenAIStrictToolSchema } from "./strict-tool-schema"
-import { materializeToolExecutionInput } from "./tool-execution-input"
+import { canonicalToolInputSchema, materializeToolExecutionInput } from "./tool-execution-input"
 
 const STRICT_ROOT_UNION_ENVELOPE_KEY = "operation"
 
 export namespace ProviderSchema {
   export function input(model: Provider.Model, inputSchema: unknown): Schema<unknown> {
-    const rawJsonSchema = asSchema(inputSchema as never).jsonSchema
+    const canonical = canonicalToolInputSchema(inputSchema)
+    const rawJsonSchema = canonical.jsonSchema
     if (isPromiseLike(rawJsonSchema)) {
       throw new Error("provider schema normalization requires a synchronous JSON Schema")
     }
     const enveloped = requiresStrictRootUnionEnvelope(model, rawJsonSchema)
     const providerJsonSchema = enveloped ? strictRootUnionEnvelope(rawJsonSchema) : rawJsonSchema
-    const canonical = asSchema(inputSchema as never) as {
-      validate?: (
-        value: unknown,
-      ) =>
-        | { success: true; value: unknown }
-        | { success: false; error: Error }
-        | Promise<{ success: true; value: unknown } | { success: false; error: Error }>
-    }
     return jsonSchema(normalize(model, providerJsonSchema), {
       async validate(value) {
-        const materialized = materializeInput(model, inputSchema, value)
+        const materialized = materializeInput(model, canonical, value)
         if (typeof canonical.validate !== "function") return { success: true, value: materialized }
         return canonical.validate(materialized)
       },
@@ -40,11 +33,12 @@ export namespace ProviderSchema {
    * the original schema remains the sole branch validator and runtime ABI.
    */
   export function materializeInput(model: Provider.Model, inputSchema: unknown, value: unknown): unknown {
-    const rawJsonSchema = asSchema(inputSchema as never).jsonSchema
+    const canonical = canonicalToolInputSchema(inputSchema)
+    const rawJsonSchema = canonical.jsonSchema
     if (isPromiseLike(rawJsonSchema)) {
       throw new Error("provider schema materialization requires a synchronous JSON Schema")
     }
-    return requiresOpenAIStrictToolSchema(model) ? materializeToolExecutionInput(inputSchema, value) : value
+    return requiresOpenAIStrictToolSchema(model) ? materializeToolExecutionInput(canonical, value) : value
   }
 
   export function output<T extends z.ZodType>(model: Provider.Model, schema: T): Schema<z.infer<T>> {

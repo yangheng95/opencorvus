@@ -1,8 +1,23 @@
-import { asSchema } from "ai"
+import { asSchema, type Schema } from "ai"
 import { schemaAcceptsValue, schemaAllowsNull } from "./schema-nullability"
 
+const declarations = new WeakMap<object, Schema<unknown>>()
+
+/** Standard Schema conversion allocates a new JSON root per wrapper. Keep that
+ * root with its declaration so projection and execution reuse the same validators. */
+export function canonicalToolInputSchema(inputSchema: unknown): Schema<unknown> {
+  if (!inputSchema || typeof inputSchema !== "object" || !("~standard" in inputSchema)) {
+    return asSchema(inputSchema as never)
+  }
+  const cached = declarations.get(inputSchema)
+  if (cached) return cached
+  const schema = asSchema(inputSchema as never)
+  declarations.set(inputSchema, schema)
+  return schema
+}
+
 export function materializeToolExecutionInput(inputSchema: unknown, args: unknown): unknown {
-  const rawJsonSchema = asSchema(inputSchema as never).jsonSchema
+  const rawJsonSchema = canonicalToolInputSchema(inputSchema).jsonSchema
   return materializeFromJsonSchema(rawJsonSchema, unwrapRootUnionEnvelope(rawJsonSchema, args), rawJsonSchema)
 }
 

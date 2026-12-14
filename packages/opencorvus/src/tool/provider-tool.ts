@@ -2,6 +2,7 @@ import { asSchema, InvalidToolInputError, type Tool as AITool, type ToolExecutio
 import { copyMcpAppToolBinding } from "@/mcp/app-binding"
 import type { Provider } from "@/provider/provider"
 import { ProviderSchema } from "@/provider/schema"
+import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { Message } from "@/session/message"
 import { RequestBudget } from "@/session/request-budget"
 import { copyToolCoordinationBindings } from "@/tool/execution-mode"
@@ -56,14 +57,11 @@ async function materializeProviderToolExecutionInput(input: {
   inputSchema: unknown
   args: unknown
 }): Promise<unknown> {
-  type ValidationResult = { success: true; value: unknown } | { success: false; error: unknown }
-  const schema = asSchema(input.inputSchema as never) as {
-    validate?: (args: unknown) => Promise<ValidationResult>
-  }
-  const args = materializeProviderToolInput(input.name, input.model, input.inputSchema, input.args)
+  const schema = canonicalToolInputSchema(input.inputSchema)
+  const args = materializeProviderToolInput(input.name, input.model, schema, input.args)
   if (typeof schema.validate !== "function") return args
 
-  let result: ValidationResult
+  let result: Awaited<ReturnType<typeof schema.validate>>
   try {
     result = await schema.validate(args)
   } catch (err) {
