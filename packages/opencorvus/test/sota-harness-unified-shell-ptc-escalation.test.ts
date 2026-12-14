@@ -35,6 +35,8 @@ import type { Message } from "@/session/message"
 import { composeSystemPrompt } from "@/session/prompt-assembler"
 import { SessionProcessor } from "@/session/processor"
 import { SystemPrompt } from "@/session/system"
+import { SessionRuntimeContext } from "@/session/runtime-context"
+import { Database } from "@/storage/db"
 import {
   buildPersistentPowerShellWorkerScript,
   detectPersistentShellFlavor,
@@ -238,30 +240,31 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
         })
 
         const surfaceTurn1 = buildSurface(visibleChatSkillNames([m1]))
-        const turn1Skills = await SystemPrompt.sessionSkills(codingAgent!, {
+        const turn1Skills = SystemPrompt.sessionSkills({
           sessionID: session.id,
           surface: surfaceTurn1,
         })
         expect(turn1Skills.stable).toContain("- alpha-guide: Alpha domain guide")
-        expect(turn1Skills.newlyMounted).toEqual([])
+        Database.immediateTransaction((db) => turn1Skills.commitBaseline!(db))
 
         const surfaceTurn2 = buildSurface(visibleChatSkillNames([m1, m2]))
-        const turn2Skills = await SystemPrompt.sessionSkills(codingAgent!, {
+        const turn2Skills = SystemPrompt.sessionSkills({
           sessionID: session.id,
           surface: surfaceTurn2,
         })
         expect(turn2Skills.stable).toBe(turn1Skills.stable)
-        expect(turn2Skills.newlyMounted).toEqual([])
+        expect(turn2Skills.currentEntries).toEqual(turn2Skills.baselineEntries)
 
         // Simulate full process restart: durable SessionEventLog baseline keeps `system[0]` byte-identical!
         SystemPrompt.clearSession(session.id)
         const surfaceTurn3 = buildSurface(visibleChatSkillNames([m1, m2, m3]))
-        const turn3Skills = await SystemPrompt.sessionSkills(codingAgent!, {
+        const turn3Skills = SystemPrompt.sessionSkills({
           sessionID: session.id,
           surface: surfaceTurn3,
         })
         expect(turn3Skills.stable).toBe(turn1Skills.stable)
-        expect(turn3Skills.newlyMounted).toEqual([{ name: "beta-guide", description: "Beta domain guide" }])
+        expect(SessionRuntimeContext.diffSkillCatalog(turn3Skills.baselineEntries, turn3Skills.currentEntries).added)
+          .toEqual(["beta-guide"])
 
         const runtimeAgent = sessionRuntimeFromNativeAgent(codingAgent!)
         const fakeModel = makeFakeModel({

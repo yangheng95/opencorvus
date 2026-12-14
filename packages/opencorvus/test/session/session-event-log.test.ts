@@ -33,8 +33,13 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         const checkpoint = (id: string) => SessionEventLog.append({
           sessionID: id, kind: "compaction_checkpoint", refID: Identifier.ascending("part"), payload: {},
         })
-        const save = (agent: string, name: string) => SessionRuntimeContext.saveSkillSurfaceBaseline({
-          sessionID, agent, toolID: "skill", baselineNames: [name], stableSection: name,
+        // Imported history can contain multiple baseline receipts from an earlier process.
+        const save = (agent: string, name: string) => SessionEventLog.append({
+          sessionID, kind: "session_control", refID: `${agent}:skill`,
+          payload: {
+            control_kind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, agent, tool_id: "skill",
+            baseline_names: [name], stable_section: name,
+          },
         })
         const read = () => SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, "coding", "skill")
         save("coding", "initial")

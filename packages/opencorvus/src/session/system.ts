@@ -17,7 +17,6 @@ import type { ResolvedSkillSurface } from "@/skill/surface"
 
 import PROMPT_SYSTEM from "./prompt/system.txt"
 import type { Provider } from "@/provider/provider"
-import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 
 function platformName(): string {
   switch (process.platform) {
@@ -131,18 +130,6 @@ export namespace SystemPrompt {
     },
     "session-system-calendar",
   )
-  interface FrozenSessionSkillsSnapshot {
-    readonly stableSection: string | undefined
-    readonly baselineNames: ReadonlySet<string>
-    readonly baselineEntries: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[]
-  }
-  const sessionSkillsState = createInstanceState(
-    () => new Map<string, FrozenSessionSkillsSnapshot>(),
-    async (snapshots) => {
-      snapshots.clear()
-    },
-    "session-system-skills",
-  )
 
   function latestPrefixPayload(sessionID: string) {
     return SessionEventLog.listAfterLatestKind(sessionID, {
@@ -197,11 +184,6 @@ export namespace SystemPrompt {
     }
     for (const { state: calendars } of sessionCalendarState.inspectAll()) {
       calendars.delete(sessionID)
-    }
-    for (const { state: skillSnapshots } of sessionSkillsState.inspectAll()) {
-      for (const key of Array.from(skillSnapshots.keys())) {
-        if (key.startsWith(prefix)) skillSnapshots.delete(key)
-      }
     }
     MemoryInjection.clearSession(sessionID)
     InstructionPrompt.clearSession(sessionID)
@@ -324,20 +306,15 @@ export namespace SystemPrompt {
     return [rendered]
   }
 
-  export async function skills(
-    _agent: SessionAgentRuntime,
-    input: { surface: ResolvedSkillSurface },
-  ): Promise<string | undefined> {
-    const surface = input.surface
+  function renderSkillSection(
+    surface: ResolvedSkillSurface,
+    compatible: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[],
+  ): string | undefined {
     if (!surface.tool_available) return
     const mission = surface.family === "mission"
     const toolID = surface.tool_id
     const directive = mission ? "mission" : "skill"
     const label = mission ? "Mission Skill" : "Skill"
-    const compatible = surface.skills
-      .filter((skill) => skill.enabled)
-      .slice()
-      .sort((left, right) => left.name.localeCompare(right.name))
     const skillRows =
       compatible.length === 0
         ? ["- none: No enabled skills are currently mounted for this agent in this turn."]
@@ -361,106 +338,25 @@ export namespace SystemPrompt {
     ].join("\n")
   }
 
-  /**
-   * Freeze the initial `<available_skills>` section per `(sessionID, agent, tool_id)` inside
-   * immutable `system[0]` (and persist the structured baseline into `SessionEventLog` so it
-   * survives process restarts until the next compaction checkpoint). Returns both `baselineEntries`
-   * and live `currentEntries` so `SessionLoop` compares against the latest visible catalog in
-   * conversation history and emits a full-replacement `<available_skills_update>` whenever skills
-   * are added, removed, disabled, re-enabled, updated, or emptied.
-   */
-  export async function sessionSkills(
-    agent: SessionAgentRuntime,
-    input: { sessionID?: string; surface: ResolvedSkillSurface; deferPersistBaseline?: boolean },
-  ): Promise<{
-    stable?: string
-    baselineEntries: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[]
-    currentEntries: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[]
-    toolAvailable: boolean
-    newlyMounted: Array<{ name: string; description: string }>
-    commitBaseline?: () => void
-  }> {
-    const surface = input.surface
-    const compatible = surface.tool_available
-      ? SessionRuntimeContext.normalizeSkillCatalogEntries(
-          surface.skills
-            .filter((skill) => skill.enabled)
-            .map((skill) => ({ name: skill.name, description: skill.description })),
-        )
-      : []
-    if (!input.sessionID) {
-      return {
-        stable: surface.tool_available ? await skills(agent, { surface }) : undefined,
-        baselineEntries: compatible,
-        currentEntries: compatible,
-        toolAvailable: surface.tool_available,
-        newlyMounted: [],
-      }
+  /** Preparing a request only reads the current window. The first accepted reply freezes its catalog. */
+  export function sessionSkills({ sessionID, surface }: { sessionID: string; surface: ResolvedSkillSurface }) {
+    const currentEntries = SessionRuntimeContext.normalizeSkillCatalogEntries(
+      surface.tool_available ? surface.skills.filter((skill) => skill.enabled) : [],
+    )
+    const { agent, tool_id: toolID, tool_available: toolAvailable } = surface
+    const baseline = SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, agent, toolID)
+    if (baseline) {
+      return { stable: baseline.stableSection, baselineEntries: baseline.baselineEntries, currentEntries, toolAvailable }
     }
-    const cacheKey = `${input.sessionID}\0${surface.agent}\0${surface.tool_id}`
-    const snapshots = sessionSkillsState()
-    let existing = snapshots.get(cacheKey)
-    if (existing) {
-      snapshots.delete(cacheKey)
-      snapshots.set(cacheKey, existing)
-    } else {
-      const persisted = SessionRuntimeContext.loadSkillSurfaceBaseline(input.sessionID, surface.agent, surface.tool_id)
-      if (persisted) {
-        existing = persisted
-        snapshots.set(cacheKey, existing)
-        while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
-          const oldest = snapshots.keys().next().value
-          if (!oldest) break
-          snapshots.delete(oldest)
-        }
-      } else {
-        const stableSection = surface.tool_available ? await skills(agent, { surface }) : undefined
-        const baselineList = compatible.map((item) => item.name)
-        const nextBaseline: FrozenSessionSkillsSnapshot = {
-          stableSection,
-          baselineNames: new Set(baselineList),
-          baselineEntries: compatible,
-        }
-        const sessionID = input.sessionID
-        const commitBaseline = () => {
-          SessionRuntimeContext.saveSkillSurfaceBaseline({
-            sessionID,
-            agent: surface.agent,
-            toolID: surface.tool_id,
-            baselineNames: baselineList,
-            baselineEntries: compatible,
-            stableSection,
-          })
-          snapshots.set(cacheKey, nextBaseline)
-          while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
-            const oldest = snapshots.keys().next().value
-            if (!oldest) break
-            snapshots.delete(oldest)
-          }
-        }
-        if (input.deferPersistBaseline) {
-          return {
-            stable: stableSection,
-            baselineEntries: compatible,
-            currentEntries: compatible,
-            toolAvailable: surface.tool_available,
-            newlyMounted: [],
-            commitBaseline,
-          }
-        }
-        commitBaseline()
-        existing = nextBaseline
-      }
-    }
-    const newlyMounted = compatible
-      .filter((item) => !existing!.baselineNames.has(item.name))
-      .map((item) => ({ name: item.name, description: item.description }))
+    const stable = renderSkillSection(surface, currentEntries)
     return {
-      stable: existing.stableSection,
-      baselineEntries: existing.baselineEntries,
-      currentEntries: compatible,
-      toolAvailable: surface.tool_available,
-      newlyMounted,
+      stable,
+      baselineEntries: currentEntries,
+      currentEntries,
+      toolAvailable,
+      commitBaseline: (db: Database.TxOrDb) => SessionRuntimeContext.commitSkillSurfaceBaseline(db, {
+        sessionID, agent, toolID, stableSection: stable, baselineEntries: currentEntries,
+      }),
     }
   }
 }

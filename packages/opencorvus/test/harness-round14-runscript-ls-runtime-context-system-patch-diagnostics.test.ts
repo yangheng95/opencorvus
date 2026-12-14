@@ -4,7 +4,6 @@ import { jsonSchema } from "ai"
 import { Database } from "../src/storage/db"
 import fs from "node:fs/promises"
 import path from "node:path"
-import type { SessionAgentRuntime } from "../src/agent/session-agent-runtime"
 import { CapabilityRules } from "../src/capability/rules"
 import { CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS } from "../src/capability/routine-tools"
 import { Identifier } from "../src/id/id"
@@ -13,6 +12,7 @@ import { Session } from "../src/session"
 import { analyzeMessages } from "../src/session/context-diagnostics"
 import { SessionEventLog } from "../src/session/event-log"
 import type { Message } from "../src/session/message"
+import { MessageStore } from "../src/session/message-store"
 import { RequestBudget } from "../src/session/request-budget"
 import { SessionRuntimeContext } from "../src/session/runtime-context"
 import { SystemPrompt } from "../src/session/system"
@@ -62,7 +62,7 @@ function makeSkillSurface(skills: Array<{ name: string; description: string; ena
   } as unknown as ResolvedSkillSurface
 }
 
-describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Windows POSIX Tree, SQL Skill Baseline Pushdown, SystemPrompt True LRU & Slim Policy, ApplyPatchTool Windows Path & Zero-Alloc Diagnostics", () => {
+describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Windows POSIX Tree, SQL Skill Baseline Pushdown, SystemPrompt Baselines & Skill Policy, ApplyPatchTool Windows Path & Zero-Alloc Diagnostics", () => {
   test("R14-1: RunScriptTool coerces timeout_ms, safely bounds BigInt/circular RPC responses, and executes repeated bridged RPC calls cleanly", async () => {
     expect(MAX_PTC_RPC_RESPONSE_CHARS).toBe(512 * 1024)
 
@@ -184,15 +184,14 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "R14 Baseline Pushdown" })
 
-        const savedPre = SessionRuntimeContext.saveSkillSurfaceBaseline({
-          sessionID: session.id,
-          agent: "coding",
-          toolID: "skill",
-          baselineNames: ["pre-skill"],
-          baselineEntries: [{ name: "pre-skill", description: "Before compaction" }],
-          stableSection: "## Skill Policy\n- pre-skill: Before compaction",
+        const save = (name: string, description: string) => Database.immediateTransaction((db) => {
+          SessionRuntimeContext.commitSkillSurfaceBaseline(db, {
+            sessionID: session.id, agent: "coding", toolID: "skill",
+            baselineEntries: [{ name, description }],
+            stableSection: `## Skill Policy\n- ${name}: ${description}`,
+          })
         })
-        expect(savedPre).toBe(true)
+        save("pre-skill", "Before compaction")
 
         SessionEventLog.append({
           sessionID: session.id,
@@ -201,15 +200,7 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
           payload: { summary: "compacted" },
         })
 
-        const savedPost = SessionRuntimeContext.saveSkillSurfaceBaseline({
-          sessionID: session.id,
-          agent: "coding",
-          toolID: "skill",
-          baselineNames: ["post-skill"],
-          baselineEntries: [{ name: "post-skill", description: "After compaction" }],
-          stableSection: "## Skill Policy\n- post-skill: After compaction",
-        })
-        expect(savedPost).toBe(true)
+        save("post-skill", "After compaction")
 
         const loaded = SessionRuntimeContext.loadSkillSurfaceBaseline(session.id, "coding", "skill")
         expect(loaded?.baselineEntries).toEqual([{ name: "post-skill", description: "After compaction" }])
@@ -251,25 +242,28 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
     })
   })
 
-  test("R14-4: SystemPrompt renders compact sorted skills policy and refreshes the sessionSkills cache on hits", async () => {
-    await using project = await memoryProject("r14-system-lru")
+  test("R14-4: SystemPrompt renders sorted policy from the committed catalog and refreshes after compaction", async () => {
+    await using project = await memoryProject("r14-skill-baseline")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const dummyAgent = { name: "coding" } as unknown as SessionAgentRuntime
-        const standardText = await SystemPrompt.skills(dummyAgent, {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Skill catalog" })
+        const initial = SystemPrompt.sessionSkills({
+          sessionID,
           surface: makeSkillSurface([
             { name: "zeta", description: "Zeta flow" },
             { name: "alpha", description: "Alpha flow" },
           ]),
         })
+        const standardText = initial.stable
         expect(standardText).toBeDefined()
         expect(standardText!).toContain("## Skill Policy")
         expect(standardText!).toContain('@skill("<exact-name>")')
         expect(standardText!).toContain("<available_skills>\n- alpha: Alpha flow\n- zeta: Zeta flow\n</available_skills>")
         expect(standardText!.length).toBeLessThan(900)
 
-        const missionText = await SystemPrompt.skills(dummyAgent, {
+        const { stable: missionText } = SystemPrompt.sessionSkills({
+          sessionID,
           surface: makeSkillSurface([{ name: "brief", description: "Mission brief" }], "mission"),
         })
         expect(missionText).toBeDefined()
@@ -277,34 +271,44 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         expect(missionText!).toContain('@mission("<exact-name>")')
         expect(missionText!).toContain("<available_skills>\n- brief: Mission brief\n</available_skills>")
 
-        // Verify true LRU refresh on sessionSkills: hit s0 before inserting s256 so s0 retains frozen baseline.
-        const initialSurface = makeSkillSurface([{ name: "pinned-zero", description: "Zero baseline" }])
-        const changedSurface = makeSkillSurface([{ name: "changed-zero", description: "Updated catalog" }])
-        await SystemPrompt.sessionSkills(dummyAgent, { sessionID: "skills-lru-0", surface: initialSurface })
-        for (let i = 1; i < 256; i += 1) {
-          await SystemPrompt.sessionSkills(dummyAgent, {
-            sessionID: `skills-lru-${i}`,
-            surface: makeSkillSurface([{ name: `skill-${i}`, description: `Desc ${i}` }]),
-          })
+        const surface = makeSkillSurface([{ name: "alpha", description: "Updated" }])
+        const competing = SystemPrompt.sessionSkills({ sessionID, surface })
+        const queued = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "user", pendingDelivery: true,
+          time: { created: Date.now() }, agent: "coding", model: { providerID: "p", modelID: "m" },
+        })
+        const reply: Message.Assistant = {
+          id: Identifier.ascending("message"), sessionID, role: "assistant", author: "coding",
+          parentID: queued.id, acceptedInputMessageIDs: [queued.id], time: { created: Date.now() + 1 },
+          agent: "coding", providerID: "p", modelID: "m", path: { cwd: project.path, root: project.path },
+          cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         }
-        // Hit skills-lru-0 to promote it to MRU
-        const refreshedHit = await SystemPrompt.sessionSkills(dummyAgent, {
-          sessionID: "skills-lru-0",
-          surface: changedSurface,
+        await expect(Session.beginAssistantReplyWithCommit(reply, (db) => {
+          initial.commitBaseline!(db)
+          throw new Error("abort acceptance")
+        })).rejects.toThrow("abort acceptance")
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(1)
+        expect(SystemPrompt.sessionSkills({ sessionID, surface }).baselineEntries).toEqual(competing.currentEntries)
+        Database.immediateTransaction((db) => initial.commitBaseline!(db))
+        await expect(Session.beginAssistantReplyWithCommit(reply, competing.commitBaseline!))
+          .rejects.toThrow(`Skill baseline changed before reply admission for ${sessionID} (coding, skill)`)
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(1)
+        await Session.beginAssistantReplyWithCommit(reply, initial.commitBaseline!)
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+        expect(await MessageStore.get({ sessionID, messageID: reply.id })).toMatchObject({
+          info: { id: reply.id, acceptedInputMessageIDs: [queued.id] },
         })
-        expect(refreshedHit.baselineEntries.map((e) => e.name)).toEqual(["pinned-zero"])
-
-        // Insert 257th session to trigger eviction of skills-lru-1 (not skills-lru-0)
-        await SystemPrompt.sessionSkills(dummyAgent, {
-          sessionID: "skills-lru-256",
-          surface: makeSkillSurface([{ name: "skill-256", description: "Desc 256" }]),
+        const active = SystemPrompt.sessionSkills({ sessionID, surface })
+        expect(active.stable).toBe(standardText)
+        expect(SessionRuntimeContext.diffSkillCatalog(active.baselineEntries, active.currentEntries)).toEqual({
+          changed: true, updated: ["alpha"], removed: ["zeta"], added: [],
         })
-        const survived = await SystemPrompt.sessionSkills(dummyAgent, {
-          sessionID: "skills-lru-0",
-          surface: changedSurface,
-        })
-        expect(survived.baselineEntries.map((e) => e.name)).toEqual(["pinned-zero"])
-        expect(survived.newlyMounted.map((e) => e.name)).toEqual(["changed-zero"])
+        const rows = SessionEventLog.list(sessionID, { kinds: ["session_control"] })
+        expect(rows.map((row) => row.payload.baseline_names)).toEqual([["alpha", "zeta"]])
+        SessionEventLog.append({ sessionID, kind: "compaction_checkpoint", refID: "checkpoint", payload: {} })
+        const refreshed = SystemPrompt.sessionSkills({ sessionID, surface })
+        expect(refreshed.stable).toContain("- alpha: Updated")
+        expect(refreshed.baselineEntries).toEqual(active.currentEntries)
       },
     })
   })

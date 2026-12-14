@@ -252,9 +252,12 @@ describe("global KV prompt cache prefix architecture", () => {
         SystemPrompt.clearSession("ses_freeze_1")
         expect(await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })).toEqual(envTurn1)
 
-        const unsortedSkills = await SystemPrompt.skills({} as any, {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Sorted skills" })
+        const { stable: unsortedSkills } = SystemPrompt.sessionSkills({
+          sessionID,
           surface: {
-            family: "skill",
+            agent: "coding",
+            family: "standard",
             tool_id: "skill",
             tool_available: true,
             skills: [
@@ -264,12 +267,7 @@ describe("global KV prompt cache prefix architecture", () => {
             ],
           } as any,
         })
-        const alphaIdx = unsortedSkills!.indexOf("- alpha-skill:")
-        const midIdx = unsortedSkills!.indexOf("- mid-skill:")
-        const zetaIdx = unsortedSkills!.indexOf("- zeta-skill:")
-        expect(alphaIdx).toBeGreaterThan(-1)
-        expect(alphaIdx).toBeLessThan(midIdx)
-        expect(midIdx).toBeLessThan(zetaIdx)
+        expect(unsortedSkills).toContain("- alpha-skill: First\n- mid-skill: Middle\n- zeta-skill: Last")
       },
     })
   })

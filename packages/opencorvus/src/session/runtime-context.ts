@@ -12,7 +12,6 @@ import { SessionEventLog } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 
-const SKILL_SURFACE_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
 const MEMORY_BASELINE = "project_memory_baseline" as const
 const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates" as const
 
@@ -26,7 +25,7 @@ function utcOffset(now: Date): string {
 }
 
 export namespace SessionRuntimeContext {
-  export const SKILL_BASELINE_CONTROL_KIND = SKILL_SURFACE_BASELINE_CONTROL_KIND
+  export const SKILL_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
 
   export function formatCalendar(now = new Date()): string {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
@@ -657,7 +656,6 @@ export namespace SessionRuntimeContext {
 
   export interface PersistedSkillSurfaceBaseline {
     readonly stableSection: string | undefined
-    readonly baselineNames: ReadonlySet<string>
     readonly baselineEntries: readonly SkillCatalogSnapshotEntry[]
   }
 
@@ -674,15 +672,14 @@ export namespace SessionRuntimeContext {
     const events = SessionEventLog.listAfterLatestKind(sessionID, {
       checkpointKind: "compaction_checkpoint",
       kinds: ["session_control"],
+      controlKind: SKILL_BASELINE_CONTROL_KIND,
       refID: skillBaselineRef(agent, toolID),
     })
     for (const event of events) {
-      if (event.payload.control_kind !== SKILL_SURFACE_BASELINE_CONTROL_KIND) continue
       if (event.payload.agent !== agent || event.payload.tool_id !== toolID) continue
       const names = event.payload.baseline_names
       const stable = event.payload.stable_section
       if (!Array.isArray(names) || (stable !== undefined && typeof stable !== "string")) continue
-      const cleanNames = names.filter((item): item is string => typeof item === "string")
       const rawEntries = event.payload.baseline_entries
       const baselineEntries = Array.isArray(rawEntries)
         ? normalizeSkillCatalogEntries(
@@ -693,49 +690,40 @@ export namespace SessionRuntimeContext {
               return [{ name: obj.name, description: typeof obj.description === "string" ? obj.description : "" }]
             }),
           )
-        : normalizeSkillCatalogEntries(cleanNames.map((name) => ({ name, description: "" })))
+        : normalizeSkillCatalogEntries(names.flatMap((name) => typeof name === "string" ? [{ name, description: "" }] : []))
       return {
         stableSection: stable,
-        baselineNames: new Set(cleanNames),
         baselineEntries,
       }
     }
     return undefined
   }
 
-  /**
-   * Persist the immutable initial `<available_skills>` baseline into
-   * `SessionEventLog` so `system[0]` stays 100% byte-identical across turns
-   * and process restarts until the next compaction boundary.
-   */
-  export function saveSkillSurfaceBaseline(input: {
-    sessionID: string
-    agent: string
-    toolID: string
-    baselineNames: readonly string[]
-    baselineEntries?: readonly SkillCatalogSnapshotEntry[]
-    stableSection: string | undefined
-  }): boolean {
-    const exists = Database.use((db) =>
-      db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get(),
-    )
-    if (!exists) return false
-    const normalizedEntries = normalizeSkillCatalogEntries(
-      input.baselineEntries ?? input.baselineNames.map((name) => ({ name, description: "" })),
-    )
-    SessionEventLog.append({
-      sessionID: input.sessionID,
+  /** Called inside the same transaction that accepts the assistant reply and consumes its input. */
+  export function commitSkillSurfaceBaseline(
+    db: Database.TxOrDb,
+    input: PersistedSkillSurfaceBaseline & { sessionID: string; agent: string; toolID: string },
+  ): void {
+    const { sessionID, agent, toolID, baselineEntries, stableSection } = input
+    const existing = loadSkillSurfaceBaseline(sessionID, agent, toolID)
+    if (existing) {
+      if (existing.stableSection !== stableSection || diffSkillCatalog(existing.baselineEntries, baselineEntries).changed) {
+        throw new Error(`Skill baseline changed before reply admission for ${sessionID} (${agent}, ${toolID})`)
+      }
+      return
+    }
+    SessionEventLog.appendInTransaction(db, {
+      sessionID,
       kind: "session_control",
-      refID: skillBaselineRef(input.agent, input.toolID),
+      refID: skillBaselineRef(agent, toolID),
       payload: {
-        control_kind: SKILL_SURFACE_BASELINE_CONTROL_KIND,
-        agent: input.agent,
-        tool_id: input.toolID,
-        baseline_names: [...input.baselineNames],
-        baseline_entries: normalizedEntries,
-        ...(input.stableSection !== undefined ? { stable_section: input.stableSection } : {}),
+        control_kind: SKILL_BASELINE_CONTROL_KIND,
+        agent,
+        tool_id: toolID,
+        baseline_names: baselineEntries.map((entry) => entry.name),
+        baseline_entries: baselineEntries,
+        ...(stableSection !== undefined ? { stable_section: stableSection } : {}),
       },
     })
-    return true
   }
 }

@@ -901,7 +901,7 @@ export namespace SessionLoop {
             bindReservedProviderTool(tools, structuredOutput.name, structuredOutput.owner, structuredOutput.tool)
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
-          let pendingSkillBaselineCommit: (() => void) | undefined
+          let pendingSkillBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMemoryBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMicroCompactionCommit: (() => void) | undefined
           let pendingRuntimeContextParts: Array<{
@@ -925,6 +925,7 @@ export namespace SessionLoop {
             pendingRuntimeContextParts = []
             await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
               pendingMemoryBaselineCommit?.(db)
+              pendingSkillBaselineCommit?.(db)
               settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
                 sessionID: assistantMessage.sessionID,
                 assistantMessageID: assistantMessage.id,
@@ -932,9 +933,6 @@ export namespace SessionLoop {
                 now: Date.now(),
               })
             })
-            const commitSkillBaseline = pendingSkillBaselineCommit
-            pendingSkillBaselineCommit = undefined
-            commitSkillBaseline?.()
             const commitMicroCompaction = pendingMicroCompactionCommit
             pendingMicroCompactionCommit = undefined
             commitMicroCompaction?.()
@@ -964,11 +962,7 @@ export namespace SessionLoop {
               // synthesis) so the final synthesis request hits the exact cached conversation prefix;
               // `AgentLoop` already keeps `tools` intact and sets `toolChoice: "none"` on `isLastStep`.
               const sessionSkillSections = skillSurface
-                ? await SystemPrompt.sessionSkills(agent, {
-                    sessionID: stepInput.sessionID,
-                    surface: skillSurface,
-                    deferPersistBaseline: true,
-                  })
+                ? SystemPrompt.sessionSkills({ sessionID: stepInput.sessionID, surface: skillSurface })
                 : undefined
               pendingSkillBaselineCommit = sessionSkillSections?.commitBaseline
               const skillsSection = sessionSkillSections?.stable
