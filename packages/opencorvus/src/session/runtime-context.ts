@@ -222,9 +222,19 @@ export namespace SessionRuntimeContext {
     return parsed.success ? parsed.data : undefined
   }
 
-  export function readContextPart(part: Message.Part): RuntimeContextMetadata | undefined {
-    if (part.type !== "text" || part.source !== "system" || part.kind !== "context" || !part.text) return undefined
-    return readMetadata(part.metadata)
+  function isSystemContext(part: Message.Part): part is Message.TextPart {
+    return part.type === "text" && part.source === "system" && part.kind === "context" && part.text.length > 0
+  }
+
+  // Other context producers own their own metadata. Validate a runtime
+  // snapshot only when this part actually declares one.
+  export function isPreparedContext(part: Message.TextPart): boolean {
+    if (!isSystemContext(part)) return false
+    return !part.metadata || !(RUNTIME_CONTEXT_METADATA_KEY in part.metadata) || !!readMetadata(part.metadata)
+  }
+
+  function readContextPart(part: Message.Part): RuntimeContextMetadata | undefined {
+    return isSystemContext(part) ? readMetadata(part.metadata) : undefined
   }
 
   export function readAllMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata[] {

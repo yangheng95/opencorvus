@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { LOCAL_FILE_CONTEXT_METADATA_KEY, LocalFileContextMetadataSchema, RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -78,16 +79,33 @@ test("freezes every user Part in an accepted multi-Message reply batch", async (
       const originalID = (await MessageStore.get({ sessionID: session.id, messageID: second.id })).parts[0]!.id
       await expect(Session.beginAssistantReplyWithCommit(reply, () => {}, [{ ...context, id: originalID }]))
         .rejects.toThrow(`Part ${originalID} already exists`)
+      const capture: Message.TextPart = {
+        id: Identifier.ascending("part"), sessionID: session.id, messageID: second.id,
+        type: "text", kind: "context", source: "system", text: "1: Project instructions.",
+        metadata: {
+          [LOCAL_FILE_CONTEXT_METADATA_KEY]: LocalFileContextMetadataSchema.parse({
+            version: 1, captureID: crypto.randomUUID(), kind: "file",
+          }),
+        },
+      }
+      for (const invalid of [
+        { ...capture, source: "user" as const },
+        { ...capture, metadata: { [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind: "calendar" } } },
+      ]) {
+        await expect(Session.beginAssistantReplyWithCommit(reply, () => {}, [context, invalid]))
+          .rejects.toThrow(`Invalid runtime context Part ${capture.id} for assistant Message ${reply.id}`)
+      }
       const wrongParent = { ...memory, messageID: first.id }
       await expect(Session.beginAssistantReplyWithCommit(reply, () => {}, [context, wrongParent]))
         .rejects.toThrow(`Invalid runtime context Part ${memory.id} for assistant Message ${reply.id}`)
       const read = () => MessageStore.get({ sessionID: session.id, messageID: second.id })
       expect((await read()).parts).toMatchObject([{ type: "text", text: "Proceed as discussed." }])
-      await Session.beginAssistantReplyWithCommit(reply, () => {}, [context, memory])
+      await Session.beginAssistantReplyWithCommit(reply, () => {}, [context, memory, capture])
       expect((await read()).parts).toMatchObject([
         { type: "text", text: "Proceed as discussed." },
         { id: context.id, text: context.text, metadata: context.metadata },
         { id: memory.id, text: memory.text, metadata: memory.metadata },
+        { id: capture.id, text: capture.text, metadata: capture.metadata },
       ])
 
       const error = `Task-root causal Message ${first.id} is immutable`

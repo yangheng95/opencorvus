@@ -2087,10 +2087,11 @@ export namespace Session {
       }
       // Inserting the assistant freezes its accepted inputs. Write the exact
       // prepared parts before that boundary, under the same writer reservation.
-      for (const part of options.inputContext ?? []) {
+      for (const candidate of options.inputContext ?? []) {
+        const part = Message.TextPart.parse(candidate)
         if (
           persistedMessage.role !== "assistant" || part.sessionID !== persistedMessage.sessionID ||
-          part.messageID !== persistedMessage.parentID || !SessionRuntimeContext.readContextPart(part)
+          part.messageID !== persistedMessage.parentID || !SessionRuntimeContext.isPreparedContext(part)
         ) {
           throw new Error(`Invalid runtime context Part ${part.id} for assistant Message ${persistedMessage.id}`)
         }
