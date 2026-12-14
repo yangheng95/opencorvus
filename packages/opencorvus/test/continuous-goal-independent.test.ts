@@ -104,13 +104,14 @@ function recordUsage(sessionID: string, total: number, onRecorded?: (id: string)
   })
 }
 
-async function toolExecute(id: string, sessionID: string, args: unknown) {
+async function toolExecute(id: string, sessionID: string, args: unknown, toolPartID?: string) {
   const tool = await ContinuousGoalTools.find((candidate) => candidate.id === id)!.init()
   return tool.execute(args as never, {
     sessionID,
     messageID: Identifier.ascending("message"),
     agent: "audit",
-    callID: randomUUID(),
+    callID: "provider_" + randomUUID().repeat(6),
+    extra: { toolPartID },
     abort: new AbortController().signal,
     messages: [],
     executionSurface: Tool.executionSurface([id], []),
@@ -119,6 +120,32 @@ async function toolExecute(id: string, sessionID: string, args: unknown) {
 }
 
 describe("independent continuous goal persistence and authority audit", () => {
+  test.each(["chat", "mission"] as const)("%s: long provider call IDs replay mutations by the tool part identity", async (kind) => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { owner, agent } = await ownerFixture(kind)
+      const createID = Identifier.ascending("part")
+      const input = { objective: "Inspect the latest document", turnBudget: 2 }
+      const create = await toolExecute("create_continuous_goal", agent.id, input, createID)
+      const goal = readContinuousGoal(owner)!
+      expect(goal).toMatchObject({ ...input, status: "active" })
+      expect(JSON.parse(create.output)).toEqual(goal)
+      expect(createContinuousGoal(owner, { ...input, requestID: createID }, agent.id)).toEqual(goal)
+
+      const updateID = Identifier.ascending("part")
+      const update = {
+        goalID: goal.id, expectedRevision: goal.revision, status: "paused" as const, reason: "User requested a pause",
+      }
+      const pause = await toolExecute("update_continuous_goal", agent.id, update, updateID)
+      const replay = await toolExecute("update_continuous_goal", agent.id, update, updateID)
+      expect(JSON.parse(pause.output)).toMatchObject({ id: goal.id, status: "paused", reason: update.reason })
+      expect(JSON.parse(replay.output)).toEqual(JSON.parse(pause.output))
+      expect(readContinuousGoal(owner)).toEqual(JSON.parse(pause.output))
+      await expect(toolExecute("update_continuous_goal", agent.id, update, Identifier.ascending("part")))
+        .rejects.toMatchObject({ name: "ContinuousGoalError", data: { code: "revision_conflict" } })
+    } })
+  }, 30_000)
+
   for (const kind of ["chat", "task", "mission"] as const) {
     test(`${kind}: real HTTP mutation, native Tool read, replay and revision error share persisted state`, async () => {
       await using project = await memoryProject()
