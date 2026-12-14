@@ -1,4 +1,12 @@
-import { Lexer, type Token, type Tokens } from "marked"
+import { Marked, type Token, type Tokens } from "marked"
+import markedCjkFriendly from "marked-cjk-friendly"
+
+/** Share the grammar while keeping output-specific renderers local to their parser. */
+export function createMarkdownParser() {
+  return new Marked({ async: false, gfm: true, breaks: false }, markedCjkFriendly())
+}
+
+const previewParser = createMarkdownParser()
 
 function tokenText(tokens: readonly Token[], separator = "", linkDestinations = false): string {
   return tokens
@@ -37,7 +45,7 @@ function tokenText(tokens: readonly Token[], separator = "", linkDestinations = 
 }
 
 function previewTokens(markdown: string): readonly Token[] {
-  return new Lexer({ gfm: true }).lex(markdown)
+  return previewParser.lexer(markdown)
 }
 
 /** Readable text from complete Markdown; apply presentation bounds afterwards. */

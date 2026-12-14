@@ -1,6 +1,7 @@
 // ── Markdown Renderer (powered by marked + highlight.js) ──
 
-import { marked, Tokenizer, type Token, type Tokens, type TokensList } from "marked"
+import { createMarkdownParser } from "@opencorvus-ai/util/markdown-preview"
+import { Tokenizer, type Token, type Tokens, type TokensList } from "marked"
 import { LinkifyIt } from "linkify-it"
 import hljs from "highlight.js/lib/core"
 import langTS from "highlight.js/lib/languages/typescript"
@@ -115,7 +116,7 @@ export function extToLang(filePath: string): string {
 
 // ── Configure marked with hljs code renderer ──
 
-marked.setOptions({ async: false, gfm: true, breaks: false })
+const marked = createMarkdownParser()
 
 // A table row occupies a single Markdown line. Treat a bare inline break
 // as a Markdown break, leaving literal code and all other HTML untouched.

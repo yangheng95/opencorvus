@@ -1990,6 +1990,11 @@ Streaming updates preserve the image slot and its resource lifetime at the
 same block and image position while the source path and alt text are unchanged.
 Repeated images keep independent preview controls. Removing a slot or changing
 its identity releases its resources through the normal component lifecycle.
+Message rendering, search text, and list summaries share the same Markdown
+grammar for emphasis next to Chinese, Japanese, and Korean punctuation.
+Each renderer owns its output extensions. Literal code, escapes, source text,
+and link destinations retain their original meaning.
+
 Markdown image previews occupy a separate line within prose. Text before and
 after the image uses the full reading column. The preview button follows the
 rendered image width so the empty space beside it stays outside the hit area.
