@@ -1,7 +1,7 @@
 import z from "zod"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, and, desc, eq, inArray, lt, lte, or, sql } from "@/storage/db"
-import { MessageTable, PartTable, ToolPartRequestTable } from "./session.sql"
+import { Database, NotFoundError, and, desc, eq, inArray, isNull, lt, lte, or, sql } from "@/storage/db"
+import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { compareTimelineOrderKeys, timelineOrderKey } from "@/timeline/order"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
@@ -698,17 +698,34 @@ export namespace MessageStore {
     })
   }
 
+  function messageToolRequests(db: Database.TxOrDb, input: { sessionID: string; messageID: string }) {
+    return db.select({ request: ToolPartRequestTable }).from(ToolPartRequestTable)
+      .innerJoin(MessageTable, and(
+        eq(MessageTable.id, ToolPartRequestTable.message_id),
+        eq(MessageTable.session_id, input.sessionID),
+        eq(ToolPartRequestTable.message_id, input.messageID),
+      ))
+  }
+
   /** Resolve the provider call inside its owning assistant message, including any durable outcome. */
   export function toolPartByCall(input: { sessionID: string; messageID: string; callID: string }) {
     return Database.use((db) => {
-      const match = db.select({ request: ToolPartRequestTable }).from(ToolPartRequestTable)
-        .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
-        .where(and(
-          eq(MessageTable.session_id, input.sessionID),
-          eq(ToolPartRequestTable.message_id, input.messageID),
-          eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, input.callID),
-        )).get()
+      const match = messageToolRequests(db, input)
+        .where(eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, input.callID)).get()
       if (match) return orderedToolPart(match.request, projectToolPartInTransaction(db, match.request, input.sessionID))
+    })
+  }
+
+  /** Pending drafts are transient. Only durable requests without outcomes need settlement. */
+  export function openToolParts(input: { sessionID: string; messageID: string }): Message.ToolPart[] {
+    return Database.transaction((db) => {
+      const requests = messageToolRequests(db, input)
+        .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+        .where(isNull(ToolPartOutcomeTable.id))
+        .orderBy(ToolPartRequestTable.time_created, ToolPartRequestTable.id)
+        .all().map(row => row.request)
+      const projected = projectToolPartsInTransaction(db, requests, new Map([[input.messageID, input.sessionID]]))
+      return requests.map(row => orderedToolPart(row, projected.get(row.id)))
     })
   }
 

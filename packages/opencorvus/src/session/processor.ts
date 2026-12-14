@@ -805,13 +805,8 @@ export namespace SessionProcessor {
       return true
     }
 
-    const openToolParts = async (): Promise<Message.ToolPart[]> => {
-      const parts = await MessageStore.parts(input.assistantMessage.id)
-      return parts.filter(
-        (part): part is Message.ToolPart =>
-          part.type === "tool" && (part.state.status === "pending" || part.state.status === "running"),
-      )
-    }
+    const openToolParts = () =>
+      MessageStore.openToolParts({ sessionID: input.sessionID, messageID: input.assistantMessage.id })
 
     const toolStartTime = (part: Message.ToolPart): number => part.state.time.start
     const completedToolTime = (start: number) => ({
@@ -837,19 +832,13 @@ export namespace SessionProcessor {
       activeToolParts.delete(part.callID)
     }
 
-    const failOpenToolParts = async (failure: ToolFailureCause): Promise<void> => {
-      for (const part of await openToolParts()) {
-        await failToolPart(part, failure)
-      }
-    }
-
     const convergeOpenToolParts = async (
       failure: ToolFailureCause,
       occurrence: FailureOccurrenceAnchor,
     ): Promise<ProcessorConvergenceError | undefined> => {
       let parts: Message.ToolPart[]
       try {
-        parts = await openToolParts()
+        parts = openToolParts()
       } catch (error) {
         return new ProcessorConvergenceError(
           ToolPersistenceConvergenceFailure.parse({
@@ -2534,20 +2523,17 @@ export namespace SessionProcessor {
           // the strict running-tool invariant below.
           if (!convergenceFailure) {
             await discardPendingToolInputDrafts("Provider stream ended before validated tool input")
-            const lostParts = await openToolParts()
+            const lostParts = openToolParts()
             if (lostParts.length > 0) {
               const error = new ProcessorLostPartsError(lostParts.map((part) => part.id))
-              await failOpenToolParts(
-                toolFailureCauseFromUnknown({
-                  error,
-                  originSite: "session.processor.lost-open-tool-parts",
-                  classification: "processor-contract",
-                  kind: "lost-open-tool-parts",
-                  data: {
-                    partIDs: lostParts.map((part) => part.id),
-                  },
-                }),
-              )
+              const failure = toolFailureCauseFromUnknown({
+                error,
+                originSite: "session.processor.lost-open-tool-parts",
+                classification: "processor-contract",
+                kind: "lost-open-tool-parts",
+                data: { partIDs: error.partIDs },
+              })
+              for (const part of lostParts) await failToolPart(part, failure)
               throw error
             }
           }

@@ -382,6 +382,40 @@ function waitOwned(ms: number, signal: AbortSignal) {
   })
 }
 
+test("terminal settlement targets the outstanding calls in request order with their latest progress", async () => {
+  await processorFixture(async ({ process, processor, sessionID }) => {
+    const messageID = processor.message.id
+    const first = await processor.ensureToolPart("first", "echo", { value: 1 })
+    const completed = await processor.ensureToolPart("completed", "echo", { value: 2 })
+    await Session.updatePart({
+      ...completed,
+      state: {
+        status: "completed", input: completed.state.input, output: "done", title: "Echo", metadata: {},
+        time: { start: completed.state.time.start, end: Date.now() + 1 },
+      },
+    })
+    const last = await processor.ensureToolPart("last", "echo", { value: 3 })
+    for (const step of [1, 2]) {
+      await Session.appendToolProgress({ sessionID, messageID, partID: first.id, title: "Reading", metadata: { step } })
+    }
+    expect(MessageStore.openToolParts({ sessionID, messageID })).toMatchObject([
+      { id: first.id, state: { status: "running", title: "Reading", metadata: { step: 2 } } },
+      { id: last.id, state: { status: "running", input: { value: 3 } } },
+    ])
+    using stream = mockPreparedStream(async () => ({ stream: (async function* () {
+      yield { type: "start" }
+      yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+    })() }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
+    await expect(process({})).rejects.toMatchObject({ name: "ProcessorLostPartsError", partIDs: [first.id, last.id] })
+    const failed = { status: "error", failure: { kind: "lost-open-tool-parts" } }
+    expect((await MessageStore.parts(messageID)).filter(part => part.type === "tool")).toMatchObject([
+      { id: first.id, state: { ...failed, metadata: { step: 2 } } },
+      { id: completed.id, state: { status: "completed", output: "done" } },
+      { id: last.id, state: failed },
+    ])
+  })
+}, 60_000)
+
 test("a redelivered Tool call executes once while distinct call IDs keep their own results", async () => {
   await processorFixture(async ({ directory, process, processor }) => {
     const file = path.join(directory, "receipts.txt")
