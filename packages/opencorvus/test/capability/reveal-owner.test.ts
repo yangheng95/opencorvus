@@ -7,6 +7,7 @@ import { capabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capabilit
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Message, Session } from "../../src/session"
+import { SessionEventLog } from "../../src/session/event-log"
 import { MessageStore } from "../../src/session/message-store"
 import type { LiveCapabilityCatalog, McpToolParentBindingV2 } from "../../src/capability/catalog-binding"
 import { createCapabilityCatalogSnapshot } from "../../src/capability/catalog"
@@ -618,10 +619,10 @@ describe("occurrence capability reveal owner", () => {
 
         const second = assistant(occurrence.session.id, occurrence.userMessageID)
         await Session.beginAssistantReply(second)
-        const append = CapabilitySearchInput.parse({ queries: [], exact_refs: [createTaskRef] })
+        const append = CapabilitySearchInput.parse({ queries: [], exact_refs: [readRef, createTaskRef] })
         expect(append).toEqual({
           queries: [],
-          exact_refs: [createTaskRef],
+          exact_refs: [readRef, createTaskRef],
           limit: 5,
         })
         const secondPart = await runningSearchPart({
@@ -655,6 +656,13 @@ describe("occurrence capability reveal owner", () => {
         })
         expect(idempotentResult.metadata).toMatchObject({ reveal_revision: 3, active_ref_count: 2 })
         expect(JSON.parse(idempotentResult.output).active_refs).toEqual([readRef, createTaskRef])
+        const events = SessionEventLog.list(occurrence.session.id, { kinds: ["tool_result"] })
+        expect(events.map(({ ref_id, payload }) => [ref_id, payload.capability_reveal_tools ?? 0])).toEqual([
+          [part.id, 1],
+          [secondPart.id, 1],
+          [idempotentPart.id, 0],
+        ])
+        expect(SessionEventLog.evaluateHarnessScorecard(occurrence.session.id).capabilityToolRevealEvents).toBe(2)
       },
     })
   })

@@ -41,7 +41,6 @@ import {
   SessionEventLog,
   parseRepeatCallGuardTelemetry,
 } from "./event-log"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
@@ -2456,9 +2455,15 @@ export namespace Session {
     return appendToolProgressBundle(AppendToolProgressInput.parse(input), beforeWrite)
   }
 
+  type TransactionPartWriteOptions = {
+    publish: boolean
+    /** Provider definitions actually added by the committing capability owner. */
+    addedProviderTools?: number
+  }
+
   function updatePartRow(
     part: Message.Part,
-    options: { publish: boolean; completedCompactionCheckpoint?: boolean; settledToolPartID?: string },
+    options: TransactionPartWriteOptions & { completedCompactionCheckpoint?: boolean; settledToolPartID?: string },
     transaction?: Database.TxOrDb,
   ): { outputPart: Message.Part; wrotePart: boolean } {
     assertPartHasNoInlineBase64(part)
@@ -2640,20 +2645,8 @@ export namespace Session {
                 ? Math.max(0, endMs - startMs)
                 : undefined
             const repeatGuard = parseRepeatCallGuardTelemetry(outcome.metadata?.[REPEAT_CALL_GUARD_METADATA_KEY])
-            let capabilityRevealTools = 0
-            if (part.tool === "capability_search" && outcome.outcome === "completed") {
-              const receipt = outcome.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as
-                | { activated?: Array<{ requested_ref?: { kind?: unknown } }> }
-                | undefined
-              if (Array.isArray(receipt?.activated)) {
-                for (const entry of receipt.activated) {
-                  const refKind = entry?.requested_ref?.kind
-                  if (refKind === "tool" || refKind === "mcp_tool") {
-                    capabilityRevealTools += 1
-                  }
-                }
-              }
-            }
+            const capabilityRevealTools =
+              part.tool === "capability_search" && outcome.outcome === "completed" ? options.addedProviderTools ?? 0 : 0
             SessionEventLog.appendInTransaction(db, {
               sessionID,
               kind: "tool_result",
@@ -2768,7 +2761,7 @@ export namespace Session {
   export function writePartInTransaction(
     db: Database.TxOrDb,
     part: Message.Part,
-    options: { publish: boolean } = { publish: true },
+    options: TransactionPartWriteOptions = { publish: true },
   ): { outputPart: Message.Part; wrotePart: boolean } {
     Database.requireActiveTransaction("Session.writePartInTransaction")
     return updatePartRow(part, options, db)

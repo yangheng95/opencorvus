@@ -602,7 +602,12 @@ export function createCapabilityRevealOwner(input: {
               },
             },
           }),
-          { publish: true },
+          {
+            publish: true,
+            // The reducer already coalesces aliases, repeat selections and
+            // definitions carried on the permanent provider surface.
+            addedProviderTools: currentCandidate.definitions.length - currentState.definitions.length,
+          },
         )
       })
       return { title: "Capability search", output, metadata }

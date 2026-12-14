@@ -3,7 +3,6 @@ import { tool } from "ai"
 import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -12,6 +11,7 @@ import { Session } from "@/session"
 import { REPEAT_CALL_GUARD_METADATA_KEY, SessionEventLog, type SessionEventRecord } from "@/session/event-log"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
+import { Database } from "@/storage/db"
 import {
   analyzePromptCompositionSeries,
   fingerprintPromptComposition,
@@ -184,9 +184,16 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
             same_step_count: 1,
           })
 
-          // Verify SessionEventLog tool_result events carry repeat_guard with zero extra session_control rows.
           const events = SessionEventLog.list(session.id)
-          expect(events.filter((e) => e.kind === "session_control")).toHaveLength(0)
+          expect(events.filter((e) => e.kind === "session_control").map((e) => e.payload.control_kind))
+            .toEqual(["active_prefix_snapshot"])
+          expect(events.filter((e) => e.kind === "tool_result" && e.payload.repeat_guard)
+            .map((e) => e.payload.repeat_guard)).toEqual([
+            { action: "advisory", count: 4, cycle_length: 1 },
+            { action: "advisory", count: 5, cycle_length: 1 },
+            { action: "advisory", count: 6, cycle_length: 1 },
+            { action: "hard_break", count: 7, cycle_length: 1, same_step_count: 1 },
+          ])
 
           const scorecard = SessionEventLog.evaluateHarnessScorecard(session.id)
           expect(scorecard.repeatCallAdvisories).toBe(3)
@@ -236,7 +243,7 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
         const persistAssistantStep = async (input: {
           tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
           finish: string
-          revealKinds?: Array<"tool" | "mcp_tool" | "skill">
+          addedProviderTools?: number
         }) => {
           const id = Identifier.ascending("message")
           const now = Date.now()
@@ -255,9 +262,9 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
             time: { created: now },
           }
           await Session.updateMessage(baseInfo)
-          if (input.revealKinds) {
+          if (input.addedProviderTools !== undefined) {
             const partID = Identifier.ascending("part")
-            await Session.updatePart({
+            const part = Message.ToolPart.parse({
               id: partID,
               sessionID: session.id,
               messageID: id,
@@ -266,19 +273,16 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
               tool: "capability_search",
               state: {
                 status: "completed",
-                input: { query: "mcp" },
+                input: { queries: ["mcp"], exact_refs: [], limit: 5 },
                 output: "{}",
                 title: "Capability search",
-                metadata: {
-                  [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: {
-                    activated: input.revealKinds.map((kind, idx) => ({
-                      requested_ref: { kind, local_ref: `cap_${idx}` },
-                    })),
-                  },
-                },
+                metadata: {},
                 time: { start: now, end: now + 2 },
               },
             })
+            Database.immediateTransaction((db) =>
+              Session.writePartInTransaction(db, part, { publish: true, addedProviderTools: input.addedProviderTools }),
+            )
           }
           await Session.updateMessage({
             ...baseInfo,
@@ -300,14 +304,14 @@ describe("P2 harness observability: repeat-call guard & capability_search cache 
         await persistAssistantStep({
           tokens: { input: 0, output: 100, cacheRead: 0, cacheWrite: 10_000 },
           finish: "tool-calls",
-          revealKinds: ["mcp_tool", "mcp_tool"],
+          addedProviderTools: 2,
         })
         // Step 2 (post-reveal): Byte-0 tools table changed -> 0 cache read, 12,000 cache write (10,000 prefix tokens lost).
         await persistAssistantStep({
           tokens: { input: 0, output: 120, cacheRead: 0, cacheWrite: 12_000 },
           finish: "tool-calls",
-          // Skill-only reveal must NOT count as a Byte-0 provider tool-table mutation.
-          revealKinds: ["skill"],
+          // A search that reuses an active definition keeps the next step in the steady group.
+          addedProviderTools: 0,
         })
         // Step 3 (steady follow-up after skill-only reveal): 12,000/13,000 cache hit (92.31%).
         await persistAssistantStep({
