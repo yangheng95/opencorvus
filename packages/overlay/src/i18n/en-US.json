@@ -4173,6 +4173,7 @@
   "queue.keep_saved": "Keep saved version",
   "queue.error_edit_failed": "Could not update the queued message.",
   "queue.error_reorder_failed": "Could not reorder the queued message.",
+  "queue.error_order_changed": "The queue changed. Check the order and try moving the message again.",
   "queue.error_steer_failed": "Could not promote this message to steer.",
   "queue.error_send_now_failed": "Could not send the queued message now.",
   "queue.error_remove_failed": "Could not remove the queued message.",

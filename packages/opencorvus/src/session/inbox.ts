@@ -120,6 +120,15 @@ export namespace SessionInbox {
     }),
   )
 
+  export const MoveConflictError = NamedError.create(
+    "SessionInboxMoveConflictError",
+    z.object({
+      sessionID: z.string(),
+      itemID: z.string(),
+      message: z.string(),
+    }),
+  )
+
   export const SteerUnavailableError = NamedError.create(
     "SessionInboxSteerUnavailableError",
     z.object({
@@ -517,12 +526,16 @@ export namespace SessionInbox {
     }
   }
 
-  export function isSessionActive(sessionID: string): boolean {
+  function localExecution(sessionID: string): boolean | undefined {
     // The assistant row covers a single model step. A live local turn also
     // owns the gaps between those rows, including tool and prompt preparation.
     const phase = SessionPromptState.promptPhase(sessionID)
     if (phase !== "absent") return phase === "open" && SessionStatus.isActive(sessionID)
-    return SessionPromptOwner.activeExecution(sessionID) !== undefined
+    return undefined
+  }
+
+  export function isSessionActive(sessionID: string): boolean {
+    return localExecution(sessionID) ?? (SessionPromptOwner.activeExecution(sessionID) !== undefined)
   }
 
   function publishView(view: View): void {
@@ -772,9 +785,11 @@ export namespace SessionInbox {
   }
 
   export function move(
-    input: { sessionID: string; itemID: string } & ({ toIndex: number } | { forResume: true }),
+    input: { sessionID: string; itemID: string } & ({ toIndex: number; expectedNeighborID?: string } | { forResume: true }),
   ): { view: View } {
-    const toIndex = "forResume" in input ? 0 : input.toIndex
+    const forResume = "forResume" in input
+    const toIndex = forResume ? 0 : input.toIndex
+    const neighborID = forResume ? undefined : input.expectedNeighborID
     if (!Number.isInteger(toIndex) || toIndex < 0) {
       throw new EditUnsupportedError({
         sessionID: input.sessionID,
@@ -782,16 +797,40 @@ export namespace SessionInbox {
         message: "Target queue index must be a non-negative integer",
       })
     }
-    const active = isSessionActive(input.sessionID)
+    const conflict = () => new MoveConflictError({
+      sessionID: input.sessionID,
+      itemID: input.itemID,
+      message: "The requested move no longer matches the queue order",
+    })
+    // Observe the process outside the write lock. Match its generation and
+    // turn inside the same transaction as the decision to merge the lanes.
+    const local = localExecution(input.sessionID)
+    const observed = local === undefined ? SessionPromptOwner.observeCurrent(input.sessionID) : undefined
     const result = Database.immediateTransaction((db) => {
+      let active = local
+      if (active === undefined) {
+        const owner = SessionPromptOwner.activeExecutionForObservedOwnerInTransaction(db, input.sessionID, observed)
+        if (!owner.stable) throw conflict()
+        active = owner.active !== undefined
+      }
+      if (forResume && active) throw conflict()
       const pending = loadStateInTransaction(db, input.sessionID)
-      const current = "forResume" in input ? prepareTurnQueue(db, pending) : pending
-      if (!current.nextTurn.some((entry) => entry.id === input.itemID)) {
+      const current = active ? pending : prepareTurnQueue(db, pending)
+      const fromIndex = current.nextTurn.findIndex((entry) => entry.id === input.itemID)
+      if (fromIndex < 0 && !current.nextStep.some((entry) => entry.id === input.itemID)) {
         throw new ItemNotPendingError({
           sessionID: input.sessionID,
           itemID: input.itemID,
-          message: `Inbox item ${input.itemID} is not pending in the next-turn queue`,
+          message: `Inbox item ${input.itemID} is no longer pending`,
         })
+      }
+      // Arrow actions refer to the neighbor shown to the user, even when
+      // another view edits, claims or reorders messages before this write.
+      if (
+        fromIndex < 0 ||
+        (neighborID !== undefined && (Math.abs(fromIndex - toIndex) !== 1 || current.nextTurn[toIndex]?.id !== neighborID))
+      ) {
+        throw conflict()
       }
       appendEventInTransaction(db, {
         sessionID: input.sessionID,

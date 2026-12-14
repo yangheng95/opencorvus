@@ -4173,6 +4173,7 @@
   "queue.keep_saved": "保留已存版本",
   "queue.error_edit_failed": "无法修改该排队消息。",
   "queue.error_reorder_failed": "无法调整该排队消息的顺序。",
+  "queue.error_order_changed": "队列已变化，请核对顺序后再移动这条消息。",
   "queue.error_steer_failed": "无法将这条消息补充到本轮。",
   "queue.error_send_now_failed": "无法立即发送该排队消息。",
   "queue.error_remove_failed": "无法从队列中移除该消息。",

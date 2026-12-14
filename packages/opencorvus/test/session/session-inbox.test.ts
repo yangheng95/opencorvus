@@ -160,7 +160,7 @@ describe("SessionInbox durable reducer and operations", () => {
 })
 
 describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", () => {
-  test.each(["park", "resume", "send_now", "enqueue", "resume_mixed", "send_steer", "send_turn"])("honors %s while a cancelled inbox owner is releasing", async (action) => {
+  test.each(["park", "resume", "send_now", "enqueue", "resume_mixed", "send_steer", "send_turn", "move_mixed"])("honors %s while a cancelled inbox owner is releasing", async (action) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -200,10 +200,10 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           const enqueue = (text: string) =>
             SessionInboxRunner.enqueueAndWake({ ...target, model: testModel, parts: [{ type: "text", text }] })
           enqueue("initial")
-          enqueue("first")
+          const first = enqueue("first")
           await started.promise
           const second = enqueue("second")
-          const mixed = ["resume_mixed", "send_steer", "send_turn"].includes(action)
+          const mixed = ["resume_mixed", "send_steer", "send_turn", "move_mixed"].includes(action)
           const correction = (text: string) => SessionInboxRunner.enqueueAndWake({
             ...target,
             model: testModel,
@@ -212,6 +212,13 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             parts: [{ type: "text", text }],
           })
           const corrections = mixed ? [correction("B"), correction("C")] : []
+          if (action === "move_mixed") {
+            const running = SessionInbox.move({
+              sessionID: session.id, itemID: second.item.id, toIndex: 0, expectedNeighborID: first.item.id,
+            }).view
+            expect(running.nextTurn.map((item) => item.textPreview)).toEqual(["second", "first"])
+            expect(running.nextStep.map((item) => item.textPreview)).toEqual(["B", "C"])
+          }
           const stopping = SessionInboxRunner.abortSession({
             session,
             origin: createExecutionCancellationOrigin({
@@ -233,7 +240,16 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           }
           if (mixed) {
             expect(SessionInbox.view(session.id).nextStep.map((item) => item.textPreview)).toEqual(["B", "C"])
-            if (action === "resume_mixed") {
+            if (action === "move_mixed") {
+              const parked = SessionInbox.move({
+                sessionID: session.id, itemID: corrections[1]!.item.id, toIndex: 2, expectedNeighborID: second.item.id,
+              }).view
+              order.splice(0, 2, "B", "second", "C", "first")
+              expect(parked.parked).toBe(true)
+              expect(parked.nextTurn.map((item) => item.textPreview)).toEqual(order)
+              expect(correction("C")).toMatchObject({ deduplicated: true, position: 2, item: { id: corrections[1]!.item.id } })
+              expect(SessionInboxRunner.resumeParked(target).resumed).toBe(true)
+            } else if (action === "resume_mixed") {
               expect(SessionInboxRunner.resumeParked(target).resumed).toBe(true)
               order.unshift("B", "C")
             } else {

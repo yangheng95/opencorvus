@@ -2864,7 +2864,7 @@ export const SessionRoutes = lazy(() =>
       describeRoute({
         summary: "Update pending session inbox item",
         description:
-          "Edit text using the original literal text as expectedText, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.",
+          "Edit using the original expectedText, steer while running, or send first and resume when parked. Move by zero-based toIndex within next_turn while running or the full resume order (next_step then next_turn) when parked. Supply expectedNeighborID for a one-place move across that neighbor.",
         operationId: "session.inbox.update",
         responses: {
           200: {
@@ -2882,9 +2882,10 @@ export const SessionRoutes = lazy(() =>
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Queued item is no longer pending, its text changed, or steering is unavailable",
+            "Queued item is no longer pending, its text or position changed, or steering is unavailable",
             "SessionInboxItemNotPendingError",
             "SessionInboxEditConflictError",
+            "SessionInboxMoveConflictError",
             "SessionInboxSteerUnavailableError",
           ),
         },
@@ -2900,7 +2901,11 @@ export const SessionRoutes = lazy(() =>
         "json",
         z.discriminatedUnion("kind", [
           z.object({ kind: z.literal("edit"), expectedText: z.string(), text: z.string().min(1) }).strict(),
-          z.object({ kind: z.literal("move"), toIndex: z.number().int().min(0) }).strict(),
+          z.object({
+            kind: z.literal("move"),
+            toIndex: z.number().int().min(0),
+            expectedNeighborID: Identifier.schema("session_inbox_item").optional(),
+          }).strict(),
           z.object({ kind: z.literal("steer") }).strict(),
           z.object({ kind: z.literal("send_now") }).strict(),
         ]),
@@ -2915,7 +2920,12 @@ export const SessionRoutes = lazy(() =>
             view = SessionInbox.edit({ sessionID, itemID, expectedText: action.expectedText, text: action.text }).view
             break
           case "move":
-            view = SessionInbox.move({ sessionID, itemID, toIndex: action.toIndex }).view
+            view = SessionInbox.move({
+              sessionID,
+              itemID,
+              toIndex: action.toIndex,
+              expectedNeighborID: action.expectedNeighborID,
+            }).view
             break
           case "steer":
             view = SessionInbox.promoteToSteer({ sessionID, itemID, requireRunning: true }).view

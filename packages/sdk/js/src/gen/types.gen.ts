@@ -32488,6 +32488,7 @@ export type SessionInboxUpdateData = {
         text: string
       }
     | {
+        expectedNeighborID?: string
         kind: "move"
         toIndex: number
       }
@@ -32532,7 +32533,7 @@ export type SessionInboxUpdateErrors = {
         name: "LogFileNotFoundError"
       }
   /**
-   * Queued item is no longer pending, its text changed, or steering is unavailable
+   * Queued item is no longer pending, its text or position changed, or steering is unavailable
    */
   409:
     | {
@@ -32546,6 +32547,12 @@ export type SessionInboxUpdateErrors = {
           [key: string]: unknown
         }
         name: "SessionInboxEditConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxMoveConflictError"
       }
     | {
         data: {

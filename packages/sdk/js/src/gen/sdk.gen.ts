@@ -12909,7 +12909,7 @@ export class Inbox extends HeyApiClient {
   /**
    * Update pending session inbox item
    *
-   * Edit text using the original literal text as expectedText, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.
+   * Edit using the original expectedText, steer while running, or send first and resume when parked. Move by zero-based toIndex within next_turn while running or the full resume order (next_step then next_turn) when parked. Supply expectedNeighborID for a one-place move across that neighbor.
    */
   public update<ThrowOnError extends boolean = false>(
     parameters: {
@@ -12923,6 +12923,7 @@ export class Inbox extends HeyApiClient {
             text: string
           }
         | {
+            expectedNeighborID?: string
             kind: "move"
             toIndex: number
           }

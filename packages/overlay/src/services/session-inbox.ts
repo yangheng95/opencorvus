@@ -173,7 +173,7 @@ async function patchSessionInboxItem(input: {
   itemID: string
   body:
     | { kind: "edit"; expectedText: string; text: string }
-    | { kind: "move"; toIndex: number }
+    | { kind: "move"; toIndex: number; expectedNeighborID: string }
     | { kind: "steer" }
     | { kind: "send_now" }
   authority?: ApiAuthority
@@ -215,9 +215,13 @@ export function moveSessionInboxItem(input: {
   directory: string
   itemID: string
   toIndex: number
+  expectedNeighborID: string
   authority?: ApiAuthority
 }): Promise<SessionInboxView> {
-  return patchSessionInboxItem({ ...input, body: { kind: "move", toIndex: input.toIndex } })
+  return patchSessionInboxItem({
+    ...input,
+    body: { kind: "move", toIndex: input.toIndex, expectedNeighborID: input.expectedNeighborID },
+  })
 }
 
 export function promoteSessionInboxItemToSteer(input: {

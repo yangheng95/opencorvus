@@ -49,6 +49,7 @@ function describeInboxError(error: unknown, fallback: string): string {
     if (error.status === 409) {
       const name = inboxConflictName(error)
       if (name === "SessionInboxEditConflictError") return t("queue.error_edit_refresh")
+      if (name === "SessionInboxMoveConflictError") return t("queue.error_order_changed")
       if (name === "SessionInboxItemNotPendingError") return t("queue.error_left")
       return fallback
     }
@@ -89,6 +90,7 @@ export function QueueDock(props: QueueDockProps) {
 
   const totalCount = createMemo(() => nextStep().length + nextTurn().length + pendingSubmissions().length)
   const parked = createMemo(() => Boolean(view()?.parked && (nextStep().length > 0 || nextTurn().length > 0)))
+  const movable = createMemo(() => parked() ? [...nextStep(), ...nextTurn()] : nextTurn())
   const running = createMemo(() => props.busy && !parked())
   const canMutate = createMemo(() => !props.disabled && Boolean(props.sessionID && props.directory))
   const anyActionBusy = createMemo(() => mutatingID() !== null || bulkBusy() !== null)
@@ -254,7 +256,26 @@ export function QueueDock(props: QueueDockProps) {
     }
     const showSteerAction = () => lane === "next_turn" && running() && Boolean(view()?.capabilities.steer)
     const showSendNowAction = () => parked()
-    const showMoveActions = () => lane === "next_turn" && nextTurn().length > 1
+    const showMoveActions = () => (parked() || lane === "next_turn") && movable().length > 1
+    const moveIndex = () => indexInLane() + (parked() && lane === "next_turn" ? nextStep().length : 0)
+    function moveBy(offset: -1 | 1) {
+      const toIndex = moveIndex() + offset
+      const neighbor = movable()[toIndex]
+      if (!neighbor || anyActionBusy()) return
+      void runRowAction(
+        entry.id,
+        () =>
+          moveSessionInboxItem({
+            sessionID: props.sessionID,
+            directory: props.directory,
+            itemID: entry.id,
+            toIndex,
+            expectedNeighborID: neighbor.id,
+            authority: captureApiAuthority(),
+          }),
+        t("queue.error_reorder_failed"),
+      )
+    }
     const isSingleStrip = () => !showHeader()
     const files = createMemo(() => entry.parts.filter((part): part is MessageFilePart => part.type === "file"))
     const fileNames = createMemo(() => files().map((file) => file.filename).filter(Boolean).join(t("card.meta_separator")))
@@ -384,41 +405,15 @@ export function QueueDock(props: QueueDockProps) {
                       id="queue-dock-move-up"
                       icon="chevron-up"
                       label={t("queue.move_up")}
-                      disabled={anyActionBusy() || indexInLane() === 0}
-                      onClick={() =>
-                        void runRowAction(
-                          entry.id,
-                          () =>
-                            moveSessionInboxItem({
-                              sessionID: props.sessionID,
-                              directory: props.directory,
-                              itemID: entry.id,
-                              toIndex: Math.max(0, indexInLane() - 1),
-                              authority: captureApiAuthority(),
-                            }),
-                          t("queue.error_reorder_failed"),
-                        )
-                      }
+                      disabled={anyActionBusy() || moveIndex() === 0}
+                      onClick={() => moveBy(-1)}
                     />
                     <RowAction
                       id="queue-dock-move-down"
                       icon="chevron-down"
                       label={t("queue.move_down")}
-                      disabled={anyActionBusy() || indexInLane() >= nextTurn().length - 1}
-                      onClick={() =>
-                        void runRowAction(
-                          entry.id,
-                          () =>
-                            moveSessionInboxItem({
-                              sessionID: props.sessionID,
-                              directory: props.directory,
-                              itemID: entry.id,
-                              toIndex: Math.min(nextTurn().length - 1, indexInLane() + 1),
-                              authority: captureApiAuthority(),
-                            }),
-                          t("queue.error_reorder_failed"),
-                        )
-                      }
+                      disabled={anyActionBusy() || moveIndex() >= movable().length - 1}
+                      onClick={() => moveBy(1)}
                     />
                   </Show>
 

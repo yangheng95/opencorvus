@@ -2386,8 +2386,11 @@ no prose. The retry identity remains separate from the empty draft text.
 Mission wake requests continue to require authored text.
 
 For a running Session the queue total includes messages awaiting the next
-step of the current turn. A paused queue displays the order in which work
-will resume. The row action names the selected message as the first to send
+step of the current turn. Only later turns can be reordered during execution.
+When paused, every pending row can move within the displayed resume order.
+Each arrow identifies its neighbor so that a concurrent change can be shown
+for review before retrying. Moving a row leaves the queue paused.
+The row action names the selected message as the first to send
 and makes clear that the remaining queue resumes too. A stationary pointer
 over a replaced row action does not open the new action's tooltip.
 

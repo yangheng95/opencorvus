@@ -191,6 +191,44 @@ describe("Session inbox HTTP and SSE routes", () => {
     })
   }, 60_000)
 
+  test("moves across parked lanes atomically and reports stale neighbors with the current order intact", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Parked queue" })
+        const app = createApp()
+        const enqueue = (text: string, lane: SessionInbox.Lane) =>
+          SessionInbox.enqueue({ sessionID, lane, requestID: text, parts: [{ type: "text", text }] }).item.id
+        const first = enqueue("first", "next_turn")
+        const second = enqueue("second", "next_turn")
+        const correction = enqueue("correction", "next_step")
+        const move = (itemID: string, toIndex: number, expectedNeighborID: string) =>
+          app.request(`/session/${sessionID}/inbox/${itemID}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: "move", toIndex, expectedNeighborID }),
+          })
+        const stale = await move(first, 0, second)
+        expect(stale.status).toBe(409)
+        expect(await stale.json()).toMatchObject({ name: "SessionInboxMoveConflictError", data: { sessionID, itemID: first } })
+        expect(SessionInbox.view(sessionID)).toMatchObject({
+          revision: 3, parked: true, nextStep: [{ id: correction }], nextTurn: [{ id: first }, { id: second }],
+        })
+
+        const moved = await move(first, 0, correction)
+        expect(moved.status).toBe(200)
+        const order = [{ id: first }, { id: correction }, { id: second }]
+        expect(await moved.json()).toMatchObject({ accepted: true, view: { parked: true, nextTurn: order } })
+        const otherPage = await move(second, 1, first)
+        expect(otherPage.status).toBe(409)
+        expect(await otherPage.json()).toMatchObject({ name: "SessionInboxMoveConflictError", data: { sessionID, itemID: second } })
+        const reopened = await app.request(`/session/${sessionID}/inbox`)
+        expect(await reopened.json()).toMatchObject({ revision: 5, parked: true, nextTurn: order })
+      },
+    })
+  })
+
   test("supports enqueue, idempotency, edit, move, remove, clear, parked send_now, and live session.inbox.updated protocol events", async () => {
     await using project = await memoryProject()
     await Instance.provide({

@@ -113379,7 +113379,7 @@
         ]
       },
       "patch": {
-        "description": "Edit text using the original literal text as expectedText, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.",
+        "description": "Edit using the original expectedText, steer while running, or send first and resume when parked. Move by zero-based toIndex within next_turn while running or the full resume order (next_step then next_turn) when parked. Supply expectedNeighborID for a one-place move across that neighbor.",
         "operationId": "session.inbox.update",
         "parameters": [
           {
@@ -113441,6 +113441,11 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "expectedNeighborID": {
+                        "format": "starts_with",
+                        "pattern": "^inb.*",
+                        "type": "string"
+                      },
                       "kind": {
                         "const": "move",
                         "type": "string"
@@ -113629,6 +113634,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionInboxMoveConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "SessionInboxSteerUnavailableError",
                           "type": "string"
                         }
@@ -113643,7 +113668,7 @@
                 }
               }
             },
-            "description": "Queued item is no longer pending, its text changed, or steering is unavailable"
+            "description": "Queued item is no longer pending, its text or position changed, or steering is unavailable"
           }
         },
         "summary": "Update pending session inbox item",
