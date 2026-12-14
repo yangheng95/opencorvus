@@ -22,6 +22,7 @@ import {
   updateContinuousGoal,
   resolveGoalOwner,
   goalOwnerForAgent,
+  goalOwnerBoundary,
   captureContinuousGoalUsage,
   continuousGoalSystem,
   inheritedContinuousGoal,
@@ -114,6 +115,40 @@ async function missionOwner() {
 }
 
 describe("durable continuous goal contracts", () => {
+  test("goal writes and retries use the session currently bound to the owner", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const first = await Session.create({ kind: "assistant", title: "First" })
+        const second = await Session.create({ kind: "assistant", title: "Other" })
+        const owner = goalOwnerForAgent(first.id)
+        const stale = { ...owner, sessionID: second.id }
+        const create = { requestID: "bind", objective: "Preserve the original session" }
+        expect(goalOwnerBoundary(stale)).toBe("owner_unavailable")
+        expect(goalOwnerBoundary({ ...owner, projectID: "other-project" })).toBe("owner_unavailable")
+        expect(errorCode(() => createContinuousGoal(stale, create, "user"))).toBe("owner_unavailable")
+        const goal = createContinuousGoal({ ...owner, directory: "outdated" }, create, "user")
+        expect(goal).toMatchObject({ sessionID: first.id, projectID: first.projectID, directory: first.directory })
+        expect(createContinuousGoal(owner, create, "user")).toEqual(goal)
+        expect(errorCode(() => createContinuousGoal(stale, create, "user"))).toBe("owner_unavailable")
+        const update = {
+          requestID: "pause", goalID: goal.id, expectedRevision: goal.revision,
+          status: "paused" as const, reason: "Pause the original session",
+        }
+        expect(errorCode(() => updateContinuousGoal(stale, update, "user"))).toBe("owner_unavailable")
+        expect(errorCode(() => requestGoalContinuation(stale, goal, "next"))).toBe("owner_unavailable")
+        expect(errorCode(() => requestGoalContinuation(owner, { ...goal, sessionID: second.id }, "next")))
+          .toBe("owner_unavailable")
+        const wrongOwner = { ...goal, owner: { kind: "chat" as const, id: second.id } }
+        expect(errorCode(() => requestGoalContinuation(owner, wrongOwner, "next"))).toBe("owner_unavailable")
+        const paused = updateContinuousGoal(owner, update, "user")
+        expect(paused).toMatchObject({ sessionID: first.id, status: "paused", reason: update.reason })
+        expect(updateContinuousGoal(owner, update, "user")).toEqual(paused)
+      },
+    })
+  })
+
   test("recovery follows the latest goal and its own continuation when a session is reused", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

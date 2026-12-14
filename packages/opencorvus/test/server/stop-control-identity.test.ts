@@ -208,6 +208,26 @@ test("Task detached cancellation owns an independent cleanup lease with unavaila
   } })
 }, 60_000)
 
+test("a stopped Mission task notifies its live owner with the committed settlement", async () => {
+  await using project = await memoryProject("stop-notification")
+  await Instance.provideProjectIdentity({
+    directory: project.path,
+    fn: async () => {
+      const mission = await ensureMissionSession({
+        missionID: "stop-receipt", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+      })
+      const task = await openedTask(mission)
+      await EngineService.cancelTask(task.id, { origin: origin(task.id) })
+      const settled = ProtocolStore.latestTaskEvent(task.id, "task.stop.settled")!
+      const notice = ProtocolStore.latestSessionEvent(mission.id, "scheduler.message")
+      expect(notice).toMatchObject({
+        aggregateID: mission.id, causationID: settled.id,
+        payload: { message_kind: "notification", source_settlement_event_id: settled.id },
+      })
+    },
+  })
+}, 60_000)
+
 test("Mission Stop closes its actual child Task through full Server middleware with unavailable models", async () => {
   await using project = await memoryProject("stop-mission")
   const fixture = await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {

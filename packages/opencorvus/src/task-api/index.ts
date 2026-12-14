@@ -91,6 +91,7 @@ import {
   SessionDeletionRuntimeNotSettledError,
   stageSessionDeletionCleanup,
 } from "@/session/deletion-cleanup"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionContext } from "@/session/context"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
@@ -3160,9 +3161,9 @@ export namespace EngineService {
                 const missionSession = db
                   .select({ id: SessionTable.id })
                   .from(SessionTable)
-                  .where(eq(SessionTable.id, creator.mission.session_id))
+                  .where(and(eq(SessionTable.id, creator.mission.session_id), sessionNotDeletedSql(SessionTable.id)))
                   .get()
-                if (missionSession && !Session.deletedInTransaction(db, creator.mission.session_id)) {
+                if (missionSession) {
                   enqueueSchedulerMessageInTransaction(db, {
                     invocationID: `task-stopped:${settledEvent.id}`,
                     kind: "notification",

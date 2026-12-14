@@ -1,5 +1,6 @@
 import { Session } from "@/session"
 import { SessionTable } from "@/session/session.sql"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, and, eq, isNull, desc, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { sideChatIdentity, sideChatInstructions } from "./side-chat-identity"
@@ -20,12 +21,12 @@ export async function listSideChats(sourceSessionID: string): Promise<Session.In
         and(
           eq(SessionTable.project_id, Instance.project.id),
           isNull(SessionTable.time_archived),
+          sessionNotDeletedSql(SessionTable.id),
           sql`json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID') = ${sourceSessionID}`,
         ),
       )
       .orderBy(desc(SessionTable.time_created))
-      .all()
-      .filter((row) => !Session.deletedInTransaction(db, row.id)),
+      .all(),
   )
   return rows.map(Session.fromRow)
 }

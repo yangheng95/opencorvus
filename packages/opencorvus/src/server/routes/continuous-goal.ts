@@ -49,7 +49,7 @@ export function ContinuousGoalRoutes() {
       validator("json", ContinuousGoalCreate),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
-        return c.json(createContinuousGoal(resolveGoalOwner({ kind, id }), c.req.valid("json"), "user"))
+        return c.json(createContinuousGoal({ kind, id }, c.req.valid("json"), "user"))
       },
     )
     .patch(
@@ -68,7 +68,7 @@ export function ContinuousGoalRoutes() {
       validator("json", ContinuousGoalUpdate),
       async (c) => {
         const { kind, ownerID: id } = c.req.valid("param")
-        return c.json(updateContinuousGoal(resolveGoalOwner({ kind, id }), c.req.valid("json"), "user"))
+        return c.json(updateContinuousGoal({ kind, id }, c.req.valid("json"), "user"))
       },
     )
 }

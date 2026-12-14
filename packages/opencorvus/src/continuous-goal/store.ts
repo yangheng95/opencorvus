@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util"
 import { Database, and, asc, eq, inArray, sql, type SQL } from "@/storage/db"
 import { Instance } from "@/project/instance"
-import { Session } from "@/session"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
 import { SessionTable } from "@/session/session.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -29,55 +29,63 @@ export type GoalOwner = ContinuousGoalOwner & {
   directory: string
   missionID?: string
 }
+type GoalOwnerInput = Pick<ContinuousGoalOwner, "kind" | "id"> | GoalOwner
 const CREATED = "continuous_goal.created"
 const UPDATED = "continuous_goal.updated"
 export const GOAL_CONTINUATION = "continuous_goal.continuation_requested"
 
-export function resolveGoalOwner(raw: ContinuousGoalOwner, options?: { includeArchived?: boolean }): GoalOwner {
+function ownerSession(db: Database.TxOrDb, projectID: string, sessionID: string) {
+  return db.select().from(SessionTable).where(and(
+    eq(SessionTable.project_id, projectID),
+    eq(SessionTable.id, sessionID),
+    sessionNotDeletedSql(SessionTable.id),
+  )).get()
+}
+
+function goalOwnerFromSession(input: ContinuousGoalOwner, session: typeof SessionTable.$inferSelect, taskID?: string): GoalOwner {
+  if (input.kind === "chat" && (session.kind !== "assistant" || session.parent_id || taskID))
+    return goalError("owner_forbidden", "A Chat continuous goal belongs to its standalone primary Session.")
+  const mission = session.metadata?.mission as { id?: string } | undefined
+  if (input.kind === "mission" && (session.kind !== "mission" || !mission?.id))
+    return goalError("owner_forbidden", "A Mission continuous goal belongs to its canonical Mission Session.")
+  return {
+    ...input,
+    sessionID: session.id,
+    projectID: session.project_id,
+    directory: session.directory,
+    ...(input.kind === "mission" ? { missionID: mission!.id! } : {}),
+  }
+}
+
+export function resolveGoalOwner(raw: GoalOwnerInput, options?: { includeArchived?: boolean }): GoalOwner {
   const input = ContinuousGoalOwner.parse({ kind: raw.kind, id: raw.id })
   return Database.use((db) => {
-    const task =
-      input.kind === "task"
-        ? db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.id)).get()
-        : undefined
+    const task = input.kind === "task"
+      ? db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.id)).get()
+      : undefined
     if (
       input.kind === "task" &&
-      (!task || task.project_id !== Instance.project.id || taskDeletedInTransaction(db, input.id))
+      (!task?.session_id || task.project_id !== Instance.project.id || taskDeletedInTransaction(db, input.id))
     )
       return goalError("owner_unavailable", "Continuous goal Task is unavailable in the current Project.")
-    const sessionID = task?.session_id ?? input.id
-    const session = db.select().from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
-    if (
-      !session ||
-      session.project_id !== Instance.project.id ||
-      Session.deletedInTransaction(db, sessionID) ||
-      (!options?.includeArchived && session.time_archived !== null)
-    )
+    const session = ownerSession(db, Instance.project.id, task?.session_id ?? input.id)
+    if (!session || (!options?.includeArchived && session.time_archived !== null))
       return goalError("owner_unavailable", "Continuous goal Session is unavailable in the current Project.")
     if (!options?.includeArchived && task?.time_archived != null)
       return goalError("owner_unavailable", "Archived Task cannot own an active continuous goal.")
-    if (input.kind === "chat" && (session.kind !== "assistant" || session.parent_id || taskIDForSession(session.id)))
-      return goalError("owner_forbidden", "A Chat continuous goal belongs to its standalone primary Session.")
-    const mission = session.metadata?.mission as { id?: string } | undefined
-    if (input.kind === "mission" && (session.kind !== "mission" || !mission?.id))
-      return goalError("owner_forbidden", "A Mission continuous goal belongs to its canonical Mission Session.")
-    return {
-      ...input,
-      sessionID: session.id,
-      projectID: session.project_id,
-      directory: session.directory,
-      ...(input.kind === "mission" ? { missionID: mission!.id! } : {}),
-    }
+    const owner = goalOwnerFromSession(input, session, input.kind === "chat" ? taskIDForSession(session.id) : undefined)
+    if (
+      "sessionID" in raw &&
+      (raw.sessionID !== owner.sessionID || raw.projectID !== owner.projectID || raw.missionID !== owner.missionID)
+    )
+      return goalError("owner_unavailable", "Continuous goal owner binding has changed.")
+    return owner
   })
 }
 
 export function goalOwnerForAgent(sessionID: string): GoalOwner {
-  const session = Database.use((db) => db.select().from(SessionTable).where(eq(SessionTable.id, sessionID)).get())
-  if (
-    !session ||
-    session.project_id !== Instance.project.id ||
-    Database.use((db) => Session.deletedInTransaction(db, sessionID))
-  )
+  const session = Database.use((db) => ownerSession(db, Instance.project.id, sessionID))
+  if (!session || session.time_archived !== null)
     return goalError("owner_unavailable", "Goal Tool Session is unavailable in the current Project.")
   const taskID = taskIDForSession(sessionID)
   if (taskID) {
@@ -85,7 +93,7 @@ export function goalOwnerForAgent(sessionID: string): GoalOwner {
       return goalError("owner_forbidden", "Only the Task owner may change its continuous goal.")
     return resolveGoalOwner({ kind: "task", id: taskID })
   }
-  return resolveGoalOwner({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID })
+  return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
 }
 
 export function goalScopeSessionIDs(owner: GoalOwner): string[] {
@@ -149,8 +157,8 @@ function append(owner: GoalOwner, type: string, payload: Record<string, unknown>
 
 export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): string | undefined {
   return Database.use((db) => {
-    const session = db.select().from(SessionTable).where(eq(SessionTable.id, owner.sessionID)).get()
-    if (!session || Session.deletedInTransaction(db, owner.sessionID))
+    const session = ownerSession(db, owner.projectID, owner.sessionID)
+    if (!session || (owner.kind !== "task" && owner.id !== session.id))
       return "owner_unavailable"
     if (session.time_archived !== null) return "owner_archived"
     if (afterRevisionSeq !== undefined) {
@@ -177,7 +185,8 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
     }
     if (owner.kind === "task") {
       const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, owner.id)).get()
-      if (!task || taskDeletedInTransaction(db, owner.id)) return "owner_unavailable"
+      if (!task || task.project_id !== owner.projectID || task.session_id !== session.id || taskDeletedInTransaction(db, owner.id))
+        return "owner_unavailable"
       if (task.time_archived !== null) return "owner_archived"
       if (isTaskStoppingInTransaction(db, owner.id)) return "owner_cancelled"
     }
@@ -316,10 +325,10 @@ function assertExclusiveGoalScope(owner: GoalOwner) {
   }
 }
 
-export function createContinuousGoal(owner: GoalOwner, raw: z.input<typeof ContinuousGoalCreate>, author: string) {
+export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typeof ContinuousGoalCreate>, author: string) {
   const input = ContinuousGoalCreate.parse(raw)
   return Database.immediateTransaction(() => {
-    resolveGoalOwner(owner)
+    const owner = resolveGoalOwner(candidate)
     const rows = events(owner)
     const replay = rows.find((event) => event.type === CREATED && event.payload?.request_id === input.requestID)
     if (replay) {
@@ -339,10 +348,10 @@ export function createContinuousGoal(owner: GoalOwner, raw: z.input<typeof Conti
   })
 }
 
-export function updateContinuousGoal(owner: GoalOwner, raw: z.input<typeof ContinuousGoalUpdate>, author: string) {
+export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typeof ContinuousGoalUpdate>, author: string) {
   const input = ContinuousGoalUpdate.parse(raw)
   return Database.immediateTransaction(() => {
-    resolveGoalOwner(owner)
+    const owner = resolveGoalOwner(candidate)
     const rows = events(owner)
     const replay = rows.find((event) => event.type === UPDATED && event.payload?.request_id === input.requestID)
     if (replay) {
@@ -483,11 +492,17 @@ export function planGoalContinuation(goal: ContinuousGoalView, frontier: string)
   }
 }
 export function requestGoalContinuation(
-  owner: GoalOwner,
+  candidate: GoalOwner,
   expected: ContinuousGoalView,
   frontier: string,
 ): GoalContinuation {
   return Database.immediateTransaction(() => {
+    const owner = resolveGoalOwner(candidate, { includeArchived: true })
+    if (
+      expected.owner.kind !== owner.kind || expected.owner.id !== owner.id ||
+      expected.sessionID !== owner.sessionID || expected.projectID !== owner.projectID
+    )
+      return goalError("owner_unavailable", "Continuous goal owner binding has changed.")
     const state = readGoalExecutionState(owner)
     if (!state || state.goal.id !== expected.id || state.goal.revision !== expected.revision)
       return goalError("revision_conflict", "Goal changed before continuation admission.")

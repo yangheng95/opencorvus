@@ -16,7 +16,9 @@ for continuing. Completed goals leave the execution context.
 
 GET/POST/PATCH /continuous-goal/:kind/:ownerID uses the same project-scoped store.
 kind is chat, task or mission. ownerID is a Task ID for task and the canonical Session
-ID otherwise. A requestID replays one mutation. Updates require goalID and
+ID otherwise. Create, update and continuation admission resolve the current
+project and owning session in their write transaction. A stale owner binding
+returns `owner_unavailable` before request replay or mutation. A requestID replays one mutation. Updates require goalID and
 expectedRevision. Chat, Mission and Task tool mutations use the persisted
 ToolPart ID as their requestID. The external provider call ID remains on the
 tool part and can be longer than the public requestID limit.
