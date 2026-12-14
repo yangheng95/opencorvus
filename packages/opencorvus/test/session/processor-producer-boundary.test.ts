@@ -628,7 +628,7 @@ test("processor observation records accepted and rejected current event identiti
           acceptedTypes: { "tool-input-delta": 2, "text-delta": 2, "reasoning-start": 1 },
           heartbeatTypes: { "tool-input-delta": 1, "text-delta": 1, "text-start": 1, "text-end": 1 },
           reasons: { missing_id: 1, unknown_tool: 1, not_pending: 1, stream_mismatch: 1, duplicate_start: 1, nonsemantic: 2 } } })
-      expect(await MessageStore.parts(processor.message.id)).toContainEqual(expect.objectContaining({ type: "text", text: "actual answer" }))
+      expect(await MessageStore.parts(processor.message.id)).toContainEqual(expect.objectContaining({ type: "text", text: "actual answer " }))
       expect(AgentTrace.readTaskEvents(taskID)).toContainEqual(expect.objectContaining({ kind: "llm_stream_observation",
         taskID, sessionID, payload: expect.objectContaining({ phase: "settled", observation: settled!.observation }) }))
     } finally { stream.mockRestore(); recorder.mockRestore() }

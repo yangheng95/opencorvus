@@ -1212,12 +1212,22 @@ export namespace SessionProcessor {
             if (flush) await flushReasoningDeltas(signal)
             else reasoningDeltaBuf.clear()
           }
-          const closeOpenReasoningParts = async () => {
-            await settleReasoningFlush(true)
+          const closeStreamedPart = async (part: Message.TextPart | Message.ReasoningPart, signal?: AbortSignal) => {
+            if (!part.time) throw new Error(`Streaming ${part.type} Part ${part.id} has no start time`)
+            part.time = { ...part.time, end: Date.now() }
+            if (signal) await Session.updatePartWithSignal(signal, part)
+            else await Session.updatePart(part)
+          }
+          const closeOpenText = async (signal?: AbortSignal) => {
+            if (!currentText) return
+            await closeStreamedPart(currentText, signal)
+            currentText = undefined
+            currentTextStreamID = undefined
+          }
+          const closeOpenReasoningParts = async (signal?: AbortSignal) => {
+            await settleReasoningFlush(true, signal)
             for (const [reasoningID, part] of Object.entries(reasoningMap)) {
-              part.text = part.text.trimEnd()
-              part.time = { ...part.time, end: Date.now() }
-              await Session.updatePart(part)
+              await closeStreamedPart(part, signal)
               delete reasoningMap[reasoningID]
             }
           }
@@ -1659,14 +1669,8 @@ export namespace SessionProcessor {
                             await settleReasoningFlush(true, run.signal)
 
                             const part = reasoningMap[value.id]
-                            part.text = part.text.trimEnd()
-
-                            part.time = {
-                              ...part.time,
-                              end: Date.now(),
-                            }
                             if (value.providerMetadata) part.metadata = value.providerMetadata
-                            await Session.updatePartWithSignal(run.signal, part)
+                            await closeStreamedPart(part, run.signal)
                             delete reasoningMap[value.id]
                             semanticChunkAccepted = true
                           } else {
@@ -2077,7 +2081,6 @@ export namespace SessionProcessor {
                         case "text-end":
                           if (currentText && value.id === currentTextStreamID) {
                             await settleStreamedPartFlush()
-                            currentText.text = currentText.text.trimEnd()
                             const textOutput = await Plugin.trigger(
                               "experimental.text.complete",
                               {
@@ -2088,18 +2091,9 @@ export namespace SessionProcessor {
                               { text: currentText.text },
                             )
                             currentText.text = textOutput.text
-                            const time = currentText.time
-                            if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)
-                            currentText.time = {
-                              ...time,
-                              end: Date.now(),
-                            }
                             if (value.providerMetadata) currentText.metadata = value.providerMetadata
-
-                            await Session.updatePartWithSignal(run.signal, currentText)
+                            await closeOpenText(run.signal)
                             semanticChunkAccepted = true
-                            currentText = undefined
-                            currentTextStreamID = undefined
                           } else {
                             observation.reject("stream_mismatch")
                           }
@@ -2171,24 +2165,8 @@ export namespace SessionProcessor {
                     }
                   }
                   await settleStreamedPartFlush()
-                  if (Object.keys(reasoningMap).length > 0) {
-                    await settleReasoningFlush(true, run.signal)
-                    for (const [reasoningID, part] of Object.entries(reasoningMap)) {
-                      part.text = part.text.trimEnd()
-                      part.time = { ...part.time, end: Date.now() }
-                      await Session.updatePartWithSignal(run.signal, part)
-                      delete reasoningMap[reasoningID]
-                    }
-                  }
-                  if (currentText && pendingBatchToolCalls.length > 0) {
-                    const time = currentText.time
-                    if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)
-                    currentText.text = currentText.text.trimEnd()
-                    currentText.time = { ...time, end: Date.now() }
-                    await Session.updatePartWithSignal(run.signal, currentText)
-                    currentText = undefined
-                    currentTextStreamID = undefined
-                  }
+                  await closeOpenReasoningParts(run.signal)
+                  if (pendingBatchToolCalls.length > 0) await closeOpenText(run.signal)
                 },
                 (event: LLMActivityEvent) => {
                   recordProviderActivityEvent(input.assistantMessage.id, event)
@@ -2593,16 +2571,7 @@ export namespace SessionProcessor {
           // Preparation can yield to compaction without inventing a completed
           // model response or sealing the owning Task's accepted source.
           if (requestDeferred && !input.assistantMessage.error && !failureOccurrence) return "deferred"
-          if (currentText) {
-            const time = currentText.time
-            if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)
-            await Session.updatePart({
-              ...currentText,
-              time: { ...time, end: Date.now() },
-            })
-            currentText = undefined
-            currentTextStreamID = undefined
-          }
+          await closeOpenText()
           await closeOpenReasoningParts()
           if (snapshot) {
             try {

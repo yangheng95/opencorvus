@@ -89,7 +89,7 @@ export function startControlledStreamingProvider(options?: {
   failPromptFrom?: number
   memoryModelID?: string
   firstPromptToolCall?: { name: string; arguments: Record<string, unknown> }
-  promptTextChunks?: readonly string[]
+  promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
 }) {
   const requests: ControlledProviderRequest[] = []
   const server = Bun.serve({
@@ -129,13 +129,12 @@ export function startControlledStreamingProvider(options?: {
           ? controlledMemoryReply(messages)
           : `provider reply ${requests.filter((candidate) => candidate.kind === "prompt").length}`
       const toolCall = kind === "prompt" && promptOrdinal === 1 ? options?.firstPromptToolCall : undefined
-      const textChunks = kind === "prompt" && options?.promptTextChunks ? options.promptTextChunks : [content]
       const deltas = toolCall
         ? [{ tool_calls: [{
             index: 0, id: "call_controlled_recovery_next", type: "function",
             function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) },
           }] }]
-        : textChunks.map(content => ({ content }))
+        : kind === "prompt" && options?.promptDeltas ? options.promptDeltas : [{ content }]
       const finish = toolCall ? "tool_calls" : "stop"
       const chunks = [{ role: "assistant" }, ...deltas, {}].map((delta, position, all) => ({
         id, object: "chat.completion.chunk", created, model: "session-prompt-owner-model",

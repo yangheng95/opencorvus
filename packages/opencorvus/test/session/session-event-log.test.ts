@@ -509,8 +509,11 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
 
 test("preserves a streamed code literal across chunk boundaries, completion, import and fork", async () => {
   await using project = await memoryProject("streamed-literal")
-  const chunks = ["A short example:\n", "const x='data:text/plain;base", "64,SGV", "sbG8=';"]
-  const provider = startControlledStreamingProvider({ promptTextChunks: chunks })
+  const reasoning = "Inspect the example.\t  \n\n"
+  const chunks = ["A short example:\n", "const x='data:text/plain;base", "64,SGV", "sbG8=';\t ", "\r\n\r\n"]
+  const provider = startControlledStreamingProvider({
+    promptDeltas: [{ reasoning_content: reasoning }, ...chunks.map(content => ({ content }))],
+  })
   const model = { providerID: "local-e2e", modelID: "session-prompt-owner-model" }
   const release = setInterval(() => provider.promptRequests().forEach(request => request.release()), 25)
   try {
@@ -539,11 +542,21 @@ test("preserves a streamed code literal across chunk boundaries, completion, imp
         const messages = await Session.messages({ sessionID: copy.id })
         const reply = messages.find(row => row.info.role === "assistant")!
         expect(reply.info).toMatchObject({ finish: "stop" })
-        expect(reply.parts.filter(p => p.type === "text").map(p => p.text)).toEqual([chunks.join("")])
+        expect(reply.parts.filter(p => p.type === "reasoning" || p.type === "text")).toMatchObject([
+          { type: "reasoning", text: reasoning, time: { end: expect.any(Number) } },
+          { type: "text", text: chunks.join(""), time: { end: expect.any(Number) } },
+        ])
         const replay = await Message.toModelMessages(messages, streamingModelMetadata)
         expect(replay.find(row => row.role === "assistant")?.content)
-          .toMatchObject([{ type: "text", text: chunks.join("") }])
+          .toMatchObject([{ type: "reasoning", text: reasoning }, { type: "text", text: chunks.join("") }])
       }
+      await SessionHarnessDriver.open(fork.id).submit({ type: "user_turn", text: "Continue", model, wait: true })
+      expect(provider.promptRequests().at(1)?.body).toMatchObject({
+        stream: true,
+        messages: expect.arrayContaining([
+          expect.objectContaining({ role: "assistant", content: chunks.join(""), reasoning_content: reasoning }),
+        ]),
+      })
     } })
   } finally {
     clearInterval(release)
