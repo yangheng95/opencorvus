@@ -1,12 +1,14 @@
 import z from "zod"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { redactToolDiagnosticValue } from "@/tool/diagnostic-value"
+import { liveOutputPreview } from "@/tool/live-metadata-sink"
 import type { Message } from "./message"
 import { NamedError } from "@opencorvus-ai/util/error"
 import {
   ToolFailureCause as SharedToolFailureCause,
   ToolFailureClassification as SharedToolFailureClassification,
   renderToolFailureCause,
+  toolExecutionStatus,
   type ToolFailureCause as SharedToolFailureCauseType,
   type ToolFailureClassification as SharedToolFailureClassificationType,
 } from "@opencorvus-ai/transport-protocol"
@@ -16,6 +18,17 @@ export type ToolFailureClassification = SharedToolFailureClassificationType
 export const ToolFailureCause = SharedToolFailureCause
 export type ToolFailureCause = SharedToolFailureCauseType
 export { renderToolFailureCause }
+
+/** Cancellation owns the error, but it can interrupt a tool before that
+ * tool can return the output already committed to its progress record. */
+export function toolFailureModelText(tool: string, state: Message.ToolStateError): string {
+  const cause = renderToolFailureCause(state.failure)
+  if (tool !== "bash" && tool !== "run_script") return cause
+  if (toolExecutionStatus(state, tool) !== "cancelled") return cause
+  const output = state.metadata?.output
+  if (typeof output !== "string" || !output.trim()) return cause
+  return `${cause}\n\nRecorded output before cancellation (partial):\n${liveOutputPreview(redactInlinePayloads(output))}`
+}
 
 export const FailureOccurrenceAnchor = z
   .object({

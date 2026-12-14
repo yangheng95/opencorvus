@@ -708,6 +708,13 @@ typing and also accompanies valid MCP executions that throw; those failures
 are `tool-execution`. This call-scoped observation expires with its attempt and
 does not alter execution, retry, settlement or historical persisted failures.
 
+An interrupted Bash or run_script call replays its original cancellation as
+one error result with the same call identity. When that Tool Part has recorded
+output, the result includes the bounded, redacted preview marked as partial.
+The model receives the last committed observation, which cannot prove that the
+operation completed. Ordinary failures keep their error text. The observation
+budget estimates the same error text used by provider replay.
+
 实际 SDK Tool execute 入口在 consumer 事件之前建立精确 call 的暂停所有权，并保持同步值、PromiseLike 和直接 AsyncIterable 的原返回契约。只有真实执行器已武装的固定 deadline/有界物理 cleanup 对象，经 SessionLoop 内部 typed observer 与同一 Tool progress 写者提交后，才可有限延长该 call 的暂停观察；无治理 Promise/普通 metadata/保留期不能关闭 guard。实际执行结束与晚到结果交接重新适用有限观察，外部取消仍以原 signal/cause 传播。普通 Catalog、Scoped 定义和直接 Scoped MCP 调用将 caller signal 传入同一既有 MCP 请求/Task恢复函数；取消查询不被宣称为远端 Task 已停止。进程 CLI 退出也不被宣称为 Docker daemon 中的外部工作已停止。
 
 拒绝重放的 `ProcessorUnsafeRetryError` 保留真实 `Error.cause` 链中的名称、消息与自身字符串 code，并在循环引用处留下明确标记。落入现有 Message 错误文案前使用共享 Provider 脱敏规则，避免 SDK 外层通用文案遮掉连接重置等物理原因。该诊断文本不改变重试资格、attempt 边界或已执行 Tool 的持久事实；没有新增错误协议或独立故障状态。

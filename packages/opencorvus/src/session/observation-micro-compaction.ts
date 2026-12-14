@@ -11,6 +11,7 @@ import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import { InstructionPrompt } from "./instruction"
 import type { Message } from "./message"
 import { RequestBudget } from "./request-budget"
+import { toolFailureModelText } from "./tool-failure-cause"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { toolResultControl } from "./tool-result-control"
 
@@ -155,7 +156,7 @@ export namespace SessionObservationMicroCompactor {
         return inputTokens + Token.estimate(part.state.output)
       }
       if (part.state.status === "error") {
-        return inputTokens + RequestBudget.estimateJsonValueTokens(part.state.failure ?? {})
+        return inputTokens + Token.estimate(toolFailureModelText(part.tool, part.state))
       }
       return inputTokens
     }

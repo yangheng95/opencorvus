@@ -33,7 +33,7 @@ import {
   ProcessorObservationFailure,
   ToolFailureCause,
   ToolPersistenceConvergenceFailure,
-  renderToolFailureCause,
+  toolFailureModelText,
   sameFailureOccurrence,
 } from "./tool-failure-cause"
 import { normalizeToolInput } from "./tool-input-norm"
@@ -1451,7 +1451,7 @@ export namespace Message {
               })
             }
             if (part.state.status === "error") {
-              const errorText = renderToolFailureCause(part.state.failure)
+              const errorText = toolFailureModelText(part.tool, part.state)
               assistantMessage.parts.push({
                 type: ("tool-" + part.tool) as `tool-${string}`,
                 state: "output-error",

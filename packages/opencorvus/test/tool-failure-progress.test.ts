@@ -2,9 +2,11 @@ import { afterEach, expect, test } from "bun:test"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { ToolPartOutcomeTable, ToolPartProgressTable } from "@/session/session.sql"
-import type { ToolFailureCause } from "@/session/tool-failure-cause"
+import { renderToolFailureCause, type ToolFailureCause } from "@/session/tool-failure-cause"
+import { streamingModelMetadata } from "./fixture/streaming-language"
 import { Database, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
@@ -18,6 +20,7 @@ afterEach(async () => {
 
 for (const source of [
   { name: "command", tool: "bash" },
+  { name: "script", tool: "run_script" },
   { name: "default MCP", tool: defaultMcpToolProviderName("default/mcp/browser/tool/get_text"), providerKind: "default-mcp-tool", ref: "default/mcp/browser/tool/get_text" },
   { name: "package MCP", tool: packageMcpToolProviderName("mcp/research/tool/read_text"), providerKind: "package-mcp-tool", ref: "mcp/research/tool/read_text" },
 ] as const) {
@@ -40,7 +43,7 @@ for (const source of [
         const start = Date.now()
         const input = "providerKind" in source
           ? { sessionId: "browser-session", selector: "#min-size-auto" }
-          : { command: "original-command" }
+          : source.tool === "run_script" ? { code: "console.log(value)" } : { command: "original-command" }
         const running = await Session.updatePart({
           id: Identifier.ascending("part"), sessionID: session.id, messageID: assistant.id,
           type: "tool", tool: source.tool, callID: "call_stopped_progress",
@@ -81,6 +84,19 @@ for (const source of [
         const restored = await MessageStore.get({ sessionID: receipt.sessionID, messageID: receipt.messageID })
         expect(restored.parts.find(part => part.id === receipt.partID)).toMatchObject({
           type: "tool", state: { status: "error", failure: receipt.failure, metadata: receipt.expectedMetadata },
+        })
+        const replay = await Message.toModelProjection([restored], streamingModelMetadata)
+        const entry = replay.toolResults.get(receipt.partID)
+        const original = renderToolFailureCause(receipt.failure)
+        expect(entry?.result).toMatchObject({
+          toolCallId: "call_stopped_progress",
+          toolName: source.tool,
+          output: {
+            type: "error-text",
+            value: "providerKind" in source
+              ? original
+              : original + "\n\nRecorded output before cancellation (partial):\n已观察中文🙂\n",
+          },
         })
       } })
     }, 30_000,
