@@ -24,7 +24,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   "browser_observe",
   {
     description:
-      "Inspect a live browser tab (snapshot, text, diagnostics, perf, webmcp). Scope snapshot or text to one observed scope_ref or the first match of a verified selector, optionally inside a frame. Snapshot returns an ARIA tree, refs and snapshot_id, with diffs for whole pages. Check snapshot_status (captured or target_missing). Text returns text_status (read, target_missing, attribute_missing) and truncated. Use browser_act wait for future content. screenshot: true adds the viewport even on a miss.",
+      "Inspect a live tab (snapshot, text, diagnostics, perf, webmcp). Snapshot returns ARIA refs and snapshot_id. Full/diff describes output within snapshot_scope. A scoped snapshot replaces the tab's ref set. Use scope_ref from the latest snapshot or a verified selector (first match), optionally in a frame. Text reads preserve refs. Depth limits can hide nested controls even with interactive_only. Check snapshot_status (captured, target_missing) or text_status (read, target_missing, attribute_missing) and truncated. browser_act wait handles future content. screenshot: true adds the viewport even on a miss.",
     parameters: BrowserObserveParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

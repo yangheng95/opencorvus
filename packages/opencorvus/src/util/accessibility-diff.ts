@@ -4,18 +4,23 @@ import { diffArrays } from "diff"
 // delivered as a fresh snapshot than computed on the shared input thread.
 const MAX_EDIT_DISTANCE = 256
 
+function treeLines(tree: string) {
+  return tree.length ? tree.split(/\r?\n/) : []
+}
+
 export function computeAccessibilityDiff(
   previous: string | undefined,
   current: string,
   options: { forceFull?: boolean; maxChangeRatio?: number } = {},
 ) {
-  const lines = current.split(/\r?\n/)
+  const lines = treeLines(current)
   const totalLines = lines.length
   const full = (addedLines = totalLines, removedLines = 0) =>
     ({ kind: "full" as const, content: current, addedLines, removedLines, totalLines })
-  if (options.forceFull || !previous) return full()
+  if (options.forceFull || previous === undefined) return full()
 
-  const before = previous.split(/\r?\n/)
+  const before = treeLines(previous)
+  if (!totalLines && before.length) return full(0, before.length)
   const changes = diffArrays(before, lines, { maxEditLength: MAX_EDIT_DISTANCE })
   if (!changes) return full()
 

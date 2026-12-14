@@ -107,6 +107,21 @@ describe("Next-Gen Native Browser Use contract", () => {
     ).toBe("https://trusted.example")
   })
 
+  test("empty accessibility trees carry zero rows and remain valid comparison baselines", () => {
+    expect(computeAccessibilityDiff(undefined, "")).toEqual({
+      kind: "full", content: "", totalLines: 0, addedLines: 0, removedLines: 0,
+    })
+    expect(computeAccessibilityDiff("", "")).toMatchObject({
+      kind: "diff", totalLines: 0, addedLines: 0, removedLines: 0,
+    })
+    expect(computeAccessibilityDiff("", "pane\r\n  link")).toEqual({
+      kind: "full", content: "pane\r\n  link", totalLines: 2, addedLines: 2, removedLines: 0,
+    })
+    expect(computeAccessibilityDiff(Array(500).fill("row").join("\n"), "")).toEqual({
+      kind: "full", content: "", totalLines: 0, addedLines: 0, removedLines: 500,
+    })
+  })
+
   test("ordered accessibility changes retain moved rows and repeated labels", () => {
     const previous = ["heading", "first", "row A", "  Open", "row B", "  Open", "row C", "  Open", "footer", "end"]
     const current = ["heading", "first", "row C", "  Open", "row A", "  Open", "row B", "  Open", "footer", "end"]
@@ -406,9 +421,19 @@ describe("Next-Gen Native Browser Use contract", () => {
       host.result = { snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "table [ref=e7]" }
       const snapshot = await read("table")
       expect(JSON.parse(snapshot.output.split("\n\n")[0]!)).toMatchObject({
-        snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full",
+        snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", snapshot_scope: { root: "subtree" },
       })
       expect(snapshot.output).toContain("table [ref=e7]")
+      const frame = await service.observe("owner", BrowserObserveParamsSchema.parse({
+        session_id: "bs_a", frame: "#panel", depth: 5, interactive_only: true,
+      }), { config: {} })
+      expect(JSON.parse(frame.output.split("\n\n")[0]!).snapshot_scope).toEqual({
+        root: "frame", depth: 5, interactive_only: true,
+      })
+      const region = await service.observe("owner", BrowserObserveParamsSchema.parse({
+        session_id: "bs_a", scope_ref: "e7", depth: 3,
+      }), { config: {} })
+      expect(JSON.parse(region.output.split("\n\n")[0]!).snapshot_scope).toEqual({ root: "subtree", depth: 3 })
       host.result = { snapshot_status: "target_missing" }
       const missing = await read("aside")
       expect(JSON.parse(missing.output)).toMatchObject({ tab_id: "first", snapshot_status: "target_missing" })
@@ -459,6 +484,7 @@ describe("Next-Gen Native Browser Use contract", () => {
     }, { config: {}, downloadDir: process.cwd() })
     expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
       url, origin, tab_id: "second", snapshot_id: "snap_2", snapshot_kind: "full", has_snapshot: true,
+      snapshot_scope: { root: "page" },
     })
     expect(result.output).toContain('link "Next" [ref=e8]')
     expect(result.metadata.browser).toMatchObject({ tabId: "second", url, origin, snapshotId: "snap_2" })

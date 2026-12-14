@@ -1339,6 +1339,7 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
   - `browser_observe`（`snapshot` 官方 Playwright `page.ariaSnapshot({ mode: "ai" })` + `aria-ref=eN` + 增量 Diff / `text` / `diagnostics` / `perf` / `webmcp`，默认不回传截图）。全部模式支持 `screenshot: true`，返回同一标签当前视口与观察结果。采集期间发生主框架导航或标签关闭时返回过期错误。后台标签的观察和动作保留各自的来源，接管菜单的标题与地址仅随活动页更新。交还控制后，由对活动页的成功观察解除重新观察提示。
     - `snapshot` 和 `text` 可在指定的 `frame` 中观察。传入 `scope_ref` 或 `selector` 之一时指向该引用或选择器首项。截图保持当前标签的完整视口。语法错误、过期页面、中止与截图失败保留各自的错误语义。
     - `snapshot_status` 为 `captured` 的快照携带 `snapshot_id`、`snapshot_kind` 与真实树。局部快照覆盖目标子树，只有连续且范围一致的整页快照才做增量比较。当前目标缺失时返回 `target_missing` 并交付请求的视口图，清除该标签旧快照编号和增量基准。动作使用最近成功且仍有效的快照编号。
+    - 新快照回执的 `snapshot_scope.root` 表示 `page`、`frame` 或 `subtree`。显式限制深度或筛选交互控件时同时返回 `depth` 或 `interactive_only`，深度先于筛选生效。`full` 表示该范围的完整结果。每次采集替换本标签可查询的引用范围，局部树外的旧引用不再可用。文本读取不替换引用，动作新采集的快照以整页为范围。
     - `text` 默认读取当前正文。`text_status` 为 `read` 时返回原始文字及 `truncated`，空字符串也属于已读取。当前目标或属性缺失分别返回 `target_missing`、`attribute_missing`，此时仍交付请求的当前视口图片。等待未来内容使用动作 `wait`。
   - `browser_act`（单次有序动作批处理 + `snapshot_id` 过期校验 `STALE_SNAPSHOT` + `aria-ref=eN` 优先定位 + 表单/对话框/上传下载/WebMCP 调用）
   - `browser_act` 成功读回时在目标标签锁内记录 `url`、`origin` 与 `has_snapshot`，包含 `return_snapshot: "none"` 及只取截图的请求。页面事实与可选的新树独立。导航使旧引用失效；没有读回时只保留已执行步骤和实际错误，不能把未知来源标为 `about:blank`。

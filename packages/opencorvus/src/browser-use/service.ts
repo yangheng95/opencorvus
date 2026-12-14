@@ -49,6 +49,14 @@ export interface BrowserToolExecutionResult {
   }>
 }
 
+function snapshotScope(params?: BrowserObserveParams) {
+  return {
+    root: params?.scope_ref || params?.selector ? "subtree" : params?.frame ? "frame" : "page",
+    ...(params?.depth !== undefined ? { depth: params.depth } : {}),
+    ...(params?.interactive_only ? { interactive_only: true } : {}),
+  }
+}
+
 function ownerKeyForSession(sessionID: string): string {
   const normalized = sessionID.trim()
   if (!normalized) throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", "Browser operation requires a sessionID.")
@@ -275,7 +283,11 @@ export class BrowserUseService {
       session_id: raw.session_id,
       tab_id: raw.tab_id,
       ...(snapshot ? { snapshot_status: snapshot.snapshot_status } : {}),
-      ...(captured ? { snapshot_id: captured.snapshot_id, snapshot_kind: captured.snapshot_kind } : {}),
+      ...(captured ? {
+        snapshot_id: captured.snapshot_id,
+        snapshot_kind: captured.snapshot_kind,
+        snapshot_scope: snapshotScope(params),
+      } : {}),
       url,
       title: raw.title,
       origin,
@@ -425,7 +437,7 @@ export class BrowserUseService {
       ...(readbackError ? { readback_error: readbackError } : {}),
       ...page,
       ...(page && raw.snapshot_id
-        ? { snapshot_id: raw.snapshot_id, snapshot_kind: raw.snapshot_kind, title: raw.title }
+        ? { snapshot_id: raw.snapshot_id, snapshot_kind: raw.snapshot_kind, snapshot_scope: snapshotScope(), title: raw.title }
         : {}),
       ...(materializedScreenshot
         ? {
