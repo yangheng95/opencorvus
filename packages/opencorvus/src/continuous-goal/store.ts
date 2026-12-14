@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from "node:util"
-import { Database, and, asc, eq, inArray, sql, type SQL } from "@/storage/db"
+import { Database, and, asc, eq, inArray, or, sql, type SQL } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
-import { SessionTable } from "@/session/session.sql"
+import { SessionInboxEventTable, SessionTable } from "@/session/session.sql"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { sessionLineageIdentity, taskIDForSession } from "@/engine/task-session-lineage"
 import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
@@ -96,7 +97,7 @@ export function goalOwnerForAgent(sessionID: string): GoalOwner {
   return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
 }
 
-export function goalScopeSessionIDs(owner: GoalOwner): string[] {
+export function goalScopeSessionIDs(owner: GoalOwner, candidates?: "execution" | "execution_or_inbox"): string[] {
   const roots = [owner.sessionID]
   if (owner.kind === "mission") {
     roots.push(
@@ -107,10 +108,15 @@ export function goalScopeSessionIDs(owner: GoalOwner): string[] {
       }).flatMap((task) => (task.session_id ? [task.session_id] : [])),
     )
   }
-  return Database.use((db) =>
-    db
-      .all<{ id: string }>(
-        sql`
+  return Database.use((db) => {
+    // Filter after traversal: an idle ancestor can have an active or queued descendant.
+    const filter = candidates && or(
+      SessionPromptOwner.executionCandidate(db, sql`scope.id`),
+      candidates === "execution_or_inbox"
+        ? sql`EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id)`
+        : undefined,
+    )
+    return db.all<{ id: string }>(sql`
     WITH RECURSIVE scope(id) AS (
       SELECT id FROM session WHERE project_id=${owner.projectID} AND id IN (${sql.join(
         roots.map((id) => sql`${id}`),
@@ -118,11 +124,9 @@ export function goalScopeSessionIDs(owner: GoalOwner): string[] {
       )})
       UNION
       SELECT s.id FROM session s JOIN scope p ON s.parent_id=p.id WHERE s.project_id=${owner.projectID}
-    ) SELECT id FROM scope
-  `,
-      )
-      .map((row) => row.id),
-  )
+    ) SELECT id FROM scope ${filter ? sql`WHERE ${filter}` : sql``}
+  `).map((row) => row.id)
+  })
 }
 
 function events(owner: GoalOwner): Event[] {

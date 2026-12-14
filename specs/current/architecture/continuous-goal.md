@@ -126,6 +126,10 @@ the frontier, or `start` before the first input. Only resolved or terminally
 inapplicable inputs permit another continuation. A matching immutable disposition
 proves either state. The same snapshot evaluates all remaining inputs with the
 Task reducer, including failures and inputs still awaiting their disposition.
+Session ownership and usage include the entire scope. Continuation checks
+traverse that same tree, then inspect sessions with a prompt owner and an
+unfinished assistant, or with inbox events. Only the existing live-owner check
+and queue reducer decide whether execution or queued input is pending.
 The global scan groups the latest explicitly active goal owners by their Session
 directory. It checks those owners under independent Project identity, using the
 same read-only reconciliation plan as delivery. Each plan reads goal and latest

@@ -61,7 +61,7 @@ function latestUser(sessionID: string) {
 
 /** Ready frontiers are facts, never process-local spinner state. */
 export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
-  const scopeIDs = goalScopeSessionIDs(owner)
+  const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox")
   if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id))) return undefined
   if (owner.kind === "task") {
     if ((pendingInteractionCounts([owner.id]).get(owner.id) ?? 0) > 0) return undefined
@@ -256,7 +256,7 @@ async function planGoalReconciliation(owner: GoalOwner, { goal, previous }: Goal
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (latestUser(owner.sessionID)?.id === identity.messageID) {
-      if (goalScopeSessionIDs(owner).some((id) => SessionPromptOwner.activeExecution(id))) return { outcome: "running" }
+      if (goalScopeSessionIDs(owner, "execution").some((id) => SessionPromptOwner.activeExecution(id))) return { outcome: "running" }
       if (owner.kind !== "task") {
         // Re-enter only an unanswered accepted wake. A completed wait/error belongs to its original recovery contract.
         const { completedReplyToUserMessage } = await import("@/session/completed-reply")

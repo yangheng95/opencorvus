@@ -2,7 +2,7 @@ import { releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineControlActivationLeaseTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
-import { Database, and, desc, eq, gt, inArray, sql } from "@/storage/db"
+import { Database, and, desc, eq, exists, gt, inArray, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
 import { MissionProcessRecoveryWakeReason } from "../mission-process-recovery-schema"
@@ -208,7 +208,7 @@ export namespace SessionPromptOwner {
 
   // The same partial index defines live work and the work a successor must
   // settle. A later input can already be durable when ownership changes.
-  function unfinishedAssistants(db: Database.TxOrDb, sessionID: string) {
+  function unfinishedAssistants(db: Database.TxOrDb, sessionID: string | SQL) {
     return db
       .select({
         id: MessageTable.id,
@@ -223,6 +223,15 @@ export namespace SessionPromptOwner {
         ),
       )
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+  }
+
+  /** Necessary storage facts only. activeExecution still verifies the physical owner. */
+  export function executionCandidate(db: Database.TxOrDb, sessionID: SQL) {
+    return and(
+      exists(db.select({ id: SessionPromptOwnerTable.session_id }).from(SessionPromptOwnerTable)
+        .where(eq(SessionPromptOwnerTable.session_id, sessionID))),
+      exists(unfinishedAssistants(db, sessionID)),
+    )
   }
 
   export function unfinishedAssistantMessageIDs(sessionID: string): string[] {

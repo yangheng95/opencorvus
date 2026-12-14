@@ -3,6 +3,8 @@ import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionInbox } from "@/session/inbox"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database, eq } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
@@ -118,6 +120,52 @@ async function missionOwner() {
 }
 
 describe("durable continuous goal contracts", () => {
+  test("an idle goal ancestor observes an executing grandchild and yields to its parked input", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const root = await Session.create({ kind: "assistant" })
+        const child = await Session.create({ kind: "assistant", parentID: root.id })
+        const leaf = await Session.create({ kind: "assistant", parentID: child.id })
+        const other = await Session.create({ kind: "assistant" })
+        const owner = goalOwnerForAgent(root.id)
+        createContinuousGoal(owner, { requestID: "create", objective: "Continue after the child settles" }, "user")
+        SessionInbox.enqueue({ sessionID: other.id, parts: [{ type: "text", text: "Independent input" }] })
+        expect(goalScopeSessionIDs(owner).sort()).toEqual([root.id, child.id, leaf.id].sort())
+
+        const hold = SessionPromptOwner.acquire({ sessionID: leaf.id, projectID: leaf.projectID, directory: project.path })
+        if (!hold.acquired) throw new Error("Could not acquire the grandchild")
+        try {
+          expect(goalContinuationFrontier(owner)).toBe("start")
+          const model = { providerID: "contract-provider", modelID: "contract-model" }
+          const input = await Session.updateMessage({
+            id: Identifier.ascending("message"), role: "user", sessionID: leaf.id,
+            author: "user", time: { created: Date.now() }, agent: "chat", model,
+          })
+          const assistant = await Session.beginAssistantReply({
+            id: Identifier.ascending("message"), sessionID: leaf.id, role: "assistant",
+            author: "chat", agent: "chat", parentID: input.id, acceptedInputMessageIDs: [input.id],
+            ...model, path: { cwd: project.path, root: project.path }, time: { created: Date.now() }, cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          })
+          expect(goalScopeSessionIDs(owner, "execution")).toEqual([leaf.id])
+          expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+          await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
+          expect(goalContinuationFrontier(owner)).toBe("start")
+        } finally {
+          SessionPromptOwner.release(hold.authority)
+        }
+
+        SessionInbox.enqueue({ sessionID: leaf.id, parts: [{ type: "text", text: "Child follow-up" }] })
+        expect(goalScopeSessionIDs(owner, "execution_or_inbox")).toEqual([leaf.id])
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+        expect(SessionInbox.clear({ sessionID: leaf.id }).removedCount).toBe(1)
+        expect(goalContinuationFrontier(owner)).toBe("start")
+      },
+    })
+  })
+
   test("goal writes and retries use the session currently bound to the owner", async () => {
     await using project = await memoryProject()
     await Instance.provide({
