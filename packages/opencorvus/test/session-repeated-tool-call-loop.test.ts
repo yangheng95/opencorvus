@@ -15,6 +15,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { tool } from "ai"
 import z from "zod"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -149,6 +150,18 @@ describe("repeated Tool call runs across assistant turns", () => {
       expect(actions).toEqual([...Array(18).fill("allow"), ...Array(3).fill("advisory_allow"), "hard_break"])
     } })
   }, 30_000)
+
+  test("named failures with a fixed message compare their reported diagnostic data", () => {
+    const Diagnostic = NamedError.create("BuildDiagnostic", z.object({ message: z.string(), line: z.number() }))
+    const run = SessionProcessor.createToolLoopState("named-diagnostics")
+    const actions = []
+    for (const [i, line] of [1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8].entries()) {
+      const decision = evaluateRepeatedToolCall(run, "verify", {}, Date.now(), String(i))
+      actions.push(decision.action)
+      decision.recordFailure?.(new Diagnostic({ message: "Unresolved name", line }))
+    }
+    expect(actions).toEqual([...Array(10).fill("allow"), "advisory_allow"])
+  })
 
   test("incomparable results start a new run", () => {
     const run = SessionProcessor.createToolLoopState("unknown-progress")
@@ -615,6 +628,36 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     },
     30_000,
   )
+
+  test("the provider receives each changing diagnostic after a long shared failure prefix", async () => {
+    const prefix = "Checking record contents. ".repeat(200)
+    let attempt = 0
+    const { requests, persisted } = await runProcessorTurn({
+      onExecute() {
+        throw new Error(prefix + "record-" + ++attempt)
+      },
+      scriptedStep(step) {
+        const id = "diagnostic-" + step
+        if (step > 8) return sseChunk(id, { role: "assistant", content: "Read all eight records." }, null) +
+          sseChunk(id, {}, "stop")
+        return sseChunk(id, {
+          role: "assistant",
+          tool_calls: [{
+            index: 0, id, type: "function",
+            function: { name: "inspect_record", arguments: JSON.stringify({ id: "latest" }) },
+          }],
+        }, null) + sseChunk(id, {}, "tool_calls")
+      },
+    })
+    expect(persisted.info).toMatchObject({ role: "assistant", finish: "stop" })
+    const failures = persisted.parts.flatMap((part) =>
+      part.type === "tool" && part.state.status === "error" ? [part.state.failure.message] : [])
+    expect(failures).toEqual(Array.from({ length: 8 }, (_, i) => prefix + "record-" + (i + 1)))
+    expect(requests).toHaveLength(9)
+    for (const [index, message] of failures.entries()) {
+      expect(JSON.stringify(requests[index + 1].messages)).toContain(message)
+    }
+  }, 30_000)
 
   test("cross-step advisory executes the 4th duplicate, persists the reminder in its Tool result, and recovers in the same turn", async () => {
     const executedIDs: string[] = []

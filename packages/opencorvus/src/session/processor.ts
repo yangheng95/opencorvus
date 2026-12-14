@@ -1,6 +1,7 @@
 import { Message } from "./message"
 import { Log } from "@/util/log"
 import { safeStringify } from "@/util/log-safety"
+import { NamedError } from "@opencorvus-ai/util/error"
 import { NotFoundError } from "@/storage/db"
 import { MessageStore } from "./message-store"
 import { Identifier } from "@/id/id"
@@ -140,7 +141,6 @@ export namespace SessionProcessor {
       completedAt?: number,
     ) => string | undefined
     recordFailure?: (error: unknown, settledAt?: number) => string | undefined
-    recordSettlementTime?: (settledAt?: number) => void
   }
 
   class RepeatedToolCallSoftWarningError extends Error {
@@ -314,9 +314,29 @@ export namespace SessionProcessor {
   }
 
   function failureComparisonKey(error: unknown): string {
-    if (error instanceof Error) return `${error.name}:${error.message.slice(0, 4_096)}`
-    if (typeof error === "string") return `value:${error.slice(0, 4_096)}`
-    return `value:${safeStringify(error).slice(0, 4_096)}`
+    // Compare the full diagnostic before adding call-specific IDs and reminders.
+    if (error instanceof NamedError) return safeStringify([error.name, error.message, error.toObject().data])
+    if (error instanceof Error) return safeStringify([error.name, error.message])
+    return safeStringify(error)
+  }
+
+  function repeatMetadata(decision: RepeatedToolCallDecision, action: RepeatCallGuardTelemetry["action"]) {
+    return {
+      [REPEAT_CALL_GUARD_METADATA_KEY]: {
+        action,
+        count: decision.count,
+        cycle_length: decision.cycleLength,
+        ...(action === "advisory" ? {} : { same_step_count: decision.sameStepCount }),
+      } satisfies RepeatCallGuardTelemetry,
+    }
+  }
+
+  function repeatFailure(decision: RepeatedToolCallDecision | undefined, error: unknown) {
+    if (!decision) return {}
+    if (error instanceof RepeatedToolCallSoftWarningError) return { metadata: repeatMetadata(decision, "soft_warn") }
+    if (error instanceof RepeatedToolCallHardBreakerError) return { metadata: repeatMetadata(decision, "hard_break") }
+    const reminder = decision.recordFailure?.(error)
+    return reminder ? { reminder, metadata: repeatMetadata(decision, "advisory") } : {}
   }
 
   function evaluateRepeatedToolCall(
@@ -430,9 +450,6 @@ export namespace SessionProcessor {
           record.resultKey = sha256Text("repeat-call-error", failureComparisonKey(error))
         }
         return resolveAdvisoryIfUnchanged()
-      },
-      recordSettlementTime: (settledAt = Date.now()) => {
-        record.at = Math.max(record.at, settledAt)
       },
       count,
       cycleLength,
@@ -1869,8 +1886,12 @@ export namespace SessionProcessor {
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
                           const output = normalizeToolResult(value.output)
-                          const advisory = providerCalls.get(value.toolCallId)?.recordCompletion?.(output)
-                          if (advisory) output.output = withSystemReminder(output.output, advisory)
+                          const decision = providerCalls.get(value.toolCallId)
+                          const advisory = decision?.recordCompletion?.(output)
+                          if (advisory && decision) {
+                            output.output = withSystemReminder(output.output, advisory)
+                            output.metadata = { ...output.metadata, ...repeatMetadata(decision, "advisory") }
+                          }
                           const control = await completeToolPart(
                             {
                               toolCallId: value.toolCallId,
@@ -1900,13 +1921,13 @@ export namespace SessionProcessor {
                           const classification = invalidToolCalls.delete(value.toolCallId)
                             ? "tool-input-invalid"
                             : "tool-execution"
-                          providerCalls.get(value.toolCallId)?.recordFailure?.(value.error)
                           const toolErrorAccepted = await persistToolCallError({
                             toolCallId: value.toolCallId,
                             toolName: value.toolName,
                             input: value.input,
                             error: value.error,
                             classification,
+                            ...repeatFailure(providerCalls.get(value.toolCallId), value.error),
                             signal: run.signal,
                           })
                           semanticChunkAccepted = toolErrorAccepted
@@ -2226,9 +2247,6 @@ export namespace SessionProcessor {
                 publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
               })
               activeBatchMonitor = batchMonitor
-              const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
-              const failures = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordFailure"]>>()
-              const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
               let skillCatalogRecordedThisStep = false
@@ -2274,9 +2292,6 @@ export namespace SessionProcessor {
                       })
                       return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
                     }
-                    if (doomLoop.recordCompletion) completions.set(call, doomLoop.recordCompletion)
-                    if (doomLoop.recordFailure) failures.set(call, doomLoop.recordFailure)
-                    if (doomLoop.recordSettlementTime) settlements.set(call, doomLoop.recordSettlementTime)
                     const mayMutate =
                       mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
                     if (mayMutate) {
@@ -2287,8 +2302,8 @@ export namespace SessionProcessor {
                     const output = normalizeToolResult(rawOutput)
                     // The unchanged-result reminder is part of the persisted Tool result,
                     // so the UI, later steps and compaction all read the same text.
-                    const advisory = completions.get(call)?.(output)
                     const guardDecision = guardDecisions.get(call)
+                    const advisory = guardDecision?.recordCompletion?.(output)
                     if (advisory) {
                       log.warn("repeated identical tool call advisory", {
                         sessionID: input.sessionID,
@@ -2302,15 +2317,7 @@ export namespace SessionProcessor {
                     let persistedOutput = !selfCommitted && advisory ? withSystemReminder(output.output, advisory) : output.output
                     let persistedMetadata = output.metadata
                     if (!selfCommitted && advisory && guardDecision) {
-                      const guardTelemetry: RepeatCallGuardTelemetry = {
-                        action: "advisory",
-                        count: guardDecision.count,
-                        cycle_length: guardDecision.cycleLength,
-                      }
-                      persistedMetadata = {
-                        ...persistedMetadata,
-                        [REPEAT_CALL_GUARD_METADATA_KEY]: guardTelemetry,
-                      }
+                      persistedMetadata = { ...persistedMetadata, ...repeatMetadata(guardDecision, "advisory") }
                     }
                     // If a long-running tool crossed midnight without a new user message,
                     // persist the date update once on this settled ToolPart so UI, later
@@ -2370,50 +2377,14 @@ export namespace SessionProcessor {
                       : persistedOutput
                   },
                   onError: async (call, error) => {
-                    const failureRecorder = failures.get(call)
-                    const guardDecision = guardDecisions.get(call)
-                    let advisory: string | undefined
-                    if (failureRecorder) {
-                      advisory = failureRecorder(error)
-                      if (advisory) {
-                        log.warn("repeated identical tool call error advisory", {
-                          sessionID: input.sessionID,
-                          tool: call.toolName,
-                          toolCallId: call.toolCallId,
-                        })
-                      }
-                    } else {
-                      settlements.get(call)?.()
-                    }
-                    let errorMetadata: Record<string, unknown> | undefined
-                    if (guardDecision) {
-                      if (error instanceof RepeatedToolCallSoftWarningError) {
-                        errorMetadata = {
-                          [REPEAT_CALL_GUARD_METADATA_KEY]: {
-                            action: "soft_warn",
-                            count: guardDecision.count,
-                            cycle_length: guardDecision.cycleLength,
-                            same_step_count: guardDecision.sameStepCount,
-                          } satisfies RepeatCallGuardTelemetry,
-                        }
-                      } else if (error instanceof RepeatedToolCallHardBreakerError) {
-                        errorMetadata = {
-                          [REPEAT_CALL_GUARD_METADATA_KEY]: {
-                            action: "hard_break",
-                            count: guardDecision.count,
-                            cycle_length: guardDecision.cycleLength,
-                            same_step_count: guardDecision.sameStepCount,
-                          } satisfies RepeatCallGuardTelemetry,
-                        }
-                      } else if (advisory) {
-                        errorMetadata = {
-                          [REPEAT_CALL_GUARD_METADATA_KEY]: {
-                            action: "advisory",
-                            count: guardDecision.count,
-                            cycle_length: guardDecision.cycleLength,
-                          } satisfies RepeatCallGuardTelemetry,
-                        }
-                      }
+                    const feedback = repeatFailure(guardDecisions.get(call), error)
+                    const advisory = feedback.reminder
+                    if (advisory) {
+                      log.warn("repeated identical tool call error advisory", {
+                        sessionID: input.sessionID,
+                        tool: call.toolName,
+                        toolCallId: call.toolCallId,
+                      })
                     }
                     await persistToolCallError({
                       toolCallId: call.toolCallId,
@@ -2421,8 +2392,7 @@ export namespace SessionProcessor {
                       input: call.input,
                       error,
                       classification: "tool-execution",
-                      ...(advisory ? { reminder: advisory } : {}),
-                      ...(errorMetadata ? { metadata: errorMetadata } : {}),
+                      ...feedback,
                     })
                     const fatal = error instanceof Error && error.name === "McpCatalogBindingStaleError"
                     if (!advisory) return fatal ? { fatal } : undefined
