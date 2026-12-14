@@ -2384,6 +2384,13 @@ The same draft decision controls Send, Enter and the primary action during work.
 Direct and queued Session requests keep the ordered file parts when there is
 no prose. The retry identity remains separate from the empty draft text.
 Mission wake requests continue to require authored text.
+
+For a running Session the queue total includes messages awaiting the next
+step of the current turn. A paused queue displays the order in which work
+will resume. The row action names the selected message as the first to send
+and makes clear that the remaining queue resumes too. A stationary pointer
+over a replaced row action does not open the new action's tooltip.
+
 When the first human input in a default conversation consists of uploads
 alone, the first named manual upload supplies the title. A file label is
 literal. Authored prose takes precedence in a mixed opening message.

@@ -4138,10 +4138,10 @@
   "queue.count": "{{count}} queued",
   "queue.parked_badge": "Paused",
   "queue.lane_steer": "Steer",
-  "queue.steer_lane_hint": "Queued to steer the current turn at the next step boundary",
+  "queue.steer_lane_hint": "Waiting for the next step of this turn.",
   "queue.steer_count": {
-    "one": "{{count}} steering message",
-    "other": "{{count}} steering messages"
+    "one": "Includes {{count}} steering message",
+    "other": "Includes {{count}} steering messages"
   },
   "queue.sending": "Queueing…",
   "queue.resume_all": "Resume all",
@@ -4157,9 +4157,9 @@
   "queue.move_up": "Move earlier in queue",
   "queue.move_down": "Move later in queue",
   "queue.steer_now": "Steer next step",
-  "queue.steer_now_hint": "Promote to steer the current turn at the next step boundary",
+  "queue.steer_now_hint": "Send at the next step of this turn",
   "queue.send_now": "Send now",
-  "queue.send_now_hint": "Move to front and send immediately",
+  "queue.send_now_hint": "Resume the queue with this message first",
   "queue.remove": "Remove from queue",
   "queue.attachments_count": {
     "one": "{{count}} attachment",

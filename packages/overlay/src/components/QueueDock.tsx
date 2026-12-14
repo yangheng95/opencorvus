@@ -27,7 +27,8 @@ import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
-import { Icon } from "./ui/Icon"
+import { Icon, type IconName } from "./ui/Icon"
+import { createTooltipInputPriority } from "./ui/createTooltipInputPriority"
 import { Tooltip } from "./ui/Tooltip"
 
 export interface QueueDockProps {
@@ -197,6 +198,49 @@ export function QueueDock(props: QueueDockProps) {
     }
   }
 
+  const tooltipInput = createTooltipInputPriority()
+  function RowAction(action: {
+    id: string
+    icon: IconName
+    label: string
+    hint?: string
+    title?: string
+    accent?: boolean
+    disabled: boolean
+    onClick: () => void
+  }) {
+    return (
+      <Tooltip.Root
+        openDelay={320}
+        placement="top"
+        gutter={6}
+        fitViewport
+        disabled={action.disabled}
+        triggerOnFocusOnly={tooltipInput.focusOnly()}
+      >
+        <Tooltip.Trigger
+          as={Button}
+          type="button"
+          variant="ghost"
+          size="icon"
+          tone={action.accent ? "accent" : "neutral"}
+          class="oc-queue-dock__action"
+          data-ui={action.id}
+          aria-label={action.label}
+          title={action.title}
+          disabled={action.disabled}
+          onPointerEnter={tooltipInput.trackPointer}
+          onClick={action.onClick}
+        >
+          <Icon name={action.icon} size="compact" />
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content>{action.hint ?? action.label}</Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    )
+  }
+
   function renderEntryRow(entry: SessionInboxEntry, lane: "next_step" | "next_turn", indexInLane: () => number) {
     const editing = () => edits().find((item) => item.id === entry.id)
     const isEditing = () => Boolean(editing())
@@ -226,7 +270,7 @@ export function QueueDock(props: QueueDockProps) {
         data-editing={isEditing() ? "true" : undefined}
         data-ui="queue-dock-row"
       >
-        <Show when={lane === "next_step"}>
+        <Show when={!parked() && lane === "next_step"}>
           <Badge tone="accent" size="sm" class="oc-queue-dock__lane-badge" title={t("queue.steer_lane_hint")}>
             {t("queue.lane_steer")}
           </Badge>
@@ -336,244 +380,146 @@ export function QueueDock(props: QueueDockProps) {
               fallback={
                 <>
                   <Show when={showMoveActions()}>
-                    <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport disabled={indexInLane() === 0}>
-                      <Tooltip.Trigger
-                        as={Button}
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        tone="neutral"
-                        class="oc-queue-dock__action"
-                        data-ui="queue-dock-move-up"
-                        aria-label={t("queue.move_up")}
-                        disabled={anyActionBusy() || indexInLane() === 0}
-                        onClick={() =>
-                          void runRowAction(
-                            entry.id,
-                            () =>
-                              moveSessionInboxItem({
-                                sessionID: props.sessionID,
-                                directory: props.directory,
-                                itemID: entry.id,
-                                toIndex: Math.max(0, indexInLane() - 1),
-                                authority: captureApiAuthority(),
-                              }),
-                            t("queue.error_reorder_failed"),
-                          )
-                        }
-                      >
-                        <Icon name="chevron-up" size="compact" />
-                      </Tooltip.Trigger>
-                      <Tooltip.Portal>
-                        <Tooltip.Content>{t("queue.move_up")}</Tooltip.Content>
-                      </Tooltip.Portal>
-                    </Tooltip.Root>
-                    <Tooltip.Root
-                      openDelay={320}
-                      placement="top"
-                      gutter={6}
-                      fitViewport
-                      disabled={indexInLane() >= nextTurn().length - 1}
-                    >
-                      <Tooltip.Trigger
-                        as={Button}
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        tone="neutral"
-                        class="oc-queue-dock__action"
-                        data-ui="queue-dock-move-down"
-                        aria-label={t("queue.move_down")}
-                        disabled={anyActionBusy() || indexInLane() >= nextTurn().length - 1}
-                        onClick={() =>
-                          void runRowAction(
-                            entry.id,
-                            () =>
-                              moveSessionInboxItem({
-                                sessionID: props.sessionID,
-                                directory: props.directory,
-                                itemID: entry.id,
-                                toIndex: Math.min(nextTurn().length - 1, indexInLane() + 1),
-                                authority: captureApiAuthority(),
-                              }),
-                            t("queue.error_reorder_failed"),
-                          )
-                        }
-                      >
-                        <Icon name="chevron-down" size="compact" />
-                      </Tooltip.Trigger>
-                      <Tooltip.Portal>
-                        <Tooltip.Content>{t("queue.move_down")}</Tooltip.Content>
-                      </Tooltip.Portal>
-                    </Tooltip.Root>
+                    <RowAction
+                      id="queue-dock-move-up"
+                      icon="chevron-up"
+                      label={t("queue.move_up")}
+                      disabled={anyActionBusy() || indexInLane() === 0}
+                      onClick={() =>
+                        void runRowAction(
+                          entry.id,
+                          () =>
+                            moveSessionInboxItem({
+                              sessionID: props.sessionID,
+                              directory: props.directory,
+                              itemID: entry.id,
+                              toIndex: Math.max(0, indexInLane() - 1),
+                              authority: captureApiAuthority(),
+                            }),
+                          t("queue.error_reorder_failed"),
+                        )
+                      }
+                    />
+                    <RowAction
+                      id="queue-dock-move-down"
+                      icon="chevron-down"
+                      label={t("queue.move_down")}
+                      disabled={anyActionBusy() || indexInLane() >= nextTurn().length - 1}
+                      onClick={() =>
+                        void runRowAction(
+                          entry.id,
+                          () =>
+                            moveSessionInboxItem({
+                              sessionID: props.sessionID,
+                              directory: props.directory,
+                              itemID: entry.id,
+                              toIndex: Math.min(nextTurn().length - 1, indexInLane() + 1),
+                              authority: captureApiAuthority(),
+                            }),
+                          t("queue.error_reorder_failed"),
+                        )
+                      }
+                    />
                   </Show>
 
-                  <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport disabled={!entry.editable}>
-                    <Tooltip.Trigger
-                      as={Button}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      tone="neutral"
-                      class="oc-queue-dock__action"
-                      data-ui="queue-dock-edit"
-                      aria-label={t("queue.edit")}
-                      title={!entry.editable ? t("queue.edit_unsupported") : undefined}
-                      disabled={anyActionBusy() || !entry.editable}
-                      onClick={() => {
-                        if (entry.editable) {
-                          focusEditorID = entry.id
-                          editInboxDraft(entry)
-                        }
-                      }}
-                    >
-                      <Icon name="edit" size="compact" />
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content>{t("queue.edit")}</Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
+                  <RowAction
+                    id="queue-dock-edit"
+                    icon="edit"
+                    label={t("queue.edit")}
+                    title={!entry.editable ? t("queue.edit_unsupported") : undefined}
+                    disabled={anyActionBusy() || !entry.editable}
+                    onClick={() => {
+                      if (entry.editable) {
+                        focusEditorID = entry.id
+                        editInboxDraft(entry)
+                      }
+                    }}
+                  />
 
                   <Show when={showSteerAction()}>
-                    <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport>
-                      <Tooltip.Trigger
-                        as={Button}
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        tone="accent"
-                        class="oc-queue-dock__action"
-                        data-ui="queue-dock-steer"
-                        aria-label={t("queue.steer_now")}
-                        disabled={anyActionBusy()}
-                        onClick={() =>
-                          void runRowAction(
-                            entry.id,
-                            () =>
-                              promoteSessionInboxItemToSteer({
-                                sessionID: props.sessionID,
-                                directory: props.directory,
-                                itemID: entry.id,
-                                authority: captureApiAuthority(),
-                              }),
-                            t("queue.error_steer_failed"),
-                          )
-                        }
-                      >
-                        <Icon name="arrow-up-right" size="compact" />
-                      </Tooltip.Trigger>
-                      <Tooltip.Portal>
-                        <Tooltip.Content>{t("queue.steer_now_hint")}</Tooltip.Content>
-                      </Tooltip.Portal>
-                    </Tooltip.Root>
-                  </Show>
-
-                  <Show when={showSendNowAction()}>
-                    <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport>
-                      <Tooltip.Trigger
-                        as={Button}
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        tone="accent"
-                        class="oc-queue-dock__action"
-                        data-ui="queue-dock-send-now"
-                        aria-label={t("queue.send_now")}
-                        disabled={resumeDisabled()}
-                        onClick={() =>
-                          void runRowAction(
-                            entry.id,
-                            () =>
-                              sendNowSessionInboxItem({
-                                sessionID: props.sessionID,
-                                directory: props.directory,
-                                itemID: entry.id,
-                                authority: captureApiAuthority(),
-                              }),
-                            t("queue.error_send_now_failed"),
-                          )
-                        }
-                      >
-                        <Icon name="run" size="compact" />
-                      </Tooltip.Trigger>
-                      <Tooltip.Portal>
-                        <Tooltip.Content>{t("queue.send_now_hint")}</Tooltip.Content>
-                      </Tooltip.Portal>
-                    </Tooltip.Root>
-                  </Show>
-
-                  <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport>
-                    <Tooltip.Trigger
-                      as={Button}
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      tone="neutral"
-                      class="oc-queue-dock__action"
-                      data-ui="queue-dock-remove"
-                      aria-label={t("queue.remove")}
+                    <RowAction
+                      id="queue-dock-steer"
+                      icon="arrow-up-right"
+                      label={t("queue.steer_now")}
+                      hint={t("queue.steer_now_hint")}
+                      accent
                       disabled={anyActionBusy()}
                       onClick={() =>
                         void runRowAction(
                           entry.id,
                           () =>
-                            removeSessionInboxItem({
+                            promoteSessionInboxItemToSteer({
                               sessionID: props.sessionID,
                               directory: props.directory,
                               itemID: entry.id,
                               authority: captureApiAuthority(),
                             }),
-                          t("queue.error_remove_failed"),
+                          t("queue.error_steer_failed"),
                         )
                       }
-                    >
-                      <Icon name="delete" size="compact" />
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal>
-                      <Tooltip.Content>{t("queue.remove")}</Tooltip.Content>
-                    </Tooltip.Portal>
-                  </Tooltip.Root>
+                    />
+                  </Show>
+
+                  <Show when={showSendNowAction()}>
+                    <RowAction
+                      id="queue-dock-send-now"
+                      icon="run"
+                      label={t(totalCount() > 1 ? "queue.send_now_hint" : "queue.send_now")}
+                      accent
+                      disabled={resumeDisabled()}
+                      onClick={() =>
+                        void runRowAction(
+                          entry.id,
+                          () =>
+                            sendNowSessionInboxItem({
+                              sessionID: props.sessionID,
+                              directory: props.directory,
+                              itemID: entry.id,
+                              authority: captureApiAuthority(),
+                            }),
+                          t("queue.error_send_now_failed"),
+                        )
+                      }
+                    />
+                  </Show>
+
+                  <RowAction
+                    id="queue-dock-remove"
+                    icon="delete"
+                    label={t("queue.remove")}
+                    disabled={anyActionBusy()}
+                    onClick={() =>
+                      void runRowAction(
+                        entry.id,
+                        () =>
+                          removeSessionInboxItem({
+                            sessionID: props.sessionID,
+                            directory: props.directory,
+                            itemID: entry.id,
+                            authority: captureApiAuthority(),
+                          }),
+                        t("queue.error_remove_failed"),
+                      )
+                    }
+                  />
                 </>
               }
             >
-              <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport>
-                <Tooltip.Trigger
-                  as={Button}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  tone="accent"
-                  class="oc-queue-dock__action"
-                  data-ui="queue-dock-edit-save"
-                  aria-label={t("queue.save_edit")}
-                  disabled={anyActionBusy() || !(editing()?.text.trim())}
-                  onClick={() => void saveEdit(editing())}
-                >
-                  <Icon name="check" size="compact" />
-                </Tooltip.Trigger>
-                <Tooltip.Portal>
-                  <Tooltip.Content>{t("queue.save_edit")}</Tooltip.Content>
-                </Tooltip.Portal>
-              </Tooltip.Root>
-              <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport>
-                <Tooltip.Trigger
-                  as={Button}
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  tone="neutral"
-                  class="oc-queue-dock__action"
-                  data-ui="queue-dock-edit-cancel"
-                  aria-label={t("queue.cancel_edit")}
-                  disabled={anyActionBusy()}
-                  onClick={cancelEdit}
-                >
-                  <Icon name="close" size="compact" />
-                </Tooltip.Trigger>
-                <Tooltip.Portal>
-                  <Tooltip.Content>{t("queue.cancel_edit")}</Tooltip.Content>
-                </Tooltip.Portal>
-              </Tooltip.Root>
+              <RowAction
+                id="queue-dock-edit-save"
+                icon="check"
+                label={t("queue.save_edit")}
+                accent
+                disabled={anyActionBusy() || !(editing()?.text.trim())}
+                onClick={() => void saveEdit(editing())}
+              />
+              <RowAction
+                id="queue-dock-edit-cancel"
+                icon="close"
+                label={t("queue.cancel_edit")}
+                disabled={anyActionBusy()}
+                onClick={cancelEdit}
+              />
             </Show>
           </div>
         </Show>
@@ -588,6 +534,9 @@ export function QueueDock(props: QueueDockProps) {
         data-ui="queue-dock"
         data-parked={parked() ? "true" : undefined}
         aria-label={t("queue.region_label")}
+        on:keydown={tooltipInput.preferFocus}
+        onPointerMove={tooltipInput.trackPointer}
+        onPointerDown={tooltipInput.trackPointer}
       >
         <div class="oc-queue-dock__panel">
           <Show when={showHeader()}>
@@ -740,7 +689,7 @@ export function QueueDock(props: QueueDockProps) {
                 {(pending) => (
                   <li class="oc-queue-dock__row oc-queue-dock__row--pending" data-lane={pending.lane}>
                     <Show
-                      when={pending.lane === "next_step"}
+                      when={!parked() && pending.lane === "next_step"}
                       fallback={
                         <Show when={!showHeader()}>
                           <span class="oc-queue-dock__lead" aria-hidden="true">
