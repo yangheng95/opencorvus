@@ -27,6 +27,7 @@ import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { attachmentIndexText } from "./attachment-index"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
+import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import {
   FailureOccurrenceAnchor,
@@ -1803,16 +1804,21 @@ export namespace Message {
             failAuthority("projected worker compaction anchor Task authority does not match the latest Turn descriptor")
           }
           const controlParts = new Map(authority.initial_control_text_parts.map((item) => [item.part_id, item]))
-          const actualTextParts = anchor.parts.filter((item): item is Message.TextPart => item.type === "text")
-          if (actualTextParts.length !== controlParts.size) {
+          const actualControlTextParts = anchor.parts.filter(
+            (item): item is Message.TextPart =>
+              item.type === "text" && (controlParts.has(item.id) || !isHostRuntimeContextPart(item)),
+          )
+          if (actualControlTextParts.length !== controlParts.size) {
             failAuthority("projected worker compaction text-Part set does not match persisted authority")
           }
           const projectedParts = anchor.parts.filter((item) => {
             if (item.type !== "text") return false
+            if (!controlParts.has(item.id) && isHostRuntimeContextPart(item)) return true
             const expected = controlParts.get(item.id)
             return expected?.text_sha256 === createHash("sha256").update(item.text).digest("hex")
           })
-          if (projectedParts.length !== controlParts.size) {
+          const matchedControlCount = projectedParts.filter((item) => controlParts.has(item.id)).length
+          if (matchedControlCount !== controlParts.size) {
             failAuthority("projected worker compaction control-text content does not match persisted authority")
           }
           result[projectedAnchorIndex] = { ...anchor, parts: projectedParts }

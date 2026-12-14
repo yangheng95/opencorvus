@@ -109,6 +109,7 @@ import { missionAcceptanceRepairForEvent, type OrchestratorEvent } from "@/engin
 import type { OrchestratorTaskErrorEnvelope } from "./error-envelope"
 import { assertTaskRootSessionLineage, taskOrchestratorSession } from "./task-session"
 import { orchestratorControlOccurrenceIdentity } from "@/engine/control-message-identity"
+import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 
 const log = Log.create({ service: "orchestrator" })
 
@@ -1440,19 +1441,19 @@ function assertExactOrchestratorControlMessage(
   existing: Message.WithParts,
   control: CurrentOrchestratorControlMessage,
 ): void {
-  const part = existing.parts[0]
+  const controlPart = existing.parts.find((candidate) => candidate.id === control.partID)
+  const extraParts = existing.parts.filter((candidate) => candidate.id !== control.partID)
   const valid =
     existing.info.role === "user" &&
     existing.info.author === "orchestrator" &&
     existing.info.agent === "orchestrator" &&
     isDeepStrictEqual(existing.info.extra, control.extra) &&
-    existing.parts.length === 1 &&
-    part?.id === control.partID &&
-    part.type === "text" &&
-    part.text === control.text &&
-    part.kind === "control" &&
-    part.source === "system" &&
-    part.metadata === undefined
+    controlPart?.type === "text" &&
+    controlPart.text === control.text &&
+    controlPart.kind === "control" &&
+    controlPart.source === "system" &&
+    controlPart.metadata === undefined &&
+    extraParts.every(isHostRuntimeContextPart)
   if (valid) return
   throw new OrchestratorControlIdentityConflictError({
     message:

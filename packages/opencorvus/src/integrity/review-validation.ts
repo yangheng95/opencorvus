@@ -17,6 +17,19 @@ import type {
   IntegrityReviewerReview,
 } from "./team-schema"
 
+export function unknownIntegrityRepairFindingIDIssues(
+  knownFindingIDs: ReadonlySet<string>,
+  repairID: string,
+  sourceFindingIDs: readonly string[],
+): string[] {
+  const unknown = sourceFindingIDs.filter((findingID) => !knownFindingIDs.has(findingID))
+  return unknown.length > 0
+    ? [
+        `requiredRepair "${repairID}" references unregistered current findings: ${unknown.join(", ")}; register each finding with register_integrity_finding first and cite only current finding IDs here.`,
+      ]
+    : []
+}
+
 export function unknownIntegrityCheckIDIssues(
   knownCheckIDs: ReadonlySet<string>,
   label: string,
@@ -205,6 +218,10 @@ export function integrityCheckGraphIssues(report: IntegrityReview, requirements?
     })),
   ]
   for (const row of rows) issues.push(...integrityUnknownCheckIDIssues(report, row.label, row.id, row.checkIDs))
+  const knownFindingIDs = new Set(report.findings.map((finding) => finding.id))
+  for (const repair of report.requiredRepairs) {
+    issues.push(...unknownIntegrityRepairFindingIDIssues(knownFindingIDs, repair.id, repair.sourceFindingIDs))
+  }
   issues.push(...unsupportedIntegrityEvidenceIssues(report))
   for (const finding of report.findings) {
     if (finding.severity !== "blocking") continue

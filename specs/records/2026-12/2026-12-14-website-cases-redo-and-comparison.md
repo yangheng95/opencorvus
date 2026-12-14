@@ -99,7 +99,27 @@
 6. **Bug #6（中影响 / 高频脚本报错）：`run_script` 的 `code` 参数描述写作 `"return JSON or log"`，误导模型调用未定义的裸函数 `log(...)`**
    - **现象**：`obsidian-bastion` 3 名独立 `implementation-engineer` 工人均在 `run_script` 中调用 `log(...)` 触发 `PTC run_script failed: ReferenceError: 'log' is not defined`。
    - **根因**：`packages/opencorvus/src/tool/run-script-worker.ts:796` 仅暴露 `globalThis.console.log`，但 `packages/opencorvus/src/tool/run-script.ts:107` 的参数说明写成 `"; return JSON or log"`。
-   - **修复**：将 `packages/opencorvus/src/tool/run-script.ts:107` 更新为 `"; return a value or use console.log(...)"`，并在 `run-script-result-integrity.test.ts` 补充正向契约测试（**26/26** 通过，模块拓扑与严格类型检查全绿）。
+   - **修复**：将 `packages/opencorvus/src/tool/run-script.ts:107` 更新为 `"; return a value or use console.log(...)"`，并在 `run-script-result-integrity.test.ts` 补充正向契约测试（**26/26** 通过，已提交 `baf9429ce`）。
+7. **Bug #7（严重 / 跨午夜与运行时上下文持久化导致精确消息校验全线致命冲突）：`Session.persistMessageBundleRows` 与 `Session.beginAssistantReplyWithCommit` 向 `role: "user"` 消息追加宿主可见 `runtime_context` / `ephemeral_handles_context` Part（如跨零点 `<current_time_reminder>`），与全部 5 处精确 Part 集合校验器发生冲突**
+   - **现象**：`obsidian-bastion` 于 2026-12-15 00:04（跨午夜 4 分钟后）持久化编排器控制消息 `msg_task-root-control_art_hbMtrqOGsu6eSCjTZPAA_art_hbMtrqOGsu6eSCjTZPAA` 时，宿主写入了 `calendar` 运行时上下文 Part（`prt_g0VdnFh4f00G58jLynxI`），1ms 后 `assertExactOrchestratorControlMessage` 抛出 `OrchestratorControlIdentityConflictError: Orchestrator control Message ... does not match exact ingress art_hbMtrqOGsu6eSCjTZPAA`，并触发 `task.infrastructure.failed` 永久锁死任务恢复。
+   - **横向审计发现的 5 处共享根因入口**：
+     1. `packages/opencorvus/src/orchestrator/agent.ts`：`assertExactOrchestratorControlMessage` 硬编码 `existing.parts.length === 1` 且仅取 `existing.parts[0]`（未按 `control.partID` 查找，且 `prt_g0Vdn*` 字典序排在 `prt_task-root-control_*` 之前）；
+     2. `packages/opencorvus/src/orchestrator/tools.ts`：`openDispatchAgentLineage.commitAccepted` 校验 `currentMessageAuthority.control_text_parts` 时未排除宿主写入的 `runtime_context` 文本 Part，跨午夜续跑 worker 会直接失败；
+     3. `packages/opencorvus/src/orchestrator/tools.ts`：`resolveContinuationTaskAuthority` 校验 `initial_control_text_parts` 时未排除首轮回复准入或写入阶段附加的宿主 `runtime_context` 文本 Part；
+     4. `packages/opencorvus/src/session/message.ts`：projected worker 压缩锚点（compaction anchor）校验 `initial_control_text_parts` 时同样假设仅含控制文本 Part；
+     5. `packages/opencorvus/src/engine/global-creation-target.ts`：`assertGlobalChatAcceptedInputFacts` 硬编码 `input.parts.length !== attachments.length + 1`，导致 Global Chat 启动在跨午夜或已附加运行时上下文后幂等重试报错。
+   - **修复**：
+     - 新增单一事实来源叶子模块 `packages/opencorvus/src/session/runtime-context-part.ts`，导出严格判定函数 `isHostRuntimeContextPart()`（仅承认 `type="text", kind="context", source="system", !ignored, !synthetic` 且 `metadata` 恰好单键为合法 `RuntimeContextMetadataSchema` 或 `EphemeralHandlesContextMetadataSchema` 的宿主追加 Part）；
+     - 同步更新上述全部 5 处精确校验器，严格要求每个声明的控制/请求 Part 精确匹配 ID 与内容/摘要，仅允许其余 Part 为合法 `isHostRuntimeContextPart`，同时拒绝任何伪造或非运行时上下文的额外 Part；压缩锚点保留已持久化的合法运行时上下文 Part；
+     - **验证**：在 `orchestrator-control-message.test.ts` 新增跨午夜真实 SQLite 复现与复用测试、伪造额外 Part 拒绝测试及 Global Chat 输入事实测试（**8/8** 通过），`accepted-input-part-immutability.test.ts`（1/1）、`server/global-chat-start.test.ts`（4/4）、`task-control-reconciliation.test.ts`、`check:module-topology` 与 `typecheck` 全绿。
+8. **Bug #8（高影响 / 完整性审阅结算期崩盘）：`register_integrity_required_repair` 工具未在调用时校验 `sourceFindingIDs` 是否属于本轮已注册 finding，直到会话结束后 `normalizeManifestRepair` 才抛错导致整个审阅结果报废**
+   - **现象**：`obsidian-bastion` 终审阶段 `system-integrity-reviewer`（`ses_hUpWKFmZmNywkTxGM211`）在 `register_integrity_required_repair` 中将上一轮视觉审阅 finding ID `authored-hazards-and-nexus` 填入 `sourceFindingIDs`；工具返回 `OK`，`update_integrity_judgment` 返回 `RECORDED` 且未报任何缺口；会话结束后 `reviewIntegrity` 调用 `normalizeIntegrityReview` 抛错 `integrity required repair repair-corrected-release-proof must reference current finding authored-hazards-and-nexus by exact id`，触发 `dispatchInfrastructureFailure` 并直接引爆了跨午夜的 Bug #7。
+   - **根因**：`packages/opencorvus/src/integrity/team-schema.ts` 未在 schema 描述中区分 `IntegrityFindingSchema.sourceFindingIDs`（历史关联 finding）与 `IntegrityRequiredRepairSchema.sourceFindingIDs`（本轮已注册 finding）；`packages/opencorvus/src/integrity/team-agent.ts` 的 `register_integrity_required_repair` 仅校验了 `checkIDs`，遗漏了 `sourceFindingIDs`；`integrityCheckGraphIssues` 也未检查该约束。
+   - **修复**：
+     - `packages/opencorvus/src/integrity/team-schema.ts`：为两处 `sourceFindingIDs` 补充精确 `.describe(...)`；
+     - `packages/opencorvus/src/integrity/review-validation.ts`：新增单源校验函数 `unknownIntegrityRepairFindingIDIssues()` 并接入 `integrityCheckGraphIssues()`；
+     - `packages/opencorvus/src/integrity/team-agent.ts`：`register_integrity_required_repair` 执行时即刻校验 `sourceFindingIDs` 并在引用未注册当前 finding 时返回可修复 `Error:` 提示（不写入脏 repair）；
+     - **验证**：在 `test/integrity/review-validation.test.ts` 新增工具级正向与拒绝测试，**12/12** 通过。
 
 ### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中）
 - **实时进展**：4 路并行模块已整合到 `master` 并通过构建与首轮测试；`test-engineer` 抓出 `Striker` 近战攻击缺陷并已交由原模块所有者修复；首轮可见 Chrome `visual-qa`（`ses_hO3DpZcofbEz2Fn1tnOg`，60 轮、96.6% KV Cache、0 压缩）已完成 10 组真实交互抓图并检出视觉阻塞项，正在驱动下一轮修复收口。累计遥测 15 会话 / 501 轮 / **KV Cache 94.9%**（旧官网基线 87.2%）、**0 消息报错**、**0 压缩**。

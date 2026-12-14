@@ -9,6 +9,11 @@ import { Bus } from "@/bus"
 import { Database, DatabaseUnavailableError } from "@/storage/db"
 import { MessageTable, PartTable } from "@/session/session.sql"
 import { Identifier } from "@/id/id"
+import { SessionTable } from "@/session/session.sql"
+import { SessionRuntimeContext } from "@/session/runtime-context"
+import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
+import { assertGlobalChatAcceptedInputFacts } from "@/engine/global-creation-target"
+import { globalChatStartRequestContract } from "@/engine/task-creation-request"
 import {
   currentOrchestratorControlMessage,
   materializeOrReuseCurrentOrchestratorControlMessage,
@@ -410,4 +415,197 @@ test("publishes the staged control runtime before the visible Message event", as
       }
     },
   })
+})
+
+test("cross-midnight calendar runtime context on an Orchestrator control Message is created and reused without conflict", async () => {
+  await using project = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "root", title: "Orchestrator midnight rollover" })
+      const yesterday = Date.now() - 24 * 60 * 60 * 1000
+      Database.use((db) => {
+        db.update(SessionTable).set({ time_created: yesterday }).where(eq(SessionTable.id, session.id)).run()
+      })
+      const taskID = Identifier.ascending("task")
+      const wakeID = taskRootIngressID({ taskID, source: "task", sourceID: taskID })
+      const event = OrchestratorEventSchema.parse({
+        dispatchInfrastructureFailure: {
+          infrastructureFactID: "art_midnight_control_fact",
+          outcome: {
+            kind: "infrastructure_failure",
+            operation: "worker_dispatch",
+            message: "midnight rollover worker failure",
+            error_name: "Error",
+            recovery_authority: { occurrence_status: "occurrence_not_committed" },
+            infrastructure_error: {
+              source: "engine_artifact",
+              artifact_id: "art_midnight_control_fact",
+              catalog_revision: 1,
+              expected_sha256: "f".repeat(64),
+            },
+          },
+        },
+      })
+      const control = currentOrchestratorControlMessage(event, taskID, wakeID)!
+      const prompt = spyOn(SessionPrompt, "prompt").mockImplementation(async (input: any, hooks: any) =>
+        Session.persistMessageWithCommit(
+          {
+            info: {
+              id: input.messageID,
+              role: "user",
+              author: input.author,
+              sessionID: input.sessionID,
+              time: { created: Date.now() },
+              agent: input.agent,
+              model: input.model,
+              extra: input.extra,
+            },
+            parts: input.parts.map((part: any) => ({
+              ...part,
+              sessionID: input.sessionID,
+              messageID: input.messageID,
+            })),
+          },
+          () => undefined,
+          hooks?.beforeVisibilityEffects,
+          hooks?.preflightBundle,
+        ),
+      )
+      try {
+        expect(await materializeOrReuseCurrentOrchestratorControlMessage({ session, model, control })).toBe("created")
+        const stored = await MessageStore.get({ sessionID: session.id, messageID: control.messageID })
+        expect(stored.parts.length).toBe(2)
+        expect(stored.parts.some((part) => part.id === control.partID && part.type === "text" && part.text === control.text)).toBe(true)
+        expect(stored.parts.filter((part) => part.id !== control.partID).every(isHostRuntimeContextPart)).toBe(true)
+        expect(await materializeOrReuseCurrentOrchestratorControlMessage({ session, model, control })).toBe("reused")
+      } finally {
+        prompt.mockRestore()
+      }
+    },
+  })
+})
+
+test("rejects an Orchestrator control Message carrying a non-runtime-context extra Part", async () => {
+  await using project = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "root", title: "Orchestrator forged extra part" })
+      const taskID = Identifier.ascending("task")
+      const wakeID = taskRootIngressID({ taskID, source: "task", sourceID: taskID })
+      const control = currentOrchestratorControlMessage(
+        OrchestratorEventSchema.parse({
+          dispatchInfrastructureFailure: {
+            infrastructureFactID: "art_forged_extra_part_fact",
+            outcome: {
+              kind: "infrastructure_failure",
+              operation: "worker_dispatch",
+              message: "forged extra part",
+              error_name: "Error",
+              recovery_authority: { occurrence_status: "occurrence_not_committed" },
+              infrastructure_error: {
+                source: "engine_artifact",
+                artifact_id: "art_forged_extra_part_fact",
+                catalog_revision: 1,
+                expected_sha256: "1".repeat(64),
+              },
+            },
+          },
+        }),
+        taskID,
+        wakeID,
+      )!
+      await Session.persistMessage({
+        info: {
+          id: control.messageID,
+          role: "user",
+          author: "orchestrator",
+          sessionID: session.id,
+          time: { created: Date.now() },
+          agent: "orchestrator",
+          model,
+          extra: control.extra,
+        },
+        parts: [
+          {
+            id: control.partID,
+            sessionID: session.id,
+            messageID: control.messageID,
+            type: "text",
+            text: control.text,
+            kind: "control",
+            source: "system",
+          },
+          {
+            id: Identifier.ascending("part"),
+            sessionID: session.id,
+            messageID: control.messageID,
+            type: "text",
+            text: "Injected participant text",
+          },
+        ],
+      })
+      await expect(
+        materializeOrReuseCurrentOrchestratorControlMessage({ session, model, control }),
+      ).rejects.toBeInstanceOf(OrchestratorControlIdentityConflictError)
+    },
+  })
+})
+
+test("Global Chat accepted input facts accept host runtime context Parts and reject extra participant Parts", () => {
+  const requestID = "req-midnight-global-chat"
+  const requestFingerprint = "a".repeat(64)
+  const material = `global.chat.start.v1\0${requestID}`
+  const messageID = Identifier.deterministic("message", `${material}\0message`)
+  const textPartID = Identifier.deterministic("part", `${material}\0text`)
+  const controlID = Identifier.deterministic("session_control", `${material}\0control`)
+  const sessionID = Identifier.ascending("session")
+  const wakeReason = { source: "api.chat", requestID, requestFingerprint }
+  const calendar = SessionRuntimeContext.formatCalendar()
+  const calendarPart = SessionRuntimeContext.buildContextPart({
+    sessionID,
+    messageID,
+    kind: "calendar",
+    snapshot: calendar,
+    text: SessionRuntimeContext.formatCalendarUpdateText(calendar),
+  })
+  const baseInput = {
+    requestID,
+    requestFingerprint,
+    requestContract: globalChatStartRequestContract({ text: "Hello world" }),
+    projectID: "prj_test",
+    sessionID,
+    message: {
+      id: messageID,
+      sessionID,
+      data: { role: "user", extra: { wake_reason: wakeReason } },
+    },
+    control: {
+      id: controlID,
+      sessionID,
+      kind: "wake_reason",
+      source: "api.chat",
+      payload: { messageID, wake_reason: wakeReason },
+    },
+    controlTerminal: { kind: "consumed", payload: null },
+  }
+  expect(() =>
+    assertGlobalChatAcceptedInputFacts({
+      ...baseInput,
+      parts: [
+        { id: textPartID, data: { type: "text", text: "Hello world" } },
+        { id: calendarPart.id, data: calendarPart },
+      ],
+    }),
+  ).not.toThrow()
+  expect(() =>
+    assertGlobalChatAcceptedInputFacts({
+      ...baseInput,
+      parts: [
+        { id: textPartID, data: { type: "text", text: "Hello world" } },
+        { id: Identifier.ascending("part"), data: { type: "text", text: "Forged extra part" } },
+      ],
+    }),
+  ).toThrow("Global Chat input Part set diverges from its frozen request")
 })

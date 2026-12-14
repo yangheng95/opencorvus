@@ -60,7 +60,9 @@ export const IntegrityFindingSchema = z
     affectedSymbols: z.array(z.string().min(1)),
     repair: z.string().min(1),
     verify: z.array(z.string().min(1)).min(1),
-    sourceFindingIDs: z.array(z.string().min(1)),
+    sourceFindingIDs: z
+      .array(z.string().min(1))
+      .describe("Optional prior finding IDs from earlier reviews that this finding repeats or carries forward."),
     priorReviewRefs: z.array(z.string().min(1)),
     reviewers: z.array(z.string().min(1)),
     consensus: z.enum(["agreed", "disputed", "unresolved"]),
@@ -187,7 +189,12 @@ export const IntegrityRequiredRepairSchema = z
     affectedSymbols: z.array(z.string().min(1)),
     repair: z.string().min(1),
     verify: z.array(z.string().min(1)).min(1),
-    sourceFindingIDs: z.array(z.string().min(1)).min(1),
+    sourceFindingIDs: z
+      .array(z.string().min(1))
+      .min(1)
+      .describe(
+        "Exact IDs of current findings already registered in this review via register_integrity_finding (put prior-review references in priorReviewRefs).",
+      ),
     priorReviewRefs: z.array(z.string().min(1)),
   })
   .strict()

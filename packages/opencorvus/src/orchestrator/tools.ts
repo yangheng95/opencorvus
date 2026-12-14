@@ -32,6 +32,7 @@ import {
 } from "@/tool/artifact-catalog"
 import type { DecisionEntry } from "@/decision-log"
 import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
+import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { AGENT_COORDINATION_DECISIONS } from "@/engine/agent-coordination-decision"
 import { DecisionLogTable } from "@/decision-log/schema"
 import {
@@ -414,9 +415,12 @@ async function taskAuthorityAnchor(input: {
   }
   const actualTextParts = initial.parts.filter((part) => part.type === "text")
   const expectedPartIDs = new Set(authority.initial_control_text_parts.map((part) => part.part_id))
+  const controlTextParts = actualTextParts.filter(
+    (part) => expectedPartIDs.has(part.id) || !isHostRuntimeContextPart(part),
+  )
   if (
-    actualTextParts.length !== authority.initial_control_text_parts.length ||
-    actualTextParts.some((part) => !expectedPartIDs.has(part.id))
+    controlTextParts.length !== authority.initial_control_text_parts.length ||
+    controlTextParts.some((part) => !expectedPartIDs.has(part.id))
   ) {
     throw new Error(
       `Continuation Session ${input.existingSessionID} initial control-text Part set does not match persisted authority`,
@@ -2806,10 +2810,13 @@ export function createOrchestratorTools(input: {
             const expected = new Map(
               currentMessageAuthority.control_text_parts.map((part) => [part.part_id, part.text_sha256]),
             )
+            const controlTextParts = textParts.filter(
+              (part) => expected.has(part.id) || !isHostRuntimeContextPart(part.data),
+            )
             if (
               !message ||
-              textParts.length !== expected.size ||
-              textParts.some((part) => {
+              controlTextParts.length !== expected.size ||
+              controlTextParts.some((part) => {
                 const data = part.data
                 const text = (data as { text?: unknown }).text
                 return (

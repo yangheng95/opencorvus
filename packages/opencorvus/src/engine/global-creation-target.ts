@@ -1,5 +1,6 @@
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
+import { isHostRuntimeContextPart } from "@/session/runtime-context-part"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { TaskCreationResolutionSeedSchema } from "./task-creation-facts"
 import {
@@ -217,10 +218,19 @@ export function assertGlobalChatAcceptedInputFacts(input: {
   }
 
   const attachments = request.attachments as unknown[]
-  if (input.parts.length !== attachments.length + 1) {
+  const expectedPartIDs = new Set<string>([
+    textPartID,
+    ...attachments.map((_, index) => Identifier.deterministic("part", `${material}\0attachment\0${index}`)),
+  ])
+  const requestParts = input.parts.filter(
+    (part) => expectedPartIDs.has(String(part.id)) || !isHostRuntimeContextPart(part.data),
+  )
+  if (requestParts.length !== attachments.length + 1) {
     throw new Error("Global Chat input Part set diverges from its frozen request")
   }
-  const byID = new Map(input.parts.map((part) => [String(part.id), record(part.data, `Global Chat Part ${String(part.id)}`)]))
+  const byID = new Map(
+    requestParts.map((part) => [String(part.id), record(part.data, `Global Chat Part ${String(part.id)}`)]),
+  )
   const text = byID.get(textPartID)
   if (!text || text.type !== "text" || text.text !== request.text) {
     throw new Error("Global Chat input text Part diverges from its frozen request")

@@ -13,9 +13,12 @@ import { describe, expect, test } from "bun:test"
 import {
   integrityCheckGraphIssues,
   integrityRequirementCoverageIssues,
+  normalizeIntegrityReview,
   unknownIntegrityCheckIDIssues,
+  unknownIntegrityRepairFindingIDIssues,
   unsupportedIntegrityEvidenceIssues,
 } from "../../src/integrity/review-validation"
+import { createSingleSessionIntegrityToolKit, emptyConsensusCollector } from "../../src/integrity/team-agent"
 import { IntegrityReviewSchema, type IntegrityReview } from "../../src/integrity/team-schema"
 import type { ParsedRequirement } from "../../src/requirements/types"
 
@@ -160,5 +163,104 @@ describe("integrity requirement coverage", () => {
       ],
     })
     expect(integrityRequirementCoverageIssues(touched, [requirement("REQ-1")])).toEqual([])
+  })
+
+  test("register_integrity_required_repair validates current finding IDs at tool time before settlement", async () => {
+    const collector = emptyConsensusCollector()
+    const kit = await createSingleSessionIntegrityToolKit({ agentID: "system-integrity-reviewer", collector })
+    const registerCheck = await kit.materializeExact("register_integrity_check_item")
+    const registerFinding = await kit.materializeExact("register_integrity_finding")
+    const registerRepair = await kit.materializeExact("register_integrity_required_repair")
+    expect(registerCheck && registerFinding && registerRepair).toBeTruthy()
+
+    await registerCheck!.execute!(
+      {
+        id: "chk-release",
+        reviewerID: "release-correspondence",
+        category: "integration",
+        target: "Final build",
+        question: "Is final release verified?",
+        expected: "Six inspected final PNGs exist.",
+        observed: "Final PNGs are missing.",
+        status: "failed",
+        evidence: ["Final screenshots are missing."],
+        targetIDs: [],
+        requirementIDs: ["REQ-1"],
+        specIDs: [],
+        userRequestQuotes: [],
+      },
+      {} as never,
+    )
+    await registerFinding!.execute!(
+      {
+        id: "corrected-release-proof-missing",
+        checkIDs: ["chk-release"],
+        severity: "blocking",
+        verdictImpact: "needs_correction",
+        canonicalSymptom: "Missing final release captures",
+        title: "Missing final captures",
+        description: "Final screenshots are missing.",
+        evidence: ["Final screenshots are missing."],
+        targetIDs: [],
+        requirementIDs: ["REQ-1"],
+        specIDs: [],
+        userRequestQuotes: [],
+        filePaths: ["dist/index.html"],
+        affectedSymbols: [],
+        repair: "Capture and publish final screenshots.",
+        verify: ["Inspect all final PNGs."],
+        sourceFindingIDs: ["prior-visual-finding"],
+        priorReviewRefs: ["art_prior@1"],
+        reviewers: ["release-correspondence"],
+        consensus: "agreed",
+      },
+      {} as never,
+    )
+
+    const repairBase = {
+      id: "repair-release-proof",
+      checkIDs: ["chk-release"],
+      severity: "blocking" as const,
+      title: "Capture final screenshots",
+      canonicalSymptom: "Missing final release captures",
+      description: "Final screenshots must match the rebuilt bundle.",
+      evidence: ["Final screenshots are missing."],
+      targetIDs: [],
+      requirementIDs: ["REQ-1"],
+      specIDs: [],
+      filePaths: ["dist/index.html"],
+      affectedSymbols: [],
+      repair: "Run final visible Chrome verification and publish captures.",
+      verify: ["Inspect all final PNGs."],
+      priorReviewRefs: ["art_prior@1"],
+    }
+    const invalidOutcome = await registerRepair!.execute!(
+      { ...repairBase, sourceFindingIDs: ["corrected-release-proof-missing", "prior-visual-finding"] },
+      {} as never,
+    )
+    expect(String(invalidOutcome)).toContain("Error:")
+    expect(String(invalidOutcome)).toContain("prior-visual-finding")
+    expect(collector.requiredRepairs).toEqual([])
+    expect(
+      unknownIntegrityRepairFindingIDIssues(new Set(["corrected-release-proof-missing"]), "repair-release-proof", [
+        "corrected-release-proof-missing",
+        "prior-visual-finding",
+      ]),
+    ).toHaveLength(1)
+
+    const validOutcome = await registerRepair!.execute!(
+      { ...repairBase, sourceFindingIDs: ["corrected-release-proof-missing"] },
+      {} as never,
+    )
+    expect(String(validOutcome)).toContain('OK: integrity requiredRepair "repair-release-proof" registered')
+    expect(collector.requiredRepairs).toHaveLength(1)
+    const normalized = normalizeIntegrityReview(
+      review({
+        checkItems: collector.checkItems,
+        findings: collector.findings,
+        requiredRepairs: collector.requiredRepairs,
+      }),
+    )
+    expect(normalized.requiredRepairs[0]?.fingerprint).toMatch(/^if_[a-f0-9]{16}$/)
   })
 })

@@ -28,6 +28,7 @@ import {
   integrityReviewerCheckIDRows,
   integrityUnknownCheckIDIssues,
   unknownIntegrityCheckIDIssues,
+  unknownIntegrityRepairFindingIDIssues,
   normalizeIntegrityReview,
   unsupportedIntegrityEvidenceIssues,
 } from "./review-validation"
@@ -385,7 +386,7 @@ export async function createSingleSessionIntegrityToolKit(input: {
     }),
     register_integrity_required_repair: () => tool({
       description:
-        "Register one required repair tied to registered checkIDs and finding IDs. Re-register the same id with the complete corrected repair to overwrite it.",
+        "Register one required repair tied to registered checkIDs and current finding IDs registered in this review via register_integrity_finding. Put prior-review references in priorReviewRefs, not sourceFindingIDs. Re-register the same id with the complete corrected repair to overwrite it.",
       inputSchema: IntegrityRequiredRepairSchema,
       execute: async (raw) => {
         const repair = IntegrityRequiredRepairSchema.parse(raw)
@@ -394,6 +395,14 @@ export async function createSingleSessionIntegrityToolKit(input: {
         ])
         if (checkIDIssues.length > 0) {
           return `Error: integrity requiredRepair references unregistered check items: ${checkIDIssues.join("; ")}`
+        }
+        const findingIDIssues = unknownIntegrityRepairFindingIDIssues(
+          new Set(input.collector.findings.map((finding) => finding.id)),
+          repair.id,
+          repair.sourceFindingIDs,
+        )
+        if (findingIDIssues.length > 0) {
+          return `Error: ${findingIDIssues.join("; ")}`
         }
         const status = upsertByID(input.collector.requiredRepairs, repair)
         return `OK: integrity requiredRepair "${repair.id}" ${status} (${input.collector.requiredRepairs.length} total)`
