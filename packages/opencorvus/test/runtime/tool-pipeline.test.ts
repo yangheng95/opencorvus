@@ -148,7 +148,7 @@ test("batch outcomes carry the persisted result and failure text that the caller
   ])
 })
 
-test("aborting an active batch retains the cancellation reason after both calls release", async () => {
+test("aborting a batch commits each returned receipt and retains the original cancellation", async () => {
   const started = Promise.withResolvers<void>()
   const released: string[] = []
   const cancellation = new DOMException("Stopped", "AbortError")
@@ -158,10 +158,24 @@ test("aborting an active batch retains the cancellation reason after both calls 
     released.push(id)
     return id
   })
-  const pending = executeCollectedToolCalls(run.input)
+  const persisted: string[] = []
+  const pending = executeCollectedToolCalls({
+    ...run.input,
+    async onCompleted(call, output) {
+      await setImmediate()
+      const receipt = `${call.toolCallId}:${output}`
+      persisted.push(receipt)
+      return receipt
+    },
+  })
   await started.promise
   run.controller.abort(cancellation)
   const result = await pending
   expect(result.fatalError).toBe(cancellation)
   expect(released).toEqual(["first", "second"])
+  expect(persisted.sort()).toEqual(["first:first", "second:second"])
+  expect(result.outcomes).toMatchObject([
+    { status: "completed", toolCallId: "first", output: "first:first" },
+    { status: "completed", toolCallId: "second", output: "second:second" },
+  ])
 })

@@ -314,10 +314,10 @@ export async function executeCollectedToolCalls(input: {
               })
               output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
             }
-            if (input.monitor.timedOut() || input.externalAbort.aborted) {
-              fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason
-              return undefined
-            }
+            // A dispatched tool can return an actual receipt while stopping
+            // (including the prefix of a partially executed action batch).
+            // Persist that result. Cancellation still stops subsequent waves
+            // and terminates the turn after the running calls have settled.
             const persisted = await input.onCompleted(call, output)
             outcomes[index] = {
               status: "completed",
