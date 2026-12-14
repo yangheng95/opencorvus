@@ -276,7 +276,9 @@ function inboxRows(db: Database.TxOrDb, projectID: string, occurrenceID?: string
         candidates && inArray(MemoryFileTable.id, candidates),
       ),
     )
-    .orderBy(asc(MemoryFileTable.time_created), asc(MemoryFileTable.id))
+    // Source clocks can tie or run behind an in-flight prefix. Compare only live insertions
+    // within this read. Occurrence IDs, never row numbers, fence the subsequent commit.
+    .orderBy(asc(sql<number>`${MemoryFileTable}.rowid`))
     .all()
     .map((row) => {
       const entry = Entry.parse(JSON.parse(row.content))

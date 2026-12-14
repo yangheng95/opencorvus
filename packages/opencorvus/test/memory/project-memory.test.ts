@@ -1101,7 +1101,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   }, 15_000)
 
-  test("uses the oldest pending Task as the canonical model owner across Tasks", async () => {
+  test("the first admitted Task owns the model even when another Task reports an earlier source time", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1149,7 +1149,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
               taskID: second.taskID,
               sessionID: second.root.id,
               surface: "test.organizer.fifo-owner",
-              timeCreated: 19_301,
+              timeCreated: 19_299,
               text: "Second Task follows in the same Organizer batch.",
             })
           })

@@ -7,7 +7,7 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-function capture(projectID: string, sessionID: string, occurrenceID: string, text: string) {
+function capture(projectID: string, sessionID: string, occurrenceID: string, text: string, timeCreated = Date.now()) {
   Database.immediateTransaction((db) =>
     ProjectMemory.captureOccurrenceInTransaction(db, {
       projectID,
@@ -15,7 +15,7 @@ function capture(projectID: string, sessionID: string, occurrenceID: string, tex
       occurrenceKind: "interaction_reply",
       occurrenceID,
       surface: "test.memory-settlement",
-      timeCreated: Date.now(),
+      timeCreated,
       text,
     }),
   )
@@ -48,6 +48,49 @@ function commit(projectID: string, leaseID: string, markdown: string) {
 
 async function expire(lease: { expiresAt: number }) {
   while (Date.now() <= lease.expiresAt) await Bun.sleep(2)
+}
+
+for (const sourceTime of [20_000, 19_000]) {
+  test(`an in-flight prefix survives a cross-session correction with an ${sourceTime === 20_000 ? "equal" : "earlier"} source time`, async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const first = await Session.create({ kind: "assistant", title: "Initial route" })
+        const second = await Session.create({ kind: "assistant", title: "Revised route" })
+        // Choose inputs whose file identities sort in the opposite order to admission.
+        const file = (id: string) => ProjectMemory.TestHooks.userFile(projectID, "interaction_reply", id)
+        const [initial, correction] = file("east") > file("west") ? (["east", "west"] as const) : (["west", "east"] as const)
+        capture(projectID, first.id, initial, "Use dock three.", 20_000)
+        const { snapshot, pending } = ProjectMemory.readForOrganization(projectID)
+        const lease = begin(projectID, "first-route")
+        capture(projectID, second.id, correction, "Correction: use dock eight.", sourceTime)
+        capture(projectID, first.id, initial, "Use dock three.", 20_000)
+        Database.vacuum()
+        Database.close()
+        const result = Database.immediateTransaction((db) =>
+          ProjectMemory.commitOrganizationInTransaction(db, {
+            projectID,
+            leaseID: lease.id,
+            baseRevision: snapshot.revision,
+            coveredOccurrenceIDs: pending.map((item) => item.occurrenceID),
+            markdown: "# Route\n\nDock three.",
+          }),
+        )
+        expect(result).toMatchObject({ revision: 1, coveredOccurrenceIDs: [initial] })
+        expect(ProjectMemory.pending(projectID)).toMatchObject([
+          { occurrenceID: correction, sessionID: second.id, text: "Correction: use dock eight.", timeCreated: sourceTime },
+        ])
+        begin(projectID, "revised-route")
+        expect(commit(projectID, "revised-route", "# Route\n\nDock eight.")).toMatchObject({
+          revision: 2,
+          coveredOccurrenceIDs: [correction],
+        })
+        expect(ProjectMemory.read(projectID)).toMatchObject({ status: "idle", pendingCount: 0, revision: 2 })
+      },
+    })
+  })
 }
 
 for (const expired of [false, true]) {

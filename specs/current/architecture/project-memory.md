@@ -525,6 +525,13 @@ projection. The current Project's new human input continues normally. Source or
 owner Project conflicts are integrity errors. A missing Task-bound model root
 with a valid source Session retains the ordinary unavailable-model contract.
 
+The inbox uses first-in, first-out (FIFO) order of successful admission to the
+Project. The source timestamp describes the evidence. A delayed or simultaneous
+capture appends after the existing prefix, including while a writer streams its
+candidate. On the current SQLite rowid table, each read orders the live files
+by relative insertion order. Replaying an existing input retains its position.
+Only occurrence identities are carried between reads to validate coverage.
+
 Project reads expose `unresolvedCount`, `unresolvedOffset`,
 `unresolvedNextOffset` and up to 50 `unresolvedOccurrences`. HTTP uses
 `unresolvedOffset`; `memory.project_read` uses `recoveryListOffset` for this
