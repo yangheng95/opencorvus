@@ -249,7 +249,8 @@ export namespace SessionRuntimeContext {
   }
 
   export function readMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata | undefined {
-    const parsed = RuntimeContextMetadataSchema.safeParse(metadata?.[RUNTIME_CONTEXT_METADATA_KEY])
+    if (!metadata || !(RUNTIME_CONTEXT_METADATA_KEY in metadata)) return undefined
+    const parsed = RuntimeContextMetadataSchema.safeParse(metadata[RUNTIME_CONTEXT_METADATA_KEY])
     return parsed.success ? parsed.data : undefined
   }
 
@@ -452,6 +453,7 @@ export namespace SessionRuntimeContext {
              json_extract(${PartTable.data}, '$.metadata.runtime_context') AS entry
       FROM ${MessageTable} CROSS JOIN ${PartTable} ON ${PartTable.message_id} = ${MessageTable.id}
       WHERE ${active} AND json_extract(${MessageTable.data}, '$.role') = 'user'
+        AND json_extract(${MessageTable.data}, '$.pendingDelivery') IS NOT 1
         AND json_extract(${PartTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
         AND json_extract(${PartTable.data}, '$.type') = 'text'
         AND json_extract(${PartTable.data}, '$.source') = 'system'
@@ -475,30 +477,47 @@ export namespace SessionRuntimeContext {
     return calendarBaseline(sessionID, sessionCreatedAt).text
   }
 
-  export function pendingCalendarUpdate(
-    sessionID: string,
-    now = new Date(),
-  ): { calendar: string; text: string; metadata: RuntimeContextMetadata } | undefined {
-    return Database.transaction((db) => {
-      const session = db
-        .select({ timeCreated: SessionTable.time_created })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, sessionID))
-        .get()
-      if (!session) return undefined
-      const current = formatCalendar(now)
-      const known = latestActiveCalendarInTransaction(db, sessionID, session.timeCreated)
-      if (current === known) return undefined
-      return {
-        calendar: current,
-        text: formatCalendarUpdateText(current),
-        metadata: RuntimeContextMetadataSchema.parse({
-          version: 1,
-          kind: "calendar",
-          snapshot: current,
-        }),
+  function calendarChange(known: string, now: Date) {
+    const snapshot = formatCalendar(now)
+    if (snapshot === known) return undefined
+    return {
+      text: formatCalendarUpdateText(snapshot),
+      metadata: { version: 1, kind: "calendar", snapshot } satisfies RuntimeContextMetadata,
+    }
+  }
+
+  function calendarChangeInTransaction(db: Database.TxOrDb, sessionID: string, now: Date) {
+    const session = db.select({ timeCreated: SessionTable.time_created }).from(SessionTable)
+      .where(eq(SessionTable.id, sessionID)).get()
+    if (session) return calendarChange(latestActiveCalendarInTransaction(db, sessionID, session.timeCreated), now)
+  }
+
+  export function pendingCalendarUpdate(sessionID: string, now = new Date()) {
+    return Database.transaction(db => calendarChangeInTransaction(db, sessionID, now))
+  }
+
+  // The caller has already partitioned pending inputs and applied compaction.
+  // Reading all stored messages here could expose a later turn during preparation.
+  function* visibleUpdates(messages: readonly Message.WithParts[]) {
+    for (let mi = messages.length - 1; mi >= 0; mi--) {
+      const msg = messages[mi]!
+      for (let pi = msg.parts.length - 1; pi >= 0; pi--) {
+        const part = msg.parts[pi]!
+        if (msg.info.role === "user") {
+          const meta = readContextPart(part)
+          if (meta) yield meta
+        } else if (part.type === "tool" && part.state.status === "completed") {
+          yield* readAllMetadata(part.state.metadata).reverse()
+        }
       }
-    })
+    }
+  }
+
+  export function promptCalendarUpdate(messages: readonly Message.WithParts[], baseline: string, now = new Date()) {
+    for (const meta of visibleUpdates(messages)) {
+      if (meta.kind === "calendar") return calendarChange(meta.snapshot, now)
+    }
+    return calendarChange(baseline, now)
   }
 
   /**
@@ -520,29 +539,15 @@ export namespace SessionRuntimeContext {
     if (input.info.role !== "user") return []
     const extra: Message.TextPart[] = []
 
-    const hasCalendarPart = input.parts.some(
-      (part) => readContextPart(part)?.kind === "calendar",
-    )
-    if (!hasCalendarPart) {
-      const session = db
-        .select({ timeCreated: SessionTable.time_created })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, input.info.sessionID))
-        .get()
-      if (session) {
-        const current = formatCalendar(new Date(input.info.time.created))
-        const known = latestActiveCalendarInTransaction(db, input.info.sessionID, session.timeCreated)
-        if (current !== known) {
-          extra.push(
-            buildContextPart({
-              sessionID: input.info.sessionID,
-              messageID: input.info.id,
-              kind: "calendar",
-              snapshot: current,
-              text: formatCalendarUpdateText(current),
-            }),
-          )
-        }
+    // A queued input may outlive a timezone change or an intervening tool.
+    // Its date belongs to the eventual reply admission, not this write.
+    if (!input.info.pendingDelivery && !input.parts.some(part => readContextPart(part)?.kind === "calendar")) {
+      const update = calendarChangeInTransaction(db, input.info.sessionID, new Date(input.info.time.created))
+      if (update) {
+        extra.push(buildContextPart({
+          sessionID: input.info.sessionID, messageID: input.info.id,
+          kind: "calendar", snapshot: update.metadata.snapshot, text: update.text,
+        }))
       }
     }
 
@@ -578,21 +583,10 @@ export namespace SessionRuntimeContext {
     messages: readonly Message.WithParts[]
     baselineEntries: readonly SkillCatalogSnapshotEntry[]
   }): SkillCatalogSnapshotEntry[] {
-    for (let mi = input.messages.length - 1; mi >= 0; mi--) {
-      const msg = input.messages[mi]!
-      for (let pi = msg.parts.length - 1; pi >= 0; pi--) {
-        const part = msg.parts[pi]!
-        const records = msg.info.role === "user"
-          ? [readContextPart(part)]
-          : part.type === "tool" && part.state.status === "completed"
-            ? readAllMetadata(part.state.metadata).reverse()
-            : []
-        for (const meta of records) {
-          if (meta?.kind !== "skills_catalog") continue
-          const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-          if (parsed?.toolID === input.toolID) return parsed.entries
-        }
-      }
+    for (const meta of visibleUpdates(input.messages)) {
+      if (meta.kind !== "skills_catalog") continue
+      const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+      if (parsed?.toolID === input.toolID) return parsed.entries
     }
     return normalizeSkillCatalogEntries(input.baselineEntries)
   }

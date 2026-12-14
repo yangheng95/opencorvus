@@ -988,8 +988,8 @@ export namespace SessionLoop {
                 (msg) => msg.info.role === "assistant" && msg.info.parentID === stepInput.lastUser.id,
               )
               if (lastUserWithParts && !lastUserHasAssistantReply && !Session.isTaskRootCausalMessage(stepInput.lastUser.id)) {
-                const pendingCalendar = SessionRuntimeContext.pendingCalendarUpdate(stepInput.sessionID)
-                if (pendingCalendar) prepareContext("calendar", pendingCalendar.calendar, pendingCalendar.text)
+                const pendingCalendar = SessionRuntimeContext.promptCalendarUpdate(stepInput.msgs, calendar.text)
+                if (pendingCalendar) prepareContext("calendar", pendingCalendar.metadata.snapshot, pendingCalendar.text)
                 if (memoryToolAvailable && config.experimental?.memory?.enabled !== false) {
                   const update = SessionRuntimeContext.projectMemoryUpdate(
                     stepInput.sessionID,

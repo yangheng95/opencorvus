@@ -21,12 +21,14 @@ import { SessionEventLog } from "@/session/event-log"
 import { completedToolExecutionResult } from "@/session/tool-outcome-facts"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
 import { SessionLoop } from "@/session/loop"
+import { SessionPrompt } from "@/session/prompt"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PartTable, SessionTable } from "@/session/session.sql"
 import { Database, eq, sql } from "@/storage/db"
+import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -593,7 +595,7 @@ describe("Persisted append-only runtime context", () => {
     }
   }, 30_000)
 
-  test("a permission receipt preserves raw execution while the next request and replay see one date update", async () => {
+  test("a queued prompt leaves the current tool step responsible for its date change across replay and fork", async () => {
     await using project = await memoryProject("runtime-context-permission")
     await Instance.provide({
       directory: project.path,
@@ -616,12 +618,22 @@ describe("Persisted append-only runtime context", () => {
         const target = { providerID: "notice", modelID: "runner" }
         const requests: { messages: { role: string; tool_call_id?: string; content: unknown }[] }[] = []
         const callID = "notice_write"
+        const nextID = Identifier.ascending("message")
+        const queued = Promise.withResolvers<void>()
+        let followUp: Promise<unknown> | undefined
+        const send = (messageID: string, text: string) => SessionPrompt.prompt({
+          sessionID, messageID, author: "user", agent: "coding", model: target, parts: [{ type: "text", text }],
+        })
         const server = Bun.serve({
           hostname: "127.0.0.1", port: 0,
           async fetch(request) {
             requests.push(await request.json())
             const first = requests.length === 1
-            if (first) process.env.TZ = "Europe/Paris"
+            if (first) {
+              process.env.TZ = "Europe/Paris"
+              followUp = send(nextID, "Queued for the next reply.")
+              await withTimeout(Promise.race([queued.promise, followUp]), 15_000, "overlapping prompt persisted")
+            }
             const delta = first
               ? { role: "assistant", tool_calls: [{
                   index: 0, id: callID, type: "function",
@@ -651,19 +663,21 @@ describe("Persisted append-only runtime context", () => {
             await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once", actorID: "notice-test" })
           }
         })
-        const messageID = Identifier.ascending("message")
+        const stopQueue = Bus.subscribe(Message.Event.Created, ({ properties }) => {
+          const info = properties.info
+          if (info.id === nextID && info.role === "user" && info.pendingDelivery) queued.resolve()
+        })
         try {
-          await Session.persistMessage({
-            info: {
-              id: messageID, sessionID, role: "user", author: "user", agent: "coding", model: target,
-              time: { created: Date.now() }, pendingDelivery: true,
-            },
-            parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Write proof.txt." }],
-          })
-          await SessionLoop.loop({ sessionID, reply_to_message_id: messageID })
+          await send(Identifier.ascending("message"), "Write proof.txt.")
+          await followUp
         } finally {
+          stopQueue()
           stop()
         }
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+        expect(requests.map(r => JSON.stringify(r.messages).match(/<current_time_reminder>/g)?.length ?? 0))
+          .toEqual([0, 1, 1])
+        expect(requests[2]?.messages.findLast(m => m.role === "user")?.content).toContain("Queued for the next reply.")
         const result = async (id: string) => {
           const parts = (await Session.messages({ sessionID: id })).flatMap(m => m.parts)
           const part = parts.find(p => p.type === "tool" && p.callID === callID)
