@@ -551,6 +551,11 @@ input holds the decision contract and current document. The second holds
 the changing base revision, exact ordered occurrence identifiers and
 corresponding evidence. This gives unchanged documents a reusable message
 boundary while keeping both inputs at the same authority level.
+The document portion includes its committed token estimate and the effective
+limit. A capacity notice on that revision adds feedback to the changing input
+so the Organizer can consolidate older material on the next attempt. The
+capacity diagnostic distinguishes the rejected candidate from the saved
+document. It leaves the pending evidence and prior document intact.
 An `organized` decision supplies a complete initial or consolidated document.
 An `edited` decision supplies ordered literal replacements against the current
 revision. Each nonblank source must match exactly once in the working text

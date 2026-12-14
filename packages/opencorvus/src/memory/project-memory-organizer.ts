@@ -128,12 +128,15 @@ function selectPrefix(input: {
 function organizerMessages(input: {
   baseRevision: number
   document: string
+  documentTokens: number
   documentTokenLimit: number
+  capacityExceeded: boolean
   occurrenceIDs: string[]
   evidence: string
 }): ModelMessage[] {
   const document = [
-    `Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition. Document limit ${input.documentTokenLimit} estimated tokens.`,
+    "Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition.",
+    `Current document uses ${input.documentTokens} of ${input.documentTokenLimit} estimated tokens.`,
     'For "edited" add edits, an ordered array of {"oldString":string,"newString":string}. Each oldString must be nonblank and match exactly once at that step. Repeat the anchor for insertion. Use an empty newString for deletion.',
     'For "organized" add markdown with the complete document. Create it only for reusable Project information.',
     'For "unchanged" return only the three required fields. An empty document can stay empty. Keep the document within the limit.',
@@ -142,6 +145,9 @@ function organizerMessages(input: {
   ].join("\n")
   const batch = [
     "INPUT COVERAGE\n",
+    ...(input.capacityExceeded ? [
+      "A previous candidate for this revision exceeded the document limit. The current document and pending inputs were preserved. Consolidate the whole document to make room for future updates.",
+    ] : []),
     `baseRevision must be ${input.baseRevision}.`,
     `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.occurrenceIDs)}.`,
     "\nORDERED USER INPUTS AT CAPTURE\n",
@@ -330,7 +336,9 @@ export namespace ProjectMemoryOrganizer {
       const messages = organizerMessages({
         baseRevision: snapshot.revision,
         document: snapshot.markdown,
+        documentTokens: snapshot.tokenCount,
         documentTokenLimit,
+        capacityExceeded: snapshot.notice?.status === "capacity_reached",
         occurrenceIDs: selected.occurrenceIDs,
         evidence: selected.evidence,
       })
@@ -378,8 +386,8 @@ export namespace ProjectMemoryOrganizer {
             status: "capacity_reached",
             generation: generation({ projectID, revision: snapshot.revision, pending, model }),
             message:
-              `Project MEMORY.MD reached its ${documentTokenLimit}-token capacity. ` +
-              "Please ask the Memory Organizer to consolidate or remove stale project context before continuing.",
+              `Proposed project memory uses ${candidateTokens} estimated tokens. The limit is ${documentTokenLimit}. ` +
+              `The saved document still uses ${snapshot.tokenCount}. Organize memory to consolidate older context.`,
             expectedRevision: snapshot.revision,
           }),
         )

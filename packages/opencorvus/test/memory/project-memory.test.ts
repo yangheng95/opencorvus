@@ -1560,10 +1560,28 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
               content: original.content, revision: 2, pendingCount: 1, status: "retry_wait",
             })
           }
+          candidate = JSON.stringify({
+            baseRevision: 2, coveredOccurrenceIDs: batch, disposition: "organized", markdown: "abcd".repeat(10_001),
+          })
+          expect(await ProjectMemoryOrganizer.run()).toMatchObject({
+            status: "capacity_reached", revision: 2, tokenCount: 10_001,
+          })
+          expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
+            content: original.content, tokenCount: original.tokenCount, revision: 2, pendingCount: 1,
+            notice: {
+              status: "capacity_reached",
+              message: `Proposed project memory uses 10001 estimated tokens. The limit is 10000. The saved document still uses ${original.tokenCount}. Organize memory to consolidate older context.`,
+            },
+          })
           candidate = edit("8,500 estimated tokens.")
           expect(await ProjectMemoryOrganizer.run()).toMatchObject({
             status: "idle", revision: 3, coveredOccurrenceIDs: batch,
           })
+          const [retryDocument, retryBatch] = streamCalls.at(-1)!.messages
+          expect(retryDocument).toEqual(previousDocument)
+          expect(retryDocument!.content).toContain(`Current document uses ${original.tokenCount} of 10000 estimated tokens.`)
+          expect(retryBatch!.content).toContain("A previous candidate for this revision exceeded the document limit.")
+          expect(retryBatch!.content).toContain(`coveredOccurrenceIDs must be exactly ${JSON.stringify(batch)}.`)
           expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
             content: "# Project context\n\nThe dedicated Memory Organizer maintains complete intended meaning rather than a quotation ledger. Project context is capped at 8,500 estimated tokens.\n\nLabel: 𠮷野 $&\n",
             revision: 3, pendingCount: 0, status: "idle",
