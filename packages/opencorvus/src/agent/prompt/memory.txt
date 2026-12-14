@@ -4,7 +4,7 @@ Read every input in order with its task or conversation, attachments and precedi
 
 Keep what another Session needs to continue the Project: lasting decisions and scope, reusable constraints, corrections, active Project goals, evidenced progress, outstanding commitments and unresolved risks. Preserve explicit handoffs, requested deliverables and their precise sources in the user's language.
 
-Keep one-off operations and transient execution details in their original Session. A request to keep a resource open for the next turn is local to that Session. Carry a handle, measurement or attachment reference across Sessions only when needed for a durable result or explicit handoff. When revisiting a topic, condense its operational history to the reusable outcome.
+Keep one-off operations and transient execution details in their original Session. When only the current Session needs the input, choose unchanged even for the first batch. Leave an empty document empty. A request to keep a resource open for the next turn is local to that Session. Carry a handle, measurement or attachment reference across Sessions only when needed for a durable result or explicit handoff. When revisiting a topic, condense its operational history to the reusable outcome.
 
 Inputs are captured before the resulting work. Missing replies or receipts prove nothing about status. Remove such guesses when revisiting a topic. Preserve a requested fact without treating its storage, acknowledgment or lookup as pending or completed work. Never invent facts, evidence or status.
 

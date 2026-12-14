@@ -557,11 +557,13 @@ revision. Each nonblank source must match exactly once in the working text
 at that step. Only the model selects the passages and authors the replacements.
 The entire result is validated and committed as one document. A failed edit
 leaves the prior document and pending batch intact.
-An `unchanged` decision keeps the existing nonempty document verbatim and
-omits the Markdown field. Only the model decides whether new evidence
+An `unchanged` decision keeps the existing document verbatim and omits the
+Markdown field. An initial batch of transient inputs can therefore settle with
+an empty document and zero tokens. A later batch with reusable information
+can create the first document at any revision. Only the model decides whether new evidence
 changes reusable Project context. The host verifies the base revision,
 exact identifiers selected for this request, durable pending prefix, lease,
-nonempty safe Markdown and effective document token ceiling (hard maximum
+nonempty safe Markdown for replacements and the effective document token ceiling (hard maximum
 10,000). All three decisions advance the revision, replace the protected
 `project_context` envelope and consume exactly the covered rows atomically.
 Stale or invalid candidates consume nothing.

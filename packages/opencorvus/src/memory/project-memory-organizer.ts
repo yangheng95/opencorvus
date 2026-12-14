@@ -55,10 +55,10 @@ const Candidate = z.discriminatedUnion("disposition", [
   Coverage.extend({ disposition: z.literal("unchanged") }),
 ])
 
-function candidateMarkdown(candidate: z.infer<typeof Candidate>, current: string): string {
+function candidateMarkdown(candidate: z.infer<typeof Candidate>, current: string): string | null {
   if (candidate.disposition === "organized") return candidate.markdown
+  if (candidate.disposition === "unchanged") return null
   if (!current.trim()) throw new Error("Project MEMORY.MD requires an initial document")
-  if (candidate.disposition === "unchanged") return current
   let draft = current
   for (const edit of candidate.edits) draft = replaceExact(draft, edit.oldString, edit.newString)
   return draft.trim()
@@ -135,8 +135,8 @@ function organizerMessages(input: {
   const document = [
     `Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition. Document limit ${input.documentTokenLimit} estimated tokens.`,
     'For "edited" add edits, an ordered array of {"oldString":string,"newString":string}. Each oldString must be nonblank and match exactly once at that step. Repeat the anchor for insertion. Use an empty newString for deletion.',
-    'For "organized" add markdown with the complete document. Initialize an empty document with at least a heading.',
-    'For "unchanged" return only the three required fields. The existing document must be nonempty and within the limit.',
+    'For "organized" add markdown with the complete document. Create it only for reusable Project information.',
+    'For "unchanged" return only the three required fields. An empty document can stay empty. Keep the document within the limit.',
     "\nCURRENT PROJECT MEMORY.MD\n",
     input.document || "(empty)",
   ].join("\n")
@@ -367,9 +367,8 @@ export namespace ProjectMemoryOrganizer {
       ) {
         throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
       }
-      const unchanged = candidate.disposition === "unchanged"
       const markdown = candidateMarkdown(candidate, snapshot.markdown)
-      const candidateTokens = unchanged ? snapshot.tokenCount : Token.estimate(markdown + "\n")
+      const candidateTokens = markdown === null ? snapshot.tokenCount : Token.estimate(markdown + "\n")
       if (candidateTokens > documentTokenLimit) {
         checkpoint()
         const applied = Database.immediateTransaction((db) =>

@@ -949,13 +949,14 @@ export namespace ProjectMemory {
       leaseID: string
       baseRevision: number
       coveredOccurrenceIDs: string[]
-      markdown: string
+      /** A null decision retains the committed document, including its initial empty state. */
+      markdown: string | null
       documentTokenLimit?: number
       timeUpdated?: number
     },
   ) {
     const envelope = envelopeInTransaction(db, input.projectID)
-    const normalizedMarkdown = input.markdown.trim() + "\n"
+    const normalizedMarkdown = input.markdown === null ? envelope.markdown : input.markdown.trim() + "\n"
     const replayedCoverage = input.coveredOccurrenceIDs.every(
       (id, index) =>
         envelope.recentCoveredOccurrenceIDs[
@@ -1002,7 +1003,7 @@ export namespace ProjectMemory {
     const markdown = normalizedMarkdown
     const tokenCount = Token.estimate(markdown)
     const limit = input.documentTokenLimit ?? DEFAULT_DOCUMENT_TOKEN_LIMIT
-    if (!input.markdown.trim() || tokenCount > limit || sanitizeText(markdown) !== markdown) {
+    if ((input.markdown !== null && !markdown.trim()) || tokenCount > limit || sanitizeText(markdown) !== markdown) {
       throw new ProjectMemoryInvariantError({
         message: `Project MEMORY.MD candidate failed structural or safety validation`,
         occurrenceID: input.coveredOccurrenceIDs[0]!,

@@ -1310,6 +1310,55 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   })
 
+  test("an unchanged first batch settles empty and a later commitment creates the first document", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        using drain = Bus.TestHooks.suppressAutomaticDurableDrain()
+        const session = await Session.create({ kind: "assistant", title: "Measurements" })
+        const projectID = Instance.project.id
+        const capture = async (text: string) => {
+          const message = userMessage(session.id, text, Date.now(),
+            ProjectMemory.userInputExtra({ surface: "test.organizer", literalText: text }))
+          await Session.persistMessage(message)
+          return message.info.id
+        }
+        const config = { model: `${model.providerID}/${model.modelID}` }
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(organizerModel())
+        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config as never)
+        const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config as never)
+        let candidate = ""
+        const streamSpy = mockPreparedStream(async () => textOnlyLLMStream(candidate))
+        try {
+          const first = await capture("Convert 42 metres to centimetres.")
+          candidate = JSON.stringify({ baseRevision: 0, coveredOccurrenceIDs: [first], disposition: "unchanged" })
+          expect(await ProjectMemoryOrganizer.run()).toMatchObject({
+            status: "idle", revision: 1, coveredOccurrenceIDs: [first], tokenCount: 0,
+          })
+          Database.close()
+          expect(ProjectMemory.read(projectID)).toMatchObject({
+            revision: 1, content: "", tokenCount: 0, pendingCount: 0, status: "idle",
+          })
+          const next = await capture("Use metres for all warehouse dimensions in this Project.")
+          const markdown = "# Warehouse\n\nRecord dimensions in metres."
+          candidate = JSON.stringify({ baseRevision: 1, coveredOccurrenceIDs: [next], disposition: "organized", markdown })
+          expect(await ProjectMemoryOrganizer.run()).toMatchObject({
+            status: "idle", revision: 2, coveredOccurrenceIDs: [next],
+          })
+          expect(ProjectMemory.read(projectID)).toMatchObject({
+            revision: 2, content: markdown + "\n", pendingCount: 0, status: "idle",
+          })
+        } finally {
+          streamSpy.mockRestore()
+          baseSpy.mockRestore()
+          configSpy.mockRestore()
+          modelSpy.mockRestore()
+        }
+      },
+    })
+  })
+
   test("consumes the abortable memory-agent text stream and commits its semantic replacement envelope", async () => {
     await using project = await memoryProject()
     await Instance.provide({
