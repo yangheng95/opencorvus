@@ -757,13 +757,9 @@ export namespace SessionProcessor {
 
     // Completed calls leave the active map. A redelivery must reuse the durable
     // Part for this message and call ID to preserve the provider's result pairing.
-    const persistedToolPart = async (toolCallID: string): Promise<Message.ToolPart | undefined> => {
-      const parts = await MessageStore.parts(input.assistantMessage.id)
-      return parts.find((p): p is Message.ToolPart => p.type === "tool" && p.callID === toolCallID)
-    }
-
-    const priorToolPart = async (toolCallID: string): Promise<Message.ToolPart | undefined> =>
-      activeToolParts.get(toolCallID) ?? (await persistedToolPart(toolCallID))
+    const persistedToolPart = (callID: string) =>
+      MessageStore.toolPartByCall({ sessionID: input.sessionID, messageID: input.assistantMessage.id, callID })
+    const priorToolPart = (callID: string) => activeToolParts.get(callID) ?? persistedToolPart(callID)
 
     const preserveSelfCommittedToolPart = (
       part: Message.ToolPart | undefined,
@@ -975,7 +971,7 @@ export namespace SessionProcessor {
         ? value.output.sources.map((source) => Message.SourcePayload.parse(source))
         : []
       const alreadyCommitted = await withToolPartLock(value.toolCallId, async () => {
-        const persisted = await persistedToolPart(value.toolCallId)
+        const persisted = persistedToolPart(value.toolCallId)
         const persistedSelfCommitted =
           persisted?.state.status === "completed" &&
           (isSelfCommittedToolMetadata(persisted.state.metadata) || isSelfCommittedCompletionTool(toolDef))
@@ -1037,7 +1033,7 @@ export namespace SessionProcessor {
       },
       async ensureToolPart(toolCallID: string, toolName: string, toolInput: Record<string, unknown>) {
         return withToolPartLock(toolCallID, async () => {
-          const existing = await priorToolPart(toolCallID)
+          const existing = priorToolPart(toolCallID)
           const committed = preserveSelfCommittedToolPart(existing, toolName, toolInput)
           if (committed) {
             activeToolParts.set(toolCallID, committed)
@@ -1095,7 +1091,7 @@ export namespace SessionProcessor {
       },
       async failRecoveredToolPart(toolCallID: string, failure: ToolFailureCause) {
         await withToolPartLock(toolCallID, async () => {
-          const match = await priorToolPart(toolCallID)
+          const match = priorToolPart(toolCallID)
           if (!match || (match.state.status !== "running" && match.state.status !== "pending")) return
           await failToolPart(match, failure)
         })
@@ -1387,7 +1383,7 @@ export namespace SessionProcessor {
             }): Promise<boolean> => {
               let accepted = false
               await withToolPartLock(errorInput.toolCallId, async () => {
-                const match = await priorToolPart(errorInput.toolCallId)
+                const match = priorToolPart(errorInput.toolCallId)
                 if (match && (match.state.status === "running" || match.state.status === "pending")) {
                   const resolvedInput =
                     errorInput.input === undefined ? match.state.input : cloneToolInputForPersistence(errorInput.input)
@@ -1682,7 +1678,7 @@ export namespace SessionProcessor {
                           }
                           semanticChunkAccepted = await withToolPartLock(toolCallID, async () => {
                             // A repeated start cannot replace an existing prefix or reopen a durable call.
-                            if (await priorToolPart(toolCallID)) {
+                            if (priorToolPart(toolCallID)) {
                               observation.reject("duplicate_start")
                               return false
                             }
@@ -1757,7 +1753,7 @@ export namespace SessionProcessor {
                           }
                           const persistedToolInput = cloneToolInputForPersistence(value.input)
                           const running = await withToolPartLock(value.toolCallId, async () => {
-                            const match = await priorToolPart(value.toolCallId)
+                            const match = priorToolPart(value.toolCallId)
                             const committed = preserveSelfCommittedToolPart(
                               match,
                               value.toolName,

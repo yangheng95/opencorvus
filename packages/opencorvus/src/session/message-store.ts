@@ -124,14 +124,12 @@ function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[]): Loade
   )
 }
 
-function loadedPart(db: Database.TxOrDb, loaded: LoadedPartRow, knownSessionID?: string): Message.Part {
-  if (loaded.kind === "part") return persistedPart(db, loaded.row, knownSessionID)
-  const projected = projectToolPartInTransaction(db, loaded.row, knownSessionID)
-  if (!projected) throw new Error(`Tool request Part ${loaded.row.id} could not be projected`)
-  return {
-    ...projected,
-    orderKey: timelineOrderKey({ domain: "part", time: loaded.row.time_created, id: loaded.row.id }),
-  }
+function orderedToolPart(
+  row: typeof ToolPartRequestTable.$inferSelect,
+  part: Message.ToolPart | undefined,
+): Message.ToolPart {
+  if (!part) throw new Error(`Tool request Part ${row.id} could not be projected`)
+  return { ...part, orderKey: timelineOrderKey({ domain: "part", time: row.time_created, id: row.id }) }
 }
 
 function resolveSessionIDsForMessageIDs(
@@ -187,14 +185,7 @@ function partsByMessageIDsInTransaction(
     const part: Message.Part =
       loaded.kind === "part"
         ? persistedPart(db, loaded.row, sessionIDByMessageID.get(loaded.row.message_id))
-        : (() => {
-            const projected = projectedTools.get(loaded.row.id)
-            if (!projected) throw new Error(`Tool request Part ${loaded.row.id} could not be projected`)
-            return {
-              ...projected,
-              orderKey: timelineOrderKey({ domain: "part", time: loaded.row.time_created, id: loaded.row.id }),
-            }
-          })()
+        : orderedToolPart(loaded.row, projectedTools.get(loaded.row.id))
     const list = result.get(loaded.row.message_id)
     if (list) list.push(part)
     else result.set(loaded.row.message_id, [part])
@@ -354,18 +345,10 @@ function projectConversationActivityRows(
         parsedRows.map((entry) => entry.toolRow),
         sessionIDByMessageID,
       )
-      return parsedRows.map(({ executionID, toolRow }) => {
-        const projected = projectedTools.get(toolRow.id)
-        if (!projected) throw new Error(`Tool request Part ${toolRow.id} could not be projected`)
-        const part: Message.Part = {
-          ...projected,
-          orderKey: timelineOrderKey({ domain: "part", time: toolRow.time_created, id: toolRow.id }),
-        }
-        return {
-          executionID,
-          activity: projectConversationAgentActivityPart(part),
-        }
-      })
+      return parsedRows.map(({ executionID, toolRow }) => ({
+        executionID,
+        activity: projectConversationAgentActivityPart(orderedToolPart(toolRow, projectedTools.get(toolRow.id))),
+      }))
     }
     return rows.map((row) => {
       const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data
@@ -715,6 +698,20 @@ export namespace MessageStore {
     })
   }
 
+  /** Resolve the provider call inside its owning assistant message, including any durable outcome. */
+  export function toolPartByCall(input: { sessionID: string; messageID: string; callID: string }) {
+    return Database.use((db) => {
+      const match = db.select({ request: ToolPartRequestTable }).from(ToolPartRequestTable)
+        .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
+        .where(and(
+          eq(MessageTable.session_id, input.sessionID),
+          eq(ToolPartRequestTable.message_id, input.messageID),
+          eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, input.callID),
+        )).get()
+      if (match) return orderedToolPart(match.request, projectToolPartInTransaction(db, match.request, input.sessionID))
+    })
+  }
+
   export const part = fn(
     z.object({
       sessionID: Identifier.schema("session"),
@@ -735,14 +732,14 @@ export namespace MessageStore {
           .from(PartTable)
           .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
           .get()
-        if (persisted) return loadedPart(db, { kind: "part", row: persisted }, input.sessionID)
+        if (persisted) return persistedPart(db, persisted, input.sessionID)
 
         const tool = db
           .select()
           .from(ToolPartRequestTable)
           .where(and(eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, input.messageID)))
           .get()
-        if (tool) return loadedPart(db, { kind: "tool", row: tool }, input.sessionID)
+        if (tool) return orderedToolPart(tool, projectToolPartInTransaction(db, tool, input.sessionID))
 
         throw new NotFoundError({
           message: `Part not found: ${input.partID} in message ${input.messageID}`,

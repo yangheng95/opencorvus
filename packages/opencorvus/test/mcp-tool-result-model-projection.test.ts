@@ -157,6 +157,13 @@ for (const is_error of [false, true]) {
         const history = await Session.messages({ sessionID: owner.id })
         const tool = history.flatMap(msg => msg.parts).find(p => p.type === "tool")
         if (tool?.type !== "tool") throw new Error("Expected the copied MCP invocation")
+        const lookup = MessageStore.toolPartByCall({
+          sessionID: owner.id, messageID: tool.messageID, callID: tool.callID,
+        })
+        expect(lookup).toEqual(await MessageStore.part({
+          sessionID: owner.id, messageID: tool.messageID, partID: tool.id,
+        }))
+        expect(lookup).toMatchObject({ id: tool.id, orderKey: tool.orderKey, state: { output: text } })
         expect(tool.contextPruning).toMatchObject({ sourceMessageID: tool.messageID, charsBefore: chars })
         expect(tool.state).toMatchObject({ status: "completed", output: text, metadata: metadata(is_error) })
         return (await Message.toModelProjection(history, model)).toolResults.get(tool.id)!.result.output
