@@ -614,6 +614,7 @@ describe("occurrence capability reveal owner", () => {
         expect(completed.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]).toMatchObject({
           occurrence_id: occurrence.userMessageID,
           revision: 1,
+          result_refs: [readRef],
           active_refs: [readRef],
         })
 

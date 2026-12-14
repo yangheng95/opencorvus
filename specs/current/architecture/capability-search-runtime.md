@@ -213,9 +213,12 @@ changes the original producer execution directory or its possible effects.
 
 One search accepts zero to four queries, exact kind/owner filters, at most five
 metadata results, and explicit activation refs (`exact_refs`). Every supplied
-structural filter is conjunctive; an empty query enumerates the structural
-matches. Both `queries=[]` and `[""]` browse that bounded window; exact
-activation needs no invented query term. If the complete structural candidate
+structural filter is conjunctive. With no search terms and no exact references,
+both `queries=[]` and `[""]` browse the bounded structural window. With exact
+references and no search terms, metadata matches only those full identities
+among visible structural candidates. The result limit and canonical order
+apply to metadata independently of activation. A nonempty text query searches
+the structural window independently of explicit activation. If the complete structural candidate
 set is non-empty and the supplied `next_owner_kinds` remove every candidate, the
 live view returns a structured incompatible-filter diagnostic instead of making
 the empty result look like an absent capability. Both the live Catalog view and

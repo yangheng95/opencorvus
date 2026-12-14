@@ -555,19 +555,24 @@ export function projectCapabilityCatalogSearch(
             `Use one of ${JSON.stringify(compatibleNextOwnerKinds)} or omit next_owner_kinds.`,
         })
       : null
-  const needles = [...new Set(input.queries.map((query) => query.trim()))]
+  const needles = [...new Set(input.queries.map((query) => query.trim()).filter(Boolean))]
+  // Exact selection without a separate query describes the selected leaves.
+  // Apply it to visible candidates only, keeping explicit text searches independent.
+  const selectedRefs = needles.length === 0 && input.exact_refs.length
+    ? new Set(input.exact_refs.map(CapabilityRefCodec.encode))
+    : undefined
   const ranked: Array<{
     descriptor: CapabilityDescriptorValue
     view: CapabilityCatalogViewEntryValue
     score: number | null
   }> = []
   for (const candidate of candidates) {
-    if (needles.every((needle) => !needle)) {
+    if (needles.length === 0) {
+      if (selectedRefs && !selectedRefs.has(CapabilityRefCodec.encode(candidate.descriptor.ref))) continue
       ranked.push({ ...candidate, score: null })
       continue
     }
     const scores = needles.flatMap((needle) => {
-      if (!needle) return []
       const lowered = needle.toLowerCase()
       if (
         lowered === candidate.descriptor.ref.local_ref.toLowerCase() ||

@@ -131,7 +131,29 @@ describe("capability catalog executable discovery", () => {
       expect(searchCapabilityCatalog(snapshot, caller, {
         queries: [""], kinds: ["tool"], next_owner_kinds: ["call_tool"], owner_refs: ["tool-registry"],
       }).map((item) => item.ref)).toEqual([tools[0]!.ref])
+      const exact = projectCapabilityCatalogSearch(snapshot, caller, {
+        exact_refs: [mcp[0]!.ref, tools[1]!.ref],
+      })
+      expect(exact.resultWindow).toEqual({ candidate_count: 2, matched_count: 1, returned_count: 1, complete: true })
+      expect(exact.results.map((item) => item.ref)).toEqual([mcp[0]!.ref])
+      const filtered = searchCapabilityCatalog(snapshot, caller, {
+        queries: [" "], kinds: ["tool"], exact_refs: [tools[0]!.ref, mcp[0]!.ref],
+      })
+      expect(filtered.map((item) => item.ref)).toEqual([tools[0]!.ref])
     }
+  })
+
+  test("exact lookup distinguishes visible tools with the same name across owners", () => {
+    const a = entry("mcp_tool", "lookup", "ledger")
+    const b = entry("mcp_tool", "lookup", "orders")
+    const snapshot = createCapabilityCatalogSnapshot({
+      context: context(),
+      sources: [source("ledger", "one", [a]), source("orders", "two", [b])],
+      projections: [projection("ledger", [a]), projection("orders", [b])],
+    })
+    const exact = projectCapabilityCatalogSearch(snapshot, "conversation", { exact_refs: [b.ref] })
+    expect(exact.resultWindow).toEqual({ candidate_count: 2, matched_count: 1, returned_count: 1, complete: true })
+    expect(exact.results.map((item) => item.ref)).toEqual([b.ref])
   })
 
   test("reports bounded browsing and targeted read coverage for every caller", () => {
@@ -154,6 +176,15 @@ describe("capability catalog executable discovery", () => {
       const targeted = projectCapabilityCatalogSearch(snapshot, caller, { queries: ["read"], kinds: ["tool"], limit: 5 })
       expect(targeted.resultWindow).toEqual({ candidate_count: 6, matched_count: 1, returned_count: 1, complete: true })
       expect(targeted.results.map((item) => item.ref)).toEqual([tools[5]!.ref])
+      for (const queries of [[], [""], [" ", "\t"]]) {
+        const selected = projectCapabilityCatalogSearch(snapshot, caller, {
+          queries, exact_refs: [tools[5]!.ref, tools[4]!.ref, hidden.ref], limit: 1,
+        })
+        expect(selected.resultWindow).toEqual({ candidate_count: 6, matched_count: 2, returned_count: 1, complete: false })
+        expect(selected.results.map((item) => item.ref)).toEqual([tools[4]!.ref])
+      }
+      const combined = searchCapabilityCatalog(snapshot, caller, { queries: ["read"], exact_refs: [tools[0]!.ref] })
+      expect(combined.map((item) => item.ref)).toEqual([tools[5]!.ref])
     }
   })
 
