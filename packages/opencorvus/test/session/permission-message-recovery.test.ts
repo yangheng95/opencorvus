@@ -372,7 +372,7 @@ test("concurrent continuations converge one complete Message before one streamin
             session: first.session,
             message: first.assistant,
           })
-          const secondRequest = PermissionAuthority.approvedMessageContinuations(first.request).find(
+          const secondRequest = Array.from(PermissionAuthority.approvedMessageContinuations(first.request)).find(
             (request) => request.toolCallID === second.callID,
           )!
           const outcomes = await Promise.all([

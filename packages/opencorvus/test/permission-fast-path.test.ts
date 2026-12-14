@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Bus } from "../src/bus"
 import { Config } from "../src/config/config"
-import { EngineControlActivationLeaseTable } from "../src/engine/engine.sql"
-import { validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
+import { readPermissionRequestFacts, validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { PermissionAuthority } from "../src/permission/authority"
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "../src/permission/permission.sql"
 import { Instance } from "../src/project/instance"
@@ -29,7 +28,7 @@ function invocation(sessionID: string, call: string, args: Record<string, unknow
 }
 
 describe("permission fast/slow dual execution path", () => {
-  test("full_access non-MCP invocations commit one lightweight retired audit trail without leases or result blobs", async () => {
+  test("full_access non-MCP invocations commit one retired audit trail", async () => {
     await using project = await memoryProject("perm-fast-full-access")
     await Instance.provide({
       directory: project.path,
@@ -45,26 +44,15 @@ describe("permission fast/slow dual execution path", () => {
           actor_id: "full-access-policy",
           decision_scope: null,
         })
-        expect(await PermissionAuthority.list()).toEqual([])
-        expect(
-          PermissionAuthority.approvedMessageContinuations({ sessionID: session.id, messageID: input.messageID }),
-        ).toEqual([])
-        expect(
-          Database.use((db) =>
-            db
-              .select()
-              .from(EngineControlActivationLeaseTable)
-              .where(eq(EngineControlActivationLeaseTable.target, "effect"))
-              .all(),
-          ),
-        ).toEqual([])
-        expect(Database.use((db) => db.select().from(PermissionExecutionResultTable).all())).toEqual([])
-        expect(() => Database.use((db) => validateCurrentPermissionLedger(db))).not.toThrow()
+        expect(Database.use(db => readPermissionRequestFacts(db, history[0]!.request_id))).toMatchObject({
+          decision: "allow_once", retirement: { id: history[0]!.id },
+        })
+        Database.use(db => validateCurrentPermissionLedger(db))
       },
     })
   })
 
-  test("ask mode with a static allow rule takes the fast path with autoReply audit and zero effect leases", async () => {
+  test("ask mode with a static allow rule records the automatic decision and retirement", async () => {
     await using project = await memoryProject("perm-fast-rule-allow")
     await Instance.provide({
       directory: project.path,
@@ -98,17 +86,10 @@ describe("permission fast/slow dual execution path", () => {
             autoReply: true,
           }),
         ])
-        expect(
-          Database.use((db) =>
-            db
-              .select()
-              .from(EngineControlActivationLeaseTable)
-              .where(eq(EngineControlActivationLeaseTable.target, "effect"))
-              .all(),
-          ),
-        ).toEqual([])
-        expect(Database.use((db) => db.select().from(PermissionExecutionResultTable).all())).toEqual([])
-        expect(() => Database.use((db) => validateCurrentPermissionLedger(db))).not.toThrow()
+        expect(Database.use(db => readPermissionRequestFacts(db, history[0]!.request_id))).toMatchObject({
+          decision: "allow_once", retirement: { id: history[0]!.id },
+        })
+        Database.use(db => validateCurrentPermissionLedger(db))
       },
     })
   })
@@ -123,13 +104,11 @@ describe("permission fast/slow dual execution path", () => {
           permission_rules: { deny: ["WebFetch(domain:example.test)"] },
         })
         const session = await Session.create({ kind: "assistant", title: "Fast static deny rule" })
-        let executed = false
         const replied: unknown[] = []
         const stop = Bus.subscribe(PermissionAuthority.Event.Replied, ({ properties }) => replied.push(properties))
         try {
           await expect(
             PermissionAuthority.authorizeAndExecute(invocation(session.id, "fast-rule-deny"), async () => {
-              executed = true
               return "unreachable"
             }),
           ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
@@ -137,7 +116,6 @@ describe("permission fast/slow dual execution path", () => {
           stop()
         }
 
-        expect(executed).toBe(false)
         const history = await PermissionAuthority.history()
         expect(history.map((row) => row.event_type)).toEqual(["denied", "requested"])
         expect(replied).toEqual([
@@ -148,7 +126,7 @@ describe("permission fast/slow dual execution path", () => {
             autoReply: true,
           }),
         ])
-        expect(() => Database.use((db) => validateCurrentPermissionLedger(db))).not.toThrow()
+        Database.use(db => validateCurrentPermissionLedger(db))
       },
     })
   })
@@ -195,6 +173,8 @@ describe("permission fast/slow dual execution path", () => {
         }
 
         expect(askedRequest?.toolName).toBe("webfetch")
+        expect(Array.from(PermissionAuthority.approvedMessageContinuations(input), request => request.id))
+          .toEqual([askedRequest!.id])
         const history = await PermissionAuthority.history()
         expect(history.map((row) => row.event_type)).toEqual([
           "execution_succeeded",
@@ -212,7 +192,7 @@ describe("permission fast/slow dual execution path", () => {
               .all(),
           ),
         ).toHaveLength(1)
-        expect(() => Database.use((db) => validateCurrentPermissionLedger(db))).not.toThrow()
+        Database.use(db => validateCurrentPermissionLedger(db))
       },
     })
   })

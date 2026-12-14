@@ -163,14 +163,33 @@ test("approved continuation candidates retain their exact Message scope", async 
   await scope(async (first, filePath) => {
     const second = await completedReadResult({ mode: "ask", filePath, session: first.session })
     expect(
-      PermissionAuthority.approvedMessageContinuations(first.request).map((request) => request.toolCallID),
+      Array.from(PermissionAuthority.approvedMessageContinuations(first.request), request => request.toolCallID),
     ).toEqual([first.callID])
     expect(
-      PermissionAuthority.approvedMessageContinuations({
+      Array.from(PermissionAuthority.approvedMessageContinuations({
         sessionID: second.session.id,
         messageID: second.assistant.id,
-      }).map((request) => request.toolCallID),
+      }), request => request.toolCallID),
     ).toEqual([second.callID])
+  })
+})
+
+test("a peer approved between reads is qualified at consumption in original request order", async () => {
+  await scope(async (first, filePath) => {
+    const second = await completedReadResult({
+      mode: "ask", filePath, session: first.session, message: first.assistant,
+      approve: async (request) => {
+        const peers = PermissionAuthority.approvedMessageContinuations(first.request)
+        expect(peers.next().value).toMatchObject({ id: first.request.id })
+        await PermissionAuthority.reply({
+          requestID: request.id, decision: "allow_once", actorID: "approval-between-reads",
+        })
+        expect(peers.next().value).toMatchObject({ id: request.id, toolCallID: request.toolCallID })
+      },
+    })
+    const waiting = PermissionAuthority.approvedMessageContinuations(first.request, new Set([first.request.id]))
+    expect(Array.from(waiting, request => request.toolCallID)).toEqual([second.callID])
+    expect([first.executeCount(), second.executeCount()]).toEqual([1, 1])
   })
 })
 
@@ -186,7 +205,7 @@ test("repeated observations of one request resolve one canonical continuation an
         .values({ ...request, id: Identifier.ascending("permission"), time_created: Date.now() })
         .run()
     })
-    expect(PermissionAuthority.approvedMessageContinuations(value.request).map((request) => request.id)).toEqual([
+    expect(Array.from(PermissionAuthority.approvedMessageContinuations(value.request), request => request.id)).toEqual([
       value.request.id,
     ])
     expect(Database.use((db) => completedToolExecutionResult(db, value.part))?.value).toEqual(value.result)
@@ -196,7 +215,7 @@ test("repeated observations of one request resolve one canonical continuation an
 test("durable Message completion automatically retires its actual completed Tool continuation", async () => {
   await scope(async (value) => {
     expect(await PermissionAuthority.resumeExactContinuation(value.request, async () => "resumed")).toBe("resumed")
-    expect(PermissionAuthority.approvedMessageContinuations(value.request).map((request) => request.id)).toEqual([
+    expect(Array.from(PermissionAuthority.approvedMessageContinuations(value.request), request => request.id)).toEqual([
       value.request.id,
     ])
     await owned(value.session.id, async (owner) => {

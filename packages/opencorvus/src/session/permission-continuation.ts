@@ -268,8 +268,14 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       })
     }
     const visited = new Set<string>()
-    const nextReady = () =>
-      PermissionAuthority.approvedMessageContinuations(request).find((candidate) => !visited.has(candidate.id))
+    function* readyPeers(): Generator<PermissionAuthority.Request, undefined> {
+      // An earlier pending request may have been approved while a later one ran.
+      let before: number
+      do {
+        before = visited.size
+        yield* PermissionAuthority.approvedMessageContinuations(request, visited)
+      } while (visited.size !== before)
+    }
     let next: PermissionAuthority.Request | undefined = request
     let primary: PermissionContinuationOutcome | undefined
     let primaryFailure: { error: unknown } | undefined
@@ -289,6 +295,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         const owner = SessionPromptOwner.current(session.id)
         if (!owner) throw new Error(`Session ${session.id} recovered Prompt has no durable owner`)
         SessionPromptState.bindMessageOwner(session.id, request.messageID, abort)
+        const peers = readyPeers()
         while (next) {
           abort.throwIfAborted()
           const current = next
@@ -309,7 +316,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
                 error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
               })
           }
-          next = nextReady()
+          next = peers.next().value
         }
         abort.throwIfAborted()
         const settled = Session.completeRecoveredToolMessage({
@@ -336,7 +343,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       } finally {
         if (!handedOff) await SessionPromptState.finish(session.id, abort, session.directory)
       }
-      next = nextReady()
+      next = readyPeers().next().value
     }
     if (primaryFailure) throw primaryFailure.error
     return primary ?? "live"

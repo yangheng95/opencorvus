@@ -1,5 +1,5 @@
 import { permissionRequestIdentity as requestIdentity, permissionAttemptIdentity as attemptID,
-  permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError } from "./ledger-facts"
+  permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError, type PermissionRequestFacts } from "./ledger-facts"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Config } from "@/config/config"
@@ -529,10 +529,14 @@ export namespace PermissionAuthority {
     return input.result
   }
 
-  function requestFromRow(row: LedgerRow): Request {
+  function requestFacts(row: LedgerRow): PermissionRequestFacts {
     const facts = Database.use(db => readPermissionRequestFacts(db, row.request_id))
     if (!facts) throw new PermissionLedgerIntegrityError("request_owner_missing", row.request_id, [row.id])
-    return facts.request
+    return facts
+  }
+
+  function requestFromRow(row: LedgerRow): Request {
+    return requestFacts(row).request
   }
 
   function decisionFor(requestIDValue: string): LedgerRow | undefined {
@@ -1810,16 +1814,16 @@ export namespace PermissionAuthority {
       if (data.role !== "assistant" || data.time?.completed === undefined) return
       const cancellation = ExecutionCancellationOrigin.safeParse(data.error?.data?.cancellation)
       for (const row of requestedRows({ ...input, projectID: message.projectID })) {
-        const decision = decisionFor(row.request_id)
-        if (decision && !continuationReady(row)) continue
-        const outcome = db.select({ data: ToolPartOutcomeTable.data }).from(ToolPartRequestTable)
+        const facts = requestFacts(row)
+        if (facts.authority && !continuationReady(facts)) continue
+        const outcome = db.select({ id: ToolPartOutcomeTable.id }).from(ToolPartRequestTable)
           .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
           .where(and(eq(ToolPartRequestTable.message_id, input.messageID),
             eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.callID')`, row.tool_call_id!),
             eq(sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`, row.tool_name!))).get()
         if (!outcome) continue
-        const request = requestFromRow(row)
-        if (decision) {
+        const { request } = facts
+        if (facts.authority) {
           retireContinuation(request, "The continuation reached its persisted conclusion")
         } else {
           settlePendingTerminationInTransaction(db, request, cancellation.success ? "cancelled" : "stale", {
@@ -1844,22 +1848,23 @@ export namespace PermissionAuthority {
     })
   }
 
-  function continuationReady(row: LedgerRow): boolean {
-    if (staleFor(row.request_id)) return false
-    const decision = decisionFor(row.request_id)
-    if (!decision || ["denied", "cancelled", "stale"].includes(decision.event_type)) return false
-    const attempt = attemptID(row.request_id)
-    const started = Database.use((db) => db.select({ id: PermissionLedgerTable.id }).from(PermissionLedgerTable)
-      .where(and(eq(PermissionLedgerTable.attempt_id, attempt), eq(PermissionLedgerTable.event_type, "execution_started"))).get())
-    if (!started) return true
-    const outcome = Database.use((db) => db.select().from(PermissionLedgerTable)
-      .where(eq(PermissionLedgerTable.outcome_slot, attempt)).get())
-    return outcome?.event_type === "execution_succeeded" || (!outcome && Boolean(currentTaskForAttempt(attempt)))
+  function continuationReady(facts: PermissionRequestFacts): boolean {
+    if (facts.retirement || !facts.authority || facts.decision === "deny") return false
+    if (!facts.start) return true
+    if (facts.outcome) return facts.outcome.event_type === "execution_succeeded"
+    return Boolean(currentTaskForAttempt(attemptID(facts.request.id)))
   }
 
-  /** Read the startup replay facts narrowed to the current Project and Message. */
-  export function approvedMessageContinuations(input: { sessionID: string; messageID: string }): Request[] {
-    return requestedRows({ ...input, projectID: Instance.project.id }).filter(continuationReady).map(requestFromRow)
+  /** Capture request order, but qualify each decision only when its turn arrives. */
+  export function* approvedMessageContinuations(
+    input: { sessionID: string; messageID: string },
+    visited?: ReadonlySet<string>,
+  ): Generator<Request, undefined> {
+    for (const row of requestedRows({ ...input, projectID: Instance.project.id })) {
+      if (visited?.has(row.request_id)) continue
+      const facts = requestFacts(row)
+      if (continuationReady(facts)) yield facts.request
+    }
   }
 
   /**
@@ -1928,14 +1933,9 @@ export namespace PermissionAuthority {
     let replayed = 0
     let live = 0
     const retiredMessages = new Map<string, boolean>()
-    const replay = async (row: LedgerRow) => {
-      replayed += 1
-      const outcome = await recoverContinuation(requestFromRow(row))
-      if (outcome === "resumed") resumed += 1
-      if (outcome === "live") live += 1
-    }
     for (const row of requested) {
-      if (!decisionFor(row.request_id) && !retiredMessages.has(row.message_id!)) {
+      const facts = requestFacts(row)
+      if (!facts.authority && !retiredMessages.has(row.message_id!)) {
         try {
           retireMessageContinuations({ sessionID: row.session_id!, messageID: row.message_id! })
           retiredMessages.set(row.message_id!, true)
@@ -1944,8 +1944,11 @@ export namespace PermissionAuthority {
           log.error("permission message retirement failed", { projectID, messageID: row.message_id, error })
         }
       }
-      if (retiredMessages.get(row.message_id!) === false) continue
-      if (continuationReady(row)) await replay(row)
+      if (retiredMessages.get(row.message_id!) === false || !continuationReady(facts)) continue
+      replayed += 1
+      const outcome = await recoverContinuation(facts.request)
+      if (outcome === "resumed") resumed += 1
+      if (outcome === "live") live += 1
     }
     log.info("permission continuation recovery", {
       projectID,
