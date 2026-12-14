@@ -74,22 +74,35 @@ function canAppendForegroundLifecycleHint(output: string) {
   return true
 }
 
+const BASH_LIVE_PREVIEW_MARKER = "\n\n..."
+const BASH_LIVE_PREVIEW_MARKER_BYTES = 5
+
 function bashMetadataOutput(output: string): string {
   const safe = redactInlinePayloads(output)
-  return safe.length > MAX_METADATA_LENGTH ? safe.slice(0, MAX_METADATA_LENGTH) + "\n\n..." : safe
+  if (safe.length <= MAX_METADATA_LENGTH) return safe
+  let end = MAX_METADATA_LENGTH
+  if (splitsSurrogatePair(safe, end)) end -= 1
+  return safe.slice(0, end) + BASH_LIVE_PREVIEW_MARKER
 }
 
 /** Bounded visible output plus a real monotone coordinate that continues to
  * change after the preview reaches its truncation limit. */
-export function bashLiveProgressMetadata(preview: string, outputBytes: number, description?: string) {
+export function bashLiveProgressMetadata(
+  preview: string,
+  outputBytes: number,
+  description?: string,
+  knownPreviewBytes?: number,
+) {
   const safe = redactInlinePayloads(preview)
-  const marker = "\n\n..."
-  const truncated =
-    Buffer.byteLength(safe, "utf8") > BASH_LIVE_PREVIEW_LENGTH || outputBytes > Buffer.byteLength(preview, "utf8")
+  const previewBytes = knownPreviewBytes ?? Buffer.byteLength(preview, "utf8")
+  const safeBytes = safe === preview ? previewBytes : Buffer.byteLength(safe, "utf8")
+  const truncated = safeBytes > BASH_LIVE_PREVIEW_LENGTH || outputBytes > previewBytes
+  const maxContentBytes = BASH_LIVE_PREVIEW_LENGTH - BASH_LIVE_PREVIEW_MARKER_BYTES
   return {
     output: truncated
-      ? decodeUtf8Prefix(Buffer.from(safe, "utf8"), BASH_LIVE_PREVIEW_LENGTH - Buffer.byteLength(marker, "utf8")) +
-        marker
+      ? (safeBytes > maxContentBytes
+          ? decodeUtf8Prefix(Buffer.from(safe, "utf8"), maxContentBytes)
+          : safe) + BASH_LIVE_PREVIEW_MARKER
       : safe,
     output_bytes: outputBytes,
     description,
@@ -138,7 +151,7 @@ export class BashLiveOutputAccumulator extends ShellOutputAccumulator {
   }
 
   metadata(description?: string) {
-    return bashLiveProgressMetadata(this.previewValue, this.outputBytes, description)
+    return bashLiveProgressMetadata(this.previewValue, this.outputBytes, description, this.previewBytes)
   }
 }
 

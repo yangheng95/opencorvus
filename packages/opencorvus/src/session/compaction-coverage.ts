@@ -1,6 +1,6 @@
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { canonicalDigestSource } from "@/util/canonical-digest"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { CompactionHandoff } from "./compaction-handoff"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import type { Message } from "./message"
@@ -38,23 +38,15 @@ export namespace CompactionCoverage {
     const { id: _id, sessionID: _sessionID, messageID: _messageID, orderKey: _orderKey, ...payload } = part
     // Coverage identifies the original effect, not its later model-facing projection decision.
     if (payload.type === "tool") delete payload.contextPruning
-    return canonicalDigestSource(
-      "compaction-covered-part-v1",
-      JSON.parse(
-        JSON.stringify({
-          role: owner.role,
-          author: owner.author,
-          part: payload,
-        }),
-      ),
-    ).sha256
+    return canonicalWireSha256("compaction-covered-part-v1", {
+      role: owner.role,
+      author: owner.author,
+      part: payload,
+    })
   }
 
   export function diagnosticsDigest(info: Message.Assistant) {
-    return canonicalDigestSource(
-      "compaction-covered-diagnostics-v1",
-      JSON.parse(JSON.stringify(AssistantDiagnostics.facts(info) ?? null)),
-    ).sha256
+    return canonicalWireSha256("compaction-covered-diagnostics-v1", AssistantDiagnostics.facts(info) ?? null)
   }
 
   export function snapshot(head: readonly Message.WithParts[]): Info | undefined {
@@ -92,10 +84,11 @@ export namespace CompactionCoverage {
     }
     return new Set(
       messages
-        .filter(
-          (message) =>
-            message.info.role === "assistant" && bindings.get(message.info.id) === diagnosticsDigest(message.info),
-        )
+        .filter((message) => {
+          if (message.info.role !== "assistant") return false
+          const expected = bindings.get(message.info.id)
+          return expected !== undefined && expected === diagnosticsDigest(message.info)
+        })
         .map((message) => message.info.id),
     )
   }

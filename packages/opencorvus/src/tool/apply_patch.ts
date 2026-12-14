@@ -224,11 +224,13 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             ctx.abort.throwIfAborted()
             const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
             const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
+            let submittedBytes: Buffer | undefined
 
             switch (change.type) {
               case "add":
                 await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
-                await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+                submittedBytes = Buffer.from(change.newContent, "utf8")
+                await taskFileHost.writeFile(change.filePath, submittedBytes, { flag: "wx" })
                 rollbacks.push(async () => {
                   await taskFileHost.rm(change.filePath).catch(() => undefined)
                 })
@@ -236,7 +238,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                 break
 
               case "update":
-                await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
+                submittedBytes = Buffer.from(change.newContent, "utf8")
+                await taskFileHost.writeFile(change.filePath, submittedBytes)
                 if (change.oldBytes) {
                   const restoreBytes = change.oldBytes
                   rollbacks.push(async () => {
@@ -251,7 +254,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                 if (change.movePath) {
                   const destPath = change.movePath
                   await taskFileHost.mkdir(path.dirname(destPath), { recursive: true })
-                  await taskFileHost.writeFile(destPath, change.newContent, { encoding: "utf-8", flag: "wx" })
+                  submittedBytes = Buffer.from(change.newContent, "utf8")
+                  await taskFileHost.writeFile(destPath, submittedBytes, { flag: "wx" })
                   rollbacks.push(async () => {
                     await taskFileHost.rm(destPath).catch(() => undefined)
                   })
@@ -284,8 +288,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
 
             if (edited) {
-              await Format.file(edited, processAuthority)
-              const afterBytes = await taskFileHost.readFile(edited)
+              const formatted = await Format.file(edited, processAuthority)
+              const afterBytes = formatted || !submittedBytes ? await taskFileHost.readFile(edited) : submittedBytes
               const committed = afterBytes.toString("utf-8")
               formatting.push(formattingFeedback(edited, change.newContent, committed))
               change.newContent = committed

@@ -1,7 +1,6 @@
 import crypto from "node:crypto"
 import { type ModelMessage, type Tool as AITool } from "ai"
 import { Token } from "@/util/token"
-import { safeStringify } from "@/util/log-safety"
 import { RequestBudget } from "./request-budget"
 
 /**
@@ -95,16 +94,117 @@ function digest(value: string): string {
   return crypto.createHash("sha256").update(value).digest("hex").slice(0, 16)
 }
 
+function resolveToJson(value: unknown, key: string): unknown {
+  if (value !== null && (typeof value === "object" || typeof value === "bigint")) {
+    const toJSON = (value as { toJSON?: unknown }).toJSON
+    if (typeof toJSON === "function") {
+      return toJSON.call(value, key)
+    }
+  }
+  return value
+}
+
+function writeSafeJsonToHash(
+  hash: crypto.Hash,
+  current: unknown,
+  ancestors: Set<object>,
+): void {
+  if (typeof current === "bigint") {
+    hash.update(JSON.stringify(`${current.toString()}n`))
+    return
+  }
+  if (typeof current === "function") {
+    hash.update(JSON.stringify(`[Function: ${current.name || "anonymous"}]`))
+    return
+  }
+  if (current === null) {
+    hash.update("null")
+    return
+  }
+  if (typeof current === "boolean") {
+    hash.update(current ? "true" : "false")
+    return
+  }
+  if (typeof current === "number") {
+    hash.update(Number.isFinite(current) ? JSON.stringify(current) : "null")
+    return
+  }
+  if (typeof current === "string") {
+    hash.update(JSON.stringify(current))
+    return
+  }
+  if (typeof current !== "object") {
+    hash.update("null")
+    return
+  }
+  if (current instanceof Number) {
+    const num = Number(current)
+    hash.update(Number.isFinite(num) ? JSON.stringify(num) : "null")
+    return
+  }
+  if (current instanceof String) {
+    hash.update(JSON.stringify(String(current)))
+    return
+  }
+  if (current instanceof Boolean) {
+    hash.update(current.valueOf() ? "true" : "false")
+    return
+  }
+  if (ancestors.has(current)) {
+    hash.update('"[Circular]"')
+    return
+  }
+  ancestors.add(current)
+  try {
+    if (Array.isArray(current)) {
+      hash.update("[")
+      for (let index = 0; index < current.length; index += 1) {
+        if (index > 0) hash.update(",")
+        const item = resolveToJson(current[index], String(index))
+        if (item === undefined || typeof item === "symbol") {
+          hash.update("null")
+        } else {
+          writeSafeJsonToHash(hash, item, ancestors)
+        }
+      }
+      hash.update("]")
+      return
+    }
+    hash.update("{")
+    let emitted = 0
+    for (const [propKey, propRaw] of Object.entries(current as Record<string, unknown>)) {
+      const resolved = resolveToJson(propRaw, propKey)
+      if (resolved === undefined || typeof resolved === "symbol") continue
+      if (emitted > 0) hash.update(",")
+      emitted += 1
+      hash.update(JSON.stringify(propKey))
+      hash.update(":")
+      writeSafeJsonToHash(hash, resolved, ancestors)
+    }
+    hash.update("}")
+  } finally {
+    ancestors.delete(current)
+  }
+}
+
 /**
- * Serialise one model message for digest purposes only.
- *
- * Key order is whatever the composing code produced. That is acceptable here
- * because both sides of every comparison come from the same composer in the
- * same process; a spurious digest difference would show up as a divergence at a
- * block whose size did not change, which is itself readable in the evidence.
+ * Stream a message's JSON representation straight into SHA-256 without
+ * allocating a multi-megabyte intermediate string for media-bearing turns.
+ * Produces the same 16-hex digest as `digest(safeStringify(message))`.
  */
-function messageText(message: unknown): string {
-  return safeStringify(message)
+function digestMessage(message: unknown): string {
+  const hash = crypto.createHash("sha256")
+  try {
+    const resolved = resolveToJson(message, "")
+    if (resolved === undefined || typeof resolved === "symbol") {
+      hash.update("undefined")
+    } else {
+      writeSafeJsonToHash(hash, resolved, new Set<object>())
+    }
+    return hash.digest("hex").slice(0, 16)
+  } catch (err) {
+    return digest(`[unstringifiable: ${err instanceof Error ? err.name : "unknown"}]`)
+  }
 }
 
 function messageRole(message: unknown): string {
@@ -140,13 +240,38 @@ export function fingerprintPromptComposition(input: {
   // request's cached prefix. Ordering them last would additionally make
   // ordinary append-only growth read as a divergence, because every appended
   // message would shift the Tool block's position.
-  const toolText = input.toolPayloads.map((item) => [item.name, item.text].join("\n")).join("\n")
-  push("tools", 0, "tools", toolText)
+  const toolHash = crypto.createHash("sha256")
+  let toolChars = 0
+  let toolDense = 0
+  let toolLatin = 0
+  for (let index = 0; index < input.toolPayloads.length; index += 1) {
+    const item = input.toolPayloads[index]!
+    if (index > 0) {
+      toolHash.update("\n")
+      toolChars += 1
+      toolLatin += 1
+    }
+    toolHash.update(item.name)
+    toolHash.update("\n")
+    toolHash.update(item.text)
+    toolChars += item.name.length + 1 + item.text.length
+    const nameScripts = Token.countScripts(item.name)
+    const textScripts = Token.countScripts(item.text)
+    toolDense += nameScripts.dense + textScripts.dense
+    toolLatin += nameScripts.latin + 1 + textScripts.latin
+  }
+  blocks.push({
+    kind: "tools",
+    index: 0,
+    label: "tools",
+    chars: toolChars,
+    tokensEst: toolChars === 0 ? 0 : Token.estimateCounts({ dense: toolDense, latin: toolLatin }),
+    sha256: toolHash.digest("hex").slice(0, 16),
+  })
   input.system.forEach((text, index) =>
     push("system", index, input.systemLabels?.[index] ?? `system[${index}]`, text ?? ""),
   )
   input.messages.forEach((message, index) => {
-    const serialized = messageText(message)
     const mediaAware = RequestBudget.estimateModelMessagePayload([message as ModelMessage])
     blocks.push({
       kind: "message",
@@ -154,7 +279,7 @@ export function fingerprintPromptComposition(input: {
       label: `message[${index}]:${messageRole(message)}`,
       chars: mediaAware.messagePayloadChars,
       tokensEst: mediaAware.messagePayloadTokensEst + mediaAware.mediaTokensEst,
-      sha256: digest(serialized),
+      sha256: digestMessage(message),
     })
   })
 

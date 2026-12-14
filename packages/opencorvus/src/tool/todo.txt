@@ -1,2 +1,2 @@
-Read or replace this Session's checklist (`action: "read"` or `"write"` with full `todos`; `[]` clears).
+Read or replace this Session's checklist (`action: "read"` or `action: "write"` with full `todos`; `[]` clears).
 - Preserve unfinished items and update status as work progresses; per-Session only (not engine Tasks/Missions).

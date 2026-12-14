@@ -89,7 +89,6 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
   const executionSessionID = input.agentID === "memory" ? undefined : input.sessionID
   const sideChatBlocks = await sideChatSystem(executionSessionID)
   const continuousGoalBlocks = continuousGoalSystem(executionSessionID)
-  const dynamicRuntimeBlocks = volatileCallerSystem.filter((x) => x)
 
   const composedStable = [
     // use agent prompt otherwise provider prompt, unless caller supplied
@@ -103,7 +102,7 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
     // session-stable custom prompt blocks
     ...stableCallerSystem,
   ]
-    .filter((x) => x)
+    .filter(Boolean)
     .join("\n")
 
   const executionPrompt =
@@ -115,10 +114,10 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
       ? withObservableWorkNarrative(executionPrompt)
       : executionPrompt
 
-  if (dynamicRuntimeBlocks.length === 0) {
+  if (volatileCallerSystem.length === 0) {
     return [primaryHeader]
   }
-  return [primaryHeader, dynamicRuntimeBlocks.join("\n\n")]
+  return [primaryHeader, volatileCallerSystem.join("\n\n")]
 }
 
 /**
