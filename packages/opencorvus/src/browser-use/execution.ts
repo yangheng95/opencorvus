@@ -1,5 +1,7 @@
 import type { Page } from "playwright-core"
+import { abortAfterAny, awaitWithAbort } from "../util/abort"
 import {
+  BROWSER_RPC_TIMEOUT_MS,
   BrowserUseError,
   browserCancellation,
   normalizeBrowserError,
@@ -43,15 +45,32 @@ export function activeTabTarget(context: string, targets: readonly {
 export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
   private readonly pages = new Map<string, T>()
   private selected?: T
+  private pending?: { stop: AbortController; done: Promise<void>; openerTabId?: string }
 
-  constructor(private readonly onSelect: (tab: T) => void) {}
+  constructor(
+    private readonly onSelect: (tab: T) => void,
+    private readonly readSelected?: (signal: AbortSignal) => Promise<T | undefined>,
+  ) {}
 
   get activeId() { return this.selected?.tabId }
   get size() { return this.pages.size }
   get(id: string) { return this.pages.get(id) }
   values() { return this.pages.values() }
 
+  // A close belongs to the session, even if the caller stops waiting or
+  // another surviving page closes while Chromium is resolving its target.
+  async settled(signal?: AbortSignal) {
+    while (this.pending) await awaitWithAbort(this.pending.done, signal)
+    signal?.throwIfAborted()
+  }
+
+  private supersede() {
+    this.pending?.stop.abort()
+    this.pending = undefined
+  }
+
   detachAll() {
+    this.supersede()
     const tabs = [...this.pages.values()]
     this.pages.clear()
     this.selected = undefined
@@ -60,6 +79,7 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
 
   select(tab: T) {
     if (this.get(tab.tabId) !== tab) throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "The selected tab closed.")
+    this.supersede()
     if (tab === this.selected) return
     this.selected = tab
     this.onSelect(tab)
@@ -73,14 +93,31 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
   remove(tab: T) {
     if (this.get(tab.tabId) !== tab) return "stale"
     this.pages.delete(tab.tabId)
-    if (this.selected !== tab) return "background"
-    const opener = tab.openerTabId && this.get(tab.openerTabId)
+    if (this.selected !== tab && !this.pending) return "background"
+    const openerId = this.pending ? this.pending.openerTabId : tab.openerTabId
+    this.supersede()
+    this.selected = undefined
+    const opener = openerId && this.get(openerId)
     const next = opener || this.pages.values().next().value
-    if (!next) {
-      this.selected = undefined
-      return "empty"
+    if (!next) return "empty"
+    if (this.size === 1 || !this.readSelected) {
+      this.select(next)
+      return "selected"
     }
-    this.select(next)
+
+    // Never publish the first surviving page while the real selection is
+    // unknown. Only an identity from this exact membership can win.
+    const stop = new AbortController()
+    const deadline = abortAfterAny(BROWSER_RPC_TIMEOUT_MS, stop.signal)
+    const done = awaitWithAbort(this.readSelected(deadline.signal), deadline.signal)
+      .catch(() => undefined)
+      .then((tab) => {
+        deadline.clearTimeout()
+        if (this.pending?.stop !== stop) return
+        this.pending = undefined
+        this.select(tab && this.get(tab.tabId) === tab ? tab : next)
+      })
+    this.pending = { stop, done, openerTabId: openerId }
     return "selected"
   }
 }

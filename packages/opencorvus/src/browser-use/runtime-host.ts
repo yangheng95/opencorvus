@@ -10,6 +10,7 @@ import {
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { SessionEventLog } from "@/session/event-log"
 import {
+  BROWSER_RPC_TIMEOUT_MS,
   BrowserUseError,
   browserCancellation,
   type BrowserWorkerCancel,
@@ -45,13 +46,13 @@ export interface BrowserOwnershipState {
   title?: string
 }
 
-const DEFAULT_RPC_TIMEOUT_MS = 60_000
 const WORKER_BUILD_KEY_FILES = [
   "worker-entry.ts",
   "execution.ts",
   "protocol.ts",
   "security.ts",
   "../util/accessibility-diff.ts",
+  "../util/abort.ts",
   "../util/queue.ts",
   "../../../util/src/error.ts",
 ]
@@ -249,7 +250,7 @@ export class BrowserRuntimeHost {
     method: BrowserWorkerRequest["method"],
     params: Record<string, unknown> = {},
     signal?: AbortSignal,
-    timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
+    timeoutMs = BROWSER_RPC_TIMEOUT_MS,
   ): Promise<Record<string, unknown>> {
     const cancellation = () => {
       const reason = signal?.reason

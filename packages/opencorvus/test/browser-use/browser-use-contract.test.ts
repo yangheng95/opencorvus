@@ -86,6 +86,74 @@ describe("Next-Gen Native Browser Use contract", () => {
     expect(other.detachAll()).toEqual([{ tabId: "separate" }])
     expect(other.size).toBe(0)
   })
+
+  test("the identified survivor becomes the single published selection for all remaining readers", async () => {
+    const a = { tabId: "A" }, b = { tabId: "B" }, c = { tabId: "C" }
+    const read = Promise.withResolvers<typeof a>()
+    const published: string[] = []
+    const tabs = new BrowserTabs<typeof a>((tab) => published.push(tab.tabId), () => read.promise)
+    for (const tab of [a, b, c]) tabs.add(tab)
+    tabs.remove(c)
+    const cancelled = new AbortController()
+    const observer = tabs.settled(cancelled.signal)
+    const closing = tabs.settled().then(() => tabs.activeId)
+    cancelled.abort(new BrowserUseError("BROWSER_SESSION_NOT_FOUND", "Owner left"))
+    await expect(observer).rejects.toMatchObject({ code: "BROWSER_SESSION_NOT_FOUND" })
+    read.resolve(b)
+    expect(await closing).toBe("B")
+    expect(published).toEqual(["A", "B", "C", "B"])
+    tabs.remove(a)
+    expect([...tabs.values()]).toEqual([b])
+    expect(tabs.activeId).toBe("B")
+  })
+
+  test("successive closes resolve against surviving identities and explicit selection supersedes a delayed read", async () => {
+    type Tab = { tabId: string }
+    const a = { tabId: "A" }, b = { tabId: "B" }, c = { tabId: "C" }, d = { tabId: "D" }
+    const reads = [Promise.withResolvers<Tab>(), Promise.withResolvers<Tab>(), Promise.withResolvers<Tab>()]
+    const signals: AbortSignal[] = []
+    const published: string[] = []
+    const tabs = new BrowserTabs<Tab>((tab) => published.push(tab.tabId), (signal) => {
+      signals.push(signal)
+      return reads[signals.length - 1]!.promise
+    })
+    for (const tab of [a, b, c, d]) tabs.add(tab)
+    tabs.remove(d)
+    const first = tabs.settled()
+    tabs.remove(c)
+    reads[1]!.resolve(b)
+    await first
+    expect(tabs.activeId).toBe("B")
+    tabs.add(c)
+    tabs.remove(c)
+    const last = tabs.settled()
+    tabs.select(a)
+    await last
+    reads[0]!.resolve(c)
+    reads[2]!.resolve(b)
+    await Promise.all(reads.map((read) => read.promise))
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false, true])
+    expect(published).toEqual(["A", "B", "C", "D", "B", "C", "A"])
+    expect(tabs.activeId).toBe("A")
+  })
+
+  test("ambiguous ownership keeps the managed opener and disposal releases a pending close", async () => {
+    const a = { tabId: "A" }, b = { tabId: "B" }, child = { tabId: "child", openerTabId: "B" }
+    const read = Promise.withResolvers<typeof a>()
+    const tabs = new BrowserTabs<{ tabId: string; openerTabId?: string }>(() => {}, async () => read.promise)
+    for (const tab of [a, b, child]) tabs.add(tab)
+    tabs.remove(child)
+    read.resolve({ tabId: "A" })
+    await tabs.settled()
+    expect(tabs.activeId).toBe("B")
+    tabs.add(child)
+    tabs.remove(child)
+    const teardown = tabs.settled()
+    expect(tabs.detachAll()).toEqual([a, b])
+    await teardown
+    expect(tabs.size).toBe(0)
+  })
+
   test("isolated tab sizing takes its default from the context and applies overrides to one page", async () => {
     const createPage = (width: number, height: number) => {
       let size = { width, height }

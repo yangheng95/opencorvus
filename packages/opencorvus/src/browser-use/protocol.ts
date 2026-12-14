@@ -2,6 +2,8 @@ import { stripVTControlCharacters } from "node:util"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
+export const BROWSER_RPC_TIMEOUT_MS = 60_000
+
 export const BROWSER_USE_TOOL_IDS = [
   "browser_session",
   "browser_observe",

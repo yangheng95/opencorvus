@@ -272,8 +272,13 @@ async function chromiumPage(tab: ManagedTab) {
 // the page belonging to this specific tab; never infer it from URL or order.
 async function selectedPage(session: ManagedSession, channel: CDPSession, signal: AbortSignal) {
   const pages = [...session.tabs.values()]
-  const current = await chromiumPage(requireTab(session))
+  // After a close there is no selected page yet. Any surviving managed
+  // page identifies this context, independently of the tab strip order.
+  const member = pages.find((tab) => tab.chromium) ?? pages[0]
+  if (!member) return
+  const current = await chromiumPage(member)
   if (!current) return
+  signal.throwIfAborted()
   const { targetInfos } = await channel.send("Target.getTargets", { filter: [{ type: "tab" }] })
   const target = activeTabTarget(current.context, targetInfos)
   if (!target) return
@@ -300,19 +305,22 @@ async function selectedPage(session: ManagedSession, channel: CDPSession, signal
   }
 }
 
-async function syncSelection(session: ManagedSession, returning: boolean, signal: AbortSignal) {
-  const previous = session.tabs.activeId
-  let selected: ManagedTab | undefined
-  // The shared isolated browser owns only tool contexts. Attached browsers
-  // can contain unrelated tabs and must not be enumerated.
-  if (session.ownsContext && session.tabs.size > 1) {
-    const channel = await (session.browser as Browser).newBrowserCDPSession()
-    try {
-      selected = await selectedPage(session, channel, signal)
-    } finally {
-      await channel.detach().catch(() => {})
-    }
+async function nativeSelection(session: ManagedSession, signal: AbortSignal) {
+  // Attached browsers can contain unrelated tabs and must not be enumerated.
+  if (!session.ownsContext || session.tabs.size < 2) return
+  const channel = await (session.browser as Browser).newBrowserCDPSession()
+  try {
+    signal.throwIfAborted()
+    return await selectedPage(session, channel, signal)
+  } finally {
+    await channel.detach().catch(() => {})
   }
+}
+
+async function syncSelection(session: ManagedSession, returning: boolean, signal: AbortSignal) {
+  await session.tabs.settled(signal)
+  const previous = session.tabs.activeId
+  const selected = await nativeSelection(session, signal)
   signal.throwIfAborted()
   const tab = selected ?? requireTab(session)
   const title = returning ? await tab.page.title() : undefined
@@ -885,12 +893,13 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
 
 async function closeSession(session: ManagedSession, reason: string): Promise<void> {
   if (!sessionsById.delete(session.sessionId)) return
+  const tabs = session.tabs.detachAll()
   await stopScreencast(session)
   const bucket = ownerSessions.get(session.ownerKey)
   bucket?.delete(session.sessionId)
   if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
 
-  for (const tab of session.tabs.detachAll()) {
+  for (const tab of tabs) {
     if (!tab.page.isClosed?.()) {
       await tab.page.close().catch(() => {})
     }
@@ -1011,7 +1020,10 @@ async function handleSession(
       context,
       ownsContext,
       ownsBrowser,
-      tabs: new BrowserTabs<ManagedTab>((tab) => activateTab(session, tab)),
+      tabs: new BrowserTabs<ManagedTab>(
+        (tab) => activateTab(session, tab),
+        ownsContext ? (signal) => nativeSelection(session, signal) : undefined,
+      ),
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
     }
@@ -1039,6 +1051,7 @@ async function handleSession(
   const session = requireSession(ownerKey, sessionId)
 
   if (params.action === "tabs" || params.action === "status") {
+    await session.tabs.settled(signal)
     // Take membership and selection at the same instant, before title
     // reads yield to a page opening, closing or changing selection.
     const selected = session.tabs.activeId
@@ -1108,6 +1121,7 @@ async function handleSession(
   const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
   if (target && session.tabs.size > 1) {
     await target.page.close()
+    await session.tabs.settled(signal)
     const active = requireTab(session)
     return {
       session_id: session.sessionId,
@@ -1168,6 +1182,7 @@ async function handleObserve(
 ): Promise<Record<string, unknown>> {
   const params = BrowserObserveParamsSchema.parse(rawParams)
   const session = requireSession(ownerKey, params.session_id)
+  if (!params.tab_id) await session.tabs.settled(signal)
   const tab = requireTab(session, params.tab_id)
 
   return tab.operations.run(async () => {
@@ -1247,6 +1262,7 @@ async function handleAct(
   const params = BrowserActParamsSchema.parse(publicParams)
   const downloadDir = typeof _downloadDir === "string" ? _downloadDir : undefined
   const session = requireSession(ownerKey, params.session_id)
+  if (!params.tab_id) await session.tabs.settled(signal)
   const tab = requireTab(session, params.tab_id)
 
   return tab.operations.run(async () => {
@@ -1306,6 +1322,7 @@ async function handleAct(
         ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
       }
     })
+    if (tab.page.isClosed()) await session.tabs.settled()
     const active = tab.tabId === session.tabs.activeId
     return {
       session_id: session.sessionId, tab_id: tab.tabId, active,
@@ -1322,6 +1339,7 @@ async function handleEval(
 ): Promise<Record<string, unknown>> {
   const params = BrowserEvalParamsSchema.parse(rawParams)
   const session = requireSession(ownerKey, params.session_id)
+  if (!params.tab_id) await session.tabs.settled(signal)
   const tab = requireTab(session, params.tab_id)
 
   return tab.operations.run(async () => {
@@ -1380,6 +1398,7 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
       case "start_screencast": {
         const sessionId = String(req.params?.session_id ?? "")
         const session = requireSession(req.ownerKey, sessionId)
+        await session.tabs.settled()
         const tab = requireTab(session)
         await startScreencast(session, tab)
         result = { streaming: true, session_id: session.sessionId, tab_id: tab.tabId }
