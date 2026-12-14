@@ -990,10 +990,6 @@ export namespace SessionProcessor {
     const observationFailures: ProcessorObservationFailure[] = []
     let parkAfterToolResult = false
     let coordinationHandoff: Extract<ToolResultControl, { kind: "handoff_drain" }> | undefined
-    // Reasoning delta buffer: aggregate per-token deltas into batched SSE updates
-    const reasoningDeltaBuf = new Map<string, string>()
-    let reasoningFlushTimer: ReturnType<typeof setTimeout> | null = null
-    let reasoningFlushOperation: Promise<void> | undefined
 
     const result = {
       get message() {
@@ -1112,29 +1108,35 @@ export namespace SessionProcessor {
           },
         }
         {
-          let currentText: Message.TextPart | undefined
-          let currentTextStreamID: string | undefined
-          let reasoningMap: Record<string, Message.ReasoningPart> = {}
+          type StreamedPart = Message.TextPart | Message.ReasoningPart
+          const textParts = new Map<string, StreamedPart>()
+          const reasoningParts = new Map<string, StreamedPart>()
+          const reasoningDeltaBuf = new Map<Message.ReasoningPart, string>()
+          let reasoningFlushTimer: ReturnType<typeof setTimeout> | null = null
+          let reasoningFlushOperation: Promise<void> | undefined
           let streamedPartFlushTimer: ReturnType<typeof setTimeout> | undefined
           let streamedPartFlushOperation: Promise<void> | undefined
           let streamedPartFlushError: unknown
-          let streamedPartDirty = false
+          const dirtyDrafts = new Set<Message.TextPart | Message.ToolPart>()
           const flushStreamedParts = async (signal: AbortSignal) => {
             signal.throwIfAborted()
-            if (currentText) await Session.updatePartWithSignal(signal, currentText)
-            for (const callID of Object.keys(toolcalls)) {
-              await withToolPartLock(callID, async () => {
-                const part = toolcalls[callID]
-                if (part?.state.status === "pending") await publishToolInputDraft(part, signal)
+            const drafts = [...dirtyDrafts]
+            dirtyDrafts.clear()
+            for (const part of drafts) {
+              if (part.type === "text") {
+                await Session.updatePartWithSignal(signal, part)
+                continue
+              }
+              await withToolPartLock(part.callID, async () => {
+                if (toolcalls[part.callID] === part && part.state.status === "pending")
+                  await publishToolInputDraft(part, signal)
               })
             }
           }
           const scheduleStreamedPartFlush = (signal: AbortSignal) => {
-            streamedPartDirty = true
             if (streamedPartFlushTimer || streamedPartFlushOperation) return
             streamedPartFlushTimer = setTimeout(() => {
               streamedPartFlushTimer = undefined
-              streamedPartDirty = false
               const operation = flushStreamedParts(signal).catch((error) => {
                 if (signal.aborted && error === signal.reason) return
                 streamedPartFlushError = error
@@ -1142,31 +1144,25 @@ export namespace SessionProcessor {
               streamedPartFlushOperation = operation
               void operation.finally(() => {
                 if (streamedPartFlushOperation === operation) streamedPartFlushOperation = undefined
-                if (streamedPartDirty && streamedPartFlushError === undefined && !signal.aborted)
+                if (dirtyDrafts.size && streamedPartFlushError === undefined && !signal.aborted)
                   scheduleStreamedPartFlush(signal)
               })
             }, 200)
           }
           const settleStreamedPartFlush = async () => {
+            dirtyDrafts.clear()
             if (streamedPartFlushTimer) clearTimeout(streamedPartFlushTimer)
             streamedPartFlushTimer = undefined
             await streamedPartFlushOperation
-            // An in-flight publication may have scheduled its trailing dirty
-            // snapshot while we were awaiting it. This attempt now owns closure.
-            if (streamedPartFlushTimer) clearTimeout(streamedPartFlushTimer)
-            streamedPartFlushTimer = undefined
-            streamedPartDirty = false
             if (streamedPartFlushError !== undefined) throw streamedPartFlushError
           }
           const flushReasoningDeltas = async (signal?: AbortSignal) => {
             signal?.throwIfAborted()
             const buffered = [...reasoningDeltaBuf]
             reasoningDeltaBuf.clear()
-            for (const [partID, delta] of buffered) {
+            for (const [part, delta] of buffered) {
               signal?.throwIfAborted()
               if (!reasoningDeltaHasSemanticContent(delta)) continue
-              const part = Object.values(reasoningMap).find((candidate) => candidate.id === partID)
-              if (!part) continue
               const input = {
                 sessionID: part.sessionID,
                 messageID: part.messageID,
@@ -1212,23 +1208,19 @@ export namespace SessionProcessor {
             if (flush) await flushReasoningDeltas(signal)
             else reasoningDeltaBuf.clear()
           }
-          const closeStreamedPart = async (part: Message.TextPart | Message.ReasoningPart, signal?: AbortSignal) => {
+          const closeStreamedPart = async (part: StreamedPart, signal?: AbortSignal) => {
             if (!part.time) throw new Error(`Streaming ${part.type} Part ${part.id} has no start time`)
             part.time = { ...part.time, end: Date.now() }
             if (signal) await Session.updatePartWithSignal(signal, part)
             else await Session.updatePart(part)
           }
-          const closeOpenText = async (signal?: AbortSignal) => {
-            if (!currentText) return
-            await closeStreamedPart(currentText, signal)
-            currentText = undefined
-            currentTextStreamID = undefined
-          }
-          const closeOpenReasoningParts = async (signal?: AbortSignal) => {
+          const closeOpenParts = async (signal?: AbortSignal) => {
             await settleReasoningFlush(true, signal)
-            for (const [reasoningID, part] of Object.entries(reasoningMap)) {
-              await closeStreamedPart(part, signal)
-              delete reasoningMap[reasoningID]
+            for (const parts of [reasoningParts, textParts]) {
+              for (const [streamID, part] of parts) {
+                await closeStreamedPart(part, signal)
+                parts.delete(streamID)
+              }
             }
           }
           let midStreamTransientResume:
@@ -1349,7 +1341,6 @@ export namespace SessionProcessor {
                   attempt: failedAttempt,
                   partIDs: createdPartIDs,
                 })
-                for (const partID of createdPartIDs) reasoningDeltaBuf.delete(partID)
               } else {
                 const createdParts = new Map(
                   (await MessageStore.parts(input.assistantMessage.id))
@@ -1367,18 +1358,15 @@ export namespace SessionProcessor {
                     messageID: input.assistantMessage.id,
                     partID,
                   })
-                  reasoningDeltaBuf.delete(partID)
                 }
               }
               for (const toolCallID of scope.toolCallIDs) {
                 delete toolcalls[toolCallID]
               }
-              if (currentText && scope.createdPartIDs.has(currentText.id)) {
-                currentText = undefined
-                currentTextStreamID = undefined
-              }
-              for (const [reasoningID, part] of Object.entries(reasoningMap)) {
-                if (scope.createdPartIDs.has(part.id)) delete reasoningMap[reasoningID]
+              for (const parts of [textParts, reasoningParts]) {
+                for (const [streamID, part] of parts) {
+                  if (scope.createdPartIDs.has(part.id)) parts.delete(streamID)
+                }
               }
               await restoreAssistantMessage(scope.messageSnapshot)
               attemptScopes.delete(failedAttempt)
@@ -1625,58 +1613,87 @@ export namespace SessionProcessor {
                           SessionStatus.set(input.sessionID, { type: "streaming" }, statusOwner)
                           break
 
-                        case "reasoning-start":
-                          if (value.id in reasoningMap) {
+                        case "text-start":
+                        case "reasoning-start": {
+                          const type = value.type === "text-start" ? "text" : "reasoning"
+                          const parts = type === "text" ? textParts : reasoningParts
+                          if (parts.has(value.id)) {
                             observation.reject("duplicate_start")
-                            continue
+                            break
                           }
-                          const reasoningPart = {
+                          const part: StreamedPart = {
                             id: allocateAttemptPartID(run.attempt),
                             messageID: input.assistantMessage.id,
                             sessionID: input.assistantMessage.sessionID,
-                            type: "reasoning" as const,
+                            type,
                             text: "",
-                            time: {
-                              start: Date.now(),
-                            },
+                            time: { start: Date.now() },
                             metadata: value.providerMetadata,
                           }
-                          reasoningMap[value.id] = reasoningPart
-                          await Session.updatePartWithSignal(run.signal, reasoningPart)
+                          parts.set(value.id, part)
+                          await Session.updatePartWithSignal(run.signal, part)
                           semanticChunkAccepted = true
                           break
+                        }
 
-                        case "reasoning-delta":
-                          if (value.id in reasoningMap) {
-                            const part = reasoningMap[value.id]
-                            part.text += value.text
-                            if (value.providerMetadata) part.metadata = value.providerMetadata
-                            // Buffer reasoning deltas and flush periodically to avoid
-                            // flooding the SSE stream with per-token events.
-                            const bufKey = part.id
-                            const prev = reasoningDeltaBuf.get(bufKey) || ""
-                            reasoningDeltaBuf.set(bufKey, prev + value.text)
+                        case "text-delta":
+                        case "reasoning-delta": {
+                          const parts = value.type === "text-delta" ? textParts : reasoningParts
+                          const part = parts.get(value.id)
+                          if (!part) {
+                            observation.reject("stream_mismatch")
+                            break
+                          }
+                          part.text += value.text
+                          if (value.providerMetadata) part.metadata = value.providerMetadata
+                          if (part.type === "reasoning") {
+                            reasoningDeltaBuf.set(part, (reasoningDeltaBuf.get(part) ?? "") + value.text)
                             scheduleReasoningFlush(run.signal)
-                            semanticChunkAccepted = true
                           } else {
-                            observation.reject("stream_mismatch")
+                            dirtyDrafts.add(part)
+                            scheduleStreamedPartFlush(run.signal)
+                            await Session.updatePartDeltaWithSignal(run.signal, {
+                              sessionID: part.sessionID,
+                              messageID: part.messageID,
+                              partID: part.id,
+                              partType: part.type,
+                              field: "text",
+                              delta: value.text,
+                              value: part.text,
+                            })
                           }
+                          semanticChunkAccepted = true
                           break
+                        }
 
-                        case "reasoning-end":
-                          if (value.id in reasoningMap) {
-                            // Flush any buffered reasoning delta before closing the part
+                        case "text-end":
+                        case "reasoning-end": {
+                          const parts = value.type === "text-end" ? textParts : reasoningParts
+                          const part = parts.get(value.id)
+                          if (!part) {
+                            observation.reject("stream_mismatch")
+                            break
+                          }
+                          if (part.type === "reasoning") {
                             await settleReasoningFlush(true, run.signal)
-
-                            const part = reasoningMap[value.id]
-                            if (value.providerMetadata) part.metadata = value.providerMetadata
-                            await closeStreamedPart(part, run.signal)
-                            delete reasoningMap[value.id]
-                            semanticChunkAccepted = true
                           } else {
-                            observation.reject("stream_mismatch")
+                            // A sibling text stream or Tool input can still own a pending snapshot.
+                            dirtyDrafts.delete(part)
+                            await streamedPartFlushOperation
+                            if (streamedPartFlushError !== undefined) throw streamedPartFlushError
+                            const output = await Plugin.trigger(
+                              "experimental.text.complete",
+                              { sessionID: part.sessionID, messageID: part.messageID, partID: part.id },
+                              { text: part.text },
+                            )
+                            part.text = output.text
                           }
+                          if (value.providerMetadata) part.metadata = value.providerMetadata
+                          await closeStreamedPart(part, run.signal)
+                          parts.delete(value.id)
+                          semanticChunkAccepted = true
                           break
+                        }
 
                         case "tool-input-start": {
                           const toolCallID =
@@ -1747,6 +1764,7 @@ export namespace SessionProcessor {
                           const match = toolcalls[toolCallID]
                           if (match && match.state.status === "pending") {
                             ;(match.state as any).raw += delta
+                            dirtyDrafts.add(match)
                             scheduleStreamedPartFlush(run.signal)
                             const lifecycle = mcpAppCalls.get(toolCallID)
                             if (lifecycle) {
@@ -2041,64 +2059,6 @@ export namespace SessionProcessor {
                           semanticChunkAccepted = true
                           break
 
-                        case "text-start":
-                          currentTextStreamID = value.id
-                          currentText = {
-                            id: allocateAttemptPartID(run.attempt),
-                            messageID: input.assistantMessage.id,
-                            sessionID: input.assistantMessage.sessionID,
-                            type: "text",
-                            text: "",
-                            time: {
-                              start: Date.now(),
-                            },
-                            metadata: value.providerMetadata,
-                          }
-                          await Session.updatePartWithSignal(run.signal, currentText)
-                          semanticChunkAccepted = true
-                          break
-
-                        case "text-delta":
-                          if (currentText && value.id === currentTextStreamID) {
-                            currentText.text += value.text
-                            if (value.providerMetadata) currentText.metadata = value.providerMetadata
-                            scheduleStreamedPartFlush(run.signal)
-                            await Session.updatePartDeltaWithSignal(run.signal, {
-                              sessionID: currentText.sessionID,
-                              messageID: currentText.messageID,
-                              partID: currentText.id,
-                              partType: "text",
-                              field: "text",
-                              delta: value.text,
-                              value: currentText.text,
-                            })
-                            semanticChunkAccepted = true
-                          } else {
-                            observation.reject("stream_mismatch")
-                          }
-                          break
-
-                        case "text-end":
-                          if (currentText && value.id === currentTextStreamID) {
-                            await settleStreamedPartFlush()
-                            const textOutput = await Plugin.trigger(
-                              "experimental.text.complete",
-                              {
-                                sessionID: input.sessionID,
-                                messageID: input.assistantMessage.id,
-                                partID: currentText.id,
-                              },
-                              { text: currentText.text },
-                            )
-                            currentText.text = textOutput.text
-                            if (value.providerMetadata) currentText.metadata = value.providerMetadata
-                            await closeOpenText(run.signal)
-                            semanticChunkAccepted = true
-                          } else {
-                            observation.reject("stream_mismatch")
-                          }
-                          break
-
                         case "source": {
                           observation.reject("nonsemantic")
                           const source =
@@ -2165,8 +2125,7 @@ export namespace SessionProcessor {
                     }
                   }
                   await settleStreamedPartFlush()
-                  await closeOpenReasoningParts(run.signal)
-                  if (pendingBatchToolCalls.length > 0) await closeOpenText(run.signal)
+                  await closeOpenParts(run.signal)
                 },
                 (event: LLMActivityEvent) => {
                   recordProviderActivityEvent(input.assistantMessage.id, event)
@@ -2571,8 +2530,7 @@ export namespace SessionProcessor {
           // Preparation can yield to compaction without inventing a completed
           // model response or sealing the owning Task's accepted source.
           if (requestDeferred && !input.assistantMessage.error && !failureOccurrence) return "deferred"
-          await closeOpenText()
-          await closeOpenReasoningParts()
+          await closeOpenParts()
           if (snapshot) {
             try {
               const patch = await Snapshot.patch(snapshot)

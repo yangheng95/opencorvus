@@ -710,6 +710,52 @@ test("an aborted current attempt records its exact pending JSON structure throug
   }, { bindTask: true })
 }, 30_000)
 
+for (const boundary of ["complete", "cancel"] as const) {
+  test(`overlapping text and reasoning preserve each stream through ${boundary}`, async () => {
+    await processorFixture(async ({ controller, process, processor }) => {
+      const snapshot = Promise.withResolvers<string>()
+      let observed: string | undefined
+      const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties: { part } }) => {
+        if (part.messageID === processor.message.id && part.type === "text" && part.text === "first") {
+          snapshot.resolve(part.text)
+        }
+      })
+      const stream = mockPreparedStream(async () => ({ stream: (async function* () {
+        yield { type: "start" }
+        yield { type: "text-start", id: "a" }
+        yield { type: "text-delta", id: "a", text: "first" }
+        yield { type: "text-start", id: "a" }
+        yield { type: "reasoning-start", id: "a" }
+        yield { type: "reasoning-delta", id: "a", text: "same identifier" }
+        yield { type: "text-start", id: "b" }
+        yield { type: "text-delta", id: "b", text: "second\n" }
+        yield { type: "text-end", id: "b", providerMetadata: { local: { itemId: "b" } } }
+        observed = await Promise.race([snapshot.promise, Bun.sleep(1500).then(() => undefined)])
+        yield { type: "text-delta", id: "a", text: " piece\t" }
+        yield { type: "reasoning-delta", id: "a", text: " \n" }
+        if (boundary === "cancel") {
+          controller.abort(new DOMException("Stop interleaved output", "AbortError"))
+          return
+        }
+        yield { type: "reasoning-end", id: "a" }
+        yield { type: "text-end", id: "a" }
+        yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+      })() }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
+      try {
+        await process({})
+        if (boundary === "cancel") expect(processor.message.error).toMatchObject({ name: "MessageAbortedError" })
+        const parts = await MessageStore.parts(processor.message.id)
+        expect(parts.filter(part => part.type === "text" || part.type === "reasoning")).toMatchObject([
+          { type: "text", text: "first piece\t", time: { end: expect.any(Number) } },
+          { type: "reasoning", text: "same identifier \n", time: { end: expect.any(Number) } },
+          { type: "text", text: "second\n", time: { end: expect.any(Number) }, metadata: { local: { itemId: "b" } } },
+        ])
+        expect(observed).toBe("first")
+      } finally { stop(); stream.mockRestore() }
+    })
+  }, 30_000)
+}
+
 test("a throwing diagnostic trace recorder preserves the original successful processor output", async () => {
   await processorFixture(async ({ process, processor }) => {
     const recorder = spyOn(AgentTrace, "recordLLMStreamObservation").mockImplementation(() => { throw new Error("Owned diagnostic writer failed") })
