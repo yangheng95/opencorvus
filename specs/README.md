@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Harness 第十六轮根因治理（`repair-hint` 消除原型链碰撞与大小写全量修复、`provider-tool` 真 LRU/安全序列化/零分配调试、`ToolDispatcher` 消除 `attachments` 冗余遍历与跨项目 `projectID`、`CapabilityRevealOwner` SQL 下推与单次索引、`materializeString` 单遍游标扫描、`PromptParts` 宿主中立 URL 与流式 SHA-256 指纹、`ExtensionHost` 钩子分桶索引及常驻工具 Schema 瘦身破 `-50%` 里程碑）与第十七轮深度审计方案](records/2026-12/2026-12-14-harness-round16-repair-provider-tool-dispatcher-reveal-materialization-parts-extension-fixes.md)
+
 - [Harness 第十五轮根因治理（`Provider` 消除双次全量配置解析与跨实例泄漏、`InstructionPrompt` 单次 `readdir` 与有界 `claims`/`sessionID` 作用域、`SkillTool` 有界支持文件采样与 `Filesystem.realpath`、`DelegateAgentTool` SQL 下推子进度、`CanonicalCache` 真 LRU 与 `PromptComposition` 媒体安全指纹、跨模块原语统一及常驻提示词去重瘦身）与第十六轮深度审计方案](records/2026-12/2026-12-14-harness-round15-provider-instruction-skill-delegate-composition-cache-prompt-fixes.md)
 
 - [Harness 第十四轮根因治理（`RunScriptTool` 周期内工具初始化缓存/去重校验/安全有界 IPC 与数字强转、`ListTool` Windows 路径分隔符与 $O(D)$ 树渲染、`SessionRuntimeContext` SQL 检查点下推、`SystemPrompt` 真 LRU 刷新与 `skills()` 瘦身、`ApplyPatchTool` Windows 路径归一及 `SessionContextDiagnostics` 零分配长度统计）与第十五轮深度审计方案](records/2026-12/2026-12-14-harness-round14-runscript-ls-runtime-context-system-patch-diagnostics-fixes.md)

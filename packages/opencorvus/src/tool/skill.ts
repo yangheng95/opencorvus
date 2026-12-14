@@ -88,7 +88,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const mounted = surface.skills
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
-    const description = `Load an exact ${input.label} via {"name"} when the exact Skill name is already visible in the request, read bundled file via {"name","file"} (offset/column/limit), search via {"query"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}), or list via {}. Agent: ${surface.agent}.`
+    const description = `Load an exact ${input.label} via {"name"} when the exact Skill name is already visible in the request, read bundled file via {"name","file"} (offset/column/limit), search via {"query"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}), or list via {}. Current agent: ${surface.agent}.`
 
     const parameters = z
       .object({

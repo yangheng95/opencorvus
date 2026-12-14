@@ -12,9 +12,9 @@ import { Tool } from "./tool"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
 
-const DESCRIPTION = `Session MEMORY.MD (read-only compaction checkpoint), Project MEMORY.MD (read-only Organizer summary), reusable semantic memory, and redacted historical conversation search. Never store secrets; repo rules belong in AGENTS.md. Verify \`authority="historical_evidence_only"\` records against current files.
+const DESCRIPTION = `Session/Project MEMORY.MD, semantic notes, and redacted history search. Never store secrets (rules belong in AGENTS.md); verify \`authority="historical_evidence_only"\` against current files.
 Organizer updates Project MEMORY.MD automatically; \`write\` saves a separate semantic note.
-Actions: \`session_read\`, \`project_read\` (\`recoveryOccurrenceID\` paging), \`project_organize\`, \`search\`, \`get\`, \`write\` (\`workspace_markdown: true\` appends to \`.opencorvus/MEMORY.md\`), \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
+Actions: \`session_read\`, \`project_read\`, \`project_organize\`, \`search\`, \`get\`, \`write\`, \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
 
 export const MemoryTool = Tool.define("memory", {
   description: DESCRIPTION,
@@ -24,56 +24,56 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_read"),
-      recoveryListOffset: z.coerce.number().int().nonnegative().optional().describe("List offset"),
-      recoveryOccurrenceID: z.string().min(1).optional().describe("Occurrence ID"),
-      offset: z.coerce.number().int().nonnegative().optional().describe("UTF-16 offset"),
-      limit: z.coerce.number().int().min(1).max(4000).optional().describe("Page size (<=4000)"),
+      recoveryListOffset: z.coerce.number().int().nonnegative().optional(),
+      recoveryOccurrenceID: z.string().min(1).optional(),
+      offset: z.coerce.number().int().nonnegative().optional(),
+      limit: z.coerce.number().int().min(1).max(4000).optional(),
     }),
     z.object({
       action: z.literal("project_organize"),
     }),
     z.object({
       action: z.literal("search"),
-      query: z.string().describe("Search terms"),
-      maxResults: z.coerce.number().int().min(1).max(50).optional().describe("Max hits (1-50)"),
-      minScore: z.coerce.number().min(0).max(1).optional().describe("Min score (0-1)"),
+      query: z.string(),
+      maxResults: z.coerce.number().int().min(1).max(50).optional(),
+      minScore: z.coerce.number().min(0).max(1).optional(),
     }),
     z.object({
       action: z.literal("get"),
-      fileId: z.string().describe("File ID"),
+      fileId: z.string(),
     }),
     z.object({
       action: z.literal("write"),
-      title: z.string().describe("Title"),
-      content: z.string().describe("Markdown content"),
-      kind: z.enum(MemoryKinds).optional().describe("Kind"),
-      key: z.string().optional().describe("Upsert key"),
-      workspace_markdown: z.boolean().optional().describe("Append to .opencorvus/MEMORY.md"),
+      title: z.string(),
+      content: z.string(),
+      kind: z.enum(MemoryKinds).optional(),
+      key: z.string().optional(),
+      workspace_markdown: z.boolean().optional().describe("Also append .opencorvus/MEMORY.md"),
     }),
     z.object({
       action: z.literal("list"),
     }),
     z.object({
       action: z.literal("delete"),
-      fileId: z.string().describe("File ID"),
+      fileId: z.string(),
     }),
     z.object({
       action: z.literal("history_search"),
-      query: z.string().min(1).describe("Query keywords"),
-      maxResults: z.coerce.number().int().min(1).max(20).optional().describe("Max hits (default 8)"),
-      contextWindow: z.coerce.number().int().min(0).max(3).optional().describe("Context msgs (default 1)"),
-      sessionID: z.string().min(1).optional().describe("Session ID"),
-      excludeCurrentSession: z.boolean().optional().describe("Exclude current"),
-      includeArchived: z.boolean().optional().describe("Include archived (default true)"),
+      query: z.string().min(1),
+      maxResults: z.coerce.number().int().min(1).max(20).optional(),
+      contextWindow: z.coerce.number().int().min(0).max(3).optional(),
+      sessionID: z.string().min(1).optional(),
+      excludeCurrentSession: z.boolean().optional(),
+      includeArchived: z.boolean().optional(),
     }),
     z.object({
       action: z.literal("history_context"),
-      sessionID: z.string().min(1).optional().describe("Session ID"),
-      messageID: z.string().min(1).describe("Message ID"),
-      targetOffset: z.coerce.number().int().optional().describe("UTF-16 offset"),
-      before: z.coerce.number().int().min(0).max(10).optional().describe("Msgs before (default 2)"),
-      after: z.coerce.number().int().min(0).max(10).optional().describe("Msgs after (default 4)"),
-      maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional().describe("Max chars/msg (default 1500)"),
+      sessionID: z.string().min(1).optional(),
+      messageID: z.string().min(1),
+      targetOffset: z.coerce.number().int().optional(),
+      before: z.coerce.number().int().min(0).max(10).optional(),
+      after: z.coerce.number().int().min(0).max(10).optional(),
+      maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional(),
     }),
   ]),
   async execute(params, ctx) {

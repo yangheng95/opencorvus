@@ -289,6 +289,7 @@ interface ActiveExtensionRecord {
 }
 
 interface RegisteredHookEntry {
+  readonly order: number
   readonly extensionID: string
   readonly eventName: string
   readonly handler: ExtensionHookHandler
@@ -350,7 +351,8 @@ export namespace ExtensionHost {
 
     const extensions: ActiveExtensionRecord[] = []
     const skipped = new Map<string, ExtensionRegistrationSummary>()
-    const hooks: RegisteredHookEntry[] = []
+    const hooksByEvent = new Map<string, RegisteredHookEntry[]>()
+    let hookSequence = 0
     const services = new Map<string, { extensionID: string; value: unknown }>()
     const toolProviders = new Map<string, { extensionID: string; value: unknown }>()
     let isDisposed = false
@@ -361,9 +363,23 @@ export namespace ExtensionHost {
       }
     }
 
+    const addHookEntry = (entry: RegisteredHookEntry) => {
+      let bucket = hooksByEvent.get(entry.eventName)
+      if (!bucket) {
+        bucket = []
+        hooksByEvent.set(entry.eventName, bucket)
+      }
+      bucket.push(entry)
+    }
+
     const removeHookEntry = (target: RegisteredHookEntry) => {
-      const idx = hooks.indexOf(target)
-      if (idx >= 0) hooks.splice(idx, 1)
+      const bucket = hooksByEvent.get(target.eventName)
+      if (!bucket) return
+      const idx = bucket.indexOf(target)
+      if (idx >= 0) {
+        bucket.splice(idx, 1)
+        if (bucket.length === 0) hooksByEvent.delete(target.eventName)
+      }
     }
 
     const createContext = (extensionID: string, disposers: ExtensionDisposer[]): ExtensionContext => ({
@@ -373,8 +389,8 @@ export namespace ExtensionHost {
         disposers.push(disposer)
       },
       registerHook(eventName, handler) {
-        const entry: RegisteredHookEntry = { extensionID, eventName, handler }
-        hooks.push(entry)
+        const entry: RegisteredHookEntry = { order: hookSequence++, extensionID, eventName, handler }
+        addHookEntry(entry)
         let active = true
         const dispose = () => {
           if (!active) return
@@ -488,7 +504,7 @@ export namespace ExtensionHost {
         errors.push(...(await runDisposersLIFO(record.disposers)))
       }
       skipped.clear()
-      hooks.length = 0
+      hooksByEvent.clear()
       services.clear()
       toolProviders.clear()
       if (errors.length === 1) throw errors[0]
@@ -503,8 +519,25 @@ export namespace ExtensionHost {
       output: Output,
     ): Promise<Output> => {
       if (!eventName) return output
-      for (const entry of [...hooks]) {
-        if (entry.eventName !== eventName && entry.eventName !== "*") continue
+      const exact = hooksByEvent.get(eventName)
+      const wildcard = eventName === "*" ? undefined : hooksByEvent.get("*")
+      if ((!exact || exact.length === 0) && (!wildcard || wildcard.length === 0)) return output
+      let candidates: RegisteredHookEntry[]
+      if (exact && exact.length > 0 && wildcard && wildcard.length > 0) {
+        // Two-pointer merge preserves strict registration order across exact and wildcard buckets in O(|exact|+|wildcard|).
+        candidates = []
+        let i = 0
+        let j = 0
+        while (i < exact.length && j < wildcard.length) {
+          if (exact[i]!.order < wildcard[j]!.order) candidates.push(exact[i++]!)
+          else candidates.push(wildcard[j++]!)
+        }
+        while (i < exact.length) candidates.push(exact[i++]!)
+        while (j < wildcard.length) candidates.push(wildcard[j++]!)
+      } else {
+        candidates = exact && exact.length > 0 ? [...exact] : [...wildcard!]
+      }
+      for (const entry of candidates) {
         await entry.handler(eventName, input, output)
       }
       return output
@@ -512,12 +545,17 @@ export namespace ExtensionHost {
 
     const hasHook = (eventName: string, options?: { excludeExtensionIDs?: readonly string[] }): boolean => {
       if (!eventName) return false
-      const excluded = options?.excludeExtensionIDs ? new Set(options.excludeExtensionIDs) : undefined
-      return hooks.some(
-        (entry) =>
-          (entry.eventName === eventName || entry.eventName === "*") &&
-          (!excluded || !excluded.has(entry.extensionID)),
-      )
+      const exact = hooksByEvent.get(eventName)
+      const wildcard = eventName === "*" ? undefined : hooksByEvent.get("*")
+      if ((!exact || exact.length === 0) && (!wildcard || wildcard.length === 0)) return false
+      const excluded =
+        options?.excludeExtensionIDs && options.excludeExtensionIDs.length > 0
+          ? new Set(options.excludeExtensionIDs)
+          : undefined
+      if (!excluded) return true
+      if (exact?.some((entry) => !excluded.has(entry.extensionID))) return true
+      if (wildcard?.some((entry) => !excluded.has(entry.extensionID))) return true
+      return false
     }
 
     return {

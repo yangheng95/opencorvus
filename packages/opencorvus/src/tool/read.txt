@@ -1,5 +1,4 @@
-Read a local file, directory, or canonical project attachment (`/attachment/<projectID>/<sha>.<ext>` or `attachment:<sha>.<ext>`).
-- Prefer workspace-relative paths. Batch-read 1-16 workspace targets via `files: ["a.ts", { filePath: "b.ts", offset: 1, limit: 200 }]` (text/dirs share the 2000-line / 50 KB budget; each text read records its edit revision; `metadata.snapshots` tracks binary indices/sources/Office profiles). Use single `filePath` for external paths or `asAttachment: true`.
-- Pagination: `offset` (1-based line/entry), `limit` (default 2000 lines, 50 KB cap), `column` (1-based UTF-16 offset for long lines, 2000-unit window). Lines format as `<line>: <content>`; dirs end with `/`. Read substantial windows; locate targets with `search_code`/`glob` first.
-- Encoding & binary safety: validates complete file encoding (UTF-8/UTF-16 BOM, media charset, or strict UTF-8); NUL (`U+0000`) in non-UTF-16 text returns a binary error with byte offset.
-- Attachments & Office: images/PDFs return file attachments; `asAttachment: true` snapshots any regular file with canonical `url`/`downloadUrl`; `PPTX`/`DOCX`/`XLSX` snapshot source + profile for `work_artifact_inspect`.
+Read a local file, directory, or project attachment (`/attachment/<projectID>/<sha>.<ext>` or `attachment:<sha>.<ext>`).
+- Prefer workspace-relative paths. Batch-read 1-16 workspace targets via `files: ["a.ts", { filePath: "b.ts", offset: 1, limit: 200 }]` (shared 2000-line/50 KB budget; records edit revisions). Use `filePath` for external paths or `asAttachment: true`.
+- Pagination: 1-based `offset`, `limit` (default 2000 lines, 50 KB cap), 1-based UTF-16 `column` (2000-unit window). Strict UTF-8/UTF-16 BOM validation (NUL in non-UTF-16 text returns a binary error).
+- Images/PDFs return file attachments; `asAttachment: true` snapshots any file with canonical `url`/`downloadUrl`; Office files (`PPTX`/`DOCX`/`XLSX`) snapshot source + profile for `work_artifact_inspect`.

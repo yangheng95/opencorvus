@@ -126,8 +126,22 @@ export async function dispatchPostToolFailureHook(input: {
   return new Error(enrichedMessage, { cause: input.error })
 }
 
-export async function materializeToolResultAttachments(attachments: unknown): Promise<unknown> {
-  if (!Array.isArray(attachments)) return attachments
+export async function materializeToolResultAttachments(
+  attachments: unknown,
+  projectID?: string,
+): Promise<unknown> {
+  if (!Array.isArray(attachments) || attachments.length === 0) return attachments
+  const hasInlineDataUrl = attachments.some(
+    (attachment) =>
+      Boolean(attachment) &&
+      typeof attachment === "object" &&
+      !Array.isArray(attachment) &&
+      typeof (attachment as Record<string, unknown>).url === "string" &&
+      typeof (attachment as Record<string, unknown>).mime === "string" &&
+      ((attachment as Record<string, unknown>).url as string).startsWith("data:"),
+  )
+  if (!hasInlineDataUrl) return attachments
+  const resolvedProjectID = projectID ?? Instance.project.id
   return Promise.all(
     attachments.map(async (attachment: unknown) => {
       if (!attachment || typeof attachment !== "object" || Array.isArray(attachment)) return attachment
@@ -139,7 +153,7 @@ export async function materializeToolResultAttachments(attachments: unknown): Pr
         `ToolDispatcher.materializeToolResultAttachments ${typeof file.filename === "string" ? file.filename : file.mime}`,
       )
       const ref = await AttachmentStore.write(
-        Instance.project.id,
+        resolvedProjectID,
         bytes,
         file.mime,
         typeof file.filename === "string" ? file.filename : undefined,
@@ -184,8 +198,7 @@ export async function finalizeStandardToolResult<
     value: input.rawResult,
   })
   const hostControl = toolResultControl(result.metadata)
-  const materializedAttachments = await materializeToolResultAttachments(result.attachments)
-  const stampedAttachments = stampSessionToolParts(materializedAttachments, {
+  const stampedAttachments = stampSessionToolParts(result.attachments, {
     sessionID: input.sessionID,
     messageID: input.messageID,
   })

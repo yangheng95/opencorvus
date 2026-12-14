@@ -29,7 +29,8 @@ import { Tool } from "@/tool/tool"
 import { iife } from "@/util/iife"
 import { defer } from "../../util/defer"
 import { setSessionTitleFromFirstUserMessage } from "../first-message-title"
-import { fileURLToPath, pathToFileURL } from "bun"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
 import type { PromptInput } from "./schema"
 import { decodeDataUrlBase64Bytes } from "../text-mime"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -140,6 +141,11 @@ export type PersistedUserMessageReceipt = {
 }
 const persistedUserMessageReceipts = new WeakMap<object, { message: Message.WithParts; inputFingerprint: string }>()
 
+/** Single-source 64-char streaming SHA-256 fingerprint for PromptInput without retaining raw serialized payloads. */
+export function promptInputFingerprint(input: PromptInput): string {
+  return canonicalWireSha256("session-prompt-input", input)
+}
+
 export function consumePersistedUserMessageReceipt(
   input: PromptInput,
   receipt: PersistedUserMessageReceipt,
@@ -148,10 +154,10 @@ export function consumePersistedUserMessageReceipt(
   if (!persisted) {
     throw new Error(`Persisted user message receipt is unrecognized or already consumed`)
   }
-  persistedUserMessageReceipts.delete(receipt)
-  if (persisted.inputFingerprint !== JSON.stringify(input)) {
+  if (persisted.inputFingerprint !== promptInputFingerprint(input)) {
     throw new Error(`Persisted user message receipt does not match prompt input for session ${input.sessionID}`)
   }
+  persistedUserMessageReceipts.delete(receipt)
   return persisted.message
 }
 
@@ -260,7 +266,7 @@ export function preparedUserMessageFromPreflight(input: {
     },
     model: structuredClone(input.modelPreflight.model),
     variant: input.modelPreflight.variant,
-    inputFingerprint: JSON.stringify(input.prompt),
+    inputFingerprint: promptInputFingerprint(input.prompt),
   }) as PreparedUserMessage
   preparedUserMessages.add(prepared)
   preparedRuntimeContracts.set(prepared, input.identity.runtimeContract)
@@ -292,7 +298,7 @@ export function consumePreparedUserMessage(input: PromptInput, prepared: Prepare
       `Prepared user message session ${prepared.session.id} does not match prompt session ${input.sessionID}`,
     )
   }
-  if (prepared.inputFingerprint !== JSON.stringify(input)) {
+  if (prepared.inputFingerprint !== promptInputFingerprint(input)) {
     throw new Error(`Prepared user message input changed for session ${input.sessionID}`)
   }
   if (input.agent !== undefined && input.agent !== prepared.identity.agentID) {
@@ -318,7 +324,7 @@ export function rebindPreparedUserMessageInput(prepared: PreparedUserMessage, in
     identity: prepared.identity,
     model: prepared.model,
     variant: prepared.variant,
-    inputFingerprint: JSON.stringify(input),
+    inputFingerprint: promptInputFingerprint(input),
   }) as PreparedUserMessage
   preparedUserMessages.delete(prepared)
   preparedRuntimeContracts.delete(prepared)

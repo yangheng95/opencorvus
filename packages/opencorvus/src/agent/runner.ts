@@ -96,6 +96,7 @@ import {
   persistMaterializedUserMessage,
   persistMaterializedUserMessageInTransaction,
   preparedUserMessageFromPreflight,
+  promptInputFingerprint,
   installAndClaimPreparedUserMessageRuntime,
   bindMaterializedUserMessagePersistenceAuthority,
   rebindPreparedUserMessageInput,
@@ -1573,7 +1574,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
             continuationPrepared = rebindPreparedUserMessageInput(materializationPrepared, continuationPromptArgs)
             const authorityBoundMaterialized = bindMaterializedUserMessagePersistenceAuthority(materialized, {
               extra: descriptorMessageExtra,
-              inputFingerprint: JSON.stringify(continuationPromptArgs),
+              inputFingerprint: promptInputFingerprint(continuationPromptArgs),
             })
             persistedUserMessageCompletion = persistMaterializedUserMessageInTransaction(authorityBoundMaterialized, {
               commitBundle: () => {

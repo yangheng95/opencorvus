@@ -1,4 +1,1 @@
-Ask the user 1-4 structured questions to clarify requirements, gather preferences, or confirm choices.
-- `custom` defaults to true (auto-adds "Type your own answer"); omit "Other"/catch-all options.
-- Answers return option `value`s and JSON-escaped custom strings (decode escapes for exact text); set `multiple: true` for multi-select.
-- Put any recommended option first with `(Recommended)` at the end of its label.
+Ask 1-4 structured questions to clarify requirements or confirm choices. `custom` defaults true (omit "Other" options); set `multiple: true` for multi-select; put any recommended option first ending with `(Recommended)`. Decode JSON-escaped custom answers.

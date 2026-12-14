@@ -1,4 +1,3 @@
-Fast repo-local regex search (`search_code`); use FIRST for local symbols, files, imports, tests, and config before external search.
-- Required input: `{"pattern": "<regex>"}` (field is `pattern`, not `query`/`regex`/`text`). Filter ignore-aware files via `include` (e.g. `"*.{ts,tsx}"`); Git metadata is excluded unless targeted by explicit `path`.
-- Bounded deadline and output memory: narrow `path` or `pattern` after a bounded-execution error. Results sort by mtime with 1-based line/UTF-16 column matching `read` (original UTF-8 bytes; long lines show bounded `...` excerpts).
-- For match counts, run `rg` via `bash` (never shell out to `grep`).
+Fast repo-local regex search (`search_code`); use FIRST for local symbols, imports, tests, and config.
+- Required: `{"pattern": "<regex>"}` (field is `pattern`, not `query`/`regex`). Filter with `include` (e.g. `"*.{ts,tsx}"`); Git metadata excluded unless targeted via `path`.
+- Sorted by mtime with 1-based line/UTF-16 column matching `read`. Narrow `path`/`pattern` on deadline/limit errors; for counts run `rg` via `bash`.

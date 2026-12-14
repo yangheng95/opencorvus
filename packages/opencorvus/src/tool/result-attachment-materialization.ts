@@ -1,5 +1,5 @@
 import { AttachmentStore } from "@/storage/attachment-store"
-import { inlineBase64DataUrlMatch, redactInlinePayloads } from "@/util/inline-base64"
+import { findNextInlineBase64DataUrl, inlineBase64DataUrlMatch } from "@/util/inline-base64"
 import { decodeDataUrlBase64Bytes } from "@/session/text-mime"
 export { redactToolDiagnosticValue } from "./diagnostic-value"
 
@@ -11,34 +11,36 @@ type MaterializationContext = {
   ancestors: WeakSet<object>
 }
 
-function inlineDataUrl(input: string, match: RegExpExecArray): string {
-  const payload =
-    input
-      .slice(match.index + match[0].length)
-      .match(/^[A-Za-z0-9+/_-]*={0,2}/)?.[0] ?? ""
-  return input.slice(match.index, match.index + match[0].length + payload.length)
-}
-
 async function materializeString(input: string, context: MaterializationContext, filename?: string): Promise<string> {
-  let output = input
-  for (;;) {
-    const match = inlineBase64DataUrlMatch(output)
-    if (!match) return output
-    const dataUrl = inlineDataUrl(output, match)
+  const first = findNextInlineBase64DataUrl(input, 0)
+  if (!first) return input
+  const chunks: string[] = []
+  let cursor = 0
+  let span: ReturnType<typeof findNextInlineBase64DataUrl> = first
+  while (span) {
+    if (span.start > cursor) {
+      chunks.push(input.slice(cursor, span.start))
+    }
+    const dataUrl = input.slice(span.start, span.end)
     let reference = context.references.get(dataUrl)
     if (!reference) {
-      const mime = match[0].slice("data:".length).split(";", 1)[0]
-      if (!mime) {
+      if (!span.mime) {
         throw new Error("Tool result inline base64 data URL must declare a media type")
       }
       const bytes = decodeDataUrlBase64Bytes(dataUrl, "materializeToolResultInlineAttachments")
       context.resolvedProjectID ??=
         typeof context.projectID === "function" ? context.projectID() : context.projectID
-      reference = (await AttachmentStore.write(context.resolvedProjectID, bytes, mime, filename)).url
+      reference = (await AttachmentStore.write(context.resolvedProjectID, bytes, span.mime, filename)).url
       context.references.set(dataUrl, reference)
     }
-    output = output.slice(0, match.index) + reference + output.slice(match.index + dataUrl.length)
+    chunks.push(reference)
+    cursor = span.end
+    span = findNextInlineBase64DataUrl(input, cursor)
   }
+  if (cursor < input.length) {
+    chunks.push(input.slice(cursor))
+  }
+  return chunks.join("")
 }
 
 async function materializeValue(value: unknown, context: MaterializationContext): Promise<unknown> {

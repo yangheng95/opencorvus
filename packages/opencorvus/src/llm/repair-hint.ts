@@ -163,11 +163,21 @@ export function createToolCallRepair(
   tools: ToolSet,
   log?: { info: (message: string, extra?: Record<string, unknown>) => void },
 ): ToolCallRepairFunction<ToolSet> {
+  // Own-property case-folded map prevents Object.prototype matches (e.g. "Constructor" -> "constructor")
+  // and repairs mixed-case MCP/extension tool names as well as lowercase built-ins in O(1).
+  const canonicalByLower = new Map<string, string>()
+  for (const name of Object.keys(tools)) {
+    const folded = name.toLowerCase()
+    if (!canonicalByLower.has(folded)) canonicalByLower.set(folded, name)
+  }
+
   return async (failed) => {
-    const lower = failed.toolCall.toolName.toLowerCase()
-    if (lower !== failed.toolCall.toolName && tools[lower]) {
-      log?.info("repairing tool call", { tool: failed.toolCall.toolName, repaired: lower })
-      return { ...failed.toolCall, toolName: lower }
+    const rawName = failed.toolCall.toolName
+    const trimmedLower = rawName.trim().toLowerCase()
+    const canonical = canonicalByLower.get(trimmedLower)
+    if (canonical !== undefined && canonical !== rawName) {
+      log?.info("repairing tool call", { tool: rawName, repaired: canonical })
+      return { ...failed.toolCall, toolName: canonical }
     }
     if (InvalidToolInputError.isInstance(failed.error)) {
       const issues = zodIssuesFromError(failed.error)

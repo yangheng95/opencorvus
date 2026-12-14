@@ -47,40 +47,32 @@ interface ProcessToolMetadata {
 const ProcessParams = z.discriminatedUnion("action", [
   z
     .object({
-      action: z.literal("list").describe("List background processes and `shell_id` sessions"),
+      action: z.literal("list"),
     })
     .strict(),
   z
     .object({
-      action: z.literal("output").describe("Read stdout/stderr page from cursor"),
-      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (`bg_...`) or PID"),
-      cursor: z.coerce.number().int().nonnegative().optional().describe("UTF-16 offset from prior `next_cursor`"),
-      max_chars: z.coerce.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)"),
-      wait_ms: z.coerce
-        .number()
-        .int()
-        .min(0)
-        .max(30_000)
-        .optional()
-        .describe("Wait ms at EOF (0-30000; prefer 15000-30000)"),
+      action: z.literal("output"),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]),
+      cursor: z.coerce.number().int().nonnegative().optional(),
+      max_chars: z.coerce.number().int().min(256).max(65_536).optional(),
+      wait_ms: z.coerce.number().int().min(0).max(30_000).optional().describe("Wait ms at EOF (prefer 15000-30000)"),
     })
     .strict(),
   z
     .object({
-      action: z.literal("input").describe("Write UTF-8 stdin to a running process"),
-      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (`bg_...`) or PID"),
-      input: z.string().describe("UTF-8 stdin text (include '\\n' for lines)"),
-      eof: z.boolean().optional().describe("Close stdin after writing"),
-      wait_ms: z.coerce.number().int().min(0).max(30_000).optional().describe("Wait ms after write (default 1000)"),
-      max_chars: z.coerce.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)"),
+      action: z.literal("input"),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]),
+      input: z.string().describe("UTF-8 stdin (include '\\n')"),
+      eof: z.boolean().optional(),
+      wait_ms: z.coerce.number().int().min(0).max(30_000).optional(),
+      max_chars: z.coerce.number().int().min(256).max(65_536).optional(),
     })
     .strict(),
   z
     .object({
-      action: z.literal("stop").describe("Terminate process or `shell:<id>`"),
-      process_id: z
-        .union([z.string().min(1), z.number().int().positive()])
-        .describe("Process ID, PID, or `shell:<id>`"),
+      action: z.literal("stop"),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID, PID, or `shell:<id>`"),
     })
     .strict(),
 ])

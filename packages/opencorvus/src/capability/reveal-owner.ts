@@ -1,5 +1,5 @@
 import { asSchema, type Tool as AITool } from "ai"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, inArray, sql } from "drizzle-orm"
 import type { Provider } from "@/provider/provider"
 import { Database } from "@/storage/db"
 import { Message, Session } from "@/session"
@@ -111,14 +111,39 @@ export function normalizedProviderToolDefinition(
   }
 }
 
+interface CatalogEncodedIndex {
+  readonly descriptorsByRef: Map<string, CapabilityDescriptor[]>
+  readonly viewsByRef: Map<string, LiveCapabilityCatalog["snapshot"]["views"][number]>
+}
+
+const catalogEncodedIndexCache = new WeakMap<object, CatalogEncodedIndex>()
+
+function encodedCatalogIndex(catalog: LiveCapabilityCatalog): CatalogEncodedIndex {
+  const existing = catalogEncodedIndexCache.get(catalog.snapshot)
+  if (existing) return existing
+  const descriptorsByRef = new Map<string, CapabilityDescriptor[]>()
+  for (const descriptor of catalog.snapshot.descriptors) {
+    const encoded = CapabilityRefCodec.encode(descriptor.ref)
+    const bucket = descriptorsByRef.get(encoded)
+    if (bucket) bucket.push(descriptor)
+    else descriptorsByRef.set(encoded, [descriptor])
+  }
+  const viewsByRef = new Map<string, LiveCapabilityCatalog["snapshot"]["views"][number]>()
+  for (const view of catalog.snapshot.views) {
+    const encoded = CapabilityRefCodec.encode(view.descriptor_ref)
+    if (!viewsByRef.has(encoded)) viewsByRef.set(encoded, view)
+  }
+  const built: CatalogEncodedIndex = { descriptorsByRef, viewsByRef }
+  catalogEncodedIndexCache.set(catalog.snapshot, built)
+  return built
+}
+
 export function exactLiveCapabilityDescriptor(
   catalog: LiveCapabilityCatalog,
   ref: CapabilityRef,
 ): CapabilityDescriptor {
   const encoded = CapabilityRefCodec.encode(ref)
-  const matches = catalog.snapshot.descriptors.filter(
-    (descriptor) => CapabilityRefCodec.encode(descriptor.ref) === encoded,
-  )
+  const matches = encodedCatalogIndex(catalog).descriptorsByRef.get(encoded) ?? []
   if (matches.length !== 1) throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
   return matches[0]!
 }
@@ -129,13 +154,16 @@ function assertRevealable(
   recovery: string,
 ): CapabilityDescriptor {
   const encoded = CapabilityRefCodec.encode(requested)
-  if (!catalog.snapshot.descriptors.some((descriptor) => CapabilityRefCodec.encode(descriptor.ref) === encoded)) {
+  const index = encodedCatalogIndex(catalog)
+  const matches = index.descriptorsByRef.get(encoded)
+  if (!matches || matches.length === 0) {
     throw new Error(`Capability ${encoded} is not present in the current catalog. ${recovery}`)
   }
-  const descriptor = exactLiveCapabilityDescriptor(catalog, requested)
-  const view = catalog.snapshot.views.find(
-    (candidate) => CapabilityRefCodec.encode(candidate.descriptor_ref) === encoded,
-  )
+  if (matches.length !== 1) {
+    throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
+  }
+  const descriptor = matches[0]!
+  const view = index.viewsByRef.get(encoded)
   if (!view || !view.discoverable_by.includes(catalog.snapshot.context.caller)) {
     throw new Error(`Capability ${encoded} is not discoverable by ${catalog.snapshot.context.caller}. ${recovery}`)
   }
@@ -210,14 +238,17 @@ function occurrenceAssistantMessageIDsInTransaction(
   occurrenceID: string,
 ): string[] {
   return db
-    .select({ id: MessageTable.id, data: MessageTable.data })
+    .select({ id: MessageTable.id })
     .from(MessageTable)
-    .where(eq(MessageTable.session_id, sessionID))
+    .where(
+      and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        sql`json_extract(${MessageTable.data}, '$.parentID') = ${occurrenceID}`,
+      ),
+    )
     .all()
-    .flatMap((row) => {
-      const data = row.data as { role?: unknown; parentID?: unknown }
-      return data.role === "assistant" && data.parentID === occurrenceID ? [row.id] : []
-    })
+    .map((row) => row.id)
 }
 
 function transactionParts(db: Database.TxOrDb, sessionID: string, occurrenceID: string): Message.ToolPart[] {

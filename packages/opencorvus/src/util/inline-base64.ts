@@ -1,13 +1,63 @@
 const INLINE_BASE64_DATA_URL_RE =
   /data:(?:[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(?:;[a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+%:/-]+)*;base64,/i
+const INLINE_BASE64_DATA_URL_GLOBAL_RE =
+  /data:(?:[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(?:;[a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+%:/-]+)*;base64,/gi
 const INLINE_DATA_URL_RE =
   /data:(?:[a-z][a-z0-9+.-]*(?:\/[a-z0-9+.-]*)?)?(?:;[^\s,"'<>\\]*)?,[^\s"'<>\\)]*/i
 const RAW_BASE64_TOKEN_RE = /(?:^|[^A-Za-z0-9+/_-])([A-Za-z0-9+/_-]{32,}={0,2})(?=$|[^A-Za-z0-9+/_=-])/g
 
+export type InlineBase64DataUrlSpan = {
+  readonly start: number
+  readonly end: number
+  readonly header: string
+  readonly mime: string
+}
+
+function scanBase64PayloadEnd(text: string, payloadStart: number): number {
+  let i = payloadStart
+  const len = text.length
+  while (i < len) {
+    const code = text.charCodeAt(i)
+    const isBody =
+      (code >= 65 && code <= 90) || // A-Z
+      (code >= 97 && code <= 122) || // a-z
+      (code >= 48 && code <= 57) || // 0-9
+      code === 43 || // +
+      code === 47 || // /
+      code === 95 || // _
+      code === 45 // -
+    if (!isBody) break
+    i += 1
+  }
+  let pads = 0
+  while (pads < 2 && i < len && text.charCodeAt(i) === 61) {
+    i += 1
+    pads += 1
+  }
+  return i
+}
+
+/** Single-pass forward scan for the next non-empty inline base64 data URL starting at `fromIndex`. */
+export function findNextInlineBase64DataUrl(text: string, fromIndex = 0): InlineBase64DataUrlSpan | null {
+  INLINE_BASE64_DATA_URL_GLOBAL_RE.lastIndex = Math.max(0, fromIndex)
+  for (;;) {
+    const match = INLINE_BASE64_DATA_URL_GLOBAL_RE.exec(text)
+    if (!match) return null
+    const header = match[0]
+    const payloadStart = match.index + header.length
+    const end = scanBase64PayloadEnd(text, payloadStart)
+    if (end > payloadStart) {
+      const mime = header.slice("data:".length).split(";", 1)[0] ?? ""
+      return { start: match.index, end, header, mime }
+    }
+    INLINE_BASE64_DATA_URL_GLOBAL_RE.lastIndex = payloadStart
+  }
+}
+
 export function inlineBase64DataUrlMatch(text: string): RegExpExecArray | null {
   const match = INLINE_BASE64_DATA_URL_RE.exec(text)
   if (!match) return null
-  return inlineBase64PayloadAfterHeader(text, match).length > 0 ? match : null
+  return scanBase64PayloadEnd(text, match.index + match[0].length) > match.index + match[0].length ? match : null
 }
 
 export function inlineDataUrlMatch(text: string): RegExpExecArray | null {

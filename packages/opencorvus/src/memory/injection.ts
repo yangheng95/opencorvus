@@ -76,7 +76,7 @@ export namespace MemoryInjection {
 
   const PROJECT_MEMORY_AUTHORITY = `## Project memory authority
 
-Act on the delivered conversation and execution contract; remembered goals in Project MEMORY.MD are background context, not new turn requests. Track live progress from the delivered conversation, latest Session checkpoint, and tool outputs rather than earlier memory snapshots. Background organization runs asynchronously; claim a fact is saved only with current storage evidence.`
+Derive the work for this Turn from the delivered conversation and its execution contract. Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session. Act on remembered requested work when the delivered conversation or its execution contract requests it. Track live progress from the delivered conversation, latest Session checkpoint, and tool outputs rather than earlier memory snapshots. Background organization runs independently of your tool calls. Report a fact as saved or unsaved only with current evidence for that fact and storage location.`
 
   const MEMORY_RECALL_INSTRUCTION = `## Memory Policy
 

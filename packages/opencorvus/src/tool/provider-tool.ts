@@ -3,8 +3,10 @@ import { copyMcpAppToolBinding } from "@/mcp/app-binding"
 import type { Provider } from "@/provider/provider"
 import { ProviderSchema } from "@/provider/schema"
 import { Message } from "@/session/message"
+import { RequestBudget } from "@/session/request-budget"
 import { copyToolCoordinationBindings } from "@/tool/execution-mode"
 import { Log } from "@/util/log"
+import { safeStringify } from "@/util/log-safety"
 
 /**
  * Pure, business-domain-agnostic provider-bound tool schema & execution input
@@ -24,11 +26,7 @@ export class ToolInputSchemaError extends Error {
 }
 
 function stringifyToolInput(args: unknown): string {
-  try {
-    return JSON.stringify(args) ?? String(args)
-  } catch {
-    return String(args)
-  }
+  return safeStringify(args)
 }
 
 function invalidProviderToolInput(toolName: string, args: unknown, cause: unknown): InvalidToolInputError {
@@ -93,8 +91,13 @@ export function providerBoundInputSchema(input: {
   const cacheKey = `${input.model.providerID}\0${input.model.api.id}\0${input.model.api.npm}`
   const schemaObj = typeof input.inputSchema === "object" ? (input.inputSchema as object) : undefined
   if (schemaObj) {
-    const existing = providerBoundSchemaCache.get(schemaObj)?.get(cacheKey)
-    if (existing !== undefined) return existing
+    const byModel = providerBoundSchemaCache.get(schemaObj)
+    const existing = byModel?.get(cacheKey)
+    if (existing !== undefined) {
+      byModel!.delete(cacheKey)
+      byModel!.set(cacheKey, existing)
+      return existing
+    }
   }
   try {
     const resolved = ProviderSchema.input(input.model, input.inputSchema)
@@ -174,7 +177,7 @@ export function prepareProviderTool(input: {
       source: input.source,
       tool: input.name,
       rootType,
-      schemaChars: JSON.stringify(schemaPayload ?? {}).length,
+      schemaChars: RequestBudget.estimateJsonValueChars(schemaPayload ?? {}),
     })
   }
   return prepared
