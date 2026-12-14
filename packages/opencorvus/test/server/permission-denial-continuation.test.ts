@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
@@ -10,7 +9,7 @@ import { Session } from "@/session"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -59,41 +58,8 @@ async function withPublicScope(
     release = setInterval(() => {
       for (const scope of scopes) for (const request of scope.provider.requests) request.release()
     }, 5)
-    await Config.updateGlobalPatch({
-      model: `${scopes[0]!.model.providerID}/${scopes[0]!.model.modelID}`,
-      small_model: `${scopes[0]!.model.providerID}/${scopes[0]!.model.modelID}`,
-      permission_mode: "ask",
-      prompt_profile: { active: "base" },
-      enabled_providers: scopes.map((scope) => scope.model.providerID),
-      provider: Object.fromEntries(
-        scopes.map(({ model, provider }) => [
-          model.providerID,
-          {
-            npm: "@ai-sdk/openai-compatible",
-            api: provider.apiURL,
-            options: { apiKey: "local-controlled-provider" },
-            models: {
-              [model.modelID]: {
-                name: "Public denial continuation contract",
-                tool_call: true,
-                modalities: { input: ["text"], output: ["text"] },
-                limit: { context: 1_000_000, output: 4096 },
-              },
-            },
-          },
-        ]),
-      ),
-    })
-    for (const scope of scopes) {
-      await Instance.provide({
-        directory: scope.project.path,
-        fn: () =>
-          Config.updateProjectPatch({
-            model: `${scope.model.providerID}/${scope.model.modelID}`,
-            small_model: `${scope.model.providerID}/${scope.model.modelID}`,
-            mcp: { browser: { enabled: false }, computer: { enabled: false } },
-          }),
-      })
+    for (const { project, model, provider } of scopes) {
+      await configurePermissionProject(project.path, model, provider.apiURL)
     }
     // The real listener is owned outside all Instance.provide callbacks so
     // shutdown can join their actual execution leases.

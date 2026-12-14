@@ -11,7 +11,7 @@ import { Session } from "../../src/session"
 import { MessageStore } from "../../src/session/message-store"
 import { Database, asc, eq, sql } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { BusPublicationOutboxTable } from "../../src/bus/bus.sql"
 import { withTimeout } from "../../src/util/await-with-timeout"
 import { SessionPrompt } from "../../src/session/prompt"
@@ -98,19 +98,10 @@ test("public shutdown retires pending permission and a later operator reply retu
   }
   try {
     await within(fs.writeFile(source, "item,quantity\nMaple,3\nIris,4\n"), "Owned public source setup")
-    await within(Config.updateGlobalPatch({
-      model: `${model.providerID}/${model.modelID}`,
-      small_model: `${model.providerID}/${model.modelID}`,
-      permission_mode: "ask", prompt_profile: { active: "base" },
-      enabled_providers: [model.providerID],
-      mcp: { browser: { enabled: false }, computer: { enabled: false } },
-      provider: { [model.providerID]: { name: "Public retirement contract", npm: "@ai-sdk/openai-compatible",
-        api: provider.apiURL, options: { apiKey: "local-controlled-provider" }, models: {
-          [model.modelID]: { name: "Public retirement contract", tool_call: true,
-            modalities: { input: ["text"], output: ["text"] }, limit: { context: 1000000, output: 4096 } },
-        },
-      } },
-    }), "Public controlled model projection")
+    const initialMode = (await Config.getGlobal()).permission_mode
+    const local = await within(configurePermissionProject(project.path, model, provider.apiURL), "Public controlled model projection")
+    expect(local).toMatchObject({ permission_mode: "ask", model: `${model.providerID}/${model.modelID}` })
+    expect((await Config.getGlobal()).permission_mode).toBe(initialMode)
     originalServer = server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
     facts.originalListenerCreated = true
     facts.originalListenerClosed = false

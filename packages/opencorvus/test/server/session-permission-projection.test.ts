@@ -14,7 +14,7 @@ import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterEach(async () => {
   SessionEventStreamTestHooks.afterConversationSnapshotRead = undefined
@@ -484,34 +484,7 @@ test("public TCP Session Prompt streams an actual read, accepts public approval 
   let prompt: Promise<Response> | undefined, sessionID: string | undefined
   const sender = new AbortController()
   try {
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.updateGlobalPatch({
-          model: `${model.providerID}/${model.modelID}`,
-          small_model: `${model.providerID}/${model.modelID}`,
-          permission_mode: "ask",
-          prompt_profile: { active: "base" },
-          enabled_providers: [model.providerID],
-          provider: {
-            [model.providerID]: {
-              npm: "@ai-sdk/openai-compatible",
-              api: provider.apiURL,
-              options: { apiKey: "local-controlled-provider" },
-              models: {
-                [model.modelID]: {
-                  name: "Local permission contract",
-                  tool_call: true,
-                  modalities: { input: ["text"], output: ["text"] },
-                  limit: { context: 1_000_000, output: 4096 },
-                },
-              },
-            },
-          },
-        })
-        await Config.updateProjectPatch({ mcp: { browser: { enabled: false }, computer: { enabled: false } } })
-      },
-    })
+    await configurePermissionProject(project.path, model, provider.apiURL)
     server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
     const headers = { "content-type": "application/json", "x-opencorvus-directory": project.path }
     const created = await fetch(new URL("/session", server.url), {

@@ -38,7 +38,7 @@ async function withSource(body: (scope: string, filePath: string) => Promise<voi
 
 async function configureProvider(apiURL: string) {
   const model = resultRecoveryModel
-  await Config.updateGlobalPatch({
+  await Config.updateProjectPatch({
     model: `${model.providerID}/${model.id}`,
     provider: {
       [model.providerID]: {
