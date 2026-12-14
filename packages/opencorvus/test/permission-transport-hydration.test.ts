@@ -9,89 +9,83 @@ import { pendingPermissionSessionEvent } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { resetDatabase } from "./fixture/db"
-import { tmpdir } from "./fixture/fixture"
+import { memoryProject } from "./fixture/memory"
+import { Database } from "@/storage/db"
+import path from "node:path"
 
 afterEach(async () => {
   await Instance.disposeAll()
   await resetDatabase()
 })
 
-test("hydrates one durable pending request for ACP, CLI, and protocol projections after runtime release", async () => {
-  await using project = await tmpdir({
-    git: true,
-    // Hydration initializes a second runtime; release it before removing its directory.
-    dispose: async () => Instance.disposeAll(),
-  })
-  let sessionID = ""
-  let requestID = ""
-  let releasedExecution: Promise<unknown> | undefined
-
-  await Instance.provide({
-    directory: project.path,
+async function pauseWrite(directory: string, suffix: string) {
+  return Instance.provide({
+    directory,
     fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "ask" })
       const session = await Session.create({ kind: "assistant", title: "Durable permission transport" })
-      sessionID = session.id
+      const toolCallID = `call_transport_${suffix}`
       const asked = Promise.withResolvers<PermissionAuthority.Request>()
       const stop = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
-        if (properties.sessionID === sessionID && properties.toolCallID === "call_transport_hydration")
-          asked.resolve(properties)
+        if (properties.sessionID === session.id && properties.toolCallID === toolCallID) asked.resolve(properties)
       })
       try {
-        releasedExecution = PermissionAuthority.authorizeAndExecute(
-          {
-            projectID: Instance.project.id,
-            sessionID,
-            messageID: "msg_transport_hydration",
-            toolCallID: "call_transport_hydration",
-            providerKind: "builtin",
-            providerID: "builtin",
-            toolName: "write",
-            args: { filePath: `${project.path}\\hydrated.txt`, content: "hydrated" },
-          },
-          async () => "hydrated",
-        ).catch((error) => error)
-        // Asked is published after the runtime waiter is registered. A durable
-        // requested row alone does not own this detached continuation's lease.
-        const request = await asked.promise
-        requestID = request.id
-        expect(await PermissionAuthority.list()).toEqual([request])
+        const execution = PermissionAuthority.authorizeAndExecute({
+          projectID: Instance.project.id,
+          sessionID: session.id,
+          messageID: `msg_transport_${suffix}`,
+          toolCallID,
+          providerKind: "builtin",
+          providerID: "builtin",
+          toolName: "write",
+          args: { filePath: path.join(directory, "hydrated.txt"), content: "hydrated" },
+        }, async () => "hydrated").catch(error => error)
+        return { directory, request: await asked.promise, execution }
       } finally {
         stop()
       }
     },
   })
+}
 
+test("each Project hydrates its own pending requests after runtime and database release", async () => {
+  await using one = await memoryProject("transport-one"), two = await memoryProject("transport-two")
+  const owners = [await pauseWrite(one.path, "one"), await pauseWrite(two.path, "two")]
+  expect(new Set(owners.map(owner => owner.request.projectID)).size).toBe(2)
+  for (const { directory, request } of owners) {
+    const pending = await Instance.provide({ directory, fn: () => PermissionAuthority.list() })
+    expect(pending).toEqual([request])
+  }
   await Instance.disposeAll()
-  expect(await releasedExecution).toBeInstanceOf(PermissionAuthority.PermissionPausedError)
+  for (const owner of owners) {
+    expect(await owner.execution).toBeInstanceOf(PermissionAuthority.PermissionPausedError)
+  }
+  await Database.awaitEffectIdle(10_000)
+  Database.close()
 
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
+  for (const { directory, request } of owners) {
+    await Instance.provide({ directory, fn: async () => {
       const sdk = createOpenCorvusClient({
         baseUrl: "http://opencorvus.internal",
-        directory: project.path,
+        directory,
         fetch: (input, init) => Server.App().fetch(new Request(input, init)),
       })
-      const hydrated = await durablePendingPermissionsForSession({ sdk, sessionID, directory: project.path })
-      expect(hydrated).toHaveLength(1)
-      expect(hydrated[0]).toMatchObject({
-        id: requestID,
-        sessionID,
-        toolCallID: "call_transport_hydration",
-        toolName: "write",
-      })
+      const listed = await sdk.permission.list({ directory }, { throwOnError: true })
+      expect(listed.data).toEqual([request])
+      expect(await PermissionAuthority.list()).toEqual([request])
+      const hydrated = await durablePendingPermissionsForSession({ sdk, sessionID: request.sessionID, directory })
+      expect(hydrated).toEqual([request])
       expect(pendingPermissionSessionEvent(hydrated[0]!)).toMatchObject({
         type: "permission.asked",
         summary: "Permission requested: write",
         payload: {
-          id: requestID,
-          sessionID,
-          toolCallID: "call_transport_hydration",
+          id: request.id,
+          sessionID: request.sessionID,
+          toolCallID: request.toolCallID,
           channel: "assistant",
           resolvedRole: "assistant",
         },
       })
-    },
-  })
-})
+    } })
+  }
+}, 60_000)

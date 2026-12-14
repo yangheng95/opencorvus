@@ -8,7 +8,7 @@ import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-in
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
-import { Database, and, asc, desc, eq, inArray, isNotNull, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, inArray, isNotNull, or, sql } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { fn } from "@/util/fn"
 import { Log } from "@/util/log"
@@ -1682,78 +1682,44 @@ export namespace PermissionAuthority {
   }
 
   export async function list(): Promise<Request[]> {
-    const requested = pendingRequestedRows()
-    return requested.filter((row) => !decisionFor(row.request_id)).map(requestFromRow)
+    return pendingRequests()
   }
 
   export function pendingForTask(taskID: string): Request[] {
-    return pendingRequestedRows({ taskID }).filter(row => !decisionFor(row.request_id)).map(requestFromRow)
+    return pendingRequests(taskID)
   }
 
-  /** Pre-filter to requests with no decision slot row via permission_ledger_decision_slot_idx
-   *  before running full graph qualification on remaining pending candidates. */
-  function pendingRequestedRows(input: { projectID?: string; sessionID?: string; messageID?: string; taskID?: string } = {}): LedgerRow[] {
-    const rows = Database.use((db) => db.select().from(PermissionLedgerTable).where(and(
-      eq(PermissionLedgerTable.event_type, "requested"),
-      input.projectID === undefined ? undefined : eq(PermissionLedgerTable.project_id, input.projectID),
-      input.sessionID === undefined ? undefined : eq(PermissionLedgerTable.session_id, input.sessionID),
-      input.messageID === undefined ? undefined : eq(PermissionLedgerTable.message_id, input.messageID),
-      input.taskID === undefined ? undefined : eq(PermissionLedgerTable.task_id, input.taskID),
-      sql`NOT EXISTS (SELECT 1 FROM permission_ledger d WHERE d.decision_slot = ${PermissionLedgerTable.request_id})`,
-    )).orderBy(asc(sql`rowid`)).all())
-    const seen = new Set<string>()
-    return rows.filter((row) => {
-      if (seen.has(row.request_id)) return false
-      seen.add(row.request_id)
-      return true
+  function pendingRequests(taskID?: string): Request[] {
+    return requestedRows({ projectID: Instance.project.id, taskID }, "pending").flatMap(row => {
+      const facts = requestFacts(row)
+      return facts.authority ? [] : [facts.request]
     })
   }
 
-  /** Pre-filter cold-open recovery to requests that either have no decision slot
-   *  yet or have not recorded a terminal retirement / non-resumable failure fact,
-   *  so converged historical ledgers avoid O(N) N+1 graph qualification on open. */
-  function openContinuationRequestedRows(input: { projectID?: string }): LedgerRow[] {
-    const rows = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(
-            eq(PermissionLedgerTable.event_type, "requested"),
-            input.projectID === undefined ? undefined : eq(PermissionLedgerTable.project_id, input.projectID),
-            sql`(
-              NOT EXISTS (SELECT 1 FROM permission_ledger d WHERE d.decision_slot = ${PermissionLedgerTable.request_id})
-              OR NOT EXISTS (
-                SELECT 1 FROM permission_ledger t
-                WHERE t.request_id = ${PermissionLedgerTable.request_id}
-                  AND t.event_type IN ('stale', 'denied', 'cancelled', 'execution_failed', 'outcome_unknown')
-              )
-            )`,
-          ),
-        )
-        .orderBy(asc(sql`rowid`))
-        .all(),
-    )
-    const seen = new Set<string>()
-    return rows.filter((row) => {
-      if (seen.has(row.request_id)) return false
-      seen.add(row.request_id)
-      return true
-    })
-  }
-
-  /** The request identity, not the number of observed ledger events, owns an
-   * invocation. Keep its first immutable owner and retain the full audit log. */
-  function requestedRows(input: { projectID?: string; sessionID?: string; messageID?: string; taskID?: string } = {}): LedgerRow[] {
+  /** Preselect candidates within the owning Project before qualifying their ledger facts. */
+  function requestedRows(
+    input: { projectID: string; sessionID?: string; messageID?: string; taskID?: string },
+    candidates?: "pending" | "recoverable",
+  ): LedgerRow[] {
+    const pending = sql`NOT EXISTS (
+      SELECT 1 FROM permission_ledger d WHERE d.decision_slot = ${PermissionLedgerTable.request_id}
+    )`
     const rows = Database.use((db) => db.select().from(PermissionLedgerTable).where(and(
       eq(PermissionLedgerTable.event_type, "requested"),
-      input.projectID === undefined ? undefined : eq(PermissionLedgerTable.project_id, input.projectID),
+      eq(PermissionLedgerTable.project_id, input.projectID),
       input.sessionID === undefined ? undefined : eq(PermissionLedgerTable.session_id, input.sessionID),
       input.messageID === undefined ? undefined : eq(PermissionLedgerTable.message_id, input.messageID),
       input.taskID === undefined ? undefined : eq(PermissionLedgerTable.task_id, input.taskID),
+      candidates === "pending" ? pending : undefined,
+      candidates === "recoverable" ? or(pending, sql`NOT EXISTS (
+        SELECT 1 FROM permission_ledger t
+        WHERE t.request_id = ${PermissionLedgerTable.request_id}
+          AND t.event_type IN ('stale', 'denied', 'cancelled', 'execution_failed', 'outcome_unknown')
+      )`) : undefined,
     )).orderBy(asc(sql`rowid`)).all())
+    // Repeated observations of a request still represent a single invocation.
     const seen = new Set<string>()
-    return rows.filter((row) => {
+    return rows.filter(row => {
       if (seen.has(row.request_id)) return false
       seen.add(row.request_id)
       return true
@@ -1928,7 +1894,7 @@ export namespace PermissionAuthority {
   export async function resumeApprovedContinuations(): Promise<number> {
     const scanStarted = Date.now()
     const projectID = Instance.project.id
-    const requested = openContinuationRequestedRows({ projectID })
+    const requested = requestedRows({ projectID }, "recoverable")
     let resumed = 0
     let replayed = 0
     let live = 0
