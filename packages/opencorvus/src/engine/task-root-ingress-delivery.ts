@@ -86,10 +86,8 @@ import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
   DEFAULT_TASK_ROOT_INGRESS_POLICY,
-  projectTaskRootIngress,
   renewTaskRootIngressLease,
   taskRootIngressFactsInTransaction,
-  type TaskRootIngressEvidence,
   type TaskRootIngressEvidenceReader,
 } from "./task-root-fact-store"
 import type {
@@ -705,13 +703,12 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
     )
     .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
     .all()
-  const turns: AssistantTurnFact[] = []
   const decisions: DecisionFact[] = []
   const activityRequests: ActivityRequestFact[] = []
   const activityOutcomes: ActivityOutcomeFact[] = []
   const assistantIDs = new Set<string>()
   const activationAssistants = new Map<string, string>()
-  const continuationAssistants = new Map<string, string>()
+  const continuations = new Map<string, AssistantTurnFact | null>()
   const task = db
     .select({ sessionID: EngineTaskTable.session_id, projectID: EngineTaskTable.project_id })
     .from(EngineTaskTable)
@@ -749,14 +746,6 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
       )
     }
     activationAssistants.set(assistant.activationID, assistant.id)
-    const priorContinuationAssistant = continuationAssistants.get(assistant.parentID)
-    if (priorContinuationAssistant && priorContinuationAssistant !== assistant.id) {
-      throw new TaskRootIngressIntegrityError(
-        ingress.id,
-        `Task-root continuation ${assistant.parentID} has multiple assistant Messages`,
-      )
-    }
-    continuationAssistants.set(assistant.parentID, assistant.id)
     const parent = db
       .select({ data: MessageTable.data, sessionID: MessageTable.session_id })
       .from(MessageTable)
@@ -810,14 +799,23 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
         decisions.push({ id: part.id, assistantMessageID: assistant.id, command: part.tool })
       }
     }
-    if (!assistant.time.completed) continue
+    const predecessorID = control.predecessor_id
+    if (continuations.has(predecessorID)) {
+      throw new TaskRootIngressIntegrityError(
+        ingress.id,
+        `Task-root continuation ${assistant.parentID} has multiple assistant Messages`,
+      )
+    }
+    if (!assistant.time.completed) {
+      continuations.set(predecessorID, null)
+      continue
+    }
     if (!isSettledReplyToUserMessage({ info: assistant, parts: toolParts }, assistant.parentID)) {
       throw new TaskRootIngressIntegrityError(
         ingress.id,
         `Completed Task-root assistant ${assistant.id} has no durable reply to ${assistant.parentID}`,
       )
     }
-    const predecessorID = control.predecessor_id
     const outstanding = toolParts.some((part) => part.state.status === "running")
     const boundary: AssistantTurnFact["boundary"] =
       assistant.error || assistant.finish === "error"
@@ -825,13 +823,26 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
         : assistant.finish?.includes("tool") || outstanding || !assistant.finish || assistant.summary === true
           ? "tool_calls"
           : "final"
-    turns.push({
+    continuations.set(predecessorID, {
       id: assistant.id,
       activationID: assistant.activationID,
       predecessorID,
       timeCompleted: assistant.time.completed,
       boundary,
     })
+  }
+  // A control occurrence names its predecessor. Only the tail can still be open.
+  const turns: AssistantTurnFact[] = []
+  let predecessor = ingress.id
+  while (continuations.size) {
+    const turn = continuations.get(predecessor)
+    if (turn === undefined || (turn === null && continuations.size > 1)) {
+      throw new TaskRootIngressIntegrityError(ingress.id, `Broken continuation chain after ${predecessor}`)
+    }
+    if (turn === null) break
+    continuations.delete(predecessor)
+    turns.push(turn)
+    predecessor = turn.id
   }
   if (assistantIDs.size > 0) {
     const providerRequests = db
@@ -947,29 +958,6 @@ function ensureActivityReconciliationInteractions(
       created += 1
     }
     return created
-  })
-}
-
-function predecessorFor(
-  projection: TaskRootIngressProjection,
-  ingressID: string,
-  evidence: TaskRootIngressEvidence,
-): string {
-  if (projection.state !== "ready") return ingressID
-  return (
-    evidence.turns.toSorted((a, b) => b.timeCompleted - a.timeCompleted || b.id.localeCompare(a.id))[0]?.id ?? ingressID
-  )
-}
-
-function evidenceFor(ingressID: string): TaskRootIngressEvidence {
-  return Database.use((db) => {
-    const ingress = db
-      .select()
-      .from(EngineTaskRootIngressTable)
-      .where(eq(EngineTaskRootIngressTable.id, ingressID))
-      .get()
-    if (!ingress) throw new Error(`Task-root ingress not found: ${ingressID}`)
-    return readTaskRootIngressEvidence(db, ingress)
   })
 }
 
@@ -1090,11 +1078,6 @@ async function activate(input: {
   )
   try {
     const now = Date.now()
-    const projection = projectTaskRootIngress(input.ingressID, now, readTaskRootIngressEvidence)
-    if (projection.state !== "ready") {
-      reservation.settle()
-      return { activated: false, projection }
-    }
     // Everything derived from immutable sources is computed before the lease
     // is taken. An integrity violation here is a durable `host_fault` value,
     // and reaching it after acquisition would burn one of only 4 activations
@@ -1103,13 +1086,11 @@ async function activate(input: {
       activated: false,
       projection: { state: "host_fault", reason: "evidence_violation" },
     }
-    let evidence: TaskRootIngressEvidence
     let event: OrchestratorEvent
     const ingress = Database.use((db) =>
       db.select().from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.id, input.ingressID)).get(),
     )!
     try {
-      evidence = evidenceFor(input.ingressID)
       event = eventForIngress(ingress)
     } catch (error) {
       if (!(error instanceof TaskRootIngressIntegrityError)) throw error
@@ -1144,7 +1125,7 @@ async function activate(input: {
         signal: reservation.signal,
         wakeID: ingress.id,
         activationID: acquired.activationID,
-        predecessorID: predecessorFor(projection, ingress.id, evidence),
+        predecessorID: acquired.predecessorID,
       })
     const operation = input.runWithActivationOwner ? input.runWithActivationOwner(runActivation) : runActivation()
     reservation.settleWith(operation)

@@ -66,6 +66,7 @@ import {
 } from "./task-root-ingress-disposition"
 
 export type TaskRootIngressEvidence = {
+  /** Completed turns in control-message predecessor order, starting at the ingress. */
   turns: readonly AssistantTurnFact[]
   decisions: readonly DecisionFact[]
   interactions: readonly InteractionFact[]
@@ -426,7 +427,7 @@ export function projectTaskRootIngress(
 }
 
 export type AcquireTaskRootIngressLeaseResult =
-  | { acquired: true; activationID: string; expiresAt: number }
+  | { acquired: true; activationID: string; expiresAt: number; predecessorID: string }
   | { acquired: false; projection: TaskRootIngressProjection; blockedByIngressID?: string }
 
 export function acquireTaskRootIngressLease(input: {
@@ -501,7 +502,12 @@ export function acquireTaskRootIngressLease(input: {
     const application = applyMissionAcceptanceExtensionAtLease(db, input.ingressID, acquired.lease.id, input.now)
     if (application?.outcome.result.kind === "rejected")
       return { acquired: false, projection: { state: "input_rejected", evidenceIDs: [application.artifactID] } }
-    return { acquired: true, activationID: acquired.lease.id, expiresAt: acquired.lease.expires_at }
+    return {
+      acquired: true,
+      activationID: acquired.lease.id,
+      expiresAt: acquired.lease.expires_at,
+      predecessorID: facts.turns.at(-1)?.id ?? facts.ingress.id,
+    }
   })
 }
 

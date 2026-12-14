@@ -48,6 +48,7 @@ async function createExpiredDecisionGapFixture(input: {
   projectPath: string
   semanticTurnLimit: number
   activationLimit?: number
+  predecessorID?: string
   label: string
 }) {
   const taskID = Identifier.ascending("task")
@@ -91,7 +92,9 @@ async function createExpiredDecisionGapFixture(input: {
     assertControlOwnerInTransaction: () => undefined,
   })
   if (!lease.acquired) throw new Error("Expected an expired Task-root lease fixture")
-  const control = currentOrchestratorControlMessage({ taskCreation: { taskID } }, taskID, ingress.id, ingress.id)
+  const control = currentOrchestratorControlMessage(
+    { taskCreation: { taskID } }, taskID, ingress.id, input.predecessorID ?? ingress.id,
+  )
   if (!control) throw new Error("Expected an initial Task-root control occurrence")
   await Session.persistMessage({
     info: {
@@ -1139,7 +1142,19 @@ describe("Task-control reconciliation", () => {
     })
   })
 
-  test("continues an error-interrupted ingress and resolves it from a later exact decision receipt", async () => {
+  test("a valid control identity with a disconnected predecessor projects an evidence fault", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const fixture = await createExpiredDecisionGapFixture({
+        projectPath: project.path, semanticTurnLimit: 2, label: "Disconnected retry",
+        predecessorID: Identifier.ascending("message"),
+      })
+      expect(projectTaskRootIngress(fixture.ingress.id, Date.now(), readTaskRootIngressEvidence))
+        .toEqual({ state: "host_fault", reason: "evidence_violation" })
+    } })
+  })
+
+  test("continues two interrupted turns in predecessor order across a clock rollback and resolves the exact decision", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1213,19 +1228,22 @@ describe("Task-control reconciliation", () => {
               parentID: control.messageID,
               role: "assistant",
               author: "orchestrator",
-              time: calls.length === 0 ? { created: Date.now(), completed: Date.now() + 1 } : { created: Date.now() },
+              // The second failure is causally later even though its recorded clock went back.
+              time: calls.length < 2
+                ? { created: now + 100 - calls.length * 50, completed: now + 101 - calls.length * 50 }
+                : { created: Date.now() },
               agent: "orchestrator",
               providerID: "openai",
               modelID: "gpt-5.6-terra",
               path: { cwd: project.path, root: project.path },
               cost: 0,
               tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-              finish: calls.length === 0 ? "error" : "tool-calls",
+              finish: calls.length < 2 ? "error" : "tool-calls",
               activationID,
             }
             let assistant = await Session.updateMessage(assistantInput)
             calls.push({ activationID, predecessorID, assistantID: assistant.id })
-            if (calls.length === 1) return { finalMessageID: assistant.id }
+            if (calls.length <= 2) return { finalMessageID: assistant.id }
             const request = await Session.updatePart({
               id: Identifier.ascending("part"),
               sessionID: orchestrator.id,
@@ -1255,7 +1273,7 @@ describe("Task-control reconciliation", () => {
           },
         })
 
-        expect(await reconcileTaskControlPlane(taskID)).toBe(2)
+        expect(await reconcileTaskControlPlane(taskID)).toBe(3)
 
         const leases = Database.use((db) =>
           db
@@ -1273,7 +1291,7 @@ describe("Task-control reconciliation", () => {
           projection: projectTaskRootIngress(ingress.id, Date.now(), readTaskRootIngressEvidence),
         }).toEqual({
           ingresses: [ingress.id],
-          predecessors: [ingress.id, calls[0]!.assistantID],
+          predecessors: [ingress.id, calls[0]!.assistantID, calls[1]!.assistantID],
           activations: leases.map((lease) => lease.id),
           leaseIDs: leases.map((lease) => lease.id),
           projection: { state: "resolved", decisionIDs: [expect.any(String)] },

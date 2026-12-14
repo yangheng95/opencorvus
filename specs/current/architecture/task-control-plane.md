@@ -231,6 +231,13 @@ A genuine Provider context-overflow failure remains on its completed original
 assistant; the existing ingress recovery may create a successor activation with
 that assistant as its exact predecessor. It never reopens the completed original.
 
+A Task-root ingress starts its continuation chain at its own identifier. Each
+control Message identifies the previous assistant. The lease acquisition
+transaction returns the last completed assistant on that chain, or the ingress
+identifier for an initial activation. Only the tail can be unfinished. Broken
+or ambiguous chains are integrity faults. Wall-clock timestamps do not
+determine which assistant a retry follows.
+
 A completed root assistant must satisfy the shared settled-reply predicate using
 its accepted input and real Tool results. Violating that completion contract is
 a typed Task-root integrity fault. The durable evidence reader derives the same
