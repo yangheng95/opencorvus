@@ -7,14 +7,17 @@ import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
 import {
   type CallToolResult,
   CallToolResultSchema,
+  CreateTaskResultSchema,
   ErrorCode,
   type JSONRPCMessage,
   type Tool as MCPToolDef,
   McpError,
   PromptListChangedNotificationSchema,
   ResourceListChangedNotificationSchema,
+  ResultSchema,
   ToolListChangedNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js"
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv"
 import { PermissionAuthority } from "@/permission/authority"
 import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js"
@@ -1672,27 +1675,32 @@ export namespace MCP {
     }
   }
 
-  function terminalTaskStatus(status: PermissionAuthority.McpTask["status"]): boolean {
-    return status === "completed" || status === "failed" || status === "cancelled"
-  }
-
-  async function recoverMcpTask(
-    client: MCPClient,
-    task: PermissionAuthority.McpTask,
-    timeout: number,
-    signal?: AbortSignal,
-  ): Promise<CallToolResult> {
-    let current = task
-    while (!terminalTaskStatus(current.status)) {
-      if (current.status === "input_required") {
-        return CallToolResultSchema.parse(
-          await client.experimental.tasks.getTaskResult(current.taskId, CallToolResultSchema, {
-            ...mcpRequestOptions(timeout),
-            signal,
-          }),
-        )
+  /** Start a task once. A resumed invocation joins the same status and result path. */
+  export async function callToolWithTaskRecovery(input: {
+    client: MCPClient
+    tool: MCPToolDef
+    args: Record<string, unknown>
+    timeout: number
+    signal?: AbortSignal
+  }): Promise<CallToolResult> {
+    const { client, tool, signal } = input
+    const options = { ...mcpRequestOptions(input.timeout), signal }
+    let { task } = PermissionAuthority.requireMcpExecutionContext()
+    if (!task) {
+      const params = { name: tool.name, arguments: input.args }
+      const support = tool.execution?.taskSupport
+      if (support !== "optional" && support !== "required") {
+        return CallToolResultSchema.parse(await client.callTool(params, CallToolResultSchema, options))
       }
-      const pollInterval = current.pollInterval ?? 1_000
+      const created = await client.request({ method: "tools/call", params }, CreateTaskResultSchema, {
+        ...options,
+        task: {},
+      })
+      task = PermissionAuthority.recordMcpTask(created.task)
+    }
+
+    while (task.status === "working") {
+      const pollInterval = task.pollInterval ?? 1_000
       await new Promise<void>((resolve, reject) => {
         const finish = () => {
           if (signal) signal.removeEventListener("abort", aborted)
@@ -1706,57 +1714,32 @@ export namespace MCP {
         if (signal?.aborted) aborted()
         else signal?.addEventListener("abort", aborted, { once: true })
       })
-      current = PermissionAuthority.recordMcpTask(
-        await client.experimental.tasks.getTask(current.taskId, { ...mcpRequestOptions(timeout), signal }),
-      )
+      task = PermissionAuthority.recordMcpTask(await client.experimental.tasks.getTask(task.taskId, options))
     }
-    if (current.status === "completed") {
-      return CallToolResultSchema.parse(
-        await client.experimental.tasks.getTaskResult(current.taskId, CallToolResultSchema, {
-          ...mcpRequestOptions(timeout),
-          signal,
-        }),
-      )
+    if (task.status === "failed" || task.status === "cancelled") {
+      throw new McpError(ErrorCode.InternalError,
+        `MCP task ${task.taskId} ended as ${task.status}: ${task.statusMessage ?? "no status message"}`)
     }
-    throw new Error(
-      `MCP task ${current.taskId} ended as ${current.status}: ${current.statusMessage ?? "no status message"}`,
-    )
-  }
 
-  /** Execute one MCP Tool only from inside PermissionAuthority, resuming its protocol Task when present. */
-  export async function callToolWithTaskRecovery(input: {
-    client: MCPClient
-    tool: MCPToolDef
-    args: Record<string, unknown>
-    timeout: number
-    signal?: AbortSignal
-  }): Promise<CallToolResult> {
-    const execution = PermissionAuthority.requireMcpExecutionContext()
-    if (execution.task) return recoverMcpTask(input.client, execution.task, input.timeout, input.signal)
-    const params = { name: input.tool.name, arguments: input.args }
-    const taskSupport = input.tool.execution?.taskSupport
-    if (taskSupport !== "optional" && taskSupport !== "required") {
-      return CallToolResultSchema.parse(
-        await input.client.callTool(params, CallToolResultSchema, {
-          ...mcpRequestOptions(input.timeout),
-          signal: input.signal,
-        }),
-      )
-    }
-    const stream = input.client.experimental.tasks.callToolStream(params, CallToolResultSchema, {
-      ...mcpRequestOptions(input.timeout),
-      signal: input.signal,
-      task: {},
-    })
-    for await (const message of stream) {
-      if (message.type === "taskCreated" || message.type === "taskStatus") {
-        PermissionAuthority.recordMcpTask(message.task)
-        continue
+    // Both completed and input_required use the result channel. The latter
+    // also carries requests for input until the operation reaches a terminal state.
+    const response = await client.experimental.tasks.getTaskResult(task.taskId, ResultSchema, options)
+    PermissionAuthority.markMcpTaskResultReceived()
+    const parsed = CallToolResultSchema.safeParse(response)
+    if (!parsed.success)
+      throw new McpError(ErrorCode.InvalidParams, `Invalid result for ${tool.name}: ${z.prettifyError(parsed.error)}`)
+    const result = parsed.data
+    if (tool.outputSchema) {
+      if (!result.structuredContent && !result.isError)
+        throw new McpError(ErrorCode.InvalidRequest, `Tool ${tool.name} did not return the required structured content`)
+      if (result.structuredContent) {
+        const validate = new AjvJsonSchemaValidator().getValidator(tool.outputSchema)
+        const check = validate(result.structuredContent)
+        if (!check.valid)
+          throw new McpError(ErrorCode.InvalidParams, `Invalid structured result for ${tool.name}: ${check.errorMessage}`)
       }
-      if (message.type === "result") return CallToolResultSchema.parse(message.result)
-      throw message.error
     }
-    throw new Error(`MCP task Tool ${input.tool.name} ended without a result`)
+    return result
   }
 
   export function mcpFetchRequestInit(timeout: number): RequestInit {

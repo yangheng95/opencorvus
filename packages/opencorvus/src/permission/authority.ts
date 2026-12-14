@@ -175,6 +175,7 @@ export namespace PermissionAuthority {
     request: Request
     attemptID: string
     recovering: boolean
+    mcpResultReceived: boolean
   }>()
   const MAX_RECORDED_POLICY_SESSIONS = 1_024
   const state = createInstanceState(
@@ -1168,15 +1169,25 @@ export namespace PermissionAuthority {
     return context ? taskFromEvent(mcpTaskEvent(context.attemptID)) : undefined
   }
 
-  export function requireMcpExecutionContext(): { recovering: boolean; task?: McpTask } {
+  function mcpExecution() {
     const context = executionContext.getStore()
     if (!context) throw new Error("MCP Tool execution is outside the canonical permission authority")
-    return { recovering: context.recovering, task: taskFromEvent(mcpTaskEvent(context.attemptID)) }
+    return context
+  }
+
+  export function requireMcpExecutionContext(): { recovering: boolean; task?: McpTask } {
+    const context = mcpExecution()
+    return { recovering: context.recovering, task: currentTaskForAttempt(context.attemptID) }
+  }
+
+  // This callback has the response. Later validation or plugin failures
+  // belong to this execution and must not start another result delivery.
+  export function markMcpTaskResultReceived(): void {
+    mcpExecution().mcpResultReceived = true
   }
 
   export function recordMcpTask(taskInput: McpTask): McpTask {
-    const context = executionContext.getStore()
-    if (!context) throw new Error("MCP protocol Task may only be recorded inside an admitted Tool execution")
+    const context = mcpExecution()
     const task = McpTask.parse(taskInput)
     const existing = currentMcpTask()
     if (existing && existing.taskId !== task.taskId) {
@@ -1513,18 +1524,14 @@ export namespace PermissionAuthority {
           throw signal.reason
         }
       }
+      const execution = { request, attemptID: attempt, recovering, mcpResultReceived: false }
       let result: T
       try {
-        result = await executeUnderEffectLease(lease, () =>
-          executionContext.run({ request, attemptID: attempt, recovering }, run),
-        )
+        result = await executeUnderEffectLease(lease, () => executionContext.run(execution, run))
       } catch (error) {
         const task = currentTaskForAttempt(attempt)
-        // Once the server has returned a protocol task identity, transport loss
-        // or process shutdown is not a failed external effect. Leave the attempt
-        // open so recovery reconnects and queries this exact task — but release
-        // the effect owner, because this process is not the one that will.
-        if (task && !["completed", "failed", "cancelled"].includes(task.status)) {
+        // A completed remote task can still be waiting for tasks/result.
+        if (task && !execution.mcpResultReceived && task.status !== "failed" && task.status !== "cancelled") {
           abandonEffectLease(lease)
           throw error
         }

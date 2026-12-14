@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { Client } from "@modelcontextprotocol/sdk/client/index.js"
+import { Server as McpServer } from "@modelcontextprotocol/sdk/server/index.js"
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
+import { CallToolRequestSchema, GetTaskPayloadRequestSchema, GetTaskRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js"
 import { Bus } from "@/bus"
+import { MCP } from "@/mcp"
 import { Config } from "@/config/config"
 import { PermissionAuthority } from "@/permission/authority"
 import { permissionDescriptor } from "@/permission/invocation"
@@ -234,6 +239,83 @@ describe("permission execution physical owners", () => {
         ])
         Database.use(validateCurrentPermissionLedger)
       } })
+    }, 60_000)
+  }
+
+  for (const scenario of ["result", "status", "invalid-output", "invalid-content", "processing"] as const) {
+    test(`MCP task result contract at ${scenario}`, async () => {
+      await using project = await memoryProject()
+      const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair()
+      const server = new McpServer({ name: "controlled", version: "1" }, {
+        capabilities: { tools: {}, tasks: { requests: { tools: { call: {} } } } },
+      })
+      const client = new Client({ name: "reader", version: "1" })
+      const task = { taskId: "count-task", status: "working" as const, pollInterval: 1, ttl: null,
+        createdAt: new Date().toISOString(), lastUpdatedAt: new Date().toISOString() }
+      const tool = { name: "count", inputSchema: { type: "object" as const }, execution: { taskSupport: "required" as const },
+        outputSchema: { type: "object" as const, required: ["count"], properties: { count: { type: "integer" } } } }
+      const methods: string[] = []
+      server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [tool] }))
+      server.setRequestHandler(CallToolRequestSchema, async request => {
+        methods.push(request.method)
+        return { task }
+      })
+      server.setRequestHandler(GetTaskRequestSchema, async request => {
+        methods.push(`get ${request.params.taskId}`)
+        if (scenario === "status" && methods.length === 2) throw new Error("Interrupted query")
+        return { ...task, status: "completed" as const }
+      })
+      server.setRequestHandler(GetTaskPayloadRequestSchema, async request => {
+        methods.push(`result ${request.params.taskId}`)
+        if (scenario === "result" && methods.length === 3) throw new Error("Interrupted receipt")
+        if (scenario === "invalid-content") return { content: [{ type: "text", text: 14 }], structuredContent: { count: 7 } }
+        return { content: [], structuredContent: { count: scenario === "result" || scenario === "processing" ? 7 : "invalid" } }
+      })
+      try {
+        await server.connect(serverTransport)
+        await client.connect(clientTransport)
+        const [definition] = (await client.listTools()).tools
+        const input = await Instance.provide({ directory: project.path, fn: async () => {
+          const session = await Session.create({ kind: "assistant", title: "MCP task result" })
+          return { ...invocation(session.id, "count", {}), providerKind: "mcp" as const,
+            providerID: "controlled", providerDigest: "count-v1", toolName: tool.name }
+        } })
+        const invoke = () => PermissionAuthority.authorizeAndExecute(input, async () => {
+          const result = await MCP.callToolWithTaskRecovery({ client, tool: definition!, args: {}, timeout: 5_000 })
+          if (scenario === "processing") throw new Error("Local count processing failed")
+          return result
+        })
+        if (scenario === "result" || scenario === "status") {
+          await Instance.provide({ directory: project.path, fn: async () => {
+            await expect(invoke()).rejects.toThrow("Interrupted")
+          } })
+          await Instance.disposeAll()
+          await Database.awaitEffectIdle(10_000)
+          Database.close()
+        }
+        await Instance.provide({ directory: project.path, fn: async () => {
+          if (scenario === "result") {
+            const result = { content: [], structuredContent: { count: 7 } }
+            expect(await invoke()).toEqual(result)
+            expect(await invoke()).toEqual(result)
+            expect(methods).toEqual(["tools/call", "get count-task", "result count-task", "result count-task"])
+          } else {
+            if (scenario === "processing") await expect(invoke()).rejects.toThrow("Local count processing failed")
+            else await expect(invoke()).rejects.toMatchObject({
+              code: -32602, message: expect.stringContaining(scenario === "invalid-content" ? "content[0]" : "count"),
+            })
+            await expect(invoke()).rejects.toThrow("count")
+            expect(methods).toEqual(["tools/call", "get count-task",
+              ...(scenario === "status" ? ["get count-task"] : []), "result count-task"])
+          }
+          const [outcome] = (await PermissionAuthority.history()).filter(row => row.outcome_slot)
+          expect(outcome?.event_type).toBe(scenario === "result" ? "execution_succeeded" : "execution_failed")
+          Database.use(validateCurrentPermissionLedger)
+        } })
+      } finally {
+        await client.close()
+        await server.close()
+      }
     }, 60_000)
   }
 
