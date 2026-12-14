@@ -20,6 +20,7 @@ import {
   type OAuthCallbackLease,
 } from "../oauth-lifecycle"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
+import { providerRequestContext } from "@/util/provider-response-observation"
 
 const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 const CHATGPT_REGISTRATION_CLIENT_ID = "dynamic_agent_client"
@@ -556,29 +557,20 @@ export async function CodexAuthPlugin(
         const auth = await getAuth()
         if (auth.type !== "oauth") return {}
 
-        // Bounded per-(account, model, session) sticky routing state returned by
-        // the Codex Responses backend (`x-codex-turn-state`). Isolated strictly by
-        // account + model + session so credentials or models never cross-contaminate.
+        // Codex routing belongs to one turn. A helper can share both the
+        // session and the triggering user message with the main tool loop.
         const MAX_TURN_STATE_BUCKETS = 256
-        const turnStateByBucket = new Map<string, string>()
+        const turnStateByBucket = new Map<string, { token?: string }>()
 
-        const readRequestModel = (body: BodyInit | null | undefined): string => {
-          if (typeof body !== "string" || body.length === 0) return ""
-          try {
-            const parsed = JSON.parse(body) as { model?: unknown }
-            return typeof parsed.model === "string" ? parsed.model : ""
-          } catch {
-            return ""
-          }
-        }
-
-        const rememberTurnState = (bucket: string, token: string) => {
-          if (turnStateByBucket.has(bucket)) turnStateByBucket.delete(bucket)
-          turnStateByBucket.set(bucket, token)
+        const acquireTurn = (bucket: string) => {
+          const turn = turnStateByBucket.get(bucket) ?? {}
+          turnStateByBucket.delete(bucket)
+          turnStateByBucket.set(bucket, turn)
           if (turnStateByBucket.size > MAX_TURN_STATE_BUCKETS) {
             const oldest = turnStateByBucket.keys().next().value
             if (oldest !== undefined) turnStateByBucket.delete(oldest)
           }
+          return turn
         }
 
         return {
@@ -633,17 +625,20 @@ export async function CodexAuthPlugin(
             const url = isCodexResponses ? new URL(codexApiEndpoint) : parsed
 
             const sessionId = headers.get("session_id") ?? headers.get("session-id") ?? ""
-            const requestModel = isCodexResponses ? readRequestModel(init?.body) : ""
+            const caller = providerRequestContext(init)
             const turnStateBucket =
-              isCodexResponses && sessionId
-                ? `${currentAuth.accountId ?? "default"}\0${requestModel}\0${sessionId}`
+              isCodexResponses && currentAuth.accountId && sessionId && caller?.sessionID === sessionId
+                ? JSON.stringify([
+                    currentAuth.accountId,
+                    caller.streamRequest.apiModelID,
+                    sessionId,
+                    caller.streamRequest.agentID,
+                    caller.streamRequest.requestID,
+                  ])
                 : undefined
-            if (turnStateBucket && !headers.has("x-codex-turn-state")) {
-              const cachedTurnState = turnStateByBucket.get(turnStateBucket)
-              if (cachedTurnState) {
-                headers.set("x-codex-turn-state", cachedTurnState)
-                rememberTurnState(turnStateBucket, cachedTurnState)
-              }
+            const turn = turnStateBucket ? acquireTurn(turnStateBucket) : undefined
+            if (turn?.token && !headers.has("x-codex-turn-state")) {
+              headers.set("x-codex-turn-state", turn.token)
             }
 
             const requestInit = {
@@ -651,11 +646,16 @@ export async function CodexAuthPlugin(
               headers,
             }
             const response = await fetch(url, requestInit)
-            if (turnStateBucket) {
-              const nextTurnState = response.headers.get("x-codex-turn-state")?.trim()
-              if (response.ok && nextTurnState) {
-                rememberTurnState(turnStateBucket, nextTurnState)
-              } else if (!response.ok && response.status >= 400 && response.status < 500) {
+            // A late success or failure cannot revive or invalidate a replaced turn.
+            if (turnStateBucket && turn && turnStateByBucket.get(turnStateBucket) === turn) {
+              if (response.ok) {
+                turn.token ??= response.headers.get("x-codex-turn-state")?.trim() || undefined
+              } else if (
+                response.status >= 400 &&
+                response.status < 500 &&
+                turn.token &&
+                headers.get("x-codex-turn-state") === turn.token
+              ) {
                 turnStateByBucket.delete(turnStateBucket)
               }
             }

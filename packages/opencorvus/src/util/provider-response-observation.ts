@@ -7,6 +7,18 @@ export type ProviderRequestContext = Readonly<{
   activity?: Readonly<{ id: string; attempt: number; assistantMessageID?: string }>
 }>
 
+// The SDK can dispatch several callers concurrently through one transport.
+// Bind each immutable caller to its own init object, outside the wire headers.
+const requests = new WeakMap<RequestInit, ProviderRequestContext>()
+
+export function bindProviderRequestContext(init: RequestInit, context: ProviderRequestContext) {
+  requests.set(init, context)
+}
+
+export function providerRequestContext(init: RequestInit | undefined) {
+  return init && requests.get(init)
+}
+
 export interface ProviderResponseObserver {
   onBind(context?: ProviderRequestContext): void
   onChunk(byteLength: number): void

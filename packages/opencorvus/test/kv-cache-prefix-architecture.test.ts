@@ -3,6 +3,7 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import type { ModelMessage } from "ai"
 import { CodexAuthPlugin } from "@/plugin/openai/codex"
+import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { ProviderTransform } from "@/provider/transform"
 import { LLM } from "@/session/llm"
@@ -273,39 +274,27 @@ describe("global KV prompt cache prefix architecture", () => {
     })
   })
 
-  test("CodexAuthPlugin emits session_id and replays x-codex-turn-state scoped strictly by (account, model, session)", async () => {
-    const observed: Array<{
-      sessionId: string | null
-      sessionDash: string | null
-      turnState: string | null
-      model: string
-    }> = []
-    let seq = 0
+  test("Codex routing pins the first response per caller turn and invalidates only its rejected state", async () => {
+    const delayed = Promise.withResolvers<() => void>()
+    const lateSuccess = Promise.withResolvers<() => void>()
     const server = http.createServer((req, res) => {
       let body = ""
       req.on("data", (chunk) => (body += chunk.toString("utf8")))
       req.on("end", () => {
-        seq++
-        const parsed = body ? (JSON.parse(body) as { model?: string }) : {}
-        observed.push({
-          sessionId: (req.headers["session_id"] as string | undefined) ?? null,
-          sessionDash: (req.headers["session-id"] as string | undefined) ?? null,
-          turnState: (req.headers["x-codex-turn-state"] as string | undefined) ?? null,
-          model: parsed.model ?? "",
-        })
-        if (seq === 1) {
-          res.writeHead(200, { "x-codex-turn-state": "ts_bucket_a_1" })
-          res.end("ok")
-          return
-        }
-        if (seq === 4) {
-          // Simulate 400 error clearing stale turn state for bucket A
+        const { issued, outcome } = JSON.parse(body)
+        const route = req.headers["x-codex-turn-state"] ?? issued
+        const reject = () => {
           res.writeHead(400)
-          res.end("bad")
-          return
+          res.end(route)
         }
-        res.writeHead(200)
-        res.end("ok")
+        const accept = () => {
+          res.writeHead(200, { "x-codex-turn-state": issued })
+          res.end(route)
+        }
+        if (outcome === "delayed") delayed.resolve(reject)
+        else if (outcome === "late-success") lateSuccess.resolve(accept)
+        else if (outcome === "reject") reject()
+        else accept()
       })
     })
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -342,33 +331,51 @@ describe("global KV prompt cache prefix architecture", () => {
         {} as any,
       )
 
-      const post = (sessionID: string, model: string) =>
-        loaded.fetch!("https://api.openai.com/v1/responses", {
+      const post = async (issued: string, {
+        agentID = "work", requestID = "input-1", model = "gpt-6.2-sol", sessionID = "ses_sticky_1",
+        outcome = "ok", scoped = true,
+      } = {}) => {
+        const init = Provider.providerFetchInit({
           method: "POST",
           headers: { session_id: sessionID, "session-id": sessionID, "content-type": "application/json" },
-          body: JSON.stringify({ model }),
-        })
+          body: JSON.stringify({ model, issued, outcome }),
+        }, undefined, scoped ? {
+          sessionID,
+          streamRequest: { agentID, requestID, providerID: "openai", modelID: model, apiModelID: model },
+        } : undefined)
+        const response = await loaded.fetch!("https://api.openai.com/v1/responses", init)
+        return [response.status, await response.text()]
+      }
 
-      // 1. Initial call captures x-codex-turn-state
-      await post("ses_sticky_1", "gpt-6.2-sol")
-      // 2. Second call in same (acct_1, gpt-6.2-sol, ses_sticky_1) bucket replays turn-state
-      await post("ses_sticky_1", "gpt-6.2-sol")
-      // 3. Different account MUST NOT receive acct_1's turn-state
-      activeAccount = "acct_2"
-      await post("ses_sticky_1", "gpt-6.2-sol")
-      // 4. Back to acct_1 -> hits 400, clearing stale turn-state
-      activeAccount = "acct_1"
-      await post("ses_sticky_1", "gpt-6.2-sol")
-      // 5. Retry on acct_1 sends no stale turn-state
-      await post("ses_sticky_1", "gpt-6.2-sol")
-
-      expect(observed.map((o) => o.turnState)).toEqual([
-        null,
-        "ts_bucket_a_1",
-        null,
-        "ts_bucket_a_1",
-        null,
-      ])
+      expect(await post("main")).toEqual([200, "main"])
+      const pending = post("late", { outcome: "delayed" })
+      const release = await delayed.promise
+      try {
+        expect(await post("organizer", { agentID: "memory" })).toEqual([200, "organizer"])
+        expect(await post("next", { requestID: "input-2" })).toEqual([200, "next"])
+        expect(await post("other-session", { sessionID: "ses_other" })).toEqual([200, "other-session"])
+        expect(await post("other-model", { model: "other-model" })).toEqual([200, "other-model"])
+        activeAccount = "acct_2"
+        expect(await post("other-account")).toEqual([200, "other-account"])
+        activeAccount = "acct_1"
+        expect(await post("single", { scoped: false })).toEqual([200, "single"])
+        expect(await post("rotated")).toEqual([200, "main"])
+        const stale = post("stale", { outcome: "late-success" })
+        const resume = await lateSuccess.promise
+        try {
+          expect(await post("rejected", { outcome: "reject" })).toEqual([400, "main"])
+        } finally {
+          resume()
+        }
+        expect(await stale).toEqual([200, "main"])
+        expect(await post("retry")).toEqual([200, "retry"])
+      } finally {
+        release()
+      }
+      expect(await pending).toEqual([400, "main"])
+      expect(await post("continued")).toEqual([200, "retry"])
+      expect(await post("helper-retry", { agentID: "memory" })).toEqual([200, "organizer"])
+      expect(await post("next-step", { requestID: "input-2" })).toEqual([200, "next"])
     } finally {
       server.close()
     }

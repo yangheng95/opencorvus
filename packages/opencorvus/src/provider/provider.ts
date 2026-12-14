@@ -34,7 +34,11 @@ import {
   type ReadableStreamActivitySettlement,
   type ReadableStreamErrorFacts,
 } from "@/util/stream-activity"
-import { takeProviderResponseObserver, type ProviderRequestContext } from "@/util/provider-response-observation"
+import {
+  bindProviderRequestContext,
+  takeProviderResponseObserver,
+  type ProviderRequestContext,
+} from "@/util/provider-response-observation"
 import { DurableExecutionCapacity } from "@/runtime/durable-execution-capacity"
 import { globalExecutionCapacity } from "@/runtime/execution-capacity"
 
@@ -66,12 +70,18 @@ export namespace Provider {
     return resolveNetworkProxy(config, "llmProvider")
   }
 
-  export function providerFetchInit(opts: BunFetchRequestInit, proxyUrl?: string): BunFetchRequestInit {
-    return {
+  export function providerFetchInit(
+    opts: BunFetchRequestInit,
+    proxyUrl?: string,
+    context?: ProviderRequestContext,
+  ): BunFetchRequestInit {
+    const init: BunFetchRequestInit = {
       ...proxiedFetchInit(opts, proxyUrl, "llmProvider"),
       // @ts-ignore see here: https://github.com/oven-sh/bun/issues/16682
       timeout: false,
     }
+    if (context) bindProviderRequestContext(init, context)
+    return init
   }
 
   function googleVertexVars(options: Record<string, any>) {
@@ -1089,7 +1099,7 @@ export namespace Provider {
             }
           }
 
-          const response = await fetchFn(input, providerFetchInit(opts, proxyUrl))
+          const response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))
 
           // Response headers are physical upstream activity.
           fetchActivity?.observe()
