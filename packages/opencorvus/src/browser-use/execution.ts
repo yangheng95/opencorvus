@@ -1,11 +1,29 @@
+import type { Page } from "playwright-core"
 import {
   BrowserUseError,
   browserCancellation,
   normalizeBrowserError,
   type BrowserAction,
+  type BrowserSessionParams,
   type BrowserWorkerCancel,
   type BrowserWorkerRequest,
 } from "./protocol"
+
+// A fresh isolated page already inherits the context's viewport. Only an
+// explicit override belongs to this page, and it must apply before navigation.
+export async function configureIsolatedTabViewport(
+  page: Pick<Page, "viewportSize" | "setViewportSize">,
+  override?: BrowserSessionParams["viewport"],
+) {
+  if (override) await page.setViewportSize(override)
+  const viewport = page.viewportSize()
+  if (!viewport || (override && (viewport.width !== override.width || viewport.height !== override.height))) {
+    throw new BrowserUseError("BROWSER_WORKER_ERROR", "Isolated tab viewport could not be established.", {
+      requested: override, actual: viewport,
+    })
+  }
+  return viewport
+}
 
 // A cancellation is only valid for its original request in this worker.
 export class BrowserWorkerCalls {

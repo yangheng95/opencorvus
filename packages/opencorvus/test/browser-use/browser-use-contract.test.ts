@@ -12,7 +12,7 @@ import {
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
-import { BrowserWorkerCalls, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
+import { BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
@@ -26,6 +26,31 @@ import { Instance } from "@/project/instance"
 import { tmpdir } from "../fixture/fixture"
 
 describe("Next-Gen Native Browser Use contract", () => {
+  test("isolated tab sizing takes its default from the context and applies overrides to one page", async () => {
+    const createPage = (width: number, height: number) => {
+      let size = { width, height }
+      return {
+        viewportSize: () => size,
+        setViewportSize: async (value: typeof size) => { size = value },
+      }
+    }
+    const first = createPage(1366, 950)
+    const custom = createPage(1366, 950)
+    expect(await configureIsolatedTabViewport(first)).toEqual({ width: 1366, height: 950 })
+    expect(await configureIsolatedTabViewport(custom, { width: 1024, height: 768 })).toEqual({ width: 1024, height: 768 })
+    expect(custom.viewportSize()).toEqual({ width: 1024, height: 768 })
+    expect(await configureIsolatedTabViewport(createPage(1366, 950))).toEqual({ width: 1366, height: 950 })
+    expect(await configureIsolatedTabViewport(createPage(1440, 900))).toEqual({ width: 1440, height: 900 })
+  })
+
+  test("an unconfirmed tab size reports the requested and actual viewport", async () => {
+    const page = { viewportSize: () => ({ width: 1366, height: 950 }), setViewportSize: async () => {} }
+    await expect(configureIsolatedTabViewport(page, { width: 1024, height: 768 })).rejects.toMatchObject({
+      code: "BROWSER_WORKER_ERROR",
+      details: { requested: { width: 1024, height: 768 }, actual: { width: 1366, height: 950 } },
+    })
+  })
+
   test("exposes 4 compact orthogonal tools with lean schema footprint", async () => {
     expect(BROWSER_USE_TOOL_IDS).toEqual(["browser_session", "browser_observe", "browser_act", "browser_eval"])
     expect(BrowserUseTools.map((tool) => tool.id)).toEqual([...BROWSER_USE_TOOL_IDS])

@@ -14,13 +14,14 @@ import {
   type BrowserAction,
   type BrowserMode,
   type BrowserObserveParams,
+  type BrowserSessionParams,
   type BrowserTextObservation,
   type BrowserWorkerCancel,
   type BrowserWorkerEvent,
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
-import { BrowserWorkerCalls, runBrowserActions, typeBrowserText } from "./execution"
+import { BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { FifoPermitPool } from "../util/queue"
@@ -90,6 +91,7 @@ interface ManagedSession {
   lastActiveAt: number
 }
 
+const DEFAULT_VIEWPORT = { width: 1280, height: 800 }
 const calls = new BrowserWorkerCalls()
 const sessionsById = new Map<string, ManagedSession>()
 const ownerSessions = new Map<string, Set<string>>()
@@ -224,13 +226,13 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
 async function createManagedTab(
   session: ManagedSession,
   page: PlaywrightPage,
-  viewport: { width: number; height: number },
+  params: BrowserSessionParams,
   signal: AbortSignal,
 ): Promise<ManagedTab> {
   const tabId = `tab_${randomUUID().slice(0, 8)}`
-  if (session.ownsContext) {
-    await page.setViewportSize(viewport).catch(() => {})
-  }
+  const viewport = session.ownsContext
+    ? await configureIsolatedTabViewport(page, params.action === "new_tab" ? params.viewport : undefined)
+    : params.viewport ?? DEFAULT_VIEWPORT
   signal.throwIfAborted()
   requireSession(session.ownerKey, session.sessionId)
   const tab: ManagedTab = {
@@ -818,21 +820,23 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
 
 async function openTab(
   session: ManagedSession,
-  viewport: { width: number; height: number },
-  url: string | undefined,
+  params: BrowserSessionParams,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted()
   const page = await session.context.newPage()
   try {
     signal.throwIfAborted()
-    const tab = await createManagedTab(session, page, viewport, signal)
+    const tab = await createManagedTab(session, page, params, signal)
     signal.throwIfAborted()
-    if (url) await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
+    if (params.url) await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
     const title = String((await page.title?.().catch(() => "")) ?? "")
     signal.throwIfAborted()
     requireTab(session, tab.tabId)
-    return { session_id: session.sessionId, tab_id: tab.tabId, url: String(page.url()), title }
+    return {
+      session_id: session.sessionId, tab_id: tab.tabId, url: String(page.url()), title,
+      ...(session.ownsContext || params.action === "open" ? { viewport: tab.viewport } : {}),
+    }
   } catch (error) {
     await page.close().catch(() => {})
     throw error
@@ -851,7 +855,7 @@ async function handleSession(
   const headlessOverride = typeof _headless === "boolean" ? _headless : undefined
 
   if (params.action === "open") {
-    const viewport = params.viewport ?? { width: 1280, height: 800 }
+    const viewport = params.viewport ?? DEFAULT_VIEWPORT
     let browser: PlaywrightBrowser
     let context: PlaywrightContext
     let ownsContext = false
@@ -924,8 +928,8 @@ async function handleSession(
     bucket.add(sessionId)
 
     try {
-      const tab = await openTab(session, viewport, params.url, signal)
-      return { ...tab, mode: runtimeMode, viewport, live_view_ready: true }
+      const tab = await openTab(session, params, signal)
+      return { ...tab, mode: runtimeMode, live_view_ready: true }
     } catch (error) {
       await closeSession(session, "open_failed")
       throw error
@@ -957,8 +961,7 @@ async function handleSession(
   }
 
   if (params.action === "new_tab") {
-    const viewport = params.viewport ?? { width: 1280, height: 800 }
-    return openTab(session, viewport, params.url, signal)
+    return openTab(session, params, signal)
   }
 
   if (params.action === "select") {
