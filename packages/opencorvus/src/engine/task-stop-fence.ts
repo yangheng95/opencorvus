@@ -1,5 +1,5 @@
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { Database, and, asc, desc, eq, inArray } from "@/storage/db"
+import { Database, and, asc, desc, eq, inArray, sql, type SQL } from "@/storage/db"
 import { EngineTaskRootIngressTable } from "./engine.sql"
 import {
   TASK_STOP_REQUESTED_EVENT_TYPE,
@@ -33,28 +33,34 @@ export type TaskStopWaveFact = {
  * all newly created Tasks stay at epoch 1.
  */
 export function currentTaskIngressEpochInTransaction(db: Database.TxOrDb, taskID: string): number {
-  const row = db
-    .select({ epoch: EngineTaskRootIngressTable.execution_epoch })
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.task_id, taskID))
-    .orderBy(desc(EngineTaskRootIngressTable.execution_epoch))
-    .limit(1)
-    .get()
-  return row?.epoch ?? 1
+  return latestTaskIngressInTransaction(db, taskID)?.epoch ?? 1
 }
 
 export function latestTaskIngressFrontierInTransaction(db: Database.TxOrDb, taskID: string): TaskIngressFrontier {
-  const row = db
-    .select({
-      epoch: EngineTaskRootIngressTable.execution_epoch,
-      sequence: EngineTaskRootIngressTable.sequence,
-    })
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.task_id, taskID))
-    .orderBy(desc(EngineTaskRootIngressTable.execution_epoch), desc(EngineTaskRootIngressTable.sequence))
+  const row = latestTaskIngressInTransaction(db, taskID)
+  return row ? { epoch: row.epoch, sequence: row.sequence } : { epoch: 1, sequence: 0 }
+}
+
+/** (task, epoch, sequence) is unique, even for Tasks retaining earlier epochs. */
+export function latestTaskIngressInTransaction(db: Database.TxOrDb, taskID: string, condition?: SQL) {
+  const ingress = EngineTaskRootIngressTable
+  return db
+    .select({ id: ingress.id, epoch: ingress.execution_epoch, sequence: ingress.sequence, timeAccepted: ingress.time_accepted })
+    .from(ingress)
+    .where(and(eq(ingress.task_id, taskID), condition))
+    .orderBy(desc(ingress.execution_epoch), desc(ingress.sequence))
     .limit(1)
     .get()
-  return row ? { epoch: row.epoch, sequence: row.sequence } : { epoch: 1, sequence: 0 }
+}
+
+export function taskIngressWithoutDisposition(accepted?: readonly string[]) {
+  return sql`NOT EXISTS (
+    SELECT 1 FROM engine_artifact disposition
+    WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
+      AND disposition.kind = 'task_root_ingress_disposition'
+      AND json_extract(disposition.payload, '$.ingress_id') = ${EngineTaskRootIngressTable.id}
+      ${accepted ? sql`AND ${inArray(sql<string>`json_extract(disposition.payload, '$.disposition')`, [...accepted])}` : sql``}
+  )`
 }
 
 export function taskStopCoversIngress(

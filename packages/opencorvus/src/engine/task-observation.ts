@@ -8,7 +8,13 @@ import {
   EngineTaskWaitRegistrationTable,
   EngineTaskWaitSettlementTable,
 } from "./engine.sql"
-import { isTaskStoppingInTransaction, listTaskStopWavesInTransaction, taskStopCoversIngress } from "./task-stop-fence"
+import {
+  isTaskStoppingInTransaction,
+  latestTaskIngressInTransaction,
+  listTaskStopWavesInTransaction,
+  taskIngressWithoutDisposition,
+  taskStopCoversIngress,
+} from "./task-stop-fence"
 import {
   TaskArtifactObservationSchema,
   TaskObservationAnchorSchema,
@@ -23,17 +29,7 @@ export function taskHasUnsettledWorkInTransaction(db: Database.TxOrDb, taskID: s
   const unsettledIngress = db
     .select({ id: EngineTaskRootIngressTable.id })
     .from(EngineTaskRootIngressTable)
-    .where(
-      and(
-        eq(EngineTaskRootIngressTable.task_id, taskID),
-        sql`NOT EXISTS (
-          SELECT 1 FROM engine_artifact disposition
-          WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
-            AND disposition.kind = 'task_root_ingress_disposition'
-            AND json_extract(disposition.payload, '$.ingress_id') = ${EngineTaskRootIngressTable.id}
-        )`,
-      ),
-    )
+    .where(and(eq(EngineTaskRootIngressTable.task_id, taskID), taskIngressWithoutDisposition()))
     .limit(1)
     .get()
   if (unsettledIngress) return true
@@ -153,17 +149,7 @@ export function taskActivityStatusInTransaction(db: Database.TxOrDb, taskID: str
 }
 
 export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, taskID: string): TaskObservationAnchor {
-  const latestIngress = db
-    .select({ id: EngineTaskRootIngressTable.id })
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.task_id, taskID))
-    .orderBy(
-      desc(EngineTaskRootIngressTable.execution_epoch),
-      desc(EngineTaskRootIngressTable.sequence),
-      desc(EngineTaskRootIngressTable.id),
-    )
-    .limit(1)
-    .get()
+  const latestIngress = latestTaskIngressInTransaction(db, taskID)
 
   const latestArtifact = db
     .select({ revision: EngineArtifactTable.catalog_revision })

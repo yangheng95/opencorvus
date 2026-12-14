@@ -1,5 +1,6 @@
 import { and, asc, Database, desc, eq, inArray } from "@/storage/db"
-import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "./engine.sql"
+import { EngineArtifactTable, EngineTaskTable } from "./engine.sql"
+import { latestTaskIngressInTransaction } from "./task-stop-fence"
 import { interactionRowsInTransaction, listAllMissionTasks, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
 import {
   MessageTable,
@@ -176,12 +177,7 @@ function readTaskActivity(db: Database.TxOrDb, task: TaskRow) {
   const interactions = interactionRowsInTransaction(db, { taskIDs: [task.id] })
     .map((row) => projectInteractionRowInTransaction(db, row))
     .sort((a, b) => a.time_created - b.time_created || a.id.localeCompare(b.id))
-  const latestIngress = db
-    .select({ id: EngineTaskRootIngressTable.id, timeAccepted: EngineTaskRootIngressTable.time_accepted })
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.task_id, task.id))
-    .orderBy(desc(EngineTaskRootIngressTable.execution_epoch), desc(EngineTaskRootIngressTable.sequence))
-    .get()
+  const latestIngress = latestTaskIngressInTransaction(db, task.id)
   const latestExecutionBoundary = db
     .select({ id: ProtocolEventTable.id, emittedAt: ProtocolEventTable.emitted_at })
     .from(ProtocolEventTable)
@@ -199,7 +195,7 @@ function readTaskActivity(db: Database.TxOrDb, task: TaskRow) {
       time_updated: Math.max(task.time_created, latestIngress?.timeAccepted ?? 0, latestExecutionBoundary?.emittedAt ?? 0),
       revision: revisionDigest({
         time_created: task.time_created,
-        latestIngress,
+        latestIngress: latestIngress && { id: latestIngress.id, timeAccepted: latestIngress.timeAccepted },
         latestExecutionBoundary,
       }),
     },

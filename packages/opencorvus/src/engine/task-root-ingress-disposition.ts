@@ -5,6 +5,7 @@ import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { Database, and, asc, eq, gt, inArray, lt, or, sql } from "@/storage/db"
 import { insertEngineArtifact } from "./artifact"
+import { taskIngressWithoutDisposition } from "./task-stop-fence"
 import {
   dispatchRecoveryCandidatesInTransaction,
   settledDispatchLifecycleCandidatesInTransaction,
@@ -188,12 +189,7 @@ export function taskRootIngressReconciliationPageInTransaction(
             ]
           : []),
         ...(input.beforeSequence === undefined ? [] : [lt(EngineTaskRootIngressTable.sequence, input.beforeSequence)]),
-        sql`NOT EXISTS (
-          SELECT 1 FROM engine_artifact disposition
-          WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
-            AND disposition.kind = 'task_root_ingress_disposition'
-            AND json_extract(disposition.payload, '$.ingress_id') = ${EngineTaskRootIngressTable.id}
-        )`,
+        taskIngressWithoutDisposition(),
       ),
     )
     .orderBy(asc(EngineTaskRootIngressTable.sequence), asc(EngineTaskRootIngressTable.id))
@@ -362,12 +358,7 @@ export function taskControlProjectFrontierSliceInTransaction(
                 EngineTaskRootIngressTable.id,
                 rawIngress.map((row) => row.id),
               ),
-              sql`NOT EXISTS (
-                SELECT 1 FROM engine_artifact disposition
-                WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
-                  AND disposition.kind = 'task_root_ingress_disposition'
-                  AND json_extract(disposition.payload, '$.ingress_id') = ${EngineTaskRootIngressTable.id}
-              )`,
+              taskIngressWithoutDisposition(),
               sql`NOT EXISTS (
                 SELECT 1 FROM protocol_event deleted
                 WHERE deleted.aggregate_type = 'task'

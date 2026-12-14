@@ -122,6 +122,7 @@ import {
   isTaskStoppingInTransaction,
   latestTaskIngressFrontierInTransaction,
   listTaskStopWavesInTransaction,
+  taskIngressWithoutDisposition,
   taskStopCoversIngress,
 } from "@/engine/task-stop-fence"
 import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
@@ -3126,12 +3127,7 @@ export namespace EngineService {
               .where(
                 and(
                   eq(EngineTaskRootIngressTable.task_id, taskID),
-                  sql`NOT EXISTS (
-                    SELECT 1 FROM engine_artifact disposition
-                    WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
-                      AND disposition.kind = 'task_root_ingress_disposition'
-                      AND json_extract(disposition.payload, '$.ingress_id') = ${EngineTaskRootIngressTable.id}
-                  )`,
+                  taskIngressWithoutDisposition(),
                 ),
               )
               .all()

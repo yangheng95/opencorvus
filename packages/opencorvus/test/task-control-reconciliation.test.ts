@@ -7,6 +7,8 @@ import {
   EngineTaskTable,
 } from "@/engine/engine.sql"
 import { insertEngineArtifact } from "@/engine/artifact"
+import { goalContinuationFrontier, reconcileContinuousGoal } from "@/continuous-goal/controller"
+import { createContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "@/engine/interaction-request"
 import { recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
 import {
@@ -994,6 +996,9 @@ describe("Task-control reconciliation", () => {
             })
           }
         })
+        const owner = resolveGoalOwner({ kind: "task", id: fixture.taskID })
+        createContinuousGoal(owner, { requestID: "recover-abandoned", objective: "Recover task delivery" }, "user")
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
         const repairedProjection = projectTaskRootIngress(fixture.ingress.id, Date.now(), readTaskRootIngressEvidence)
         const stalePageAcquire = acquireTaskRootIngressLease({
           ingressID: fixture.ingress.id,
@@ -1155,6 +1160,7 @@ describe("Task-control reconciliation", () => {
             .where(eq(EngineArtifactTable.kind, "task_root_ingress_disposition"))
             .all(),
         )
+        expect(goalContinuationFrontier(resolveGoalOwner({ kind: "task", id: taskID }))).toBe(second.id)
         expect({
           activatedIngresses,
           firstProjection: projectTaskRootIngress(first.id, Date.now(), readTaskRootIngressEvidence),

@@ -121,6 +121,11 @@ the conversation is currently running. It changes no execution or usage authorit
 The existing Scheduler supplies hints to one reconciler in normal execution and after
 restart. Durable facts, rather than an in-memory queue, determine ownership. Each
 continuation binds goal identity, current intent revision and settled execution frontier.
+For Task goals, the last accepted ingress in epoch and sequence order identifies
+the frontier, or `start` before the first input. Only resolved or terminally
+inapplicable inputs permit another continuation. A matching immutable disposition
+proves either state. The same snapshot evaluates all remaining inputs with the
+Task reducer, including failures and inputs still awaiting their disposition.
 The global scan groups the latest explicitly active goal owners by their Session
 directory. It checks those owners under independent Project identity, using the
 same read-only reconciliation plan as delivery. Each plan reads goal and latest

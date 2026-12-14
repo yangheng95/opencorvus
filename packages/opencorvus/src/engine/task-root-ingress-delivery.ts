@@ -71,6 +71,8 @@ import {
   currentTaskIngressEpochInTransaction,
   findPendingTaskStopWaveInTransaction,
   isTaskStoppingInTransaction,
+  latestTaskIngressInTransaction,
+  taskIngressWithoutDisposition,
   taskStopCoversIngress,
 } from "./task-stop-fence"
 import { taskHasUnsettledWorkInTransaction } from "./task-observation"
@@ -2113,16 +2115,7 @@ const driverState = createInstanceState(
       driver: new TaskControlDriver({
         inputRevision: (taskID) =>
           Database.use((db) => {
-            const ingress = db
-              .select({
-                epoch: EngineTaskRootIngressTable.execution_epoch,
-                sequence: EngineTaskRootIngressTable.sequence,
-              })
-              .from(EngineTaskRootIngressTable)
-              .where(eq(EngineTaskRootIngressTable.task_id, taskID))
-              .orderBy(desc(EngineTaskRootIngressTable.execution_epoch), desc(EngineTaskRootIngressTable.sequence))
-              .limit(1)
-              .get()
+            const ingress = latestTaskIngressInTransaction(db, taskID)
             const event = db
               .select({ sequence: ProtocolEventTable.seq })
               .from(ProtocolEventTable)
@@ -2370,6 +2363,29 @@ export async function dispatchPersistedTaskLoop(
   if (!exists) throw new Error(`Task ${taskID} has no persisted ingress ${expectedWakeID}`)
   requestTaskControlScanInBackground(taskID, "persisted-ingress-accepted")
   return "accepted"
+}
+
+/** A goal can follow a settled reply or stop. FIFO release on its own also
+ * includes failures that still require the original recovery or operator. */
+export function taskRootIngressContinuationFrontier(taskID: string, now = Date.now()) {
+  const settled = ["resolved", "terminal_inapplicable"] as const
+  const unconfirmed = taskIngressWithoutDisposition(settled)
+  return Database.transaction((db) => {
+    const latest = latestTaskIngressInTransaction(db, taskID)
+    if (!latest) return "start"
+    let candidate = latestTaskIngressInTransaction(db, taskID, unconfirmed)
+    while (candidate) {
+      const facts = taskRootIngressFactsInTransaction(db, candidate.id, readTaskRootIngressEvidence)
+      const projection = reduceTaskRootIngressFacts(facts, now)
+      if (!settled.some((state) => state === projection.state)) return undefined
+      const ingress = EngineTaskRootIngressTable
+      candidate = latestTaskIngressInTransaction(db, taskID, and(
+        unconfirmed,
+        sql`(${ingress.execution_epoch}, ${ingress.sequence}) < (${candidate.epoch}, ${candidate.sequence})`,
+      ))
+    }
+    return latest.id
+  })
 }
 
 export function taskRootIngressDebugProjection(taskID: string, now = Date.now()) {

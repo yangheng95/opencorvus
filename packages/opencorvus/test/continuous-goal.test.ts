@@ -5,11 +5,14 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
-import { EngineTaskTable } from "@/engine/engine.sql"
+import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
+import { taskRootIngressID } from "@/engine/task-root-ingress-identity"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { ProtocolStore } from "@/protocol/store"
 import { persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-ingress-delivery"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { Identifier } from "@/id/id"
 import { SessionStatus } from "@/session/status"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
@@ -511,13 +514,29 @@ describe("durable continuous goal contracts", () => {
         expect(goalOwnerForAgent(scheduler.id)).toEqual(owner)
         expect(inheritedContinuousGoal(worker.id)?.id).toBe(goal.id)
         expect(errorCode(() => goalOwnerForAgent(worker.id))).toBe("owner_forbidden")
-        Database.immediateTransaction(() => {
+        expect(goalContinuationFrontier(owner)).toBe("start")
+        const accept = (executionEpoch: number, sourceID: string) =>
+          Database.immediateTransaction((db) => acceptTaskRootIngressInTransaction(db, {
+            taskID: owner.id, executionEpoch, source: "inline", sourceID, inlinePayload: { note: sourceID },
+            semanticTurnLimit: 2, activationLimit: 2, now: Date.now(),
+          }))
+        const first = accept(1, "previous")
+        accept(1, "previous-follow-up")
+        // Higher epochs are retained history. Fresh acceptance stays in the current epoch.
+        const sourceID = "retained-epoch"
+        const last = Database.immediateTransaction((db) =>
+          db.insert(EngineTaskRootIngressTable).values({
+            ...first, id: taskRootIngressID({ taskID: owner.id, source: "inline", sourceID }),
+            execution_epoch: 2, sequence: 1, source_id: sourceID, inline_payload: { note: sourceID },
+          }).returning().get(),
+        )
+        const stopped = Database.immediateTransaction(() => {
           const requested = EngineProtocol.emitInTransaction(
             Event.TaskStopRequested,
             {
               taskID: owner.id,
-              stopped_through_epoch: 1,
-              stopped_through_sequence: 0,
+              stopped_through_epoch: last.execution_epoch,
+              stopped_through_sequence: last.sequence,
               actor: "user",
               surface: "api",
               reason: "operator stopped task",
@@ -525,12 +544,12 @@ describe("durable continuous goal contracts", () => {
             },
             { source: "task.cancel", taskID: owner.id, correlationID: "cg-stop-1" },
           )
-          EngineProtocol.emitInTransaction(
+          return EngineProtocol.emitInTransaction(
             Event.TaskStopSettled,
             {
               taskID: owner.id,
-              stopped_through_epoch: 1,
-              stopped_through_sequence: 0,
+              stopped_through_epoch: last.execution_epoch,
+              stopped_through_sequence: last.sequence,
               reason: "operator stopped task",
               summary: "Task stopped",
             },
@@ -551,6 +570,14 @@ describe("durable continuous goal contracts", () => {
           "user",
         )
         expect(resumed).toMatchObject({ id: goal.id, status: "active" })
+        expect(goalContinuationFrontier(owner)).toBe(last.id)
+        Database.immediateTransaction((db) => recordTaskRootIngressDispositionInTransaction(db, {
+          taskID: owner.id, ingressID: last.id, executionEpoch: last.execution_epoch,
+          disposition: "terminal_inapplicable", evidenceIDs: [stopped.id], now: Date.now(),
+        }))
+        expect(goalContinuationFrontier(owner)).toBe(last.id)
+        accept(2, "pending-after-resume")
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
       },
     })
   })

@@ -16,8 +16,7 @@ import {
 } from "@/project/independent-project-owner"
 import { isTaskStopping } from "@/engine/task-stop-fence"
 import { pendingInteractionCounts, listAllMissionTasks } from "@/engine/store"
-import { taskRootIngressDebugProjection } from "@/engine/task-root-ingress-delivery"
-import { taskRootIngressReleasesHeadOfLine } from "@/engine/task-root-ingress-reducer"
+import { taskRootIngressContinuationFrontier } from "@/engine/task-root-ingress-delivery"
 import {
   assertTaskDispatchesSettledInTransaction,
   TaskDispatchSettlementPendingError,
@@ -74,16 +73,7 @@ export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
       throw error
     }
     if (isTaskStopping(owner.id)) return undefined
-    const inputs = taskRootIngressDebugProjection(owner.id)
-    if (inputs.some((entry) => !taskRootIngressReleasesHeadOfLine(entry.projection))) return undefined
-    // Infrastructure failures need their existing recovery or an operator; a goal is not a retry bypass.
-    if (
-      inputs.some((entry) =>
-        ["host_fault", "exhausted", "operator_abandoned", "input_rejected"].includes(entry.projection.state),
-      )
-    )
-      return undefined
-    return inputs.at(-1)?.ingressID ?? "start"
+    return taskRootIngressContinuationFrontier(owner.id)
   }
   if (owner.kind === "mission") {
     const tasks = listAllMissionTasks({
