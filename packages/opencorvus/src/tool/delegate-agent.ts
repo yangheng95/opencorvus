@@ -537,6 +537,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         promptText: input.instruction!,
         tools: { ...ctx.executionSurface.switches, ...profile.toolSet.defaultSwitches },
         permission: childPermission,
+        delegation: { parentID: parent.id, profileID: profile.id, readOnly },
         signal: runSignal,
         ...(inheritedWorktreeDir
           ? {

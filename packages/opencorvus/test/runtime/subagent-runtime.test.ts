@@ -262,22 +262,24 @@ describe("SubagentRuntime unified seam", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        const target = await Session.create({ kind: "assistant", title: "Stream owner" })
+        const other = await Session.create({ kind: "assistant", title: "Independent stream" })
         const captured: Array<{ reason: string; name?: string }> = []
         const unsub = SubagentRuntime.subscribeSessionStreamErrors({
-          sessionID: "ses_target",
+          sessionID: target.id,
           agentID: "build",
           onError: (err) => captured.push(err),
         })
         try {
           const now = Date.now()
           await Bus.publish(Session.Event.Error, {
-            sessionID: "ses_other",
-            orderKey: timelineOrderKey({ domain: "session", time: now, id: "ses_other" }),
+            sessionID: other.id,
+            orderKey: timelineOrderKey({ domain: "session", time: now, id: other.id }),
             error: new Message.APIError({ message: "ignored other session", isRetryable: false }).toObject(),
           })
           await Bus.publish(Session.Event.Error, {
-            sessionID: "ses_target",
-            orderKey: timelineOrderKey({ domain: "session", time: now + 1, id: "ses_target" }),
+            sessionID: target.id,
+            orderKey: timelineOrderKey({ domain: "session", time: now + 1, id: target.id }),
             streamRequest: {
               requestID: "req_1",
               agentID: "build",
@@ -295,7 +297,7 @@ describe("SubagentRuntime unified seam", () => {
         const ownerSignal = new AbortController().signal
         expect(
           SubagentRuntime.verifyPromptGenerationOwner({
-            sessionID: "ses_target",
+            sessionID: target.id,
             finalMessageID: "msg_1",
             authority: {
               messageOwner: () => ownerSignal,
@@ -306,14 +308,14 @@ describe("SubagentRuntime unified seam", () => {
 
         expect(() =>
           SubagentRuntime.verifyPromptGenerationOwner({
-            sessionID: "ses_target",
+            sessionID: target.id,
             finalMessageID: "msg_2",
             authority: {
               messageOwner: () => undefined,
               hasGeneration: () => true,
             },
           }),
-        ).toThrow("Session ses_target final message msg_2 has no prompt generation receipt")
+        ).toThrow(`Session ${target.id} final message msg_2 has no prompt generation receipt`)
       },
     })
   })

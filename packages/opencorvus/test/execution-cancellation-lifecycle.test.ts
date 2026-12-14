@@ -239,8 +239,7 @@ for (const source of ["user", "mission", "provider"] as const) {
               })
         let childID = "",
           inputID = ""
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
-          await hooks?.beforeLoop?.()
+        spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
           childID = input.sessionID
           inputID = await inputOccurrence(childID, "work")
           throw failure

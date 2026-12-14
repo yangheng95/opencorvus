@@ -194,8 +194,7 @@ describe("delegate_agent", () => {
           const parent = await Session.create({ kind: "assistant", title: "Parent Work failure contract" })
           const parentAbort = new AbortController()
           // This boundary returns real durable Message facts; it does not simulate a Provider qualification.
-          spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
-            await hooks?.beforeLoop?.()
+          spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
             childID = input.sessionID
             inputID = await beginChildOccurrence(input)
             const result = await childReply({ ...input, messageID: inputID }, failure.text, failure)
@@ -269,8 +268,7 @@ describe("delegate_agent", () => {
       { parent: parents[1]!, directory: second.path, callID: "call_other_project", failure: false },
     ]
     const replies = new Map<string, { childID: string; inputID: string; finalID: string }>()
-    spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
-      await hooks?.beforeLoop?.()
+    spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
       const child = await Session.get(input.sessionID)
       const callID = String((child.metadata?.delegation as { parentToolCallID?: string })?.parentToolCallID)
       const scenario = cases.find((item) => item.callID === callID)!
@@ -341,8 +339,7 @@ describe("delegate_agent", () => {
       directory: tmp.path,
       fn: async () => {
         const parent = await Session.create({ kind: "assistant", title: "parent Work session" })
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
-          await hooks?.beforeLoop?.()
+        spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
           const inputMessageID = await beginChildOccurrence(input)
           const executionAuthority = await resolveSessionExecutionAuthority({
             sessionID: input.sessionID,
@@ -418,9 +415,8 @@ describe("delegate_agent", () => {
           permission: [{ permission: "bash", pattern: "*", action: "allow" }],
         })
         let captured: Parameters<typeof SessionPrompt.prompt>[0] | undefined
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
+        spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
           captured = input
-          await hooks?.beforeLoop?.()
           const inputMessageID = await beginChildOccurrence(input)
           return childReply(
             { ...input, messageID: inputMessageID },

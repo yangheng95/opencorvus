@@ -1078,13 +1078,33 @@ export namespace Session {
     z.object({
       sessionID: Identifier.schema("session"),
       permission: CapabilityRules.Ruleset,
+      delegation: z.object({
+        parentID: Identifier.schema("session"),
+        profileID: z.string().min(1),
+        readOnly: z.boolean(),
+      }).optional(),
     }),
     async (input) => {
       return Database.immediateTransaction((db) => {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+        let metadata: Info["metadata"]
+        if (input.delegation) {
+          const { parentID, profileID, readOnly } = input.delegation
+          const current = readLiveInTransaction(db, { sessionID: input.sessionID, projectID: Instance.project.id })
+          const delegation = current.metadata?.delegation
+          if (current.parentID !== parentID || delegation?.kind !== "session-local" || delegation.worktreeState === "discarded") {
+            throw new Error(`Session ${current.id} is not a resumable child of ${parentID}`)
+          }
+          if (delegation.readOnly === true && !readOnly) {
+            throw new Error(`Session ${current.id} is already restricted to read-only delegation`)
+          }
+          if (readOnly && delegation.readOnly !== true) {
+            metadata = { ...current.metadata, delegation: { ...delegation, profileID, readOnly } }
+          }
+        }
         const row = db
           .update(SessionTable)
-          .set({ permission: input.permission, time_updated: Date.now() })
+          .set({ permission: input.permission, metadata, time_updated: Date.now() })
           .where(eq(SessionTable.id, input.sessionID))
           .returning()
           .get()

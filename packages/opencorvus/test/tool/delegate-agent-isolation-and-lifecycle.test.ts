@@ -5,6 +5,8 @@ import http from "node:http"
 import type { AddressInfo } from "node:net"
 import path from "node:path"
 import { Identifier } from "@/id/id"
+import { CapabilityRules } from "@/capability/rules"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
@@ -152,6 +154,86 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
     metadata: () => {},
   } satisfies Tool.Context
 }
+
+test.each([false, true])("delegation retains read-only restrictions after reload (fork_context=%s)", async (fork) => {
+  await using project = await memoryProject("delegation-tightening")
+  const requests: string[][] = []
+  const stream = startControlledStreamingServer((body) => {
+    const tools = (body.tools ?? []) as Array<{ function: { name: string } }>
+    if (tools.length) {
+      requests.push(tools.map((tool) => tool.function.name).filter((name) =>
+        ["read", "write", "edit", "apply_patch", "bash"].includes(name),
+      ).sort())
+    }
+    return { text: "Checked the delegated request." }
+  })
+  const port = await stream.listen()
+  try {
+    await writeProviderConfig(project.path, port)
+    const run = async (parentID: string, session_id?: string, read_only?: boolean) => {
+      const model = await Provider.getModel("local-p1", "coder")
+      const delegate = await DelegateAgentTool.init()
+      const result = await delegate.execute(
+        {
+          action: session_id ? "resume" : "spawn", session_id, read_only,
+          ...(session_id ? {} : { fork_context: fork }), instruction: "Review the current evidence.",
+        },
+        makeDelegateCtx(parentID, project.path, model, Identifier.ascending("call")),
+      )
+      const receipt = JSON.parse(result.output)
+      expect(receipt.kind).toBe("terminal_success")
+      return receipt.session_id as string
+    }
+    const { parentID, childID } = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: parentID } = await Session.create({ kind: "assistant", title: "Review owner" })
+        const messageID = Identifier.ascending("message")
+        await Session.persistMessageWithCommit({
+          info: {
+            id: messageID, sessionID: parentID, role: "user", author: "user", agent: "coding",
+            model: { providerID: "local-p1", modelID: "coder" }, time: { created: Date.now() },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID: parentID, messageID, type: "text", text: "Parent context seed" }],
+        })
+        const childID = await run(parentID, undefined, fork)
+        if (fork) {
+          expect((await Session.messages({ sessionID: childID }))[0]?.parts[0]).toMatchObject({
+            type: "text", text: "Parent context seed",
+          })
+        }
+        expect(await run(parentID, childID, fork ? undefined : true)).toBe(childID)
+        return { parentID, childID }
+      },
+    })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const listed = SubagentRuntime.listManagedRuns(parentID)
+      expect(listed).toMatchObject([{
+        sessionID: childID, parentSessionID: parentID, readOnly: true, forked: fork, status: "completed",
+        model: { providerID: "local-p1", modelID: "coder" }, handoff: "Checked the delegated request.",
+      }])
+      const last = (await Session.messages({ sessionID: childID })).at(-1)!
+      expect(listed[0]?.finalMessageID).toBe(last.info.id)
+      expect(SubagentRuntime.getManagedRun(parentID, childID)).toEqual(listed[0])
+      const target = { parentSessionID: parentID, sessionID: childID }
+      const waited = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [childID], waitMs: 500 })
+      expect(waited).toMatchObject({ allSettled: true, timedOut: false, snapshots: listed })
+      expect(await SubagentRuntime.cancelManagedRun(target)).toEqual(listed[0])
+      expect(await run(parentID, childID)).toBe(childID)
+      expect(await run(parentID, childID, false)).toBe(childID)
+      const child = await Session.get(childID)
+      expect(child.metadata?.delegation).toMatchObject({ kind: "session-local", profileID: "delegated-read-only", readOnly: true })
+      expect(CapabilityRules.evaluate("edit", "*", child.permission).action).toBe("deny")
+      await expect(Session.setPermission({
+        sessionID: childID, permission: [], delegation: { parentID, profileID: "delegated-default", readOnly: false },
+      })).rejects.toThrow("already restricted to read-only delegation")
+    } })
+    expect(requests).toEqual([fork ? ["read"] : ["bash", "edit", "read", "write"], ["read"], ["read"], ["read"]])
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
 
 describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel/Resume/Discard separation", () => {
   test("P0-1: fork_context=true with isolation='worktree' persists isolated directory, inherits history, and reads/writes strictly in worktree across spawn and resume", async () => {

@@ -21,7 +21,6 @@ import { setSessionTitleFromFirstUserMessage } from "../first-message-title"
 import { Database } from "@/storage/db"
 
 export type PromptRuntimeHooks = UserMessagePersistenceHooks & {
-  beforeLoop?: (signal?: AbortSignal) => void | Promise<void>
   signal?: AbortSignal
   runtimeClaim?: PreparedUserMessageRuntimeClaim
 }
@@ -123,9 +122,6 @@ async function continueUserMessage(
       return message
     }
 
-    runtime.signal?.throwIfAborted()
-    const beforeLoop = runtime.beforeLoop?.(runtime.signal)
-    if (beforeLoop) await beforeLoop
     runtime.signal?.throwIfAborted()
     return provideInitializedProjectExecution({
       directory: session.directory,

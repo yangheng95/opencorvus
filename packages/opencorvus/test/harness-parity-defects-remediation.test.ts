@@ -974,9 +974,8 @@ describe("harness parity defects remediation", () => {
         })
 
         let captured: Parameters<typeof SessionPrompt.prompt>[0] | undefined
-        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(async (input, hooks) => {
+        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
           captured = input
-          await hooks?.beforeLoop?.()
           const inputMessage = await Session.updateMessage({
             id: Identifier.ascending("message"),
             role: "user",

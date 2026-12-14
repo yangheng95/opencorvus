@@ -466,8 +466,7 @@ describe("SOTA Harness Alignment Contracts", () => {
 
         const gates = new Map<string, () => void>()
         const turnCounts = new Map<string, number>()
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (promptInput, hooks) => {
-          await hooks?.beforeLoop?.()
+        spyOn(SessionPrompt, "prompt").mockImplementation(async (promptInput) => {
           const count = (turnCounts.get(promptInput.sessionID) ?? 0) + 1
           turnCounts.set(promptInput.sessionID, count)
           const promptText =

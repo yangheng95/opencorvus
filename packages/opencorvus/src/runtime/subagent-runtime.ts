@@ -123,6 +123,7 @@ export interface SubagentSpawnInput extends SubagentTurnExecutionInput {
 
 export interface SubagentResumeInput extends SubagentTurnExecutionInput {
   readonly sessionID: string
+  readonly delegation?: Parameters<typeof Session.setPermission>[0]["delegation"]
 }
 
 export interface SubagentForkInput extends SubagentTurnExecutionInput {
@@ -414,23 +415,14 @@ export namespace SubagentRuntime {
         throw defaultAbortError(input.signal)
       }
       const runPrompt = () =>
-        SessionPrompt.prompt(
-          {
-            sessionID: session.id,
-            model: { providerID: input.model.providerID, modelID: input.model.modelID },
-            agent: input.agent,
-            author: input.author ?? input.agent,
-            ...(input.tools ? { tools: { ...input.tools } } : {}),
-            parts: [{ type: "text", text: input.promptText }],
-          },
-          input.permission
-            ? {
-                beforeLoop: async () => {
-                  await Session.setPermission({ sessionID: session.id, permission: input.permission! })
-                },
-              }
-            : undefined,
-        )
+        SessionPrompt.prompt({
+          sessionID: session.id,
+          model: { providerID: input.model.providerID, modelID: input.model.modelID },
+          agent: input.agent,
+          author: input.author ?? input.agent,
+          ...(input.tools ? { tools: { ...input.tools } } : {}),
+          parts: [{ type: "text", text: input.promptText }],
+        })
       const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
       if (result.info.role !== "assistant" || result.info.sessionID !== session.id) {
         throw createError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
@@ -569,11 +561,10 @@ export namespace SubagentRuntime {
     if (input.signal?.aborted) {
       throw defaultAbortError(input.signal)
     }
-    const existing = await Session.get(input.sessionID)
-    if (input.permission) {
-      await Session.setPermission({ sessionID: existing.id, permission: input.permission })
-    }
-    return createHandle(existing, input)
+    const session = input.permission
+      ? await Session.setPermission({ sessionID: input.sessionID, permission: input.permission, delegation: input.delegation })
+      : await Session.get(input.sessionID)
+    return createHandle(session, input)
   }
 
   /** Forks a source session at an optional message boundary and runs a turn on the fork. */
