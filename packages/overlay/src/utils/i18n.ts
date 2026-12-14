@@ -212,7 +212,15 @@ export async function loadAllLocales(): Promise<void> {
   setI18nReady(true)
 }
 
-/** Inject pre-loaded locale data (used when app.js already loaded i18n). */
+/** The page has loaded these catalogs before mounting any text owners. */
+export function loadedLocaleCatalog(locale: string): Readonly<Record<string, unknown>> {
+  const normalized = sanitizeLocale(locale)
+  const catalog = messages[normalized]
+  if (!record(catalog)) throw new Error(`Locale ${normalized} is not loaded`)
+  return catalog
+}
+
+/** Install the page's catalog in its inline Markdown worker. */
 export function setLocaleData(locale: string, data: Record<string, any>): void {
   messages[sanitizeLocale(locale)] = data
 }

@@ -1992,6 +1992,11 @@ its identity releases its resources through the normal component lifecycle.
 Markdown image previews occupy a separate line within prose. Text before and
 after the image uses the full reading column. The preview button follows the
 rendered image width so the empty space beside it stays outside the hit area.
+While an attachment image destination is arriving at the end of a growing
+paragraph, the worker presents the authored label with the image loading style
+and retains the partial source in its title. Only a parsed image can initiate a
+read. A completed or interrupted turn renders its actual Markdown, including
+any malformed syntax. This presentation never enters the completed block cache.
 Formal task-resource Markdown supplies the same lazy image slots with its
 accepted API authority, project directory and immutable document reference.
 Relative image URIs resolve from that document's parent inside the same
@@ -4597,8 +4602,10 @@ accessible status instead of repeating Completed text.
 Transcript prose and document artifacts share one dedicated Markdown worker.
 Production pages carry the worker code in their own build so the last reader
 can unmount and a later reader can restart rendering after a server update.
-The page supplies the renderer's localized labels with each request so the
-worker uses the same language revision without loading a separate catalog.
+The page sends its loaded locale catalog once per catalog instance and worker.
+The worker installs it before coalescing requests, so dropping the first reader
+cannot discard translations needed by other readers. Each request selects its
+own language. A recreated worker receives its own copy on first use.
 The existing Marked lexer/renderer retains reference links, lists,
 tables, fences and copy/file-link attributes. Fenced code has one normal-flow
 header for its language and native copy control, followed by the independently
@@ -4649,8 +4656,6 @@ locale and current locale-resource generation reuse the accepted owner input.
 Initial rendering status appears only before accepted HTML or a live tail is
 visible; resource-generation changes retire incompatible replies. The worker's
 block cache includes the current locale/resource generation, icon and reference-link inputs.
-The worker loads the same complete published locale catalog through the shared
-locale loader; render requests do not install a separately enumerated partial catalog.
 Full document Markdown is
 not clipped at the trace-preview limit. Worker errors remain visible instead
 of starting a synchronous parser path. Transcript prewarming is removed.

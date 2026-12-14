@@ -1,5 +1,5 @@
 import { iconHtml } from "../utils/icon-html"
-import { localeTag, translationTemplate } from "../utils/i18n"
+import { loadedLocaleCatalog, localeTag } from "../utils/i18n"
 import MarkdownWorker from "./markdown-render.worker?worker&inline"
 
 export type MarkdownRenderRequest = {
@@ -9,7 +9,7 @@ export type MarkdownRenderRequest = {
   streaming: boolean
   locale: string
   localeSeq: number
-  labels: Record<string, string>
+  catalog?: ReturnType<typeof loadedLocaleCatalog>
   copyIcon: string
 }
 
@@ -51,6 +51,7 @@ function retainCompletedResult(request: MarkdownRenderRequest, html: string[]): 
 }
 
 let worker: Worker | undefined
+const sentCatalogs = new Map<string, ReturnType<typeof loadedLocaleCatalog>>()
 let workerFailure = ""
 let nextOwner = 0
 const subscribers = new Map<number, (reply: MarkdownRenderReply) => void>()
@@ -83,7 +84,12 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
   let resultHtml: string[] = []
   const send = (request: MarkdownRenderRequest) => {
     resultHtml = []
-    rendererWorker().postMessage(request)
+    const target = rendererWorker()
+    const catalog = loadedLocaleCatalog(request.locale)
+    if (sentCatalogs.get(request.locale) !== catalog) {
+      target.postMessage({ ...request, catalog })
+      sentCatalogs.set(request.locale, catalog)
+    } else target.postMessage(request)
     inFlight = request
   }
   const schedule = (request: MarkdownRenderRequest) => {
@@ -127,12 +133,6 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
         streaming,
         locale: localeTag(),
         localeSeq,
-        labels: {
-          "markdown.copy_code": translationTemplate("markdown.copy_code"),
-          "markdown.code_block": translationTemplate("markdown.code_block"),
-          "markdown.display_clipped": translationTemplate("markdown.display_clipped"),
-          "markdown.image_omitted": translationTemplate("markdown.image_omitted"),
-        },
         copyIcon: iconHtml("copy", "compact"),
       }
       if (workerFailure) throw new Error(workerFailure)
@@ -163,6 +163,7 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
       if (subscribers.size === 0) {
         worker?.terminate()
         worker = undefined
+        sentCatalogs.clear()
         workerFailure = ""
       }
     },

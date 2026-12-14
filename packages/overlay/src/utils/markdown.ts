@@ -27,7 +27,7 @@ import {
   type FileReference,
 } from "./file-reference"
 import { iconHtml } from "./icon-html"
-import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
+import { ATTACHMENT_ROUTE_PREFIX, parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { imagePreviewTriggerHtmlAttributes } from "./image-preview-trigger"
 import { localeTag, t } from "./i18n"
 import { decodeMarkdownFilePath } from "./server-path"
@@ -176,6 +176,13 @@ marked.use({
     },
   },
   extensions: [
+    {
+      name: "growingAttachmentImage",
+      renderer(token) {
+        const label = token.text || t("image_preview.title")
+        return `<span class="md-document-image" title="${escapeAttr(token.raw)}"><span class="md-document-image-loading" role="status">${escapeHtml(label)} · ${escapeHtml(t("common.loading"))}</span></span>`
+      },
+    },
     {
       name: "growingTableCell",
       renderer(token) {
@@ -472,7 +479,27 @@ export function lexMarkdown(text: string): TokensList {
   return marked.lexer(text)
 }
 
+// Until the closing parenthesis, Marked treats an image destination as text.
+// Keep the existing tokens before it and never turn a partial path into a URL.
+function growingImageTail(tokens: Token[]): Token[] {
+  const tail = tokens.at(-1)
+  if (tail?.type !== "text" || tail.tokens || tail.escaped || tail.raw !== tail.text) return tokens
+  const start = tail.raw.lastIndexOf("![")
+  if (start < 0 || tail.raw.slice(0, start).includes("`")) return tokens
+  const raw = tail.raw.slice(start)
+  const match = /^!\[([^\[\]\r\n]*)\]\(([^\s()<>]*)$/.exec(raw)
+  if (!match || !match[2]!.startsWith(`${ATTACHMENT_ROUTE_PREFIX}/`)) return tokens
+  const result = tokens.slice(0, -1)
+  const prefix = tail.raw.slice(0, start)
+  if (prefix) result.push({ ...tail, raw: prefix, text: prefix })
+  result.push({ type: "growingAttachmentImage", raw, text: match[1] })
+  return result
+}
+
 export function renderMarkdownToken(token: Token, growingLine: boolean): string {
+  if (growingLine && token.type === "paragraph" && token.tokens) {
+    token = { ...token, tokens: growingImageTail(token.tokens) }
+  }
   if (growingLine && token.type === "table" && !token.raw.trimEnd().endsWith("|")) {
     const rows: Tokens.TableCell[][] = token.rows
     const row = rows.at(-1)

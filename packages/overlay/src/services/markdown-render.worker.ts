@@ -21,8 +21,6 @@ async function drain() {
     while (latest.size) {
       const request = latest.values().next().value!
       try {
-        // The inline worker has a blob URL. Use the page's matching catalog for this render.
-        setLocaleData(request.locale, request.labels)
         await setLocale(request.locale)
         copyIcon = request.copyIcon
         const tokens = lexMarkdown(request.text)
@@ -94,6 +92,8 @@ async function drain() {
 scope.onmessage = (event) => {
   if (event.data.dispose) latest.delete(event.data.owner)
   else {
+    // Install before coalescing: another request can replace this owner before drain.
+    if (event.data.catalog) setLocaleData(event.data.locale, event.data.catalog)
     latest.delete(event.data.owner)
     latest.set(event.data.owner, event.data)
   }
