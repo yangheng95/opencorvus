@@ -1,5 +1,5 @@
 import { findNextInlineBase64DataUrl, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
-import { UserInputProvenance } from "@/memory/user-input-provenance"
+import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import type { Message } from "./message"
 import type { PartData, ToolRequestPartData } from "./session.sql"
 
@@ -25,7 +25,7 @@ export function assertOrdinaryPartStorable(
 ) {
   // Message text can itself discuss or generate source code. Only its
   // authored string is literal. Binary outputs and metadata still need references.
-  const userText = owner.role === "user" && owner.author === "user" && UserInputProvenance.isUserTextPart(data)
+  const userText = owner.role === "user" && owner.author === "user" && isUserTextPart(data)
   const assistantText = owner.role === "assistant" && "text" in data && typeof data.text === "string" &&
     (data.type === "reasoning" || (data.type === "text" && data.kind === undefined && data.source === undefined))
   if (userText || assistantText) {

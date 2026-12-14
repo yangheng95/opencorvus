@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
 import { Database, eq, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -255,6 +256,7 @@ test("memory history_search and history_context retrieve Chinese/English user in
       expect(hit.excerpt).toContain("北仓对账零元行和PDF原件")
       expect(hit.excerpt).toContain("<redacted>")
       expect(hit.citation).toBe(`history:${prior.id}/${target.messageID}`)
+      expect(parseHistoryCitation(hit.citation)).toEqual({ sessionID: prior.id, messageID: target.messageID })
       expect(hit.context.before.map((msg) => msg.messageID)).toEqual([firstReply])
       expect(hit.context.after.map((msg) => msg.messageID)).toEqual([targetReply])
       expect(hit.context.after[0]!.toolNames).toEqual(["read", "edit"])

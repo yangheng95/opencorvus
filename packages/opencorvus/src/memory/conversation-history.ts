@@ -14,7 +14,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import { memoryExcerptMarkers, memoryFtsQuery, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
 import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
-import { UserInputProvenance } from "./user-input-provenance"
+import { historyCitation, isOriginalUserMessage, isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 
 export namespace ConversationHistory {
   const log = Log.create({ service: "memory.conversation-history" })
@@ -130,15 +130,6 @@ export namespace ConversationHistory {
     filename?: unknown
     url?: unknown
     mime?: unknown
-  }
-
-  function isEligibleUserMessageData(data: MessageDataLike | null | undefined): boolean {
-    return (
-      Boolean(data) &&
-      data?.role === "user" &&
-      data?.author === "user" &&
-      (data?.copySources === undefined || data?.copySources === null)
-    )
   }
 
   function bm25RankToScore(rank: number): number {
@@ -286,9 +277,9 @@ export namespace ConversationHistory {
     if (!input.isNewPart) {
       db.run(sql`DELETE FROM conversation_user_fts WHERE rowid = ${partRow.rowid}`)
     }
-    if (!isEligibleUserMessageData(input.messageData)) return
+    if (!isOriginalUserMessage(input.messageData)) return
     const partData = input.partData as PartDataLike
-    if (!UserInputProvenance.isUserTextPart(partData)) return
+    if (!isUserTextPart(partData)) return
     const session = db
       .select({ kind: SessionTable.kind })
       .from(SessionTable)
@@ -334,7 +325,7 @@ export namespace ConversationHistory {
     for (const part of parts) {
       const data = part.data as PartDataLike
       if (data.type === "text" && typeof data.text === "string") {
-        if (role === "user" && !UserInputProvenance.isUserTextPart(data)) continue
+        if (role === "user" && !isUserTextPart(data)) continue
         const trimmed = data.text.trim()
         if (trimmed) textSegments.push(trimmed)
       } else if (data.type === "file") {
@@ -639,7 +630,7 @@ export namespace ConversationHistory {
           excerpt,
           textCoverage: full ? "full_message" : "excerpt",
           ...(full ? {} : locateMatch(row, sanitized, matchOffset, multipart.get(row.message_id))),
-          citation: `history:${row.session_id}/${row.message_id}`,
+          citation: historyCitation({ sessionID: row.session_id, messageID: row.message_id }),
           context: loadSurroundingMessages(db, {
             sessionID: row.session_id,
             anchor: { id: row.message_id, time_created: row.time_created },

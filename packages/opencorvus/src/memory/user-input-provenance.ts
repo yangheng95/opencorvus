@@ -8,15 +8,6 @@ export namespace UserInputProvenance {
     literalText: z.string(),
   })
 
-  /** Text authored directly by the user. Copied evidence retains the same
-   * authorship, even though it does not create a new search-index entry. */
-  export function isUserTextPart(
-    data: { type?: unknown; text?: unknown; source?: unknown; kind?: unknown } | null | undefined,
-  ): data is { type: "text"; text: string } {
-    return data?.type === "text" && typeof data.text === "string" &&
-      (data.kind ?? "user_content") === "user_content" && (data.source ?? "user") === "user"
-  }
-
   export function read(extra: Record<string, unknown> | undefined) {
     return marker.safeParse(extra?.[key]).data
   }

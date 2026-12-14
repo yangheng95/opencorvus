@@ -817,6 +817,12 @@ Session and enforces live Project membership, Session visibility and message
 visibility together. An optional `sessionID` further restricts the match.
 An inaccessible or missing target returns the same not-found result.
 
+A search hit identifies its source as `history:<sessionID>/<messageID>`.
+The citation format, original user-message eligibility and user-authored
+text predicate are shared with the conversation reader. A citation identifies
+the source record within its Project. Each read checks the current Project.
+Editing a source can change the text a reader sees later.
+
 Context messages also expose `attachmentRefs` for project-local file Parts and
 completed Tool result attachments, in Part order followed by request and result
 array order. Each reference identifies its file or Tool request Part, canonical
