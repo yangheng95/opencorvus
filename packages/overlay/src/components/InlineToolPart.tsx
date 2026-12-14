@@ -215,7 +215,7 @@ function ToolDiffList(props: { items: ToolFileChange[]; partial: boolean }) {
  *  - mode="body":             output body only (used when the caller already
  *                             rendered its own header, e.g. inside a tool Card).
  */
-export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "body" }) {
+export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "body"; headerDetail?: string }) {
   const mode = () => props.mode ?? "inline"
   const deferredSource = () => {
     const deferred = conversationDeferredToolState(props.part?.state?.metadata)
@@ -451,6 +451,12 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
 
   const showChip = () => mode() !== "body"
   const showBody = () => mode() === "block" || mode() === "body"
+  const failureTitle = () => {
+    if (display().status === "cancelled") return display().statusLabel
+    const heading = failure().headline
+    const visibleDetail = showChip() ? detail() : props.headerDetail
+    return visibleDetail === heading ? undefined : heading
+  }
 
   return (
     <>
@@ -734,7 +740,8 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
           <Show when={status() === "error" && error()}>
             <Feedback
               tone={display().status === "cancelled" || display().status === "skipped" ? "neutral" : "error"}
-              title={display().status === "cancelled" ? display().statusLabel : failure().headline}
+              class="msg-tool-failure"
+              title={failureTitle()}
               actions={(
                 <Show when={failure().diagnostic}>
                   <Button

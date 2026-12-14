@@ -532,7 +532,11 @@ function ExecutionEventRun(props: PartCollectionProps) {
                           </div>
                         </Show>
                         <div class="msg-work-details__event-content">
-                          <InlineToolPart part={part()} mode="body" />
+                          <InlineToolPart
+                            part={part()}
+                            mode="body"
+                            headerDetail={props.parts.length > 1 ? toolIdentityDetail(display()) : undefined}
+                          />
                         </div>
                       </>
                     )}

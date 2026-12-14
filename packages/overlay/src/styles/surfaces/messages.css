@@ -4254,6 +4254,16 @@ body > canvas.hiddenCanvasElement {
   box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
 }
 
+.msg-work-details__event[data-status="error"] .oc-feedback.msg-tool-failure {
+  padding: var(--ui-gap-xs) 0 0;
+  border: 0;
+  background: transparent;
+}
+
+.msg-work-details__event[data-status="error"] .oc-feedback.msg-tool-failure::before {
+  content: none;
+}
+
 .msg-work-details__event-content {
   min-width: 0;
   font-size: var(--ui-font-code);

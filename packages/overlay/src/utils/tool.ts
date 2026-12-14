@@ -30,6 +30,45 @@ export function toolPayloadText(value: unknown): string {
   }
 }
 
+function nativeFailureText(name: string, code: unknown) {
+  if (typeof code !== "string") return
+  switch (`${name}/${code}`) {
+    case "BrowserUseError/BROWSER_SESSION_NOT_FOUND":
+      return { headline: t("tool.native.browser_missing"), message: t("tool.native.browser_missing_hint") }
+    case "BrowserUseError/BROWSER_TAB_NOT_FOUND":
+      return { headline: t("tool.native.tab_missing"), message: t("tool.native.tab_missing_hint") }
+    case "ComputerUseError/COMPUTER_SESSION_NOT_FOUND":
+      return { headline: t("tool.native.desktop_missing"), message: t("tool.native.desktop_missing_hint") }
+    case "BrowserUseError/STALE_SNAPSHOT":
+      return { headline: t("tool.native.page_changed"), message: t("tool.native.page_changed_hint") }
+    case "ComputerUseError/STALE_OBSERVATION":
+      return { headline: t("tool.native.target_changed"), message: t("tool.native.target_changed_hint") }
+    case "ComputerUseError/COMPUTER_SESSION_IDENTITY_MISMATCH":
+      return { headline: t("tool.native.wrong_session"), message: t("tool.native.wrong_session_hint") }
+    case "BrowserUseError/BROWSER_HUMAN_TAKEOVER":
+      return { headline: t("tool.native.takeover"), message: t("tool.native.takeover_hint") }
+    case "ComputerUseError/COMPUTER_RUN_REVOKED":
+    case "BrowserUseError/BROWSER_REQUEST_CANCELLED":
+      return { headline: t("tool.native.stopped"), message: t("tool.native.stopped_hint") }
+    case "BrowserUseError/BROWSER_OPERATION_TIMEOUT":
+      return { headline: t("tool.native.timeout"), message: t("tool.native.timeout_hint") }
+    case "ComputerUseError/COMPUTER_INPUT_OUT_OF_BOUNDS":
+      return { headline: t("tool.native.input_bounds"), message: t("tool.native.input_bounds_hint") }
+    case "ComputerUseError/COMPUTER_BACKGROUND_UNAVAILABLE":
+      return { headline: t("tool.native.background"), message: t("tool.native.background_hint") }
+    case "ComputerUseError/COMPUTER_OUTCOME_UNKNOWN":
+      return { headline: t("tool.native.uncertain"), message: t("tool.native.uncertain_hint") }
+    case "ComputerUseError/COMPUTER_TARGET_OCCLUDED":
+      return { headline: t("tool.native.occluded"), message: t("tool.native.occluded_hint") }
+    case "BrowserUseError/BROWSER_ATTACH_FAILED":
+      return { headline: t("tool.native.attach"), message: t("tool.native.attach_hint") }
+    case "BrowserUseError/BROWSER_DISABLED":
+      return { headline: t("tool.native.browser_disabled"), message: t("tool.native.browser_disabled_hint") }
+    case "ComputerUseError/COMPUTER_DISABLED":
+      return { headline: t("tool.native.desktop_disabled"), message: t("tool.native.desktop_disabled_hint") }
+  }
+}
+
 /** The summary and expanded body read the same canonical failure. */
 export function toolFailurePresentation(value: unknown): {
   message: string
@@ -60,6 +99,10 @@ export function toolFailurePresentation(value: unknown): {
       }
     }
     const metadata = parsed.data.data?.canonical_error_metadata
+    if (parsed.data.kind === "tool-execution" && record(metadata)) {
+      const text = nativeFailureText(parsed.data.name, (metadata as Record<string, unknown>).code)
+      if (text) return { ...text, diagnostic: renderToolFailureCause(parsed.data), cancelled: false }
+    }
     const path = record(metadata) ? (metadata as Record<string, unknown>).path : undefined
     const script = parsed.data.kind === "tool-execution" && parsed.data.name === "RunScriptWorkerError" && record(metadata)
       ? metadata as Record<string, unknown> : undefined

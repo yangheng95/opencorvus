@@ -526,6 +526,11 @@ actual localized code, while `worker_result` names the missing valid result.
 The primary message retains the localized diagnostic-disclosure hint; the exact
 original message and metadata remain in Details. Recognition uses these typed
 fields rather than diagnostic keywords. Live and reloaded rows share this reader.
+Native browser and desktop failures with a recognized protocol name and
+`canonical_error_metadata.code` use a localized cause and recovery hint.
+The tool header and body share this presentation. A matching row header
+supplies the title once. The event owns its error accent, and the original
+diagnostic remains available for reading and copying.
 Other canonical, non-cancelled Tool failures use one localized compact summary
 and a diagnostic disclosure hint. The original failure message, origin and call
 metadata remain complete in the existing details; a historical classification
