@@ -16,7 +16,7 @@ import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureIsolatedTabV
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
-import { BrowserUseService, getBrowserUseService } from "@/browser-use/service"
+import { BrowserUseService, getBrowserUseService, resolveBrowserConfig } from "@/browser-use/service"
 import { ComputerUseExtension } from "@/computer-use/extension"
 import { getComputerUseService, type ComputerUseService } from "@/computer-use/service"
 import { Plugin } from "@/plugin"
@@ -233,6 +233,40 @@ describe("Next-Gen Native Browser Use contract", () => {
         allowed_origins: ["https://trusted.example"],
       }).origin,
     ).toBe("https://trusted.example")
+
+    const trustedLoopbackOrigins = new Set(["http://127.0.0.1:4179", "http://169.254.169.254"])
+    expect(
+      assertBrowserUrlAllowed("http://127.0.0.1:4179/dashboard", DEFAULT_BROWSER_USE_CONFIG, {
+        trustedLoopbackOrigins,
+      }).origin,
+    ).toBe("http://127.0.0.1:4179")
+    expectErrorCode("http://127.0.0.1:4179/dashboard", {
+      ...DEFAULT_BROWSER_USE_CONFIG,
+      blocked_origins: ["http://127.0.0.1:4179"],
+    }, "BROWSER_ORIGIN_BLOCKED")
+    try {
+      assertBrowserUrlAllowed("http://169.254.169.254/latest/meta-data/", DEFAULT_BROWSER_USE_CONFIG, {
+        trustedLoopbackOrigins,
+      })
+      throw new Error("Expected metadata IP to remain blocked even when listed in trustedLoopbackOrigins")
+    } catch (error) {
+      expect(error).toBeInstanceOf(BrowserUseError)
+      expect((error as BrowserUseError).code).toBe("BROWSER_SSRF_BLOCKED")
+    }
+  })
+
+  test("resolves allow_private_network from full-access security preset while honoring explicit overrides", async () => {
+    const fullAccess = await resolveBrowserConfig({ security_preset: "full-access" })
+    expect(fullAccess.allow_private_network).toBe(true)
+
+    const explicitOptOut = await resolveBrowserConfig({
+      security_preset: "full-access",
+      browser: { allow_private_network: false },
+    })
+    expect(explicitOptOut.allow_private_network).toBe(false)
+
+    const autoDefault = await resolveBrowserConfig({ security_preset: "auto" })
+    expect(autoDefault.allow_private_network).toBe(false)
   })
 
   test("empty accessibility trees carry zero rows and remain valid comparison baselines", () => {

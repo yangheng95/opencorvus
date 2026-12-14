@@ -12,7 +12,7 @@ import { createHarnessGrantSet, bindHarnessProjection } from "@/capability/harne
 import { createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { ReadTool } from "@/tool/read"
-import { RunScriptTool } from "@/tool/run-script"
+import { describeUnboundScriptTool, RunScriptTool } from "@/tool/run-script"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -415,4 +415,17 @@ test("a script exceeding its declared call budget returns the exact execution er
       timeout_ms: 120000,
     }, ctx)).rejects.toThrow("PTC run_script failed: Error: PTC exceeded max tool RPC calls (100)")
   })
+})
+
+test("unbound PTC tool diagnostics distinguish non-bridged top-level tools and mutation-gated tools from denied surface tools", () => {
+  const surface = Tool.executionSurface(["read", "edit", "read_agent_message", "run_script"], [])
+  expect(describeUnboundScriptTool("read_agent_message", { executionSurface: surface }, false)).toBe(
+    "Tool 'read_agent_message' is not bridged inside run_script; invoke 'read_agent_message' directly as a top-level tool call.",
+  )
+  expect(describeUnboundScriptTool("edit", { executionSurface: surface }, false)).toBe(
+    "Tool 'edit' requires allow_mutations: true inside run_script.",
+  )
+  expect(describeUnboundScriptTool("glob", { executionSurface: surface }, false)).toBe(
+    "Tool 'glob' is denied by the current execution surface",
+  )
 })

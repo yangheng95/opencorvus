@@ -1,0 +1,76 @@
+# 基于当前代码重做官网案例、质量对比与缺陷修复方案
+
+## Recall
+
+- **用户原始要求**：“基于当前的代码，对网页上的case进行re-do，比较好坏，如果遇到任何bug请进行修复，随时汇报状态”
+- **执行基线**：仓库当前 `HEAD` = `988e39553`（包含 2026-12-12 至 2026-12-14 的全部 SOTA Harness 架构收敛、20 轮根因治理、新一代原生 Browser Use / Computer Use 架构、Session Fork、项目记忆与 Overlay 优化）。
+- **已盘点官网案例清单与历史基线**：
+  1. **Wave 1 — 官网文档快速案例（`/cases/*`，从各自原始 Git 基线提交完全重跑，用于快速烟测核心路径 + 即时质量对比）**：
+     - **`revenue-audit`**（`q4-revenue-audit`，`Work · Chat`）：历史基线为 `gpt-6.1-sol`、`131 s`、`20` 条消息、`10` read / `6` bash / `1` `publish_interactive_artifact`，净营收 `$402,350.00`（源 CSV 零改动）。
+     - **`mission-code-review`**（`ledger-core`，`Code · Mission` · `builtin/base`）：历史基线为 `gpt-6.1-sol`、`5m 40s`、`completed`、`9 pass / 2,075 expect()`、`base-tester` 独立审阅。
+     - **`webapp-browser-preview`**（`pulse-studio`，`Code · Chat` + 真实浏览器视觉自检）：历史基线为 `gpt-6.1-sol`、`716 s`、`56` 条消息、4 文件零依赖应用 + 桌面/移动端浏览器自检修复横向溢出。
+  2. **Wave 2–4 — 官网首页三大旗舰案例（`OcCaseGallery.astro` / `case-gallery.ts`，严格复用原版 Brief、输入快照与 `openai/gpt-6.2-sol` 进行公平对比）**：
+     - **Flagship 1: `obsidian-bastion`**（`GAME_BRIEF.md`，`Code · Mission`，`builtin/advanced`）：历史 v2 基线为 `208.3 min`（3h 28m）、`20` 会话、`1,357` 轮、`160.9M` input tokens、`87.2%` KV Cache 命中率、`0` 报错 / `0` Abort、`8` 个 Worktree、`46/46` 测试（`1,513` 断言）、`104 KB` 静态产物、可见 Chrome 发现并修复 4 项视觉/交互缺陷。
+     - **Flagship 2: `self-paper`**（`PAPER_BRIEF.md` + 只读 `./sources/` 证据快照，3 阶段 `builtin/research-studio` → `builtin/academic-paper-review` → `builtin/research-studio`）：历史基线为总计 `273.7 min`（4h 34m）、`21` 会话；阶段 1（`179.3 min`）在 worker 结算后因同源压缩溢出 `failed`，阶段 2（`41.5 min`）遇瞬时 `ECONNRESET` 恢复，阶段 3（`52.9 min`）一次性修复 13/13 审稿意见，最终交付 6.39 MB 交互 HTML（9,061 条主张）+ 19 页 LaTeX PDF（13,703 词）。
+     - **Flagship 3: `meridian-quant`**（`MISSION_BRIEF.md`，`Work · Mission`，多专家团 `research-studio` / `advanced` / `data-analysis` / `office-delivery` / `internal-audit-control-assurance`）：历史 v2 基线为 `391.8 min`（6h 31m）、`42` 会话、`2,411` 轮、`312.06M` input tokens、`94.8%` KV Cache 命中率（稳态 `95.3%`）、`18/18` 压缩 0 报错、`132` 后台进程轮询 0 误杀、`0` Abort、449 KB 在线终端（`1.78e-15` 对齐）、12.34 MB 628,442 活公式 Excel（0 错误）、15 页投委会 PPTX（1,400 点对齐）及 4 角色独立风控审计抓出 `MR-GOV-01`。
+  - 注：`tank-battle` 已在官网明示被 `obsidian-bastion` 替代；`long-horizon-research` 为历史离线压缩基准数据研究（作为 `self-paper` 的 Tier C 输入证据），暂不重复执行，如有需要可在后续追加。
+- **硬约束**：
+  - 严格遵守 `AGENTS.md`：保留工作区既有无关改动，不干扰/不触碰用户正在运行的任何进程或默认 `OPENCORVUS_HOME`；
+  - 隔离运行仅设置 `OPENCORVUS_HOME` 到本次对话 `scratch/redo-oc-home`，同时复制 `auth.json` 与含 `gpt-6.2-sol` 的 `models.json`，启动任何案例前通过 3 步 Preflight 验证 Provider 凭据、`openai/gpt-6.2-sol` 投影和真实模型一致；凭据绝不写入日志、spec 或提交，全部完成后立即删除临时凭据并停止临时服务；
+  - 遇到任何 OpenCorvus 运行时、调度、唤醒、压缩、缓存、子代理、Worktree、工具或浏览器缺陷时，必须先进行根因与影响面分析（含调度/队列/收敛类的共性横向审计），修复根因并补充聚焦正向单元测试，随后验证并提交；
+  - 严禁新增或运行 UI 自动化测试；全部 Web/游戏/终端/论文视觉质量均通过真实渲染与可见浏览器截图（Windows 下 Node.js Playwright `headless: false`）并由 `read_file` 人工视觉复核；
+  - 全程分阶段及时向用户汇报进度、对比结果与已修复缺陷。
+
+## 对比评测维度
+
+每个重做案例均从以下维度与官网现存基线对比好坏：
+1. **稳定性与收敛性**：终态（是否一次成功、有无 `failed` / `MessageAbortedError` / 卡死 / 压缩溢出 / 误杀 / 浏览器断连）。
+2. **效率与成本**：总耗时、会话数、轮次数、输入/输出 token、KV Cache 命中率、压缩次数与错误数。
+3. **产物功能与工程质量**：独立复跑单元测试/脚本结果、数值精确度与一致性、静态体积与零外链合规、是否真正发现并修复了隐藏缺陷。
+4. **视觉与交互体验**：在可见桌面 Chrome（`1440×900`）中人工审图与交互操作，对照官网现存截图评估信息密度、排版、零重叠/零裁切与真实可玩/可用性。
+5. **暴露的 Harness / 平台缺陷**：逐条记录运行中遇到的任何 Bug、根因、影响面、修复提交与复测证据。
+
+## 实施方案
+
+1. **构建最新 Overlay 并启动隔离服务**：
+   - 执行 `bun run --cwd packages/overlay build` 确保 Web UI 与最新 `HEAD`（含 `913babecf`）完全同步；
+   - 初始化隔离目录 `scratch/redo-oc-home`，同步复制 `auth.json` 与 `models.json`，启动监听 `http://127.0.0.1:14992` 的隔离 OpenCorvus 服务；
+   - 通过 `/provider` 验证 `openai` 连接与 `openai/gpt-6.2-sol` 投影，并通过官方接口安装所需内置专家团（`academic-paper-review`、`data-analysis`、`equity-research`、`internal-audit-control-assurance`、`office-delivery`）。
+2. **顺序执行 Wave 1（3 个快速文档案例）**：
+   - 从各自原始 Git 基线提交克隆干净工作区到 `scratch/cases-redo/`，按原请求提交执行；
+   - 采集完整遥测、验证产物与可见 Chrome 截图，产出 Wave 1 好坏对比并即刻修复发现的任何 Bug。
+3. **顺序执行 Wave 2–4（3 个官网旗舰案例：`obsidian-bastion` → `self-paper` → `meridian-quant`）**：
+   - 每次只推进一个旗舰长程案例，使用定时器周期巡检 SQLite 与服务端日志（绝不轮询空转），及时向用户汇报状态；
+   - 若中途暴露 OpenCorvus Bug，先定位根因并修复、验证、提交，再重启服务续跑或重跑，确保最终可公平对比；
+   - 每个案例完成后独立执行全套非 UI 测试验证 + 可见桌面 Chrome 截图视觉复核，更新本规格记录的对比表。
+4. **汇总交付与清理**：
+   - 汇总全部案例的新旧好坏对照结论与缺陷修复清单；
+   - 停止临时服务、清理临时 `auth.json`、检查 `git status --short` 并完成规范提交与推送。
+
+## 执行与对比记录（实时更新）
+
+### Wave 1：官网 3 个快速案例（全员收敛，暴露并修复 2 项根因缺陷）
+
+| 案例 | 官网历史基线 | 当前代码重跑（`HEAD 988e39553` + `openai/gpt-6.2-sol`） | 好坏对比结论 |
+| --- | --- | --- | --- |
+| **`revenue-audit`** (`q4-revenue-audit` · `Work · Chat`) | `gpt-6.1-sol` · `131 s` · 20 msgs · 净营收 `$402,350.00` · 1 个交互图表 | **`66 s`** · 8 轮 · 189.9K tok · KV Cache `76.1%` · 0 错误 · 精确 `$402,350.00` · 4 份源 CSV 零改动 · 发布 `Q4 net revenue by region` 交互图表 + 下载附件 | **全面更好**：速度提升约 **2×**，零错误，精确核算并自动附带可下载 CSV 附件链接 |
+| **`mission-code-review`** (`ledger-core` · `Code · Mission` · `builtin/base`) | `gpt-6.1-sol` · `5m 40s` · 9 pass / 2,075 expect · `base-tester` 1 轮通过 | **`8m 31s` (`511 s`)** · 2 会话 / 22 轮 · 3.31M tok · KV Cache `84.2%–90.5%` · **`12/12` 测试全绿** · `base-tester` 连续 2 轮拦截隐藏 Bug 并驱动 3 轮收敛 | **质量大幅更高（耗时略增）**：`base-tester` 主动抓出旧案例未发现的 **JS 安全整数边界分摊少 1 分导致账本失衡** 与 **二轮修复引入的正数小数分摊偏移 1 分回归**，最终 12/12 全绿且工作区保持未暂存 |
+| **`webapp-browser-preview`** (`pulse-studio` · `Code · Chat` + 浏览器自检) | `gpt-6.1-sol` · `716 s` · 56 msgs · 4 文件 44.7 KB · 含伪造侧边栏（Acme Engineering） | **`515 s`** · 17 轮 · 608.8K tok · KV Cache `85.8%` · 4 文件 `38.8 KB` · 0 console/page 报错 · 0 外部请求 · 桌面与 390px 移动端均零横向溢出 | **更快且设计更克制真实，但暴露 1 项真实产品 Bug**：去掉了虚假侧边栏与假头像，1440×900 一屏完整容纳 KPI+趋势图+SLO 环+6 端点表+展开 Trace 瀑布图（小瑕疵：KPI 的 p50/p95/错误率同比均显示 `0 vs prior window` 且无导出按钮）；同时触发了 Bug #1（原生 `browser_session` 在 `full-access` 下仍拦截 `127.0.0.1`） |
+
+### 已发现并修复的 OpenCorvus 缺陷
+
+1. **Bug #1（高影响）：原生 `browser_session` / `browser_act` 在 `security_preset: "full-access"` 与任务自有 `browser_preview_target` 下误拦本地回环地址（`BROWSER_SSRF_BLOCKED`）**
+   - **现象**：`pulse-studio` 在 `security_preset: "full-access"` 下启动本地预览 `http://127.0.0.1:4179`，调用原生 `browser_session(action="open", url="http://127.0.0.1:4179")` 被拒（`Blocked private or loopback host 127.0.0.1`），被迫绕回 `bash` 调 Chrome；同样会直接阻断 `visual-qa` 代理按系统提示词使用原生 Browser Use 工具检查本任务 `browser_preview` 持久化目标。
+   - **根因**：`packages/opencorvus/src/browser-use/service.ts` 中的 `resolveBrowserConfig` 未对接 `config.security_preset === "full-access"`（与 `Sandbox` / `webfetch` / `PermissionAuthority` 单源策略脱节），且 `browser-use/tools.ts` 未向 `assertBrowserUrlAllowed` 传入当前任务持久化 `browser_preview_target` 的回环 Origin 集合。
+   - **修复**：
+     - `packages/opencorvus/src/browser-use/security.ts`：新增严格 `isLoopbackHost()`（绝不放行 `169.254.169.254` 等非回环私有网段），并在 `assertBrowserUrlAllowed` 支持 `trustedLoopbackOrigins`（仍严格服从 `blocked_origins` 与非空 `allowed_origins`）；
+     - `packages/opencorvus/src/browser-use/service.ts`：导出 `resolveBrowserConfig`，当 `security_preset === "full-access"` 且未显式配置 `browser.allow_private_network` 时默认放行私有/回环网络（显式 `false` 仍优先生效）；
+     - `packages/opencorvus/src/browser-use/tools.ts`：自动读取当前任务 `findRecentBrowserPreviewTargets(taskID)` 中的回环 Origin 传入 `session()` 与 `act()`。
+   - **验证**：`browser-use-contract.test.ts` 新增覆盖 `full-access` 预设、显式覆盖、任务回环 Origin 放行与云元数据 IP 仍被拦截的正向契约单测，43/43 通过。
+2. **Bug #2（诊断准确性）：`run_script`（PTC）调用非桥接顶层工具（如 `read_agent_message`）时误报 `denied by the current execution surface`**
+   - **现象**：`ledger-core` 中 `base-tester` 尝试在 `run_script` 内调用其自身已授权的 `read_agent_message` 时，收到误导性错误 `Tool 'read_agent_message' is denied by the current execution surface`。
+   - **根因**：`packages/opencorvus/src/tool/run-script.ts` 仅检查 `!binding`，未区分「不在执行面 / 被策略拒绝」与「在执行面上但 `ptcAccess === "none"` 或缺少 `allow_mutations: true`」。
+   - **修复**：新增 `describeUnboundScriptTool()` 精确区分三类原因，并在 `run-script-result-integrity.test.ts` 补充正向单测。
+
+### Wave 2：旗舰案例 1 — `obsidian-bastion`（待启动）
+

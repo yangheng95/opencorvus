@@ -72,11 +72,20 @@ function browserStatus(state: BrowserOwnershipState) {
   }
 }
 
-async function resolveBrowserConfig(override?: Config.Info): Promise<BrowserUseConfig> {
+export async function resolveBrowserConfig(override?: Config.Info): Promise<BrowserUseConfig> {
   const cfg = override ?? (await Config.get().catch(() => ({}) as Config.Info))
-  const raw = (cfg as { browser?: unknown }).browser
-  if (!raw || typeof raw !== "object") return { ...DEFAULT_BROWSER_USE_CONFIG }
-  return BrowserUseConfigSchema.parse(raw)
+  const raw = (cfg as { browser?: Record<string, unknown> }).browser
+  const fullAccessDefault = cfg.security_preset === "full-access"
+  if (!raw || typeof raw !== "object") {
+    return {
+      ...DEFAULT_BROWSER_USE_CONFIG,
+      ...(fullAccessDefault ? { allow_private_network: true } : {}),
+    }
+  }
+  return BrowserUseConfigSchema.parse({
+    ...(fullAccessDefault && raw.allow_private_network === undefined ? { allow_private_network: true } : {}),
+    ...raw,
+  })
 }
 
 type BrowserScreenshot = { dataBase64: string; width: number; height: number; mimeType: "image/png"; url: string }
@@ -111,7 +120,7 @@ export class BrowserUseService {
   async session(
     ownerSessionID: string,
     input: BrowserSessionParams,
-    options?: { config?: Config.Info; signal?: AbortSignal },
+    options?: { config?: Config.Info; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string> },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserSessionParamsSchema.parse(input)
     if (params.action !== "open") return this.executeSession(ownerSessionID, params, options)
@@ -120,6 +129,7 @@ export class BrowserUseService {
     try {
       return await this.executeSession(ownerSessionID, params, {
         config: options?.config,
+        trustedLoopbackOrigins: options?.trustedLoopbackOrigins,
         signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
       })
     } finally {
@@ -130,7 +140,7 @@ export class BrowserUseService {
   private async executeSession(
     ownerSessionID: string,
     params: BrowserSessionParams,
-    options?: { config?: Config.Info; signal?: AbortSignal },
+    options?: { config?: Config.Info; signal?: AbortSignal; trustedLoopbackOrigins?: ReadonlySet<string> },
   ): Promise<BrowserToolExecutionResult> {
     const write = params.action === "close" || params.action === "select" || params.action === "new_tab" ||
       (params.action === "storage" && params.storage_op === "import")
@@ -141,7 +151,7 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     if ((params.action === "open" || params.action === "new_tab") && params.url) {
-      assertBrowserUrlAllowed(params.url, config)
+      assertBrowserUrlAllowed(params.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
     }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
@@ -384,7 +394,13 @@ export class BrowserUseService {
   async act(
     ownerSessionID: string,
     input: BrowserActParams,
-    options?: { config?: Config.Info; sourceToolPartID?: string; downloadDir?: string; signal?: AbortSignal },
+    options?: {
+      config?: Config.Info
+      sourceToolPartID?: string
+      downloadDir?: string
+      signal?: AbortSignal
+      trustedLoopbackOrigins?: ReadonlySet<string>
+    },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserActParamsSchema.parse(input)
     const signal = this.host.bindSession(params.session_id, ownerSessionID, true, options?.signal)
@@ -396,7 +412,7 @@ export class BrowserUseService {
 
     for (const action of params.actions) {
       if (action.kind === "navigate") {
-        assertBrowserUrlAllowed(action.url, config)
+        assertBrowserUrlAllowed(action.url, config, { trustedLoopbackOrigins: options?.trustedLoopbackOrigins })
       }
       if (action.kind === "upload") {
         for (const file of action.files) {

@@ -145,6 +145,25 @@ function extractToolInputJsonSchema(parameters: unknown): Record<string, unknown
   return undefined
 }
 
+export function describeUnboundScriptTool(
+  toolName: string,
+  ctx: Pick<Tool.Context, "executionSurface">,
+  allowMutations: boolean,
+): string {
+  const onSurface = ctx.executionSurface.toolIDs.includes(toolName)
+  if (!onSurface || CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
+    return `Tool '${toolName}' is denied by the current execution surface`
+  }
+  const manifestEntry = getBuiltinToolManifest(toolName)
+  if (manifestEntry?.ptcAccess === "none") {
+    return `Tool '${toolName}' is not bridged inside run_script; invoke '${toolName}' directly as a top-level tool call.`
+  }
+  if (!allowMutations && (manifestEntry?.ptcAccess === "mutation_only" || !manifestEntry)) {
+    return `Tool '${toolName}' requires allow_mutations: true inside run_script.`
+  }
+  return `Tool '${toolName}' is not bridged inside run_script; invoke '${toolName}' directly as a top-level tool call.`
+}
+
 // Resolve the current registration once. The worker receives descriptors with
 // schemas/descriptions for runtime introspection (`tools.schema` / `tools.describe`).
 async function scriptBindings(ctx: Tool.Context, allowMutations: boolean) {
@@ -427,7 +446,7 @@ export const RunScriptTool = Tool.define("run_script", {
           try {
             if (rpcIndex > MAX_RPC_CALLS) throw new Error(`PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
             const binding = bindings.get(message.tool)
-            if (!binding) throw new Error(`Tool '${message.tool}' is denied by the current execution surface`)
+            if (!binding) throw new Error(describeUnboundScriptTool(message.tool, ctx, allowMutations))
             const args: unknown = JSON.parse(message.argsJson)
             const serializeMutation = isRegistryBinding(binding)
               ? binding.writable && (binding.source !== "builtin" || !isScriptObservation(message.tool, args))

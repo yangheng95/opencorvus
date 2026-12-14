@@ -6,6 +6,18 @@ function stripBrackets(hostname: string): string {
   return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname
 }
 
+export function isLoopbackHost(rawHostname: string): boolean {
+  const host = stripBrackets(rawHostname.trim().toLowerCase())
+  if (!host) return false
+  if (host === "localhost" || host.endsWith(".localhost")) return true
+  if (host === "::1" || host === "0:0:0:0:0:0:0:1") return true
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (!ipv4) return false
+  const octets = ipv4.slice(1).map((segment) => Number(segment))
+  if (octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) return false
+  return octets[0] === 127
+}
+
 export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
   const host = stripBrackets(rawHostname.trim().toLowerCase())
   if (!host) return true
@@ -51,7 +63,11 @@ function originMatchesRule(origin: string, hostname: string, rule: string): bool
   return normalizedHost === trimmed
 }
 
-export function assertBrowserUrlAllowed(rawUrl: string, config: BrowserUseConfig): { url: string; origin: string } {
+export function assertBrowserUrlAllowed(
+  rawUrl: string,
+  config: BrowserUseConfig,
+  options?: { trustedLoopbackOrigins?: ReadonlySet<string> },
+): { url: string; origin: string } {
   let parsed: URL
   try {
     parsed = new URL(rawUrl)
@@ -96,7 +112,9 @@ export function assertBrowserUrlAllowed(rawUrl: string, config: BrowserUseConfig
     )
   }
 
-  if (!config.allow_private_network && !explicitlyAllowed && isPrivateOrLoopbackHost(hostname)) {
+  const trustedLoopback = options?.trustedLoopbackOrigins?.has(origin) === true && isLoopbackHost(hostname)
+
+  if (!config.allow_private_network && !explicitlyAllowed && !trustedLoopback && isPrivateOrLoopbackHost(hostname)) {
     throw new BrowserUseError(
       "BROWSER_SSRF_BLOCKED",
       `Blocked private or loopback host ${hostname}. Enable browser.allow_private_network or explicitly allowlist ${origin}.`,

@@ -1,3 +1,4 @@
+import { findRecentBrowserPreviewTargets } from "@/browser-preview/persist"
 import { Tool } from "@/tool/tool"
 import {
   BrowserActParamsSchema,
@@ -5,7 +6,24 @@ import {
   BrowserObserveParamsSchema,
   BrowserSessionParamsSchema,
 } from "./protocol"
+import { isLoopbackHost, normalizeOrigin } from "./security"
 import { getBrowserUseService } from "./service"
+
+function taskTrustedLoopbackOrigins(ctx: Tool.Context): ReadonlySet<string> | undefined {
+  if (ctx.executionAuthority?.kind !== "task") return undefined
+  const origins = new Set<string>()
+  for (const target of findRecentBrowserPreviewTargets(ctx.executionAuthority.taskID)) {
+    try {
+      const parsed = new URL(target.url)
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname)) {
+        origins.add(normalizeOrigin(parsed.href))
+      }
+    } catch {
+      // Ignore malformed historical target entries.
+    }
+  }
+  return origins.size > 0 ? origins : undefined
+}
 
 export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema, Record<string, unknown>>(
   "browser_session",
@@ -15,7 +33,10 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
     parameters: BrowserSessionParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
-      return getBrowserUseService().session(ctx.sessionID, params, await Tool.sessionOptions(ctx))
+      return getBrowserUseService().session(ctx.sessionID, params, {
+        ...(await Tool.sessionOptions(ctx)),
+        trustedLoopbackOrigins: taskTrustedLoopbackOrigins(ctx),
+      })
     },
   },
 )
@@ -47,6 +68,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
       return getBrowserUseService().act(ctx.sessionID, params, {
         ...(await Tool.sessionOptions(ctx)),
         sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
+        trustedLoopbackOrigins: taskTrustedLoopbackOrigins(ctx),
       })
     },
   },
