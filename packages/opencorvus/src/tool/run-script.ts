@@ -104,7 +104,7 @@ const RunScriptParams = z.object({
   code: z
     .string()
     .min(1)
-    .describe("Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return JSON or log"),
+    .describe("Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return a value or use console.log(...)"),
   allow_mutations: z
     .boolean()
     .optional()

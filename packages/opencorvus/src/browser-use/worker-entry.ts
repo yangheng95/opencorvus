@@ -23,7 +23,7 @@ import {
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
-import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "./execution"
+import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { FifoPermitPool } from "../util/queue"
@@ -62,7 +62,7 @@ interface ManagedTab {
   openerTabId?: string
   sessionId: string
   page: PlaywrightPage
-  viewport: { width: number; height: number }
+  viewport?: { width: number; height: number }
   diagnostics: TabDiagnostics
   dialogPolicy: { decision: "accept" | "dismiss"; promptText?: string }
   dialogs: DialogRecord[]
@@ -89,6 +89,7 @@ interface ManagedSession {
   context: PlaywrightContext
   ownsContext: boolean
   ownsBrowser: boolean
+  viewport?: { width: number; height: number }
   tabs: BrowserTabs<ManagedTab>
   createdAt: number
   lastActiveAt: number
@@ -469,14 +470,21 @@ async function captureViewportScreenshot(
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
   if (!requested) return
-  const buffer: Buffer = await tab.page.screenshot({ type: "png", fullPage: false, animations: "disabled", signal })
+  const buffer: Buffer = await tab.page.screenshot({
+    type: "png",
+    fullPage: false,
+    animations: "disabled",
+    scale: "css",
+    signal,
+  })
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
-  const viewport = tab.page.viewportSize?.() ?? tab.viewport
+  const actual = parsePngDimensions(buffer)
+  const fallback = tab.page.viewportSize?.() ?? tab.viewport
   return {
     dataBase64: buffer.toString("base64"),
-    width: viewport?.width ?? tab.viewport.width,
-    height: viewport?.height ?? tab.viewport.height,
+    width: actual?.width ?? fallback?.width ?? 0,
+    height: actual?.height ?? fallback?.height ?? 0,
     mimeType: "image/png",
     url: String(tab.page.url?.() ?? "about:blank"),
   }
@@ -853,7 +861,7 @@ async function startScreencast(session: ManagedSession, tab: ManagedTab): Promis
       if (session.screencast !== cast) return
       const frame = latest
       latest = undefined
-      const viewport = tab.page.viewportSize() ?? tab.viewport
+      const viewport = tab.page.viewportSize() ?? tab.viewport ?? DEFAULT_VIEWPORT
       lastSent = Date.now()
       writeMessage({
         type: "event",
@@ -928,9 +936,13 @@ async function openTab(
   const page = await session.context.newPage()
   try {
     signal.throwIfAborted()
-    const viewport = session.ownsContext
-      ? await configureIsolatedTabViewport(page, params.action === "new_tab" ? params.viewport : undefined)
-      : params.viewport ?? DEFAULT_VIEWPORT
+    const requestedViewport = session.ownsContext
+      ? (params.action === "new_tab" ? params.viewport : undefined)
+      : (params.viewport ?? session.viewport)
+    const viewport = await configureTabViewport(page, {
+      requested: requestedViewport,
+      required: session.ownsContext,
+    })
     signal.throwIfAborted()
     requireSession(session.ownerKey, session.sessionId)
     const tab = registerTab(session, page, viewport)
@@ -941,7 +953,7 @@ async function openTab(
     requireTab(session, tab.tabId)
     return {
       session_id: session.sessionId, tab_id: tab.tabId, url: String(page.url()), title,
-      ...(session.ownsContext || params.action === "open" ? { viewport: tab.viewport } : {}),
+      ...(tab.viewport ? { viewport: tab.viewport } : {}),
     }
   } catch (error) {
     await page.close().catch(() => {})
@@ -970,7 +982,7 @@ async function handleSession(
     if (runtimeMode === "isolated") {
       browser = await ensureIsolatedBrowser(headlessOverride)
       signal.throwIfAborted()
-      context = await browser.newContext({ viewport, acceptDownloads: true })
+      context = await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true })
       ownsContext = true
     } else if (runtimeMode === "attached_chrome") {
       try {
@@ -982,7 +994,7 @@ async function handleSession(
           { mode: "attached_chrome" },
         )
       }
-      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, acceptDownloads: true }))
+      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true }))
       ownsContext = false
       ownsBrowser = false
     } else {
@@ -1005,7 +1017,7 @@ async function handleSession(
           { mode: "cdp_endpoint", cdpEndpoint },
         )
       }
-      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, acceptDownloads: true }))
+      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, deviceScaleFactor: 1, acceptDownloads: true }))
       ownsContext = false
       ownsBrowser = false
     }
@@ -1020,6 +1032,7 @@ async function handleSession(
       context,
       ownsContext,
       ownsBrowser,
+      viewport: ownsContext ? undefined : params.viewport,
       tabs: new BrowserTabs<ManagedTab>(
         (tab) => activateTab(session, tab),
         ownsContext ? (signal) => nativeSelection(session, signal) : undefined,

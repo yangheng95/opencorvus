@@ -438,3 +438,9 @@ test("unbound PTC tool diagnostics distinguish non-bridged top-level tools and m
     "Tool 'glob' is denied by the current execution surface",
   )
 })
+
+test("run_script code parameter schema explicitly documents console.log", async () => {
+  const initialized = await RunScriptTool.init({})
+  const codeDescription = initialized.parameters.shape.code.description
+  expect(codeDescription).toContain("console.log")
+})

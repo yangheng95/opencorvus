@@ -83,9 +83,25 @@
 4. **Bug #4（高频工具失败）：`artifact_search` 与 `artifact_read` 在 `tool-manifest.ts` 误标为 `ptcAccess: "readonly"`，导致在 `run_script` 内获取的 `al_*` / `ar_*` 引用被下游 `artifact_read` / `artifact_select` 100% 拒绝**
    - **现象**：`obsidian-bastion` 4 路并行工人合计产生 20+ 次 `Artifact read reference is not backed by complete persisted reads` / `Artifact locator reference is not a prior persisted catalog or snapshot fact` 错误。
    - **根因**：`artifact-read-facts.ts:129` 与 `artifact-provenance-facts.ts:250,370` 仅承认当前物理轮次中顶层持久化的 `artifact_search` / `artifact_read` 工具调用记录作为有效溯源凭据；将二者暴露给 `run_script` 会产生永远无法通过校验的伪引用。
-   - **修复**：在 `packages/opencorvus/src/tool/tool-manifest.ts` 将 `artifact_search` 与 `artifact_read` 收口为 `ptcAccess: "none"`（与 `artifact_select` / `artifact_snapshot` / `artifact_publish` / `read_agent_message` 一致），并在 `run-script-result-integrity.test.ts` 补充正向测试。
+   - **修复**：在 `packages/opencorvus/src/tool/tool-manifest.ts` 将 `artifact_search` 与 `artifact_read` 收口为 `ptcAccess: "none"`（与 `artifact_select` / `artifact_snapshot` / `artifact_publish` / `read_agent_message` 一致），并在 `run-script-result-integrity.test.ts` 补充正向测试（已提交 `5dfc9aa83`）。
+5. **Bug #5（高影响 / 跨 DPI 与附加浏览器视口失真）：`browser_session` 在 `attached_chrome` / `cdp_endpoint` 下忽略请求的 `viewport` 却伪报目标视口，且 `browser_observe` / `browser_act` 截图使用设备像素比例（Windows 150% DPI / macOS Retina）并伪报 PNG 尺寸，导致 `browser_preview_capture_interaction_state` 尺寸校验失败**
+   - **现象**：`obsidian-bastion` 的 `visual-qa`（`ses_hO3DpZcofbEz2Fn1tnOg`）调用 `browser_session(action="open", mode="attached_chrome", viewport={width:1440, height:900})` 后收到伪报的 `viewport: 1440x900`，随后 `browser_observe(..., screenshot: true)` 也伪报 `screenshot: 1440x900`，但实际落盘 PNG 却是 `1878×1917`（实际窗口 CSS 尺寸 `1252×1278` × Windows 1.5× DPI），导致 `browser_preview_capture_interaction_state` 报错 `Browser interaction screenshot is 1878x1917, expected persisted viewport 1440x900`，迫使审验代理改用失真的 `1878×1917` 视口绕过。
+   - **根因**：
+     1. `packages/opencorvus/src/browser-use/worker-entry.ts` 的 `openTab` 在 `!session.ownsContext`（`attached_chrome` / `cdp_endpoint`）分支既未对新开的受管标签页应用 `page.setViewportSize(...)`，也未测量真实窗口 CSS 视口，而是直接硬填 `params.viewport ?? DEFAULT_VIEWPORT` 并在回执中伪报；
+     2. `isolated` 模式的 `browser.newContext` 未显式传 `deviceScaleFactor: 1`，且 `captureViewportScreenshot` 调用 `page.screenshot(...)` 时未传 `scale: "css"`（Playwright 默认 `scale: "device"`，在 HiDPI 下输出物理像素图，既破坏 `browser_preview` 1:1 视口校验，也使截图坐标与 `browser_act` CSS 点击坐标失配）；
+     3. `captureViewportScreenshot` 与 `packages/opencorvus/src/browser-use/service.ts` 的 `persistScreenshot` 均未从真实 PNG 字节的 IHDR 头解析宽高，直接回填猜测值。
+   - **修复**：
+     - `packages/opencorvus/src/browser-use/execution.ts`：新增无依赖 PNG IHDR 尺寸解析函数 `parsePngDimensions()`，并将视口配置统一收敛为 `configureTabViewport()`——`isolated` 继承上下文或按页覆写并严格校验；`attached_chrome`/`cdp_endpoint` 显式传 `viewport` 时仅对该受管标签页应用并校验 `setViewportSize`（不改变用户窗口或其他标签页），未传时则读取真实 CSS 视口，绝不伪造默认值；
+     - `packages/opencorvus/src/browser-use/worker-entry.ts`：在 `newContext` 显式传入 `deviceScaleFactor: 1`，在 `captureViewportScreenshot` 传入 `scale: "css"` 并以 `parsePngDimensions(buffer)` 回报真实 PNG 像素尺寸；附加会话记住 `open` 显式指定的 `viewport` 供 `new_tab` 继承；
+     - `packages/opencorvus/src/browser-use/service.ts`：`persistScreenshot` 直接从落盘 PNG 字节解析真实像素尺寸；
+     - `packages/opencorvus/src/browser-use/tools.ts`：同步更新 `browser_session` 工具说明以匹配统一契约；
+     - **验证**：`browser-use-contract.test.ts` 新增 `attached_chrome` 视口配置与 PNG 实际尺寸持久化正向测试，**45/45** 通过，并用真实 Windows 150% DPI Chrome 实测验证 `attached_chrome` 下 `1440×900` 视口与 CSS 截图精确输出 `1440×900` PNG。
+6. **Bug #6（中影响 / 高频脚本报错）：`run_script` 的 `code` 参数描述写作 `"return JSON or log"`，误导模型调用未定义的裸函数 `log(...)`**
+   - **现象**：`obsidian-bastion` 3 名独立 `implementation-engineer` 工人均在 `run_script` 中调用 `log(...)` 触发 `PTC run_script failed: ReferenceError: 'log' is not defined`。
+   - **根因**：`packages/opencorvus/src/tool/run-script-worker.ts:796` 仅暴露 `globalThis.console.log`，但 `packages/opencorvus/src/tool/run-script.ts:107` 的参数说明写成 `"; return JSON or log"`。
+   - **修复**：将 `packages/opencorvus/src/tool/run-script.ts:107` 更新为 `"; return a value or use console.log(...)"`，并在 `run-script-result-integrity.test.ts` 补充正向契约测试（**26/26** 通过，模块拓扑与严格类型检查全绿）。
 
-### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中 · T+25m）
-- **实时遥测（T+25m）**：12 会话 / 251 轮 / 19.14M input tokens / **KV Cache 命中率 93.6%**（各 `implementation-engineer` 达 **95.5%–96.4%**，远超旧基线 87.2%）、**0 消息报错**；原生 `browser_session`/`browser_observe`/`browser_act`/`browser_eval`（得益于 Bug #1 修复）已实测 0 报错运行；主控正在整合 4 路并行提交（首笔核心提交 `0e0648c` 已并入 `master`）。
+### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中）
+- **实时进展**：4 路并行模块已整合到 `master` 并通过构建与首轮测试；`test-engineer` 抓出 `Striker` 近战攻击缺陷并已交由原模块所有者修复；首轮可见 Chrome `visual-qa`（`ses_hO3DpZcofbEz2Fn1tnOg`，60 轮、96.6% KV Cache、0 压缩）已完成 10 组真实交互抓图并检出视觉阻塞项，正在驱动下一轮修复收口。累计遥测 15 会话 / 501 轮 / **KV Cache 94.9%**（旧官网基线 87.2%）、**0 消息报错**、**0 压缩**。
 
 

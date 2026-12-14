@@ -12,7 +12,7 @@ import {
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
-import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
+import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
@@ -164,18 +164,93 @@ describe("Next-Gen Native Browser Use contract", () => {
     }
     const first = createPage(1366, 950)
     const custom = createPage(1366, 950)
-    expect(await configureIsolatedTabViewport(first)).toEqual({ width: 1366, height: 950 })
-    expect(await configureIsolatedTabViewport(custom, { width: 1024, height: 768 })).toEqual({ width: 1024, height: 768 })
+    expect(await configureTabViewport(first, { required: true })).toEqual({ width: 1366, height: 950 })
+    expect(await configureTabViewport(custom, { requested: { width: 1024, height: 768 }, required: true })).toEqual({ width: 1024, height: 768 })
     expect(custom.viewportSize()).toEqual({ width: 1024, height: 768 })
-    expect(await configureIsolatedTabViewport(createPage(1366, 950))).toEqual({ width: 1366, height: 950 })
-    expect(await configureIsolatedTabViewport(createPage(1440, 900))).toEqual({ width: 1440, height: 900 })
+    expect(await configureTabViewport(createPage(1366, 950), { required: true })).toEqual({ width: 1366, height: 950 })
+    expect(await configureTabViewport(createPage(1440, 900), { required: true })).toEqual({ width: 1440, height: 900 })
+  })
+
+  test("attached tab sizing applies explicit viewports and otherwise measures the live CSS viewport", async () => {
+    let applied: { width: number; height: number } | null = null
+    const attached = {
+      viewportSize: () => applied,
+      setViewportSize: async (value: { width: number; height: number }) => { applied = value },
+      evaluate: async <T,>() => ({ width: 1252, height: 1278 }) as T,
+    }
+    expect(await configureTabViewport(attached, { required: false })).toEqual({ width: 1252, height: 1278 })
+    expect(applied).toBeNull()
+    expect(await configureTabViewport(attached, { requested: { width: 1440, height: 900 }, required: false })).toEqual({
+      width: 1440,
+      height: 900,
+    })
+    expect(applied).toEqual({ width: 1440, height: 900 })
   })
 
   test("an unconfirmed tab size reports the requested and actual viewport", async () => {
     const page = { viewportSize: () => ({ width: 1366, height: 950 }), setViewportSize: async () => {} }
-    await expect(configureIsolatedTabViewport(page, { width: 1024, height: 768 })).rejects.toMatchObject({
+    await expect(configureTabViewport(page, { requested: { width: 1024, height: 768 }, required: true })).rejects.toMatchObject({
       code: "BROWSER_WORKER_ERROR",
       details: { requested: { width: 1024, height: 768 }, actual: { width: 1366, height: 950 } },
+    })
+  })
+
+  test("screenshot persistence reports actual PNG pixel dimensions from the captured bytes", async () => {
+    const pngHeader = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d,
+      0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x05, 0xa0, // width = 1440
+      0x00, 0x00, 0x03, 0x84, // height = 900
+      0x08, 0x06, 0x00, 0x00, 0x00,
+    ])
+    expect(parsePngDimensions(pngHeader)).toEqual({ width: 1440, height: 900 })
+
+    await using tmp = await tmpdir()
+    await Instance.provide({
+      directory: tmp.path,
+      async fn() {
+        const host = new class extends BrowserRuntimeHost {
+          override async request() {
+            return {
+              session_id: "bs_png",
+              tab_id: "tab_1",
+              active: true,
+              url: "http://127.0.0.1:4173/app",
+              origin: "http://127.0.0.1:4173",
+              title: "App",
+              text_status: "read",
+              text: "Loaded",
+              truncated: false,
+              screenshot: {
+                dataBase64: pngHeader.toString("base64"),
+                width: 1280,
+                height: 800,
+                mimeType: "image/png",
+                url: "http://127.0.0.1:4173/app",
+              },
+            }
+          }
+        }()
+        host.registerSessionOwnership("bs_png", "owner", "session:owner", { mode: "attached_chrome" })
+        const service = new BrowserUseService(host)
+        try {
+          const result = await service.observe(
+            "owner",
+            BrowserObserveParamsSchema.parse({ session_id: "bs_png", mode: "text", screenshot: true }),
+            { config: {}, sourceToolPartID: "prt_1" },
+          )
+          const header = JSON.parse(result.output.split("\n\n")[0]!)
+          expect(header.screenshot).toMatchObject({ width: 1440, height: 900 })
+          expect(header.browser_screenshot_source.screenshot).toMatchObject({ width: 1440, height: 900 })
+          expect((result.metadata.browser as { screenshot?: { width: number; height: number } }).screenshot).toMatchObject({
+            width: 1440,
+            height: 900,
+          })
+        } finally {
+          await host.dispose()
+        }
+      },
     })
   })
 

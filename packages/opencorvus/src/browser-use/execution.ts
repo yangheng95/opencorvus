@@ -11,20 +11,62 @@ import {
   type BrowserWorkerRequest,
 } from "./protocol"
 
-// A fresh isolated page already inherits the context's viewport. Only an
-// explicit override belongs to this page, and it must apply before navigation.
-export async function configureIsolatedTabViewport(
-  page: Pick<Page, "viewportSize" | "setViewportSize">,
-  override?: BrowserSessionParams["viewport"],
-) {
-  if (override) await page.setViewportSize(override)
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
+
+export function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } | undefined {
+  if (bytes.byteLength < 24) return undefined
+  for (let i = 0; i < PNG_SIGNATURE.length; i++) {
+    if (bytes[i] !== PNG_SIGNATURE[i]) return undefined
+  }
+  // IHDR chunk immediately follows the 8-byte signature and 4-byte chunk length.
+  if (bytes[12] !== 0x49 || bytes[13] !== 0x48 || bytes[14] !== 0x44 || bytes[15] !== 0x52) return undefined
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const width = view.getUint32(16, false)
+  const height = view.getUint32(20, false)
+  if (width <= 0 || height <= 0) return undefined
+  return { width, height }
+}
+
+// A fresh isolated page already inherits the context's viewport. Explicit
+// viewports apply per-tab before navigation in both isolated and attached
+// modes, while unconfigured attached tabs report their live CSS viewport.
+export async function configureTabViewport(
+  page: Pick<Page, "viewportSize" | "setViewportSize"> & {
+    evaluate?: <T>(fn: () => T) => Promise<T>
+  },
+  options: {
+    requested?: BrowserSessionParams["viewport"]
+    required: boolean
+  },
+): Promise<{ width: number; height: number } | undefined> {
+  const { requested, required } = options
+  if (requested) await page.setViewportSize(requested)
   const viewport = page.viewportSize()
-  if (!viewport || (override && (viewport.width !== override.width || viewport.height !== override.height))) {
+  if (requested) {
+    if (!viewport || viewport.width !== requested.width || viewport.height !== requested.height) {
+      throw new BrowserUseError("BROWSER_WORKER_ERROR", "Tab viewport could not be established.", {
+        requested,
+        actual: viewport,
+      })
+    }
+    return viewport
+  }
+  if (viewport) return viewport
+  if (required) {
     throw new BrowserUseError("BROWSER_WORKER_ERROR", "Isolated tab viewport could not be established.", {
-      requested: override, actual: viewport,
+      requested,
+      actual: viewport,
     })
   }
-  return viewport
+  if (!page.evaluate) return undefined
+  const measured = await page
+    .evaluate(() => ({
+      width: Math.round(window.innerWidth),
+      height: Math.round(window.innerHeight),
+    }))
+    .catch(() => undefined)
+  if (measured && measured.width > 0 && measured.height > 0) return measured
+  return undefined
 }
 
 // Chromium exposes a tab-strip target separately from the page target.

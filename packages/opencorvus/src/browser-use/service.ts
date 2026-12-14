@@ -24,6 +24,7 @@ import {
   type BrowserSessionParams,
   type BrowserUseConfig,
 } from "./protocol"
+import { parsePngDimensions } from "./execution"
 import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } from "./security"
 import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 
@@ -92,14 +93,15 @@ type BrowserScreenshot = { dataBase64: string; width: number; height: number; mi
 
 async function persistScreenshot(raw: BrowserScreenshot): Promise<BrowserScreenshotMaterialized> {
   const bytes = Buffer.from(raw.dataBase64, "base64")
+  const dimensions = parsePngDimensions(bytes)
   const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", { generatedStem: "browser" })
   return {
     attachmentUrl: ref.url,
     sha: ref.sha,
     mime: "image/png",
     filename: ref.filename,
-    width: raw.width,
-    height: raw.height,
+    width: dimensions?.width ?? raw.width,
+    height: dimensions?.height ?? raw.height,
     url: raw.url,
   }
 }
