@@ -12,6 +12,7 @@ import {
   isExecutionCancellationError,
   type ExecutionCancellationOrigin,
 } from "./prompt/cancellation"
+import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
 
@@ -21,7 +22,11 @@ export namespace SessionInboxRunner {
   const activeDrains = new Map<string, Promise<void>>()
 
   export function isDraining(sessionID: string) {
-    return activeDrains.has(sessionID)
+    if (activeDrains.has(sessionID)) return true
+    if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID)) return false
+    // A peer may have accepted the wake but not yet created an assistant row.
+    const peer = SessionPromptOwner.current(sessionID)
+    return Boolean(peer?.inbox_wake_seq && SessionPromptOwner.observation(peer) !== "dead_or_reused")
   }
 
   /**
@@ -150,8 +155,9 @@ export namespace SessionInboxRunner {
       if (phase === "closing") {
         // A closing owner cannot consume a standby notification. Replay on release.
         SessionInbox.latchPostCancelWake(sessionID)
-      } else if (phase === "absent" && !SessionInbox.isSessionActive(sessionID)) {
-        scheduleDrain(sessionID, directory)
+      } else if (phase === "absent") {
+        const peer = SessionPromptOwner.observeCurrent(sessionID)
+        if (!peer || peer.observation === "dead_or_reused") scheduleDrain(sessionID, directory)
       } else {
         const owner = SessionPromptState.promptOwner(sessionID)
         if (owner) SessionStatus.markContinuingPromptGeneration(sessionID, owner)
@@ -180,7 +186,7 @@ export namespace SessionInboxRunner {
   } {
     const { directory, wakeup = true, admitNew, ...submission } = input
     const deferWake = wakeup && SessionPromptState.promptPhase(input.sessionID, directory) === "closing"
-    const result = SessionInbox.enqueue(submission, { deferSteer: deferWake, admitNew })
+    const result = SessionInbox.enqueue(submission, { wakeup, deferSteer: deferWake, admitNew })
 
     // A transport replay acknowledges the original submission. A later Stop
     // still owns the queue, including while its prompt is being released.
@@ -197,12 +203,10 @@ export namespace SessionInboxRunner {
     view: SessionInbox.View
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    if (!SessionInbox.hasPending(input.sessionID)) {
-      SessionInbox.afterCommit(() => SessionInbox.clearPostCancelWakeLatch(input.sessionID))
-      return { resumed: false, view: SessionInbox.view(input.sessionID) }
-    }
-    wakeAfterCommit(input.sessionID, input.directory, "resume")
-    return { resumed: true, view: SessionInbox.view(input.sessionID, { activeExecution: true }) }
+    const result = SessionInbox.requestResume(input.sessionID)
+    if (result.resumed) wakeAfterCommit(input.sessionID, input.directory, "resume")
+    else SessionInbox.afterCommit(() => SessionInbox.clearPostCancelWakeLatch(input.sessionID))
+    return result
   }
 
   /**

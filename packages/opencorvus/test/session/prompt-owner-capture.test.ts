@@ -134,6 +134,7 @@ test("prompt owner acquisition reobserves a changed exact authority before decid
       }
       const second = {
         ...first,
+        inbox_wake_seq: 0,
         generation: Identifier.ascending("call"),
         owner_process_instance_id: `current-${processOwner.processInstanceID}`,
         owner_occurrence_id: Identifier.ascending("call"),

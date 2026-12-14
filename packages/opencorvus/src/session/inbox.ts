@@ -10,6 +10,7 @@ import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
   SessionInboxEventTable,
   SessionInboxItemTable,
+  SessionPromptOwnerTable,
   SessionTable,
   type SessionInboxEventKind,
   type SessionInboxLane,
@@ -311,7 +312,7 @@ export namespace SessionInbox {
     })
   }
 
-  type Position = Pick<Entry, "id" | "lane" | "timeUpdated"> & { edit?: PartInput[] }
+  type Position = Pick<Entry, "id" | "lane" | "timeUpdated"> & { enqueueSeq: number; edit?: PartInput[] }
 
   type QueueEvent = Pick<typeof SessionInboxEventTable.$inferSelect, "seq" | "kind" | "payload" | "time_created"> & {
     enqueuedID: string | null
@@ -343,7 +344,7 @@ export namespace SessionInbox {
         if (!itemID) return
         const lane: Lane = payload.lane === "next_step" ? "next_step" : "next_turn"
         if (nextTurn.some((e) => e.id === itemID) || nextStep.some((e) => e.id === itemID)) return
-        const entry = { id: itemID, lane, timeUpdated: event.time_created }
+        const entry = { id: itemID, lane, enqueueSeq: event.seq, timeUpdated: event.time_created }
         if (lane === "next_step") nextStep.push(entry)
         else nextTurn.push(entry)
         break
@@ -582,13 +583,13 @@ export namespace SessionInbox {
     return Database.use((db) => {
       const events = readEvents(db, sessionID, ne(SessionInboxEventTable.kind, "edited"))
       const { nextTurn, nextStep, activeClaim } = readPositions(db, sessionID, events)
-      return { pending: nextTurn.length + nextStep.length, steers: nextStep.length, activeClaim }
+      return { nextTurn, nextStep, activeClaim }
     })
   }
 
   export function pendingCount(sessionID: string, options?: { includeClaim?: boolean }): number {
-    const { pending, activeClaim } = membership(sessionID)
-    return pending + (options?.includeClaim && activeClaim ? activeClaim.items.length : 0)
+    const { nextTurn, nextStep, activeClaim } = membership(sessionID)
+    return nextTurn.length + nextStep.length + (options?.includeClaim && activeClaim ? activeClaim.items.length : 0)
   }
 
   export function hasPending(sessionID: string, options?: { includeClaim?: boolean }): boolean {
@@ -596,12 +597,44 @@ export namespace SessionInbox {
   }
 
   export function hasPendingNextStep(sessionID: string): boolean {
-    return membership(sessionID).steers > 0
+    return membership(sessionID).nextStep.length > 0
+  }
+
+  function requestWake(db: Database.TxOrDb, queue: Queue) {
+    db.update(SessionPromptOwnerTable).set({ inbox_wake_seq: queue.revision })
+      .where(eq(SessionPromptOwnerTable.session_id, queue.sessionID)).run()
+  }
+
+  /** Only an explicit wake issued to this physical owner can leave standby.
+   * Later passive inputs must not inherit an already satisfied request. */
+  export function shouldWakeFromStandby(sessionID: string, signal: AbortSignal): boolean {
+    const owner = SessionPromptOwner.current(sessionID)
+    if (!owner?.inbox_wake_seq || SessionPromptState.promptOwner(sessionID) !== signal ||
+      SessionPromptState.localOwnerGeneration(sessionID, owner.directory) !== owner.generation) return false
+    const { nextTurn, nextStep } = membership(sessionID)
+    const requested = (item: Position) => item.enqueueSeq <= owner.inbox_wake_seq
+    if (nextTurn.some(requested) || nextStep.some(requested)) return true
+    // A concurrent, newer wake must survive this owner's return to standby.
+    const table = SessionPromptOwnerTable
+    Database.immediateTransaction((db) => db.update(table).set({ inbox_wake_seq: 0 }).where(and(
+      eq(table.session_id, sessionID), eq(table.generation, owner.generation), eq(table.inbox_wake_seq, owner.inbox_wake_seq),
+    )).run())
+    return false
+  }
+
+  export function requestResume(sessionID: string) {
+    const active = isSessionActive(sessionID)
+    return Database.immediateTransaction((db) => {
+      const queue = readPositions(db, sessionID)
+      const resumed = queue.nextStep.length + queue.nextTurn.length > 0
+      if (resumed) requestWake(db, queue)
+      return { resumed, view: buildViewInTransaction(db, materialize(db, queue), resumed || active) }
+    })
   }
 
   export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
 
-  export function enqueue(rawInput: EnqueueInput, options?: { deferSteer?: boolean; admitNew?: NewItemAdmission }): {
+  export function enqueue(rawInput: EnqueueInput, options?: { wakeup?: boolean; deferSteer?: boolean; admitNew?: NewItemAdmission }): {
     item: Entry
     view: View
     deduplicated: boolean
@@ -685,6 +718,7 @@ export namespace SessionInbox {
       if (deferred) {
         appendEvent(db, queue, "moved", { itemID, toIndex: queue.nextTurn.length }, now)
       }
+      if (options?.wakeup !== false) requestWake(db, queue)
       const updated = materialize(db, queue)
       const list = input.lane === "next_step" && !deferred ? updated.nextStep : updated.nextTurn
       const position = list.findIndex((entry) => entry.id === itemID)
@@ -696,7 +730,7 @@ export namespace SessionInbox {
         position,
       }
     })
-    if (!result.deduplicated) publishView(result.view, true)
+    if (!result.deduplicated) publishView(result.view, options?.wakeup !== false)
     return result
   }
 
@@ -855,6 +889,7 @@ export namespace SessionInbox {
         })
       }
       appendEvent(db, current, "promoted", { itemID: input.itemID })
+      requestWake(db, current)
       const updated = materialize(db, current)
       const promoted = updated.nextStep.find((entry) => entry.id === input.itemID)!
       return { item: promoted, view: buildViewInTransaction(db, updated, active) }

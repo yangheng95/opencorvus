@@ -171,12 +171,53 @@ test("following a waking steer covers startup and standby through the final assi
         expect(live).toEqual(replay)
         expect(await port.snapshot()).toMatchObject({ busy: false, latestSeq: live.at(-1)!.seq, pendingInboxCount: 0 })
       }
-      expect(provider.promptRequests()).toHaveLength(2)
+      const parked = await port.submit({ type: "steer", text: "on request", lane: "next_turn", wakeup: false, model })
+      expect(parked.detail).toMatchObject({ view: { parked: true } })
+      const standby = await port.snapshot()
+      expect(standby).toMatchObject({ pendingInboxCount: 1, busy: false })
+      expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
+      const resumed = SessionInboxRunner.resumeParked({ sessionID: session.id, directory: session.directory })
+      expect(resumed).toMatchObject({ resumed: true, view: { nextTurn: [{ textPreview: "on request" }] } })
+      const events = await Array.fromAsync(port.events({
+        afterSeq: standby.latestSeq, follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(30_000),
+      }))
+      expect(events.at(-1)?.kind).toBe("assistant_turn")
+      expect(provider.promptRequests()).toHaveLength(3)
+      expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
     } finally {
       clearInterval(release)
     }
   })
 }, 90_000)
+
+test("an old wake stops at its submitted revision and cannot follow a new owner", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Wake scope" })
+      const target = { sessionID, directory: project.path }
+      const owner = SessionPromptState.start(sessionID, project.path)!
+      try {
+        const first = SessionInboxRunner.enqueueAndWake({ ...target, parts: [{ type: "text", text: "original" }] })
+        expect(SessionInbox.shouldWakeFromStandby(sessionID, owner)).toBe(true)
+        SessionInbox.remove({ sessionID, itemID: first.item.id })
+        const queued = SessionInboxRunner.enqueueAndWake({
+          ...target, parts: [{ type: "text", text: "wait for resume" }], wakeup: false,
+        })
+        SessionInbox.shouldWakeFromStandby(sessionID, owner)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_wake_seq: 0 })
+        expect(SessionInboxRunner.resumeParked(target).view.revision).toBe(queued.view.revision)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ inbox_wake_seq: queued.view.revision })
+      } finally {
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+      using next = holdPromptOwner(sessionID)
+      expect(SessionPromptOwner.current(sessionID)).toMatchObject({ generation: next.generation, inbox_wake_seq: 0 })
+      expect(SessionInbox.view(sessionID)).toMatchObject({ nextTurn: [{ textPreview: "wait for resume" }], parked: true })
+    },
+  })
+})
 
 test("an owner change during preparation returns the original batch for the successor", async () => {
   await withInboxModel(async (model) => {

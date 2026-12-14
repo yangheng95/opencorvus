@@ -302,7 +302,10 @@ function renderIndex(
 
 function renderTable(table: unknown) {
   const config = getTableConfig(table as never)
-  const definitions: string[] = config.columns.map(renderColumn)
+  // Version 1 is immutable. Columns delivered by ALTER TABLE are appended
+  // below for both new databases and upgrades.
+  const definitions = config.columns.filter((column) => column !== ApplicationSchema.SessionPromptOwnerTable.inbox_wake_seq)
+    .map(renderColumn)
 
   for (const primaryKey of config.primaryKeys) {
     definitions.push(`PRIMARY KEY (${primaryKey.columns.map((column) => quoteIdentifier(column.name)).join(", ")})`)
@@ -4823,4 +4826,6 @@ export const MESSAGE_ACTIVATION_INDEX_DDL = `CREATE INDEX IF NOT EXISTS message_
   ON message (json_extract(data, '$.activationID'))
   WHERE json_extract(data, '$.activationID') IS NOT NULL;`
 
-export const SCHEMA_DDL = `${OCV2_BASELINE_DDL}\n\n${MESSAGE_ACTIVATION_INDEX_DDL}`
+export const INBOX_WAKE_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(ApplicationSchema.SessionPromptOwnerTable.inbox_wake_seq)};`
+
+export const SCHEMA_DDL = [OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL].join("\n\n")

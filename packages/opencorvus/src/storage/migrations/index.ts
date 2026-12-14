@@ -1,4 +1,4 @@
-import { MESSAGE_ACTIVATION_INDEX_DDL, OCV2_BASELINE_DDL } from "../ddl"
+import { INBOX_WAKE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, OCV2_BASELINE_DDL } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
 
 /**
@@ -10,4 +10,5 @@ import type { SchemaMigration } from "../schema-migration"
 export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 1, name: "Clean OCV2 SQLite baseline", ddl: OCV2_BASELINE_DDL },
   { version: 2, name: "Index task activation messages", sql: MESSAGE_ACTIVATION_INDEX_DDL },
+  { version: 3, name: "Scope inbox wake requests to the current prompt owner", sql: INBOX_WAKE_DDL },
 ]

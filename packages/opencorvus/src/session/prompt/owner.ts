@@ -117,6 +117,7 @@ export namespace SessionPromptOwner {
     observation: "exact_live" | "dead_or_reused" | "unknown_live"
   }
 
+  // The wake cursor advances within a generation and is not part of its identity.
   function sameAuthority(left: Authority | undefined, right: Authority | undefined): boolean {
     if (!left || !right) return left === right
     return (
@@ -429,6 +430,7 @@ export namespace SessionPromptOwner {
           owner_process_instance_id: owner.processInstanceID,
           owner_occurrence_id: owner.occurrenceID,
           time_acquired: Date.now(),
+          inbox_wake_seq: 0,
         }
         db.insert(SessionPromptOwnerTable).values(authority).run()
         return { acquired: true as const, authority }

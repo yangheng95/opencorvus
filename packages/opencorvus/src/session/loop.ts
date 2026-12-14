@@ -2399,7 +2399,7 @@ export namespace SessionLoop {
               (currentControlLease("session_control", options.ignoredActionableControlID)?.expires_at ?? 0) <=
                 Date.now())) ||
           (options?.ignoredActionableControlID === undefined &&
-            (MessageStore.hasPendingInput(sessionID) || SessionInbox.hasPending(sessionID))) ||
+            (MessageStore.hasPendingInput(sessionID) || SessionInbox.shouldWakeFromStandby(sessionID, abort))) ||
           SessionControl.pending(sessionID).some(
             (control) => isActionableSessionControl(control) && control.id !== options?.ignoredActionableControlID,
           ) ||

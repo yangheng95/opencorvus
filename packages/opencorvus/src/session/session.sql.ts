@@ -443,6 +443,7 @@ export const SessionPromptOwnerTable = sqliteTable(
     owner_process_instance_id: text().notNull(),
     owner_occurrence_id: text().notNull(),
     time_acquired: integer().notNull(),
+    inbox_wake_seq: integer().notNull().default(0),
   },
   (table) => [index("session_prompt_owner_project_idx").on(table.project_id)],
 )
