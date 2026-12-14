@@ -3,6 +3,8 @@ import { Server } from "../../src/server/server"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { Instance } from "../../src/project/instance"
 import { Config } from "../../src/config/config"
+import { CapabilityRules } from "../../src/capability/rules"
+import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { ConversationCapability } from "../../src/conversation/capability"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
 import { BROWSER_USE_TOOL_IDS } from "../../src/browser-use/protocol"
@@ -100,6 +102,41 @@ describe("native conversation capability routes", () => {
       },
     })
   }, 90_000)
+
+  test("live MCP edits require an existing connection even when its name was once built in", async () => {
+    await using project = await memoryProject()
+    const headers = { "content-type": "application/json", "x-opencorvus-directory": project.path }
+    const patch = (path: string, input: unknown) => Server.App().request(path, {
+      method: "PATCH", headers, body: JSON.stringify(input),
+    })
+    const assign = (ref: string) => patch("/work/capability", { kind: "mcp_server", ref, state: "disabled" })
+    const missing = await assign("browser")
+    expect(missing.status).toBe(400)
+    expect(await missing.json()).toMatchObject({
+      data: { message: "work mcp_servers references an unknown MCP server: browser" },
+    })
+    const connection = { type: "local", command: ["vendor", "serve"], enabled: false }
+    expect((await patch("/config", { mcp: { computer: connection } })).status).toBe(200)
+    expect((await assign("computer")).status).toBe(200)
+    const conflict = await patch("/config", { mcp: { computer: null } })
+    expect(conflict.status).toBe(400)
+    expect(await conflict.json()).toMatchObject({
+      data: { message: "work mcp_servers references an unknown MCP server: computer" },
+    })
+    expect(await Config.snapshotForProject(project.path)).toMatchObject({
+      mcp: { computer: connection }, primary_assistant_capabilities: { work: { mcp_servers: { disabled: ["computer"] } } },
+    })
+    const removed = await patch("/config", {
+      mcp: { computer: null }, primary_assistant_capabilities: { work: { mcp_servers: { disabled: [] } } },
+    })
+    expect(removed.status).toBe(200)
+    const current = await Config.snapshotForProject(project.path)
+    expect(current.primary_assistant_capabilities?.work?.mcp_servers?.disabled).toEqual([])
+    const agent = await PrimaryAssistantRegistry.get("work", { config: current })
+    for (const tool of ["browser_observe", "computer_observe"]) {
+      expect(CapabilityRules.evaluate(tool, "*", agent.permission).action).toBe("allow")
+    }
+  }, 60_000)
 
   test("persists explicit project-owned Work MCP assignments", async () => {
     await using project = await memoryProject()

@@ -35,6 +35,7 @@ import { Glob } from "../util/glob"
 import { PackageRegistry } from "@/bun/registry"
 import { proxied } from "@/util/proxied"
 import { ConfigPaths } from "./paths"
+import { ConfigCandidateValidationError } from "./candidate-error"
 import { Filesystem } from "@/util/filesystem"
 import { ChannelCatalog, buildChannelSchema } from "@/channel/catalog"
 import { Lock } from "@/util/lock"
@@ -70,6 +71,7 @@ export namespace Config {
   const log = Log.create({ service: "config" })
   type LoadStateOptions = {
     readOnly?: boolean
+    inspectProjectSource?: boolean
     directory?: string
     worktree?: string
     projectFileOverride?: {
@@ -415,6 +417,7 @@ export namespace Config {
     // 6) Inline config (OPENCORVUS_CONFIG_CONTENT)
     // Managed config directory is enterprise-only and always overrides everything above.
     let result: Info = Info.parse({})
+    let projectSource: Source = {}
     for (const [key, value] of Object.entries(auth)) {
       if (value.type === "wellknown") {
         process.env[value.key] = value.token
@@ -492,10 +495,9 @@ export namespace Config {
         const filepath = await ConfigPaths.assertCanonicalDirectory(dir)
         const projectOwnedSource = isExactProjectConfigDir ? "project" : "non-project"
         log.debug(`loading config from ${filepath}`)
-        result = mergeConfigConcatArrays(
-          result,
-          await loadStateFile(filepath, { ...loadOptions, projectOwnedSource, base: result }),
-        )
+        const layer = await loadStateFile(filepath, { ...loadOptions, projectOwnedSource, base: result })
+        if (isExactProjectConfigDir && options.readOnly) projectSource = layer
+        result = mergeConfigConcatArrays(result, layer)
         // to satisfy the type checker
         result.agent ??= {}
         result.plugin ??= []
@@ -562,6 +564,12 @@ export namespace Config {
     result.plugin = deduplicatePlugins(result.plugin ?? [])
     result = parseEffectiveConfig(result, managedFile)
 
+    // Credential settlement needs the file's definitions even when this runtime ignores the project layer.
+    if (options.inspectProjectSource && !canonicalProjectFile) {
+      const filepath = await ConfigPaths.assertCanonicalProject(directory, worktree)
+      projectSource = await loadStateFile(filepath, { ...loadOptions, projectOwnedSource: "project", base: result })
+    }
+
     // NOTE: first-load auto-write of resolved config to the project directory
     // was removed (spec §6-2, rule 7/8). It wrote `result.model ??= DEFAULT_MODEL`
     // AND a frozen copy of the global-merged config into the project file, so
@@ -573,6 +581,7 @@ export namespace Config {
 
     return {
       config: result,
+      projectSource,
       directories,
       deps,
       sourceRevisions: [...sourceRevisions.values()].sort((left, right) => left.path.localeCompare(right.path)),
@@ -2010,12 +2019,12 @@ export namespace Config {
   }
 
   // The old runtime registered both servers by default, even without a project entry.
-  function migrateBuiltinAssignments(source: Source, effective: Info) {
+  function migrateBuiltinAssignments(source: Source, base?: Info) {
     for (const agent of conversationAgents) {
       const domain = source.primary_assistant_capabilities?.[agent]?.mcp_servers
       if (!domain) continue
       for (const kind of legacyBuiltinKinds) {
-        if (Object.hasOwn(effective.mcp ?? {}, kind)) continue
+        if (source.mcp?.[kind] || base?.mcp?.[kind]) continue
         if (domain.enabled?.includes(kind)) domain.enabled = domain.enabled.filter((name) => name !== kind)
         if (!domain.disabled?.includes(kind)) continue
         domain.disabled = domain.disabled.filter((name) => name !== kind)
@@ -2035,8 +2044,13 @@ export namespace Config {
     // belongs to the actual layer merge, not the source's writable projection.
     const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value, base) : value
     const effective = parseEffectiveConfig(isRecord(migratedValue) ? mergeDeep(base, migratedValue) : migratedValue, source)
-    const declared = declaredValues(migratedValue, effective) as Source
-    migrateBuiltinAssignments(declared, effective)
+    return declaredValues(migratedValue, effective) as Source
+  }
+
+  // A candidate must validate its own references. Only existing documents can refer to retired defaults.
+  function parseStoredLayer(value: unknown, source: string, base?: Info) {
+    const declared = parseSourceLayer(value, source, base)
+    migrateBuiltinAssignments(declared, base)
     return declared
   }
 
@@ -2114,7 +2128,7 @@ export namespace Config {
 
     // Parse this exact snapshot, even if its migration just changed the file.
     // The enclosing source-revision check reloads any changed generation.
-    return parseSourceLayer(legacyCaps.config, source, loadOptions?.base)
+    return parseStoredLayer(legacyCaps.config, source, loadOptions?.base)
   }
   export const { JsonError, InvalidError } = ConfigPaths
 
@@ -2541,27 +2555,16 @@ export namespace Config {
     const worktree = await SkillReadDiagnostics.phase("config.snapshot.worktree", () =>
       Project.worktreeBoundary(resolvedDirectory),
     )
-    return readOnlyProjectSnapshot(resolvedDirectory, worktree, globalConfigOverride)
+    return structuredClone((await readOnlyProjectSnapshot(resolvedDirectory, worktree, globalConfigOverride)).config)
   }
 
   async function readOnlyProjectSnapshot(directory: string, worktree: string, globalConfigOverride?: Source) {
-    return structuredClone(
-      (
-        await loadState({
-          readOnly: true,
-          directory,
-          worktree,
-          ...(globalConfigOverride
-            ? {
-                globalFileOverride: {
-                  filepath: globalConfigFile(),
-                  config: globalConfigOverride,
-                },
-              }
-            : {}),
-        })
-      ).config,
-    ) as Info
+    return loadState({
+      readOnly: true,
+      directory,
+      worktree,
+      globalFileOverride: globalConfigOverride ? { filepath: globalConfigFile(), config: globalConfigOverride } : undefined,
+    })
   }
 
   export async function getGlobal() {
@@ -2576,19 +2579,7 @@ export namespace Config {
 
   /** Returns only the project-owned writable config, without inherited global values. */
   export async function getProject() {
-    const target = await assertCanonicalProjectConfig()
-    return withConfigGenerationRead(async () => {
-      while (true) {
-        const resolved = await loadState({ readOnly: true })
-        const source = await readSourceSnapshot(target)
-        const config = await loadSourceSnapshot(source, {
-          persistMigrations: false,
-          projectOwnedSource: "project",
-          base: resolved.config,
-        })
-        if (await sourceRevisionsAreCurrent([...resolved.sourceRevisions, source.revision])) return config
-      }
-    })
+    return withConfigGenerationRead(async () => (await loadState({ readOnly: true, inspectProjectSource: true })).projectSource)
   }
 
   async function resolveProjectCandidate(projectConfig: Source) {
@@ -2630,38 +2621,15 @@ export namespace Config {
   }
 
   export async function writeMcpConfigEntry(name: string, mcpConfig: Mcp, configPath: string) {
-    // A read-modify-write of the same file `writeConfigFile` owns, so it takes
-    // the same lock and replaces the file atomically. A global MCP write must
-    // first converge and own the Skill catalog: global config is part of a
-    // Skill replacement occurrence, so every global writer shares the exact
-    // catalog-owner -> config-file-owner order.
-    const write = () =>
-      withConfigFileLock(configPath, async () => {
-        const text = await Filesystem.readText(configPath).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT") return "{}"
-          throw error
-        })
-        let updated = applyEdits(
-          text,
-          modify(text, ["mcp", name], mcpConfig, {
-            formattingOptions: { tabSize: 2, insertSpaces: true },
-          }),
-        )
-        if (!parseConfig(updated, configPath).$schema) {
-          updated = applyEdits(
-            updated,
-            modify(updated, ["$schema"], CONFIG_SCHEMA_URL, {
-              formattingOptions: { tabSize: 2, insertSpaces: true },
-            }),
-          )
-        }
-        await Filesystem.writeAtomic(configPath, updated)
-      })
-    if (Filesystem.resolve(configPath) === Filesystem.resolve(globalConfigFile())) {
-      const { SkillManager } = await import("@/skill/manager")
-      await SkillManager.withCatalogMutationOwner(write)
+    const patch = { mcp: { [name]: mcpConfig } }
+    const target = Filesystem.resolve(configPath)
+    if (target === Filesystem.resolve(globalConfigFile())) {
+      await writeGlobalMutation(patch, "mcp")
     } else {
-      await write()
+      const directory = path.dirname(path.dirname(target))
+      if (ConfigPaths.projectFile(directory) !== target) throw new Error(`Invalid project MCP configuration path: ${configPath}`)
+      const { Instance } = await import("@/project/instance")
+      await Instance.provideProjectIdentity({ directory, fn: () => writeProjectPatch(patch, "mcp") })
     }
     return configPath
   }
@@ -2705,7 +2673,7 @@ export namespace Config {
 
   async function writeProjectPatch(
     patch: ProjectMergePatch | ((currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>),
-    literalField?: keyof Source,
+    literalField?: "mcp",
   ) {
     return withConfigMutationAuthority(async () => {
       const projectDirectory = ProjectInstanceContext.use().directory
@@ -2715,7 +2683,7 @@ export namespace Config {
       return writeConfigFile(target, patch, {
         literalField,
         resolve: resolveProjectCandidate,
-        async commit(merged, _appliedPatch, persist) {
+        async commit(merged, persist) {
           assertProjectOwnedConfigSource(merged, target, { projectOwnedSource: "project" })
           await state.reset()
           const before = structuredClone(await get())
@@ -2777,7 +2745,7 @@ export namespace Config {
 
   export async function updateProjectPatchAtomic(
     resolve: (currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>,
-    options?: { literalField: keyof Source },
+    options?: { literalField: "mcp" },
   ) {
     return writeProjectPatch(resolve, options?.literalField)
   }
@@ -2794,8 +2762,8 @@ export namespace Config {
     return !!value && typeof value === "object" && !Array.isArray(value)
   }
 
-  function patchJsonc(input: string, patch: unknown, path: string[] = []): string {
-    if (!isRecord(patch)) {
+  function patchJsonc(input: string, patch: unknown, path: string[] = [], literalField?: "mcp"): string {
+    if (!isRecord(patch) || (path.length === 2 && path[0] === literalField)) {
       // RFC 7396: a null value in the patch signals deletion of that key.
       // jsonc-parser's modify() removes the key when the value is undefined.
       if (patch === null) {
@@ -2825,7 +2793,7 @@ export namespace Config {
 
     return Object.entries(patch).reduce((result, [key, value]) => {
       if (value === undefined) return result
-      return patchJsonc(result, value, [...path, key])
+      return patchJsonc(result, value, [...path, key], literalField)
     }, input)
   }
 
@@ -3002,10 +2970,9 @@ export namespace Config {
     filepath: string,
     config: unknown | ((existing: Source) => unknown | Promise<unknown>),
     hooks: {
-      literalField?: keyof Source
+      literalField?: "mcp"
       resolve(source: Source): Promise<Info>
-      validate?(merged: Source, appliedPatch: unknown): Promise<void>
-      commit?(merged: Source, appliedPatch: unknown, persist: () => Promise<void>): Promise<void>
+      commit(merged: Source, persist: () => Promise<void>): Promise<void>
       onWritten?(merged: Source): Promise<void>
     },
   ) {
@@ -3020,19 +2987,17 @@ export namespace Config {
         throw new JsonError({ path: filepath }, { cause: err })
       })
 
-      const normalize = async (source: Source) => parseSourceLayer(source, filepath, await hooks.resolve(source))
       const authored = parseConfig(before, filepath)
-      const existing = await normalize(authored)
+      const existing = parseStoredLayer(authored, filepath, await hooks.resolve(authored))
       // A null patch must clear the migrated switch, including on the first edit.
       const canonical = canonicalBuiltinText(before, authored, existing)
       const appliedPatch = typeof config === "function" ? await config(existing) : config
       const literalField = hooks.literalField
-      const expectedLiteral = literalField === undefined
-        ? undefined
-        : mergeWithNullDelete(
-            await ConfigPaths.parseText(canonical, filepath),
-            JSON.parse(JSON.stringify(appliedPatch)),
-          )[literalField]
+      // A registration supplies a complete definition. Ordinary config patches still merge nested fields.
+      const expectedLiteral = literalField === undefined ? undefined : {
+        ...(await ConfigPaths.parseText(canonical, filepath) as Source)[literalField],
+        ...JSON.parse(JSON.stringify((appliedPatch as Source)[literalField])),
+      }
       const prepare = async (text: string) => {
         // The projected source drives both the text migration and runtime settlement.
         const candidate = await migrateCanonicalConfigText(text, filepath).catch((cause) => {
@@ -3040,7 +3005,7 @@ export namespace Config {
           throw cause
         })
         const source = candidate.source as Source
-        const merged = await normalize(source)
+        const merged = parseSourceLayer(source, filepath, await hooks.resolve(source))
         const updated = canonicalBuiltinText(candidate.text, source, merged)
         if (literalField !== undefined && (updated !== candidate.text || !isDeepStrictEqual(source[literalField], expectedLiteral))) {
           throw new LiteralPatchProjectionError()
@@ -3048,37 +3013,13 @@ export namespace Config {
         return { text: updated, merged }
       }
 
-      if (filepath.endsWith(".jsonc")) {
-        let candidate = await prepare(patchJsonc(canonical, appliedPatch))
-        if (Object.keys(candidate.merged).length > 0 && !candidate.merged.$schema) {
-          const updated = applyEdits(
-            candidate.text,
-            modify(candidate.text, ["$schema"], CONFIG_SCHEMA_URL, {
-              formattingOptions: { insertSpaces: true, tabSize: 2 },
-            }),
-          )
-          candidate = await prepare(updated)
-        }
-        const { text: updated, merged } = candidate
-        const persist = () => Filesystem.writeAtomic(filepath, updated)
-        if (hooks?.commit) await hooks.commit(merged, appliedPatch, persist)
-        else {
-          await hooks?.validate?.(merged, appliedPatch)
-          await persist()
-        }
-        await hooks?.onWritten?.(merged)
-        return merged
+      let candidate = await prepare(patchJsonc(canonical, appliedPatch, [], literalField))
+      if (Object.keys(candidate.merged).length > 0 && !candidate.merged.$schema) {
+        candidate = await prepare(patchJsonc(candidate.text, CONFIG_SCHEMA_URL, ["$schema"]))
       }
-      const writable = mergeWithNullDelete(existing, appliedPatch)
-      if (Object.keys(writable).length > 0 && !writable.$schema) writable.$schema = CONFIG_SCHEMA_URL
-      const { text: serialized, merged } = await prepare(JSON.stringify(writable, null, 2))
-      const persist = () => Filesystem.writeAtomic(filepath, serialized)
-      if (hooks?.commit) await hooks.commit(merged, appliedPatch, persist)
-      else {
-        await hooks?.validate?.(merged, appliedPatch)
-        await persist()
-      }
-      await hooks?.onWritten?.(merged)
+      const { text: updated, merged } = candidate
+      await hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated))
+      await hooks.onWritten?.(merged)
       return merged
     })
   }
@@ -3111,7 +3052,6 @@ export namespace Config {
         : configuredPath
       const resolved = path.isAbsolute(expanded) ? expanded : path.resolve(Global.Path.config, expanded)
       if (Filesystem.contains(managedSkillRoot, resolved) && !(await Filesystem.isDir(resolved))) {
-        const { ConfigCandidateValidationError } = await import("@/config/candidate-validation")
         throw new ConfigCandidateValidationError({
           message: `Managed Skill path does not exist: ${resolved}`,
         })
@@ -3134,6 +3074,21 @@ export namespace Config {
     })
   }
 
+  function assertProjectMcpOwnership(directory: string, before: Source, after: Source) {
+    for (const name of legacyBuiltinKinds) {
+      const assigned = (source: Source, agent: (typeof conversationAgents)[number]) => {
+        const refs = source.primary_assistant_capabilities?.[agent]?.mcp_servers
+        return refs?.enabled?.includes(name) || refs?.disabled?.includes(name) || false
+      }
+      if (Boolean(before.mcp?.[name]) !== Boolean(after.mcp?.[name]) ||
+          conversationAgents.some((agent) => assigned(before, agent) !== assigned(after, agent))) {
+        throw new ConfigCandidateValidationError({
+          message: `Global MCP change would reassign ${name} in ${directory}. Resolve its project settings first.`,
+        })
+      }
+    }
+  }
+
   async function commitGlobalProjectCandidates(
     effectiveGlobal: Info,
     merged: Source,
@@ -3152,12 +3107,15 @@ export namespace Config {
           directory,
           fn: async (): Promise<GlobalProjectTransition> => {
             const worktree = Instance.worktree
-            const before = await SkillReadDiagnostics.phase("config.global.before", () =>
+            const previous = await SkillReadDiagnostics.phase("config.global.before", () =>
               readOnlyProjectSnapshot(directory, worktree),
             )
-            const after = await SkillReadDiagnostics.phase("config.global.after", () =>
+            const candidate = await SkillReadDiagnostics.phase("config.global.after", () =>
               readOnlyProjectSnapshot(directory, worktree, merged),
             )
+            const before = previous.config
+            const after = candidate.config
+            assertProjectMcpOwnership(directory, previous.projectSource, candidate.projectSource)
             await validateConfigCandidate({
               config: after,
               root: "global config",
@@ -3256,13 +3214,14 @@ export namespace Config {
     }
   }
 
-  async function writeGlobalMutation(patch: unknown | ((existing: Source) => unknown | Promise<unknown>)) {
+  async function writeGlobalMutation(patch: unknown | ((existing: Source) => unknown | Promise<unknown>), literalField?: "mcp") {
     await ConfigPaths.assertCanonicalDirectory(Global.Path.config, ["config.json"])
     return SkillReadDiagnostics.phase("config.global.write", () =>
       withConfigMutationAuthority(async () => {
         const written = await writeConfigFile(globalConfigFile(), patch, {
+          literalField,
           resolve: resolveGlobalCandidate,
-          async commit(merged, _appliedPatch, persist) {
+          async commit(merged, persist) {
             await commitGlobalCandidate(merged, persist)
           },
         })

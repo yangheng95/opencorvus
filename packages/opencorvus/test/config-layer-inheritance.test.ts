@@ -83,6 +83,24 @@ describe.serial("declared configuration layers and effective defaults", () => {
     })
   }
 
+  test("management reads keep the authored connection when runtime project settings are disabled", async () => {
+    await using project = await memoryProject()
+    const reports = { type: "local" as const, command: ["reports"], enabled: false }
+    const shared = { type: "local" as const, command: ["shared"], enabled: false }
+    await source(project.path, { mcp: { reports } })
+    const previous = process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG
+    try {
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
+      const owned = await Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.getProject() })
+      expect(owned.mcp).toEqual({ reports })
+      const runtime = await Config.snapshotForProject(project.path, { mcp: { shared } })
+      expect(runtime.mcp).toEqual({ shared })
+    } finally {
+      if (previous === undefined) delete process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG
+      else process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = previous
+    }
+  })
+
   test("same-name external MCP commands survive an unrelated project edit", async () => {
     await using project = await memoryProject()
     const mcp = {
@@ -97,6 +115,35 @@ describe.serial("declared configuration layers and effective defaults", () => {
       expect((await Config.snapshotForProject(project.path)).mcp).toEqual(mcp)
     } })
   })
+
+  test("a global MCP change preserves the owner of every registered project's existing assignments", async () => {
+    await using first = await memoryProject()
+    await using second = await memoryProject()
+    const external = { type: "local" as const, command: ["custom", "serve"], enabled: false }
+    await fs.writeFile(globalFile, JSON.stringify({ ...baseline, mcp: { browser: external } }))
+    Config.global.reset()
+    await source(first.path, { primary_assistant_capabilities: { chat: { mcp_servers: { disabled: ["browser"] } } } })
+    await source(second.path, { primary_assistant_capabilities: { work: { mcp_servers: { disabled: ["computer"] } } } })
+    const [inherited, migrated] = await Promise.all([first, second].map(({ path: directory }) =>
+      Instance.provideProjectIdentity({ directory, fn: () => Config.getProject() }),
+    ))
+    expect(inherited?.primary_assistant_capabilities?.chat?.mcp_servers).toEqual({ disabled: ["browser"] })
+    expect(migrated?.agent?.work?.permission).toMatchObject({ computer_observe: "deny" })
+    const conflict = (name: string, directory: string) => ({
+      name: "ConfigCandidateValidationError",
+      data: { message: `Global MCP change would reassign ${name} in ${directory}. Resolve its project settings first.` },
+    })
+    await expect(Config.updateGlobalPatch({ mcp: { browser: null } })).rejects.toMatchObject(conflict("browser", first.path))
+    await expect(Config.writeMcpConfigEntry("computer", external, globalFile))
+      .rejects.toMatchObject(conflict("computer", second.path))
+    await Instance.provide({ directory: second.path, fn: () => Config.updateProjectPatch({ username: "second" }) })
+    await Config.writeMcpConfigEntry("computer", external, globalFile)
+    expect((await Config.snapshotForProject(first.path)).primary_assistant_capabilities?.chat?.mcp_servers)
+      .toEqual({ disabled: ["browser"] })
+    expect(await Config.snapshotForProject(second.path)).toMatchObject({
+      agent: { work: { permission: { computer_observe: "deny" } } }, mcp: { computer: external },
+    })
+  }, 60_000)
 
   test("a project disables inherited external MCP services while native tools retain their own settings", async () => {
     await using project = await memoryProject()

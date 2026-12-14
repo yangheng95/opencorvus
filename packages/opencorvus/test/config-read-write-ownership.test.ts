@@ -268,3 +268,24 @@ test("MCP owner commits the current metadata and preserves migrated authored fie
     mcp: { public: { type: "local", command: ["echo", "ready"], enabled: false } },
   })
 })
+
+test("command-line registration retains legacy native ownership when a new external browser is added", async () => {
+  await using project = await memoryProject()
+  const file = ConfigPaths.projectFile(project.path)
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, JSON.stringify({
+    mcp: { browser: { enabled: false } },
+    primary_assistant_capabilities: { chat: { mcp_servers: { disabled: ["browser"] } } },
+  }))
+  const external = { type: "local" as const, command: ["vendor", "serve"], enabled: false }
+  await Config.writeMcpConfigEntry("browser", external, file)
+  const written = parse(await fs.readFile(file, "utf8"))
+  expect(written).toMatchObject({
+    mcp: { browser: external }, browser: { enabled: false },
+    agent: { chat: { permission: { browser_observe: "deny" } } },
+    primary_assistant_capabilities: { chat: { mcp_servers: { disabled: [] } } },
+  })
+  expect(await Config.snapshotForProject(project.path)).toMatchObject({
+    mcp: { browser: external }, browser: { enabled: false }, agent: { chat: { permission: { browser_observe: "deny" } } },
+  })
+}, 30_000)

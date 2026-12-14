@@ -61,6 +61,31 @@ test("project MCP creation and update use the exact authored name", async () => 
   })
 }, 30_000)
 
+test("registering a complete connection replaces its definition while config patches edit individual fields", async () => {
+  await using project = await memoryProject()
+  const app = Server.App()
+  const headers = { "x-opencorvus-directory": project.path, "content-type": "application/json" }
+  const register = async (config: object) => {
+    const result = await app.request("/mcp", {
+      method: "POST", headers, body: JSON.stringify({ name: "reports", config }),
+    })
+    expect(result.status).toBe(200)
+    expect(await result.json()).toMatchObject({ reports: { status: "disabled" } })
+    const file = await fs.readFile(ConfigPaths.projectFile(project.path), "utf8")
+    expect(JSON.parse(file).mcp.reports).toEqual(config)
+  }
+  const local = { type: "local", command: ["report"], enabled: false }
+  await register({ ...local, environment: { DETAIL: "summary" }, timeout: 2000 })
+  await register({ ...local, command: ["new-report"] })
+  const remote = { type: "remote", transport: "streamable-http", url: "https://example.invalid/mcp", enabled: false }
+  await register(remote)
+  const patched = await app.request("/config", {
+    method: "PATCH", headers, body: JSON.stringify({ mcp: { reports: { timeout: 4000 } } }),
+  })
+  expect(patched.status).toBe(200)
+  expect(await patched.json()).toMatchObject({ mcp: { reports: { ...remote, timeout: 4000 } } })
+}, 45_000)
+
 test("MCP creation reports a literal projection error before changing effective connection settings", async () => {
   await using project = await memoryProject()
   const env = "OPENCORVUS_TEST_MCP_PROJECTION_NAME"
