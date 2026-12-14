@@ -3,6 +3,7 @@ import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { PermissionAuthority } from "@/permission/authority"
 import { permissionDescriptor } from "@/permission/invocation"
+import { validateCurrentPermissionLedger } from "@/permission/ledger-facts"
 import {
   PermissionExecutionResultTable,
   PermissionLedgerTable,
@@ -217,18 +218,22 @@ describe("permission execution physical owners", () => {
     })
   }
 
-  test("retains an actual result serialization failure and the original started evidence", async () => {
+  test.each([
+    ["BigInt", 1n],
+    ["omitted JSON value", { toJSON: () => undefined }],
+  ] as const)("retains the original execution start after serialization failure for %s", async (_, result) => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "ask" })
       const stop = autoApproveAsked()
       const session = await Session.create({ kind: "assistant", title: "Unrepresentable effect result" })
       try {
-        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "serialization-boundary"), async () => 1n))
+        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "serialization-boundary"), async () => result))
           .rejects.toBeInstanceOf(TypeError)
       } finally {
         stop()
       }
+      Database.use((db) => validateCurrentPermissionLedger(db))
       const before = await PermissionAuthority.history()
       const started = before.find((row) => row.event_type === "execution_started")!
       expect(currentEffect(started.attempt_id!).lease.owner_occurrence_id).toBe(currentRuntimeOccurrenceID())

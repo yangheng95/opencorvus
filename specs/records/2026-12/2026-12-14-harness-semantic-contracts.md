@@ -123,3 +123,10 @@
 - 继续检查各角色看到的目标。当前 get_continuous_goal 公开约定为目标对象或 null。隔离 Task 通过 EngineService、调度器真实运行时契约、权限作用域、工具注册与 provider 封装查询未设置的目标，返回 output 为空字符串、title 为空字符串、metadata 为空对象。聊天与 Mission 路径将 null 序列化为字面量，附带连续目标元数据。全仓搜索 createContinuousGoalAiTool、ContinuousGoalTools、normalizeToolResult、wrapExtraTool、resolveCoreProjectedTaskToolExecutionScope、原生目标工具消费者及规格。
 - 根因是目标操作虽已共享，原生工具仍在最外层单独生成结果，调度器直接交给通用规范化，原始 null 在那里表示空正文。把既有目标结果封装放到共用执行边界，保留投影所有权、权限与持久化校验。不变更其他工具对空值的语义，不调整数据库、调度、调用编号或公开接口。验证任务两种现有绑定的空目标、可解析内容与持久回执，直接工具与目标生命周期回归。
 - 第十一轮 118e21708 已推送。第十二轮同一隔离 Task 重新执行，空目标正文为可解析的 `null`，标题 get_continuous_goal，metadata.continuousGoal 为 null。接着创建目标，第二次读取返回相同目标编号和完整 objective。两条会话工具记录均为 completed，正文分别为 null 字面量和目标对象。真实投影与直接注册两种权限路径、独立目标、Mission 传输与编排器工具共 4 文件 50 项通过，后端类型检查、文档和架构索引通过。
+
+## 第十三轮 Recall 与计划：权限执行成功前核验结果可读性
+
+- 继续追踪工具完成与恢复的同一性。隔离项目经授权、真实 SQLite 事务和 validateCurrentPermissionLedger 复现。四次依序返回 undefined、null、普通对象和带有 toJSON 且返回 undefined 的对象。前三次写入可读结果，第四次写入只有 kind=json 的外壳和 execution_succeeded，执行方收到原对象，账本检查器报 execution_result_invalid。原写入只检查序列化外壳是否为 undefined，外壳本身必为对象，内部 value 被整体省略却能进入成功事务。若先前已写入这种损坏记录，原值无法由空外壳还原，保持明确完整性错误。
+- 已核对 02-data、security-permission、权限决策与恢复历史，检索 durableExecutionResult、resultFromDurable、completeExecution、authorizeAndExecute、PermissionExecutionResultTable 及回执、工具完成与恢复测试。聊天、Task、Mission 的直接和投影调用、脚本与外部协议均经权限层。即时策略放行且无需结果账本的路径不涉及该写入。需持久结果的新执行、远程任务恢复都汇入同一写入点。权限回放、会话中断恢复、完整性检查已共用解码。以精确 Project、会话与调用划分，在成功事务前检查实际序列化后读回的载荷，复用既有解码，移除无效检查。保留原始运行时对象以及真实 undefined 和 null 的不同语义。不可持久化属于已开始执行后的存储失败，必须保留原始启动证据和所有者，继续由既有租约、重启与重试流程判定结果未知，禁止重新执行。无新增数据库格式、权限策略、界面或发布改动。
+- 验收含原有大整数序列化失败、被省略的载荷、可读值、进程所有者、并发与多项目、恢复和账本检查器。另查到 dispatcher 内一个旧附件函数仅由测试和两处再导出引用，当前生产统一用 materializeToolResultInlineAttachments，下一轮单独核实后做减法。
+- 第十二轮 a287ec3ca 已推送。第十三轮原脚本重跑，正常三份值对应 undefined、json null、普通对象，被省略的载荷抛出 TypeError，三个最近事件按顺序为 requested、allowed_once、execution_started，真实 validateCurrentPermissionLedger 通过。权限两种模式、账本、工具回执与中断恢复、快速策略路径 5 文件共 50 项通过，覆盖多项目与同一协议任务的恢复。后端类型、文档及架构索引检查通过。未扫描或修改用户库。
