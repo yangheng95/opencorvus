@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import readline from "node:readline"
-import type { Locator } from "playwright-core"
+import type { Locator, Page } from "playwright-core"
 import { BrowserRuntime } from "../browser/runtime/index"
 import {
   BrowserActParamsSchema,
@@ -23,6 +23,7 @@ import {
 import { BrowserWorkerCalls, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
+import { FifoPermitPool } from "../util/queue"
 
 type PlaywrightBrowser = any
 type PlaywrightContext = any
@@ -64,7 +65,7 @@ interface ManagedTab {
   navigation: number
   latestSnapshotId?: string
   previousView?: { url: string; tree: string; interactiveOnly: boolean; boxes: boolean; depth?: number }
-  opQueue: Promise<void>
+  operations: FifoPermitPool
 }
 
 interface Screencast {
@@ -242,21 +243,12 @@ async function createManagedTab(
     dialogs: [],
     downloads: [],
     navigation: 0,
-    opQueue: Promise.resolve(),
+    operations: new FifoPermitPool(1),
   }
   attachTabListeners(session, tab)
   session.tabs.set(tabId, tab)
   activateTab(session, tab)
   return tab
-}
-
-function withTabLock<T>(tab: ManagedTab, fn: () => Promise<T>): Promise<T> {
-  const next = tab.opQueue.then(fn, fn)
-  tab.opQueue = next.then(
-    () => undefined,
-    () => undefined,
-  )
-  return next
 }
 
 function requireSession(ownerKey: string, sessionId: string): ManagedSession {
@@ -392,7 +384,7 @@ async function captureViewportScreenshot(
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
   if (!requested) return
-  const buffer: Buffer = await tab.page.screenshot({ type: "png", fullPage: false, animations: "disabled" })
+  const buffer: Buffer = await tab.page.screenshot({ type: "png", fullPage: false, animations: "disabled", signal })
   signal.throwIfAborted()
   assertCaptureStillCurrent(tab, navigation)
   const viewport = tab.page.viewportSize?.() ?? tab.viewport
@@ -513,24 +505,24 @@ async function executeSingleAction(
   signal: AbortSignal,
   downloadDir?: string,
 ): Promise<Record<string, unknown>> {
-  const { page } = tab
+  const page: Page = tab.page
   const refLocator = (ref: string) => page.locator(`aria-ref=${ref}`)
 
   switch (action.kind) {
     case "navigate": {
-      await page.goto(action.url, { waitUntil: action.wait_until ?? "domcontentloaded", timeout: 30_000 })
+      await page.goto(action.url, { waitUntil: action.wait_until ?? "domcontentloaded", timeout: 30_000, signal })
       return { url: String(page.url?.() ?? action.url) }
     }
     case "back": {
-      await page.goBack({ waitUntil: "domcontentloaded", timeout: 15_000 })
+      await page.goBack({ waitUntil: "domcontentloaded", timeout: 15_000, signal })
       return { url: String(page.url?.() ?? "") }
     }
     case "forward": {
-      await page.goForward({ waitUntil: "domcontentloaded", timeout: 15_000 })
+      await page.goForward({ waitUntil: "domcontentloaded", timeout: 15_000, signal })
       return { url: String(page.url?.() ?? "") }
     }
     case "reload": {
-      await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 })
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000, signal })
       return { url: String(page.url?.() ?? "") }
     }
     case "click": {
@@ -539,6 +531,7 @@ async function executeSingleAction(
           button: action.button ?? "left",
           modifiers: action.modifiers,
           timeout: 10_000,
+          signal,
         })
         return { ref: action.ref }
       }
@@ -550,7 +543,7 @@ async function executeSingleAction(
     }
     case "dblclick": {
       if (action.ref) {
-        await refLocator(action.ref).dblclick({ timeout: 10_000 })
+        await refLocator(action.ref).dblclick({ timeout: 10_000, signal })
         return { ref: action.ref }
       }
       if (typeof action.x === "number" && typeof action.y === "number") {
@@ -561,7 +554,7 @@ async function executeSingleAction(
     }
     case "hover": {
       if (action.ref) {
-        await refLocator(action.ref).hover({ timeout: 10_000 })
+        await refLocator(action.ref).hover({ timeout: 10_000, signal })
         return { ref: action.ref }
       }
       if (typeof action.x === "number" && typeof action.y === "number") {
@@ -572,47 +565,47 @@ async function executeSingleAction(
     }
     case "fill": {
       const target = refLocator(action.ref)
-      await target.fill(action.value, { timeout: 10_000 })
+      await target.fill(action.value, { timeout: 10_000, signal })
       if (action.submit) {
         signal.throwIfAborted()
-        await target.press("Enter", { timeout: 5_000 })
+        await target.press("Enter", { timeout: 5_000, signal })
       }
       return { ref: action.ref, length: action.value.length }
     }
     case "type": {
       const target = action.ref ? refLocator(action.ref) : undefined
-      if (target) await target.click({ timeout: 10_000 })
+      if (target) await target.click({ timeout: 10_000, signal })
       const delay = action.delay_ms ?? 20
       await typeBrowserText(action.text, signal, (character) =>
-        target ? target.pressSequentially(character, { delay, timeout: 15_000 }) : page.keyboard.type(character, { delay }),
+        target ? target.pressSequentially(character, { delay, timeout: 15_000, signal }) : page.keyboard.type(character, { delay }),
       )
       if (action.submit) {
         signal.throwIfAborted()
-        if (target) await target.press("Enter", { timeout: 5_000 })
+        if (target) await target.press("Enter", { timeout: 5_000, signal })
         else await page.keyboard.press("Enter")
       }
       return { ...(action.ref ? { ref: action.ref } : {}), length: action.text.length }
     }
     case "press": {
       if (action.ref) {
-        await refLocator(action.ref).press(action.key, { timeout: 10_000 })
+        await refLocator(action.ref).press(action.key, { timeout: 10_000, signal })
         return { ref: action.ref, key: action.key }
       }
       await page.keyboard.press(action.key)
       return { key: action.key }
     }
     case "select": {
-      const selected = await refLocator(action.ref).selectOption(action.values, { timeout: 10_000 })
+      const selected = await refLocator(action.ref).selectOption(action.values, { timeout: 10_000, signal })
       return { ref: action.ref, selected }
     }
     case "check": {
-      if (action.checked) await refLocator(action.ref).check({ timeout: 10_000 })
-      else await refLocator(action.ref).uncheck({ timeout: 10_000 })
+      if (action.checked) await refLocator(action.ref).check({ timeout: 10_000, signal })
+      else await refLocator(action.ref).uncheck({ timeout: 10_000, signal })
       return { ref: action.ref, checked: action.checked }
     }
     case "scroll": {
       if (action.ref) {
-        const box = await refLocator(action.ref).boundingBox({ timeout: 10_000 })
+        const box = await refLocator(action.ref).boundingBox({ timeout: 10_000, signal })
         if (box) {
           signal.throwIfAborted()
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -626,7 +619,7 @@ async function executeSingleAction(
     }
     case "drag": {
       if (action.from_ref && action.to_ref) {
-        await refLocator(action.from_ref).dragTo(refLocator(action.to_ref), { timeout: 10_000 })
+        await refLocator(action.from_ref).dragTo(refLocator(action.to_ref), { timeout: 10_000, signal })
         return { from_ref: action.from_ref, to_ref: action.to_ref }
       }
       if (action.from && action.to) {
@@ -644,7 +637,7 @@ async function executeSingleAction(
       throw new BrowserUseError("BROWSER_ACTION_FAILED", "drag requires either from_ref+to_ref or from+to points.")
     }
     case "upload": {
-      await refLocator(action.ref).setInputFiles(action.files, { timeout: 10_000 })
+      await refLocator(action.ref).setInputFiles(action.files, { timeout: 10_000, signal })
       return { ref: action.ref, count: action.files.length }
     }
     case "download": {
@@ -654,10 +647,18 @@ async function executeSingleAction(
       }
       await fs.mkdir(targetDir, { recursive: true })
       signal.throwIfAborted()
-      const [download] = await Promise.all([
-        page.waitForEvent("download", { timeout: 20_000 }),
-        refLocator(action.ref).click({ timeout: 10_000 }),
-      ])
+      // The listener and its click share the tab until both have settled.
+      const pair = new AbortController()
+      const downloadSignal = AbortSignal.any([signal, pair.signal])
+      const pending = [
+        page.waitForEvent("download", { timeout: 20_000, signal: downloadSignal }),
+        refLocator(action.ref).click({ timeout: 10_000, signal: downloadSignal }),
+      ] as const
+      const [download] = await Promise.all(pending).catch(async (error) => {
+        pair.abort(error)
+        await Promise.allSettled(pending)
+        throw error
+      })
       const suggested = String(download.suggestedFilename?.() ?? `download-${Date.now()}`)
       const safeName = path.basename(suggested) || `download-${Date.now()}`
       const savedPath = path.join(targetDir, safeName)
@@ -682,18 +683,18 @@ async function executeSingleAction(
     case "wait": {
       const timeout = action.timeout_ms ?? 10_000
       if (action.ref) {
-        await refLocator(action.ref).waitFor({ state: "visible", timeout })
+        await refLocator(action.ref).waitFor({ state: "visible", timeout, signal })
         return { ref: action.ref }
       }
       if (action.text) {
-        await page.getByText(action.text).first().waitFor({ state: "visible", timeout })
+        await page.getByText(action.text).first().waitFor({ state: "visible", timeout, signal })
         return { text: action.text }
       }
       if (action.url) {
-        await page.waitForURL(action.url, { timeout })
+        await page.waitForURL(action.url, { timeout, signal })
         return { url: String(page.url?.() ?? "") }
       }
-      await page.waitForLoadState(action.state ?? "domcontentloaded", { timeout })
+      await page.waitForLoadState(action.state ?? "domcontentloaded", { timeout, signal })
       return { state: action.state ?? "domcontentloaded" }
     }
     case "webmcp_call": {
@@ -827,7 +828,7 @@ async function openTab(
     signal.throwIfAborted()
     const tab = await createManagedTab(session, page, viewport, signal)
     signal.throwIfAborted()
-    if (url) await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    if (url) await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
     const title = String((await page.title?.().catch(() => "")) ?? "")
     signal.throwIfAborted()
     requireTab(session, tab.tabId)
@@ -1066,7 +1067,7 @@ async function handleObserve(
   const session = requireSession(ownerKey, params.session_id)
   const tab = requireTab(session, params.tab_id)
 
-  return withTabLock(tab, async () => {
+  return tab.operations.run(async () => {
     signal.throwIfAborted()
     const identity = () => ({
       session_id: session.sessionId,
@@ -1120,7 +1121,7 @@ async function handleObserve(
       },
       ...(screenshot ? { screenshot } : {}),
     }
-  })
+  }, signal)
 }
 
 async function handleAct(
@@ -1134,7 +1135,7 @@ async function handleAct(
   const session = requireSession(ownerKey, params.session_id)
   const tab = requireTab(session, params.tab_id)
 
-  return withTabLock(tab, async () => {
+  return tab.operations.run(async () => {
     signal.throwIfAborted()
     const needsRef = params.actions.some(actionRequiresRef)
     if (needsRef || params.snapshot_id) {
@@ -1192,7 +1193,7 @@ async function handleAct(
       }
     })
     return { session_id: session.sessionId, tab_id: tab.tabId, active: tab.tabId === session.activeTabId, ...receipt }
-  })
+  }, signal)
 }
 
 async function handleEval(
@@ -1204,7 +1205,7 @@ async function handleEval(
   const session = requireSession(ownerKey, params.session_id)
   const tab = requireTab(session, params.tab_id)
 
-  return withTabLock(tab, async () => {
+  return tab.operations.run(async () => {
     signal.throwIfAborted()
     const value = await tab.page.evaluate((expr: string) => {
       // Indirect eval runs in page global scope
@@ -1218,7 +1219,7 @@ async function handleEval(
       origin: safeOrigin(url),
       value: value ?? null,
     }
-  })
+  }, signal)
 }
 
 async function handleRequest(req: BrowserWorkerRequest): Promise<void> {

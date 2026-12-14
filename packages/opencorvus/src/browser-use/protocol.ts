@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util"
 import z from "zod"
 
 export const BROWSER_USE_TOOL_IDS = [
@@ -52,6 +53,7 @@ export const BrowserErrorCodeSchema = z.enum([
   "BROWSER_ATTACH_FAILED",
   "BROWSER_WEBMCP_UNAVAILABLE",
   "BROWSER_ACTION_FAILED",
+  "BROWSER_OPERATION_TIMEOUT",
   "BROWSER_WORKER_ERROR",
 ])
 export type BrowserErrorCode = z.infer<typeof BrowserErrorCodeSchema>
@@ -369,6 +371,10 @@ export interface BrowserWorkerResponse {
 
 export function normalizeBrowserError(error: unknown): BrowserUseError {
   if (error instanceof BrowserUseError) return error
+  // Playwright wraps the request's abort reason when cancelling a driver call.
+  if (error instanceof Error && error.name === "AbortError" && error.cause instanceof BrowserUseError) {
+    return error.cause
+  }
   if (error && typeof error === "object" && "code" in error && "message" in error) {
     const candidate = error as { code: unknown; message: unknown; details?: Record<string, unknown> }
     const parsedCode = BrowserErrorCodeSchema.safeParse(candidate.code)
@@ -376,8 +382,8 @@ export function normalizeBrowserError(error: unknown): BrowserUseError {
       return new BrowserUseError(parsedCode.data, candidate.message, candidate.details ?? {})
     }
   }
-  return new BrowserUseError(
-    "BROWSER_WORKER_ERROR",
-    error instanceof Error ? error.message : String(error),
-  )
+  const code = error instanceof Error && error.name === "TimeoutError"
+    ? "BROWSER_OPERATION_TIMEOUT"
+    : "BROWSER_WORKER_ERROR"
+  return new BrowserUseError(code, stripVTControlCharacters(error instanceof Error ? error.message : String(error)))
 }

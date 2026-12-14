@@ -537,6 +537,46 @@ describe("Next-Gen Native Browser Use contract", () => {
     })
   })
 
+  test("a driver deadline reports the timed out step and readable diagnostics beside the observed page", async () => {
+    const deadline = new Error("locator.waitFor: Timeout 600ms exceeded.\n\x1b[2m  - waiting for a visible target\x1b[22m")
+    deadline.name = "TimeoutError"
+    const result = await runBrowserActions(
+      [{ kind: "wait", text: "ready", timeout_ms: 600 }],
+      new AbortController().signal,
+      async () => { throw deadline },
+      async () => ({ url: "https://example.org", has_snapshot: true }),
+    )
+    expect(result).toMatchObject({
+      ok: false,
+      failed_action: {
+        index: 0, kind: "wait", code: "BROWSER_OPERATION_TIMEOUT",
+        message: "locator.waitFor: Timeout 600ms exceeded.\n  - waiting for a visible target",
+      },
+      url: "https://example.org", has_snapshot: true,
+    })
+  })
+
+  test("a cancelled driver wait preserves its owner reason and the completed action prefix", async () => {
+    const controller = new AbortController()
+    const reason = new BrowserUseError("BROWSER_REQUEST_CANCELLED", "Session stopped")
+    const result = await runBrowserActions([
+      { kind: "check", ref: "f1e1", checked: true },
+      { kind: "wait", text: "ready" },
+      { kind: "check", ref: "f1e1", checked: false },
+    ], controller.signal, async (action) => {
+      if (action.kind === "check") return { ref: action.ref, checked: action.checked }
+      controller.abort(reason)
+      const driverError = new Error("The operation was aborted", { cause: controller.signal.reason })
+      driverError.name = "AbortError"
+      throw driverError
+    }, async () => ({}))
+    expect(result).toEqual({
+      ok: false,
+      completed_actions: [{ index: 0, kind: "check", detail: { ref: "f1e1", checked: true } }],
+      failed_action: { index: 1, kind: "wait", code: reason.code, message: reason.message },
+    })
+  })
+
   test("completed steps survive cancellation during an action and failure during readback", async () => {
     const controller = new AbortController()
     const completed = [{ index: 0, kind: "back", detail: { done: true } }]
