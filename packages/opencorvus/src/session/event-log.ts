@@ -2,7 +2,8 @@ import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
 import { Identifier } from "@/id/id"
-import { Database, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
+import { NamedError } from "@opencorvus-ai/util/error"
+import { Database, NotFoundError, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import {
   MessageTable,
   PartTable,
@@ -19,7 +20,7 @@ import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { Message } from "./message"
-import { assembleToolPart } from "./tool-part-facts"
+import { assembleToolPart, isToolRequestPartData } from "./tool-part-facts"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
 
@@ -339,27 +340,70 @@ function buildRolloutHydrationMessages(db: Database.TxOrDb, sessionID: string): 
   }))
 }
 
-function parseRolloutHydrationMessages(raw: unknown): RolloutHydrationMessage[] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return []
-  const record = raw as Record<string, unknown>
-  if (!Array.isArray(record.messages)) return []
-  const valid: RolloutHydrationMessage[] = []
-  for (const item of record.messages) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue
-    const msg = item as Record<string, unknown>
-    if (typeof msg.id !== "string" || !msg.id) continue
-    if (typeof msg.time_created !== "number" || typeof msg.time_updated !== "number") continue
-    if (!msg.data || typeof msg.data !== "object" || Array.isArray(msg.data)) continue
-    valid.push({
-      id: msg.id,
-      time_created: msg.time_created,
-      time_updated: msg.time_updated,
-      data: msg.data as Record<string, unknown>,
-      parts: Array.isArray(msg.parts) ? (msg.parts as RolloutHydrationPart[]) : [],
-      tool_requests: Array.isArray(msg.tool_requests) ? (msg.tool_requests as RolloutHydrationToolRequest[]) : [],
-    })
+const HydrationFact = z.object({
+  id: z.string().min(1),
+  time_created: z.number().int(),
+  data: z.record(z.string(), z.unknown()),
+})
+const HydrationRow = HydrationFact.extend({ time_updated: z.number().int() })
+const HydrationBundle = z.object({
+  version: z.literal(1),
+  messages: z.array(HydrationRow.extend({
+    parts: z.array(HydrationRow),
+    tool_requests: z.array(HydrationFact.extend({
+      outcome: HydrationFact.extend({
+        data: z.looseObject({
+          outcome: z.enum(["completed", "failed"]),
+          time: z.object({ end: z.number() }),
+          resultAttemptID: z.never().optional(),
+        }),
+      }).optional(),
+    })),
+  })).min(1),
+})
+
+function invalidRollout(message: string): never {
+  throw new SessionEventLog.ImportError({ code: "invalid_bundle", message })
+}
+
+function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]): RolloutHydrationMessage[] {
+  const first = lines[0]!
+  const index = lines.findIndex((line) => ROLLOUT_HYDRATION_KEY in line.payload)
+  if (index === -1) return []
+  if (index !== 0 || lines.some((line, i) =>
+    line.session_id !== first.session_id || (i > 0 && ROLLOUT_HYDRATION_KEY in line.payload)
+  )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
+  const bundle = HydrationBundle.safeParse(first.payload[ROLLOUT_HYDRATION_KEY])
+  if (!bundle.success) invalidRollout(`Invalid rollout bundle at ${bundle.error.issues[0]!.path.join(".")}`)
+  const results = new Map(lines.filter((line) => line.kind === "tool_result").map((line) => [line.ref_id, line.payload]))
+  for (const msg of bundle.data.messages) {
+    const info = Message.Info.safeParse({ ...msg.data, id: msg.id, sessionID: first.session_id })
+    if (!info.success) invalidRollout(`Invalid Message ${msg.id}`)
+    if (info.data.role === "user" && msg.tool_requests.length) invalidRollout(`Tool request on user Message ${msg.id}`)
+    for (const part of msg.parts) {
+      const value = Message.Part.safeParse({ ...part.data, id: part.id, messageID: msg.id, sessionID: first.session_id })
+      if (!value.success || value.data.type === "tool") invalidRollout(`Invalid ordinary Part ${part.id}`)
+    }
+    for (const request of msg.tool_requests) {
+      if (!isToolRequestPartData(request.data) || typeof request.data.time?.start !== "number") {
+        invalidRollout(`Invalid Tool request ${request.id}`)
+      }
+      const outcome = request.outcome?.data
+      const state = Message.ToolState.safeParse({
+        ...(outcome ?? request.data),
+        status: !outcome ? "running" : outcome.outcome === "completed" ? "completed" : "error",
+        input: request.data.input,
+        time: { start: request.data.time.start, end: outcome?.time.end },
+      })
+      if (!state.success) invalidRollout(`Invalid Tool state on request ${request.id}`)
+      const result = results.get(request.id)
+      if (result && (!outcome || result.message_id !== msg.id || result.part_id !== request.id ||
+        result.outcome_id !== request.outcome!.id || result.outcome !== outcome.outcome)) {
+        invalidRollout(`Tool result does not match request ${request.id}`)
+      }
+    }
   }
-  return valid
+  return bundle.data.messages as RolloutHydrationMessage[]
 }
 
 function rolloutEvidence(
@@ -390,6 +434,7 @@ function hydrateRolloutMessagesInTransaction(
   sourceSessionID: string,
   targetSessionID: string,
   messages: readonly RolloutHydrationMessage[],
+  hasEvents: boolean,
 ): { msgIdMap: Map<string, string>; partIdMap: Map<string, string> } {
   const msgIdMap = new Map<string, string>()
   const partIdMap = new Map<string, string>()
@@ -400,7 +445,7 @@ function hydrateRolloutMessagesInTransaction(
     .from(SessionTable)
     .where(eq(SessionTable.id, targetSessionID))
     .get()
-  if (!targetSession) return { msgIdMap, partIdMap }
+  if (!targetSession) throw new NotFoundError({ message: `Session not found: ${targetSessionID}` })
 
   const existingMessage = db
     .select({ id: MessageTable.id })
@@ -408,21 +453,40 @@ function hydrateRolloutMessagesInTransaction(
     .where(eq(MessageTable.session_id, targetSessionID))
     .limit(1)
     .get()
-  if (existingMessage) return { msgIdMap, partIdMap }
+  if (hasEvents || existingMessage) {
+    throw new SessionEventLog.ImportError({
+      code: "target_not_empty",
+      message: `Full rollout import requires an empty Session: ${targetSessionID}`,
+    })
+  }
 
+  const users = new Set<string>()
   for (const msg of messages) {
+    if (msgIdMap.has(msg.id)) invalidRollout(`Duplicate Message ${msg.id}`)
+    if (msg.data.role === "user") users.add(msg.id)
     msgIdMap.set(msg.id, Identifier.ascending("message"))
     // MessageStore merges ordinary parts and tool requests on this same
     // timeline. Preserve their relative order when timestamps tie.
     const timeline = [...msg.parts, ...msg.tool_requests]
-      .filter((part) => part && typeof part.id === "string")
       .sort((a, b) => a.time_created - b.time_created || compareCanonicalStrings(a.id, b.id))
-    for (const part of timeline) partIdMap.set(part.id, Identifier.ascending("part"))
+    for (const part of timeline) {
+      if (partIdMap.has(part.id)) invalidRollout(`Duplicate Part ${part.id}`)
+      partIdMap.set(part.id, Identifier.ascending("part"))
+    }
     for (const req of msg.tool_requests) {
-      if (req?.outcome && typeof req.outcome.id === "string") {
+      if (req.outcome) {
+        if (partIdMap.has(req.outcome.id)) invalidRollout(`Duplicate outcome ${req.outcome.id}`)
         partIdMap.set(req.outcome.id, toolOutcomePartIdentity(partIdMap.get(req.id)!))
       }
     }
+  }
+
+  function copiedUser(id: string) {
+    if (!users.has(id)) invalidRollout(`Missing user Message ${id}`)
+    return msgIdMap.get(id)!
+  }
+  function copiedMessage(id: string) {
+    return msgIdMap.get(id) ?? invalidRollout(`Missing Message ${id}`)
   }
 
   const prepared = new Map(messages.map((msg) => {
@@ -432,25 +496,32 @@ function hydrateRolloutMessagesInTransaction(
       ? AssistantDiagnostics.rebind(source, {
           sessionID: targetSessionID,
           messageID: id,
-          parentID: msgIdMap.get(source.parentID) ?? source.parentID,
-          acceptedInputMessageIDs: source.acceptedInputMessageIDs?.map((key) => msgIdMap.get(key) ?? key),
+          parentID: copiedUser(source.parentID),
+          acceptedInputMessageIDs: source.acceptedInputMessageIDs?.map(copiedUser),
         })
       : { ...source, id, sessionID: targetSessionID }
+    const tools = new Set(msg.tool_requests.map((p) => p.id))
     if (source.copySources) {
-      info.copySources = source.copySources.map((entry) =>
-        "partID" in entry ? { ...entry, partID: partIdMap.get(entry.partID) ?? entry.partID } : entry,
-      )
+      const local = new Set([...tools, ...msg.parts.map((part) => part.id)])
+      info.copySources = source.copySources.map((entry) => {
+        if ("field" in entry) return entry
+        if (!local.has(entry.partID)) invalidRollout(`Copied Part ${entry.partID} is outside Message ${msg.id}`)
+        return { ...entry, partID: partIdMap.get(entry.partID)! }
+      })
     }
-    const parts = msg.parts.filter((part) => part?.data && part.data.type !== "interactive-artifact").map((part) => {
+    const parts = msg.parts.filter((part) => part.data.type !== "interactive-artifact").map((part) => {
       const data = { ...part.data }
-      if ("toolPartID" in data && data.toolPartID) data.toolPartID = partIdMap.get(data.toolPartID) ?? data.toolPartID
+      if ("toolPartID" in data && data.toolPartID) {
+        if (!tools.has(data.toolPartID)) invalidRollout(`Missing Tool ${data.toolPartID} on Message ${msg.id}`)
+        data.toolPartID = partIdMap.get(data.toolPartID)!
+      }
       if (data.type === "compaction") {
-        if (data.anchor_id) data.anchor_id = msgIdMap.get(data.anchor_id) ?? data.anchor_id
-        if (data.tail_start_id) data.tail_start_id = msgIdMap.get(data.tail_start_id) ?? data.tail_start_id
+        if (data.anchor_id) data.anchor_id = copiedMessage(data.anchor_id)
+        if (data.tail_start_id) data.tail_start_id = copiedMessage(data.tail_start_id)
       }
       return { ...part, id: partIdMap.get(part.id)!, data }
     })
-    const requests = msg.tool_requests.filter((req) => req?.data && source.role === "assistant").map((req) => {
+    const requests = msg.tool_requests.map((req) => {
       const request = { ...req, id: partIdMap.get(req.id)! }
       if (req.outcome) {
         let data = req.outcome.data
@@ -533,6 +604,11 @@ function hydrateRolloutMessagesInTransaction(
 }
 
 export namespace SessionEventLog {
+  export const ImportError = NamedError.create(
+    "SessionRolloutImportError",
+    z.object({ code: z.enum(["invalid_bundle", "target_not_empty"]), message: z.string() }),
+  )
+
   /**
    * Appends one immutable event with strictly monotonic `(session_id, seq)`
    * inside the caller's active SQLite write transaction and registers a
@@ -631,7 +707,7 @@ export namespace SessionEventLog {
 
   /** Exports a Session's ordered append-only event log (with self-contained message hydration) as JSONL Rollout text. */
   export function exportJsonl(sessionID: string): string {
-    return Database.use((db) => {
+    return Database.transaction((db) => {
       const events = readEvents(db, [eq(SessionEventTable.session_id, sessionID)], {})
       if (events.length === 0) return ""
       const hydrationMessages = buildRolloutHydrationMessages(db, sessionID)
@@ -693,15 +769,8 @@ export namespace SessionEventLog {
   export function importJsonl(targetSessionID: string, jsonl: string): SessionEventRecord[] {
     const lines = parseJsonl(jsonl)
     if (lines.length === 0) return []
+    const hydrationMessages = parseRolloutHydrationMessages(lines)
     return Database.immediateTransaction((db) => {
-      const hydrationMessages: RolloutHydrationMessage[] = []
-      for (const line of lines) {
-        if (ROLLOUT_HYDRATION_KEY in line.payload) {
-          hydrationMessages.push(...parseRolloutHydrationMessages(line.payload[ROLLOUT_HYDRATION_KEY]))
-        }
-      }
-      const { msgIdMap, partIdMap } = hydrateRolloutMessagesInTransaction(db, lines[0].session_id, targetSessionID, hydrationMessages)
-
       const latest = db
         .select({ seq: SessionEventTable.seq })
         .from(SessionEventTable)
@@ -709,6 +778,9 @@ export namespace SessionEventLog {
         .orderBy(desc(SessionEventTable.seq))
         .limit(1)
         .get()
+      const { msgIdMap, partIdMap } = hydrateRolloutMessagesInTransaction(
+        db, lines[0]!.session_id, targetSessionID, hydrationMessages, !!latest,
+      )
       let nextSeq = (latest?.seq ?? 0) + 1
       const inserted: SessionEventRecord[] = lines.map((line) => {
         let cleanPayload = line.payload
