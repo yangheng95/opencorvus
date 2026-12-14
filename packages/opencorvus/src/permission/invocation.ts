@@ -92,8 +92,9 @@ function resolveThroughAncestorRealpathSync(target: string): string {
 function isPathInsideWorkspace(workspaceRoot: string, rawPath: unknown): boolean {
   if (typeof rawPath !== "string" || !rawPath.trim()) return false
   const trimmed = rawPath.trim()
-  if (trimmed.startsWith("attachment://") || trimmed.startsWith("/attachment/")) return false
-  const resolved = path.resolve(workspaceRoot, trimmed)
+  if (trimmed.startsWith("attachment:") || trimmed.startsWith("/attachment/")) return false
+  const normalized = process.platform === "win32" ? Filesystem.windowsPath(trimmed) : trimmed
+  const resolved = path.resolve(workspaceRoot, normalized)
   if (!Filesystem.contains(workspaceRoot, resolved)) return false
   try {
     const canonicalRoot = resolveThroughAncestorRealpathSync(workspaceRoot)
@@ -138,6 +139,7 @@ export function isSpeculativeStreamReadOnlyBuiltin(
       return false
     }
     case "glob":
+    case "list":
     case "search_code": {
       if (!record || record.path === undefined) return true
       return isPathInsideWorkspace(workspaceRoot, record.path)

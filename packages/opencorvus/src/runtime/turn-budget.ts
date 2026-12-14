@@ -2,7 +2,8 @@ import Ajv2020 from "ajv/dist/2020"
 import type { AnySchema, ErrorObject } from "ajv"
 import { tool, jsonSchema, type Tool as AITool, type ModelMessage } from "ai"
 import type z from "zod"
-import { Token } from "@/util/token"
+import { CanonicalCache } from "@/util/canonical-cache"
+import { canonicalDigestSource } from "@/util/canonical-digest"
 import type { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { Message } from "@/session/message"
@@ -32,7 +33,10 @@ function strictTool(input: AITool): AITool {
   return { ...(input as StrictAITool), strict: true } as AITool
 }
 
-const structuredOutputAjv = new Ajv2020({ allErrors: true, strict: false })
+const MAX_STRUCTURED_OUTPUT_VALIDATOR_CACHE = 128
+const structuredOutputValidatorCache = new CanonicalCache<StructuredOutputPayloadValidator>(
+  MAX_STRUCTURED_OUTPUT_VALIDATOR_CACHE,
+)
 
 export type StructuredOutputPayloadValidator = (
   value: Record<string, unknown>,
@@ -54,12 +58,27 @@ function formatJsonSchemaErrors(errors: ErrorObject[] | null | undefined): strin
   return errors.map((error) => `${error.instancePath || "<root>"} ${error.message ?? "is invalid"}`).join("; ")
 }
 
-export function compileStructuredOutputPayloadValidator(schema: unknown): StructuredOutputPayloadValidator {
-  const validate = structuredOutputAjv.compile(schema as AnySchema)
+function compileUncachedStructuredOutputValidator(schema: unknown): StructuredOutputPayloadValidator {
+  const ajv = new Ajv2020({ allErrors: true, strict: false })
+  const validate = ajv.compile(schema as AnySchema)
   return (value) => {
     if (validate(value)) return { success: true }
     return { success: false, error: formatJsonSchemaErrors(validate.errors) }
   }
+}
+
+export function compileStructuredOutputPayloadValidator(schema: unknown): StructuredOutputPayloadValidator {
+  let digest: ReturnType<typeof canonicalDigestSource> | undefined
+  try {
+    digest = canonicalDigestSource("structured-output-schema", schema)
+  } catch {
+    return compileUncachedStructuredOutputValidator(schema)
+  }
+  const cached = structuredOutputValidatorCache.get(digest)
+  if (cached) return cached
+  const compiled = compileUncachedStructuredOutputValidator(schema)
+  structuredOutputValidatorCache.set(digest, compiled)
+  return compiled
 }
 
 export function validateStructuredOutputPayload(
@@ -353,7 +372,7 @@ export function summarizeModelMessagePayloads(messages: ModelMessage[], limit = 
         partIndex,
         role: message.role,
         type: typeof p.type === "string" ? p.type : "unknown",
-        chars: JSON.stringify(part).length,
+        chars: RequestBudget.estimateJsonValueChars(part),
         toolName: typeof p.toolName === "string" ? p.toolName : undefined,
         toolCallId: typeof p.toolCallId === "string" ? p.toolCallId : undefined,
         mediaType: typeof p.mediaType === "string" ? p.mediaType : undefined,
@@ -482,8 +501,7 @@ export function estimateTurnRequestBudget(input: {
   tools: Record<string, AITool>
   maxOutputTokens: number
 }): TurnRequestBudgetEstimate {
-  const systemChars = input.system.reduce((sum, s) => sum + s.length, 0)
-  const systemTokensEst = input.system.reduce((sum, s) => sum + Token.estimate(s), 0)
+  const { chars: systemChars, tokensEst: systemTokensEst } = RequestBudget.estimateSystemPayload(input.system)
   const toolKeys = Object.keys(input.tools)
   const toolCount = toolKeys.length
   const toolNames = toolKeys.join(",")

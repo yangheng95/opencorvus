@@ -94,6 +94,7 @@ export namespace SessionPromptState {
   }
 
   const statesByDirectory = new Map<string, PromptState>()
+  const sessionDirectoryIndex = new Map<string, string>()
   export type CancellationReceipt = {
     directory: string
     owner: AbortSignal
@@ -172,18 +173,15 @@ export namespace SessionPromptState {
   }
 
   function existingStateEntryBySessionID(sessionID: string) {
-    for (const [key, promptState] of statesByDirectory) {
-      if (promptState[sessionID]) return { key, promptState }
-    }
-    return undefined
+    const key = sessionDirectoryIndex.get(sessionID)
+    if (key === undefined) return undefined
+    const promptState = statesByDirectory.get(key)
+    return promptState?.[sessionID] ? { key, promptState } : undefined
   }
 
   function existingStateEntryByAbort(sessionID: string, abort: AbortSignal) {
-    for (const [key, promptState] of statesByDirectory) {
-      const match = promptState[sessionID]
-      if (match?.abort.signal === abort) return { key, promptState }
-    }
-    return undefined
+    const entry = existingStateEntryBySessionID(sessionID)
+    return entry?.promptState[sessionID]?.abort.signal === abort ? entry : undefined
   }
 
   function existingStateEntryForSession(sessionID: string, directory?: string) {
@@ -282,6 +280,7 @@ export namespace SessionPromptState {
         sessionID,
       },
     }
+    sessionDirectoryIndex.set(sessionID, key)
     messageOwnersBySession.set(sessionID, { owners: new Map() })
     try {
       SessionStatus.beginPromptGeneration(sessionID, controller.signal)
@@ -295,6 +294,7 @@ export namespace SessionPromptState {
       }
       SessionStatus.finishPromptGeneration(sessionID, controller.signal)
       delete s[sessionID]
+      if (sessionDirectoryIndex.get(sessionID) === key) sessionDirectoryIndex.delete(sessionID)
       messageOwnersBySession.delete(sessionID)
       deleteDirectoryIfEmpty(key, s)
       try {
@@ -538,18 +538,11 @@ export namespace SessionPromptState {
   }
 
   export function hasOwnedPromptInAnyDirectory(sessionID: string): boolean {
-    for (const promptState of statesByDirectory.values()) {
-      if (promptState[sessionID]) return true
-    }
-    return false
+    return existingStateEntryBySessionID(sessionID) !== undefined
   }
 
   export function ownedPromptSessionIDs(): string[] {
-    const ids = new Set<string>()
-    for (const promptState of statesByDirectory.values()) {
-      for (const sessionID of Object.keys(promptState)) ids.add(sessionID)
-    }
-    return [...ids]
+    return [...sessionDirectoryIndex.keys()]
   }
 
   /** Physical prompt ownership for one exact filesystem directory. */
@@ -755,7 +748,21 @@ export namespace SessionPromptState {
     let inactiveAt = Date.now() + inactivityTimeoutMs
     const pollMs = Math.min(250, Math.max(25, Math.floor(inactivityTimeoutMs / 10)))
     while (remaining > 0) {
-      await awaitWithAbort(new Promise((resolve) => setTimeout(resolve, pollMs)), signal)
+      const ownership = taskRootIngressOwners.get(rootSessionID)
+      if (!ownership || ownership.entries.size === 0) return
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let onIdle: (() => void) | undefined
+      const step = new Promise<void>((resolve) => {
+        onIdle = () => resolve()
+        ownership.idleWaiters.add(onIdle)
+        timer = setTimeout(resolve, pollMs)
+      })
+      try {
+        await awaitWithAbort(step, signal)
+      } finally {
+        if (timer !== undefined) clearTimeout(timer)
+        if (onIdle) ownership.idleWaiters.delete(onIdle)
+      }
       signal?.throwIfAborted()
       const next = taskRootIngressOwners.get(rootSessionID)?.entries.size ?? 0
       if (next === 0) return
@@ -1052,7 +1059,7 @@ export namespace SessionPromptState {
           attempts,
           error: error instanceof Error ? error.message : String(error),
         })
-        await Bun.sleep(250)
+        await new Promise<void>((resolve) => setTimeout(resolve, 250))
       }
     }
   }
@@ -1119,6 +1126,7 @@ export namespace SessionPromptState {
           })
         }
         delete promptState[input.sessionID]
+        if (sessionDirectoryIndex.get(input.sessionID) === key) sessionDirectoryIndex.delete(input.sessionID)
         deleteDirectoryIfEmpty(key, promptState)
       }
       messageOwnersBySession.delete(input.sessionID)

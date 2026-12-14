@@ -1,5 +1,6 @@
 import type { Tool as AITool, ModelMessage } from "ai"
 import { Log } from "@/util/log"
+import { safeStringify } from "@/util/log-safety"
 import type { Config } from "@/config/config"
 import type { Provider } from "@/provider/provider"
 import type { LLM } from "@/session/llm"
@@ -204,7 +205,7 @@ export function maintenanceSummaryFailureMessage(message: Message.WithParts) {
         ? record.data.message
         : typeof record.message === "string"
           ? record.message
-          : JSON.stringify(error)
+          : safeStringify(error)
     return `Session prompt loop ended after internal ${agent} summary checkpoint with ${name}${detail ? `: ${detail}` : ""}`
   }
   return `Session prompt loop ended after internal ${agent} summary checkpoint before continuation`

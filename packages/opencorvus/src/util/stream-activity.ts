@@ -99,6 +99,7 @@ const STREAM_ERROR_CODES = [
   "ECONNRESET", "ECONNREFUSED", "ConnectionRefused", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN",
   "EHOSTUNREACH", "ENETUNREACH", "EPROTO", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
 ] as const
+const STREAM_ERROR_CODE_SET: ReadonlySet<string> = new Set(STREAM_ERROR_CODES)
 
 export type TransportErrorFacts = Readonly<{
   type: "Error" | "TypeError" | "RangeError" | "SyntaxError" | "ReferenceError" | "URIError" | "EvalError" | "DOMException" | "unknown"
@@ -122,7 +123,12 @@ export function transportErrorFacts(error: unknown): TransportErrorFacts {
       : error instanceof Error ? "Error" : "unknown"
     const descriptor = error !== null && (typeof error === "object" || typeof error === "function")
       ? Object.getOwnPropertyDescriptor(error, "code") : undefined
-    const code = STREAM_ERROR_CODES.find((candidate) => descriptor && "value" in descriptor && descriptor.value === candidate)
+    const rawCode = descriptor && "value" in descriptor && typeof descriptor.value === "string"
+      ? descriptor.value
+      : undefined
+    const code = rawCode && STREAM_ERROR_CODE_SET.has(rawCode)
+      ? (rawCode as (typeof STREAM_ERROR_CODES)[number])
+      : undefined
     return { type, ...(code ? { code } : {}) }
   } catch {
     return { type: "unknown" }
@@ -279,8 +285,18 @@ function yieldToEventLoop(): Promise<void> {
 }
 
 export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
+  if (signal.aborted) throw signal.reason
   const iter = source[Symbol.asyncIterator]()
   let chunksSinceEventLoopYield = 0
+  let onAbort: (() => void) | undefined
+  const abortPromise = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener("abort", onAbort, { once: true })
+  })
+  // Prevent unhandled-rejection warnings if `signal` aborts while the consumer
+  // is between `yield` and the next `Promise.race`; awaiting `Promise.race`
+  // still observes the exact rejection with `signal.reason`.
+  void abortPromise.catch(() => undefined)
   try {
     while (true) {
       if (signal.aborted) throw signal.reason
@@ -289,19 +305,12 @@ export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: Ab
         void nextPromise.catch(() => undefined)
         throw signal.reason
       }
-      let onAbort: (() => void) | null = null
       let result: IteratorResult<T>
-      const abortPromise = new Promise<never>((_, reject) => {
-        onAbort = () => reject(signal.reason)
-        signal.addEventListener("abort", onAbort, { once: true })
-      })
       try {
         result = await Promise.race([nextPromise, abortPromise])
       } catch (error) {
         if (signal.aborted) void nextPromise.catch(() => undefined)
         throw error
-      } finally {
-        if (onAbort) signal.removeEventListener("abort", onAbort)
       }
       if (result.done) return
       yield result.value
@@ -316,6 +325,7 @@ export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: Ab
       }
     }
   } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort)
     try {
       const cleanup = iter.return?.()
       if (cleanup) {
@@ -438,7 +448,10 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     if (disposed || combined.aborted) return
     clearPause()
     if (pauseDepth <= 0 || options.maxPauseMs === undefined) return
-    const deadlineAt = Math.max(Date.now() + options.maxPauseMs, ...holds.values())
+    let deadlineAt = Date.now() + options.maxPauseMs
+    for (const hold of holds.values()) {
+      if (hold > deadlineAt) deadlineAt = hold
+    }
     armBoundedTimer(
       deadlineAt,
       () => pauseDepth > 0,

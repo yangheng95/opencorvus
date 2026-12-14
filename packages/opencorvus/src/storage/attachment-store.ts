@@ -103,11 +103,24 @@ function mimeFromPath(absPath: string): string {
   return mime
 }
 
-function storageDir(projectDir: string): string {
-  const databasePath = path.resolve(Database.Path())
+let cachedDatabasePathRaw: string | undefined
+let cachedDatabaseNamespace: string | undefined
+
+function currentDatabaseNamespace(): string {
+  const raw = Database.Path()
+  if (raw === cachedDatabasePathRaw && cachedDatabaseNamespace !== undefined) {
+    return cachedDatabaseNamespace
+  }
+  const databasePath = path.resolve(raw)
   const pathIdentity = process.platform === "win32" ? databasePath.toLowerCase() : databasePath
   const databaseNamespace = crypto.createHash("sha256").update(pathIdentity).digest("hex")
-  return path.join(ProjectRuntimePaths.attachmentBlobRoot(projectDir), databaseNamespace)
+  cachedDatabasePathRaw = raw
+  cachedDatabaseNamespace = databaseNamespace
+  return databaseNamespace
+}
+
+function storageDir(projectDir: string): string {
+  return path.join(ProjectRuntimePaths.attachmentBlobRoot(projectDir), currentDatabaseNamespace())
 }
 
 const log = Log.create({ service: "attachment-store" })

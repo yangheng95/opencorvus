@@ -171,10 +171,12 @@ export namespace PermissionAuthority {
     attemptID: string
     recovering: boolean
   }>()
+  const MAX_RECORDED_POLICY_SESSIONS = 1_024
   const state = createInstanceState(
     async () => {
       reconcileInterruptedAttempts()
       const waiters = new Map<string, Waiter[]>()
+      const recordedPolicySessions = new Set<string>()
       const projectID = Instance.project.id
       const unsubscribe = Bus.subscribe(Event.Terminated, ({ properties }) => {
         if (properties.projectID !== projectID || !waiters.has(properties.requestID)) return
@@ -182,7 +184,7 @@ export namespace PermissionAuthority {
         if (settled?.id !== properties.ledgerEventID || settled.event_type !== properties.status) return
         releaseWaiters(waiters, properties.requestID, settled)
       })
-      return { waiters, unsubscribe }
+      return { waiters, recordedPolicySessions, unsubscribe }
     },
     async (current) => {
       current.unsubscribe()
@@ -190,9 +192,20 @@ export namespace PermissionAuthority {
         for (const waiter of waiters) waiter.reject(new PermissionPausedError(requestID))
       }
       current.waiters.clear()
+      current.recordedPolicySessions.clear()
     },
     "permission-authority",
   )
+
+  function rememberRecordedPolicySession(sessions: Set<string>, key: string): void {
+    sessions.delete(key)
+    sessions.add(key)
+    while (sessions.size > MAX_RECORDED_POLICY_SESSIONS) {
+      const oldest = sessions.keys().next().value
+      if (oldest === undefined) break
+      sessions.delete(oldest)
+    }
+  }
 
   type LedgerRow = typeof PermissionLedgerTable.$inferSelect
 
@@ -223,17 +236,23 @@ export namespace PermissionAuthority {
     const config = resolvedConfig ?? (await Config.get())
     const mode = Mode.parse(config.permission_mode)
     const revision = policyRevision(input.projectID, input.sessionID, mode)
+    const current = await state()
+    const policyKey = `${Database.Path()}\0${input.sessionID}`
+    if (current.recordedPolicySessions.has(policyKey)) {
+      rememberRecordedPolicySession(current.recordedPolicySessions, policyKey)
+      return { mode, revision }
+    }
     const stored = Database.use((db) =>
       db.select().from(PermissionPolicyTable).where(eq(PermissionPolicyTable.session_id, input.sessionID)).get(),
     )
     if (!stored) {
       Database.immediateTransaction((db) => {
-        const current = db
+        const existing = db
           .select()
           .from(PermissionPolicyTable)
           .where(eq(PermissionPolicyTable.session_id, input.sessionID))
           .get()
-        if (current) return
+        if (existing) return
         db.insert(PermissionPolicyTable)
           .values({
             session_id: input.sessionID,
@@ -245,6 +264,7 @@ export namespace PermissionAuthority {
           .run()
       })
     }
+    rememberRecordedPolicySession(current.recordedPolicySessions, policyKey)
     return { mode, revision }
   }
 
