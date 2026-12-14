@@ -100,7 +100,7 @@ describe("System prompt and routine tool prompt contracts", () => {
     expect(rendered.split("\n")).toHaveLength(4)
   })
 
-  test("routineToolPrompt appends a single zero-schema deferred authorized tool index line when deferred tools exist", () => {
+  test("routineToolPrompt appends a single static cache-stable deferred capability guidance line when deferred tools exist", () => {
     const refs = [platformTool("capability_search"), platformTool("read"), platformTool("edit")]
     const grants = createHarnessGrantSet({
       context: { kind: "conversation", agent_id: "work" },
@@ -120,7 +120,7 @@ describe("System prompt and routine tool prompt contracts", () => {
     expect(deferred).toEqual(["publish_interactive_artifact", "schedule", "work_artifact_author"])
     const rendered = routineToolPrompt(refs, { deferredToolNames: deferred })
     expect(rendered).toContain(
-      "Deferred authorized tools include publish_interactive_artifact, schedule, work_artifact_author. Use active definitions directly. Call capability_search only for missing definitions.",
+      "Additional authorized specialist and extension tools are deferred out of active definitions to keep this prompt lean. Use active definitions directly; call capability_search with exact names or keywords to mount missing definitions before invoking them.",
     )
     expect(rendered.split("\n")).toHaveLength(5)
   })

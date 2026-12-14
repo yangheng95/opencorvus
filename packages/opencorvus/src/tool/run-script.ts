@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
 import { Worker } from "node:worker_threads"
+import { asSchema } from "ai"
 import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
 import type { Message } from "@/session/message"
@@ -21,6 +22,7 @@ import { safeStringify } from "@/util/log-safety"
 
 import {
   MAX_RPC_CALLS,
+  type PtcToolDescriptor,
   type RpcResponse,
   type SandboxOutcome,
   type ScriptInput,
@@ -117,12 +119,34 @@ const RunScriptParams = z.object({
   description: z.string().min(1).max(200).optional().describe("Short script summary"),
 })
 
-type ScriptBinding =
-  | { source: "builtin"; info: Tool.Info; writable: boolean; initialized?: ReturnType<Tool.Info["init"]> }
-  | ReadOnlySurfaceBridgedTool
+type ScriptRegistryBinding = {
+  source: "builtin" | "extension"
+  info: Tool.Info
+  writable: boolean
+  initialized?: ReturnType<Tool.Info["init"]>
+}
 
-// Resolve the current registration once. The worker sees only names and
-// sources. The host invokes these same definitions for the entire script.
+type ScriptBinding = ScriptRegistryBinding | ReadOnlySurfaceBridgedTool
+
+function isRegistryBinding(binding: ScriptBinding): binding is ScriptRegistryBinding {
+  return "info" in binding
+}
+
+function extractToolInputJsonSchema(parameters: unknown): Record<string, unknown> | undefined {
+  if (!parameters) return undefined
+  try {
+    const raw = asSchema(parameters as never).jsonSchema
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { then?: unknown }).then !== "function") {
+      return raw as Record<string, unknown>
+    }
+  } catch {
+    // Graceful fallback if custom schema lacks synchronous JSON Schema export.
+  }
+  return undefined
+}
+
+// Resolve the current registration once. The worker receives descriptors with
+// schemas/descriptions for runtime introspection (`tools.schema` / `tools.describe`).
 async function scriptBindings(ctx: Tool.Context, allowMutations: boolean) {
   const registry = new Map((await ToolRegistry.all()).map((entry) => [entry.id, entry]))
   const dynamic = readOnlySurfaceToolsOf(ctx.executionSurface)
@@ -131,15 +155,58 @@ async function scriptBindings(ctx: Tool.Context, allowMutations: boolean) {
     if (CapabilityRules.evaluate(name, "*", ctx.executionSurface.permission).action === "deny") continue
     const bridged = dynamic.get(name)
     if (bridged) {
+      const isReadOnlyBridged = bridged.readonly !== false
+      if (!isReadOnlyBridged && !allowMutations) continue
       bindings.set(name, bridged)
       continue
     }
-    const access = getBuiltinToolManifest(name)?.ptcAccess
     const info = registry.get(name)
-    if (!info || !access || access === "none" || (access === "mutation_only" && !allowMutations)) continue
-    bindings.set(name, { source: "builtin", info, writable: allowMutations && access !== "readonly" })
+    if (!info) continue
+    const manifestEntry = getBuiltinToolManifest(name)
+    if (manifestEntry) {
+      const access = manifestEntry.ptcAccess
+      if (access === "none" || (access === "mutation_only" && !allowMutations)) continue
+      bindings.set(name, { source: "builtin", info, writable: allowMutations && access !== "readonly" })
+      continue
+    }
+    // Dynamic ExtensionHost plugin tools registered in ToolRegistry are exposed under allow_mutations: true.
+    if (!allowMutations) continue
+    bindings.set(name, { source: "extension", info, writable: true })
   }
   return bindings
+}
+
+async function buildAvailableToolDescriptors(
+  bindings: Map<string, ScriptBinding>,
+  ctx: Tool.Context,
+  allowMutations: boolean,
+): Promise<PtcToolDescriptor[]> {
+  const entries = [...bindings.entries()]
+  return Promise.all(
+    entries.map(async ([name, binding]): Promise<PtcToolDescriptor> => {
+      if (isRegistryBinding(binding)) {
+        const initialized = await (binding.initialized ??= binding.info.init({
+          agentID: ctx.agent,
+          resultConsumer: "script",
+        }))
+        const inputSchema = extractToolInputJsonSchema(initialized.parameters)
+        return {
+          name,
+          source: binding.source,
+          writable: binding.writable,
+          description: initialized.description,
+          ...(inputSchema ? { inputSchema } : {}),
+        }
+      }
+      return {
+        name,
+        source: binding.source,
+        writable: allowMutations && binding.readonly === false,
+        ...(binding.description ? { description: binding.description } : {}),
+        ...(binding.inputSchema ? { inputSchema: binding.inputSchema } : {}),
+      }
+    }),
+  )
 }
 
 function isScriptObservation(name: string, args: unknown) {
@@ -163,7 +230,7 @@ async function invokeBridgedTool(
   rpcIndex: number,
 ): Promise<BridgedInvocationOutcome> {
   const bridgedCallID = `${ctx.callID ?? "ptc"}:ptc:${rpcIndex}`
-  if (binding.source !== "builtin") {
+  if (!isRegistryBinding(binding)) {
     const result = await binding.invoke(rawArgs, bridgedCallID, ctx.abort)
     return {
       title: result.title,
@@ -176,7 +243,7 @@ async function invokeBridgedTool(
 
   const builtinName = binding.info.id
   const assertAccess = (args: unknown) => {
-    if (!binding.writable && !isScriptObservation(builtinName, args)) {
+    if (!binding.writable && (binding.source !== "builtin" || !isScriptObservation(builtinName, args))) {
       throw new Error(`Tool '${builtinName}' only permits read-only observation actions inside run_script`)
     }
   }
@@ -239,8 +306,8 @@ async function invokeBridgedTool(
 
 export const RunScriptTool = Tool.define("run_script", {
   description: [
-    "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()` for mounted `tools.<name>` bindings).",
-    "Read-only by default. Set allow_mutations: true for mounted file editors, todo and memory writes under the same permissions.",
+    "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()`, `tools.schema(name)`, or `tools.describe(name)` for mounted `tools.<name>` bindings; `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa` are built in).",
+    "Read-only by default. Set allow_mutations: true for mounted file editors, todo/memory writes, browser/computer actions, work artifacts, and non-readonly MCP/extension tools under the same permissions.",
     `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Supports at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches.`,
   ].join("\n"),
   parameters: RunScriptParams,
@@ -248,7 +315,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const allowMutations = params.allow_mutations === true
     const bindings = await scriptBindings(ctx, allowMutations)
-    const availableTools = Array.from(bindings, ([name, binding]) => ({ name, source: binding.source }))
+    const availableTools = await buildAvailableToolDescriptors(bindings, ctx, allowMutations)
     const logs = createBoundedLogBuffer()
     const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
@@ -362,8 +429,9 @@ export const RunScriptTool = Tool.define("run_script", {
             const binding = bindings.get(message.tool)
             if (!binding) throw new Error(`Tool '${message.tool}' is denied by the current execution surface`)
             const args: unknown = JSON.parse(message.argsJson)
-            const serializeMutation = binding.source === "builtin" && binding.writable &&
-              !isScriptObservation(message.tool, args)
+            const serializeMutation = isRegistryBinding(binding)
+              ? binding.writable && (binding.source !== "builtin" || !isScriptObservation(message.tool, args))
+              : allowMutations && binding.readonly === false
             const runBridged = () => invokeBridgedTool(binding, args, rpcCtx, rpcIndex)
             const result = serializeMutation
               ? await (() => {
@@ -382,7 +450,7 @@ export const RunScriptTool = Tool.define("run_script", {
             // supplies no model media. Keep the whole producing call in order.
             const snapshot = message.tool === "read" &&
               (metadata.readType === "binary" || (Array.isArray(metadata.snapshots) && metadata.snapshots.length > 0))
-            const observedFiles = binding.source === "builtin" && message.tool === "read" ? result.observedFiles : undefined
+            const observedFiles = isRegistryBinding(binding) && binding.source === "builtin" && message.tool === "read" ? result.observedFiles : undefined
             if (attachments?.length || snapshot || observedFiles?.length) {
               evidence[rpcIndex - 1] = { attachments, sources: attachments?.length || snapshot ? sources : undefined, observedFiles }
             }

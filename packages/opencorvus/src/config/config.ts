@@ -1733,6 +1733,12 @@ export namespace Config {
       sandbox: z
         .object({
           mode: z.enum(["read-only", "workspace-write", "full-access"]).optional(),
+          require_kernel_isolation: z
+            .boolean()
+            .optional()
+            .describe(
+              "Require OS kernel filesystem isolation for shell execution (fails closed with SANDBOX_UNAVAILABLE on hosts without kernel workspace-write confinement such as native Windows).",
+            ),
           allow_network: z.boolean().optional(),
           allowed_domains: z
             .array(z.string().min(1))

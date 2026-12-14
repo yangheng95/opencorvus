@@ -659,7 +659,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     }).map((ref) => ref.local_ref)
     expect(gpt5WithoutApplyPatch).toContain("edit")
 
-    // cli-minimal converges to 7 core primitives matching the adapter.
+    // cli-minimal converges to 8 core primitives matching the adapter.
     const minimalGpt5 = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
@@ -667,7 +667,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       runtimeProfile: resolveRuntimeProfile("cli-minimal"),
     }).map((ref) => ref.local_ref)
     expect(minimalGpt5).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "edit").sort())
-    expect(minimalGpt5).toHaveLength(7)
+    expect(minimalGpt5).toHaveLength(8)
 
     const minimalDeepSeek = routineToolRefs({
       harness: grants,
@@ -676,7 +676,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       runtimeProfile: resolveRuntimeProfile("cli-minimal"),
     }).map((ref) => ref.local_ref)
     expect(minimalDeepSeek).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
-    expect(minimalDeepSeek).toHaveLength(7)
+    expect(minimalDeepSeek).toHaveLength(8)
   })
 
   test("P1-3b: end-to-end SessionPrompt wire projection uses edit for DeepSeek/Claude under studio-full and 7 core primitives under cli-minimal", async () => {
@@ -775,17 +775,18 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       expect(deepseekFull.toolNames).toEqual(
         [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort(),
       )
-      expect(deepseekFull.system0).toContain("Deferred authorized tools")
-      expect(deepseekFull.system0).toContain("apply_patch")
+      expect(deepseekFull.system0).toContain(
+        "Additional authorized specialist and extension tools are deferred out of active definitions",
+      )
 
       const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner", "cli-minimal")
-      expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "process", "read", "search_code", "write"])
+      expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
       expect(deepseekMinimal.system0).toContain(
         "The tools declared in your active tool definitions are the complete callable surface for this role.",
       )
 
       const gpt5Minimal = await captureWire("openai", "gpt-5.4", "cli-minimal")
-      expect(gpt5Minimal.toolNames).toEqual(["apply_patch", "bash", "glob", "process", "read", "search_code", "write"])
+      expect(gpt5Minimal.toolNames).toEqual(["apply_patch", "bash", "glob", "list", "process", "read", "search_code", "write"])
       expect(gpt5Minimal.system0).toContain(
         "The tools declared in your active tool definitions are the complete callable surface for this role.",
       )

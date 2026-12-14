@@ -5,6 +5,9 @@ export type PtcToolSource = "builtin" | "mcp" | "extension"
 export interface PtcToolDescriptor {
   readonly name: string
   readonly source: PtcToolSource
+  readonly writable?: boolean
+  readonly description?: string
+  readonly inputSchema?: Record<string, unknown>
 }
 
 export type SandboxOutcome =

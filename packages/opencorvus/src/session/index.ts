@@ -456,7 +456,17 @@ export namespace Session {
           original.directory,
           ...(project ? [project.worktree, ...project.sandboxes] : [Instance.project.worktree, ...Instance.project.sandboxes]),
         ]
-        if (!allowedDirectories.some((candidate) => Project.samePath(candidate, targetDirectory))) {
+        const rawDelegation =
+          input.metadata && typeof input.metadata.delegation === "object" && input.metadata.delegation !== null
+            ? (input.metadata.delegation as Record<string, unknown>)
+            : undefined
+        const isOwnedSubagentWorktree =
+          rawDelegation?.worktreeIsolation === true &&
+          typeof rawDelegation.worktreeDirectory === "string" &&
+          Project.samePath(rawDelegation.worktreeDirectory, targetDirectory) &&
+          typeof rawDelegation.baseWorktree === "string" &&
+          allowedDirectories.some((candidate) => Project.samePath(candidate, rawDelegation.baseWorktree as string))
+        if (!isOwnedSubagentWorktree && !allowedDirectories.some((candidate) => Project.samePath(candidate, targetDirectory))) {
           throw new Error(
             `Cannot fork session ${original.id} into directory ${targetDirectory} outside project ${original.projectID}`,
           )
@@ -604,7 +614,7 @@ export namespace Session {
         }
       }
 
-      return Database.immediateTransaction((db) => {
+      const forkedSession = Database.immediateTransaction((db) => {
         assertCopyOwnership()
         assertSessionDeletionAdmissionInTransaction(db, original.id)
         if (side)
@@ -628,6 +638,10 @@ export namespace Session {
         })
         return session
       })
+      if (Project.samePath(forkedSession.directory, original.directory)) {
+        FileTime.copySession(original.id, forkedSession.id)
+      }
+      return forkedSession
     },
   )
 

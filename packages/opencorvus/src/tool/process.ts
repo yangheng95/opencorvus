@@ -19,14 +19,28 @@ function livePollProgress(sessionID: string, args: unknown): string | undefined 
     const processID = record.process_id
     if (typeof processID !== "string" && typeof processID !== "number") return
     const entry = BackgroundProcessRegistry.find(sessionID, processID)
-    if (entry?.status !== "running") return
-    // Include the absolute cursor even when the retained ring is full.
-    return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.retainedChars])
+    if (entry?.status === "running") {
+      // Include the absolute cursor even when the retained ring is full.
+      return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.retainedChars])
+    }
+    const shellEntry = PersistentShellRegistry.find(sessionID, processID)
+    if (shellEntry?.busy) {
+      return JSON.stringify([
+        `shell:${shellEntry.shellID}`,
+        shellEntry.createdAt,
+        (shellEntry.bufferStartCursor ?? 0) + (shellEntry.retainedChars ?? 0),
+      ])
+    }
+    return
   }
   if (record.action === "list") {
     const items = BackgroundProcessRegistry.list(sessionID)
-    if (items.some((item) => item.status === "running")) {
-      return JSON.stringify(items.map((item) => [item.id, item.startedAt, item.status, item.outputBytes]))
+    const shells = PersistentShellRegistry.list(sessionID)
+    if (items.some((item) => item.status === "running") || shells.some((sh) => sh.busy)) {
+      return JSON.stringify([
+        items.map((item) => [item.id, item.startedAt, item.status, item.outputBytes]),
+        shells.map((sh) => [sh.shellID, sh.createdAt, sh.busy, sh.outputBytes ?? 0]),
+      ])
     }
   }
 }
@@ -135,20 +149,48 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     }
 
     if (params.action === "output" || params.action === "input") {
-      const options = {
-        sessionID: ctx.sessionID,
-        processID: params.process_id,
-        maxChars: params.max_chars,
-        abort: ctx.abort,
-      }
-      const result = params.action === "output"
-        ? await BackgroundProcessRegistry.readOutput({ ...options, cursor: params.cursor, waitMs: params.wait_ms })
-        : await BackgroundProcessRegistry.writeInput({
-            ...options,
-            data: params.input,
-            eof: params.eof,
-            waitMs: params.wait_ms ?? 1_000,
-          })
+      const explicitShellPrefix = typeof params.process_id === "string" && params.process_id.startsWith("shell:")
+      const readFromBg = () =>
+        params.action === "output"
+          ? BackgroundProcessRegistry.readOutput({
+              sessionID: ctx.sessionID,
+              processID: params.process_id,
+              cursor: params.cursor,
+              maxChars: params.max_chars,
+              waitMs: params.wait_ms,
+              abort: ctx.abort,
+            })
+          : BackgroundProcessRegistry.writeInput({
+              sessionID: ctx.sessionID,
+              processID: params.process_id,
+              data: params.input,
+              eof: params.eof,
+              waitMs: params.wait_ms ?? 1_000,
+              maxChars: params.max_chars,
+              abort: ctx.abort,
+            })
+      const readFromPersistentShell = () =>
+        params.action === "output"
+          ? PersistentShellRegistry.readOutput({
+              sessionID: ctx.sessionID,
+              shellID: params.process_id,
+              cursor: params.cursor,
+              maxChars: params.max_chars,
+              waitMs: params.wait_ms,
+              abort: ctx.abort,
+            })
+          : PersistentShellRegistry.writeInput({
+              sessionID: ctx.sessionID,
+              shellID: params.process_id,
+              data: params.input,
+              eof: params.eof,
+              waitMs: params.wait_ms ?? 1_000,
+              maxChars: params.max_chars,
+              abort: ctx.abort,
+            })
+      const result = explicitShellPrefix
+        ? await readFromPersistentShell()
+        : ((await readFromBg()) ?? (await readFromPersistentShell()))
       if (!result) {
         throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
       }

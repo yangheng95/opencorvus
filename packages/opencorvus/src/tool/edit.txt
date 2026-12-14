@@ -1,3 +1,3 @@
 Exact literal replacement in UTF-8 files (retains UTF-8 BOM; invalid bytes return `INVALID_TEXT_ENCODING`).
-- Use `read` on existing files first; empty `oldString` creates a new file only. Strip `read` line prefixes (`1: `) and preserve exact indentation.
+- Empty `oldString` creates a new file only. Strip `read` line prefixes (`1: `) and preserve exact indentation; stale edits after external file modification require a fresh `read`.
 - Add context or pass `replaceAll: true` if `oldString` is non-unique; pass atomic `edits` for multi-hunk updates in one pass.

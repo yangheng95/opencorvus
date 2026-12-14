@@ -903,7 +903,6 @@ export namespace SessionLoop {
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           let pendingSkillBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMemoryBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
-          let pendingMicroCompactionCommit: (() => void) | undefined
           let pendingRuntimeContextParts: Array<{
             kind: "calendar" | "skills_catalog" | "project_memory"
             snapshot: string
@@ -933,9 +932,6 @@ export namespace SessionLoop {
                 now: Date.now(),
               })
             })
-            const commitMicroCompaction = pendingMicroCompactionCommit
-            pendingMicroCompactionCommit = undefined
-            commitMicroCompaction?.()
             SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
             turnAdmitted = true
             await SessionStatus.set(
@@ -1187,10 +1183,9 @@ export namespace SessionLoop {
                 initialSystemLabels.push(block.label)
               }
 
-              // Assemble the complete request system prompt BEFORE observation
-              // micro-compaction so `systemTokens` includes the core provider/role
-              // system prompt, capability guidance, and response language rather
-              // than omitting 4k-10k+ tokens of static prefix overhead.
+              // Assemble the complete request system prompt and replay only
+              // pre-existing historical micro-compaction receipts (zero new
+              // mid-prefix retroactive mutations on live turns).
               const system = await assembleRequestSystemPrompt({
                 agentID,
                 agent,
@@ -1203,24 +1198,16 @@ export namespace SessionLoop {
                 capabilitySurface,
               })
 
-              const microCompacted = SessionObservationMicroCompactor.applyToMessages({
-                sessionID: stepInput.sessionID,
-                messages: turnMessages,
-                model: input.model,
-                config,
-                systemTokens:
-                  RequestBudget.estimateSystemPayload(system).tokensEst +
-                  RequestBudget.estimateToolPayload(tools).tokensEst,
-                promptGeneration: assistantMessage.id,
-                deferCommit: true,
-              })
-              pendingMicroCompactionCommit = microCompacted.commit
+              const projectedMessages = SessionObservationMicroCompactor.projectLatchedReceipts(
+                stepInput.sessionID,
+                turnMessages,
+              )
 
               return {
                 system,
                 systemLabels: initialSystemLabels,
                 diagnosticSystem: runtimeSystemMode === "complete" ? initialSystem : undefined,
-                modelMessages: await Message.toModelMessages(microCompacted.messages, input.model),
+                modelMessages: await Message.toModelMessages(projectedMessages, input.model),
                 maxOutputTokens: ProviderTransform.maxOutputTokens(input.model),
               }
             },
@@ -1270,7 +1257,6 @@ export namespace SessionLoop {
                   })
                   return
                 case "predictive_compaction":
-                  pendingMicroCompactionCommit = undefined
                   if (turnAdmitted && !openTaskRootAssistant && !taskRootPrepared.taskRootActivation) {
                     await Session.removeMessage({
                       sessionID: stepInput.sessionID,
@@ -1305,7 +1291,6 @@ export namespace SessionLoop {
               }
             },
             cleanup() {
-              pendingMicroCompactionCommit = undefined
               InstructionPrompt.clear(processor.message.id)
             },
           }

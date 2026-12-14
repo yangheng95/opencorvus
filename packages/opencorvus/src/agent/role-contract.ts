@@ -17,6 +17,7 @@ export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = ne
   "delegate_agent",
   "edit",
   "glob",
+  "list",
   "memory",
   "process",
   "question",
@@ -44,13 +45,14 @@ export const CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new 
 /**
  * Lean Revision-0 routine surface for `--profile cli-minimal` (aligned with
  * DeepSeek Harness Minimal Mode): core file/shell/search primitives only
- * (7 active tools after model-aware primary edit selection).
+ * (8 active tools after model-aware primary edit selection).
  */
 export const CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
   "apply_patch",
   "bash",
   "edit",
   "glob",
+  "list",
   "process",
   "read",
   "search_code",

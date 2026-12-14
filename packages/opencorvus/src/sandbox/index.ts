@@ -37,6 +37,7 @@ const SandboxPolicySchema = z
     mode: SandboxModeSchema,
     modeSource: z.enum(["explicit", "default"]).default("explicit"),
     networkSource: z.enum(["explicit", "default"]).default("default"),
+    requireKernelIsolation: z.boolean().default(false),
     workspaceRoot: z.string().min(1),
     cwd: z.string().min(1).optional(),
     allowNetwork: z.boolean().default(false),
@@ -51,6 +52,7 @@ type SandboxPolicy = z.infer<typeof SandboxPolicySchema>
 
 interface SandboxConfigInput {
   mode?: SandboxMode
+  require_kernel_isolation?: boolean
   allow_network?: boolean
   allowed_domains?: string[]
   extra_writable_paths?: string[]
@@ -680,6 +682,7 @@ function buildBubblewrapArgs(
 export type SandboxEnforcementReport = Readonly<{
   requestedMode: SandboxMode
   modeSource: "explicit" | "default"
+  requireKernelIsolation: boolean
   backend: SandboxBackendKind
   fileWriteEnforcement: "read-only" | "workspace-write" | "unconfined"
   shellFilesystemEnforcement: "kernel-read-only" | "kernel-workspace-write" | "unconfined"
@@ -722,10 +725,9 @@ function describeEnforcement(
 
   let warning: string | undefined
   if (degradedShellOnHost && backend.backend === "windows-restricted-token") {
-    warning =
-      policy.modeSource === "default"
-        ? `Native Windows runs '${policy.mode}' with Restricted Token (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions and enforces '${policy.mode}' on file tools (edit/write/apply_patch) only; bash shell filesystem writes are NOT kernel-isolated without WSL2 + bubblewrap.`
-        : `Explicit '${policy.mode}' requires kernel workspace-write filesystem isolation, which is unavailable on native Windows (${backend.backend}); shell invocations fail closed with SANDBOX_UNAVAILABLE.`
+    warning = policy.requireKernelIsolation
+      ? `'${policy.mode}' with require_kernel_isolation=true requires kernel workspace-write filesystem isolation, which is unavailable on native Windows (${backend.backend}); shell invocations fail closed with SANDBOX_UNAVAILABLE.`
+      : `Native Windows runs '${policy.mode}' with Restricted Token (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions and enforces '${policy.mode}' on file tools (edit/write/apply_patch) and static shell write redirections; bash shell filesystem writes are NOT kernel-isolated without WSL2 + bubblewrap.`
   } else if (degradedShellOnHost) {
     warning = `Host backend '${backend.backend}' does not provide kernel filesystem isolation for '${policy.mode}' shell commands.`
   }
@@ -740,6 +742,7 @@ function describeEnforcement(
   return {
     requestedMode: policy.mode,
     modeSource: policy.modeSource,
+    requireKernelIsolation: policy.requireKernelIsolation,
     backend: backend.backend,
     fileWriteEnforcement,
     shellFilesystemEnforcement,
@@ -827,10 +830,20 @@ function resolvePolicy(
       ? "explicit"
       : "default"
 
+  const rawEnvRequireKernel = env.OPENCORVUS_SANDBOX_REQUIRE_KERNEL?.trim().toLowerCase()
+  const envRequireKernel =
+    rawEnvRequireKernel === "1" || rawEnvRequireKernel === "true" || rawEnvRequireKernel === "yes"
+      ? true
+      : rawEnvRequireKernel === "0" || rawEnvRequireKernel === "false" || rawEnvRequireKernel === "no"
+        ? false
+        : undefined
+  const requireKernelIsolation = envRequireKernel ?? cfg?.require_kernel_isolation ?? false
+
   return SandboxPolicySchema.parse({
     mode,
     modeSource,
     networkSource,
+    requireKernelIsolation,
     workspaceRoot,
     ...(options?.cwd ? { cwd: options.cwd } : {}),
     allowNetwork,
@@ -932,10 +945,11 @@ function wrapShellCommand(input: {
         windowsSandboxProfile: "low_integrity_read_only",
       }
     }
-    if (policy.modeSource === "default") {
-      // Default Windows workspace-write runs child shells under Restricted Token
-      // (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions while enforcing file-tool
-      // and static-AST write boundaries in-process; explicit workspace-write fails closed.
+    if (!policy.requireKernelIsolation) {
+      // Native Windows workspace-write (both default and explicit) runs child shells under
+      // Restricted Token (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions while enforcing
+      // file-tool and static-AST write boundaries in-process; opt-in requireKernelIsolation=true
+      // fails closed with SANDBOX_UNAVAILABLE when strict kernel shell FS isolation is required.
       return {
         executable: input.shell,
         args: ["-c", input.command],
@@ -980,6 +994,7 @@ function policyFingerprint(
     v: 1,
     mode: policy.mode,
     modeSource: policy.modeSource,
+    requireKernelIsolation: policy.requireKernelIsolation,
     workspaceRoot,
     allowNetwork: policy.allowNetwork,
     allowedDomains,

@@ -571,7 +571,9 @@ export async function permissionDescriptor(input: {
   }
   let effectClass =
     input.providerKind === "builtin"
-      ? (externalReadEffect(input.toolName, input.args) ?? BUILTIN_EFFECTS.get(input.toolName))
+      ? (externalReadEffect(input.toolName, input.args) ??
+          BUILTIN_EFFECTS.get(input.toolName) ??
+          (OBSERVATION_ONLY_BUILTINS.has(input.toolName) ? undefined : "external_effect"))
       : providerEffect(input.providerKind)
   if (input.providerKind === "builtin" && input.args && typeof input.args === "object" && !Array.isArray(input.args)) {
     const action = (input.args as Record<string, unknown>).action
@@ -583,7 +585,10 @@ export async function permissionDescriptor(input: {
     ) {
       effectClass = "destructive"
     }
-    if (input.toolName === "skill_market" && action === "install") {
+    if (
+      (input.toolName === "skill_market" && action === "install") ||
+      (input.toolName === "delegate_agent" && action === "apply")
+    ) {
       effectClass = "write_local"
     }
     if (input.toolName === "browser_session") {

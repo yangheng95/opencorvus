@@ -991,6 +991,10 @@ export namespace PermissionAuthority {
     if (!resource || typeof resource !== "object" || Array.isArray(resource)) return false
     const record = resource as Record<string, unknown>
 
+    if (request.toolName === "delegate_agent" && request.effectClass === "write_local") {
+      return true
+    }
+
     if (
       (request.toolName === "edit" || request.toolName === "write" || request.toolName === "apply_patch") &&
       record.scope_type === "filesystem"

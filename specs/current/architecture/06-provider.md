@@ -220,10 +220,8 @@ Part metadata不改写，其他协议沿其普通文本交接合同，不增加�
 不能将同一已折叠要求重新呈现成新的用户命令。覆盖取自既有parent/tail和规范顺序，不用墙钟猜测。
 
 当前普通自动压力和Provider确认overflow在90%预算线进入既有可见流式摘要与retry围栏；
-在跨越68%软水位（`SessionObservationMicroCompactor.TRIGGER_RATIO = 0.68`）且冷区可释放只读观察字符数达到阈值（`>= 6,000`字符）时，
-`src/session/observation-micro-compaction.ts` 执行**水位线锁存的观察微压缩（Watermark-Latched Observation Micro-Compaction）**：
-绝不在每步动态漂移裁剪位置，而是保护最近至少2个用户轮次与近期保留尾段，一次性在 `SessionEventLog` 追加一条不可变 `session_control`（`control_kind: "observation_micro_compaction"`）水位事实（不改写不可变的 `ToolPartOutcomeTable`），并在 `SessionLoop` 输入投影与 `Session.messages` 读取时确定性挂载 `ToolContextPruning.Receipt`（仅限工作区只读观察型工具，排除 `skill`/`mission_skill`/`todo`/`capability_search` 等活跃指令工具），使后续直至下次水位跨越前的所有步骤共享同一恒定新前缀。
-回执 `version` 决定标记字节：版本 1 回执按原标记 `[... tool result middle pruned ...]` 只读重放；新回执为版本 2，标记写明“省略字符数 / 原始字符数”并提示必要时重新调用原工具（对标 Anthropic `clear_tool_uses_20250919` 的明确清除占位），且仅在投影确实缩短结果时才锁存。
+常规执行步严格保持历史消息纯追加（Append-Only）字节不变以最大化 Provider KV Cache 前缀命中率，不在运行中途对早期历史工具输出发起 68% 回溯式改写；`src/session/observation-micro-compaction.ts` 仅对存量数据库已落盘的历史 `session_control`（`control_kind: "observation_micro_compaction"`）事实执行幂等只读投影（`projectLatchedReceipts`）。
+回执 `version` 决定存量标记字节：版本 1 回执按原标记 `[... tool result middle pruned ...]` 只读重放；版本 2 回执标记写明“省略字符数 / 原始字符数”并提示必要时重新调用原工具。
 若有效摘要保留的明确尾段仍使当前完整请求超预算，允许现有重复范围选择一次覆盖该摘要与
 尚未覆盖的整个尾段。旧控制恢复仍绑定原summary，
 新压力控制须在该checkpoint之后以规范Session事件seq产生；覆盖完成后不因同一旧尾段重放摘要。

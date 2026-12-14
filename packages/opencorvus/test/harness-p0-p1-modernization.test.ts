@@ -458,7 +458,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
         // Unexposed tool (`glob`) is rejected by the executionSurface guard inside invokeBridgedTool.
         await expect(
           runner.execute({ code: `return await tools.glob({ pattern: "*.txt" });` }, restrictedCtx),
-        ).rejects.toThrow("not available on the current execution surface")
+        ).rejects.toThrow("Tool 'glob' is denied by the current execution surface")
       },
     })
   }, 30_000)
@@ -496,8 +496,8 @@ describe("Harness P0+P1 Modernization Contracts", () => {
       modeSource: "default",
     })
 
-    // Windows default workspace-write applies Restricted Token + Job UI restrictions
-    // while explicit workspace-write fails closed and explicit read-only uses Low-Integrity kernel isolation.
+    // Windows default and explicit workspace-write both apply Restricted Token + Job UI restrictions
+    // (failing closed only when require_kernel_isolation=true), while read-only uses Low-Integrity kernel isolation.
     const winDefaultWrapped = Sandbox.wrapShellCommand({
       shell: "/bin/bash",
       command: "echo ok",
@@ -518,11 +518,25 @@ describe("Harness P0+P1 Modernization Contracts", () => {
       backend: winBackend,
     })
     expect(winExplicitPolicy.modeSource).toBe("explicit")
-    expect(() =>
+    expect(
       Sandbox.wrapShellCommand({
         shell: "/bin/bash",
         command: "echo ok",
         policy: winExplicitPolicy,
+        backend: winBackend,
+      }),
+    ).toEqual(winDefaultWrapped)
+
+    const winStrictKernelPolicy = Sandbox.resolvePolicy("/repo/app", {
+      config: { mode: "workspace-write", require_kernel_isolation: true },
+      env: {},
+      backend: winBackend,
+    })
+    expect(() =>
+      Sandbox.wrapShellCommand({
+        shell: "/bin/bash",
+        command: "echo ok",
+        policy: winStrictKernelPolicy,
         backend: winBackend,
       }),
     ).toThrow(Sandbox.SandboxUnavailableError)

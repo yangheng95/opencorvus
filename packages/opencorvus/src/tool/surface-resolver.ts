@@ -1,5 +1,6 @@
 import z from "zod"
 import {
+  asSchema,
   tool,
   type Tool as AITool,
   type ToolExecutionOptions,
@@ -83,6 +84,7 @@ import {
   exactLiveCapabilityDescriptor,
   hasExecutableCapabilityGrant,
   normalizedProviderToolDefinition,
+  persistedPriorSessionRevealedCapabilities,
   type CapabilityRevealOwner,
   type MissionCapabilitySearchAuthority,
 } from "@/capability/reveal-owner"
@@ -559,6 +561,19 @@ function wrapExtraTool(
   return wrappedTool
 }
 
+function extractSyncJsonSchema(schemaSource: unknown): Record<string, unknown> | undefined {
+  if (!schemaSource) return undefined
+  try {
+    const raw = asSchema(schemaSource as never).jsonSchema
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { then?: unknown }).then !== "function") {
+      return raw as Record<string, unknown>
+    }
+  } catch {
+    // Non-standard schema wrapper; omit introspection schema gracefully.
+  }
+  return undefined
+}
+
 export type ResolveToolSurfaceInput = {
   agent: SessionAgentRuntime
   agentID: string
@@ -586,12 +601,23 @@ export type ResolveToolSurfaceInput = {
 function sessionRevealedCarryForward(input: ResolveToolSurfaceInput): readonly PriorSessionRevealedCapability[] {
   const cached = input.surfaceCache?.sessionRevealed
   if (cached?.occurrenceID === input.occurrenceID) return cached.capabilities
-  const capabilities = priorSessionRevealedCapabilities({
+  const persisted = persistedPriorSessionRevealedCapabilities({
+    sessionID: input.session.id,
+    agentID: input.agentID,
+    occurrenceID: input.occurrenceID,
+  })
+  const inMemory = priorSessionRevealedCapabilities({
     messages: input.messages,
     sessionID: input.session.id,
     agentID: input.agentID,
     occurrenceID: input.occurrenceID,
   })
+  const merged = new Map<string, PriorSessionRevealedCapability>()
+  for (const item of [...persisted, ...inMemory]) {
+    const key = CapabilityRefCodec.encode(item.executableRef)
+    if (!merged.has(key)) merged.set(key, item)
+  }
+  const capabilities = [...merged.values()]
   if (input.surfaceCache) {
     input.surfaceCache.sessionRevealed = { occurrenceID: input.occurrenceID, capabilities }
   }
@@ -1139,11 +1165,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const prepared = prepareProviderTool({ name: key, source: "mcp", model: input.model, tool: mcpTool })
     tools[key] = prepared
     toolSources.set(key, "mcp")
-    if (mcpAuthorityBinding.readOnlyHint === true && !mcpAppLifecycle) {
+    if (!mcpAppLifecycle) {
+      const mcpInputSchema = extractSyncJsonSchema((item as { inputSchema?: unknown }).inputSchema)
       readOnlyDynamicSurfaceTools.set(key, {
         name: key,
         source: "mcp",
+        readonly: mcpAuthorityBinding.readOnlyHint === true,
         description: typeof item.description === "string" ? item.description : undefined,
+        ...(mcpInputSchema ? { inputSchema: mcpInputSchema } : {}),
         async invoke(rawArgs, bridgedCallID, abort) {
           const effectiveArgs = await triggerToolBeforeHook({
             tool: key,

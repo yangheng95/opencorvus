@@ -160,7 +160,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     effectClass: "network_read",
     workspaceReadOnly: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "dual",
   },
   browser_observe: {
     observationOnly: false,
@@ -174,14 +174,14 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     effectClass: "external_effect",
     workspaceReadOnly: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "mutation_only",
   },
   browser_eval: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "mutation_only",
   },
   computer_session: {
     observationOnly: false,
@@ -189,7 +189,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     effectClass: "external_effect",
     workspaceReadOnly: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "dual",
   },
   computer_discover: {
     observationOnly: true,
@@ -209,7 +209,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     effectClass: "external_effect",
     workspaceReadOnly: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "mutation_only",
   },
   capability_search: {
     observationOnly: true,
@@ -280,7 +280,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     effectClass: "write_local",
     workspaceReadOnly: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "mutation_only",
   },
   [WORK_ARTIFACT_VALIDATE_TOOL_ID]: {
     observationOnly: false,
@@ -288,7 +288,7 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     workspaceReadOnly: false,
     workspaceSerialized: false,
     microCompactionProtected: false,
-    ptcAccess: "none",
+    ptcAccess: "mutation_only",
   },
   work_artifact_deliver: {
     observationOnly: false,

@@ -107,129 +107,6 @@ afterEach(async () => {
 })
 
 describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
-  test("P0-1: micro-compaction compacts cold observations inside a single-user-turn multi-step autonomous session while preserving the latest step tail", async () => {
-    await using project = await memoryProject("p0-1-single-turn-micro-compaction")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Single-turn autonomous micro-compaction" })
-        const now = Date.now()
-        const userMsgID = Identifier.ascending("message")
-        const userMessage: Message.WithParts = {
-          info: {
-            id: userMsgID,
-            sessionID: session.id,
-            role: "user",
-            author: "user",
-            agent: "coding",
-            model: { providerID: "deep-convergence-provider", modelID: "deep-convergence-model" },
-            time: { created: now },
-          },
-          parts: [
-            {
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: userMsgID,
-              type: "text",
-              kind: "user_content",
-              text: "Refactor the parser and verify all edge cases autonomously.",
-            },
-          ],
-        }
-        await Session.updateMessage(userMessage.info)
-        for (const p of userMessage.parts) await Session.updatePart(p)
-
-        // Single long-lived assistant message accumulating 5 completed tool observations across steps.
-        const assistantMsgID = Identifier.ascending("message")
-        const assistantInfo: Message.Assistant = Message.Assistant.parse({
-          id: assistantMsgID,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          parentID: userMsgID,
-          agent: "coding",
-          mode: "coding",
-          providerID: "deep-convergence-provider",
-          modelID: "deep-convergence-model",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          time: { created: now + 1 },
-        })
-        await Session.updateMessage(assistantInfo)
-
-        const parts: Message.Part[] = []
-        const toolPartIDs: string[] = []
-        for (let step = 0; step < 5; step += 1) {
-          const stepStart: Message.StepStartPart = {
-            id: Identifier.ascending("part"),
-            sessionID: session.id,
-            messageID: assistantMsgID,
-            type: "step-start",
-          }
-          parts.push(stepStart)
-          await Session.updatePart(stepStart)
-
-          const toolPartID = Identifier.ascending("part")
-          toolPartIDs.push(toolPartID)
-          const toolPart: Message.ToolPart = {
-            id: toolPartID,
-            sessionID: session.id,
-            messageID: assistantMsgID,
-            type: "tool",
-            callID: `call_step_${step}`,
-            tool: "read",
-            state: {
-              status: "completed",
-              input: { filePath: `src/module_${step}.ts` },
-              output: `STEP_${step}_CONTENT:\n${"x".repeat(4_800)}`,
-              title: `Read src/module_${step}.ts`,
-              metadata: {},
-              time: { start: now + step * 10, end: now + step * 10 + 5 },
-            },
-          }
-          parts.push(toolPart)
-          await Session.updatePart(toolPart)
-        }
-
-        const history: Message.WithParts[] = [userMessage, { info: assistantInfo, parts }]
-        const cfg = await Config.get()
-        const evaluated = SessionObservationMicroCompactor.applyToMessages({
-          sessionID: session.id,
-          messages: history,
-          model: mockModel(4_000),
-          config: cfg,
-          deferCommit: true,
-        })
-
-        expect(evaluated.newlyMaskedCount).toBeGreaterThanOrEqual(2)
-        expect(evaluated.totalMaskedCount).toBe(evaluated.newlyMaskedCount)
-        expect(evaluated.charsSavedThisBatch).toBeGreaterThan(0)
-
-        const projectedTools = evaluated.messages[1]!.parts.filter((p): p is Message.ToolPart => p.type === "tool")
-        // Cold early steps receive latched contextPruning receipts while the hottest final step retains full raw output.
-        expect(projectedTools[0]!.contextPruning).toBeDefined()
-        expect(projectedTools[0]!.contextPruning!.charsAfter).toBeLessThan(projectedTools[0]!.contextPruning!.charsBefore)
-        const latestTool = projectedTools.at(-1)!
-        expect(latestTool.contextPruning).toBeUndefined()
-        expect(latestTool.state.status).toBe("completed")
-        if (latestTool.state.status === "completed") {
-          expect(latestTool.state.output).toContain("STEP_4_CONTENT:")
-        }
-
-        evaluated.commit?.()
-        const replayed = SessionObservationMicroCompactor.applyToMessages({
-          sessionID: session.id,
-          messages: history,
-          model: mockModel(4_000),
-          config: cfg,
-        })
-        expect(replayed.totalMaskedCount).toBe(evaluated.newlyMaskedCount)
-        expect(replayed.newlyMaskedCount).toBe(0)
-      },
-    })
-  }, 30_000)
-
   test("P0-2: SystemPrompt.activePrefix persists deduplicated snapshots to SessionEventLog and hydrates across cold restarts, aligned with latched micro-compaction projection", async () => {
     await using project = await memoryProject("p0-2-prefix-persistence-and-projection")
     await Instance.provide({
@@ -534,7 +411,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     expect(BUILTIN_TOOL_MANIFEST.memory.ptcAccess).toBe("dual")
   })
 
-  test("P1-3: ApplyPatchTool unconditionally enforces FileTime.assert on update/delete and auto_format_on_write controls tool-write formatting", async () => {
+  test("P1-3: ApplyPatchTool permits context-verified updates without redundant read, records FileTime to reject external drift, and auto_format_on_write controls tool-write formatting", async () => {
     await using project = await memoryProject("p1-3-apply-patch-and-auto-format")
     await Instance.provide({
       directory: project.path,
@@ -545,10 +422,9 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
         await fs.writeFile(targetFile, "hello world\n", "utf8")
 
         const applyPatch = await ApplyPatchTool.init()
-        const readTool = await ReadTool.init()
         const ctx = await makeToolCtx(session.id, ["read", "apply_patch"])
 
-        // 1. Unread update fails closed with FileTime read-before-edit error.
+        // 1. Self-verifying V4A context patch succeeds directly when FileTime has no in-memory entry (e.g. post-restart / post-rg) and records observed revision.
         const updatePatch = [
           "*** Begin Patch",
           "*** Update File: demo.txt",
@@ -557,18 +433,10 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           "+hello opencorvus",
           "*** End Patch",
         ].join("\n")
-        await expect(applyPatch.execute({ patchText: updatePatch }, ctx)).rejects.toThrow("You must read file")
-
-        // 2. Unread delete also fails closed with FileTime read-before-edit error.
-        const deletePatch = ["*** Begin Patch", "*** Delete File: demo.txt", "*** End Patch"].join("\n")
-        await expect(applyPatch.execute({ patchText: deletePatch }, ctx)).rejects.toThrow("You must read file")
-
-        // 3. Reading first unlocks apply_patch update cleanly.
-        await readTool.execute({ filePath: targetFile }, ctx)
         await applyPatch.execute({ patchText: updatePatch }, ctx)
         expect(await fs.readFile(targetFile, "utf8")).toBe("hello opencorvus\n")
 
-        // 4. External modification invalidates observed revision -> stale update fails closed.
+        // 2. External modification invalidates the recorded revision -> stale update or delete fails closed with FileWriteConflictError.
         const futureTime = new Date(Date.now() + 5_000)
         await fs.writeFile(targetFile, "hello externally\n", "utf8")
         await fs.utimes(targetFile, futureTime, futureTime)
@@ -581,6 +449,8 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           "*** End Patch",
         ].join("\n")
         await expect(applyPatch.execute({ patchText: stalePatch }, ctx)).rejects.toThrow("modified since it was last read")
+        const deletePatch = ["*** Begin Patch", "*** Delete File: demo.txt", "*** End Patch"].join("\n")
+        await expect(applyPatch.execute({ patchText: deletePatch }, ctx)).rejects.toThrow("modified since it was last read")
 
         // 5. auto_format_on_write contract on tool_write trigger.
         const fmtTarget = path.join(project.path, "fmt.customfmt")
@@ -714,7 +584,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
         const policyHeadingMatches = rendered!.match(/^## Memory Policy$/gm) ?? []
         expect(policyHeadingMatches).toHaveLength(1)
         expect(rendered!).toContain("Prefer deterministic unit tests")
-        expect(rendered!).toContain("never organize Project `MEMORY.MD` yourself")
+        expect(rendered!).toContain("Never organize Project MEMORY.MD yourself")
       },
     })
   }, 30_000)

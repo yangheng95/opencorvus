@@ -1,8 +1,21 @@
 import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
+import { Identifier } from "@/id/id"
 import { Database, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
-import { SessionEventTable, type SessionEventKind } from "./session.sql"
+import {
+  MessageTable,
+  PartTable,
+  SessionEventTable,
+  SessionTable,
+  ToolPartOutcomeTable,
+  ToolPartRequestTable,
+  type PartData,
+  type SessionEventKind,
+  type ToolOutcomePartData,
+  type ToolRequestPartData,
+} from "./session.sql"
+import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
 import { Log } from "@/util/log"
 
 const log = Log.create({ service: "session.event-log" })
@@ -207,6 +220,373 @@ function mapRow(row: typeof SessionEventTable.$inferSelect): SessionEventRecord 
   }
 }
 
+const ROLLOUT_HYDRATION_KEY = "_rollout_hydration" as const
+const HYDRATION_QUERY_CHUNK_SIZE = 200
+
+type RolloutHydrationPart = {
+  id: string
+  time_created: number
+  time_updated: number
+  data: Record<string, unknown>
+}
+
+type RolloutHydrationToolRequest = {
+  id: string
+  time_created: number
+  data: Record<string, unknown>
+  outcome?: {
+    id: string
+    time_created: number
+    data: Record<string, unknown>
+  }
+}
+
+type RolloutHydrationMessage = {
+  id: string
+  time_created: number
+  time_updated: number
+  data: Record<string, unknown>
+  parts: RolloutHydrationPart[]
+  tool_requests: RolloutHydrationToolRequest[]
+}
+
+function buildRolloutHydrationMessages(db: Database.TxOrDb, sessionID: string): RolloutHydrationMessage[] {
+  const messageRows = db
+    .select()
+    .from(MessageTable)
+    .where(eq(MessageTable.session_id, sessionID))
+    .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
+    .all()
+  if (messageRows.length === 0) return []
+
+  const messageIDs = messageRows.map((row) => row.id)
+  const partsByMessage = new Map<string, RolloutHydrationPart[]>()
+  const requestsByMessage = new Map<string, Array<typeof ToolPartRequestTable.$inferSelect>>()
+  const allRequestIDs: string[] = []
+
+  for (let idx = 0; idx < messageIDs.length; idx += HYDRATION_QUERY_CHUNK_SIZE) {
+    const chunk = messageIDs.slice(idx, idx + HYDRATION_QUERY_CHUNK_SIZE)
+    const partRows = db
+      .select()
+      .from(PartTable)
+      .where(inArray(PartTable.message_id, chunk))
+      .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+      .all()
+    for (const part of partRows) {
+      let bucket = partsByMessage.get(part.message_id)
+      if (!bucket) {
+        bucket = []
+        partsByMessage.set(part.message_id, bucket)
+      }
+      bucket.push({
+        id: part.id,
+        time_created: part.time_created,
+        time_updated: part.time_updated,
+        data: part.data as unknown as Record<string, unknown>,
+      })
+    }
+
+    const requestRows = db
+      .select()
+      .from(ToolPartRequestTable)
+      .where(inArray(ToolPartRequestTable.message_id, chunk))
+      .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
+      .all()
+    for (const req of requestRows) {
+      let bucket = requestsByMessage.get(req.message_id)
+      if (!bucket) {
+        bucket = []
+        requestsByMessage.set(req.message_id, bucket)
+      }
+      bucket.push(req)
+      allRequestIDs.push(req.id)
+    }
+  }
+
+  const outcomeRows: Array<typeof ToolPartOutcomeTable.$inferSelect> = []
+  for (let idx = 0; idx < allRequestIDs.length; idx += HYDRATION_QUERY_CHUNK_SIZE) {
+    const chunk = allRequestIDs.slice(idx, idx + HYDRATION_QUERY_CHUNK_SIZE)
+    const rows = db
+      .select()
+      .from(ToolPartOutcomeTable)
+      .where(inArray(ToolPartOutcomeTable.request_part_id, chunk))
+      .all()
+    outcomeRows.push(...rows)
+  }
+  const resolvedOutputs = completedToolOutcomeOutputs(db, outcomeRows)
+  const outcomeByRequestID = new Map<string, RolloutHydrationToolRequest["outcome"]>()
+  for (const out of outcomeRows) {
+    let serializedData: Record<string, unknown>
+    if (out.data.outcome === "completed") {
+      const { resultAttemptID: _deferred, ...rest } = out.data as Record<string, unknown>
+      serializedData = {
+        ...rest,
+        output: resolvedOutputs.get(out.id) ?? (typeof rest.output === "string" ? rest.output : ""),
+      }
+    } else {
+      serializedData = { ...(out.data as unknown as Record<string, unknown>) }
+    }
+    outcomeByRequestID.set(out.request_part_id, {
+      id: out.id,
+      time_created: out.time_created,
+      data: serializedData,
+    })
+  }
+
+  return messageRows.map((msg) => ({
+    id: msg.id,
+    time_created: msg.time_created,
+    time_updated: msg.time_updated,
+    data: msg.data as unknown as Record<string, unknown>,
+    parts: partsByMessage.get(msg.id) ?? [],
+    tool_requests: (requestsByMessage.get(msg.id) ?? []).map((req) => {
+      const outcome = outcomeByRequestID.get(req.id)
+      return {
+        id: req.id,
+        time_created: req.time_created,
+        data: req.data as unknown as Record<string, unknown>,
+        ...(outcome ? { outcome } : {}),
+      }
+    }),
+  }))
+}
+
+function parseRolloutHydrationMessages(raw: unknown): RolloutHydrationMessage[] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return []
+  const record = raw as Record<string, unknown>
+  if (!Array.isArray(record.messages)) return []
+  const valid: RolloutHydrationMessage[] = []
+  for (const item of record.messages) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue
+    const msg = item as Record<string, unknown>
+    if (typeof msg.id !== "string" || !msg.id) continue
+    if (typeof msg.time_created !== "number" || typeof msg.time_updated !== "number") continue
+    if (!msg.data || typeof msg.data !== "object" || Array.isArray(msg.data)) continue
+    valid.push({
+      id: msg.id,
+      time_created: msg.time_created,
+      time_updated: msg.time_updated,
+      data: msg.data as Record<string, unknown>,
+      parts: Array.isArray(msg.parts) ? (msg.parts as RolloutHydrationPart[]) : [],
+      tool_requests: Array.isArray(msg.tool_requests) ? (msg.tool_requests as RolloutHydrationToolRequest[]) : [],
+    })
+  }
+  return valid
+}
+
+function hydrateRolloutMessagesInTransaction(
+  db: Database.TxOrDb,
+  targetSessionID: string,
+  messages: readonly RolloutHydrationMessage[],
+): { msgIdMap: Map<string, string>; partIdMap: Map<string, string> } {
+  const msgIdMap = new Map<string, string>()
+  const partIdMap = new Map<string, string>()
+  if (messages.length === 0) return { msgIdMap, partIdMap }
+
+  const targetSession = db
+    .select({ id: SessionTable.id })
+    .from(SessionTable)
+    .where(eq(SessionTable.id, targetSessionID))
+    .get()
+  if (!targetSession) return { msgIdMap, partIdMap }
+
+  const existingMessage = db
+    .select({ id: MessageTable.id })
+    .from(MessageTable)
+    .where(eq(MessageTable.session_id, targetSessionID))
+    .limit(1)
+    .get()
+  if (existingMessage) return { msgIdMap, partIdMap }
+
+  for (const msg of messages) {
+    msgIdMap.set(msg.id, Identifier.ascending("message"))
+    for (const part of msg.parts) {
+      if (part && typeof part.id === "string") partIdMap.set(part.id, Identifier.ascending("part"))
+    }
+    for (const req of msg.tool_requests) {
+      if (req && typeof req.id === "string") partIdMap.set(req.id, Identifier.ascending("part"))
+      if (req?.outcome && typeof req.outcome.id === "string") {
+        partIdMap.set(req.outcome.id, Identifier.ascending("part"))
+      }
+    }
+  }
+
+  const remapPartData = (raw: Record<string, unknown>): Record<string, unknown> => {
+    const next: Record<string, unknown> = { ...raw }
+    if (typeof next.toolPartID === "string" && partIdMap.has(next.toolPartID)) {
+      next.toolPartID = partIdMap.get(next.toolPartID)!
+    }
+    if (next.type === "compaction") {
+      if (typeof next.anchor_id === "string" && msgIdMap.has(next.anchor_id)) {
+        next.anchor_id = msgIdMap.get(next.anchor_id)!
+      }
+      if (typeof next.tail_start_id === "string" && msgIdMap.has(next.tail_start_id)) {
+        next.tail_start_id = msgIdMap.get(next.tail_start_id)!
+      }
+      if (Array.isArray(next.covered_parts)) {
+        next.covered_parts = next.covered_parts.map((entry) => {
+          if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry
+          const rec = entry as Record<string, unknown>
+          return {
+            ...rec,
+            ...(typeof rec.messageID === "string" && msgIdMap.has(rec.messageID)
+              ? { messageID: msgIdMap.get(rec.messageID)! }
+              : {}),
+            ...(Array.isArray(rec.partIDs)
+              ? {
+                  partIDs: rec.partIDs.map((pid) =>
+                    typeof pid === "string" && partIdMap.has(pid) ? partIdMap.get(pid)! : pid,
+                  ),
+                }
+              : {}),
+          }
+        })
+      }
+    }
+    return next
+  }
+
+  // Pass 1: Insert all user messages + parts before any assistant message references freeze them.
+  for (const msg of messages) {
+    if (msg.data.role !== "user") continue
+    const newMsgID = msgIdMap.get(msg.id)!
+    db.insert(MessageTable)
+      .values({
+        id: newMsgID,
+        session_id: targetSessionID,
+        time_created: msg.time_created,
+        time_updated: msg.time_updated,
+        data: { ...msg.data } as unknown as typeof MessageTable.$inferInsert["data"],
+      })
+      .run()
+    for (const part of msg.parts) {
+      if (!part?.data || part.data.type === "interactive-artifact") continue
+      db.insert(PartTable)
+        .values({
+          id: partIdMap.get(part.id)!,
+          message_id: newMsgID,
+          time_created: part.time_created,
+          time_updated: part.time_updated,
+          data: remapPartData(part.data) as unknown as PartData,
+        })
+        .run()
+    }
+  }
+
+  // Pass 2: Insert assistant messages uncompleted -> tool requests/outcomes -> parts -> finalize completion.
+  for (const msg of messages) {
+    if (msg.data.role !== "assistant") continue
+    const newMsgID = msgIdMap.get(msg.id)!
+    const finalData: Record<string, unknown> = { ...msg.data }
+    if (typeof finalData.parentID === "string" && msgIdMap.has(finalData.parentID)) {
+      finalData.parentID = msgIdMap.get(finalData.parentID)!
+    }
+    if (Array.isArray(finalData.acceptedInputMessageIDs)) {
+      finalData.acceptedInputMessageIDs = finalData.acceptedInputMessageIDs.map((id) =>
+        typeof id === "string" && msgIdMap.has(id) ? msgIdMap.get(id)! : id,
+      )
+    }
+    if (finalData.diagnostics && typeof finalData.diagnostics === "object" && !Array.isArray(finalData.diagnostics)) {
+      const diag = { ...(finalData.diagnostics as Record<string, unknown>) }
+      if (typeof diag.messageID === "string") diag.messageID = newMsgID
+      if (typeof diag.sessionID === "string") diag.sessionID = targetSessionID
+      finalData.diagnostics = diag
+    }
+
+    const rawTime =
+      finalData.time && typeof finalData.time === "object" && !Array.isArray(finalData.time)
+        ? (finalData.time as Record<string, unknown>)
+        : { created: msg.time_created }
+    const hasCompleted = rawTime.completed !== undefined
+    const { completed: _completed, ...uncompletedTime } = rawTime
+    const {
+      finish: _finish,
+      error: _error,
+      failureOccurrence: _failureOccurrence,
+      convergenceFailure: _convergenceFailure,
+      observationFailures: _observationFailures,
+      ...initialBase
+    } = finalData
+    const initialData = hasCompleted ? { ...initialBase, time: uncompletedTime } : finalData
+
+    db.insert(MessageTable)
+      .values({
+        id: newMsgID,
+        session_id: targetSessionID,
+        time_created: msg.time_created,
+        time_updated: msg.time_updated,
+        data: initialData as unknown as typeof MessageTable.$inferInsert["data"],
+      })
+      .run()
+
+    for (const req of msg.tool_requests) {
+      if (!req?.data) continue
+      const newReqID = partIdMap.get(req.id)!
+      db.insert(ToolPartRequestTable)
+        .values({
+          id: newReqID,
+          message_id: newMsgID,
+          time_created: req.time_created,
+          data: { ...req.data } as unknown as ToolRequestPartData,
+        })
+        .run()
+      if (req.outcome?.data) {
+        const outcomeData: Record<string, unknown> = { ...req.outcome.data }
+        if (
+          req.data.tool === "capability_search" &&
+          outcomeData.outcome === "completed" &&
+          outcomeData.metadata &&
+          typeof outcomeData.metadata === "object" &&
+          !Array.isArray(outcomeData.metadata)
+        ) {
+          const meta = { ...(outcomeData.metadata as Record<string, unknown>) }
+          const receipt = meta.capability_reveal_receipt
+          if (receipt && typeof receipt === "object" && !Array.isArray(receipt)) {
+            const rec = receipt as Record<string, unknown>
+            if (typeof rec.occurrence_id === "string" && msgIdMap.has(rec.occurrence_id)) {
+              meta.capability_reveal_receipt = { ...rec, occurrence_id: msgIdMap.get(rec.occurrence_id)! }
+              outcomeData.metadata = meta
+            }
+          }
+        }
+        db.insert(ToolPartOutcomeTable)
+          .values({
+            id: partIdMap.get(req.outcome.id)!,
+            request_part_id: newReqID,
+            time_created: req.outcome.time_created,
+            data: outcomeData as unknown as ToolOutcomePartData,
+          })
+          .run()
+      }
+    }
+
+    for (const part of msg.parts) {
+      if (!part?.data || part.data.type === "interactive-artifact") continue
+      db.insert(PartTable)
+        .values({
+          id: partIdMap.get(part.id)!,
+          message_id: newMsgID,
+          time_created: part.time_created,
+          time_updated: part.time_updated,
+          data: remapPartData(part.data) as unknown as PartData,
+        })
+        .run()
+    }
+
+    if (hasCompleted) {
+      db.update(MessageTable)
+        .set({
+          data: finalData as unknown as typeof MessageTable.$inferInsert["data"],
+          time_updated: msg.time_updated,
+        })
+        .where(eq(MessageTable.id, newMsgID))
+        .run()
+    }
+  }
+
+  return { msgIdMap, partIdMap }
+}
+
 export namespace SessionEventLog {
   /**
    * Appends one immutable event with strictly monotonic `(session_id, seq)`
@@ -303,22 +683,36 @@ export namespace SessionEventLog {
     })
   }
 
-  /** Exports a Session's ordered append-only event log as JSONL Rollout text. */
+  /** Exports a Session's ordered append-only event log (with self-contained message hydration) as JSONL Rollout text. */
   export function exportJsonl(sessionID: string): string {
-    const events = list(sessionID)
-    return events
-      .map((event) =>
-        JSON.stringify({
-          version: 1,
-          session_id: event.session_id,
-          seq: event.seq,
-          kind: event.kind,
-          ref_id: event.ref_id,
-          time_created: event.time_created,
-          payload: event.payload,
-        }),
-      )
-      .join("\n")
+    return Database.use((db) => {
+      const events = readEvents(db, [eq(SessionEventTable.session_id, sessionID)], {})
+      if (events.length === 0) return ""
+      const hydrationMessages = buildRolloutHydrationMessages(db, sessionID)
+      return events
+        .map((event, index) => {
+          const payload =
+            index === 0 && hydrationMessages.length > 0
+              ? {
+                  ...event.payload,
+                  [ROLLOUT_HYDRATION_KEY]: {
+                    version: 1,
+                    messages: hydrationMessages,
+                  },
+                }
+              : event.payload
+          return JSON.stringify({
+            version: 1,
+            session_id: event.session_id,
+            seq: event.seq,
+            kind: event.kind,
+            ref_id: event.ref_id,
+            time_created: event.time_created,
+            payload,
+          })
+        })
+        .join("\n")
+    })
   }
 
   /** Parses and validates JSONL Rollout text line by line. */
@@ -349,11 +743,19 @@ export namespace SessionEventLog {
 
   const IMPORT_BATCH_SIZE = 100
 
-  /** Imports validated JSONL Rollout lines into `targetSessionID` atomically. */
+  /** Imports validated JSONL Rollout lines (and hydrates self-contained message bundles when present) into `targetSessionID` atomically. */
   export function importJsonl(targetSessionID: string, jsonl: string): SessionEventRecord[] {
     const lines = parseJsonl(jsonl)
     if (lines.length === 0) return []
     return Database.immediateTransaction((db) => {
+      const hydrationMessages: RolloutHydrationMessage[] = []
+      for (const line of lines) {
+        if (ROLLOUT_HYDRATION_KEY in line.payload) {
+          hydrationMessages.push(...parseRolloutHydrationMessages(line.payload[ROLLOUT_HYDRATION_KEY]))
+        }
+      }
+      const { msgIdMap, partIdMap } = hydrateRolloutMessagesInTransaction(db, targetSessionID, hydrationMessages)
+
       const latest = db
         .select({ seq: SessionEventTable.seq })
         .from(SessionEventTable)
@@ -362,14 +764,28 @@ export namespace SessionEventLog {
         .limit(1)
         .get()
       let nextSeq = (latest?.seq ?? 0) + 1
-      const inserted: SessionEventRecord[] = lines.map((line) => ({
-        session_id: targetSessionID,
-        seq: nextSeq++,
-        kind: line.kind,
-        ref_id: line.ref_id,
-        payload: line.payload,
-        time_created: line.time_created,
-      }))
+      const inserted: SessionEventRecord[] = lines.map((line) => {
+        let cleanPayload = line.payload
+        if (ROLLOUT_HYDRATION_KEY in cleanPayload || msgIdMap.size > 0 || partIdMap.size > 0) {
+          const { [ROLLOUT_HYDRATION_KEY]: _stripped, ...rest } = cleanPayload
+          if (typeof rest.message_id === "string" && msgIdMap.has(rest.message_id)) {
+            rest.message_id = msgIdMap.get(rest.message_id)!
+          }
+          if (typeof rest.part_id === "string" && partIdMap.has(rest.part_id)) {
+            rest.part_id = partIdMap.get(rest.part_id)!
+          }
+          cleanPayload = rest
+        }
+        const remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
+        return {
+          session_id: targetSessionID,
+          seq: nextSeq++,
+          kind: line.kind,
+          ref_id: remappedRefID,
+          payload: cleanPayload,
+          time_created: line.time_created,
+        }
+      })
       for (let index = 0; index < inserted.length; index += IMPORT_BATCH_SIZE) {
         db.insert(SessionEventTable).values(inserted.slice(index, index + IMPORT_BATCH_SIZE)).run()
       }

@@ -1,10 +1,10 @@
 import { asSchema, type Tool as AITool } from "ai"
-import { and, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm"
 import type { Provider } from "@/provider/provider"
 import { Database } from "@/storage/db"
 import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
-import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
+import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
 import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { EXACT_CAPABILITY_NAME_SCORE, projectCapabilityCatalogSearch } from "./catalog"
 import { CAPABILITY_SEARCH_MAX_ITEMS, CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
@@ -13,6 +13,7 @@ import { harnessGrantAllows, type HarnessGrantSet, type HarnessProjection } from
 import {
   assertCapabilityToolDefinitionBudget,
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
+  CapabilityRevealReceiptV3,
   ActivatedCapability,
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
@@ -24,6 +25,7 @@ import {
   reduceCapabilityRevealCandidate,
   type CapabilityRevealBaseDefinition,
   type NormalizedProviderToolDefinition,
+  type PriorSessionRevealedCapability,
 } from "./reveal-receipt"
 import { canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
 import { TOOL_SELF_COMMITTED_METADATA_KEY } from "@/tool/execution-mode"
@@ -270,6 +272,98 @@ export async function capabilityRevealOccurrenceParts(input: {
     occurrenceAssistantMessageIDsInTransaction(db, input.sessionID, input.occurrenceID),
   )
   return (await Promise.all(messageIDs.map((messageID) => MessageStore.parts(messageID)))).flat()
+}
+
+/**
+ * Queries completed `capability_search` receipts across the full persisted
+ * Session history (including pre-compaction turns hidden by
+ * `Message.filterCompacted`) strictly before `occurrenceID`, so activated
+ * capabilities remain monotonically mounted across compaction checkpoints.
+ */
+export function persistedPriorSessionRevealedCapabilities(input: {
+  sessionID: string
+  agentID: string
+  occurrenceID: string
+}): PriorSessionRevealedCapability[] {
+  try {
+    return Database.use((db) => {
+      const boundary = db
+        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(and(eq(MessageTable.session_id, input.sessionID), eq(MessageTable.id, input.occurrenceID)))
+        .get()
+
+      const conditions = [
+        eq(MessageTable.session_id, input.sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        sql`json_extract(${MessageTable.data}, '$.agent') = ${input.agentID}`,
+        sql`json_extract(${MessageTable.data}, '$.parentID') != ${input.occurrenceID}`,
+        sql`json_extract(${ToolPartRequestTable.data}, '$.tool') = 'capability_search'`,
+        sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
+      ]
+      if (boundary) {
+        conditions.push(
+          or(
+            lt(MessageTable.time_created, boundary.timeCreated),
+            and(eq(MessageTable.time_created, boundary.timeCreated), lt(MessageTable.id, boundary.id)),
+          )!,
+        )
+      }
+
+      const rows = db
+        .select({
+          parentID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')`,
+          callID: sql<string | null>`json_extract(${ToolPartRequestTable.data}, '$.callID')`,
+          outcomeData: ToolPartOutcomeTable.data,
+        })
+        .from(ToolPartRequestTable)
+        .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
+        .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+        .where(and(...conditions))
+        .orderBy(
+          asc(MessageTable.time_created),
+          asc(MessageTable.id),
+          asc(ToolPartRequestTable.time_created),
+          asc(ToolPartRequestTable.id),
+        )
+        .all()
+
+      const candidates = new Map<string, PriorSessionRevealedCapability>()
+      const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
+      for (const row of rows) {
+        if (!row.parentID || !row.callID || row.outcomeData.outcome !== "completed") continue
+        const rawReceipt = row.outcomeData.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]
+        const parsed = CapabilityRevealReceiptV3.safeParse(rawReceipt)
+        if (!parsed.success) continue
+        const receipt = parsed.data
+        if (receipt.occurrence_id !== row.parentID || receipt.search_call_id !== row.callID) continue
+        let bucket = receiptsByOccurrence.get(row.parentID)
+        if (!bucket) {
+          bucket = []
+          receiptsByOccurrence.set(row.parentID, bucket)
+        }
+        bucket.push(receipt)
+      }
+
+      for (const receipts of receiptsByOccurrence.values()) {
+        receipts.sort((left, right) => left.revision - right.revision)
+        for (const receipt of receipts) {
+          for (const activation of receipt.activated) {
+            const key = CapabilityRefCodec.encode(activation.executable_ref)
+            if (candidates.has(key)) continue
+            candidates.set(key, {
+              requestedRef: activation.requested_ref,
+              executableRef: activation.executable_ref,
+              providerName: activation.provider_name,
+            })
+          }
+        }
+      }
+      return [...candidates.values()]
+    })
+  } catch {
+    return []
+  }
 }
 
 function toolPartByID(db: Database.TxOrDb, messageID: string, partID: string): Message.ToolPart {

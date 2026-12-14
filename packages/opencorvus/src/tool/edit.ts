@@ -164,7 +164,7 @@ export const EditTool = Tool.define("edit", {
       if (!stats) throw new Error(`File ${filePath} not found`)
       if (stats.isDirectory()) throw new Error(`Path is a directory, not a file: ${filePath}`)
       const beforeBytes = await files.readFile(filePath)
-      FileTime.assert(ctx.sessionID, filePath, beforeBytes)
+      FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, beforeBytes)
       contentOld = decodeUtf8Text(beforeBytes)
       const ending = detectLineEnding(contentOld)
       let working = contentOld

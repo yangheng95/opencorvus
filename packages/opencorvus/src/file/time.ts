@@ -38,6 +38,30 @@ export namespace FileTime {
     }
   }
 
+  /**
+   * Copy observed file revisions from `sourceSessionID` to `targetSessionID`
+   * within the current Instance (and optionally re-record matching relative
+   * files inside `targetDirectory` when forking into an isolated worktree).
+   */
+  export function copySession(sourceSessionID: string, targetSessionID: string) {
+    if (!sourceSessionID || !targetSessionID || sourceSessionID === targetSessionID) return
+    const { read } = state()
+    const sourceFiles = read.get(sourceSessionID)
+    if (!sourceFiles || sourceFiles.size === 0) return
+    if (read.size >= MAX_FILE_TIME_SESSIONS && !read.has(targetSessionID)) {
+      const oldestSession = read.keys().next().value
+      if (oldestSession !== undefined && oldestSession !== sourceSessionID) {
+        read.delete(oldestSession)
+      }
+    }
+    read.set(targetSessionID, new Map(sourceFiles))
+  }
+
+  export function observedKeys(sessionID: string): string[] {
+    const sessionFiles = state().read.get(sessionID)
+    return sessionFiles ? [...sessionFiles.keys()] : []
+  }
+
   export function forget(sessionID: string, file: string) {
     const { read } = state()
     const sessionFiles = read.get(sessionID)
@@ -134,6 +158,30 @@ export namespace FileTime {
     const sessionFiles = read.get(sessionID)
     const observed = sessionFiles?.get(key)
     if (!observed) throw new Error(`You must read file ${filepath} before overwriting it. Use the Read tool first`)
+    if (observed !== contentRevision(key, bytes)) {
+      throw new FileWriteConflictError({
+        path: filepath,
+        message: `File ${filepath} has been modified since it was last read. Please read the file again before modifying it.`,
+      })
+    }
+  }
+
+  /**
+   * Optimistic concurrency check for context-verifying edit primitives (`edit`,
+   * `apply_patch`): rejects stale edits with `FileWriteConflictError` whenever
+   * this session previously observed a different byte revision of `filepath`,
+   * while permitting direct context-anchored edits after restarts, LRU eviction,
+   * forked transcripts, or `search_code` / `git diff` localization.
+   */
+  export function assertUnmodifiedIfObserved(sessionID: string, filepath: string, bytes: Uint8Array) {
+    if (Flag.OPENCORVUS_DISABLE_FILETIME_CHECK === true) {
+      return
+    }
+
+    filepath = Filesystem.normalizePath(filepath)
+    const key = Filesystem.normalizeForCompare(filepath)
+    const observed = state().read.get(sessionID)?.get(key)
+    if (!observed) return
     if (observed !== contentRevision(key, bytes)) {
       throw new FileWriteConflictError({
         path: filepath,

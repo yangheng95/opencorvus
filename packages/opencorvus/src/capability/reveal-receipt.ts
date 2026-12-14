@@ -283,7 +283,7 @@ export const ActivatedCapability = z
   })
 export type ActivatedCapability = z.infer<typeof ActivatedCapability>
 
-const CapabilityRevealReceiptV3 = z
+export const CapabilityRevealReceiptV3 = z
   .object({
     schema_version: z.literal(3),
     occurrence_id: z.string().min(1),

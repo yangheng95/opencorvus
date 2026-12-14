@@ -104,7 +104,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             throw new Error(`apply_patch verification failed: Failed to read file to update: ${filePath}`)
           }
           const oldBytes = await taskFileHost.readFile(filePath)
-          FileTime.assert(ctx.sessionID, filePath, oldBytes)
+          FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
 
           const oldContent = Patch.decodePatchSourceBytes(oldBytes)
           let newContent: string
@@ -140,7 +140,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           const oldBytes = await taskFileHost.readFile(filePath).catch((error) => {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
-          FileTime.assert(ctx.sessionID, filePath, oldBytes)
+          FileTime.assertUnmodifiedIfObserved(ctx.sessionID, filePath, oldBytes)
           fileChanges.push({
             filePath,
             oldContent: oldBytes.toString("utf-8"),

@@ -45,8 +45,8 @@ universal executable interface.
    active). Under any `RuntimeProfile` whose declarative `toolSurface.mode` is
    `"core-minimal"` (such as built-in `cli-minimal` or any custom profile
    composed from it via `composeRuntimeProfile`), conversation surfaces converge
-   to `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (7 core engineering primitives after
-   model-aware edit selection: `read`, primary editor, `write`, `bash`, `glob`,
+   to `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (8 core engineering primitives after
+   model-aware edit selection: `read`, `list`, primary editor, `write`, `bash`, `glob`,
    `search_code`, `process`), with `toolSurface.allowlist`, `includeTools`, and
    `excludeTools` applied purely within the role's `HarnessGrantSet` and
    suppressing `skill`, `capability_search`, and unreachable Layer 3 tool
@@ -60,18 +60,20 @@ universal executable interface.
    secondary `panel_*`, `schedule`, `skill_market`, `mission_state`) to on-demand monotonic reveal via
    `capability_search` without reducing role grants (with native Browser Use and
    Computer Use additionally gated by `RuntimeProfileFeatures.{browserUse,computerUse}`
-   and bridging read-only `browser_observe`, `computer_discover`, and
-   `computer_observe` into read-only PTC `run_script`), while `routineToolPrompt`
-   appends a single static, byte-stable, name-only list of deferred authorized
-   tool names (`deferredRoutineToolNames`) inside `system[0]`. The role-default
+   and bridging `browser_session`, `browser_observe`, `browser_act`, `browser_eval`,
+   `computer_session`, `computer_discover`, `computer_observe`, `computer_act`,
+   `work_artifact_author`, and `work_artifact_validate` into PTC `run_script`
+   according to read-only vs `allow_mutations: true` permissions), while `routineToolPrompt`
+   appends a single static, byte-stable deferred-tool search instruction without
+   enumerating unmounted tool names inside `system[0]`. The role-default
    conversation profile supplies the owner's continuous goal controls directly.
    A delegated worker receives the owner's context without ownership controls.
    Background delegation changes waiting behavior only. Research uses explicit
    read-only access and independent edits can request an isolated worktree.
    The script worker receives its exact bindings from the filtered active tool
    surface. Its inventory and dispatch share those bindings.
-   Between inputs, prior search receipts from the same session and role in
-   the current compaction epoch retain activation order. Each candidate must
+   Between inputs (including across compaction checkpoints), prior persisted search
+   receipts from the same session and role retain activation order. Each candidate must
    still be authorized, enabled, and materializable. Rebuilds measure current
    definitions. Connection state and old permissions do not transfer.
    A caller-requested JSON-schema

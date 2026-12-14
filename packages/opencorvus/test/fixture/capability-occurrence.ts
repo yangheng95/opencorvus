@@ -33,6 +33,7 @@ export const workRoutineNames = [
   "edit",
   "get_continuous_goal",
   "glob",
+  "list",
   "memory",
   "panel_wake_mission",
   "process",

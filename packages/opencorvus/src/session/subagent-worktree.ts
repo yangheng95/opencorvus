@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { Bus } from "@/bus"
+import { FileTime } from "@/file/time"
 import { Global } from "@/global"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
@@ -11,7 +12,9 @@ import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
 import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
+import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -27,8 +30,9 @@ const MAX_UNTRACKED_PREVIEW_READ_BYTES = 8 * 1024
 const MAX_WORKTREE_STREAM_HASH_BYTES = 16 * 1024 * 1024
 const WORKTREE_LARGE_FILE_SAMPLE_BYTES = 64 * 1024
 const WORKTREE_HASH_CONCURRENCY = 8
+const SHARED_DEPENDENCY_DIRS = ["node_modules", ".venv"] as const
 
-export type SubagentWorktreeState = "active" | "discarded"
+export type SubagentWorktreeState = "active" | "discarded" | "applied"
 
 export interface SessionLocalDelegationMetadata {
   kind?: unknown
@@ -44,8 +48,10 @@ export interface SessionLocalDelegationMetadata {
   baseWorktree?: unknown
   baseHead?: unknown
   worktreeBaselineDigests?: unknown
+  worktreeParentBaselineDigests?: unknown
   worktreeState?: unknown
   discardedAt?: unknown
+  appliedAt?: unknown
 }
 
 export const SubagentWorktreeCommitSchema = z
@@ -60,7 +66,7 @@ export type SubagentWorktreeCommit = z.infer<typeof SubagentWorktreeCommitSchema
 export const SubagentWorktreeSummarySchema = z
   .object({
     isolation: z.literal("worktree"),
-    state: z.enum(["active", "discarded", "missing"]),
+    state: z.enum(["active", "discarded", "applied", "missing"]),
     cleaned_up: z.boolean(),
     worktree_path: z.string().nullable(),
     base_worktree: z.string(),
@@ -100,6 +106,23 @@ export interface SubagentDiscardReceipt {
   readonly snapshot: ManagedSubagentRunSnapshot
 }
 
+export interface SubagentApplyConflict {
+  readonly path: string
+  readonly reason: string
+}
+
+export interface SubagentApplyReceipt {
+  readonly kind: "applied" | "apply_conflict"
+  readonly applied: boolean
+  readonly session_id: string
+  readonly status: ManagedSubagentRunSnapshot["status"]
+  readonly applied_files: readonly string[]
+  readonly deleted_files: readonly string[]
+  readonly conflicts: readonly SubagentApplyConflict[]
+  readonly worktree_cleaned_up: boolean
+  readonly worktree_path: string | null
+}
+
 export function readSessionDelegationMetadata(session: Session.Info): SessionLocalDelegationMetadata {
   const rawDelegation =
     session.metadata && typeof session.metadata === "object" && "delegation" in session.metadata
@@ -133,6 +156,11 @@ export function assertSubagentWorktreeResumable(
   if (delegation.worktreeState === "discarded") {
     throw new Error(
       `Subagent session '${child.id}' worktree was discarded and cannot be resumed; spawn a new subagent instead.`,
+    )
+  }
+  if (delegation.worktreeState === "applied") {
+    throw new Error(
+      `Subagent session '${child.id}' worktree was already applied and cleaned up; spawn a new subagent instead.`,
     )
   }
   const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory.trim() : ""
@@ -212,26 +240,118 @@ async function computeWorktreeFileDigest(absPath: string): Promise<string> {
   }
 }
 
+function isSharedDependencyRelPath(relPath: string): boolean {
+  const normalized = relPath.replaceAll("\\", "/")
+  return SHARED_DEPENDENCY_DIRS.some((dir) => normalized === dir || normalized.startsWith(`${dir}/`))
+}
+
+async function copyWorkspaceEntry(src: string, dst: string): Promise<void> {
+  let stat: fsSync.Stats
+  try {
+    stat = await fs.lstat(src)
+  } catch {
+    return
+  }
+  await fs.mkdir(path.dirname(dst), { recursive: true })
+  if (stat.isSymbolicLink()) {
+    const linkTarget = await fs.readlink(src)
+    await fs.rm(dst, { force: true }).catch(() => undefined)
+    await fs.symlink(linkTarget, dst).catch(() => undefined)
+    return
+  }
+  if (stat.isFile()) {
+    await fs.copyFile(src, dst)
+  }
+}
+
+async function syncParentDirtyWorkspaceToWorktree(
+  resolvedBase: string,
+  worktreeDir: string,
+  baseHead: string,
+): Promise<void> {
+  const excludeSpecs = SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)
+  const [trackedDiffRes, untrackedRes] = await Promise.all([
+    hostGit(["diff", "--no-renames", "--name-status", "-z", baseHead, "--", ".", ...excludeSpecs], {
+      cwd: resolvedBase,
+      timeoutProfile: "default",
+    }),
+    hostGit(["ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...excludeSpecs], {
+      cwd: resolvedBase,
+      timeoutProfile: "default",
+    }),
+  ])
+
+  if (trackedDiffRes.exitCode === 0) {
+    const tokens = trackedDiffRes.stdout.toString("utf8").split("\0")
+    for (let idx = 0; idx + 1 < tokens.length; idx += 2) {
+      const status = tokens[idx] ?? ""
+      const relPath = tokens[idx + 1] ?? ""
+      if (!status || !relPath || isSharedDependencyRelPath(relPath)) continue
+      const dst = path.resolve(worktreeDir, relPath)
+      if (!Filesystem.contains(worktreeDir, dst)) continue
+      if (status.startsWith("D")) {
+        await fs.rm(dst, { force: true }).catch(() => undefined)
+      } else {
+        await copyWorkspaceEntry(path.resolve(resolvedBase, relPath), dst)
+      }
+    }
+  }
+
+  if (untrackedRes.exitCode === 0) {
+    const tokens = untrackedRes.stdout.toString("utf8").split("\0")
+    for (const relPath of tokens) {
+      if (!relPath || isSharedDependencyRelPath(relPath)) continue
+      const dst = path.resolve(worktreeDir, relPath)
+      if (!Filesystem.contains(worktreeDir, dst)) continue
+      await copyWorkspaceEntry(path.resolve(resolvedBase, relPath), dst)
+    }
+  }
+}
+
+async function linkSharedDependencyDirs(resolvedBase: string, worktreeDir: string): Promise<void> {
+  for (const depDir of SHARED_DEPENDENCY_DIRS) {
+    const srcDep = path.join(resolvedBase, depDir)
+    const dstDep = path.join(worktreeDir, depDir)
+    if (fsSync.existsSync(dstDep)) continue
+    const stat = await fs.lstat(srcDep).catch(() => undefined)
+    if (!stat || (!stat.isDirectory() && !stat.isSymbolicLink())) continue
+    const targetDir = stat.isSymbolicLink() ? await fs.realpath(srcDep).catch(() => srcDep) : srcDep
+    await fs.symlink(targetDir, dstDep, process.platform === "win32" ? "junction" : "dir").catch(() => undefined)
+  }
+}
+
+async function unlinkSharedDependencyDirs(worktreeDir: string): Promise<void> {
+  if (!fsSync.existsSync(worktreeDir)) return
+  for (const depDir of SHARED_DEPENDENCY_DIRS) {
+    const dstDep = path.join(worktreeDir, depDir)
+    const stat = await fs.lstat(dstDep).catch(() => undefined)
+    if (!stat?.isSymbolicLink()) continue
+    await fs.unlink(dstDep).catch(async () => {
+      await fs.rmdir(dstDep).catch(() => undefined)
+    })
+  }
+}
+
 async function captureWorktreeStatusEntries(worktreeDir: string): Promise<Map<string, WorktreeStatusEntry>> {
-  const statusRes = await hostGit(["status", "--porcelain", "-uall"], {
-    cwd: worktreeDir,
-    timeoutProfile: "fast",
-  })
+  const excludeSpecs = SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)
+  const statusRes = await hostGit(
+    ["status", "--porcelain", "-z", "-uall", "--no-renames", "--", ".", ...excludeSpecs],
+    {
+      cwd: worktreeDir,
+      timeoutProfile: "fast",
+    },
+  )
   const parsed: Array<{ path: string; untracked: boolean; absPath: string }> = []
-  const lines = statusRes.text().split(/\r?\n/)
-  for (const line of lines) {
-    if (line.length <= 3) continue
-    const code = line.slice(0, 2)
-    const rawRel = line.slice(3).trim()
-    if (!rawRel) continue
-    const relPath = rawRel.includes(" -> ") ? rawRel.split(" -> ").at(-1)!.trim() : rawRel
-    const unquoted =
-      relPath.startsWith('"') && relPath.endsWith('"') ? relPath.slice(1, -1).replaceAll('\\"', '"') : relPath
-    if (!unquoted) continue
+  const chunks = statusRes.stdout.toString("utf8").split("\0")
+  for (const chunk of chunks) {
+    if (chunk.length <= 3) continue
+    const code = chunk.slice(0, 2)
+    const relPath = chunk.slice(3)
+    if (!relPath || isSharedDependencyRelPath(relPath)) continue
     parsed.push({
-      path: unquoted,
+      path: relPath,
       untracked: code === "??",
-      absPath: path.join(worktreeDir, unquoted),
+      absPath: path.join(worktreeDir, relPath),
     })
   }
 
@@ -274,6 +394,7 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
   baseWorktree: string
   baseHead: string
   baselineDigests: Record<string, string>
+  parentBaselineDigests: Record<string, string>
 }> {
   const resolvedBase = Filesystem.resolve(baseWorktree)
   if (!Project.isGitRepo(resolvedBase)) {
@@ -299,6 +420,13 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
     throw new Error(`Failed to create isolated subagent worktree: ${reason}`)
   }
 
+  // Sync uncommitted tracked modifications/deletions and non-ignored untracked
+  // files from the parent working tree, then link top-level `node_modules` /
+  // `.venv` via directory junctions / symlinks so tests and typecheck work immediately.
+  await syncParentDirtyWorkspaceToWorktree(resolvedBase, worktreeDir, baseHead)
+  await linkSharedDependencyDirs(resolvedBase, worktreeDir)
+  const parentBaselineDigests = await captureWorktreeDirtyFileDigests(worktreeDir)
+
   // Carry over untracked project-local `.opencorvus/opencorvus.jsonc` (or `.json`)
   // so the isolated worktree inherits project provider/model/LSP configuration,
   // then pre-boot `Instance` once to record the exact bootstrap metadata baseline
@@ -320,7 +448,7 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
   })
 
   ensureWorktreeDeletionCleanupListener()
-  return { worktreeDir, baseWorktree: resolvedBase, baseHead, baselineDigests }
+  return { worktreeDir, baseWorktree: resolvedBase, baseHead, baselineDigests, parentBaselineDigests }
 }
 
 export async function removeSubagentWorktree(baseWorktree: string, worktreeDir: string): Promise<void> {
@@ -329,6 +457,7 @@ export async function removeSubagentWorktree(baseWorktree: string, worktreeDir: 
       directory: worktreeDir,
       fn: () => Instance.dispose(),
     }).catch(() => undefined)
+    await unlinkSharedDependencyDirs(worktreeDir)
   }
   let gitRemoveError: string | undefined
   if (fsSync.existsSync(baseWorktree)) {
@@ -443,10 +572,11 @@ export async function inspectSubagentWorktree(
   const baseHead = typeof delegation.baseHead === "string" && delegation.baseHead.trim() ? delegation.baseHead.trim() : null
   if (!worktreeDir) return undefined
 
-  if (delegation.worktreeState === "discarded") {
+  if (delegation.worktreeState === "discarded" || (delegation.worktreeState === "applied" && !fsSync.existsSync(worktreeDir))) {
+    const terminalState = delegation.worktreeState === "applied" ? "applied" : "discarded"
     return SubagentWorktreeSummarySchema.parse({
       isolation: "worktree",
-      state: "discarded",
+      state: terminalState,
       cleaned_up: true,
       worktree_path: null,
       base_worktree: baseWorktree,
@@ -529,17 +659,39 @@ export async function inspectSubagentWorktree(
   const allStatusPaths = new Set([...statusEntries.keys(), ...Object.keys(baselineDigests)])
   for (const relPath of allStatusPaths) {
     const current = statusEntries.get(relPath)
-    if (current?.digest !== baselineDigests[relPath]) {
-      dirtyChangedFiles.add(relPath)
-      if (current?.untracked) {
-        untrackedFiles.push(relPath)
+    if (current) {
+      if (current.digest !== baselineDigests[relPath]) {
+        dirtyChangedFiles.add(relPath)
+        if (current.untracked) {
+          untrackedFiles.push(relPath)
+        }
       }
+      continue
+    }
+    // `relPath` was dirty at spawn (`baselineDigests`) and is now clean in `git status`:
+    // check whether the working-tree bytes actually changed from spawn (e.g. reverted to HEAD)
+    // vs merely having the unchanged inherited dirty bytes swept into a subagent commit.
+    const actualDigest = await computeWorktreeFileDigest(path.join(worktreeDir, relPath))
+    if (actualDigest !== baselineDigests[relPath]) {
+      dirtyChangedFiles.add(relPath)
     }
   }
   untrackedFiles.sort()
 
+  const netCommittedFiles = new Set<string>()
+  for (const relPath of committedFiles) {
+    if (Object.prototype.hasOwnProperty.call(baselineDigests, relPath)) {
+      const actualDigest = statusEntries.get(relPath)?.digest ?? (await computeWorktreeFileDigest(path.join(worktreeDir, relPath)))
+      if (actualDigest !== baselineDigests[relPath]) {
+        netCommittedFiles.add(relPath)
+      }
+    } else {
+      netCommittedFiles.add(relPath)
+    }
+  }
+
   const untrackedSet = new Set(untrackedFiles)
-  const changedFiles = [...new Set([...committedFiles, ...dirtyChangedFiles])].sort()
+  const changedFiles = [...new Set([...netCommittedFiles, ...dirtyChangedFiles])].sort()
   const trackedChangedFiles = changedFiles.filter((file) => !untrackedSet.has(file))
 
   const [trackedDiff, untrackedDiff] = await Promise.all([
@@ -675,6 +827,328 @@ export async function discardManagedSubagent(input: {
     discarded_commits: preDiscard?.commits ?? [],
     discarded_files: preDiscard?.changed_files ?? [],
     snapshot,
+  }
+}
+
+/**
+ * Atomically merges a settled worktree-isolated subagent's net file additions,
+ * modifications, and deletions back into the parent workspace (`baseWorktree`).
+ * Pre-verifies that the parent workspace has zero conflicting concurrent edits
+ * since spawn before writing any bytes, records `FileTime` and `FileCheckpoints`
+ * on the parent session, and cleans up the temporary worktree by default.
+ */
+export async function applyManagedSubagent(input: {
+  readonly parentSessionID: string
+  readonly sessionID: string
+  readonly messageID?: string
+  readonly cleanup?: boolean
+  readonly sandboxPolicy?: z.input<typeof Sandbox.SandboxPolicySchema>
+}): Promise<SubagentApplyReceipt> {
+  const { child, delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
+  const activeRun = SubagentRuntime.getManagedRun(input.parentSessionID, input.sessionID)
+  if (activeRun?.status === "running") {
+    throw new Error(
+      `Subagent session '${input.sessionID}' is still running; call delegate_agent with action='wait' or action='cancel' before applying its worktree.`,
+    )
+  }
+  if (delegation.worktreeIsolation !== true) {
+    throw new Error(
+      `Subagent session '${input.sessionID}' was not spawned with isolation='worktree'; shared-workspace edits are already in place.`,
+    )
+  }
+  if (delegation.worktreeState === "discarded") {
+    throw new Error(`Subagent session '${input.sessionID}' worktree was discarded and cannot be applied.`)
+  }
+  const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory.trim() : ""
+  const baseWorktree =
+    typeof delegation.baseWorktree === "string" && delegation.baseWorktree.trim()
+      ? Filesystem.resolve(delegation.baseWorktree)
+      : Filesystem.resolve(Instance.worktree)
+  const baseHead =
+    typeof delegation.baseHead === "string" && delegation.baseHead.trim() ? delegation.baseHead.trim() : null
+  if (!worktreeDir || !fsSync.existsSync(worktreeDir)) {
+    throw new Error(
+      delegation.worktreeState === "applied"
+        ? `Subagent session '${input.sessionID}' worktree was already applied and cleaned up.`
+        : `Subagent session '${input.sessionID}' isolated worktree is missing on disk.`,
+    )
+  }
+  if (!baseHead) {
+    throw new Error(`Subagent session '${input.sessionID}' worktree is missing baseHead metadata and cannot be safely applied.`)
+  }
+
+  const baselineDigests =
+    delegation.worktreeBaselineDigests &&
+    typeof delegation.worktreeBaselineDigests === "object" &&
+    !Array.isArray(delegation.worktreeBaselineDigests)
+      ? (delegation.worktreeBaselineDigests as Record<string, string>)
+      : {}
+  const parentBaselineDigests =
+    delegation.worktreeParentBaselineDigests &&
+    typeof delegation.worktreeParentBaselineDigests === "object" &&
+    !Array.isArray(delegation.worktreeParentBaselineDigests)
+      ? (delegation.worktreeParentBaselineDigests as Record<string, string>)
+      : baselineDigests
+
+  const excludeSpecs = SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)
+  const [wtDiffRes, statusEntries] = await Promise.all([
+    hostGit(["diff", "--no-renames", "--name-only", "-z", baseHead, "--", ".", ...excludeSpecs], {
+      cwd: worktreeDir,
+      timeoutProfile: "default",
+    }),
+    captureWorktreeStatusEntries(worktreeDir),
+  ])
+  const worktreeDiffFromBaseHead = new Set<string>()
+  if (wtDiffRes.exitCode === 0) {
+    for (const token of wtDiffRes.stdout.toString("utf8").split("\0")) {
+      if (token && !isSharedDependencyRelPath(token)) worktreeDiffFromBaseHead.add(token)
+    }
+  }
+  for (const [relPath, entry] of statusEntries) {
+    if (entry.untracked && !isSharedDependencyRelPath(relPath)) {
+      worktreeDiffFromBaseHead.add(relPath)
+    }
+  }
+
+  const candidatePaths = [...new Set([...worktreeDiffFromBaseHead, ...Object.keys(baselineDigests)])].sort()
+  interface PendingApplyOp {
+    readonly relPath: string
+    readonly action: "write" | "delete"
+    readonly sourceAbs: string
+    readonly targetAbs: string
+    readonly worktreeDigest: string
+  }
+  const ops: PendingApplyOp[] = []
+
+  for (const relPath of candidatePaths) {
+    if (!relPath || isSharedDependencyRelPath(relPath)) continue
+    const hasBaseline = Object.prototype.hasOwnProperty.call(baselineDigests, relPath)
+    const sourceAbs = path.resolve(worktreeDir, relPath)
+    const targetAbs = path.resolve(baseWorktree, relPath)
+    if (
+      !Filesystem.contains(worktreeDir, sourceAbs) ||
+      !Filesystem.contains(baseWorktree, targetAbs) ||
+      Filesystem.normalizeForCompare(targetAbs) === Filesystem.normalizeForCompare(baseWorktree)
+    ) {
+      throw new Error(`Refusing to apply path '${relPath}' escaping parent workspace '${baseWorktree}'.`)
+    }
+    let worktreeDigest: string
+    if (hasBaseline) {
+      worktreeDigest = statusEntries.get(relPath)?.digest ?? (await computeWorktreeFileDigest(sourceAbs))
+      if (worktreeDigest === baselineDigests[relPath]) continue
+    } else {
+      if (!worktreeDiffFromBaseHead.has(relPath)) continue
+      worktreeDigest = statusEntries.get(relPath)?.digest ?? (await computeWorktreeFileDigest(sourceAbs))
+    }
+    if (input.sandboxPolicy) {
+      Sandbox.assertFileWriteAllowed(input.sandboxPolicy, targetAbs)
+    }
+    ops.push({
+      relPath,
+      action: worktreeDigest === "<deleted>" ? "delete" : "write",
+      sourceAbs,
+      targetAbs,
+      worktreeDigest,
+    })
+  }
+
+  const settledStatus: ManagedSubagentRunSnapshot["status"] = activeRun?.status ?? "completed"
+  if (ops.length === 0) {
+    const shouldCleanup = input.cleanup !== false
+    if (shouldCleanup) {
+      await removeSubagentWorktree(baseWorktree, worktreeDir)
+      await Session.mergeMetadata({
+        sessionID: child.id,
+        patch: {
+          delegation: {
+            ...delegation,
+            worktreeState: "applied" satisfies SubagentWorktreeState,
+            appliedAt: Date.now(),
+          },
+        },
+      })
+    }
+    return {
+      kind: "applied",
+      applied: true,
+      session_id: child.id,
+      status: settledStatus,
+      applied_files: [],
+      deleted_files: [],
+      conflicts: [],
+      worktree_cleaned_up: shouldCleanup,
+      worktree_path: shouldCleanup ? null : worktreeDir,
+    }
+  }
+
+  const changedRelPaths = ops.map((op) => op.relPath)
+  const [parentTrackedDiffRes, parentUntrackedRes] = await Promise.all([
+    hostGit(["diff", "--no-renames", "--name-only", "-z", baseHead, "--", ...changedRelPaths], {
+      cwd: baseWorktree,
+      timeoutProfile: "default",
+    }),
+    hostGit(["ls-files", "--others", "-z", "--", ...changedRelPaths], {
+      cwd: baseWorktree,
+      timeoutProfile: "fast",
+    }),
+  ])
+  const parentChangedFromBaseHead = new Set<string>()
+  if (parentTrackedDiffRes.exitCode === 0) {
+    for (const token of parentTrackedDiffRes.stdout.toString("utf8").split("\0")) {
+      if (token) parentChangedFromBaseHead.add(token)
+    }
+  }
+  if (parentUntrackedRes.exitCode === 0) {
+    for (const token of parentUntrackedRes.stdout.toString("utf8").split("\0")) {
+      if (token) parentChangedFromBaseHead.add(token)
+    }
+  }
+
+  const appliedFiles: string[] = []
+  const deletedFiles: string[] = []
+  const conflicts = await FileTime.withLocks(
+    ops.map((op) => op.targetAbs),
+    async () => {
+      const detectedConflicts: SubagentApplyConflict[] = []
+      for (const op of ops) {
+        const parentCurrentDigest = await computeWorktreeFileDigest(op.targetAbs)
+        if (parentCurrentDigest === op.worktreeDigest) continue
+        if (Object.prototype.hasOwnProperty.call(parentBaselineDigests, op.relPath)) {
+          const expectedParentDigest = parentBaselineDigests[op.relPath]!
+          if (parentCurrentDigest !== expectedParentDigest) {
+            detectedConflicts.push({
+              path: op.relPath,
+              reason:
+                parentCurrentDigest === "<deleted>"
+                  ? "File was concurrently deleted in parent workspace after subagent spawn"
+                  : "File was concurrently modified in parent workspace after subagent spawn",
+            })
+          }
+        } else if (parentChangedFromBaseHead.has(op.relPath)) {
+          detectedConflicts.push({
+            path: op.relPath,
+            reason:
+              parentCurrentDigest === "<deleted>"
+                ? "File was concurrently deleted in parent workspace after subagent spawn"
+                : "File was concurrently created or modified in parent workspace after subagent spawn",
+          })
+        }
+      }
+      if (detectedConflicts.length > 0) {
+        return detectedConflicts
+      }
+
+      const checkpointFiles: Array<{
+        filePath: string
+        existedBefore: boolean
+        beforeBytes?: Uint8Array
+        afterBytes?: Uint8Array
+      }> = []
+
+      for (const op of ops) {
+        const beforeStat = await fs.lstat(op.targetAbs).catch(() => undefined)
+        const existedBefore = Boolean(beforeStat)
+        const beforeBytes =
+          beforeStat?.isFile() && beforeStat.size <= 10 * 1024 * 1024
+            ? await fs.readFile(op.targetAbs).catch(() => undefined)
+            : undefined
+
+        if (op.action === "delete") {
+          await fs.rm(op.targetAbs, { force: true })
+          FileTime.forget(input.parentSessionID, op.targetAbs)
+          deletedFiles.push(op.relPath)
+          checkpointFiles.push({
+            filePath: op.targetAbs,
+            existedBefore,
+            ...(beforeBytes ? { beforeBytes } : {}),
+          })
+        } else {
+          const srcStat = await fs.lstat(op.sourceAbs)
+          await fs.mkdir(path.dirname(op.targetAbs), { recursive: true })
+          if (srcStat.isSymbolicLink()) {
+            const linkTarget = await fs.readlink(op.sourceAbs)
+            await fs.rm(op.targetAbs, { force: true }).catch(() => undefined)
+            await fs.symlink(linkTarget, op.targetAbs)
+            FileTime.forget(input.parentSessionID, op.targetAbs)
+            appliedFiles.push(op.relPath)
+          } else {
+            const afterBytes = await fs.readFile(op.sourceAbs)
+            await fs.writeFile(op.targetAbs, afterBytes)
+            FileTime.read(input.parentSessionID, op.targetAbs, afterBytes)
+            appliedFiles.push(op.relPath)
+            checkpointFiles.push({
+              filePath: op.targetAbs,
+              existedBefore,
+              ...(beforeBytes ? { beforeBytes } : {}),
+              ...(afterBytes.byteLength <= 10 * 1024 * 1024 ? { afterBytes } : {}),
+            })
+          }
+        }
+      }
+
+      if (input.messageID && checkpointFiles.length > 0) {
+        await FileCheckpoints.record({
+          sessionID: input.parentSessionID,
+          messageID: input.messageID,
+          tool: "delegate_agent",
+          files: checkpointFiles,
+        })
+      }
+      return []
+    },
+  )
+
+  if (conflicts.length > 0) {
+    return {
+      kind: "apply_conflict",
+      applied: false,
+      session_id: child.id,
+      status: settledStatus,
+      applied_files: [],
+      deleted_files: [],
+      conflicts,
+      worktree_cleaned_up: false,
+      worktree_path: worktreeDir,
+    }
+  }
+
+  const shouldCleanup = input.cleanup !== false
+  if (shouldCleanup) {
+    await removeSubagentWorktree(baseWorktree, worktreeDir)
+    await Session.mergeMetadata({
+      sessionID: child.id,
+      patch: {
+        delegation: {
+          ...delegation,
+          worktreeState: "applied" satisfies SubagentWorktreeState,
+          appliedAt: Date.now(),
+        },
+      },
+    })
+  } else {
+    const refreshedDigests = await captureWorktreeDirtyFileDigests(worktreeDir)
+    await Session.mergeMetadata({
+      sessionID: child.id,
+      patch: {
+        delegation: {
+          ...delegation,
+          worktreeBaselineDigests: refreshedDigests,
+          worktreeParentBaselineDigests: refreshedDigests,
+        },
+      },
+    })
+  }
+
+  return {
+    kind: "applied",
+    applied: true,
+    session_id: child.id,
+    status: settledStatus,
+    applied_files: appliedFiles,
+    deleted_files: deletedFiles,
+    conflicts: [],
+    worktree_cleaned_up: shouldCleanup,
+    worktree_path: shouldCleanup ? null : worktreeDir,
   }
 }
 

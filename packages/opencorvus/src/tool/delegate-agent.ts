@@ -5,9 +5,11 @@ import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { SubagentRuntime, type SubagentRunHandle } from "@/runtime/subagent-runtime"
+import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import {
+  applyManagedSubagent,
   assertOwnedChildSession,
   assertSubagentWorktreeResumable,
   cancelManagedSubagent,
@@ -36,7 +38,7 @@ const MAX_SUBAGENT_WAIT_MS = 120_000
 const DelegateAgentParameters = z
   .object({
     action: z
-      .enum(["spawn", "resume", "wait", "cancel", "discard", "list"])
+      .enum(["spawn", "resume", "wait", "cancel", "discard", "apply", "list"])
       .optional()
       .describe("Action (default 'spawn')"),
     instruction: z
@@ -50,7 +52,7 @@ const DelegateAgentParameters = z
       .trim()
       .min(1)
       .optional()
-      .describe("Child session ID (resume/wait/cancel/discard)"),
+      .describe("Child session ID (resume/wait/cancel/discard/apply)"),
     session_ids: z
       .array(z.string().trim().min(1))
       .min(1)
@@ -86,6 +88,10 @@ const DelegateAgentParameters = z
       .enum(["shared", "worktree"])
       .optional()
       .describe("Shared workspace by default. Choose worktree for isolated edits."),
+    cleanup: z
+      .boolean()
+      .optional()
+      .describe("Clean up isolated worktree after successful apply (default true)"),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -97,7 +103,7 @@ const DelegateAgentParameters = z
         message: `instruction is required when action is '${action}'`,
       })
     }
-    if ((action === "resume" || action === "cancel" || action === "discard") && !value.session_id) {
+    if ((action === "resume" || action === "cancel" || action === "discard" || action === "apply") && !value.session_id) {
       ctx.addIssue({
         code: "custom",
         path: ["session_id"],
@@ -116,6 +122,13 @@ const DelegateAgentParameters = z
         code: "custom",
         path: ["isolation"],
         message: "isolation can only be specified when action is 'spawn'",
+      })
+    }
+    if (value.cleanup !== undefined && action !== "apply") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["cleanup"],
+        message: "cleanup can only be specified when action is 'apply'",
       })
     }
     if (value.isolation === "worktree" && value.read_only === true) {
@@ -352,7 +365,7 @@ async function settleManagedSubagentRun(input: {
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
-    "Manage session-local child agents (`spawn`|`resume`|`wait`|`cancel`|`discard`|`list`). Supports `read_only`, `isolation:'worktree'`, `fork_context`, `background`, `model`; `cancel` keeps worktree, `discard` deletes it.",
+    "Manage session-local child agents (`spawn`|`resume`|`wait`|`cancel`|`apply`|`discard`|`list`). Supports `read_only`, `isolation:'worktree'`, `fork_context`, `background`, `model`; `apply` merges isolated worktree edits cleanly, `cancel` keeps worktree, `discard` deletes it.",
   parameters: DelegateAgentParameters,
   async execute(input, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
@@ -477,6 +490,36 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       }
     }
 
+    if (action === "apply") {
+      const targetID = input.session_id!
+      const effectiveCfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
+      const sandboxPolicy = Sandbox.resolvePolicy(Instance.worktree, {
+        config: effectiveCfg.sandbox,
+        securityPreset: effectiveCfg.security_preset,
+        cwd: Instance.directory,
+      })
+      const receipt = await applyManagedSubagent({
+        parentSessionID: parent.id,
+        sessionID: targetID,
+        messageID: ctx.messageID,
+        cleanup: input.cleanup,
+        sandboxPolicy,
+      })
+      return {
+        title: receipt.applied
+          ? `Applied ${receipt.session_id} (${receipt.applied_files.length + receipt.deleted_files.length} files)`
+          : `Apply conflict ${receipt.session_id} (${receipt.conflicts.length} files)`,
+        metadata: {
+          childSessionID: receipt.session_id,
+          parentSessionID: parent.id,
+          agent: ctx.agent,
+          isolation: "worktree",
+          worktreeDirectory: receipt.worktree_path,
+        },
+        output: JSON.stringify(receipt),
+      }
+    }
+
     if (action === "discard") {
       const targetID = input.session_id!
       const receipt = await discardManagedSubagent({
@@ -535,7 +578,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         author: ctx.agent,
         model: { providerID: model.providerID, modelID: model.id },
         promptText: input.instruction!,
-        tools: { ...ctx.executionSurface.switches, ...profile.toolSet.defaultSwitches },
+        tools: { ...ctx.executionSurface?.switches, ...profile.toolSet.defaultSwitches },
         permission: childPermission,
         delegation: { parentID: parent.id, profileID: profile.id, readOnly },
         signal: runSignal,
@@ -610,6 +653,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
             baseWorktree: createdWorktree.baseWorktree,
             baseHead: createdWorktree.baseHead,
             worktreeBaselineDigests: createdWorktree.baselineDigests,
+            worktreeParentBaselineDigests: createdWorktree.parentBaselineDigests,
             worktreeState: "active" satisfies SubagentWorktreeState,
           }
         : {}),
@@ -630,7 +674,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         forked: forkContext,
         ...(createdWorktree ? { worktreeDirectory: createdWorktree.worktreeDir } : {}),
       }),
-      tools: { ...ctx.executionSurface.switches, ...profile.toolSet.defaultSwitches },
+      tools: { ...ctx.executionSurface?.switches, ...profile.toolSet.defaultSwitches },
       permission: childPermission,
       signal: runSignal,
       ...(createdWorktree
@@ -678,7 +722,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           ...commonTurnInput,
           sourceSessionID: parent.id,
           directory: childDirectory,
-          purpose: "fork",
+          purpose: "subagent",
           title: `Delegated (fork): ${input.instruction!.slice(0, 72)}`,
           metadata: delegationMetadata,
         })

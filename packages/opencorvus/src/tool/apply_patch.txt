@@ -1,4 +1,4 @@
-Apply a multi-file or multi-hunk V4A patch atomically. Use `read` on each existing file before Update, Move or Delete to establish its current revision. All sections pre-verify UTF-8, permissions, target existence, and context lines before writing; any mismatch aborts with zero partial writes.
+Apply a multi-file or multi-hunk V4A patch atomically. All sections pre-verify UTF-8, permissions, target existence, observed-revision freshness, and context lines before writing; any mismatch aborts with zero partial writes.
 
 ```
 *** Begin Patch

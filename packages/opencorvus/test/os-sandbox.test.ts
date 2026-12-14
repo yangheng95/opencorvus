@@ -187,27 +187,63 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
     }
   })
 
-  test("fails closed with SANDBOX_UNAVAILABLE when isolation is requested on a host without kernel sandbox", () => {
+  test("aligns Windows explicit workspace-write with default restricted_token profile and fails closed with SANDBOX_UNAVAILABLE when kernel isolation is required or backend is none", () => {
     const winBackend = Sandbox.detectBackend({ platform: "win32" })
-    let caught: unknown
+    const noneBackend = Sandbox.detectBackend({ platform: "linux", whichFn: () => null })
+
+    // Explicit workspace-write on Windows aligns with default workspace-write (restricted_token) unless requireKernelIsolation=true.
+    const winExplicitWorkspaceWrite = Sandbox.wrapShellCommand({
+      shell: "/bin/sh",
+      command: "ls",
+      policy: Sandbox.SandboxPolicySchema.parse({ mode: "workspace-write", workspaceRoot: "/work/project" }),
+      backend: winBackend,
+    })
+    expect(winExplicitWorkspaceWrite).toEqual({
+      executable: "/bin/sh",
+      args: ["-c", "ls"],
+      sandboxed: false,
+      backend: "windows-restricted-token",
+      windowsSandboxProfile: "restricted_token",
+    })
+
+    // Opting into requireKernelIsolation=true fails closed on native Windows workspace-write.
+    let caughtWinKernel: unknown
     try {
       Sandbox.wrapShellCommand({
         shell: "/bin/sh",
         command: "ls",
-        policy: Sandbox.SandboxPolicySchema.parse({ mode: "workspace-write", workspaceRoot: "/work/project" }),
+        policy: Sandbox.SandboxPolicySchema.parse({
+          mode: "workspace-write",
+          requireKernelIsolation: true,
+          workspaceRoot: "/work/project",
+        }),
         backend: winBackend,
       })
     } catch (error) {
-      caught = error
+      caughtWinKernel = error
     }
-    expect(caught).toBeInstanceOf(Sandbox.SandboxUnavailableError)
-    expect((caught as InstanceType<typeof Sandbox.SandboxUnavailableError>).code).toBe("SANDBOX_UNAVAILABLE")
+    expect(caughtWinKernel).toBeInstanceOf(Sandbox.SandboxUnavailableError)
+    expect((caughtWinKernel as InstanceType<typeof Sandbox.SandboxUnavailableError>).code).toBe("SANDBOX_UNAVAILABLE")
 
-    // Explicit read-only mode succeeds on Windows via Low-Integrity kernel isolation.
+    // Backend 'none' always fails closed for restrictive modes.
+    expect(() =>
+      Sandbox.wrapShellCommand({
+        shell: "/bin/sh",
+        command: "ls",
+        policy: Sandbox.SandboxPolicySchema.parse({ mode: "workspace-write", workspaceRoot: "/work/project" }),
+        backend: noneBackend,
+      }),
+    ).toThrow(Sandbox.SandboxUnavailableError)
+
+    // Explicit read-only mode succeeds on Windows via Low-Integrity kernel isolation (even with requireKernelIsolation=true).
     const winReadOnly = Sandbox.wrapShellCommand({
       shell: "/bin/sh",
       command: "ls",
-      policy: Sandbox.SandboxPolicySchema.parse({ mode: "read-only", workspaceRoot: "/work/project" }),
+      policy: Sandbox.SandboxPolicySchema.parse({
+        mode: "read-only",
+        requireKernelIsolation: true,
+        workspaceRoot: "/work/project",
+      }),
       backend: winBackend,
     })
     expect(winReadOnly).toEqual({

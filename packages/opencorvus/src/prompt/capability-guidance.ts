@@ -114,7 +114,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
     const lines: string[] = [
       "# Session-local delegation",
       "- Delegate a self-contained brief with `delegate_agent`. Use `read_only: true` for research, `isolation: \"worktree\"` for independent edits. Shared workspaces allow edits by default. `background: true` only changes when the call returns.",
-      "- Fork context only when needed. Wait or resume by session ID. Cancel preserves work, `action: \"discard\"` deletes the worktree. Verify and integrate results yourself.",
+      "- Fork context only when needed. Wait or resume by session ID. Use `action: \"apply\"` to merge isolated worktree edits cleanly back into the workspace; cancel preserves work, `action: \"discard\"` deletes the worktree. Verify results yourself.",
     ]
     if (input.agentID === "work") {
       lines.push(

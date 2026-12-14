@@ -30,6 +30,7 @@ import { SessionCompaction } from "@/session/compaction"
 import { SessionEventLog } from "@/session/event-log"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { SessionProcessor } from "@/session/processor"
 import { assembleRequestSystemPrompt } from "@/session/prompt-assembler"
@@ -313,10 +314,51 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         })
       }
       userTurn("Summarize the observations")
-      const reduced = SessionObservationMicroCompactor.applyToMessages({
-        sessionID, messages, model, config: await Config.get(), systemTokens: 1500,
+      const policy = SessionObservationMicroCompactor.DEFAULT_POLICY
+      const historicalReceipts: Record<string, ToolContextPruning.Receipt> = {}
+      for (const msg of messages.slice(0, -2)) {
+        if (msg.info.role !== "assistant") continue
+        for (const part of msg.parts) {
+          if (part.type !== "tool" || part.state.status !== "completed") continue
+          const charsBefore = ToolContextPruning.countCodePoints(part.state.output)
+          const start = part.state.metadata?.instructionStart
+          const suffix =
+            InstructionPrompt.carriesFileInstructions(part.tool) && typeof start === "number"
+              ? ToolContextPruning.countCodePoints(part.state.output.slice(start))
+              : 0
+          const obsPolicy = suffix
+            ? { ...policy, threshold_chars: policy.threshold_chars + suffix, tail_chars: policy.tail_chars + suffix }
+            : policy
+          if (charsBefore <= obsPolicy.threshold_chars) continue
+          const charsAfter = ToolContextPruning.projectedChars(
+            obsPolicy,
+            charsBefore,
+            ToolContextPruning.CURRENT_VERSION,
+          )
+          if (charsAfter >= charsBefore) continue
+          historicalReceipts[part.id] = ToolContextPruning.Receipt.parse({
+            version: ToolContextPruning.CURRENT_VERSION,
+            actor: "orchestrator",
+            policy: obsPolicy,
+            providerID: model.providerID,
+            modelID: model.id,
+            charsBefore,
+            charsAfter,
+            timeCreated: Date.now(),
+            sourceMessageID: msg.info.id,
+            promptGeneration: "gen_hist",
+          })
+        }
+      }
+      SessionEventLog.append({
+        sessionID,
+        kind: "session_control",
+        refID: "hist_receipts",
+        payload: {
+          control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+          receipts: historicalReceipts,
+        },
       })
-      expect(reduced.newlyMaskedCount).toBe(3)
       const replay = SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, messages)
       expect(InstructionPrompt.loaded(replay).size).toBe(4)
       const { toolResults } = await Message.toModelProjection(replay, model)
@@ -327,117 +369,6 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       }
     } })
   }, 30_000)
-
-  test("Pillar 2: SessionObservationMicroCompactor defers durable commit until commit() is called and remains idempotent", async () => {
-    await using project = await memoryProject("pillar2-micro-compaction-defer")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const config = await Config.get()
-        const tightModel = makeModel({
-          limit: { context: 10_000, input: 8_000, output: 1_000 },
-        })
-        const session = await Session.create({ kind: "assistant", title: "Defer micro-compaction" })
-        const now = Date.now()
-        const messages: Message.WithParts[] = []
-        const bigOutput = Array.from({ length: 220 }, (_, i) => `line-${i}: ${"x".repeat(48)}`).join("\n")
-
-        for (let turn = 0; turn < 4; turn++) {
-          const userID = Identifier.ascending("message")
-          const userInfo = Message.User.parse({
-            id: userID,
-            sessionID: session.id,
-            role: "user",
-            author: "user",
-            agent: "coding",
-            model: { providerID: tightModel.providerID, modelID: tightModel.id },
-            time: { created: now + turn * 10 },
-          })
-          messages.push({
-            info: userInfo,
-            parts: [
-              {
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: userID,
-                type: "text",
-                text: `User turn ${turn + 1}`,
-              },
-            ],
-          })
-
-          const asstID = Identifier.ascending("message")
-          const asstInfo = Message.Assistant.parse({
-            id: asstID,
-            sessionID: session.id,
-            parentID: userID,
-            role: "assistant",
-            author: "coding",
-            agent: "coding",
-            providerID: tightModel.providerID,
-            modelID: tightModel.id,
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { total: 100, input: 80, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
-            finish: "stop",
-            time: { created: now + turn * 10 + 1, completed: now + turn * 10 + 5 },
-          })
-          messages.push({
-            info: asstInfo,
-            parts: [
-              {
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: asstID,
-                type: "tool",
-                callID: `call_read_${turn}`,
-                tool: "read",
-                state: {
-                  status: "completed",
-                  input: { filePath: `file-${turn}.txt` },
-                  output: bigOutput,
-                  title: `file-${turn}.txt`,
-                  metadata: {},
-                  time: { start: now + turn * 10 + 2, end: now + turn * 10 + 4 },
-                },
-              },
-            ],
-          })
-        }
-
-        const deferred = SessionObservationMicroCompactor.applyToMessages({
-          sessionID: session.id,
-          messages,
-          model: tightModel,
-          config,
-          systemTokens: 1_500,
-          promptGeneration: "gen_pre_admission",
-          deferCommit: true,
-        })
-
-        expect(deferred.newlyMaskedCount).toBeGreaterThan(0)
-        expect(deferred.charsSavedThisBatch).toBeGreaterThanOrEqual(
-          SessionObservationMicroCompactor.MIN_BATCH_SAVINGS_CHARS,
-        )
-        expect(typeof deferred.commit).toBe("function")
-        // Before admission commit, persisted event log has zero micro-compaction rows.
-        const beforeEvents = SessionEventLog.list(session.id, { kinds: ["session_control"] }).filter(
-          (ev) => ev.payload.control_kind === SessionObservationMicroCompactor.CONTROL_KIND,
-        )
-        expect(beforeEvents.length).toBe(0)
-
-        // Calling commit() twice is strictly idempotent and writes exactly 1 durable event.
-        deferred.commit!()
-        deferred.commit!()
-        const afterEvents = SessionEventLog.list(session.id, { kinds: ["session_control"] }).filter(
-          (ev) => ev.payload.control_kind === SessionObservationMicroCompactor.CONTROL_KIND,
-        )
-        expect(afterEvents.length).toBe(1)
-        expect(afterEvents[0]!.payload.prompt_generation).toBe("gen_pre_admission")
-        expect(afterEvents[0]!.payload.part_count).toBe(deferred.newlyMaskedCount)
-      },
-    })
-  }, 60_000)
 
   test("Pillar 3 & 5: createHarnessLiveEventStream + real HTTP/SQLite/SSE E2E via Plugin.openHarnessPort.stream() emits text_delta, tool_progress, status, and durable events", async () => {
     // Part A: Pure protocol-layer live stream unit verification

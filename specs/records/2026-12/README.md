@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 反直觉逻辑根因治理、做减法重构与二轮深度扫描方案](2026-12-14-harness-intuitiveness-subtraction-and-wave2-audit.md)
+
 - [Harness 行为一致性与持续问题挖掘](2026-12-14-harness-semantic-contracts.md)
 
 - [Harness P0/P1/P2 深度收敛与直觉化治理方案（单轮微压缩修复、同前缀压缩与重启连续性、会话级单调能力暴露、队列/工具清单/编辑格式化对齐、`AgentLoop` 扁平化、`task_plan`/记忆瘦身、`HarnessPort` 路由统一与 Windows 原生内核受限令牌沙箱）](2026-12-14-harness-p0-p1-p2-deep-convergence.md)

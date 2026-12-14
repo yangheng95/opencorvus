@@ -373,9 +373,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           )
         }
       }
-      if (params.shell_id && (params.background || params.yield_time_ms !== undefined || params.tty)) {
+      if (params.shell_id && params.tty) {
         throw new Error(
-          `bash parameter 'shell_id' cannot be combined with 'background', 'yield_time_ms', or 'tty'. Use 'shell_id' for persistent foreground shell sessions, or omit 'shell_id' to run interactive/background processes managed via the 'process' tool.`,
+          `bash parameter 'shell_id' cannot be combined with 'tty'. Persistent shell sessions use framed pipes (supporting 'yield_time_ms', 'background', and 'process' output/input/stop via 'shell:<shell_id>'); omit 'shell_id' when a full PTY ('tty: true') is required.`,
         )
       }
       const timeout = params.timeout ?? DEFAULT_TIMEOUT
@@ -643,6 +643,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             command: localEnvironment.command,
             explicitWorkdir: params.workdir ? cwd : undefined,
             timeoutMs: timeout,
+            yieldTimeMs: params.yield_time_ms,
+            background: params.background,
             abort: ctx.abort,
             onOutput: (stream, chunkText) => {
               const buf = Buffer.from(chunkText, "utf8")
@@ -717,6 +719,45 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               closeResources: spawnedThisCall ? closeSandboxNetwork : undefined,
             },
           })
+          const shellPid = PersistentShellRegistry.list(ctx.sessionID).find((item) => item.shellID === shellID)?.pid ?? null
+          if (res.backgrounded) {
+            liveOutput.detach()
+            const processRef = `shell:${shellID}`
+            const handoffMetadata: string[] = [
+              `persistent shell_id: ${shellID}`,
+              `background process_id: ${processRef}`,
+              res.yielded
+                ? `command yielded to background after ${params.yield_time_ms} ms and continues running in persistent shell (pid=${shellPid ?? "unknown"}, next_cursor=${res.nextCursor ?? 0})`
+                : `bash tool returned while command continues running in persistent shell (pid=${shellPid ?? "unknown"}, next_cursor=${res.nextCursor ?? 0})`,
+              `use the 'process' tool with action='output' (wait_ms, cursor=${res.nextCursor ?? 0}) or action='stop' and process_id='${processRef}'`,
+            ]
+            if (sandboxPolicyDrifted) {
+              handoffMetadata.push(`persistent shell '${shellID}' reset due to sandbox policy change`)
+            }
+            const formattedHandoff = shellResultOutput(
+              res.stdout || res.stderr ? JSON.stringify({ stdout: res.stdout, stderr: res.stderr }, null, 2) : "",
+              null,
+              handoffMetadata,
+            )
+            return {
+              title: params.description,
+              metadata: {
+                refused: false as boolean,
+                command: params.command,
+                output: bashMetadataOutput(formattedHandoff),
+                output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
+                exit: null as number | null,
+                pid: shellPid,
+                process_id: processRef as string | null,
+                background: true,
+                yielded: res.yielded === true,
+                tty: false,
+                shell_id: shellID as string | null,
+                description: params.description,
+              },
+              output: formattedHandoff,
+            }
+          }
           liveOutput.end()
           if (!res.timedOut && !res.aborted && res.cwd) {
             await scope.checkDirectory(res.cwd)
@@ -747,7 +788,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               output: bashMetadataOutput(formattedOutput),
               output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
               exit: res.exitCode,
-              pid: PersistentShellRegistry.list(ctx.sessionID).find((item) => item.shellID === shellID)?.pid ?? null,
+              pid: shellPid,
               process_id: null as string | null,
               background: false,
               yielded: false,

@@ -44,6 +44,7 @@ const SandboxCheckCommand = cmd({
     const policy = Sandbox.SandboxPolicySchema.parse({
       mode,
       modeSource,
+      requireKernelIsolation: envPolicy.requireKernelIsolation,
       workspaceRoot,
       cwd: workspaceRoot,
       allowNetwork: Boolean(args.network || envPolicy.allowNetwork),
