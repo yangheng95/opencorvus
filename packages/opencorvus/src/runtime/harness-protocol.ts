@@ -283,7 +283,7 @@ export const HarnessLiveEventSchema = z.discriminatedUnion("type", [
       timestamp: z.number().int(),
     })
     .strict(),
-])
+]).meta({ ref: "HarnessLiveEvent" })
 
 export type HarnessLiveEvent = z.infer<typeof HarnessLiveEventSchema>
 export type HarnessTransientLiveEvent = Exclude<HarnessLiveEvent, { type: "event" }>
@@ -304,6 +304,7 @@ export interface HarnessSessionSnapshot {
   readonly latestSeq: number
   readonly busy: boolean
   readonly pendingInboxCount: number
+  readonly pendingDirectMessageCount?: number
   readonly activeBackgroundProcesses: number
   readonly activePersistentShells: number
   readonly managedSubagents: number

@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto"
 import os from "os"
+import { asSchema, jsonSchema, type Tool as AITool } from "ai"
 import { Instance } from "../project/instance"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { createInstanceState } from "../project/instance-state"
 import { MemoryInjection } from "@/memory/injection"
 import { InstructionPrompt } from "./instruction"
+import { SessionEventLog } from "./event-log"
 import { SessionRuntimeContext } from "./runtime-context"
 import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
@@ -14,7 +17,6 @@ import type { ResolvedSkillSurface } from "@/skill/surface"
 import PROMPT_SYSTEM from "./prompt/system.txt"
 import type { Provider } from "@/provider/provider"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import type { Tool as AITool } from "ai"
 
 function platformName(): string {
   switch (process.platform) {
@@ -55,6 +57,77 @@ export namespace SystemPrompt {
     readonly tools: Record<string, AITool>
   }
 
+  export const ACTIVE_PREFIX_CONTROL_KIND = "active_prefix_snapshot" as const
+
+  type PersistedWireToolDefinition = {
+    readonly name: string
+    readonly description?: string
+    readonly inputSchema: Record<string, unknown>
+    readonly strict?: boolean
+  }
+
+  type CachedActivePrefix = {
+    readonly snapshot: ActivePrefixSnapshot
+    readonly digest: string
+  }
+
+  function serializeWireTools(tools: Record<string, AITool>): PersistedWireToolDefinition[] {
+    const serialized: PersistedWireToolDefinition[] = []
+    for (const [name, tool] of Object.entries(tools)) {
+      if (!tool || typeof tool !== "object") continue
+      const rawSchema = (tool as { inputSchema?: unknown }).inputSchema
+      if (rawSchema === undefined || rawSchema === null) continue
+      const resolvedSchema = asSchema(rawSchema as never).jsonSchema
+      const inputSchema =
+        resolvedSchema && typeof resolvedSchema === "object"
+          ? (JSON.parse(JSON.stringify(resolvedSchema)) as Record<string, unknown>)
+          : { type: "object", properties: {} }
+      serialized.push({
+        name,
+        ...(typeof tool.description === "string" ? { description: tool.description } : {}),
+        inputSchema,
+        ...((tool as { strict?: unknown }).strict === true ? { strict: true } : {}),
+      })
+    }
+    return serialized
+  }
+
+  function deserializeWireTools(entries: unknown): Record<string, AITool> {
+    const tools: Record<string, AITool> = {}
+    if (!Array.isArray(entries)) return tools
+    for (const entry of entries) {
+      if (!entry || typeof entry !== "object") continue
+      const record = entry as Record<string, unknown>
+      if (typeof record.name !== "string" || !record.name) continue
+      const rawSchema =
+        record.inputSchema && typeof record.inputSchema === "object" && !Array.isArray(record.inputSchema)
+          ? (record.inputSchema as Record<string, unknown>)
+          : { type: "object", properties: {} }
+      tools[record.name] = {
+        ...(typeof record.description === "string" ? { description: record.description } : {}),
+        inputSchema: jsonSchema(rawSchema as never),
+        ...(record.strict === true ? { strict: true } : {}),
+      } as AITool
+    }
+    return tools
+  }
+
+  function activePrefixDigest(
+    snapshot: Pick<ActivePrefixSnapshot, "providerID" | "modelID" | "system0">,
+    serializedTools: readonly PersistedWireToolDefinition[],
+  ): string {
+    return createHash("sha256")
+      .update(
+        JSON.stringify({
+          providerID: snapshot.providerID,
+          modelID: snapshot.modelID,
+          system0: snapshot.system0,
+          tools: serializedTools,
+        }),
+      )
+      .digest("hex")
+  }
+
   const sessionCalendarState = createInstanceState(
     () => new Map<string, string>(),
     async (snapshots) => {
@@ -63,7 +136,7 @@ export namespace SystemPrompt {
     "session-system-calendar",
   )
   const sessionActivePrefixState = createInstanceState(
-    () => new Map<string, ActivePrefixSnapshot>(),
+    () => new Map<string, CachedActivePrefix>(),
     async (snapshots) => {
       snapshots.clear()
     },
@@ -84,22 +157,85 @@ export namespace SystemPrompt {
 
   export function recordActivePrefix(sessionID: string, snapshot: ActivePrefixSnapshot): void {
     const snapshots = sessionActivePrefixState()
+    const previous = snapshots.get(sessionID)
+    const serializedTools = serializeWireTools(snapshot.tools)
+    const digest = activePrefixDigest(snapshot, serializedTools)
     snapshots.delete(sessionID)
-    snapshots.set(sessionID, snapshot)
+    snapshots.set(sessionID, { snapshot, digest })
     while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
       const oldest = snapshots.keys().next().value
       if (!oldest) break
       snapshots.delete(oldest)
     }
+    if (previous?.digest === digest) return
+    try {
+      SessionEventLog.append({
+        sessionID,
+        kind: "session_control",
+        refID: `active-prefix:${digest.slice(0, 16)}`,
+        payload: {
+          control_kind: ACTIVE_PREFIX_CONTROL_KIND,
+          digest,
+          provider_id: snapshot.providerID,
+          model_id: snapshot.modelID,
+          system0: snapshot.system0,
+          tools: serializedTools,
+        },
+      })
+    } catch {
+      // Synthetic non-persisted unit-test session IDs or closed DB contexts stay in-memory only.
+    }
+  }
+
+  function hydrateActivePrefixFromEventLog(sessionID: string): CachedActivePrefix | undefined {
+    try {
+      const events = SessionEventLog.listAfterLatestKind(sessionID, {
+        checkpointKind: "compaction_checkpoint",
+        kinds: ["session_control"],
+      })
+      for (let i = events.length - 1; i >= 0; i -= 1) {
+        const payload = events[i]!.payload
+        if (payload.control_kind !== ACTIVE_PREFIX_CONTROL_KIND) continue
+        if (
+          typeof payload.provider_id !== "string" ||
+          typeof payload.model_id !== "string" ||
+          typeof payload.system0 !== "string"
+        ) {
+          continue
+        }
+        const tools = deserializeWireTools(payload.tools)
+        const snapshot: ActivePrefixSnapshot = {
+          providerID: payload.provider_id,
+          modelID: payload.model_id,
+          system0: payload.system0,
+          tools,
+        }
+        const digest = typeof payload.digest === "string" ? payload.digest : activePrefixDigest(snapshot, serializeWireTools(tools))
+        return { snapshot, digest }
+      }
+    } catch {
+      // Ignore outside initialized DB contexts.
+    }
+    return undefined
   }
 
   export function activePrefix(sessionID: string): ActivePrefixSnapshot | undefined {
     const snapshots = sessionActivePrefixState()
     const existing = snapshots.get(sessionID)
-    if (!existing) return undefined
-    snapshots.delete(sessionID)
-    snapshots.set(sessionID, existing)
-    return existing
+    if (existing) {
+      snapshots.delete(sessionID)
+      snapshots.set(sessionID, existing)
+      return existing.snapshot
+    }
+    const hydrated = hydrateActivePrefixFromEventLog(sessionID)
+    if (!hydrated) return undefined
+    snapshots.set(sessionID, hydrated)
+    while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value
+      if (!oldest) break
+      snapshots.delete(oldest)
+    }
+    return hydrated.snapshot
   }
 
   export function clearSession(sessionID: string) {

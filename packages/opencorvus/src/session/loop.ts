@@ -1318,46 +1318,50 @@ export namespace SessionLoop {
             async readPostStepMessages() {
               return Message.filterCompacted(MessageStore.stream(stepInput.sessionID))
             },
-            async stopWithBudgetError(error) {
-              await ensureTurnAdmitted()
-              await stopTurnWithPredictiveBudgetError({
-                processor,
-                sessionID: stepInput.sessionID,
-                error,
-              })
-            },
-            async onPredictiveCompaction({ assistantMessageID }) {
-              pendingMicroCompactionCommit = undefined
-              if (turnAdmitted && !openTaskRootAssistant && !taskRootPrepared.taskRootActivation) {
-                await Session.removeMessage({
-                  sessionID: stepInput.sessionID,
-                  messageID: assistantMessageID,
-                })
+            async onTermination(event) {
+              switch (event.kind) {
+                case "budget_error":
+                  await ensureTurnAdmitted()
+                  await stopTurnWithPredictiveBudgetError({
+                    processor,
+                    sessionID: stepInput.sessionID,
+                    error: event.error,
+                  })
+                  return
+                case "predictive_compaction":
+                  pendingMicroCompactionCommit = undefined
+                  if (turnAdmitted && !openTaskRootAssistant && !taskRootPrepared.taskRootActivation) {
+                    await Session.removeMessage({
+                      sessionID: stepInput.sessionID,
+                      messageID: event.assistantMessageID,
+                    })
+                  }
+                  await SessionCompaction.create({
+                    sessionID: stepInput.sessionID,
+                    source: stepInput.lastUser,
+                    auto: true,
+                    overflow: false,
+                  })
+                  return
+                case "reactive_compaction":
+                  await SessionCompaction.create({
+                    sessionID: stepInput.sessionID,
+                    source: stepInput.lastUser,
+                    auto: true,
+                    overflow: event.confirmedOverflow,
+                  })
+                  return
+                case "reactive_budget_overflow":
+                  await Session.updatePart({
+                    id: Identifier.ascending("part"),
+                    sessionID: stepInput.sessionID,
+                    messageID: event.assistantMessageID,
+                    type: "text",
+                    text: event.errorMessage,
+                    time: { start: Date.now(), end: Date.now() },
+                  } satisfies Message.TextPart)
+                  return
               }
-              await SessionCompaction.create({
-                sessionID: stepInput.sessionID,
-                source: stepInput.lastUser,
-                auto: true,
-                overflow: false,
-              })
-            },
-            async onReactiveCompaction({ confirmedOverflow }) {
-              await SessionCompaction.create({
-                sessionID: stepInput.sessionID,
-                source: stepInput.lastUser,
-                auto: true,
-                overflow: confirmedOverflow,
-              })
-            },
-            async onReactiveBudgetOverflow({ assistantMessageID, errorMessage }) {
-              await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: stepInput.sessionID,
-                messageID: assistantMessageID,
-                type: "text",
-                text: errorMessage,
-                time: { start: Date.now(), end: Date.now() },
-              } satisfies Message.TextPart)
             },
             cleanup() {
               pendingMicroCompactionCommit = undefined
@@ -2121,7 +2125,10 @@ export namespace SessionLoop {
                     ownerGeneration,
                     run: async (leaseSignal) =>
                       SessionCompaction.process({
-                        messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
+                        messages: SessionObservationMicroCompactor.projectLatchedReceipts(
+                          sessionID,
+                          await Message.filterCompacted(MessageStore.stream(sessionID)),
+                        ),
                         parentID: sourceUserMessageID,
                         abort,
                         leaseSignal,
@@ -2282,10 +2289,10 @@ export namespace SessionLoop {
                   if (reply) flushCallbacks(sessionID, reply, directory, "reply")
                   acceptedInputMessageIDs = undefined
                   surfaceCache.clear()
-                  return { steered: true }
+                  return { kind: "continue" }
                 }
-              },
-              async onTurnComplete({ step: completedStep, lastUser }) {
+                if (turn === "continue") return { kind: "continue" }
+
                 if (completedStep > 0) {
                   const settledReply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
                   const structuredCandidate =
@@ -2296,20 +2303,20 @@ export namespace SessionLoop {
                   if (structuredCandidate && (await evaluateStructuredOutputContract(structuredCandidate, lastUser))) {
                     acceptedInputMessageIDs = undefined
                     surfaceCache.clear()
-                    return { continueLoop: true, resetStep: true }
+                    return { kind: "continue", resetStep: true }
                   }
                   if (settledReply && (await evaluateTurnStopHook(settledReply, lastUser))) {
                     acceptedInputMessageIDs = undefined
                     surfaceCache.clear()
-                    return { continueLoop: true, resetStep: true }
+                    return { kind: "continue", resetStep: true }
                   }
                 }
                 if (await finalizePrompt(lastUser.id, undefined)) {
                   acceptedInputMessageIDs = undefined
                   surfaceCache.clear()
-                  return { continueLoop: true, resetStep: true }
+                  return { kind: "continue", resetStep: true }
                 }
-                return { continueLoop: false, result: { type: "stop", finalized: true } }
+                return { kind: "stop", result: { type: "stop", finalized: true } }
               },
             }
 

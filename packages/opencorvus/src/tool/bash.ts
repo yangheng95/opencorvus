@@ -311,7 +311,7 @@ export const BashTool = Tool.define("bash", async () => {
           if (metadata.background === true) return undefined
           const exit = typeof metadata.exit === "number" ? metadata.exit : null
           const refused = metadata.refused === true
-          return JSON.stringify([exit, refused, output.length, output.slice(0, 16_384)])
+          return JSON.stringify([exit, refused, output])
         },
       }
     },
@@ -544,7 +544,8 @@ export const BashTool = Tool.define("bash", async () => {
         sandboxPolicy.mode !== "full-access" &&
         !executionCapsuleActive &&
         (reusingPersistentShell
-          ? persistentSandboxBackend === "none"
+          ? persistentSandboxBackend === "none" ||
+            (persistentSandboxBackend === "windows-restricted-token" && sandboxPolicy.mode !== "read-only")
           : Sandbox.describeEnforcement(sandboxPolicy, detectedSandboxBackend).degradedShellOnHost)
       if (degradedShellOnHost && parsedWriteRedirectTargets.length > 0) {
         for (const rawTarget of parsedWriteRedirectTargets) {
@@ -600,7 +601,10 @@ export const BashTool = Tool.define("bash", async () => {
         }
       }
       const effectiveCommand =
-        sandboxWrapped && sandboxWrapped.sandboxed && sandboxWrapped.backend !== "execution-capsule"
+        sandboxWrapped &&
+        sandboxWrapped.sandboxed &&
+        sandboxWrapped.backend !== "execution-capsule" &&
+        sandboxWrapped.backend !== "windows-restricted-token"
           ? Sandbox.toPosixShellCommand(sandboxWrapped)
           : runnableCommand
       log.info("spawning shell", {
@@ -631,6 +635,7 @@ export const BashTool = Tool.define("bash", async () => {
 
         let persistentDeadline: ToolExecutionDeadline | undefined
         let persistentObservation: AsyncDisposable | undefined
+        let persistentWindowsSandboxProfile: ProcessSupervisor.WindowsSandboxProfile | undefined
         const spawnedThisCall = !reusingPersistentShell
 
         try {
@@ -691,7 +696,10 @@ export const BashTool = Tool.define("bash", async () => {
                       }
                     : undefined,
                 })
-                return wrapped.sandboxed && wrapped.backend !== "execution-capsule"
+                persistentWindowsSandboxProfile = wrapped.windowsSandboxProfile
+                return wrapped.sandboxed &&
+                  wrapped.backend !== "execution-capsule" &&
+                  wrapped.backend !== "windows-restricted-token"
                   ? Sandbox.toPosixShellCommand(wrapped)
                   : workerScript
               },
@@ -705,9 +713,17 @@ export const BashTool = Tool.define("bash", async () => {
                         env: spawnOpts.env,
                         stdin: spawnOpts.stdin,
                         terminateChildrenOnRootExit: spawnOpts.terminateChildrenOnRootExit,
+                        ...(persistentWindowsSandboxProfile
+                          ? { windowsSandboxProfile: persistentWindowsSandboxProfile }
+                          : {}),
                       },
                     )
-                  : ProcessSupervisor.spawnHostShell(spawnOpts),
+                  : ProcessSupervisor.spawnHostShell({
+                      ...spawnOpts,
+                      ...(persistentWindowsSandboxProfile
+                        ? { windowsSandboxProfile: persistentWindowsSandboxProfile }
+                        : {}),
+                    }),
               closeResources: spawnedThisCall ? closeSandboxNetwork : undefined,
             },
           })
@@ -788,6 +804,9 @@ export const BashTool = Tool.define("bash", async () => {
         env: childEnv,
         stdin: keepStdinAndDescendantsAlive ? ("pipe" as const) : ("ignore" as const),
         terminateChildrenOnRootExit: !keepStdinAndDescendantsAlive,
+        ...(sandboxWrapped?.windowsSandboxProfile
+          ? { windowsSandboxProfile: sandboxWrapped.windowsSandboxProfile }
+          : {}),
       }
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)

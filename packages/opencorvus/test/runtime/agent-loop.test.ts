@@ -11,7 +11,8 @@ import {
   partitionPendingDelivery,
   predictiveCompactionDecision,
   type PreparedTurnStep,
-  type TurnLifecycleAdapter,
+  type TurnCycleHooks,
+  type TurnStepAdapter,
   type TurnStepConfig,
 } from "@/runtime/agent-loop"
 
@@ -88,11 +89,11 @@ function simpleTool(name: string): AITool {
 }
 
 describe("AgentLoop business-agnostic microkernel", () => {
-  test("runTurnCycle drives multi-step ReAct loop via TurnLifecycleAdapter until stop and cleanup runs on every step", async () => {
+  test("runTurnCycle drives multi-step ReAct loop via flattened TurnStepAdapter + TurnCycleHooks until stop and cleanup runs on every step", async () => {
     const events: string[] = []
     const msgs = [userMessage("msg_u1", "solve the task")]
     let stepCalls = 0
-    const adapter: TurnLifecycleAdapter = {
+    const adapter: TurnStepAdapter & TurnCycleHooks = {
       async resolveTurnConfig({ step }): Promise<TurnStepConfig> {
         events.push(`resolve:${step}`)
         return {
@@ -137,17 +138,8 @@ describe("AgentLoop business-agnostic microkernel", () => {
           async readPostStepMessages() {
             return msgs
           },
-          async stopWithBudgetError() {
-            throw new Error("unexpected budget error")
-          },
-          async onPredictiveCompaction() {
-            throw new Error("unexpected predictive compaction")
-          },
-          async onReactiveCompaction() {
-            throw new Error("unexpected reactive compaction")
-          },
-          async onReactiveBudgetOverflow() {
-            throw new Error("unexpected reactive budget overflow")
+          async onTermination(event) {
+            throw new Error(`unexpected termination: ${event.kind}`)
           },
           cleanup() {
             events.push(`cleanup:${stepInput.step}`)
@@ -156,10 +148,9 @@ describe("AgentLoop business-agnostic microkernel", () => {
       },
       async afterStep({ step, turn }) {
         events.push(`after:${step}:${turn}`)
-      },
-      async onTurnComplete({ step }) {
+        if (turn === "continue") return { kind: "continue" }
         events.push(`complete:${step}`)
-        return { continueLoop: false }
+        return { kind: "stop" }
       },
     }
 
@@ -201,7 +192,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
       }),
     ]
     let capturedInAdapter: unknown
-    const adapter: TurnLifecycleAdapter = {
+    const adapter: TurnStepAdapter = {
       async resolveTurnConfig() {
         return {
           agentID: "build",
@@ -246,10 +237,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
           async readPostStepMessages() {
             return msgs
           },
-          async stopWithBudgetError() {},
-          async onPredictiveCompaction() {},
-          async onReactiveCompaction() {},
-          async onReactiveBudgetOverflow() {},
+          async onTermination() {},
         }
       },
     }
@@ -276,7 +264,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
     const msgs = [userMessage("msg_u_big", "x".repeat(40_000))]
     let predictiveCompactionAssistantID: string | undefined
 
-    const adapter: TurnLifecycleAdapter = {
+    const adapter: TurnStepAdapter = {
       async resolveTurnConfig() {
         return {
           agentID: "build",
@@ -302,14 +290,14 @@ describe("AgentLoop business-agnostic microkernel", () => {
           async readPostStepMessages() {
             return msgs
           },
-          async stopWithBudgetError(error) {
-            throw new Error(`unexpected budget error: ${error.name}`)
+          async onTermination(event) {
+            if (event.kind === "budget_error") {
+              throw new Error(`unexpected budget error: ${event.error.name}`)
+            }
+            if (event.kind === "predictive_compaction") {
+              predictiveCompactionAssistantID = event.assistantMessageID
+            }
           },
-          async onPredictiveCompaction({ assistantMessageID }) {
-            predictiveCompactionAssistantID = assistantMessageID
-          },
-          async onReactiveCompaction() {},
-          async onReactiveBudgetOverflow() {},
         }
       },
     }
@@ -348,7 +336,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
 
     // 1. Default (no explicit `compaction.max_context_tokens`): rough estimate advises but lets the provider decide.
     let providerCalledWithoutCap = false
-    const passthroughAdapter: TurnLifecycleAdapter = {
+    const passthroughAdapter: TurnStepAdapter = {
       async resolveTurnConfig() {
         return {
           agentID: "build",
@@ -383,14 +371,14 @@ describe("AgentLoop business-agnostic microkernel", () => {
           async readPostStepMessages() {
             return msgs
           },
-          async stopWithBudgetError() {
-            throw new Error("must not hard-fail locally without an explicit max_context_tokens cap")
+          async onTermination(event) {
+            if (event.kind === "budget_error") {
+              throw new Error("must not hard-fail locally without an explicit max_context_tokens cap")
+            }
+            if (event.kind === "predictive_compaction") {
+              throw new Error("must not compact when tool schemas alone exceed budget")
+            }
           },
-          async onPredictiveCompaction() {
-            throw new Error("must not compact when tool schemas alone exceed budget")
-          },
-          async onReactiveCompaction() {},
-          async onReactiveBudgetOverflow() {},
         }
       },
     }
@@ -413,7 +401,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
 
     // 2. Explicit `compaction.max_context_tokens`: fails fast with ToolSchemaBudgetError to honor operator cap.
     let recordedErrorName: string | undefined
-    const cappedAdapter: TurnLifecycleAdapter = {
+    const cappedAdapter: TurnStepAdapter = {
       async resolveTurnConfig() {
         return {
           agentID: "build",
@@ -439,14 +427,15 @@ describe("AgentLoop business-agnostic microkernel", () => {
           async readPostStepMessages() {
             return msgs
           },
-          async stopWithBudgetError(error) {
-            recordedErrorName = error.name
+          async onTermination(event) {
+            if (event.kind === "budget_error") {
+              recordedErrorName = event.error.name
+              return
+            }
+            if (event.kind === "predictive_compaction") {
+              throw new Error("must not compact when tool schemas alone exceed budget")
+            }
           },
-          async onPredictiveCompaction() {
-            throw new Error("must not compact when tool schemas alone exceed budget")
-          },
-          async onReactiveCompaction() {},
-          async onReactiveBudgetOverflow() {},
         }
       },
     }

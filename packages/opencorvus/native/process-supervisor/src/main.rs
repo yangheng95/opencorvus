@@ -16,6 +16,12 @@ mod windows_helper {
             CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, FILETIME,
             HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
+        Security::{
+            AllocateAndInitializeSid, CreateRestrictedToken, FreeSid, GetLengthSid,
+            SetTokenInformation, TokenIntegrityLevel, DISABLE_MAX_PRIVILEGE, PSID,
+            SID_AND_ATTRIBUTES, SID_IDENTIFIER_AUTHORITY, TOKEN_ADJUST_DEFAULT,
+            TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+        },
         System::{
             Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
             Diagnostics::ToolHelp::{
@@ -23,26 +29,40 @@ mod windows_helper {
                 TH32CS_SNAPPROCESS,
             },
             JobObjects::{
-                CreateJobObjectW, JobObjectBasicAccountingInformation,
-                JobObjectExtendedLimitInformation, QueryInformationJobObject,
-                SetInformationJobObject, TerminateJobObject, IsProcessInJob,
-                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                CreateJobObjectW, IsProcessInJob, JobObjectBasicAccountingInformation,
+                JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation,
+                QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                JOB_OBJECT_UILIMIT_DESKTOP, JOB_OBJECT_UILIMIT_DISPLAYSETTINGS,
+                JOB_OBJECT_UILIMIT_EXITWINDOWS, JOB_OBJECT_UILIMIT_GLOBALATOMS,
+                JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
+                JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
             },
             LibraryLoader::{GetModuleHandleW, GetProcAddress},
             Threading::{
-                CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess,
-                GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes,
-                InitializeProcThreadAttributeList, OpenProcess, ResumeThread, Sleep,
-                TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+                CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList,
+                GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes,
+                InitializeProcThreadAttributeList, OpenProcess, OpenProcessToken, ResumeThread,
+                Sleep, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
                 CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CREATE_SUSPENDED,
-                CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
-                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
-                PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTF_USESTDHANDLES, STARTUPINFOEXW,
-                PROCESS_BASIC_INFORMATION,
+                CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
+                PROCESS_BASIC_INFORMATION, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
+                PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                STARTF_USESTDHANDLES, STARTUPINFOEXW,
             },
         },
     };
+
+    const SE_GROUP_INTEGRITY: u32 = 0x0000_0020;
+    const SECURITY_MANDATORY_LOW_RID: u32 = 0x0000_1000;
+
+    #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+    #[serde(rename_all = "snake_case")]
+    enum SandboxProfile {
+        RestrictedToken,
+        LowIntegrityReadOnly,
+    }
 
     #[derive(Deserialize)]
     struct ShellStartGateRuntime {
@@ -55,6 +75,8 @@ mod windows_helper {
         command: String,
         #[serde(default)]
         terminate_children_on_root_exit: bool,
+        #[serde(default)]
+        sandbox_profile: Option<SandboxProfile>,
         shell: String,
         cwd: Option<String>,
         cancel_file: String,
@@ -80,6 +102,8 @@ mod windows_helper {
             executable: String,
             #[serde(default)]
             terminate_children_on_root_exit: bool,
+            #[serde(default)]
+            sandbox_profile: Option<SandboxProfile>,
             args: Vec<String>,
             #[serde(default)]
             detached: bool,
@@ -98,6 +122,7 @@ mod windows_helper {
     struct LaunchRequest {
         application: String,
         terminate_children_on_root_exit: bool,
+        sandbox_profile: Option<SandboxProfile>,
         command_line: String,
         cwd: Option<String>,
         cancel_file: String,
@@ -131,6 +156,8 @@ mod windows_helper {
         runtime_occurrence_id: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         terminate_children_on_root_exit: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sandbox_profile: Option<SandboxProfile>,
     }
 
     const READY_PROTOCOL: u32 = 3;
@@ -474,7 +501,7 @@ mod windows_helper {
         }
     }
 
-    fn create_job() -> Result<Handle, String> {
+    fn create_job(sandbox_profile: Option<SandboxProfile>) -> Result<Handle, String> {
         let job = unsafe { CreateJobObjectW(null(), null()) };
         if job.is_null() || job == INVALID_HANDLE_VALUE {
             return Err("CreateJobObjectW failed".into());
@@ -495,7 +522,146 @@ mod windows_helper {
             }
             return Err("SetInformationJobObject(KILL_ON_JOB_CLOSE) failed".into());
         }
+        if sandbox_profile.is_some() {
+            let ui_restrictions = JOBOBJECT_BASIC_UI_RESTRICTIONS {
+                UIRestrictionsClass: JOB_OBJECT_UILIMIT_DESKTOP
+                    | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+                    | JOB_OBJECT_UILIMIT_EXITWINDOWS
+                    | JOB_OBJECT_UILIMIT_GLOBALATOMS
+                    | JOB_OBJECT_UILIMIT_HANDLES
+                    | JOB_OBJECT_UILIMIT_READCLIPBOARD
+                    | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+                    | JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
+            };
+            let ui_ok = unsafe {
+                SetInformationJobObject(
+                    job,
+                    JobObjectBasicUIRestrictions,
+                    &ui_restrictions as *const _ as *const c_void,
+                    std::mem::size_of::<JOBOBJECT_BASIC_UI_RESTRICTIONS>() as u32,
+                )
+            };
+            if ui_ok == 0 {
+                let error = unsafe { GetLastError() };
+                unsafe {
+                    CloseHandle(job);
+                }
+                return Err(format!(
+                    "SetInformationJobObject(JobObjectBasicUIRestrictions) failed (win32={error})"
+                ));
+            }
+        }
         Ok(Handle(job))
+    }
+
+    fn create_sandbox_token(profile: SandboxProfile) -> Result<Handle, String> {
+        let mut base_token: HANDLE = null_mut();
+        let opened = unsafe {
+            OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
+                &mut base_token,
+            )
+        };
+        if opened == 0 || base_token.is_null() {
+            let error = unsafe { GetLastError() };
+            return Err(format!("OpenProcessToken failed (win32={error})"));
+        }
+        let base_token = Handle(base_token);
+
+        let mut restricted_token: HANDLE = null_mut();
+        let created = unsafe {
+            CreateRestrictedToken(
+                base_token.0,
+                DISABLE_MAX_PRIVILEGE,
+                0,
+                null(),
+                0,
+                null(),
+                0,
+                null(),
+                &mut restricted_token,
+            )
+        };
+        if created == 0 || restricted_token.is_null() {
+            let error = unsafe { GetLastError() };
+            return Err(format!(
+                "CreateRestrictedToken(DISABLE_MAX_PRIVILEGE) failed (win32={error})"
+            ));
+        }
+        let restricted_token = Handle(restricted_token);
+
+        if profile == SandboxProfile::LowIntegrityReadOnly {
+            let authority = SID_IDENTIFIER_AUTHORITY {
+                Value: [0, 0, 0, 0, 0, 16],
+            };
+            let mut low_sid: PSID = null_mut();
+            let allocated = unsafe {
+                AllocateAndInitializeSid(
+                    &authority,
+                    1,
+                    SECURITY_MANDATORY_LOW_RID,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    &mut low_sid,
+                )
+            };
+            if allocated == 0 || low_sid.is_null() {
+                let error = unsafe { GetLastError() };
+                return Err(format!(
+                    "AllocateAndInitializeSid(SECURITY_MANDATORY_LOW_RID) failed (win32={error})"
+                ));
+            }
+            struct AllocatedSid(PSID);
+            impl Drop for AllocatedSid {
+                fn drop(&mut self) {
+                    if !self.0.is_null() {
+                        unsafe {
+                            FreeSid(self.0);
+                        }
+                    }
+                }
+            }
+            let low_sid = AllocatedSid(low_sid);
+            let sid_len = unsafe { GetLengthSid(low_sid.0) } as usize;
+            let header_len = std::mem::size_of::<TOKEN_MANDATORY_LABEL>();
+            let total_bytes = header_len + sid_len;
+            let word_count = total_bytes.div_ceil(std::mem::size_of::<usize>());
+            let mut buffer = vec![0usize; word_count];
+            let buffer_ptr = buffer.as_mut_ptr() as *mut u8;
+            unsafe {
+                let inline_sid = buffer_ptr.add(header_len);
+                std::ptr::copy_nonoverlapping(low_sid.0 as *const u8, inline_sid, sid_len);
+                let label = TOKEN_MANDATORY_LABEL {
+                    Label: SID_AND_ATTRIBUTES {
+                        Sid: inline_sid as PSID,
+                        Attributes: SE_GROUP_INTEGRITY,
+                    },
+                };
+                std::ptr::write(buffer_ptr as *mut TOKEN_MANDATORY_LABEL, label);
+            }
+            let applied = unsafe {
+                SetTokenInformation(
+                    restricted_token.0,
+                    TokenIntegrityLevel,
+                    buffer_ptr as *const c_void,
+                    total_bytes as u32,
+                )
+            };
+            if applied == 0 {
+                let error = unsafe { GetLastError() };
+                return Err(format!(
+                    "SetTokenInformation(TokenIntegrityLevel=Low) failed (win32={error})"
+                ));
+            }
+        }
+
+        Ok(restricted_token)
     }
 
     fn job_active_process_count(job: HANDLE) -> Result<u32, String> {
@@ -581,6 +747,7 @@ mod windows_helper {
         let ShellRequest {
             command,
             terminate_children_on_root_exit,
+            sandbox_profile,
             shell,
             cwd,
             cancel_file,
@@ -613,6 +780,7 @@ mod windows_helper {
         LaunchRequest {
             application,
             terminate_children_on_root_exit,
+            sandbox_profile,
             command_line,
             cwd,
             cancel_file,
@@ -636,6 +804,7 @@ mod windows_helper {
             Request::Command {
                 executable,
                 terminate_children_on_root_exit,
+                sandbox_profile,
                 args,
                 detached,
                 cwd,
@@ -653,6 +822,7 @@ mod windows_helper {
                 LaunchRequest {
                     application: executable,
                     terminate_children_on_root_exit,
+                    sandbox_profile,
                     command_line,
                     cwd,
                     cancel_file,
@@ -673,10 +843,13 @@ mod windows_helper {
         request: &LaunchRequest,
         standard_handles: Option<&StandardHandles>,
     ) -> Result<SuspendedTarget, String> {
+        if request.detached && request.sandbox_profile.is_some() {
+            return Err("Detached Windows requests cannot combine with a sandbox profile".into());
+        }
         let job = if request.detached {
             None
         } else {
-            Some(create_job()?)
+            Some(create_job(request.sandbox_profile)?)
         };
         let (process, thread, pid) =
             create_suspended_process(request, standard_handles, job.as_ref().map(|job| job.0))?;
@@ -720,24 +893,48 @@ mod windows_helper {
             };
 
         let mut process_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-        let created = unsafe {
-            CreateProcessW(
-                application_w.as_ptr(),
-                command_line_w.as_mut_ptr(),
-                null(),
-                null(),
-                i32::from(standard_handles.is_some()),
-                creation_flags,
-                null_mut(),
-                cwd_w.as_ref().map(|v| v.as_ptr()).unwrap_or(null()),
-                &startup.StartupInfo,
-                &mut process_info,
-            )
+        let created = if let Some(profile) = request.sandbox_profile {
+            let sandbox_token = create_sandbox_token(profile)?;
+            unsafe {
+                CreateProcessAsUserW(
+                    sandbox_token.0,
+                    application_w.as_ptr(),
+                    command_line_w.as_mut_ptr(),
+                    null(),
+                    null(),
+                    i32::from(standard_handles.is_some()),
+                    creation_flags,
+                    null(),
+                    cwd_w.as_ref().map(|v| v.as_ptr()).unwrap_or(null()),
+                    &startup.StartupInfo,
+                    &mut process_info,
+                )
+            }
+        } else {
+            unsafe {
+                CreateProcessW(
+                    application_w.as_ptr(),
+                    command_line_w.as_mut_ptr(),
+                    null(),
+                    null(),
+                    i32::from(standard_handles.is_some()),
+                    creation_flags,
+                    null_mut(),
+                    cwd_w.as_ref().map(|v| v.as_ptr()).unwrap_or(null()),
+                    &startup.StartupInfo,
+                    &mut process_info,
+                )
+            }
         };
         if created == 0 {
             let err = unsafe { GetLastError() };
+            let api = if request.sandbox_profile.is_some() {
+                "CreateProcessAsUserW"
+            } else {
+                "CreateProcessW"
+            };
             return Err(format!(
-                "CreateProcessW failed for {} (win32={err})",
+                "{api} failed for {} (win32={err})",
                 request.application
             ));
         }
@@ -826,6 +1023,7 @@ mod windows_helper {
             target.pid,
             &target_instance_id,
             request.terminate_children_on_root_exit,
+            request.sandbox_profile,
             request.detached,
         ) {
             return Err(settle_target_after_failure(error, &request, &target));
@@ -947,6 +1145,7 @@ mod windows_helper {
         target_pid: u32,
         target_process_instance_id: &str,
         terminate_children_on_root_exit: bool,
+        sandbox_profile: Option<SandboxProfile>,
         detached: bool,
     ) -> Result<(), String> {
         let helper_pid = unsafe { GetCurrentProcessId() };
@@ -960,6 +1159,7 @@ mod windows_helper {
             target_process_instance_id,
             runtime_occurrence_id,
             terminate_children_on_root_exit: terminate_children_on_root_exit.then_some(true),
+            sandbox_profile,
         };
         let mut file = fs::File::create(&temporary_file)
             .map_err(|error| format!("create ready marker failed: {error}"))?;
@@ -1337,6 +1537,7 @@ mod windows_helper {
             let request = LaunchRequest {
                 application: executable.to_string_lossy().into_owned(),
                 terminate_children_on_root_exit: false,
+                sandbox_profile: None,
                 command_line: quote_arg(&executable.to_string_lossy()),
                 cwd: None,
                 cancel_file: String::new(),
@@ -1371,11 +1572,12 @@ mod windows_helper {
 
         #[test]
         fn managed_job_settles_only_after_every_assigned_process_exits() {
-            let job = create_job().expect("create managed test job");
+            let job = create_job(None).expect("create managed test job");
             let command = env::var("COMSPEC").expect("resolve Windows command interpreter");
             let root_request = LaunchRequest {
                 application: command.clone(),
                 terminate_children_on_root_exit: false,
+                sandbox_profile: None,
                 command_line: format!("{} /d /s /c exit 7", quote_arg(&command)),
                 cwd: None,
                 cancel_file: String::new(),
@@ -1391,6 +1593,7 @@ mod windows_helper {
             let descendant_request = LaunchRequest {
                 application: command.clone(),
                 terminate_children_on_root_exit: false,
+                sandbox_profile: None,
                 command_line: format!("{} /d /s /c ping 127.0.0.1 -n 2 >NUL", quote_arg(&command)),
                 cwd: None,
                 cancel_file: String::new(),
@@ -1470,6 +1673,85 @@ mod windows_helper {
                     );
                 }
             }
+        }
+
+        #[test]
+        fn low_integrity_sandbox_reads_medium_files_and_denies_writes_in_kernel() {
+            let temporary =
+                fs::canonicalize(env::temp_dir()).expect("resolve owned test temporary root");
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("current time")
+                .as_nanos();
+            let dir = temporary.join(format!("opencorvus-low-il-{}-{nonce}", unsafe {
+                GetCurrentProcessId()
+            }));
+            fs::create_dir(&dir).expect("create test dir");
+            let readable = dir.join("read-me.txt");
+            let blocked_target = dir.join("blocked-write.txt");
+            fs::write(&readable, "hello-from-medium-il").expect("seed medium-IL file");
+
+            let command = env::var("COMSPEC").expect("resolve Windows command interpreter");
+            let run_cmd = |profile: SandboxProfile, script: String| -> u32 {
+                let request = LaunchRequest {
+                    application: command.clone(),
+                    terminate_children_on_root_exit: true,
+                    sandbox_profile: Some(profile),
+                    command_line: format!("{} /d /s /c {script}", quote_arg(&command)),
+                    cwd: Some(dir.to_string_lossy().into_owned()),
+                    cancel_file: String::new(),
+                    ready_file: String::new(),
+                    launch_failed_file: String::new(),
+                    settled_file: String::new(),
+                    request_id: "native-sandbox-test".into(),
+                    owner_pid: unsafe { GetCurrentProcessId() },
+                    owner_process_instance_id: "native-test-owner".into(),
+                    runtime_occurrence_id: "native-test-occurrence".into(),
+                    detached: false,
+                };
+                let target = create_suspended_target(&request, None)
+                    .expect("spawn target under Windows sandbox profile");
+                assert_ne!(unsafe { ResumeThread(target.thread.0) }, u32::MAX);
+                assert_eq!(
+                    unsafe { WaitForSingleObject(target.process.0, 5_000) },
+                    WAIT_OBJECT_0
+                );
+                let mut exit_code = 1u32;
+                assert_ne!(
+                    unsafe { GetExitCodeProcess(target.process.0, &mut exit_code) },
+                    0
+                );
+                exit_code
+            };
+
+            let read_exit = run_cmd(
+                SandboxProfile::LowIntegrityReadOnly,
+                format!("type \"{}\" >NUL", readable.display()),
+            );
+            let write_exit = run_cmd(
+                SandboxProfile::LowIntegrityReadOnly,
+                format!("echo blocked > \"{}\"", blocked_target.display()),
+            );
+            let restricted_exit = run_cmd(
+                SandboxProfile::RestrictedToken,
+                "exit 0".to_string(),
+            );
+            let blocked_exists = blocked_target.exists();
+            let _ = fs::remove_dir_all(&dir);
+
+            assert_eq!(read_exit, 0, "Low-IL child must read Medium-IL files");
+            assert_ne!(
+                write_exit, 0,
+                "Windows kernel Mandatory Integrity Control must block Low-IL write to Medium-IL dir"
+            );
+            assert!(
+                !blocked_exists,
+                "Low-IL write attempt must not create target file on disk"
+            );
+            assert_eq!(
+                restricted_exit, 0,
+                "RestrictedToken child must run cleanly inside UI-restricted Job"
+            );
         }
     }
 

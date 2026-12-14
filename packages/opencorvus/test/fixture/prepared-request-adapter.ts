@@ -1,10 +1,10 @@
-import type { TurnLifecycleAdapter } from "../../src/runtime/agent-loop"
+import type { TurnCycleHooks, TurnStepAdapter } from "../../src/runtime/agent-loop"
 import { ProviderTransform } from "../../src/provider/transform"
 import { ContextBudget } from "../../src/session/context-budget"
 
 /** Supplies the final request boundary for local microkernel adapter contracts.
  * Real system/parameter hooks and transport are covered by the streaming contracts. */
-export function withPreparedRequest(adapter: TurnLifecycleAdapter): TurnLifecycleAdapter {
+export function withPreparedRequest<T extends TurnStepAdapter & TurnCycleHooks<any>>(adapter: T): T {
   return {
     ...adapter,
     async beforeTurn(input) {

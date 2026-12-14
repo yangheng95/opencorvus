@@ -114,6 +114,8 @@ export type CapabilityRevealBaseDefinition = Readonly<{
   payloadChars: number
   payloadTokens: number
   providerDefinitionDigests?: Readonly<Record<string, string>>
+  /** Exact encoded `executable_ref` bindings for session-carried-forward capabilities already mounted in the turn base. */
+  providerExecutableRefs?: Readonly<Record<string, string>>
 }>
 
 function isStrictlySortedCanonical(values: readonly string[]): boolean {
@@ -125,6 +127,7 @@ function isStrictlySortedCanonical(values: readonly string[]): boolean {
 
 export function capabilityRevealBaseDefinitions(
   definitions: readonly NormalizedProviderToolDefinition[],
+  providerExecutableRefs?: Readonly<Record<string, string>>,
 ): CapabilityRevealBaseDefinition {
   const parsed = definitions
     .map((definition) => {
@@ -146,9 +149,14 @@ export function capabilityRevealBaseDefinitions(
     payloadChars += metrics.chars
     payloadTokens += metrics.tokens
   }
+  const normalizedExecutableRefs =
+    providerExecutableRefs && Object.keys(providerExecutableRefs).length > 0
+      ? Object.freeze({ ...providerExecutableRefs })
+      : undefined
   return Object.freeze({
     providerNames: Object.freeze(names),
     providerDefinitionDigests: Object.freeze(providerDefinitionDigests),
+    ...(normalizedExecutableRefs ? { providerExecutableRefs: normalizedExecutableRefs } : {}),
     definitionDigest: canonicalDigestSource(
       "capability-reveal-base-provider-tool-definitions-v2",
       digestInputs,
@@ -276,55 +284,66 @@ const CapabilityRevealReceiptV3 = z
   })
 export type CapabilityRevealReceiptV3 = z.infer<typeof CapabilityRevealReceiptV3>
 
-// Earlier receipts supply only names and ordering. Their definitions, grants
-// and revision chains belong to the old occurrence and cannot be replayed here.
-const PriorRevealIdentity = z.object({
-  schema_version: CapabilityRevealReceiptV3.shape.schema_version,
-  occurrence_id: CapabilityRevealReceiptV3.shape.occurrence_id,
-  search_call_id: CapabilityRevealReceiptV3.shape.search_call_id,
-  active_refs: CapabilityRevealReceiptV3.shape.active_refs,
-})
+export type PriorSessionRevealedCapability = Readonly<{
+  requestedRef: CapabilityRef
+  executableRef: CapabilityRef
+  providerName: string
+}>
 
-export function priorRegistryToolNames(input: {
+/**
+ * Collect capabilities activated by earlier `capability_search` receipts within
+ * the current post-compaction Session history for `(sessionID, agentID)` strictly
+ * before `occurrenceID`, preserving original monotonic activation order so later
+ * turns retain a byte-stable Byte-0 tool prefix without re-searching.
+ */
+export function priorSessionRevealedCapabilities(input: {
   messages: readonly Message.WithParts[]
   sessionID: string
   agentID: string
   occurrenceID: string
-  eligible: ReadonlyMap<string, { metadataKey: string; ids: readonly string[] }>
-}): string[] {
-  const candidates: Array<{ occurrence: string; name: string }> = []
-  const connections = new Map<string, Set<string>>()
+}): PriorSessionRevealedCapability[] {
   const boundary = input.messages.findIndex(({ info }) => info.role === "user" && info.id === input.occurrenceID)
-  for (let i = 0; i < boundary; i++) {
+  const limit = boundary >= 0 ? boundary : input.messages.length
+  const orderedByProviderName = new Map<string, PriorSessionRevealedCapability>()
+  const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
+  const occurrenceOrder: string[] = []
+
+  for (let i = 0; i < limit; i += 1) {
     const { info, parts } = input.messages[i]!
     if (info.role !== "assistant" || info.sessionID !== input.sessionID || info.agent !== input.agentID) continue
+    if (info.parentID === input.occurrenceID) continue
     for (const part of parts) {
-      if (part.type !== "tool" || part.state.status !== "completed") continue
-      const provider = input.eligible.get(part.tool)
-      if (provider) {
-        const binding = part.state.metadata[provider.metadataKey] as { sessionId?: unknown } | undefined
-        if (typeof binding?.sessionId !== "string" || !provider.ids.includes(binding.sessionId)) continue
-        const used = connections.get(info.parentID) ?? new Set<string>()
-        used.add(provider.metadataKey)
-        connections.set(info.parentID, used)
+      if (part.type !== "tool" || part.tool !== "capability_search" || part.state.status !== "completed") continue
+      const parsed = CapabilityRevealReceiptV3.safeParse(part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY])
+      if (!parsed.success) continue
+      const receipt = parsed.data
+      if (receipt.occurrence_id !== info.parentID || receipt.search_call_id !== part.callID) continue
+      let bucket = receiptsByOccurrence.get(info.parentID)
+      if (!bucket) {
+        bucket = []
+        receiptsByOccurrence.set(info.parentID, bucket)
+        occurrenceOrder.push(info.parentID)
       }
-      if (part.tool !== "capability_search") continue
-      const receipt = PriorRevealIdentity.safeParse(part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY])
-      if (!receipt.success || receipt.data.occurrence_id !== info.parentID || receipt.data.search_call_id !== part.callID) continue
-      for (const ref of receipt.data.active_refs) {
-        if (ref.kind === "tool" && ref.source === "platform" && ref.owner_ref === "tool-registry" && input.eligible.has(ref.local_ref)) {
-          candidates.push({ occurrence: info.parentID, name: ref.local_ref })
-        }
+      bucket.push(receipt)
+    }
+  }
+
+  for (const priorOccurrenceID of occurrenceOrder) {
+    const receipts = receiptsByOccurrence.get(priorOccurrenceID)!
+    receipts.sort((left, right) => left.revision - right.revision)
+    for (const receipt of receipts) {
+      for (const activation of receipt.activated) {
+        if (orderedByProviderName.has(activation.provider_name)) continue
+        orderedByProviderName.set(activation.provider_name, {
+          requestedRef: activation.requested_ref,
+          executableRef: activation.executable_ref,
+          providerName: activation.provider_name,
+        })
       }
     }
   }
-  // The reveal usually precedes the open receipt. Join by occurrence only
-  // after locating the sessions that are still owned by this conversation.
-  const ordered = new Set<string>()
-  for (const { occurrence, name } of candidates) {
-    if (connections.get(occurrence)?.has(input.eligible.get(name)!.metadataKey)) ordered.add(name)
-  }
-  return [...ordered]
+
+  return [...orderedByProviderName.values()]
 }
 
 export class CorruptCapabilityRevealError extends Error {
@@ -397,7 +416,7 @@ function activeDefinitionState(
   const byProviderName = new Map<string, ActivatedCapability>()
   for (const activation of active.values()) {
     if (baseProviderNames.has(activation.provider_name)) {
-      if (!matchesPermanentRegistryTool(base, activation)) {
+      if (!matchesPermanentBaseDefinition(base, activation)) {
         throw new CapabilityRevealBaseDefinitionConflictError(
           `Provider Tool name ${activation.provider_name} conflicts with the permanent base definition.`,
         )
@@ -431,17 +450,30 @@ function activeDefinitionState(
   return { definitions, payloadChars, payloadTokens, digest }
 }
 
-export function matchesPermanentRegistryTool(
+export function matchesPermanentBaseDefinition(
   base: CapabilityRevealBaseDefinition,
   activation: ActivatedCapability,
 ): boolean {
-  return (
-    base.providerNames.includes(activation.provider_name) &&
+  if (!base.providerNames.includes(activation.provider_name)) return false
+  const expectedDigest = base.providerDefinitionDigests?.[activation.provider_name]
+  if (
     activation.executable_ref.kind === "tool" &&
     activation.executable_ref.source === "platform" &&
     activation.executable_ref.owner_ref === "tool-registry" &&
     activation.executable_ref.local_ref === activation.provider_name
-  )
+  ) {
+    return expectedDigest === undefined || expectedDigest === activation.definition_digest
+  }
+  const boundExecutableRef = base.providerExecutableRefs?.[activation.provider_name]
+  if (
+    boundExecutableRef !== undefined &&
+    boundExecutableRef === CapabilityRefCodec.encode(activation.executable_ref) &&
+    expectedDigest !== undefined &&
+    expectedDigest === activation.definition_digest
+  ) {
+    return true
+  }
+  return false
 }
 
 export function createCapabilityRevealReceipt(input: Omit<CapabilityRevealReceiptV3, "schema_version">) {
@@ -577,7 +609,7 @@ export function reduceCapabilityRevealCandidate(input: {
   const active = new Map(input.prior.active)
   for (const activation of uniqueOrderedActivations(input.activated)) {
     if (baseProviderNames.has(activation.provider_name)) {
-      if (!matchesPermanentRegistryTool(input.prior.baseDefinition, activation)) {
+      if (!matchesPermanentBaseDefinition(input.prior.baseDefinition, activation)) {
         throw new CapabilityRevealBaseDefinitionConflictError(
           `Provider Tool name ${activation.provider_name} conflicts with the permanent base definition.`,
         )

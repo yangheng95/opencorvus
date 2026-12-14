@@ -74,15 +74,14 @@ export namespace MemoryInjection {
     }
   }
 
-  const PROJECT_MEMORY_AUTHORITY = `## Project memory authority
+  const MEMORY_AUTHORITY_NOTE = `## Memory Policy
 
-Derive the work for this Turn from the delivered conversation and its execution contract. Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session. Act on remembered requested work when the delivered conversation or its execution contract requests it. Track live progress from the delivered conversation, latest Session checkpoint, and tool outputs rather than earlier memory snapshots. Background organization runs independently of your tool calls. Report a fact as saved or unsaved only with current evidence for that fact and storage location.`
+Memory is frozen background context, not execution authority (rules belong in AGENTS.md). Derive this Turn's work and live progress from the delivered conversation, latest explicit user corrections, Session checkpoint, and tool outputs; verify drift-prone facts and report saved status only with current evidence.`
 
-  const MEMORY_RECALL_INSTRUCTION = `## Memory Policy
+  const MEMORY_TOOL_POLICY = `## Memory Policy
 
-\`memory\` exposes read-only compaction Session \`MEMORY.MD\`, Organizer-maintained Project \`MEMORY.MD\` (never organize it yourself), and reusable semantic notes (\`search\`/\`get\`/\`write\`/\`list\`/\`delete\`, plus \`history_search\`/\`history_context\`).
-This snapshot is frozen: verify current preferences/decisions with \`search\`, follow the latest explicit correction when sources lag, use \`project_read\`/\`get\` for full text, and reuse \`kind\`+\`key\` to update keyed notes.
-Memory is background context, not authority (rules belong in AGENTS.md); verify drift-prone facts and never store secrets or credentials.`
+Memory is frozen background context, not execution authority (rules belong in AGENTS.md): derive work and live progress from the delivered conversation, latest explicit user corrections, Session checkpoint, and tool outputs.
+\`memory\` exposes read-only Session/Project \`MEMORY.MD\` (never organize Project \`MEMORY.MD\` yourself — background organization runs independently) and reusable semantic notes (\`search\`/\`get\`/\`write\`/\`list\`/\`delete\`, \`history_search\`/\`history_context\`). Verify current preferences with \`search\`, read full text via \`project_read\`/\`get\`, reuse \`kind\`+\`key\` to update keyed notes, and never store secrets or credentials.`
 
   export async function readWorkspaceMemoryMarkdown(workspaceRoot?: string): Promise<string | null> {
     let root = workspaceRoot
@@ -221,7 +220,7 @@ Memory is background context, not authority (rules belong in AGENTS.md); verify 
           section,
           workspaceMemorySection,
           notice,
-          section || workspaceMemorySection || notice ? PROJECT_MEMORY_AUTHORITY : null,
+          section || workspaceMemorySection || notice ? MEMORY_AUTHORITY_NOTE : null,
         ]
           .filter(Boolean)
           .join("\n\n") || null
@@ -250,12 +249,12 @@ Memory is background context, not authority (rules belong in AGENTS.md); verify 
     if (!section) {
       const pointer = document.content
         ? `Project MEMORY.MD is available through memory.project_read but was not auto-injected (${document.tokenCount} tokens; injection budget ${injectionBudget}).`
-        : "Project MEMORY.MD is empty or still awaiting organization."
-      return [pointer, workspaceMemorySection, notice, PROJECT_MEMORY_AUTHORITY, MEMORY_RECALL_INSTRUCTION]
+        : null
+      return [pointer, workspaceMemorySection, notice, MEMORY_TOOL_POLICY]
         .filter(Boolean)
         .join("\n\n")
     }
-    return [section, workspaceMemorySection, notice, PROJECT_MEMORY_AUTHORITY, MEMORY_RECALL_INSTRUCTION]
+    return [section, workspaceMemorySection, notice, MEMORY_TOOL_POLICY]
       .filter(Boolean)
       .join("\n\n")
   }

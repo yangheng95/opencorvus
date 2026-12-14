@@ -2086,6 +2086,10 @@
             },
             "type": "object"
           },
+          "auto_format_on_write": {
+            "description": "Automatically run matching formatters after agent file-write tools (edit, write, apply_patch). Defaults to true when 'formatter' is explicitly configured with active entries, and false when unconfigured.",
+            "type": "boolean"
+          },
           "autoupdate": {
             "anyOf": [
               {
@@ -9975,6 +9979,495 @@
           }
         },
         "type": "object"
+      },
+      "HarnessLiveEvent": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "event": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "user_input",
+                      "assistant_turn",
+                      "tool_call",
+                      "tool_result",
+                      "compaction_checkpoint",
+                      "permission_decision",
+                      "session_control"
+                    ],
+                    "type": "string"
+                  },
+                  "payload": {
+                    "additionalProperties": {},
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "refID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "seq": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "sessionID": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "timestamp": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "version": {
+                    "const": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "version",
+                  "sessionID",
+                  "seq",
+                  "kind",
+                  "refID",
+                  "timestamp",
+                  "payload"
+                ],
+                "type": "object"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "event",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "timestamp",
+              "event"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "type": "string"
+              },
+              "messageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "partID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "text_delta",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "messageID",
+              "partID",
+              "delta",
+              "value",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "delta": {
+                "type": "string"
+              },
+              "messageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "partID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "reasoning_delta",
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "messageID",
+              "partID",
+              "delta",
+              "value",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "callID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "error": {
+                "type": "string"
+              },
+              "messageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "metadata": {
+                "additionalProperties": {},
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "outputPreview": {
+                "type": "string"
+              },
+              "partID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "running",
+                  "completed",
+                  "error"
+                ],
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "title": {
+                "type": "string"
+              },
+              "tool": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "const": "tool_progress",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "messageID",
+              "partID",
+              "callID",
+              "tool",
+              "status",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "choices": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "effectClass": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "messageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "projectGrantEligible": {
+                "type": "boolean"
+              },
+              "requestID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "toolCallID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "toolName": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "const": "permission_asked",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "requestID",
+              "messageID",
+              "toolCallID",
+              "toolName",
+              "effectClass",
+              "summary",
+              "choices",
+              "projectGrantEligible",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "inputMessageID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "status": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "idle",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "streaming",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attempt": {
+                        "type": "number"
+                      },
+                      "message": {
+                        "type": "string"
+                      },
+                      "next": {
+                        "type": "number"
+                      },
+                      "type": {
+                        "const": "retry",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "attempt",
+                      "message",
+                      "next"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "error": {
+                        "type": "string"
+                      },
+                      "finalMessageID": {
+                        "type": "string"
+                      },
+                      "reason": {
+                        "enum": [
+                          "completed",
+                          "coordinated",
+                          "error",
+                          "aborted"
+                        ],
+                        "type": "string"
+                      },
+                      "type": {
+                        "const": "terminal",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "status",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "status",
+              "timestamp"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "sessionID": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "timestamp": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "type": {
+                "const": "error",
+                "type": "string"
+              },
+              "version": {
+                "const": 1,
+                "type": "number"
+              }
+            },
+            "required": [
+              "version",
+              "type",
+              "sessionID",
+              "name",
+              "message",
+              "timestamp"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "IMessageChannelConfig": {
         "additionalProperties": false,
@@ -111784,6 +112277,146 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.fork({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/harness/stream": {
+      "get": {
+        "description": "Cursor-resumable SSE stream of unified HarnessPort live frames (durable SessionEventLog events plus transient text_delta, reasoning_delta, tool_progress, permission_asked, status, and error frames).",
+        "operationId": "session.harnessStream",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session ID",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "afterSeq",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "follow",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stopWhenIdle",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessLiveEvent"
+                }
+              }
+            },
+            "description": "Unified HarnessPort live event stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "LogFileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Stream live HarnessPort events",
+        "tags": [
+          "Session"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.harnessStream({\n  ...\n})"
           }
         ]
       }

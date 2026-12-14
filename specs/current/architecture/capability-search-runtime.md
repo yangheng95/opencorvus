@@ -385,8 +385,14 @@ enforces the identical rule.
   neither. Per-file model operations, a second bundle, a Session cache, and a
   database mirror are not current authorities.
 - The Provider base is derived live per step in deterministic order, with
-  dynamically activated extensions monotonically appended in activation order so
-  earlier tool prefixes remain cache-stable across steps.
+  capabilities revealed in earlier turns of the current post-compaction Session
+  epoch monotonically carried forward in their original activation order (subject
+  to live Harness grants, permissions, profile exclusions, and per-message
+  switches) and newly activated extensions monotonically appended after them so
+  Byte-0 tool prefixes remain cache-stable across turns and steps without
+  re-searching. Compaction checkpoints naturally reset the active reveal epoch.
+  Re-searching an already-active base or carried-forward capability with an
+  identical executable ref and normalized definition digest is idempotent.
 - Runtime-projected and dispatch-stage Tools live behind one
   `RuntimeToolOwner.leaves` binding list. The runtime contract contains no Tool
   record, `projectedTools`, `stageTools`, or parallel projected/stage ID arrays.

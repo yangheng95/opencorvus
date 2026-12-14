@@ -594,6 +594,10 @@ export type Config = {
     max_executor_groups?: number
   }
   /**
+   * Automatically run matching formatters after agent file-write tools (edit, write, apply_patch). Defaults to true when 'formatter' is explicitly configured with active entries, and false when unconfigured.
+   */
+  auto_format_on_write?: boolean
+  /**
    * Automatically update to the latest version. Set to true to auto-update, false to disable, or 'notify' to show update notifications
    */
   autoupdate?: boolean | "notify"
@@ -2854,6 +2858,118 @@ export type GoogleChatChannelConfig = {
    */
   webhookPort?: string
 }
+
+export type HarnessLiveEvent =
+  | {
+      event: {
+        kind:
+          | "user_input"
+          | "assistant_turn"
+          | "tool_call"
+          | "tool_result"
+          | "compaction_checkpoint"
+          | "permission_decision"
+          | "session_control"
+        payload: {
+          [key: string]: unknown
+        }
+        refID: string
+        seq: number
+        sessionID: string
+        timestamp: number
+        version: 1
+      }
+      sessionID: string
+      timestamp: number
+      type: "event"
+      version: 1
+    }
+  | {
+      delta: string
+      messageID: string
+      partID: string
+      sessionID: string
+      timestamp: number
+      type: "text_delta"
+      value: string
+      version: 1
+    }
+  | {
+      delta: string
+      messageID: string
+      partID: string
+      sessionID: string
+      timestamp: number
+      type: "reasoning_delta"
+      value: string
+      version: 1
+    }
+  | {
+      callID: string
+      error?: string
+      messageID: string
+      metadata?: {
+        [key: string]: unknown
+      }
+      outputPreview?: string
+      partID: string
+      sessionID: string
+      status: "pending" | "running" | "completed" | "error"
+      timestamp: number
+      title?: string
+      tool: string
+      type: "tool_progress"
+      version: 1
+    }
+  | {
+      choices: Array<string>
+      effectClass: string
+      messageID: string
+      projectGrantEligible: boolean
+      requestID: string
+      sessionID: string
+      summary: string
+      timestamp: number
+      toolCallID: string
+      toolName: string
+      type: "permission_asked"
+      version: 1
+    }
+  | {
+      inputMessageID?: string
+      sessionID: string
+      status:
+        | {
+            type: "idle"
+          }
+        | {
+            type: "streaming"
+          }
+        | {
+            attempt: number
+            message: string
+            next: number
+            type: "retry"
+          }
+        | {
+            error?: string
+            finalMessageID?: string
+            reason: "completed" | "coordinated" | "error" | "aborted"
+            type: "terminal"
+          }
+      timestamp: number
+      type: "status"
+      version: 1
+    }
+  | {
+      message: string
+      name: string
+      sessionID: string
+      summary?: string
+      timestamp: number
+      type: "error"
+      version: 1
+    }
 
 export type IMessageChannelConfig = {
   /**
@@ -31932,6 +32048,60 @@ export type SessionForkResponses = {
 }
 
 export type SessionForkResponse = SessionForkResponses[keyof SessionForkResponses]
+
+export type SessionHarnessStreamData = {
+  body?: never
+  path: {
+    /**
+     * Session ID
+     */
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+    afterSeq?: number
+    follow?: "true" | "false"
+    stopWhenIdle?: "true" | "false"
+  }
+  url: "/session/{sessionID}/harness/stream"
+}
+
+export type SessionHarnessStreamErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionHarnessStreamError = SessionHarnessStreamErrors[keyof SessionHarnessStreamErrors]
+
+export type SessionHarnessStreamResponses = {
+  /**
+   * Unified HarnessPort live event stream
+   */
+  200: HarnessLiveEvent
+}
+
+export type SessionHarnessStreamResponse = SessionHarnessStreamResponses[keyof SessionHarnessStreamResponses]
 
 export type SessionInboxClearData = {
   body?: never

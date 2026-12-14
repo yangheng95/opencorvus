@@ -63,6 +63,9 @@ const SandboxCheckCommand = cmd({
       backend: backend.backend,
       executable: backend.executable ?? null,
       kernelFilesystemIsolation: backend.kernelFilesystemIsolation,
+      ...(backend.kernelReadOnlyIsolation !== undefined
+        ? { kernelReadOnlyIsolation: backend.kernelReadOnlyIsolation }
+        : {}),
       networkIsolation: backend.networkIsolation,
       ...(backend.landlockSupported !== undefined ? { landlockSupported: backend.landlockSupported } : {}),
       detail: backend.detail,
@@ -81,7 +84,7 @@ const SandboxCheckCommand = cmd({
       return
     }
     process.stdout.write(`OS Sandbox Backend:     ${backend.backend} (${backend.platform})${EOL}`)
-    process.stdout.write(`Kernel FS Isolation:    ${backend.kernelFilesystemIsolation ? "yes" : "no"}${EOL}`)
+    process.stdout.write(`Kernel FS Isolation:    ${backend.kernelFilesystemIsolation ? "yes" : backend.kernelReadOnlyIsolation ? "read-only" : "no"}${EOL}`)
     process.stdout.write(`Network Isolation:      ${backend.networkIsolation ? "yes" : "no"}${EOL}`)
     if (resolvedPreset) {
       process.stdout.write(`Preset Permission Mode: ${resolvedPreset.permission_mode}${EOL}`)

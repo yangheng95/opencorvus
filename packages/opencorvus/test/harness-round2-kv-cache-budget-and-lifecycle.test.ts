@@ -488,7 +488,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           memoryToolAvailable: true,
         })
         expect(activeSection).toContain("## Memory Policy")
-        expect(activeSection).toContain("## Project memory authority")
+        expect(activeSection).toContain("Memory is frozen background context, not execution authority")
       },
     })
   }, 30_000)

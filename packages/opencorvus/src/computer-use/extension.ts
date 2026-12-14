@@ -17,12 +17,6 @@ export const ComputerUseExtension: ExtensionDescriptor = Object.freeze({
       Object.freeze({
         id: COMPUTER_USE_EXTENSION_ID,
         listToolIDs: () => COMPUTER_USE_TOOL_IDS,
-        conversationSessions: (conversationID: string) => ({
-          metadataKey: "computer",
-          ids: service.listStatuses()
-            .filter((session) => session.ownerSessionID === conversationID)
-            .map((session) => session.sessionId),
-        }),
         resolveTools: () => ComputerUseTools,
       }),
     )

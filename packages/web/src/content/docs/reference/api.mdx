@@ -211,6 +211,7 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/diff` | Get message diff | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session Body: `messageID`, `purpose`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.harnessStream` |
 | DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.clear` |
 | GET | `/session/{sessionID}/inbox` | Get session inbox queue Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.get` |
 | POST | `/session/{sessionID}/inbox` | Enqueue session inbox message Body: `agent`, `lane`, `model`, `parts`, `requestID`, `wakeup`; Errors: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionInboxRequestConflictError`. | `session.inbox.enqueue` |

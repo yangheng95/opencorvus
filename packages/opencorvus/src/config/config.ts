@@ -1662,6 +1662,12 @@ export namespace Config {
           ),
         ])
         .optional(),
+      auto_format_on_write: z
+        .boolean()
+        .optional()
+        .describe(
+          "Automatically run matching formatters after agent file-write tools (edit, write, apply_patch). Defaults to true when 'formatter' is explicitly configured with active entries, and false when unconfigured.",
+        ),
       prompt: z
         .record(z.string(), z.string())
         .optional()

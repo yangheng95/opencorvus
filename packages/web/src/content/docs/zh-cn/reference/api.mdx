@@ -211,6 +211,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/diff` | Get message diff | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session 请求体: `messageID`, `purpose`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| GET | `/session/{sessionID}/harness/stream` | Stream live HarnessPort events 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.harnessStream` |
 | DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.clear` |
 | GET | `/session/{sessionID}/inbox` | Get session inbox queue 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.get` |
 | POST | `/session/{sessionID}/inbox` | Enqueue session inbox message 请求体: `agent`, `lane`, `model`, `parts`, `requestID`, `wakeup`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionInboxRequestConflictError`. | `session.inbox.enqueue` |

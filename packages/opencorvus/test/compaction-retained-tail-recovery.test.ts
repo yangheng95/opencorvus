@@ -6,7 +6,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
-import { AgentLoop, type TurnLifecycleAdapter } from "@/runtime/agent-loop"
+import { AgentLoop, type TurnStepAdapter } from "@/runtime/agent-loop"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
@@ -216,7 +216,7 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
   const messages = await history(seed)
   const controls: SessionControl.Record[] = []
   const errors: unknown[] = []
-  const adapter: TurnLifecycleAdapter = {
+  const adapter: TurnStepAdapter = {
     async resolveTurnConfig() {
       return {
         agentID: "chat",
@@ -251,24 +251,28 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
         async readPostStepMessages() {
           return messages
         },
-        async stopWithBudgetError(error) {
-          errors.push(error)
-        },
-        async onPredictiveCompaction() {
-          controls.push(await SessionCompaction.create({ sessionID: seed.session.id, source, auto: true }))
-        },
-        async onReactiveCompaction({ confirmedOverflow }) {
-          controls.push(
-            await SessionCompaction.create({
-              sessionID: seed.session.id,
-              source,
-              auto: true,
-              overflow: confirmedOverflow,
-            }),
-          )
-        },
-        async onReactiveBudgetOverflow(error) {
-          errors.push(error)
+        async onTermination(event) {
+          switch (event.kind) {
+            case "budget_error":
+              errors.push(event.error)
+              return
+            case "predictive_compaction":
+              controls.push(await SessionCompaction.create({ sessionID: seed.session.id, source, auto: true }))
+              return
+            case "reactive_compaction":
+              controls.push(
+                await SessionCompaction.create({
+                  sessionID: seed.session.id,
+                  source,
+                  auto: true,
+                  overflow: event.confirmedOverflow,
+                }),
+              )
+              return
+            case "reactive_budget_overflow":
+              errors.push({ assistantMessageID: event.assistantMessageID, errorMessage: event.errorMessage })
+              return
+          }
         },
       }
     },

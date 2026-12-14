@@ -819,10 +819,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
               async readPostStepMessages() {
                 return []
               },
-              async stopWithBudgetError() {},
-              async onPredictiveCompaction() {},
-              async onReactiveCompaction() {},
-              async onReactiveBudgetOverflow() {},
+              async onTermination() {},
             }
           },
         },

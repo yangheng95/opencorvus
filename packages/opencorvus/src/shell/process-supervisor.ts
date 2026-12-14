@@ -141,6 +141,7 @@ export namespace ProcessSupervisor {
     detachedContexts.delete(context)
   }
   export type TaskCancellationRole = "mandatory" | "auxiliary"
+  export type WindowsSandboxProfile = "restricted_token" | "low_integrity_read_only"
 
   export interface SpawnOptions {
     command: string
@@ -155,6 +156,8 @@ export namespace ProcessSupervisor {
     deadlineAt?: number
     /** Foreground commands reclaim their owned descendants when the root command exits. */
     terminateChildrenOnRootExit?: boolean
+    /** Windows native kernel sandbox token + Job UI restriction profile enforced by opencorvus-process-supervisor. */
+    windowsSandboxProfile?: WindowsSandboxProfile
   }
 
   export interface CommandSpawnOptions {
@@ -171,6 +174,8 @@ export namespace ProcessSupervisor {
     /** Launch a replacement process outside the current supervisor's native cleanup job. */
     detached?: DetachedCommandContext
     terminateChildrenOnRootExit?: boolean
+    /** Windows native kernel sandbox token + Job UI restriction profile enforced by opencorvus-process-supervisor. */
+    windowsSandboxProfile?: WindowsSandboxProfile
   }
 
   export type TaskProcessIdentity = Readonly<{ taskID: string; cwd: string }>
@@ -744,6 +749,7 @@ export namespace ProcessSupervisor {
     kind: "shell" | "gated_shell" | "command"
     detached?: boolean
     terminate_children_on_root_exit?: boolean
+    sandbox_profile?: WindowsSandboxProfile
     request_id: string
     ready_file: string
     launch_failed_file: string
@@ -752,6 +758,10 @@ export namespace ProcessSupervisor {
     owner_pid: number
     owner_process_instance_id: string
     runtime_occurrence_id: string
+  }
+
+  function isWindowsSandboxProfile(value: unknown): value is WindowsSandboxProfile {
+    return value === "restricted_token" || value === "low_integrity_read_only"
   }
 
   function parseDurableWindowsRequest(value: unknown, requestDir: string): DurableWindowsRequest {
@@ -770,6 +780,7 @@ export namespace ProcessSupervisor {
       "ready_file",
       "request_id",
       "runtime_occurrence_id",
+      ...(Object.hasOwn(request, "sandbox_profile") ? ["sandbox_profile"] : []),
       "settled_file",
       ...(Object.hasOwn(request, "terminate_children_on_root_exit") ? ["terminate_children_on_root_exit"] : []),
       ...(kind === "shell" || kind === "gated_shell" ? ["command", "shell"] : kind === "command" ? ["args", "detached", "executable"] : []),
@@ -782,6 +793,9 @@ export namespace ProcessSupervisor {
     }
     if (Object.hasOwn(request, "terminate_children_on_root_exit") && typeof request.terminate_children_on_root_exit !== "boolean") {
       throw new Error(`Windows supervisor request has invalid foreground lifetime: ${requestDir}`)
+    }
+    if (Object.hasOwn(request, "sandbox_profile") && !isWindowsSandboxProfile(request.sandbox_profile)) {
+      throw new Error(`Windows supervisor request has invalid sandbox profile: ${requestDir}`)
     }
     if (keys.length !== required.length || keys.some((key, index) => key !== required[index])) {
       throw new Error(`Windows supervisor request has unexpected fields: ${requestDir}`)
@@ -1577,6 +1591,7 @@ process.stdin.resume()
       request: (readyPath, requestID) => ({
         kind: startGateRuntime ? "gated_shell" : "shell",
         ...(opts.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
+        ...(opts.windowsSandboxProfile ? { sandbox_profile: opts.windowsSandboxProfile } : {}),
         command: opts.command,
         shell,
         ...(startGateRuntime ? { start_gate_runtime: startGateRuntime } : {}),
@@ -1599,6 +1614,7 @@ process.stdin.resume()
       request: (readyPath, requestID) => ({
         kind: "command",
         ...(opts.terminateChildrenOnRootExit ? { terminate_children_on_root_exit: true } : {}),
+        ...(opts.windowsSandboxProfile ? { sandbox_profile: opts.windowsSandboxProfile } : {}),
         executable,
         args: opts.args,
         detached: Boolean(opts.detached),
@@ -1641,6 +1657,7 @@ process.stdin.resume()
     const requestID = opts.detached?.requestID ?? randomUUID()
     const runtimeOwner = opts.detached?.owner ?? currentRuntimeProcessOccurrence()
     let terminateChildrenOnRootExit = false
+    let sandboxProfile: WindowsSandboxProfile | undefined
     try {
       const request = {
         ...opts.request(readyPath, requestID),
@@ -1652,6 +1669,8 @@ process.stdin.resume()
         runtime_occurrence_id: runtimeOwner.occurrenceID,
       }
       terminateChildrenOnRootExit = (request as Record<string, unknown>).terminate_children_on_root_exit === true
+      const rawSandboxProfile = (request as Record<string, unknown>).sandbox_profile
+      if (isWindowsSandboxProfile(rawSandboxProfile)) sandboxProfile = rawSandboxProfile
       windowsRequestObserver?.(request)
       await Filesystem.writeDurableAtomicIfAbsent(requestPath, JSON.stringify(request))
       opts.signal?.throwIfAborted()
@@ -1824,6 +1843,7 @@ process.stdin.resume()
         outputFailures: () => outputFailures,
         signal: opts.signal,
         terminateChildrenOnRootExit,
+        sandboxProfile,
         detached: Boolean(opts.detached),
       })
       readyTargetPID = pid
@@ -2235,6 +2255,7 @@ process.stdin.resume()
     target_pid: number
     target_process_instance_id: string
     terminate_children_on_root_exit?: boolean
+    sandbox_profile?: WindowsSandboxProfile
     runtime_occurrence_id: string
   }
 
@@ -2356,16 +2377,20 @@ process.stdin.resume()
       "protocol",
       "request_id",
       "runtime_occurrence_id",
+      ...(Object.hasOwn(marker, "sandbox_profile") ? ["sandbox_profile"] : []),
       "target_pid",
       "target_process_instance_id",
       ...(Object.hasOwn(marker, "terminate_children_on_root_exit") ? ["terminate_children_on_root_exit"] : []),
-    ]
+    ].sort()
     if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) {
       throw new Error("Windows process supervisor ready marker has unexpected fields")
     }
     if (marker.protocol !== 3 || typeof marker.detached !== "boolean") throw new Error("Windows process supervisor ready marker requires protocol 3 and detached acknowledgement")
     if (Object.hasOwn(marker, "terminate_children_on_root_exit") && typeof marker.terminate_children_on_root_exit !== "boolean") {
       throw new Error("Windows process supervisor ready marker has invalid foreground capability")
+    }
+    if (Object.hasOwn(marker, "sandbox_profile") && !isWindowsSandboxProfile(marker.sandbox_profile)) {
+      throw new Error("Windows process supervisor ready marker has invalid sandbox profile")
     }
     if (marker.request_id !== input.requestID) {
       throw new Error("Windows process supervisor ready marker request identity does not match")
@@ -2444,6 +2469,7 @@ process.stdin.resume()
     outputFailures: () => readonly Error[]
     signal?: AbortSignal
     terminateChildrenOnRootExit: boolean
+    sandboxProfile?: WindowsSandboxProfile
     detached: boolean
   }): Promise<number> {
     const startupIdentity = `request_id=${input.requestID} helper_pid=${input.helperPID} helper_path=${input.helperPath} ready_path=${input.readyPath}`
@@ -2470,6 +2496,9 @@ process.stdin.resume()
         })
         if ((marker.terminate_children_on_root_exit === true) !== input.terminateChildrenOnRootExit) {
           throw new Error("Windows process supervisor did not acknowledge the requested foreground capability")
+        }
+        if (marker.sandbox_profile !== input.sandboxProfile) {
+          throw new Error("Windows process supervisor did not acknowledge the requested sandbox profile")
         }
         if (marker.detached !== input.detached) throw new Error("Windows process supervisor did not acknowledge detached ownership")
         return marker

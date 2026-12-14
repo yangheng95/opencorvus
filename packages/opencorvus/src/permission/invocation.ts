@@ -1,6 +1,12 @@
 import { permissionProjectGrantEligible } from "./ledger-facts"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
-import { WORK_ARTIFACT_VALIDATE_TOOL_ID } from "@/work-artifact/profile-registry"
+import {
+  getBuiltinToolManifest,
+  MANIFEST_BUILTIN_EFFECTS,
+  MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS,
+  MANIFEST_OBSERVATION_ONLY_BUILTINS,
+  MANIFEST_WORKSPACE_READ_ONLY_BUILTINS,
+} from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
@@ -9,7 +15,6 @@ import path from "node:path"
 import z from "zod"
 import { Shell } from "@/shell/shell"
 import { canonicalShellScope } from "./shell-scope"
-import { PANEL_MUTATION_TOOL_IDS, PANEL_QUERY_TOOL_IDS } from "@/panel/action-ids"
 
 import { PermissionProviderKind } from "./types"
 export { PermissionProviderKind } from "./types"
@@ -27,50 +32,9 @@ export const PermissionEffectClass = z.enum([
 ])
 export type PermissionEffectClass = z.infer<typeof PermissionEffectClass>
 
-const OBSERVATION_ONLY_BUILTINS = new Set<string>([
-  "get_continuous_goal",
-  "question",
-  "capability_search",
-  "artifact_search",
-  "artifact_read",
-  "read_agent_message",
-  "artifact_select",
-  "read",
-  "glob",
-  "search_code",
-  "list",
-  "code_intel",
-  "todo",
-  ...PANEL_QUERY_TOOL_IDS,
-  "mission_state",
-  "wait",
-  "analytics",
-  "work_artifact_inspect",
-  "request_orchestrator_decision",
-  "skill",
-  "mission_skill",
-  "run_script",
-  "computer_discover",
-])
-
-const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
-  ["memory", new Set(["session_read", "project_read", "search", "get", "list", "history_search", "history_context"])],
-  ["schedule", new Set(["list", "history", "list_event"])],
-  ["process", new Set(["list", "output"])],
-  ["delegate_agent", new Set(["list", "wait"])],
-  ["browser_session", new Set(["tabs", "status"])],
-  ["computer_session", new Set(["status", "health"])],
-])
-
-const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
-  "webfetch",
-  "websearch",
-  "external_code_search",
-  "browser_preview_capture",
-  "browser_preview_capture_interaction_state",
-  "browser_observe",
-  "computer_observe",
-])
+const OBSERVATION_ONLY_BUILTINS = MANIFEST_OBSERVATION_ONLY_BUILTINS
+const OBSERVATION_ONLY_BUILTIN_ACTIONS = MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS
+const WORKSPACE_READ_ONLY_BUILTINS = MANIFEST_WORKSPACE_READ_ONLY_BUILTINS
 
 function resolveThroughAncestorRealpathSync(target: string): string {
   let current = path.resolve(target)
@@ -175,8 +139,7 @@ export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boo
       (args as Record<string, unknown>).allow_mutations === true
     )
   }
-  if (OBSERVATION_ONLY_BUILTINS.has(toolName)) return true
-  if (WORKSPACE_READ_ONLY_EXTRA_BUILTINS.has(toolName)) return true
+  if (WORKSPACE_READ_ONLY_BUILTINS.has(toolName)) return true
   const action =
     args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>).action : undefined
   if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(toolName)?.has(action)) return true
@@ -184,45 +147,7 @@ export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boo
   return false
 }
 
-const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
-  ["create_continuous_goal", "external_effect"],
-  ["update_continuous_goal", "external_effect"],
-  ...PANEL_MUTATION_TOOL_IDS.map((toolID) => [toolID, "external_effect"] as const),
-  ["panel_cancel_task", "destructive"],
-  ["panel_delete_session", "destructive"],
-  ["delegate_agent", "external_effect"],
-  ["bash", "process"],
-  ["process", "process"],
-  ["browser_preview", "process"],
-  ["browser_preview_capture", "network_read"],
-  ["browser_preview_capture_interaction_state", "network_read"],
-  ["browser_session", "network_read"],
-  ["browser_observe", "network_read"],
-  ["browser_act", "external_effect"],
-  ["browser_eval", "network_read"],
-  ["computer_session", "external_effect"],
-  ["computer_observe", "read_local"],
-  ["computer_act", "external_effect"],
-  ["artifact_snapshot", "write_local"],
-  ["artifact_publish", "external_effect"],
-  ["publish_interactive_artifact", "external_effect"],
-  ["work_artifact_author", "write_local"],
-  [WORK_ARTIFACT_VALIDATE_TOOL_ID, "write_local"],
-  ["work_artifact_deliver", "external_effect"],
-  ["edit", "write_local"],
-  ["write", "write_local"],
-  ["apply_patch", "write_local"],
-  ["webfetch", "network_read"],
-  ["websearch", "network_read"],
-  ["external_code_search", "network_read"],
-  ["skill_market", "network_read"],
-  ["memory", "write_local"],
-  ["schedule", "external_effect"],
-  ["scheduler_message", "external_effect"],
-  ["expert_squad_author", "write_local"],
-  ["evolve_expert_squad_from_feedback", "write_local"],
-  ["send_mailbox_message", "external_effect"],
-])
+const BUILTIN_EFFECTS: ReadonlyMap<string, PermissionEffectClass> = MANIFEST_BUILTIN_EFFECTS
 
 const classifiedBuiltinIDs = new Set([...OBSERVATION_ONLY_BUILTINS, ...BUILTIN_EFFECTS.keys()])
 const missingBuiltinIDs = GLOBAL_TOOL_IDS.filter((id) => !classifiedBuiltinIDs.has(id))
@@ -240,10 +165,8 @@ if (missingBuiltinIDs.length > 0 || extraBuiltinIDs.length > 0) {
  */
 export function isWorkspaceSerializedBuiltin(toolName: string, args: unknown): boolean {
   if (isWorkspaceReadOnlyBuiltin(toolName, args)) return false
-  if (toolName === "run_script") return true
-  // Validation still needs write_local for receipts and previews. Each call owns
-  // a private directory and AttachmentStore coordinates immutable publication.
-  if (toolName === WORK_ARTIFACT_VALIDATE_TOOL_ID) return false
+  const manifest = getBuiltinToolManifest(toolName)
+  if (manifest?.workspaceSerialized !== undefined) return manifest.workspaceSerialized
   const effect = BUILTIN_EFFECTS.get(toolName)
   return effect === "write_local" || effect === "process"
 }

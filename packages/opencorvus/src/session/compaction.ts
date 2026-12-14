@@ -26,7 +26,7 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { InstructionPrompt } from "./instruction"
-import { TaskPlan } from "@/memory/task-plan"
+import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { SessionMemory } from "@/memory/session-memory"
 import { Snapshot } from "@/snapshot"
 import { isStepCount, type ModelMessage, type Tool as AITool } from "ai"
@@ -1146,7 +1146,6 @@ export namespace SessionCompaction {
 
   async function runtimeContext(input: { sessionID: string; selectedHead: Message.WithParts[]; focus?: string }) {
     const instructionPaths = Array.from(await InstructionPrompt.systemPaths())
-    const taskPlan = TaskPlan.toMarkdown(input.sessionID)
     const todos = TodoStore.get(input.sessionID)
     const sessionMemory = await SessionMemory.read(input.sessionID)
     const patches = patchEvidence(input.selectedHead)
@@ -1164,7 +1163,6 @@ export namespace SessionCompaction {
       "Current todos:",
       JSON.stringify(todos, null, 2),
       input.focus ? ["", "Manual compaction focus:", input.focus].join("\n") : "",
-      taskPlan ? ["", "Current task plan:", taskPlan].join("\n") : "",
       sessionMemory ? ["", `Current Session ${SessionMemory.filename}:`, sessionMemory.content].join("\n") : "",
       patches ? ["", patches].join("\n") : "",
       executionLedger ? ["", executionLedger].join("\n") : "",
@@ -1383,12 +1381,13 @@ export namespace SessionCompaction {
     }
     prefixContext?: CompactionPrefixContext
   }) {
-    const parent = input.messages.findLast((m) => m.info.id === input.parentID)
+    const history = SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, input.messages)
+    const parent = history.findLast((m) => m.info.id === input.parentID)
     if (!parent || parent.info.role !== "user") {
       throw new Error(`Compaction parent must be a user message: ${input.parentID}`)
     }
     const userMessage = parent.info as Message.User
-    const completedSummary = input.messages.findLast(
+    const completedSummary = history.findLast(
       (message): message is Message.WithParts & { info: Message.Assistant } =>
         message.info.role === "assistant" &&
         message.info.parentID === input.parentID &&
@@ -1407,7 +1406,6 @@ export namespace SessionCompaction {
     const continuationModel = await Provider.getModel(userMessage.model.providerID, userMessage.model.modelID, {
       config,
     })
-    const history = input.messages
     const sourceIndex = history.findIndex((message) => message.info.id === input.parentID)
     const followingInputIndex = history.findIndex(
       (message, index) => index > sourceIndex && message.info.role === "user",

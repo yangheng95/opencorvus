@@ -224,11 +224,6 @@ export type ExtensionHookHandler = (
 export interface ExtensionToolProviderDescriptor<ToolDef = unknown> {
   readonly id: string
   readonly listToolIDs?: () => readonly string[]
-  /** Previously revealed names can follow a live resource into the next input. */
-  readonly conversationSessions?: (conversationID: string) => {
-    metadataKey: string
-    ids: readonly string[]
-  }
   readonly resolveTools?: () => readonly ToolDef[] | Promise<readonly ToolDef[]>
 }
 

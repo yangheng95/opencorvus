@@ -58,13 +58,16 @@ interface SandboxConfigInput {
   denied_sensitive_subpaths?: string[]
 }
 
-type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-process-tree-only" | "none"
+type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-restricted-token" | "none"
+
+export type WindowsSandboxProfile = "restricted_token" | "low_integrity_read_only"
 
 export type SandboxBackendInfo = Readonly<{
   platform: NodeJS.Platform
   backend: SandboxBackendKind
   executable?: string
   kernelFilesystemIsolation: boolean
+  kernelReadOnlyIsolation?: boolean
   networkIsolation: boolean
   landlockSupported?: boolean
   detail: string
@@ -472,6 +475,7 @@ function detectBackend(options?: {
         backend: "seatbelt",
         executable: seatbeltPath,
         kernelFilesystemIsolation: true,
+        kernelReadOnlyIsolation: true,
         networkIsolation: true,
         detail: `macOS Seatbelt (${seatbeltPath})`,
       }
@@ -495,6 +499,7 @@ function detectBackend(options?: {
         backend: "bubblewrap",
         executable: bwrapPath,
         kernelFilesystemIsolation: true,
+        kernelReadOnlyIsolation: true,
         networkIsolation: true,
         landlockSupported,
         detail: landlockSupported
@@ -518,12 +523,13 @@ function detectBackend(options?: {
   if (platform === "win32") {
     return {
       platform,
-      backend: "windows-process-tree-only",
+      backend: "windows-restricted-token",
       kernelFilesystemIsolation: false,
+      kernelReadOnlyIsolation: true,
       networkIsolation: false,
       detail:
-        "Windows ProcessSupervisor Job-Object process-tree cleanup active; file-tool write sandbox enforced in-process, kernel shell confinement requires WSL2 + bwrap or Linux Execution Capsule",
-      hint: "Use WSL2 with bubblewrap (bwrap) for strict read-only/workspace-write kernel shell sandboxing.",
+        "Windows ProcessSupervisor Restricted Token (DISABLE_MAX_PRIVILEGE) + Job-Object UI restrictions active; read-only mode enforces kernel Low-Integrity (S-1-16-4096) NO_WRITE_UP isolation; file-tool write sandbox enforced in-process; kernel workspace-write shell confinement requires WSL2 + bwrap or Linux Execution Capsule",
+      hint: "Use read-only mode for native Windows Low-Integrity kernel filesystem isolation, or WSL2 with bubblewrap (bwrap) for strict workspace-write kernel shell sandboxing.",
     }
   }
 
@@ -698,6 +704,8 @@ function describeEnforcement(
     shellFilesystemEnforcement = "unconfined"
   } else if (backend.kernelFilesystemIsolation) {
     shellFilesystemEnforcement = policy.mode === "read-only" ? "kernel-read-only" : "kernel-workspace-write"
+  } else if (policy.mode === "read-only" && backend.kernelReadOnlyIsolation) {
+    shellFilesystemEnforcement = "kernel-read-only"
   } else {
     shellFilesystemEnforcement = "unconfined"
     degradedShellOnHost = true
@@ -713,11 +721,11 @@ function describeEnforcement(
   }
 
   let warning: string | undefined
-  if (degradedShellOnHost && backend.backend === "windows-process-tree-only") {
+  if (degradedShellOnHost && backend.backend === "windows-restricted-token") {
     warning =
       policy.modeSource === "default"
-        ? `Native Windows enforces '${policy.mode}' on file tools (edit/write/apply_patch) only; bash shell filesystem writes are NOT kernel-isolated without WSL2 + bubblewrap.`
-        : `Explicit '${policy.mode}' requires kernel filesystem isolation, which is unavailable on native Windows (${backend.backend}); shell invocations fail closed with SANDBOX_UNAVAILABLE.`
+        ? `Native Windows runs '${policy.mode}' with Restricted Token (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions and enforces '${policy.mode}' on file tools (edit/write/apply_patch) only; bash shell filesystem writes are NOT kernel-isolated without WSL2 + bubblewrap.`
+        : `Explicit '${policy.mode}' requires kernel workspace-write filesystem isolation, which is unavailable on native Windows (${backend.backend}); shell invocations fail closed with SANDBOX_UNAVAILABLE.`
   } else if (degradedShellOnHost) {
     warning = `Host backend '${backend.backend}' does not provide kernel filesystem isolation for '${policy.mode}' shell commands.`
   }
@@ -780,7 +788,7 @@ function resolvePolicy(
     mode =
       backend.backend === "seatbelt" ||
       backend.backend === "bubblewrap" ||
-      backend.backend === "windows-process-tree-only"
+      backend.backend === "windows-restricted-token"
         ? "workspace-write"
         : "full-access"
   }
@@ -850,6 +858,7 @@ type WrappedShellCommand = Readonly<{
   args: readonly string[]
   sandboxed: boolean
   backend: SandboxBackendKind
+  windowsSandboxProfile?: WindowsSandboxProfile
 }>
 
 function wrapShellCommand(input: {
@@ -913,14 +922,27 @@ function wrapShellCommand(input: {
     }
   }
 
-  if (backend.backend === "windows-process-tree-only" && policy.modeSource === "default") {
-    // Default Windows policy activates in-process file write protection via `assertFileWriteAllowed`
-    // while degrading shell execution gracefully until the operator explicitly requests kernel isolation.
-    return {
-      executable: input.shell,
-      args: ["-c", input.command],
-      sandboxed: false,
-      backend: "windows-process-tree-only",
+  if (backend.backend === "windows-restricted-token") {
+    if (policy.mode === "read-only") {
+      return {
+        executable: input.shell,
+        args: ["-c", input.command],
+        sandboxed: true,
+        backend: "windows-restricted-token",
+        windowsSandboxProfile: "low_integrity_read_only",
+      }
+    }
+    if (policy.modeSource === "default") {
+      // Default Windows workspace-write runs child shells under Restricted Token
+      // (DISABLE_MAX_PRIVILEGE) + Job Object UI restrictions while enforcing file-tool
+      // and static-AST write boundaries in-process; explicit workspace-write fails closed.
+      return {
+        executable: input.shell,
+        args: ["-c", input.command],
+        sandboxed: false,
+        backend: "windows-restricted-token",
+        windowsSandboxProfile: "restricted_token",
+      }
     }
   }
 

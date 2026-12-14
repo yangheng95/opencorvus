@@ -1,5 +1,5 @@
 import { PermissionAuthority } from "@/permission/authority"
-import { SessionHarnessDriver } from "@/session/harness-driver"
+import { Plugin } from "@/plugin"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -42,7 +42,8 @@ export const PermissionRoutes = lazy(() =>
             }),
           )
         }
-        const receipt = await SessionHarnessDriver.open(target.sessionID).submit({
+        const port = await Plugin.openHarnessPort(target.sessionID)
+        const receipt = await port.submit({
           type: "permission_reply",
           requestID,
           decision: input.decision,

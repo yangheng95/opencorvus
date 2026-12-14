@@ -1,5 +1,9 @@
 # Specs Storage Index
 
+- [Harness 行为一致性与持续问题挖掘](records/2026-12/2026-12-14-harness-semantic-contracts.md)
+
+- [Harness P0/P1/P2 深度收敛与直觉化治理方案（单轮微压缩修复、同前缀压缩与重启连续性、会话级单调能力暴露、队列/工具清单/编辑格式化对齐、`AgentLoop` 扁平化、`task_plan`/记忆瘦身、`HarnessPort` 路由统一与 Windows 原生内核受限令牌沙箱）](records/2026-12/2026-12-14-harness-p0-p1-p2-deep-convergence.md)
+
 - [Harness 直觉化收敛与深度减法重构方案（消除处理器内联幽灵双循环、微压缩预准入落盘收口、`HarnessPort` 实时增量流、压缩单通道系统提示装配、`ExtensionHost` 真消费与 `capability_search` 解耦/前向编辑工具选择/Windows 降级沙箱写重定向守卫）](records/2026-12/2026-12-14-harness-convergence-and-intuitiveness-overhaul.md)
 
 - [Harness 第二十轮根因治理（`reveal-receipt` 单次测量与不可变 `WeakMap` 缓存及零分配有序性检验、`ProviderError` JSONC 快速短路与 $O(R \log R)$ 线性脱敏组装、`Process` 零拷贝 `Uint8Array` 视图与末字节直检、`SessionProcessor` 结构化失败签名 `safeStringify`、`CapabilityRules`/`Wildcard` 逆序零分配求值与通配短路及 `Truncate.cleanup` 懒加载引用扫描）与第二十一轮深度审计方案](records/2026-12/2026-12-14-harness-round20-reveal-error-process-processor-rules-wildcard-truncate-fixes.md)

@@ -6,7 +6,6 @@ import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-run
 import { CapabilitySearchInput } from "../../src/capability/descriptor"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
 import { Config } from "../../src/config/config"
-import { getBrowserUseService } from "../../src/browser-use/service"
 import { createTurnToolSurfaceCache } from "../../src/tool/surface-resolver"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
@@ -146,7 +145,7 @@ async function executeSearch(
   return { params, options, result, completed, request, receipt }
 }
 
-test("a live conversation keeps its declared tools in order across inputs under the current grants", async () => {
+test("a live conversation monotonically carries forward revealed tools in activation order across inputs under current grants and switches", async () => {
   await using project = await memoryProject("live-conversation-projection")
   await Instance.provide({
     directory: project.path,
@@ -162,25 +161,22 @@ test("a live conversation keeps its declared tools in order across inputs under 
       const next = await occurrence(first.session)
       const messages = await Promise.all([first.user, first.assistant, next.user].map((item) =>
         MessageStore.get({ sessionID: first.session.id, messageID: item.id })))
-      messages[1]!.parts.push(Message.ToolPart.parse({
-        id: Identifier.ascending("part"), sessionID: first.session.id, messageID: first.assistant.id,
-        type: "tool", tool: "browser_session", callID: "call_open",
-        state: {
-          status: "completed", input: { action: "open" }, title: "Opened", output: "Opened",
-          metadata: { browser: { sessionId: "bs_live" } }, time: { start: 10, end: 20 },
-        },
-      }))
       const cache = createTurnToolSurfaceCache()
-      const resolve = (tools?: Record<string, boolean>) => SessionLoop.resolveTools({
-        agent: next.agent, agentID: "coding", model, session: next.session, processor: next.processor,
-        messages, config: next.config, tools, harnessGrants: next.resolved.occurrence.grants,
-        occurrenceID: next.user.id, surfaceCache: cache,
-      })
-      const host = getBrowserUseService().host
-      host.registerSessionOwnership("bs_another", "other", "session:other")
-      expect(Object.keys(await resolve())).toEqual(core)
-      cache.clear()
-      host.registerSessionOwnership("bs_live", first.session.id, `session:${first.session.id}`)
+      const resolve = (opts?: { tools?: Record<string, boolean>; grants?: typeof next.resolved.occurrence.grants; history?: typeof messages }) =>
+        SessionLoop.resolveTools({
+          agent: next.agent,
+          agentID: "coding",
+          model,
+          session: next.session,
+          processor: next.processor,
+          messages: opts?.history ?? messages,
+          config: next.config,
+          tools: opts?.tools,
+          harnessGrants: opts?.grants ?? next.resolved.occurrence.grants,
+          occurrenceID: next.user.id,
+          surfaceCache: cache,
+        })
+      // Turn 2 preserves exact Byte-0 wire order & payload size monotonically without requiring a live browser session or re-searching.
       const continued = await resolve()
       expect(Object.keys(continued)).toEqual(names)
       const projection = SessionLoop.capabilityProjectionForResolvedTools(continued)!
@@ -188,19 +184,19 @@ test("a live conversation keeps its declared tools in order across inputs under 
       expect(projection.revision).toBe(0)
       expect(projection.active_refs.map((ref) => ref.local_ref)).toContain("browser_act")
       expect(projection.active_payload_chars).toBe(SessionLoop.capabilityProjectionForResolvedTools(active.tools)!.active_payload_chars)
-      expect(Object.keys(await resolve({ browser_act: false }))).toEqual([...core, "browser_observe", "browser_session"])
-      host.unregisterSessionOwnership("bs_live")
-      expect(Object.keys(await resolve())).toEqual(names)
+      // Live per-message switches and live Harness grant revocation still narrow carried-forward tools immediately.
+      expect(Object.keys(await resolve({ tools: { browser_act: false } }))).toEqual([...core, "browser_observe", "browser_session"])
+      const withoutBrowserActGrants = {
+        ...next.resolved.occurrence.grants,
+        grants: next.resolved.occurrence.grants.grants.filter((grant) => grant.ref.local_ref !== "browser_act"),
+      }
+      expect(Object.keys(await resolve({ grants: withoutBrowserActGrants }))).toEqual([...core, "browser_observe", "browser_session"])
+      // A post-compaction epoch (history starting at the new turn) cleanly resets carried-forward tools back to core.
       cache.clear()
-      expect(Object.keys(await resolve())).toEqual(core)
-      host.registerSessionOwnership("bs_reconnected", first.session.id, `session:${first.session.id}`)
-      cache.clear()
-      expect(Object.keys(await resolve())).toEqual(core)
-      host.unregisterSessionOwnership("bs_reconnected")
-      host.unregisterSessionOwnership("bs_another")
+      expect(Object.keys(await resolve({ history: [messages[2]!] }))).toEqual(core)
     },
   })
-})
+}, 30_000)
 
 test("metadata-bearing search commits its current request, current projection and exact replay after process restart", async () => {
   await using project = await memoryProject("reveal-metadata-restart")

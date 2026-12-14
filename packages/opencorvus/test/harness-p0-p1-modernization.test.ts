@@ -496,7 +496,8 @@ describe("Harness P0+P1 Modernization Contracts", () => {
       modeSource: "default",
     })
 
-    // Windows default policy degrades bash gracefully while explicit mode still fails closed.
+    // Windows default workspace-write applies Restricted Token + Job UI restrictions
+    // while explicit workspace-write fails closed and explicit read-only uses Low-Integrity kernel isolation.
     const winDefaultWrapped = Sandbox.wrapShellCommand({
       shell: "/bin/bash",
       command: "echo ok",
@@ -507,7 +508,8 @@ describe("Harness P0+P1 Modernization Contracts", () => {
       executable: "/bin/bash",
       args: ["-c", "echo ok"],
       sandboxed: false,
-      backend: "windows-process-tree-only",
+      backend: "windows-restricted-token",
+      windowsSandboxProfile: "restricted_token",
     })
 
     const winExplicitPolicy = Sandbox.resolvePolicy("/repo/app", {

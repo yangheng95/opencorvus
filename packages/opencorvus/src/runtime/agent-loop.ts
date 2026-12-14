@@ -270,6 +270,12 @@ export type TurnStepExecutionResult = {
   postStepMessages?: Message.WithParts[]
 }
 
+export type TurnStepTermination =
+  | { kind: "budget_error"; error: NonNullable<Message.Assistant["error"]> }
+  | { kind: "predictive_compaction"; assistantMessageID: string }
+  | { kind: "reactive_compaction"; assistantMessageID: string; confirmedOverflow: boolean }
+  | { kind: "reactive_budget_overflow"; assistantMessageID: string; errorMessage: string }
+
 export type PreparedTurnStep = {
   assistantMessageID: string
   tools: Record<string, AITool>
@@ -294,10 +300,7 @@ export type PreparedTurnStep = {
     beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
   }) => Promise<TurnStepExecutionResult>
   readPostStepMessages: () => Promise<Message.WithParts[]>
-  stopWithBudgetError: (error: NonNullable<Message.Assistant["error"]>) => Promise<void>
-  onPredictiveCompaction: (input: { assistantMessageID: string }) => Promise<void>
-  onReactiveCompaction: (input: { assistantMessageID: string; confirmedOverflow: boolean }) => Promise<void>
-  onReactiveBudgetOverflow: (input: { assistantMessageID: string; errorMessage: string }) => Promise<void>
+  onTermination: (event: TurnStepTermination) => Promise<void>
   cleanup?: () => void
 }
 
@@ -341,6 +344,10 @@ export interface TurnStepAdapter {
   }): Promise<PreparedTurnStep>
 }
 
+export type AfterTurnStepDecision<TResult = void> =
+  | { kind: "continue"; resetStep?: boolean }
+  | { kind: "stop"; result?: TResult }
+
 /**
  * Multi-step turn cycle control hooks consumed by `AgentLoop.runTurnCycle`.
  */
@@ -357,21 +364,7 @@ export interface TurnCycleHooks<TResult = void> {
     turn: TurnStepOutcome
     lastUser: Message.User
     abort: AbortSignal
-  }): Promise<{ steered?: boolean; resetStep?: boolean } | void>
-
-  shouldContinueAfterStep?(input: {
-    sessionID: string
-    step: number
-    turn: TurnStepOutcome
-    steered: boolean
-    lastUser: Message.User
-  }): Promise<boolean>
-
-  onTurnComplete?(input: {
-    sessionID: string
-    step: number
-    lastUser: Message.User
-  }): Promise<{ continueLoop: boolean; resetStep?: boolean; result?: TResult }>
+  }): Promise<AfterTurnStepDecision<TResult> | void>
 }
 
 /**
@@ -384,12 +377,6 @@ export type TurnCycleAdapter<TResult = void> =
       executeStep(stepInput: ExecuteTurnStepInput): Promise<TurnStepOutcome>
     })
   | (TurnCycleHooks<TResult> & TurnStepAdapter & { executeStep?: undefined })
-
-/**
- * Complete single-step + multi-step lifecycle adapter alias combining
- * `TurnStepAdapter` and `TurnCycleHooks`.
- */
-export type TurnLifecycleAdapter<TResult = void> = TurnStepAdapter & TurnCycleHooks<TResult>
 
 export namespace AgentLoop {
   /**
@@ -762,10 +749,13 @@ export namespace AgentLoop {
           const decision = requestState.decision
           if (!decision) throw new Error("A pre-admission deferred step must carry its owned budget decision")
           if (decision.kind === "stop") {
-            await prepared.stopWithBudgetError(decision.error)
+            await prepared.onTermination({ kind: "budget_error", error: decision.error })
             return "stop"
           }
-          await prepared.onPredictiveCompaction({ assistantMessageID: prepared.assistantMessageID })
+          await prepared.onTermination({
+            kind: "predictive_compaction",
+            assistantMessageID: prepared.assistantMessageID,
+          })
           return "continue"
         }
         await prepared.admitTurn()
@@ -786,10 +776,13 @@ export namespace AgentLoop {
         const decision = requestState.decision
         if (!decision) throw new Error("A deferred Provider request must carry its owned budget decision")
         if (decision.kind === "stop") {
-          await prepared.stopWithBudgetError(decision.error)
+          await prepared.onTermination({ kind: "budget_error", error: decision.error })
           return "stop"
         }
-        await prepared.onPredictiveCompaction({ assistantMessageID: prepared.assistantMessageID })
+        await prepared.onTermination({
+          kind: "predictive_compaction",
+          assistantMessageID: prepared.assistantMessageID,
+        })
         return "continue"
       }
       const budget = requestState.budget
@@ -831,13 +824,15 @@ export namespace AgentLoop {
             limit: overflowLimit,
             toolNames: budget.toolNames,
           })
-          await prepared.onReactiveBudgetOverflow({
+          await prepared.onTermination({
+            kind: "reactive_budget_overflow",
             assistantMessageID: prepared.assistantMessageID,
             errorMessage: decision.data.message,
           })
           return "stop"
         }
-        await prepared.onReactiveCompaction({
+        await prepared.onTermination({
+          kind: "reactive_compaction",
           assistantMessageID: prepared.assistantMessageID,
           confirmedOverflow,
         })
@@ -920,30 +915,15 @@ export namespace AgentLoop {
         lastUser,
         abort: input.abort,
       })
-      if (after?.resetStep) step = 0
-      const steered = after?.steered === true
-      if (input.adapter.shouldContinueAfterStep) {
-        const shouldContinue = await input.adapter.shouldContinueAfterStep({
-          sessionID: input.sessionID,
-          step,
-          turn,
-          steered,
-          lastUser,
-        })
-        if (shouldContinue) continue
-      } else if (steered || turn === "continue") {
-        continue
+      if (after) {
+        if (after.kind === "continue") {
+          if (after.resetStep) step = 0
+          continue
+        }
+        return { steps: step, outcome: "stop", result: after.result }
       }
-      const completed = await input.adapter.onTurnComplete?.({
-        sessionID: input.sessionID,
-        step,
-        lastUser,
-      })
-      if (completed?.continueLoop) {
-        if (completed.resetStep !== false) step = 0
-        continue
-      }
-      return { steps: step, outcome: "stop", result: completed?.result }
+      if (turn === "continue") continue
+      return { steps: step, outcome: "stop" }
     }
   }
 }

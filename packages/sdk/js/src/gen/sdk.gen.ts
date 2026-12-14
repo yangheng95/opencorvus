@@ -525,6 +525,9 @@ import type {
   SessionForkResponses,
   SessionGetErrors,
   SessionGetResponses,
+  SessionHarnessStreamErrors,
+  SessionHarnessStreamResponse,
+  SessionHarnessStreamResponses,
   SessionInboxClearErrors,
   SessionInboxClearResponses,
   SessionInboxEnqueueErrors,
@@ -13474,6 +13477,46 @@ export class Session4 extends HeyApiClient {
         ...options?.headers,
         ...params.headers,
       },
+    })
+  }
+
+  /**
+   * Stream live HarnessPort events
+   *
+   * Cursor-resumable SSE stream of unified HarnessPort live frames (durable SessionEventLog events plus transient text_delta, reasoning_delta, tool_progress, permission_asked, status, and error frames).
+   */
+  public harnessStream<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      afterSeq?: number
+      follow?: "true" | "false"
+      stopWhenIdle?: "true" | "false"
+    },
+    options?: Options<never, ThrowOnError, SessionHarnessStreamResponse>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "afterSeq" },
+            { in: "query", key: "follow" },
+            { in: "query", key: "stopWhenIdle" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).sse.get<
+      SessionHarnessStreamResponses,
+      SessionHarnessStreamErrors,
+      ThrowOnError
+    >({
+      url: "/session/{sessionID}/harness/stream",
+      ...options,
+      ...params,
     })
   }
 

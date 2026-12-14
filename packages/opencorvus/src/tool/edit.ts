@@ -129,7 +129,7 @@ export const EditTool = Tool.define("edit", {
         await files.writeFile(filePath, submittedBytes, { flag: "wx" })
         let afterBytes: Uint8Array
         try {
-          const formatted = await Format.file(filePath, processAuthority)
+          const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
           if (formatted) {
             afterBytes = await files.readFile(filePath)
             contentNew = Buffer.from(afterBytes).toString("utf8")
@@ -189,7 +189,7 @@ export const EditTool = Tool.define("edit", {
       await files.writeFile(filePath, submittedBytes)
       let afterBytes: Uint8Array
       try {
-        const formatted = await Format.file(filePath, processAuthority)
+        const formatted = await Format.file(filePath, processAuthority, { trigger: "tool_write" })
         if (formatted) {
           afterBytes = await files.readFile(filePath)
           contentNew = Buffer.from(afterBytes).toString("utf8")

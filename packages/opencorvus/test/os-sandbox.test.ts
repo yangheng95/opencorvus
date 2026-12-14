@@ -8,7 +8,7 @@ import { Capability } from "../src/platform/capability"
 import { Sandbox } from "../src/sandbox"
 
 describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", () => {
-  test("detects macOS seatbelt, Linux bubblewrap, and honest Windows process-tree-only status", () => {
+  test("detects macOS seatbelt, Linux bubblewrap, and Windows restricted-token + low-integrity backend", () => {
     const mac = Sandbox.detectBackend({
       platform: "darwin",
       existsSync: (p) => p === "/usr/bin/sandbox-exec",
@@ -17,6 +17,7 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
       backend: "seatbelt",
       executable: "/usr/bin/sandbox-exec",
       kernelFilesystemIsolation: true,
+      kernelReadOnlyIsolation: true,
       networkIsolation: true,
     })
 
@@ -28,13 +29,15 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
       backend: "bubblewrap",
       executable: "/usr/bin/bwrap",
       kernelFilesystemIsolation: true,
+      kernelReadOnlyIsolation: true,
       networkIsolation: true,
     })
 
     const win = Sandbox.detectBackend({ platform: "win32" })
     expect(win).toMatchObject({
-      backend: "windows-process-tree-only",
+      backend: "windows-restricted-token",
       kernelFilesystemIsolation: false,
+      kernelReadOnlyIsolation: true,
       networkIsolation: false,
     })
   })
@@ -199,6 +202,21 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
     }
     expect(caught).toBeInstanceOf(Sandbox.SandboxUnavailableError)
     expect((caught as InstanceType<typeof Sandbox.SandboxUnavailableError>).code).toBe("SANDBOX_UNAVAILABLE")
+
+    // Explicit read-only mode succeeds on Windows via Low-Integrity kernel isolation.
+    const winReadOnly = Sandbox.wrapShellCommand({
+      shell: "/bin/sh",
+      command: "ls",
+      policy: Sandbox.SandboxPolicySchema.parse({ mode: "read-only", workspaceRoot: "/work/project" }),
+      backend: winBackend,
+    })
+    expect(winReadOnly).toEqual({
+      executable: "/bin/sh",
+      args: ["-c", "ls"],
+      sandboxed: true,
+      backend: "windows-restricted-token",
+      windowsSandboxProfile: "low_integrity_read_only",
+    })
 
     // full-access passes through unmodified.
     const passthrough = Sandbox.wrapShellCommand({

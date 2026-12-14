@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
-import { streamGlobalSSE } from "../sse"
+import { streamGlobalSSE, streamProjectSSE } from "../sse"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import z from "zod"
@@ -26,7 +26,8 @@ import { PromptProfile } from "@/agent/prompt-profile"
 import { Provider } from "@/provider/provider"
 import { SessionPrompt } from "../../session/prompt"
 import { SessionLoop } from "../../session/loop"
-import { SessionHarnessDriver } from "../../session/harness-driver"
+import { Plugin } from "@/plugin"
+import { HarnessLiveEventSchema } from "@/runtime/harness-protocol"
 import { SessionInbox } from "../../session/inbox"
 import { SessionWakeHub } from "../../session/wake-hub"
 import { SessionEventLog } from "../../session/event-log"
@@ -596,7 +597,8 @@ async function executePublicSessionPrompt(
     messageID,
     fingerprint: expectedIdentity.fingerprint,
     execute: async () => {
-      const receipt = await SessionHarnessDriver.open(sessionID).submit({
+      const port = await Plugin.openHarnessPort(sessionID)
+      const receipt = await port.submit({
         type: "user_turn",
         submissionID: messageID,
         messageID,
@@ -1583,6 +1585,79 @@ export const SessionRoutes = lazy(() =>
       },
     )
     .get(
+      "/:sessionID/harness/stream",
+      describeRoute({
+        summary: "Stream live HarnessPort events",
+        description:
+          "Cursor-resumable SSE stream of unified HarnessPort live frames (durable SessionEventLog events plus transient text_delta, reasoning_delta, tool_progress, permission_asked, status, and error frames).",
+        tags: ["Session"],
+        operationId: "session.harnessStream",
+        responses: {
+          200: {
+            description: "Unified HarnessPort live event stream",
+            content: {
+              "text/event-stream": {
+                schema: resolver(HarnessLiveEventSchema),
+              },
+            },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: z.string().meta({ description: "Session ID" }),
+        }),
+      ),
+      validator(
+        "query",
+        z.object({
+          afterSeq: z.coerce.number().int().nonnegative().optional(),
+          follow: z.enum(["true", "false"]).optional(),
+          stopWhenIdle: z.enum(["true", "false"]).optional(),
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        const query = c.req.valid("query")
+        await assertActiveProjectSession(sessionID)
+        const directory = Instance.directory
+        const port = await Plugin.openHarnessPort(sessionID)
+        const follow = query.follow !== "false"
+        const stopWhenIdle = query.stopWhenIdle === "true"
+        c.header("X-Accel-Buffering", "no")
+        c.header("X-Content-Type-Options", "nosniff")
+        return streamProjectSSE(c, directory, async (stream) => {
+          const ac = new AbortController()
+          stream.onAbort(() => ac.abort())
+          try {
+            for await (const frame of port.stream({
+              afterSeq: query.afterSeq ?? 0,
+              follow,
+              stopWhenIdle,
+              signal: ac.signal,
+            })) {
+              if (ac.signal.aborted) break
+              await stream.writeSSE({
+                event: frame.type,
+                data: JSON.stringify(frame),
+              })
+            }
+          } catch (error) {
+            if (!ac.signal.aborted) {
+              log.warn("harness live event stream failed", {
+                sessionID,
+                error: errorMessage(error),
+              })
+            }
+          } finally {
+            ac.abort()
+          }
+        })
+      },
+    )
+    .get(
       "/:sessionID",
       describeRoute({
         summary: "Get session",
@@ -1877,7 +1952,8 @@ export const SessionRoutes = lazy(() =>
         const body = c.req.valid("json")
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.fork")
-        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+        const port = await Plugin.openHarnessPort(sessionID)
+        const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
           ...(body.messageID ? { messageID: body.messageID } : {}),
@@ -1925,7 +2001,8 @@ export const SessionRoutes = lazy(() =>
         assertPublicSessionOperationAuthority(session, "session.abort")
         const peer = sessionAbortPeer(c.req.raw, sessionID, "session", parsedAbortBody.data.clearInbox)
         if (peer) return peer
-        await SessionHarnessDriver.open(session.id).submit({
+        const port = await Plugin.openHarnessPort(session.id)
+        await port.submit({
           type: "interrupt",
           submissionID: resolveRequestID(c),
           surface: "session",
@@ -2010,8 +2087,8 @@ export const SessionRoutes = lazy(() =>
         const receipt = await SessionContext.provide(session, () =>
           provideInitializedProjectExecution({
             directory: session.directory,
-            fn: () =>
-              SessionHarnessDriver.open(sessionID).submit({
+            fn: async () =>
+              (await Plugin.openHarnessPort(sessionID)).submit({
                 type: "compact",
                 model: { providerID: body.providerID, modelID: body.modelID },
                 auto: body.auto,
@@ -2059,7 +2136,8 @@ export const SessionRoutes = lazy(() =>
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         await assertActiveProjectSession(sessionID)
-        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+        const port = await Plugin.openHarnessPort(sessionID)
+        const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
           purpose: "side-chat",
@@ -2666,7 +2744,8 @@ export const SessionRoutes = lazy(() =>
           requestedAgentID: runtimeContract?.identity.agentID ?? overlaid.agent,
           config: await EffectiveConfig.effective({ sessionID }),
         })
-        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+        const port = await Plugin.openHarnessPort(sessionID)
+        const receipt = await port.submit({
           type: "steer",
           ...(body.requestID ? { submissionID: body.requestID, requestID: body.requestID } : {}),
           lane: body.lane,

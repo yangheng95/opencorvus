@@ -1,28 +1,15 @@
+import {
+  MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES,
+  MANIFEST_PTC_TOOL_NAMES,
+  type ManifestPtcMutationOnlyToolName,
+  type ManifestPtcToolName,
+} from "./tool-manifest"
+
 export const MAX_RPC_CALLS = 100
-export const PTC_MUTATION_ONLY_TOOL_NAMES = ["apply_patch", "edit", "write"] as const
-export const PTC_TOOL_NAMES = [
-  "read",
-  "glob",
-  "search_code",
-  "list",
-  "code_intel",
-  "todo",
-  "memory",
-  "webfetch",
-  "websearch",
-  "external_code_search",
-  "process",
-  "delegate_agent",
-  "artifact_search",
-  "artifact_read",
-  "work_artifact_inspect",
-  "get_continuous_goal",
-  "browser_observe",
-  "computer_discover",
-  "computer_observe",
-  ...PTC_MUTATION_ONLY_TOOL_NAMES,
-] as const
-export type PtcToolName = (typeof PTC_TOOL_NAMES)[number]
+export const PTC_MUTATION_ONLY_TOOL_NAMES: readonly ManifestPtcMutationOnlyToolName[] =
+  MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES
+export const PTC_TOOL_NAMES: readonly ManifestPtcToolName[] = MANIFEST_PTC_TOOL_NAMES
+export type PtcToolName = ManifestPtcToolName
 
 export type PtcToolSource = "builtin" | "mcp" | "extension"
 
@@ -42,7 +29,7 @@ export type SandboxOutcome =
 export type ScriptInput = {
   code: string
   deadlineAt: number
-  availableTools?: readonly PtcToolDescriptor[]
+  availableTools: readonly PtcToolDescriptor[]
 }
 export type WorkerMessage =
   | { kind: "stdout"; text: string }

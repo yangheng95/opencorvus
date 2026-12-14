@@ -21,7 +21,7 @@ import {
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
   foldCapabilityRevealReceipts,
-  matchesPermanentRegistryTool,
+  matchesPermanentBaseDefinition,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
   providerToolDefinitionTokens,
@@ -181,7 +181,7 @@ function assertRevealable(
   return descriptor
 }
 
-function hasExecutableGrant(
+export function hasExecutableCapabilityGrant(
   catalog: LiveCapabilityCatalog,
   harness: HarnessGrantSet | HarnessProjection,
   requested: CapabilityRef,
@@ -225,7 +225,7 @@ function assertExecutableGrant(
   executable: CapabilityRef,
   recovery: string,
 ): void {
-  if (hasExecutableGrant(catalog, harness, requested, executable)) return
+  if (hasExecutableCapabilityGrant(catalog, harness, requested, executable)) return
   const target = CapabilityRefCodec.encode(executable)
   throw new CapabilityRevealAuthorizationError(
     "execution_not_granted",
@@ -403,7 +403,7 @@ export function createCapabilityRevealOwner(input: {
           requestedRef.kind === "tool" &&
           requestedRef.source === "platform" &&
           requestedRef.owner_ref === "tool-registry"
-        if (!isPlatformRegistryTool && !matchesPermanentRegistryTool(input.baseDefinition, activation)) {
+        if (!isPlatformRegistryTool && !matchesPermanentBaseDefinition(input.baseDefinition, activation)) {
           assertCapabilityToolDefinitionBudget(CapabilityRefCodec.encode(requestedRef), definition)
         }
         return activation
@@ -437,11 +437,13 @@ export function createCapabilityRevealOwner(input: {
           const descriptor = exactLiveCapabilityDescriptor(catalog, result.ref)
           if (descriptor.behavior.kind === "unavailable") continue
           const executableRef = behaviorExecutableRef(descriptor)
+          const encodedExecutable = CapabilityRefCodec.encode(executableRef)
           if (executableRef.kind === "tool" && permanentNames.has(executableRef.local_ref)) continue
-          if (!hasExecutableGrant(catalog, harness, result.ref, executableRef)) continue
+          if (input.baseDefinition.providerExecutableRefs?.[executableRef.local_ref] === encodedExecutable) continue
+          if (!hasExecutableCapabilityGrant(catalog, harness, result.ref, executableRef)) continue
           try {
             const activation = await materializeRequestedRef(result.ref)
-            if (matchesPermanentRegistryTool(input.baseDefinition, activation)) continue
+            if (matchesPermanentBaseDefinition(input.baseDefinition, activation)) continue
             const trial = reduceCapabilityRevealCandidate({
               prior,
               activated: [...activated, activation],

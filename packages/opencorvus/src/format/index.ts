@@ -26,71 +26,95 @@ export namespace Format {
 
   const MAX_ENABLED_CACHE_ENTRIES = 128
 
+  type FormatInstanceState = {
+    config: Config.Info | undefined
+    enabled: Map<string, Map<string, boolean>>
+    inFlight: Map<string, Promise<boolean>>
+    formatters: Map<string, Formatter.Info>
+    byExtension: Map<string, Formatter.Info[]>
+    autoFormatOnToolWrite: boolean
+  }
+
+  function rebuildState(target: FormatInstanceState, cfg: Config.Info): void {
+    target.config = cfg
+    target.enabled.clear()
+    target.inFlight.clear()
+    target.formatters.clear()
+    target.byExtension.clear()
+
+    const hasExplicitActiveFormatter =
+      cfg.formatter !== false &&
+      cfg.formatter !== undefined &&
+      entries(cfg.formatter as Exclude<NonNullable<Config.Info["formatter"]>, false>).some(
+        ([, item]) => item.disabled !== true,
+      )
+    target.autoFormatOnToolWrite =
+      cfg.formatter === false
+        ? false
+        : cfg.auto_format_on_write !== undefined
+          ? cfg.auto_format_on_write
+          : hasExplicitActiveFormatter
+
+    if (cfg.formatter === false) {
+      log.info("all formatters are disabled")
+      return
+    }
+
+    for (const item of objectValues(Formatter as Record<string, Formatter.Info>)) {
+      target.formatters.set(item.name, item)
+    }
+    for (const [name, item] of entries(
+      (cfg.formatter ?? {}) as Exclude<NonNullable<Config.Info["formatter"]>, false>,
+    )) {
+      if (item.disabled) {
+        target.formatters.delete(name)
+        continue
+      }
+      const result = mergeDeep(
+        target.formatters.get(name) ?? {
+          name,
+          command: [],
+          extensions: [],
+          enabled: async () => true,
+        },
+        item,
+      ) as Formatter.Info
+
+      if (result.command.length === 0) continue
+
+      result.enabled = async () => true
+      result.name = name
+      target.formatters.set(name, result)
+    }
+
+    for (const item of target.formatters.values()) {
+      for (const ext of item.extensions) {
+        const normalized = ext.toLowerCase()
+        let bucket = target.byExtension.get(normalized)
+        if (!bucket) {
+          bucket = []
+          target.byExtension.set(normalized, bucket)
+        }
+        bucket.push(item)
+      }
+    }
+  }
+
   const state = createInstanceState(
-    async () => {
-      const enabled = new Map<string, Map<string, boolean>>()
-      const inFlight = new Map<string, Promise<boolean>>()
-      const byExtension = new Map<string, Formatter.Info[]>()
-      const cfg = await Config.get()
-
-      const formatters = new Map<string, Formatter.Info>()
-      if (cfg.formatter === false) {
-        log.info("all formatters are disabled")
-        return {
-          enabled,
-          inFlight,
-          formatters,
-          byExtension,
-        }
+    async (): Promise<FormatInstanceState> => {
+      const current: FormatInstanceState = {
+        config: undefined,
+        enabled: new Map<string, Map<string, boolean>>(),
+        inFlight: new Map<string, Promise<boolean>>(),
+        formatters: new Map<string, Formatter.Info>(),
+        byExtension: new Map<string, Formatter.Info[]>(),
+        autoFormatOnToolWrite: false,
       }
-
-      for (const item of objectValues(Formatter as Record<string, Formatter.Info>)) {
-        formatters.set(item.name, item)
-      }
-      for (const [name, item] of entries(
-        (cfg.formatter ?? {}) as Exclude<NonNullable<Config.Info["formatter"]>, false>,
-      )) {
-        if (item.disabled) {
-          formatters.delete(name)
-          continue
-        }
-        const result = mergeDeep(
-          formatters.get(name) ?? {
-            name,
-            command: [],
-            extensions: [],
-            enabled: async () => true,
-          },
-          item,
-        ) as Formatter.Info
-
-        if (result.command.length === 0) continue
-
-        result.enabled = async () => true
-        result.name = name
-        formatters.set(name, result)
-      }
-
-      for (const item of formatters.values()) {
-        for (const ext of item.extensions) {
-          const normalized = ext.toLowerCase()
-          let bucket = byExtension.get(normalized)
-          if (!bucket) {
-            bucket = []
-            byExtension.set(normalized, bucket)
-          }
-          bucket.push(item)
-        }
-      }
-
-      return {
-        enabled,
-        inFlight,
-        formatters,
-        byExtension,
-      }
+      rebuildState(current, await Config.get())
+      return current
     },
     async (current) => {
+      current.config = undefined
       current.enabled.clear()
       current.inFlight.clear()
       current.formatters.clear()
@@ -98,6 +122,15 @@ export namespace Format {
     },
     "format",
   )
+
+  async function currentState(): Promise<FormatInstanceState> {
+    const s = await state()
+    const cfg = await Config.get()
+    if (s.config !== cfg) {
+      rebuildState(s, cfg)
+    }
+    return s
+  }
 
   function authorityKey(authority: FormatterProcessAuthority) {
     return authority.kind === "task" ? `task:${authority.taskID}:${authority.cwd}` : `host:${authority.cwd}`
@@ -114,7 +147,7 @@ export namespace Format {
   }
 
   async function isEnabled(item: Formatter.Info, authority: FormatterProcessAuthority) {
-    const s = await state()
+    const s = await currentState()
     let statuses = s.enabled.get(item.name)
     if (!statuses) {
       statuses = new Map<string, boolean>()
@@ -145,7 +178,7 @@ export namespace Format {
   async function getFormatter(ext: string, authority: FormatterProcessAuthority) {
     const normalizedExt = ext.toLowerCase()
     if (!normalizedExt) return []
-    const candidates = (await state()).byExtension.get(normalizedExt)
+    const candidates = (await currentState()).byExtension.get(normalizedExt)
     if (!candidates || candidates.length === 0) return []
     const result: Formatter.Info[] = []
     for (const item of candidates) {
@@ -157,7 +190,7 @@ export namespace Format {
   }
 
   export async function status() {
-    const s = await state()
+    const s = await currentState()
     const authority = { kind: "host" as const, cwd: Instance.directory }
     const result: Status[] = []
     for (const formatter of s.formatters.values()) {
@@ -171,8 +204,17 @@ export namespace Format {
     return result
   }
 
+  export type FormatTrigger = "explicit" | "tool_write"
+
   /** Run matching formatters for `file`; returns `true` if at least one formatter executed. */
-  export async function file(file: string, authority: FormatterProcessAuthority): Promise<boolean> {
+  export async function file(
+    file: string,
+    authority: FormatterProcessAuthority,
+    options?: { trigger?: FormatTrigger },
+  ): Promise<boolean> {
+    if (options?.trigger === "tool_write" && !(await currentState()).autoFormatOnToolWrite) {
+      return false
+    }
     const ext = path.extname(file)
     const formatters = await getFormatter(ext, authority)
     if (formatters.length === 0) return false

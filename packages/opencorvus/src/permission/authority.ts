@@ -964,7 +964,7 @@ export namespace PermissionAuthority {
    * semantics). Never auto-admits destructive, credential-release, external,
    * network, out-of-workspace, raw/unparsed shell, or escalated requests; and
    * on hosts where shell filesystem isolation is degraded (e.g. Windows
-   * `windows-process-tree-only`), keeps non-read-only shell commands under
+   * `windows-restricted-token` in `workspace-write`), keeps non-read-only shell commands under
    * explicit operator approval.
    */
   export function isWorkspaceAutoAdmitted(

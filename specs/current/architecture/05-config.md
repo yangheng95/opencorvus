@@ -42,7 +42,7 @@ inline 和 managed 的覆盖语义保持。
 顶层：      $schema · logLevel · server · share · autoupdate · snapshot · watcher
            disabled_providers · enabled_providers · permission_mode
            provider · model · small_model · default_agent · agent · mcp ·
-           browser · computer · formatter · compaction · preview · terminal
+           browser · computer · formatter · auto_format_on_write · compaction · preview · terminal
            channel · command · skills · plugin · prompt · instructions ·
            username · locale · prompt_profile · runtime_templates · expert_squads
 

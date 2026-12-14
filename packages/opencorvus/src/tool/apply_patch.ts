@@ -104,9 +104,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             throw new Error(`apply_patch verification failed: Failed to read file to update: ${filePath}`)
           }
           const oldBytes = await taskFileHost.readFile(filePath)
-          if (FileTime.get(ctx.sessionID, filePath) !== undefined) {
-            FileTime.assert(ctx.sessionID, filePath, oldBytes)
-          }
+          FileTime.assert(ctx.sessionID, filePath, oldBytes)
 
           const oldContent = Patch.decodePatchSourceBytes(oldBytes)
           let newContent: string
@@ -142,9 +140,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           const oldBytes = await taskFileHost.readFile(filePath).catch((error) => {
             throw new Error(`apply_patch verification failed: ${error}`)
           })
-          if (FileTime.get(ctx.sessionID, filePath) !== undefined) {
-            FileTime.assert(ctx.sessionID, filePath, oldBytes)
-          }
+          FileTime.assert(ctx.sessionID, filePath, oldBytes)
           fileChanges.push({
             filePath,
             oldContent: oldBytes.toString("utf-8"),
@@ -288,7 +284,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
 
             if (edited) {
-              const formatted = await Format.file(edited, processAuthority)
+              const formatted = await Format.file(edited, processAuthority, { trigger: "tool_write" })
               const afterBytes = formatted || !submittedBytes ? await taskFileHost.readFile(edited) : submittedBytes
               const committed = afterBytes.toString("utf-8")
               formatting.push(formattingFeedback(edited, change.newContent, committed))

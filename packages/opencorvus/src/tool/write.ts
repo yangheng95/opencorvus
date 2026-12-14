@@ -102,7 +102,7 @@ export const WriteTool = Tool.define("write", {
         let afterBytes: Uint8Array
         let contentNew: string
         try {
-          const formatted = await Format.file(filepath, processAuthority)
+          const formatted = await Format.file(filepath, processAuthority, { trigger: "tool_write" })
           if (formatted) {
             afterBytes = await files.readFile(filepath)
             contentNew = Buffer.from(afterBytes).toString("utf8")

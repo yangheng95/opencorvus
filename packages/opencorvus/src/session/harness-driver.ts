@@ -31,6 +31,7 @@ import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
 import { Message } from "./message"
+import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt"
 import { SessionStatus } from "./status"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
@@ -113,6 +114,49 @@ export namespace SessionHarnessDriver {
               parts,
             }
             if (op.wait === false && op.noReply !== true) {
+              const sessionBusy =
+                SessionInbox.isSessionActive(sessionID) ||
+                SessionStatus.isActive(sessionID) ||
+                hasActiveAsyncUserTurn(sessionID)
+              const canRouteThroughInbox =
+                sessionBusy &&
+                !op.messageID &&
+                !op.tools &&
+                op.includeMcpTools === undefined &&
+                !op.format &&
+                !op.byteMaterializationProjectID
+              if (canRouteThroughInbox) {
+                const inboxParts = parts as Parameters<typeof SessionInboxRunner.enqueueAndWake>[0]["parts"]
+                const enqueued = SessionInboxRunner.enqueueAndWake({
+                  sessionID,
+                  directory: session.directory,
+                  requestID: submissionID,
+                  lane: "next_turn",
+                  sourceKind: "user",
+                  author: op.author ?? "user",
+                  agent: op.agent ?? "coding",
+                  ...(op.model ? { model: op.model } : {}),
+                  parts: inboxParts,
+                  ...(op.extra ? { metadata: op.extra } : {}),
+                  wakeup: true,
+                })
+                return {
+                  submissionID,
+                  sessionID,
+                  opType: op.type,
+                  acceptedAt,
+                  latestSeq: SessionEventLog.latestSeq(sessionID),
+                  detail: {
+                    queuedInInbox: true,
+                    itemID: enqueued.item.id,
+                    lane: enqueued.item.lane,
+                    revision: enqueued.view.revision,
+                    position: enqueued.position,
+                    deduplicated: enqueued.deduplicated,
+                    pending: true,
+                  },
+                }
+              }
               const persisted = await SessionPrompt.prompt(
                 {
                   ...promptInput,
@@ -673,6 +717,7 @@ export namespace SessionHarnessDriver {
           latestSeq: SessionEventLog.latestSeq(sessionID),
           busy: SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
           pendingInboxCount: inbox.nextStep.length + inbox.nextTurn.length,
+          pendingDirectMessageCount: MessageStore.pendingInputCount(sessionID),
           activeBackgroundProcesses,
           activePersistentShells,
           managedSubagents,
