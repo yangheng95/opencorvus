@@ -4347,6 +4347,9 @@ keeps the growing block out of the completed block cache.
 Ordinary links can wrap within their cell. Plain inline code in body cells
 can break at path, extension and fragment separators. Unbroken identifiers
 retain their intrinsic width. Original text and destinations remain intact.
+Short inline identifiers without explicit break opportunities and emphasized
+amounts in right- or center-aligned cells stay together at ordinary spaces and
+hyphens. Longer phrases retain wrapping and the table owns horizontal overflow.
 A bare inline HTML line break in a table cell is rendered as a Markdown break.
 Code spans, escaped text and tags with attributes retain their literal content.
 Cells align at the top so multiline rows remain easy to follow across columns.

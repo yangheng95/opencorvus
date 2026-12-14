@@ -425,6 +425,22 @@ a[data-api-resource-url][aria-busy="true"] {
 .msg-text table code {
   overflow-wrap: normal;
 }
+/* Hyphens and spaces are ordinary line breaks, even with overflow-wrap:
+   normal. Let short identifiers and emphasized amounts size the column as
+   a unit. Longer phrases can wrap, and paths keep their explicit breaks. */
+:is(.md-content, .msg-text) td > code:not(:has(wbr, a)),
+:is(.md-content, .msg-text) td:is([align="right"], [align="center"]) > strong {
+  display: inline-block;
+  inline-size: max-content;
+  min-inline-size: min-content;
+  max-inline-size: 16ch;
+}
+:is(.md-content, .msg-text) td {
+  text-wrap: pretty;
+}
+:is(.md-content, .msg-text) td:is([align="right"], [align="center"]) {
+  text-wrap: balance;
+}
 .md-content table:focus-visible,
 .msg-text table:focus-visible {
   outline: var(--oc-border-width) solid var(--accent);
