@@ -14,6 +14,8 @@ import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "./exter
 import type { Message } from "../session/message"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
+import { requireRuntimePackage } from "../runtime/package-require"
+import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from "../session/model-image-pixel-summary"
 import { redactInlinePayloads } from "../util/inline-base64"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
@@ -142,8 +144,14 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 }
 
 const READ_TOOL_DESCRIPTION = DESCRIPTION
+const imageEdge = z.number().int().min(0).max(1000)
+const imageRegion = z.object({
+  x1: imageEdge, y1: imageEdge, x2: imageEdge, y2: imageEdge,
+  zoom: z.number().int().positive().max(MAX_MODEL_IMAGE_INPUT_DIMENSION).optional(),
+}).describe("Detail of oriented original image, 0..1000 per axis, top-left to bottom-right. Optional integer zoom.").optional()
 const BatchReadFileEntry = z.object({
   filePath: z.string().describe("File or dir path"),
+  imageRegion,
   offset: z.coerce.number().int().min(1).describe("1-based start line/entry").optional(),
   column: z.coerce
     .number()
@@ -157,6 +165,7 @@ const BatchReadFileEntry = z.object({
 
 const ReadToolParameters = z.object({
   filePath: z.string().describe("Single path (use `filePath` or `files`)").optional(),
+  imageRegion,
   files: z
     .array(z.union([z.string().min(1), BatchReadFileEntry]))
     .min(1)
@@ -233,11 +242,63 @@ async function readAttachmentReference(ctx: Tool.Context, location: ReturnType<t
   return stored
 }
 
+type ImageRegion = NonNullable<z.infer<typeof imageRegion>>
+
+function checkImageRegion(input: {
+  imageRegion?: ImageRegion
+  asAttachment?: boolean
+  offset?: number
+  column?: number
+  limit?: number
+}) {
+  const region = input.imageRegion
+  if (!region) return
+  if (input.asAttachment || input.offset !== undefined || input.column !== undefined || input.limit !== undefined)
+    throw new Error("imageRegion requires an image read without asAttachment or text pagination.")
+  if (region.x2 <= region.x1 || region.y2 <= region.y1)
+    throw new Error("imageRegion requires x1 < x2 and y1 < y2 on the oriented image.")
+}
+
+async function readImageRegion(ctx: Tool.Context, source: AttachmentStore.Reference, bytes: Buffer, region: ImageRegion) {
+  const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+  const image = sharp(bytes, { failOn: "error", pages: 1 })
+  const { width: sourceWidth, height: sourceHeight } = (await image.metadata()).autoOrient
+  const left = Math.floor(sourceWidth * region.x1 / 1000)
+  const top = Math.floor(sourceHeight * region.y1 / 1000)
+  const width = Math.ceil(sourceWidth * region.x2 / 1000) - left
+  const height = Math.ceil(sourceHeight * region.y2 / 1000) - top
+  const zoom = region.zoom ?? 1
+  const target = modelImageInputTargetDimensions({ width: width * zoom, height: height * zoom })
+  const view = image.autoOrient().extract({ left, top, width, height })
+  if (target.width !== width || target.height !== height) {
+    view.resize(target.width, target.height, {
+      fit: "fill",
+      kernel: target.width >= width && target.height >= height ? "nearest" : "lanczos3",
+    })
+  }
+  const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
+  ctx.abort.throwIfAborted()
+  const filename = path.parse(source.filename ?? AttachmentStore.displayFilename(source)).name + `.region-${left}-${top}-${width}x${height}.png`
+  const detail = await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, data, "image/png", filename)
+  const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${info.width}x${info.height}.`
+  return {
+    preview,
+    output: `${preview} Original: ${source.url}`,
+    source,
+    facts: {
+      source,
+      imageRegion: { sourceWidth, sourceHeight, left, top, width, height, outputWidth: info.width, outputHeight: info.height, detail },
+    },
+    attachment: { type: "file" as const, mime: detail.mime, filename: detail.filename, url: detail.url },
+  }
+}
+
 async function readSnapshot(ctx: Tool.Context, input: {
   files: ReturnType<typeof executionFiles>
   filepath: string
   size: number
   original?: AttachmentStore.Reference
+  imageRegion?: ImageRegion
   column?: number
   asAttachment?: boolean
 }) {
@@ -249,6 +310,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   )
   // SVG and FlatBuffers schemas (.fbs) retain their text windows.
   const isImage = mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
+  if (input.imageRegion && !isImage) throw new Error("imageRegion requires a raster image file.")
   if (!office && !asAttachment && !isImage && mediaType !== "application/pdf") return
   if (input.column !== undefined) throw new Error("Column is only available for text files")
   const inputLimit = office?.limits.inputBytes
@@ -264,6 +326,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
     mime,
     original ? (original.filename ?? AttachmentStore.displayFilename(original)) : path.basename(filepath),
   )
+  if (input.imageRegion) return readImageRegion(ctx, source, bytes, input.imageRegion)
   if (!office && !asAttachment) {
     const preview = `${isImage ? "Image" : "PDF"} read successfully`
     return {
@@ -305,6 +368,7 @@ export const ReadTool = Tool.define("read", {
       throw new Error("Either `filePath` or `files` (non-empty array) is required.")
     }
     if (hasBatch) {
+      if (params.imageRegion) throw new Error("Specify imageRegion per entry in files.")
       if (params.asAttachment) {
         throw new Error("`asAttachment` is only supported with single `filePath`, not batch `files`.")
       }
@@ -314,6 +378,7 @@ export const ReadTool = Tool.define("read", {
       const entries = params.files!.map((entry): z.infer<typeof BatchReadFileEntry> =>
         typeof entry === "string" ? { filePath: entry } : entry,
       )
+      entries.forEach(checkImageRegion)
       const fsAdapter = executionFiles(ctx)
       const sections: string[] = []
       const revisions: string[] = []
@@ -321,6 +386,7 @@ export const ReadTool = Tool.define("read", {
       const sources: ReturnType<typeof fileSource>[] = []
       const snapshots: Array<{ index: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
+      let firstTitle = ""
       let remainingBytes = MAX_TEXT_FILE_PAGE_BYTES
       let remainingLines = DEFAULT_READ_LIMIT
       let totalReadLines = 0
@@ -359,8 +425,14 @@ export const ReadTool = Tool.define("read", {
         const entryMaxBytes = Math.max(1024, Math.floor(remainingBytes / remainingCount))
         const entryLineBudget = Math.max(20, Math.floor(remainingLines / remainingCount))
         const effectiveLimit = entry.limit !== undefined ? Math.min(entry.limit, entryLineBudget) : entryLineBudget
+        const original = await readAttachmentReference(ctx, viaAttachment)
+        const entryTitle = original
+          ? (original.filename ?? AttachmentStore.displayFilename(original))
+          : path.relative(Instance.worktree, filepath)
+        if (idx === 0) firstTitle = entryTitle
 
         if (stat.isDirectory()) {
+          if (entry.imageRegion) throw new Error("imageRegion requires a raster image file.")
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
           const { output: block, sliced, total, truncated } = await readDirectoryPage(
             entryFiles, filepath, entry.offset ?? 1, effectiveLimit,
@@ -371,16 +443,12 @@ export const ReadTool = Tool.define("read", {
           remainingLines = Math.max(20, remainingLines - sliced.length)
           remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
           sections.push(block)
-          previewParts.push(`${path.relative(Instance.worktree, filepath)}/ (${sliced.length}/${total})`)
+          previewParts.push(`${entryTitle}/ (${sliced.length}/${total})`)
           continue
         }
 
-        const original = await readAttachmentReference(ctx, viaAttachment)
-        const entryTitle = original
-          ? (original.filename ?? AttachmentStore.displayFilename(original))
-          : path.relative(Instance.worktree, filepath)
         const snapshot = await readSnapshot(ctx, {
-          files: entryFiles, filepath, size: stat.size, original, column: entry.column,
+          files: entryFiles, filepath, size: stat.size, original, column: entry.column, imageRegion: entry.imageRegion,
         })
         if (snapshot) {
           snapshots.push({ index: idx, ...(snapshot.facts ?? { source: snapshot.source }) })
@@ -429,8 +497,7 @@ export const ReadTool = Tool.define("read", {
         )
       }
 
-      const firstRel = path.relative(Instance.worktree, path.isAbsolute(entries[0]!.filePath) ? entries[0]!.filePath : path.resolve(Instance.directory, entries[0]!.filePath))
-      const title = entries.length === 1 ? firstRel : `${entries.length} files (${firstRel}, ...)`
+      const title = entries.length === 1 ? firstTitle : `${entries.length} files (${firstTitle}, ...)`
       const preview = previewParts.slice(0, 10).join("\n")
       return {
         title,
@@ -451,6 +518,7 @@ export const ReadTool = Tool.define("read", {
       }
     }
 
+    checkImageRegion(params)
     let filepath = params.filePath!
     const viaAttachment = resolveAttachmentPath(filepath)
     if (viaAttachment !== undefined) {
@@ -498,6 +566,7 @@ export const ReadTool = Tool.define("read", {
     }
 
     if (stat.isDirectory()) {
+      if (params.imageRegion) throw new Error("imageRegion requires a raster image file.")
       if (params.column !== undefined) throw new Error("Column is only available for text files")
       const offset = params.offset ?? 1
       const { output, sliced, total, truncated } = await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_READ_LIMIT)
@@ -523,7 +592,7 @@ export const ReadTool = Tool.define("read", {
       ...(viaAttachment ? { origin: "attachment" as const } : {}),
     }
     const snapshot = await readSnapshot(ctx, {
-      files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment,
+      files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment, imageRegion: params.imageRegion,
     })
     if (snapshot) {
       return {

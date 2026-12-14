@@ -765,8 +765,15 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   普通 read 对当前 profile 目录中三种 Office MIME 的项目文件，在既有路径授权与 executionFiles 下读取，
   单个 filePath 和批量 files 使用相同的文件快照逻辑。files 接受 1–16 个项目内路径字符串或
   带 filePath 的窗口对象，按输入顺序处理文本、目录、图片、PDF 和 Office。metadata.snapshots
-  记录每个二进制来源及从零起的输入下标，图片和 PDF 按序作为附件返回。文本与目录共享窗口预算，
-  纯二进制批次的行数为零。外部路径和 asAttachment 继续使用单文件请求。Office 文件
+  记录每个二进制来源及从零起的输入下标，图片和 PDF 按序作为附件返回。批次标题的首项使用
+  同一次读取解析的展示名，附件按当前会话文件身份命名。文本与目录共享窗口预算，
+  纯二进制批次的行数为零。外部路径和 asAttachment 继续使用单文件请求。
+  位图的单件读取与批量条目均可指定 imageRegion。x1、y1、x2、y2 为校正方向后
+  完整原图从左上到右下的整数千分坐标，向外取整至原像素边界。zoom 默认 1，
+  整数放大使用最近邻，输出受模型图像尺寸与像素上限约束。按原顺序返回独立的
+  PNG 局部图，source 保留原件身份，imageRegion 记录原始尺寸、像素选区、输出尺寸
+  及 detail 引用。局部图与 asAttachment、文本分页互斥。普通读图仍返回原件。
+  Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
   该快照不解码、不验证、不修改源文件，不作为 Provider 媒体附件投影；模型可自行用返回的规范引用调用既有 inspect。

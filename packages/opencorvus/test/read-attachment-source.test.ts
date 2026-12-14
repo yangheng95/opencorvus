@@ -4,6 +4,7 @@ import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { Instance } from "../src/project/instance"
+import { requireRuntimePackage } from "../src/runtime/package-require"
 import { Session } from "../src/session"
 import { Message } from "../src/session/message"
 import { AttachmentStore } from "../src/storage/attachment-store"
@@ -218,6 +219,71 @@ test("text read source excerpts carry the existing redacted preview and exact em
   } })
 }, 30_000)
 
+test("image region reads use the oriented original and return ordered, independently readable details", async () => {
+  await using project = await memoryProject("read-image-region")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
+    const reader = await ReadTool.init(), ctx = await context()
+    const data = Buffer.from([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
+      13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    ])
+    const bytes = await sharp(data, { raw: { width: 4, height: 2, channels: 3 } })
+      .withMetadata({ orientation: 6 }).png().toBuffer()
+    const projectID = Instance.project.id
+    const source = await AttachmentStore.write(projectID, bytes, "image/png", "图.png")
+    const imageRegion = { x1: 0, y1: 0, x2: 500, y2: 500, zoom: 3 }
+    const detail = await reader.execute({ filePath: source.url, imageRegion }, ctx)
+    const file = detail.attachments![0]!
+    expect(detail.metadata).toMatchObject({
+      readType: "binary", source, imageRegion: {
+        sourceWidth: 2, sourceHeight: 4, left: 0, top: 0, width: 1, height: 2, outputWidth: 3, outputHeight: 6,
+        detail: { url: file.url, mime: "image/png", filename: "图.region-0-0-1x2.png" },
+      },
+    })
+    const pixels = await AttachmentStore.readVerifiedReference({ projectID, url: file.url, mime: file.mime })
+    expect(await sharp(pixels.bytes).raw().toBuffer()).toEqual(Buffer.concat([
+      Buffer.alloc(27, Buffer.from([13, 14, 15])), Buffer.alloc(27, Buffer.from([16, 17, 18])),
+    ]))
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: source.url, mime: source.mime })).bytes).toEqual(bytes)
+    await fs.writeFile(path.join(project.path, "图.png"), bytes)
+    const batch = await reader.execute({ files: [
+      { filePath: "图.png", imageRegion: { x1: 501, y1: 751, x2: 999, y2: 999 } },
+      source.url, { filePath: source.url, imageRegion },
+    ] }, ctx)
+    expect(batch.metadata).toMatchObject({ snapshots: [
+      { index: 0, source, imageRegion: { left: 1, top: 3, width: 1, height: 1, outputWidth: 1, outputHeight: 1 } },
+      { index: 1, source }, { index: 2, source, imageRegion: { detail: { url: file.url } } },
+    ] })
+    const first = batch.attachments![0]!
+    const corner = await AttachmentStore.readVerifiedReference({ projectID, url: first.url, mime: first.mime })
+    expect(await sharp(corner.bytes).raw().toBuffer()).toEqual(Buffer.from([10, 11, 12]))
+    expect(batch.attachments?.map(item => item.url)).toEqual([corner.reference.url, source.url, file.url])
+    const capped = await reader.execute({
+      filePath: source.url, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 500, zoom: 1000 },
+    }, ctx)
+    expect(capped.metadata).toMatchObject({ imageRegion: { outputWidth: 1024, outputHeight: 1024 } })
+  } })
+}, 30_000)
+
+test("image regions require ordered bounds on an image and a dedicated read window", async () => {
+  await using project = await memoryProject("read-image-region-arguments")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), ctx = await context()
+    const imageRegion = { x1: 0, y1: 100, x2: 500, y2: 500 }
+    const filePath = "目录.txt"
+    await fs.writeFile(path.join(project.path, filePath), "text")
+    await expect(reader.execute({ filePath, imageRegion }, ctx)).rejects.toThrow("imageRegion requires a raster image file.")
+    await expect(reader.execute({ files: [{ filePath, imageRegion: { ...imageRegion, y2: 100 } }] }, ctx))
+      .rejects.toThrow("imageRegion requires x1 < x2 and y1 < y2 on the oriented image.")
+    await expect(reader.execute({ filePath, imageRegion, asAttachment: true }, ctx))
+      .rejects.toThrow("imageRegion requires an image read without asAttachment or text pagination.")
+    await expect(reader.execute({ files: [{ filePath, imageRegion, offset: 1 }] }, ctx))
+      .rejects.toThrow("imageRegion requires an image read without asAttachment or text pagination.")
+    await expect(reader.execute({ files: [filePath], imageRegion }, ctx)).rejects.toThrow("Specify imageRegion per entry in files.")
+  } })
+}, 30_000)
+
 test("mixed workspace reads keep Office snapshots, ordered image bytes, text and directory windows", async () => {
   await using project = await memoryProject("mixed-read-snapshots")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -307,6 +373,8 @@ test("read preserves the upload name for each source while identical bytes retai
       attachments: [{ filename: renamed.filename, url: image.url }],
     })
     const batch = await reader.execute({ files: [sheet.url, image.url] }, ctx)
+    expect(batch.title).toBe(`2 files (${csv.filename}, ...)`)
+    expect((await reader.execute({ files: [image.url] }, ctx)).title).toBe(renamed.filename)
     expect(batch.sources?.map(source => source.title)).toEqual([csv.filename, renamed.filename])
     expect(batch.sources?.[1]?.sourceId).toBe(single.sources![0].sourceId)
     expect(batch.attachments).toEqual(single.attachments)
