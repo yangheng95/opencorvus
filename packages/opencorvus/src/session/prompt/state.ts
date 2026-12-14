@@ -205,10 +205,10 @@ export namespace SessionPromptState {
 
   type StartAdmission =
     | { type: "owner"; abort: AbortSignal }
-    | { type: "local" }
+    | { type: "local"; authority: SessionPromptOwner.Authority }
     | { type: "peer"; authority: SessionPromptOwner.Authority }
 
-  function admitStart(sessionID: string, directory?: string): StartAdmission {
+  function admitStart(sessionID: string, directory?: string, drainInbox?: boolean): StartAdmission {
     if (processSettlementGate) throw new Error("Cannot start a Session prompt during runtime settlement")
     const priorCancellation = cancellationReceipts.get(sessionID)
     if (priorCancellation?.outcome === "succeeded" && !priorCancellation.settlementRequired) {
@@ -222,7 +222,7 @@ export namespace SessionPromptState {
     if (priorCancellation?.settlementRequired) throw new BusyError(sessionID)
     const existing = existingStateEntryBySessionID(sessionID)?.promptState[sessionID]
     if (existing?.terminating) throw new BusyError(sessionID)
-    if (existing) return { type: "local" }
+    if (existing) return { type: "local", authority: existing.durableOwner }
     if (promptStartReservations.has(sessionID) || promptSettlementReservations.has(sessionID)) {
       throw new BusyError(sessionID)
     }
@@ -231,6 +231,7 @@ export namespace SessionPromptState {
       sessionID,
       projectID: Instance.project.id,
       directory: key,
+      drainInbox,
       preflight: promptOwnerCapture.getStore()?.preflight,
     })
     if (!durableAdmission.acquired) {
@@ -468,6 +469,7 @@ export namespace SessionPromptState {
     sessionID: string
     directory: string
     resumeExisting: boolean
+    drainInbox?: boolean
     resultMode: ResultMode
     replyToMessageID?: string
     summaryControlID?: string
@@ -477,7 +479,7 @@ export namespace SessionPromptState {
         startedOwner: boolean
         firstResult: Promise<Message.WithParts>
       }
-    | { peerOwner: SessionPromptOwner.Authority }
+    | { existingOwner: SessionPromptOwner.Authority }
   > {
     while (true) {
       const match = existingStateEntryForSession(input.sessionID, input.directory).promptState?.[input.sessionID]
@@ -497,8 +499,10 @@ export namespace SessionPromptState {
         continue
       }
       if (!input.resumeExisting) {
-        const admission = admitStart(input.sessionID, input.directory)
-        if (admission.type === "peer") return { peerOwner: admission.authority }
+        const admission = admitStart(input.sessionID, input.directory, input.drainInbox)
+        if (admission.type === "peer" || (input.drainInbox && admission.type === "local")) {
+          return { existingOwner: admission.authority }
+        }
         const abort = admission.type === "owner" ? admission.abort : undefined
         return {
           abort,

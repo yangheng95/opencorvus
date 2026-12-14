@@ -5,6 +5,7 @@ import { Instance } from "../../src/project/instance"
 import { currentRuntimeProcessOccurrence } from "../../src/runtime/process-occurrence"
 import { Session } from "../../src/session"
 import { SessionControl } from "../../src/session/control"
+import { SessionPrompt } from "../../src/session/prompt"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionPromptOwnerTable } from "../../src/session/session.sql"
@@ -169,6 +170,7 @@ test("prompt owner acquisition reobserves a changed exact authority before decid
         observed: [first.generation, second.generation],
         current: second,
       })
+      expect(await SessionPrompt.drainInbox(session.id)).toBe("handed_off")
     },
   })
 }, 30_000)

@@ -12,6 +12,7 @@ import { settleInboxOnLoopExit } from "@/session/conversation-turn-adapter"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
+import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { holdPromptOwner } from "../fixture/session-prompt-owner"
@@ -189,6 +190,38 @@ test("following a waking steer covers startup and standby through the final assi
     }
   })
 }, 90_000)
+
+test("a competing drain hands off to the exact local owner and a fresh owner takes the queued revision", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Contended start" })
+      const sessionID = session.id
+      const input = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "pending" }] })
+      const owner = SessionPromptState.start(sessionID, project.path)!
+      try {
+        expect(await SessionPrompt.drainInbox(sessionID)).toBe("handed_off")
+        expect(SessionPromptState.promptOwner(sessionID)).toBe(owner)
+      } finally {
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+      const started = SessionPromptOwner.acquire({
+        sessionID, projectID: session.projectID, directory: session.directory, drainInbox: true,
+      })
+      if (!started.acquired) throw new Error("Expected a new inbox owner")
+      try {
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({
+          generation: started.authority.generation, inbox_wake_seq: input.view.revision,
+        })
+        const batch = SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: started.authority.generation })
+        expect(batch?.claim.items).toEqual([input.item])
+      } finally {
+        SessionPromptOwner.release(started.authority)
+      }
+    },
+  })
+})
 
 test("an old wake stops at its submitted revision and cannot follow a new owner", async () => {
   await using project = await memoryProject()

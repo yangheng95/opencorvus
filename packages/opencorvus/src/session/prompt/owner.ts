@@ -4,7 +4,7 @@ import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, and, desc, eq, exists, gt, inArray, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
+import { MessageTable, SessionControlRecordTable, SessionInboxEventTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
 import { MissionProcessRecoveryWakeReason } from "../mission-process-recovery-schema"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
@@ -147,6 +147,12 @@ export namespace SessionPromptOwner {
 
   function observeAuthority(authority: Authority) {
     return (ownerObservationForTest ?? observation)(authority)
+  }
+
+  export function livePeer(sessionID: string) {
+    const authority = current(sessionID)
+    if (!authority || ownedByProcess(authority, currentRuntimeProcessOccurrence())) return
+    if (observeAuthority(authority) !== "dead_or_reused") return authority
   }
 
   export function observeCurrent(sessionID: string): ObservedAuthority | undefined {
@@ -359,6 +365,7 @@ export namespace SessionPromptOwner {
     sessionID: string
     projectID: string
     directory: string
+    drainInbox?: boolean
     preflight?: (db: Database.TxOrDb) => void
   }): Admission {
     const owner = currentRuntimeProcessOccurrence()
@@ -430,7 +437,13 @@ export namespace SessionPromptOwner {
           owner_process_instance_id: owner.processInstanceID,
           owner_occurrence_id: owner.occurrenceID,
           time_acquired: Date.now(),
-          inbox_wake_seq: 0,
+          // A queue wake may have committed before any owner existed. Publish
+          // acceptance together with this generation, before the first message.
+          inbox_wake_seq: input.drainInbox
+            ? db.select({ seq: SessionInboxEventTable.seq }).from(SessionInboxEventTable)
+                .where(eq(SessionInboxEventTable.session_id, input.sessionID))
+                .orderBy(desc(SessionInboxEventTable.seq)).limit(1).get()?.seq ?? 0
+            : 0,
         }
         db.insert(SessionPromptOwnerTable).values(authority).run()
         return { acquired: true as const, authority }

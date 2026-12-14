@@ -36,6 +36,7 @@ export namespace SessionPrompt {
 
   export const LoopInput = z.lazy(() => SessionLoop.LoopInput)
   export const loop = (...args: Parameters<typeof SessionLoop.loop>) => SessionLoop.loop(...args)
+  export const drainInbox = (...args: Parameters<typeof SessionLoop.drainInbox>) => SessionLoop.drainInbox(...args)
   export const resolveTools = (...args: Parameters<typeof SessionLoop.resolveTools>) => SessionLoop.resolveTools(...args)
   export const createStructuredOutputTool = (...args: Parameters<typeof SessionLoop.createStructuredOutputTool>) => SessionLoop.createStructuredOutputTool(...args)
   export const setSessionRuntimeContract = (...args: Parameters<typeof SessionLoop.setSessionRuntimeContract>) => SessionLoop.setSessionRuntimeContract(...args)

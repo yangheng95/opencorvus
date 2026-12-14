@@ -1393,7 +1393,17 @@ export namespace SessionLoop {
     }
   }
 
-  export const loop = fn(LoopInput, async (input) => {
+  export const loop = fn(LoopInput, (input) => runLoop(input))
+
+  /** Queue drivers need one owner to execute the work, not a reply attachment. */
+  export function drainInbox(sessionID: string, resumeFrom?: string) {
+    return runLoop({ sessionID, resume_mission_from: resumeFrom }, true)
+  }
+
+  type LoopRequest = z.infer<typeof LoopInput>
+  function runLoop(input: LoopRequest): Promise<Message.WithParts>
+  function runLoop(input: LoopRequest, drainInbox: true): Promise<Message.WithParts | "handed_off">
+  async function runLoop(input: LoopRequest, drainInbox = false) {
     const { sessionID, resume_existing } = input
     const resultMode = input.result_mode ?? "reply"
     if (resultMode === "summary" && (!input.summary_source_message_id || !input.summary_control_id)) {
@@ -1403,20 +1413,22 @@ export namespace SessionLoop {
     const directory = session.directory
     assertSessionLoopRuntimeContract(SessionRuntimeContractStore.get(sessionID), `SessionLoop session ${sessionID}`)
 
-    let admitted: Exclude<Awaited<ReturnType<typeof enterLoop>>, { peerOwner: SessionPromptOwner.Authority }>
+    let admitted: Exclude<Awaited<ReturnType<typeof enterLoop>>, { existingOwner: SessionPromptOwner.Authority }>
     while (true) {
       const candidate = await enterLoop({
         sessionID,
         directory,
         resumeExisting: resume_existing === true,
+        drainInbox,
         resultMode,
         replyToMessageID: input.reply_to_message_id,
         summaryControlID: input.summary_control_id,
       })
-      if (!("peerOwner" in candidate)) {
+      if (!("existingOwner" in candidate)) {
         admitted = candidate
         break
       }
+      if (drainInbox) return "handed_off" as const
       if (resume_existing) {
         throw new SessionPromptLoopFinishedError(sessionID)
       }
@@ -1427,7 +1439,7 @@ export namespace SessionLoop {
         summarySourceMessageID: input.summary_source_message_id,
         summaryControlID: input.summary_control_id,
         retryFailedReply: input.retry_failed_reply === true,
-        authority: candidate.peerOwner,
+        authority: candidate.existingOwner,
       })
       if (joined.type === "result") return joined.message
     }
@@ -2351,7 +2363,7 @@ export namespace SessionLoop {
     })
 
     return firstResult
-  })
+  }
 
   function waitForUserMessage(
     sessionID: string,

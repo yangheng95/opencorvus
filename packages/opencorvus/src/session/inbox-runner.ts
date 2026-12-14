@@ -25,8 +25,7 @@ export namespace SessionInboxRunner {
     if (activeDrains.has(sessionID)) return true
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID)) return false
     // A peer may have accepted the wake but not yet created an assistant row.
-    const peer = SessionPromptOwner.current(sessionID)
-    return Boolean(peer?.inbox_wake_seq && SessionPromptOwner.observation(peer) !== "dead_or_reused")
+    return Boolean(SessionPromptOwner.livePeer(sessionID)?.inbox_wake_seq)
   }
 
   /**
@@ -97,20 +96,16 @@ export namespace SessionInboxRunner {
           signal: reservation.signal,
           fn: async () => {
             while (!reservation.signal.aborted) {
-              await SessionPrompt.withPromptOwnerCapture(
+              const result = await SessionPrompt.withPromptOwnerCapture(
                 sessionID,
                 (owner) => {
                   cancellationBridge.captureOwner(owner)
                   // Submissions before the first owner arrived belong to this run.
                   SessionInbox.clearPostCancelWakeLatch(sessionID)
                 },
-                () =>
-                  SessionPrompt.loop({
-                    sessionID,
-                    resume_existing: false,
-                    resume_mission_from: resumeFrom,
-                  }),
+                () => SessionPrompt.drainInbox(sessionID, resumeFrom),
               )
+              if (result === "handed_off") return
               if (!SessionInbox.hasPending(sessionID) && !MessageStore.hasPendingInput(sessionID)) break
             }
           },
@@ -156,8 +151,7 @@ export namespace SessionInboxRunner {
         // A closing owner cannot consume a standby notification. Replay on release.
         SessionInbox.latchPostCancelWake(sessionID)
       } else if (phase === "absent") {
-        const peer = SessionPromptOwner.observeCurrent(sessionID)
-        if (!peer || peer.observation === "dead_or_reused") scheduleDrain(sessionID, directory)
+        if (!SessionPromptOwner.livePeer(sessionID)) scheduleDrain(sessionID, directory)
       } else {
         const owner = SessionPromptState.promptOwner(sessionID)
         if (owner) SessionStatus.markContinuingPromptGeneration(sessionID, owner)
