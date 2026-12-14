@@ -25,6 +25,53 @@ export async function configureIsolatedTabViewport(
   return viewport
 }
 
+// One selection per browser session. A popup belongs to its opener, even
+// when another tab is selected before the popup event arrives.
+export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
+  private readonly pages = new Map<string, T>()
+  private selected?: T
+
+  constructor(private readonly onSelect: (tab: T) => void) {}
+
+  get activeId() { return this.selected?.tabId }
+  get size() { return this.pages.size }
+  get(id: string) { return this.pages.get(id) }
+  values() { return this.pages.values() }
+
+  detachAll() {
+    const tabs = [...this.pages.values()]
+    this.pages.clear()
+    this.selected = undefined
+    return tabs
+  }
+
+  select(tab: T) {
+    if (this.get(tab.tabId) !== tab) throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "The selected tab closed.")
+    if (tab === this.selected) return
+    this.selected = tab
+    this.onSelect(tab)
+  }
+
+  add(tab: T) {
+    this.pages.set(tab.tabId, tab)
+    if (!tab.openerTabId || tab.openerTabId === this.activeId) this.select(tab)
+  }
+
+  remove(tab: T) {
+    if (this.get(tab.tabId) !== tab) return "stale"
+    this.pages.delete(tab.tabId)
+    if (this.selected !== tab) return "background"
+    const opener = tab.openerTabId && this.get(tab.openerTabId)
+    const next = opener || this.pages.values().next().value
+    if (!next) {
+      this.selected = undefined
+      return "empty"
+    }
+    this.select(next)
+    return "selected"
+  }
+}
+
 // A cancellation is only valid for its original request in this worker.
 export class BrowserWorkerCalls {
   private readonly running = new Map<string, { ownerKey: string; controller: AbortController }>()

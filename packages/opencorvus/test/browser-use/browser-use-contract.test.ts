@@ -12,7 +12,7 @@ import {
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
-import { BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
+import { BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
@@ -26,6 +26,37 @@ import { Instance } from "@/project/instance"
 import { tmpdir } from "../fixture/fixture"
 
 describe("Next-Gen Native Browser Use contract", () => {
+  test("owned pages preserve their opener, selection and independent session lifetimes", () => {
+    type Tab = { tabId: string; openerTabId?: string }
+    const selected: string[] = []
+    const tabs = new BrowserTabs<Tab>((tab) => selected.push(tab.tabId))
+    const other = new BrowserTabs<Tab>(() => {})
+    const first = { tabId: "first" }, parent = { tabId: "parent" }
+    const child = { tabId: "child", openerTabId: "parent" }
+    const nested = { tabId: "nested", openerTabId: "child" }
+    tabs.add(first)
+    tabs.add(parent)
+    tabs.add(child)
+    tabs.add(nested)
+    other.add({ tabId: "separate" })
+    tabs.add({ tabId: "background", openerTabId: "first" })
+    expect(tabs.activeId).toBe("nested")
+    expect(tabs.get("background")?.openerTabId).toBe("first")
+    tabs.remove(nested)
+    expect(tabs.activeId).toBe("child")
+    tabs.remove(child)
+    expect(tabs.activeId).toBe("parent")
+    expect(selected).toEqual(["first", "parent", "child", "nested", "child", "parent"])
+    expect(other.activeId).toBe("separate")
+    tabs.select(tabs.get("background")!)
+    tabs.remove(first)
+    tabs.remove(tabs.get("background")!)
+    expect(tabs.activeId).toBe("parent")
+    expect(tabs.remove(parent)).toBe("empty")
+    expect(tabs.size).toBe(0)
+    expect(other.detachAll()).toEqual([{ tabId: "separate" }])
+    expect(other.size).toBe(0)
+  })
   test("isolated tab sizing takes its default from the context and applies overrides to one page", async () => {
     const createPage = (width: number, height: number) => {
       let size = { width, height }
@@ -373,6 +404,11 @@ describe("Next-Gen Native Browser Use contract", () => {
     })
     expect(result.output).toContain("Requested passage")
     expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
+    const evaluation = await service.eval("owner", {
+      session_id: "bs_a", tab_id: "second", expression: "document.title", read_only: true,
+    }, { config: {} })
+    expect(evaluation.metadata.browser).toMatchObject({ tabId: "second", url: background.url })
+    expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
     await host.dispose()
   })
 
@@ -520,14 +556,16 @@ describe("Next-Gen Native Browser Use contract", () => {
     const completed_actions = [{ index: 0, kind: "back", detail: {} }]
     const host = new class extends BrowserRuntimeHost {
       override async request() {
-        return { session_id: "bs_a", tab_id: "first", ok: true, completed_actions, readback_error }
+        return { session_id: "bs_a", tab_id: "first", active_tab_id: "parent", ok: true, completed_actions, readback_error }
       }
     }()
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
     const result = await new BrowserUseService(host).act("owner", {
       session_id: "bs_a", actions: [{ kind: "back" }], return_snapshot: "diff", return_screenshot: false,
     }, { config: {}, downloadDir: process.cwd() })
-    expect(JSON.parse(result.output)).toMatchObject({ ok: true, completed_actions, readback_error })
+    expect(JSON.parse(result.output)).toMatchObject({
+      tab_id: "first", active_tab_id: "parent", ok: true, completed_actions, readback_error,
+    })
     expect(result.metadata).toEqual({ ok: true, browser: { sessionId: "bs_a", tabId: "first" } })
     await host.dispose()
   })

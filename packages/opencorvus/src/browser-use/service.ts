@@ -435,6 +435,7 @@ export class BrowserUseService {
       ok: raw.ok,
       session_id: raw.session_id,
       tab_id: raw.tab_id,
+      ...(raw.active_tab_id ? { active_tab_id: raw.active_tab_id } : {}),
       completed_actions: raw.completed_actions,
       ...(raw.failed_action ? { failed_action: raw.failed_action } : {}),
       ...(readbackError ? { readback_error: readbackError } : {}),
@@ -520,10 +521,12 @@ export class BrowserUseService {
     signal.throwIfAborted()
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)
-    this.host.updateSessionMetadata(params.session_id, {
-      url,
-      ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-    })
+    if (raw.active === true) {
+      this.host.updateSessionMetadata(params.session_id, {
+        url,
+        ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+      })
+    }
 
     const header = {
       session_id: raw.session_id,

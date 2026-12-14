@@ -3190,3 +3190,16 @@
 
 - 15765 后端 26872。原乙组英文“7 actions · Browser · 1 step completed”，中文“7 次操作 · 浏览器 · 本次已完成 1 步”，均在可见页面复看。新独立 6.2 Sol 会话在英文界面显示 3 steps requested · 1 running。1528 实际动作批次 16714 毫秒，第一项填入，第二项 wait 的 16000 毫秒耗尽。结束后展开可见 Step 2 · Browser operation timed out 和 1 failed，正文保留 completed_actions 第一项与 BROWSER_OPERATION_TIMEOUT，含视口原图与完整输出入口。1529 独立回读为 Mint-491D，1530 关闭，2136 正常 stop。
 - 覆盖 129 项传输和原生工具检查，前后端与协议类型检查、中英文、样式、界面构建、渲染器检查、文档 370 操作、20 篇架构和 6 条路由规则通过。已核实远端 6d419ffec 包含前两轮提交 4d4221cdc 和 b8843e6ca。保留并行的会话分支改动，语言和协议按独立片段提交。本轮实机 Windows。回读失败由服务和投影契约覆盖，真实超时与取消属于批次失败，不能替代成功动作后回读失败的实机证据。
+
+## 第二百三十八轮 Recall 与实现计划
+
+- 用户要求复杂场景、真实浏览器与桌面跨工具核对、会话正确、不要针对个例。237 轮 b652aa719 已提交，保留并行工作区。全仓检索 popup、子窗口、page/context 监听、createManagedTab、openTab、activateTab、active_tab_id、getOwnership、session.closed、worker 请求、会话标签和直播契约。已读 04-extensions、07-panel、worker-entry、execution、runtime-host、protocol、service、tools、内置技能、服务契约检查、此前的标签页尺寸与后台读取决策。参阅 [Playwright 页级弹窗事件](https://playwright.dev/docs/pages#handling-popups) 和 [Selenium 公开示例](https://www.selenium.dev/selenium/web/xhtmlTest.html)。未委托。
+- 第 138 个归属，15765 进程 26872，真实 6.2 Sol。第一次从浏览器工具直接新开第二页，1536 点击 Close window 完成并回读，1537 两页仍在，不能作为回读失败证据。第二次 1545 在原页只点击 Open a window with a close button，1546 与 1551 的 tabs 均只有父页，接管接口同步只显示父页。1547 和 1550 的原生窗口 40831872 / Chrome 8724 标题为 Testing Javascript，人工放大窗口原图确认确有 XHTML Test Page 和 Testing Javascript 两个标签，后者在前台。重复查询仍少一页。
+- 现有标签表只由工具直接 open/new_tab 分配。真实网页链接和应用主动打开的新窗口不进表，丢失后续快照、动作、按页关闭、子页存活和投屏。原有 observe、act 对后台页有保护，eval 却无条件写接管地址。选中页自主关闭时只改工作进程的选中项，服务接管信息仍可能滞留。横查浏览器会话正常创建、弹窗、主动/被动关闭、接管交还、动作后回读、投屏、会话销毁、晚到事件、同宿主多项目、工作进程退出与重启。Task、Mission、Session 同走浏览器会话 owner 和请求代次，本次不改调度、数据库、恢复持久性或用户应用的控制范围。
+- 用已登记的父页直接报告的新页建立同一份标签记录，复用诊断、引用、单页操作队列、投屏和关闭逻辑。以 opener_tab_id 表达真实来源，不枚举或接管外部浏览器已有页面。由当前选中页新开的子页成为会话选中项，后台页不会抢选中。子页关闭优先回到仍在本会话中的父页。页面主动切换由工作进程传递到现有接管状态，拒绝已经结束或不属于本会话的事件。动作回执仍指向实际执行页，额外说明选择变化，不自动重放。真机复跑网页打开、桌面对照、关闭和回读；以服务和生命周期正向检查覆盖身份和并发。只在隔离窗口验收，未知的附着模式与跨系统实机行为明确列出。
+
+### 第二百三十八轮交付核验
+
+- 后台求值原服务检查明确复现选中地址和标题从 selected 被改为 background。加入受管标签集合、父页来源、只对当前选中页发布标题和按原执行页保留回执后，browser-use-contract 29 项 166 个断言通过，含嵌套页、另一会话、首个兄弟页、父页先关闭、清理、动作回读、接管及撤销。后端类型检查、文档 370 操作、架构索引和路由检查通过。内置技能由原生成器同步。
+- 15766 进程 34388，新项目归属第 139 条，用原 238B 提示再执行。1559 仅点一次原页链接。1560 和 1564 均列出父页 tab_c68a132f、子页 tab_9448f5f8，子页 opener_tab_id 为父页且 active。接管接口实际返回子页地址和 Testing Javascript，1563 的 Chrome 1445302 窗口截图人工看到对应的两个页。1566 在子页完成一次 click，回执 ok=true，tab_id 为子页，active_tab_id 为父页，readback_error 为 BROWSER_TAB_NOT_FOUND。界面明确显示 Action sent, readback failed，展开保留 completed_actions，实际触发前轮尚未覆盖的分支。1567 只剩原父页，接管接口也恢复，1568/1569 销毁本次两种会话。子页事件可能晚于触发它的操作回执，后续 tabs 给出当时实际成员。
+- 再用新浏览器会话验证嵌套。1575 乙前台，1576 指定后台甲读取标题，1577 仍选乙，实时接管接口也为乙。1579 点击乙页的真实链接，1580 有甲乙丙和两级 opener，丙前台，接口显示 closeable window。1581 关闭丙后选择乙，1583 关闭乙后选择甲，1584、接管地址及 1585 实图正文一致。1586 关闭最后会话，2199 正常停止，该项目实时浏览器列表为空。仅 Windows 隔离模式实机，未操作附着的用户浏览器、外部调试地址或其他平台。

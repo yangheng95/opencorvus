@@ -336,6 +336,7 @@ export interface BrowserSessionClosedEvent {
 
 export type BrowserWorkerEvent =
   | BrowserScreencastFrameEvent
+  | { type: "event"; event: "session.active_tab"; payload: { ownerKey: string; sessionId: string; url: string; title: string } }
   | { type: "event"; event: "screencast.closed"; payload: { sessionId: string } }
   | BrowserSessionClosedEvent
 

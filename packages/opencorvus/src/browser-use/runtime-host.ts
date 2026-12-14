@@ -232,6 +232,9 @@ export class BrowserRuntimeHost {
         }
       } else if (parsed.event === "screencast.closed") {
         this.finishScreencast(parsed.payload.sessionId)
+      } else if (parsed.event === "session.active_tab") {
+        const { sessionId, ownerKey, url, title } = parsed.payload
+        if (this.ownership.get(sessionId)?.ownerKey === ownerKey) this.updateSessionMetadata(sessionId, { url, title })
       } else if (parsed.event === "session.closed") {
         this.unregisterSessionOwnership(parsed.payload.sessionId)
       }

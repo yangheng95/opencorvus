@@ -22,7 +22,7 @@ import {
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
-import { BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "./execution"
+import { BrowserTabs, BrowserWorkerCalls, configureIsolatedTabViewport, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { FifoPermitPool } from "../util/queue"
@@ -57,6 +57,7 @@ interface DownloadRecord {
 
 interface ManagedTab {
   tabId: string
+  openerTabId?: string
   sessionId: string
   page: PlaywrightPage
   viewport: { width: number; height: number }
@@ -86,8 +87,7 @@ interface ManagedSession {
   context: PlaywrightContext
   ownsContext: boolean
   ownsBrowser: boolean
-  activeTabId: string
-  tabs: Map<string, ManagedTab>
+  tabs: BrowserTabs<ManagedTab>
   createdAt: number
   lastActiveAt: number
 }
@@ -155,6 +155,13 @@ function pushBounded<T>(list: T[], item: T, max = 50): void {
 
 function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
   const { page } = tab
+  // Listen on our page, never the whole context: attached browsers may
+  // contain unrelated pages and sessions using the same profile.
+  page.on("popup", (child: PlaywrightPage) => {
+    if (child.isClosed() || sessionsById.get(session.sessionId) !== session || session.tabs.get(tab.tabId) !== tab) return
+    registerTab(session, child, child.viewportSize() ?? tab.viewport, tab.tabId)
+  })
+  page.on("domcontentloaded", () => publishSelectedPage(session, tab))
   page.on("console", (msg: any) => {
     if (msg.type?.() === "error" || msg.type?.() === "warning") {
       const loc = msg.location?.()
@@ -214,30 +221,21 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
     } catch {}
   })
   page.on("close", () => {
-    if (!session.tabs.delete(tab.tabId) || !sessionsById.has(session.sessionId)) return
-    const next = session.tabs.values().next().value
-    if (!next) {
-      void closeSession(session, "last_tab_closed")
-    } else if (session.activeTabId === tab.tabId) {
-      activateTab(session, next)
-    }
+    if (sessionsById.get(session.sessionId) !== session) return
+    if (session.tabs.remove(tab) === "empty") void closeSession(session, "last_tab_closed")
   })
 }
 
-async function createManagedTab(
+function registerTab(
   session: ManagedSession,
   page: PlaywrightPage,
-  params: BrowserSessionParams,
-  signal: AbortSignal,
-): Promise<ManagedTab> {
+  viewport: ManagedTab["viewport"],
+  openerTabId?: string,
+): ManagedTab {
   const tabId = `tab_${randomUUID().slice(0, 8)}`
-  const viewport = session.ownsContext
-    ? await configureIsolatedTabViewport(page, params.action === "new_tab" ? params.viewport : undefined)
-    : params.viewport ?? DEFAULT_VIEWPORT
-  signal.throwIfAborted()
-  requireSession(session.ownerKey, session.sessionId)
   const tab: ManagedTab = {
     tabId,
+    openerTabId,
     sessionId: session.sessionId,
     page,
     viewport,
@@ -249,8 +247,7 @@ async function createManagedTab(
     operations: new FifoPermitPool(1),
   }
   attachTabListeners(session, tab)
-  session.tabs.set(tabId, tab)
-  activateTab(session, tab)
+  session.tabs.add(tab)
   return tab
 }
 
@@ -266,8 +263,8 @@ function requireSession(ownerKey: string, sessionId: string): ManagedSession {
 }
 
 function requireTab(session: ManagedSession, tabId?: string): ManagedTab {
-  const resolvedId = tabId ?? session.activeTabId
-  const tab = session.tabs.get(resolvedId)
+  const resolvedId = tabId ?? session.tabs.activeId
+  const tab = resolvedId ? session.tabs.get(resolvedId) : undefined
   if (!tab || tab.page.isClosed?.()) {
     throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", `Browser tab ${JSON.stringify(resolvedId)} is not available.`, {
       sessionId: session.sessionId,
@@ -707,8 +704,26 @@ async function executeSingleAction(
   }
 }
 
+// The page may switch or close without a session RPC. An asynchronous
+// title lookup must never publish an older selection or navigation.
+function publishSelectedPage(session: ManagedSession, tab: ManagedTab): void {
+  const navigation = tab.navigation
+  const current = () => sessionsById.get(session.sessionId) === session &&
+    session.tabs.activeId === tab.tabId && tab.navigation === navigation && !tab.page.isClosed()
+  if (!current()) return
+  void tab.page.title().then((title: string) => {
+    if (!current()) return
+    writeMessage({
+      type: "event", event: "session.active_tab",
+      payload: { sessionId: session.sessionId, ownerKey: session.ownerKey, title, url: tab.page.url() },
+    })
+  }).catch((error: unknown) => {
+    if (current()) logStderr(`Selected page title unavailable: ${String(error)}`)
+  })
+}
+
 function activateTab(session: ManagedSession, tab: ManagedTab): void {
-  session.activeTabId = tab.tabId
+  publishSelectedPage(session, tab)
   if (!session.screencast || session.screencast.tab === tab) return
   // A live view failure must not fail the tool action that selected the tab.
   void startScreencast(session, tab).catch(() => {
@@ -798,12 +813,11 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   bucket?.delete(session.sessionId)
   if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
 
-  for (const tab of session.tabs.values()) {
+  for (const tab of session.tabs.detachAll()) {
     if (!tab.page.isClosed?.()) {
       await tab.page.close().catch(() => {})
     }
   }
-  session.tabs.clear()
 
   if (session.ownsContext) {
     await session.context.close().catch(() => {})
@@ -828,7 +842,12 @@ async function openTab(
   const page = await session.context.newPage()
   try {
     signal.throwIfAborted()
-    const tab = await createManagedTab(session, page, params, signal)
+    const viewport = session.ownsContext
+      ? await configureIsolatedTabViewport(page, params.action === "new_tab" ? params.viewport : undefined)
+      : params.viewport ?? DEFAULT_VIEWPORT
+    signal.throwIfAborted()
+    requireSession(session.ownerKey, session.sessionId)
+    const tab = registerTab(session, page, viewport)
     signal.throwIfAborted()
     if (params.url) await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000, signal })
     const title = String((await page.title?.().catch(() => "")) ?? "")
@@ -915,8 +934,7 @@ async function handleSession(
       context,
       ownsContext,
       ownsBrowser,
-      activeTabId: "",
-      tabs: new Map(),
+      tabs: new BrowserTabs<ManagedTab>((tab) => activateTab(session, tab)),
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
     }
@@ -944,19 +962,23 @@ async function handleSession(
   const session = requireSession(ownerKey, sessionId)
 
   if (params.action === "tabs" || params.action === "status") {
+    // Take membership and selection at the same instant, before title
+    // reads yield to a page opening, closing or changing selection.
+    const selected = session.tabs.activeId
     const tabs = await Promise.all(
       [...session.tabs.values()].map(async (tab) => ({
         tab_id: tab.tabId,
+        ...(tab.openerTabId ? { opener_tab_id: tab.openerTabId } : {}),
+        active: tab.tabId === selected,
         url: String(tab.page.url?.() ?? "about:blank"),
         title: String((await tab.page.title?.().catch(() => "")) ?? ""),
-        active: tab.tabId === session.activeTabId,
         has_snapshot: Boolean(tab.latestSnapshotId),
       })),
     )
     return {
       session_id: session.sessionId,
       mode: session.mode,
-      active_tab_id: session.activeTabId,
+      active_tab_id: selected,
       tabs,
     }
   }
@@ -968,7 +990,7 @@ async function handleSession(
   if (params.action === "select") {
     const tab = requireTab(session, params.tab_id)
     await tab.page.bringToFront()
-    activateTab(session, tab)
+    session.tabs.select(tab)
     return {
       session_id: session.sessionId,
       active_tab_id: tab.tabId,
@@ -1088,7 +1110,7 @@ async function handleObserve(
     const identity = () => ({
       session_id: session.sessionId,
       tab_id: tab.tabId,
-      active: tab.tabId === session.activeTabId,
+      active: tab.tabId === session.tabs.activeId,
       ...(probe ? { selector_probe: probe } : {}),
     })
     // A missing scoped target still has a real viewport. It cannot issue an
@@ -1207,7 +1229,12 @@ async function handleAct(
         ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
       }
     })
-    return { session_id: session.sessionId, tab_id: tab.tabId, active: tab.tabId === session.activeTabId, ...receipt }
+    const active = tab.tabId === session.tabs.activeId
+    return {
+      session_id: session.sessionId, tab_id: tab.tabId, active,
+      ...(!active && session.tabs.activeId ? { active_tab_id: session.tabs.activeId } : {}),
+      ...receipt,
+    }
   }, signal)
 }
 
@@ -1232,6 +1259,7 @@ async function handleEval(
       tab_id: tab.tabId,
       url,
       origin: safeOrigin(url),
+      active: tab.tabId === session.tabs.activeId,
       value: value ?? null,
     }
   }, signal)
