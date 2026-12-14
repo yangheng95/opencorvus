@@ -77,6 +77,7 @@ export type TaskRootIngressEvidence = {
 export type TaskRootIngressEvidenceReader = (
   db: Database.TxOrDb,
   ingress: typeof EngineTaskRootIngressTable.$inferSelect,
+  leases: TaskRootIngressFacts["leases"],
 ) => TaskRootIngressEvidence
 
 const EMPTY_EVIDENCE: TaskRootIngressEvidence = {
@@ -338,6 +339,22 @@ function lifecycleFacts(db: Database.TxOrDb, taskID: string): TaskLifecycleFact[
   return facts.toSorted((left, right) => left.sequence - right.sequence || left.id.localeCompare(right.id))
 }
 
+export function taskRootIngressLeasesInTransaction(db: Database.TxOrDb, ingressID: string) {
+  const lease = EngineControlActivationLeaseTable
+  return db
+    .select({
+      id: lease.id,
+      targetID: lease.target_id,
+      ownerOccurrenceID: lease.owner_occurrence_id,
+      timeActivated: lease.time_activated,
+      expiresAt: lease.expires_at,
+    })
+    .from(lease)
+    .where(and(eq(lease.target, "task_root_ingress"), eq(lease.target_id, ingressID)))
+    .orderBy(asc(lease.time_activated), asc(lease.id))
+    .all()
+}
+
 export function taskRootIngressFactsInTransaction(
   db: Database.TxOrDb,
   ingressID: string,
@@ -351,10 +368,11 @@ export function taskRootIngressFactsInTransaction(
     .where(eq(EngineTaskRootIngressPolicyTable.id, ingress.policy_id))
     .get()
   if (!policy) throw new Error(`Task-root ingress ${ingressID} references missing policy ${ingress.policy_id}`)
+  const leases = taskRootIngressLeasesInTransaction(db, ingressID)
   let evidence: TaskRootIngressEvidence
   let integrityViolation: { message: string } | undefined
   try {
-    evidence = readEvidence(db, ingress)
+    evidence = readEvidence(db, ingress, leases)
   } catch (error) {
     if (!isTaskRootIngressIntegrityError(error)) throw error
     evidence = EMPTY_EVIDENCE
@@ -391,24 +409,7 @@ export function taskRootIngressFactsInTransaction(
       ...(policy.absolute_deadline === null ? {} : { absoluteDeadline: policy.absolute_deadline }),
     },
     lifecycle: lifecycleFacts(db, ingress.task_id),
-    leases: db
-      .select()
-      .from(EngineControlActivationLeaseTable)
-      .where(
-        and(
-          eq(EngineControlActivationLeaseTable.target, "task_root_ingress"),
-          eq(EngineControlActivationLeaseTable.target_id, ingress.id),
-        ),
-      )
-      .orderBy(asc(EngineControlActivationLeaseTable.time_activated), asc(EngineControlActivationLeaseTable.id))
-      .all()
-      .map((lease) => ({
-        id: lease.id,
-        targetID: lease.target_id,
-        ownerOccurrenceID: lease.owner_occurrence_id,
-        timeActivated: lease.time_activated,
-        expiresAt: lease.expires_at,
-      })),
+    leases,
     ...(disposition?.disposition === "operator_abandoned"
       ? { operatorAbandoned: { evidenceIDs: disposition.evidence_ids } }
       : {}),
@@ -421,7 +422,7 @@ export function projectTaskRootIngress(
   now: number,
   readEvidence?: TaskRootIngressEvidenceReader,
 ): TaskRootIngressProjection {
-  return Database.use((db) =>
+  return Database.transaction((db) =>
     reduceTaskRootIngressFacts(taskRootIngressFactsInTransaction(db, ingressID, readEvidence), now),
   )
 }

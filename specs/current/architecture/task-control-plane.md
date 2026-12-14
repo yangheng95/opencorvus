@@ -202,6 +202,12 @@ The source locator is validated in the acceptance transaction. A Message source 
 
 `sequence` is the immutable FIFO order inside an epoch. Lease acquisition itself verifies that every prior ingress has released head-of-line order — `resolved`, `terminal_inapplicable`, `input_rejected`, `exhausted`, or a durably `operator_abandoned` Host fault, the states with immutable release evidence; no caller-local queue check is trusted. That release is one predicate shared by the durable fence and the scan, so a state cannot hold the line in one and not the other.
 
+Each synchronous ingress evaluation reads policy, activation leases, replies,
+activities and dispositions in one SQLite snapshot. Evidence and the reducer
+use the same ordered leases. The read transaction ends before waiting or
+running an activation. Acquisition and final disposition still recheck the
+facts in their own write transactions.
+
 The ingress reducer first preserves an immutable operator abandonment, then detects source integrity errors and immutable input rejection. Otherwise its total order is:
 
 1. `host_fault` for a broken Host write invariant, named by which one;

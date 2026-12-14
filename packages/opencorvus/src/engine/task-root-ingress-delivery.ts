@@ -60,7 +60,6 @@ import {
   type TaskRootMessageKind,
 } from "@/protocol/task-root-message-schema"
 import {
-  EngineControlActivationLeaseTable,
   EngineControlActivationLeaseGrantTable,
   EngineInteractionRequestTable,
   EngineArtifactTable,
@@ -87,7 +86,8 @@ import {
   DEFAULT_TASK_ROOT_INGRESS_POLICY,
   renewTaskRootIngressLease,
   taskRootIngressFactsInTransaction,
-  type TaskRootIngressEvidenceReader,
+  taskRootIngressLeasesInTransaction,
+  type TaskRootIngressEvidence,
 } from "./task-root-fact-store"
 import type {
   ActivityOutcomeFact,
@@ -668,22 +668,15 @@ function interactionFacts(
 /** Read canonical conversation/effect facts. Mutable transport rows are
  * interpreted only at their terminal immutable boundary; the Tool storage
  * normalization in the same cutover replaces the remaining transport shape. */
-export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, ingress) => {
+export function readTaskRootIngressEvidence(
+  db: Database.TxOrDb,
+  ingress: typeof EngineTaskRootIngressTable.$inferSelect,
+  leases: TaskRootIngressFacts["leases"] = taskRootIngressLeasesInTransaction(db, ingress.id),
+): TaskRootIngressEvidence {
   // Source identity violations must reduce to host_fault before acquisition,
   // rather than appearing only after the driver has projected this input ready.
   if (ingress.source === "message") eventForTaskRootMessage(ingress)
-  const leaseIDs = db
-    .select({ id: EngineControlActivationLeaseTable.id })
-    .from(EngineControlActivationLeaseTable)
-    .where(
-      and(
-        eq(EngineControlActivationLeaseTable.target, "task_root_ingress"),
-        eq(EngineControlActivationLeaseTable.target_id, ingress.id),
-      ),
-    )
-    .all()
-    .map((row) => row.id)
-  if (leaseIDs.length === 0)
+  if (leases.length === 0)
     return {
       turns: [],
       decisions: [],
@@ -694,12 +687,7 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
   const assistantRows = db
     .select()
     .from(MessageTable)
-    .where(
-      sql`json_extract(${MessageTable.data}, '$.activationID') IN (${sql.join(
-        leaseIDs.map((id) => sql`${id}`),
-        sql`, `,
-      )})`,
-    )
+    .where(inArray(sql<string>`json_extract(${MessageTable.data}, '$.activationID')`, leases.map((lease) => lease.id)))
     .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
     .all()
   const decisions: DecisionFact[] = []
@@ -1969,9 +1957,6 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
       let stopTask = false
       let wakeAt: number | undefined
       let noProgress = false
-      const absoluteDeadline = Database.use(
-        (db) => taskRootIngressFactsInTransaction(db, ingress.id).policy.absoluteDeadline,
-      )
       /**
        * Classify where this ingress comes to rest and honour the obligation that
        * class carries: a finite wake is returned for the driver to arm, and an
@@ -1979,7 +1964,7 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
        * durably. Every arm is covered by construction, so no state can rest with
        * neither a timer nor a trace.
        */
-      const settle = (projection: TaskRootIngressProjection): number | undefined => {
+      const settle = (projection: TaskRootIngressProjection, absoluteDeadline: number | undefined) => {
         const classification = classifyTaskRootIngressWake(projection, absoluteDeadline, Date.now())
         if (classification.class === "finite_wake") return classification.wakeAt
         if (classification.class === "operator_gated" && classification.surface === "infrastructure_fact") {
@@ -2003,7 +1988,7 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
           stopTask = true
           break
         }
-        const facts = Database.use((db) => taskRootIngressFactsInTransaction(db, ingress.id, readTaskRootIngressEvidence))
+        const facts = Database.transaction((db) => taskRootIngressFactsInTransaction(db, ingress.id, readTaskRootIngressEvidence))
         const projection = reduceTaskRootIngressFacts(facts, now)
         if (!["resolved", "terminal_inapplicable", "input_rejected", "operator_abandoned", "host_fault"].includes(projection.state)) {
           const ownership = await recoverTaskRootActivationOwner(facts, now)
@@ -2052,7 +2037,7 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
         }
         if (projection.state === "reconcile_required") {
           if (ensureActivityReconciliationInteractions(taskID, ingress.id, projection.requestIDs, now) > 0) continue
-          wakeAt = settle(projection)
+          wakeAt = settle(projection, facts.policy.absoluteDeadline)
           stopTask = true
           break
         }
@@ -2069,11 +2054,11 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
           if (attempt.projection.state === "input_rejected") continue
           // Pace on what the acquisition actually saw, never on the stale
           // `ready` that led here.
-          wakeAt = settle(attempt.projection)
+          wakeAt = settle(attempt.projection, facts.policy.absoluteDeadline)
           stopTask = true
           break
         }
-        wakeAt = settle(projection)
+        wakeAt = settle(projection, facts.policy.absoluteDeadline)
         stopTask = true
         break
       }
@@ -2388,7 +2373,7 @@ export async function dispatchPersistedTaskLoop(
 }
 
 export function taskRootIngressDebugProjection(taskID: string, now = Date.now()) {
-  return Database.use((db) =>
+  return Database.transaction((db) =>
     db
       .select()
       .from(EngineTaskRootIngressTable)
@@ -2937,7 +2922,7 @@ export async function waitForIngressDeliveryHooksForTest(): Promise<void> {
 export const TestHooks = {
   recordAbsorbingTaskRootIngressDisposition,
   recoverTaskRootActivationOwner(ingressID: string, now: number, observe?: RuntimeProcessOccurrenceObserver) {
-    const facts = Database.use((db) => taskRootIngressFactsInTransaction(db, ingressID, readTaskRootIngressEvidence))
+    const facts = Database.transaction((db) => taskRootIngressFactsInTransaction(db, ingressID, readTaskRootIngressEvidence))
     return recoverTaskRootActivationOwner(facts, now, observe)
   },
   replaceBeforeTaskRootOwnerSettlement(

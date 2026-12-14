@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { Database as SQLite } from "bun:sqlite"
 import {
   EngineArtifactTable,
   EngineControlActivationLeaseTable,
@@ -171,6 +172,40 @@ async function createExpiredDecisionGapFixture(input: {
 }
 
 describe("Task-control reconciliation", () => {
+  test("one ingress snapshot keeps its lease and reply together across a peer commit", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { taskID, ingress, assistantID, lease } = await createExpiredDecisionGapFixture({
+          projectPath: project.path, semanticTurnLimit: 2, label: "concurrent-reply",
+        })
+        // Inspect the fixture inside its first lease, after the provider receipt.
+        const now = ingress.time_accepted + 10
+        const peer = new SQLite(Database.Path())
+        try {
+          const active = taskRootIngressDebugProjection(taskID, now)[0]!.projection
+          expect(active).toMatchObject({ state: "leased", activationID: lease.activationID })
+          const snapshot = projectTaskRootIngress(ingress.id, now, (db, accepted, leases) => {
+            peer.transaction(() => {
+              peer.run("UPDATE message SET data=json_set(data,'$.time.completed',?,'$.finish','stop'), time_updated=? WHERE id=?", [
+                now, now, assistantID,
+              ])
+              peer.run("UPDATE engine_control_activation_lease SET expires_at=? WHERE id=?", [now, lease.activationID])
+            }).immediate()
+            return readTaskRootIngressEvidence(db, accepted, leases)
+          })
+          expect(snapshot).toEqual(active)
+          expect(taskRootIngressDebugProjection(taskID, now)[0]!.projection).toEqual({
+            state: "resolved", decisionIDs: [assistantID],
+          })
+        } finally {
+          peer.close(true)
+        }
+      },
+    })
+  })
+
   test("reports an unprojectable stored tool request as an ingress evidence fault", async () => {
     await using project = await memoryProject()
     await Instance.provide({
