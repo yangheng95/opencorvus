@@ -29,7 +29,7 @@ const descriptors = {
 }
 
 type GoalToolID = (typeof CONTINUOUS_GOAL_TOOL_IDS)[number]
-function execute(id: GoalToolID, args: unknown, sessionID: string, requestID: unknown) {
+function goalValue(id: GoalToolID, args: unknown, sessionID: string, requestID: unknown) {
   const owner = goalOwnerForAgent(sessionID)
   if (id === "get_continuous_goal") return readContinuousGoal(owner) ?? null
   if (typeof requestID !== "string" || !requestID) throw new Error("Goal mutation requires a persisted tool part ID.")
@@ -41,12 +41,16 @@ function execute(id: GoalToolID, args: unknown, sessionID: string, requestID: un
   return updateContinuousGoal(owner, { ...input, requestID }, sessionID)
 }
 
+function execute(id: GoalToolID, args: unknown, sessionID: string, requestID: unknown) {
+  const result = goalValue(id, args, sessionID, requestID)
+  return { title: id, metadata: { continuousGoal: result }, output: JSON.stringify(result) }
+}
+
 export const ContinuousGoalTools = CONTINUOUS_GOAL_TOOL_IDS.map((id) =>
   Tool.define(id, {
     ...descriptors[id],
     async execute(args, ctx) {
-      const result = execute(id, args, ctx.sessionID, ctx.extra?.toolPartID)
-      return { title: id, metadata: { continuousGoal: result }, output: JSON.stringify(result) }
+      return execute(id, args, ctx.sessionID, ctx.extra?.toolPartID)
     },
   }),
 )

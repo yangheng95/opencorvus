@@ -20,6 +20,8 @@ ID otherwise. A requestID replays one mutation. Updates require goalID and
 expectedRevision. Chat, Mission and Task tool mutations use the persisted
 ToolPart ID as their requestID. The external provider call ID remains on the
 tool part and can be longer than the public requestID limit.
+All three owners return the serialized goal and matching `continuousGoal`
+metadata. A read before creation returns the JSON literal `null`.
 
 All three methods use the shared Project identity context, like persisted
 conversation reads. Stored objective, status and usage remain readable and

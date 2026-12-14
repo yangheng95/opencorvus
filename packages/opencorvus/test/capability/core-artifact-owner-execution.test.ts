@@ -74,7 +74,7 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
           })
         }
         const projectedToolIDs = PromptProfileResolver.schedulerRuntimeToolIDs(capability).filter(
-          (id) => projected || !["artifact_snapshot", "skill"].includes(id),
+          (id) => projected || !["artifact_snapshot", "skill", "get_continuous_goal"].includes(id),
         )
         const mcp = MCP.createScopedConnectionOwner(`core-artifact-owner-${session.id}`)
         try {
@@ -263,6 +263,23 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
             ).rejects.toMatchObject({ code: "execution_not_granted" })
             return
           }
+          const goalTool = "get_continuous_goal"
+          expect(resolved.occurrence.ref(goalTool).owner_ref).toBe(
+            projected ? "runtime-projection:orchestrator" : "tool-registry",
+          )
+          const goalCall = `call_goal_${projected}`
+          const emptyGoal = (await resolved.tools[goalTool]!.execute!({}, {
+            toolCallId: goalCall, messages: [], abortSignal: new AbortController().signal,
+          })) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
+          expect(JSON.parse(emptyGoal.output)).toBeNull()
+          await processor.completeRecoveredToolPart({ toolCallID: goalCall, toolInput: {}, output: emptyGoal })
+          const goalPart = (await Session.messages({ sessionID: session.id })).flatMap((message) => message.parts)
+            .find((part) => part.type === "tool" && part.callID === goalCall)
+          expect(goalPart).toMatchObject({
+            tool: goalTool,
+            state: { status: "completed", title: goalTool, output: "null", metadata: { continuousGoal: null } },
+          })
+
           const revealed = resolved
           const descriptor = revealed.occurrence.liveCatalog.snapshot.descriptors.find(
             (entry) => entry.ref.kind === "skill" && entry.ref.local_ref === "base/shared/method",
