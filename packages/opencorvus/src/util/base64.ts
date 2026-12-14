@@ -5,46 +5,37 @@ const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
 const VALID_TRAILING_2_CHARS = "AQgw"
 const VALID_TRAILING_3_CHARS = "AEIMQUYcgkosw048"
 
-/** Zero-allocation strict canonical base64 validator matching Buffer round-trip semantics. */
+/** One canonical alphabet, padding and trailing-bit check for both declared
+ * binary fields and potential payloads found while scanning ordinary text. */
+function isCanonical(payload: string) {
+  if (typeof payload !== "string" || payload.length < 2 || !BASE64_PATTERN.test(payload)) return false
+  const length = payload.length
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0
+  if (padding && length % 4 !== 0) return false
+  const end = length - padding
+  switch (end % 4) {
+    case 2: return VALID_TRAILING_2_CHARS.includes(payload[end - 1]!)
+    case 3: return VALID_TRAILING_3_CHARS.includes(payload[end - 1]!)
+    default: return end % 4 === 0
+  }
+}
+
+function invalidPayload(payload: string, context: string): never {
+  const reason = typeof payload !== "string" || !payload ? "expected non-empty" : "invalid"
+  throw new Error(`${context}: ${reason} base64 payload`)
+}
+
 export function assertRawBase64Payload(payload: string, context: string): void {
-  if (typeof payload !== "string" || payload.length === 0) {
-    throw new Error(`${context}: expected non-empty base64 payload`)
-  }
-  const len = payload.length
-  const hasPad = payload.charCodeAt(len - 1) === 61 // '='
-  if (
-    len % 4 === 1 ||
-    (hasPad && len % 4 !== 0) ||
-    !BASE64_PATTERN.test(payload)
-  ) {
-    throw new Error(`${context}: invalid base64 payload`)
-  }
-  let unpaddedLen = len
-  if (unpaddedLen > 0 && payload.charCodeAt(unpaddedLen - 1) === 61) unpaddedLen -= 1
-  if (unpaddedLen > 0 && payload.charCodeAt(unpaddedLen - 1) === 61) unpaddedLen -= 1
-  if (unpaddedLen < 2) {
-    throw new Error(`${context}: invalid base64 payload`)
-  }
-  const rem = unpaddedLen % 4
-  if (rem === 1) {
-    throw new Error(`${context}: invalid base64 payload`)
-  }
-  if (rem === 2 && !VALID_TRAILING_2_CHARS.includes(payload[unpaddedLen - 1]!)) {
-    throw new Error(`${context}: invalid base64 payload`)
-  }
-  if (rem === 3 && !VALID_TRAILING_3_CHARS.includes(payload[unpaddedLen - 1]!)) {
-    throw new Error(`${context}: invalid base64 payload`)
-  }
+  if (!isCanonical(payload)) invalidPayload(payload, context)
+}
+
+export function decodeBase64Candidate(payload: string): Buffer | undefined {
+  if (!isCanonical(payload)) return
+  const pad = (4 - (payload.length % 4)) % 4
+  return Buffer.from(pad === 0 ? payload : payload + "=".repeat(pad), "base64")
 }
 
 /** Strict raw base64 decoding shared by ingress and durable identity builders. */
 export function decodeRawBase64Payload(payload: string, context: string): Buffer {
-  assertRawBase64Payload(payload, context)
-  const pad = (4 - (payload.length % 4)) % 4
-  const padded = pad === 0 ? payload : payload + "=".repeat(pad)
-  const bytes = Buffer.from(padded, "base64")
-  if (bytes.length === 0) {
-    throw new Error(`${context}: invalid base64 payload`)
-  }
-  return bytes
+  return decodeBase64Candidate(payload) ?? invalidPayload(payload, context)
 }

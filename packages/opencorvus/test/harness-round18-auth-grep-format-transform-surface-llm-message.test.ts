@@ -109,7 +109,8 @@ describe("Harness Round 18: Auth Stat Cache, Grep Abort/Single-Pass Redaction, F
     }
     // Invalid inputs (non-canonical trailing bits, bad padding, empty, whitespace)
     for (const invalid of ["", "A", "A=", "AA=", "AB==", "AAB=", "AAAA==", " AAAA", "===="]) {
-      expect(() => assertRawBase64Payload(invalid, "r18-invalid")).toThrow()
+      expect(() => assertRawBase64Payload(invalid, "r18-invalid"))
+        .toThrow(invalid ? "r18-invalid: invalid base64 payload" : "r18-invalid: expected non-empty base64 payload")
     }
 
     const pngHeaderB64 = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString("base64")

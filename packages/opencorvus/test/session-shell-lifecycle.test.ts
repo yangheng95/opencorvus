@@ -191,6 +191,32 @@ test("a user command stores emitted data as a verified project file and keeps it
   } })
 }, 60_000)
 
+test("a real command keeps default-typed text files and a partial example in the same result", async () => {
+  await using project = await memoryProject("shell-output-examples")
+  const stdout = "data:;base64,SGVsbG8= then data:text/plain;base64,a then data:;charset=UTF-8;base64,5Lit5paH"
+  await fs.writeFile(path.join(project.path, "example.cjs"), `process.stdout.write(${JSON.stringify(stdout)})`)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "Output example" })
+    const result = await SessionShell.shell({
+      sessionID, agent: "chat", model, command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} example.cjs`,
+    })
+    expect(result.info).toMatchObject({ finish: "stop" })
+    Database.close()
+    const tool = (await Session.messages({ sessionID })).flatMap(m => m.parts).find(p => p.type === "tool")!
+    if (tool.state.status !== "completed") throw Error("Expected the original command result")
+    expect(tool.state.metadata).toMatchObject({ exit: 0, output_bytes: Buffer.byteLength(stdout) })
+    const files = tool.state.attachments!
+    expect(await Promise.all(files.map(async file =>
+      (await AttachmentStore.readVerifiedReference({ projectID, url: file.url, mime: "text/plain" })).bytes.toString(),
+    ))).toEqual(["Hello", "中文"])
+    const body = JSON.parse(shellCommandOutput(tool.state.output, 0))
+    expect(body).toEqual({
+      stdout: `${files[0]!.url} then inline_binary_omitted(kind=data_url offset=${JSON.stringify({ stdout, stderr: "" }, null, 2).indexOf("data:text/plain")} media=text/plain payload_chars=1) then ${files[1]!.url}`,
+      stderr: "",
+    })
+  } })
+}, 60_000)
+
 test("chunked user commands retain exact streams and bounded durable progress", async () => {
   await using project = await memoryProject("shell-chunked-output")
   await fs.writeFile(path.join(project.path, "streams.cjs"), [

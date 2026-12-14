@@ -1,8 +1,8 @@
 import { Identifier } from "@/id/id"
 import type { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
-import { decodeDataUrlBase64Bytes } from "@/session/text-mime"
+import { findNextInlineBase64DataUrl, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
+import { decodeBase64Candidate, decodeRawBase64Payload } from "@/util/base64"
 export { redactToolDiagnosticValue } from "./diagnostic-value"
 
 type MaterializationContext = {
@@ -15,11 +15,14 @@ type MaterializationContext = {
 
 type OutputFiles = Map<string, AttachmentStore.Reference>
 
+// RFC 2397 allows a missing type, including a charset parameter on its own.
+const mediaType = (mime: string) => mime.toLowerCase() || "text/plain"
+
 async function materializeString(
   input: string,
   context: MaterializationContext,
-  filename?: string,
   files?: OutputFiles,
+  declared?: { filename?: string },
 ): Promise<string> {
   const first = findNextInlineBase64DataUrl(input, 0)
   if (!first) return input
@@ -33,17 +36,19 @@ async function materializeString(
     const dataUrl = input.slice(span.start, span.end)
     let reference = context.references.get(dataUrl)
     if (!reference) {
-      if (!span.mime) {
-        throw new Error("Tool result inline base64 data URL must declare a media type")
+      const payload = dataUrl.slice(span.header.length)
+      const bytes = declared
+        ? decodeRawBase64Payload(payload, "materializeToolResultInlineAttachments")
+        : decodeBase64Candidate(payload)
+      if (bytes) {
+        context.resolvedProjectID ??=
+          typeof context.projectID === "function" ? context.projectID() : context.projectID
+        reference = await AttachmentStore.write(context.resolvedProjectID, bytes, mediaType(span.mime), declared?.filename)
+        context.references.set(dataUrl, reference)
       }
-      const bytes = decodeDataUrlBase64Bytes(dataUrl, "materializeToolResultInlineAttachments")
-      context.resolvedProjectID ??=
-        typeof context.projectID === "function" ? context.projectID() : context.projectID
-      reference = await AttachmentStore.write(context.resolvedProjectID, bytes, span.mime, filename)
-      context.references.set(dataUrl, reference)
     }
-    files?.set(reference.url, reference)
-    chunks.push(reference.url)
+    if (reference) files?.set(reference.url, reference)
+    chunks.push(reference?.url ?? inlineBase64DataUrlSnippet(span))
     cursor = span.end
     span = findNextInlineBase64DataUrl(input, cursor)
   }
@@ -78,10 +83,10 @@ async function materializeValue(value: unknown, context: MaterializationContext,
       return materializeValue(toJSON.call(value), context)
     }
     const record = value as Record<string, unknown>
-    let inlineAttachmentUrl: string | undefined
+    let attachment: { url: string; mime: string; filename?: string } | undefined
     if (
       typeof record.url === "string" &&
-      record.url.startsWith("data:") &&
+      /^data:/i.test(record.url) &&
       typeof record.mime === "string"
     ) {
       const declaredMime = record.mime.toLowerCase()
@@ -89,24 +94,26 @@ async function materializeValue(value: unknown, context: MaterializationContext,
       if (span?.start !== 0 || span.end !== record.url.length) {
         throw new Error("Tool result attachment URL must be a single complete inline base64 data URL")
       }
-      if (!span.mime || span.mime.toLowerCase() !== declaredMime) {
+      if (mediaType(span.mime) !== declaredMime) {
         throw new Error(
           `Tool result attachment MIME ${record.mime} does not match its inline data URL media type`,
         )
       }
-      inlineAttachmentUrl = record.url
+      attachment = { url: record.url, mime: declaredMime, filename: typeof record.filename === "string" ? record.filename : undefined }
     }
     const output: Record<string, unknown> = {}
     context.memo.set(value, output)
     const bodyKey = typeof record.output === "string" ? "output" : "text"
     for (const [key, item] of Object.entries(record)) {
-      if (files && key === bodyKey && typeof item === "string") {
-        output[key] = await materializeString(item, context, undefined, files)
-        continue
+      if (key === "url" && attachment) {
+        output.url = await materializeString(attachment.url, context, undefined, attachment)
+      } else if (key === "mime" && attachment) {
+        output.mime = attachment.mime
+      } else if (key === bodyKey && typeof item === "string") {
+        output[key] = await materializeString(item, context, files)
+      } else {
+        output[key] = await materializeValue(item, context)
       }
-      output[key] = key === "url" && inlineAttachmentUrl !== undefined
-        ? await materializeString(inlineAttachmentUrl, context, typeof record.filename === "string" ? record.filename : undefined)
-        : await materializeValue(item, context)
     }
     return output
   } finally {

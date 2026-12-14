@@ -60,6 +60,39 @@ describe("tool result attachment materialization", () => {
     })
   })
 
+  test("keeps default text and explicit attachment validation distinct from malformed prose", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({ directory: tmp.path, fn: async () => {
+      const projectID = Instance.project.id
+      const hello = "data:;base64,SGVsbG8="
+      const bad = "data:text/plain;base64,AB=="
+      const note = "inline_binary_omitted(kind=data_url offset=0 media=text/plain payload_chars=4)"
+      const value = await materializeToolResultInlineAttachments({
+        projectID,
+        value: {
+          output: `${bad} after ${hello}`,
+          metadata: { diagnostic: [bad] },
+          attachments: [{ type: "file", mime: "TEXT/PLAIN", url: hello }],
+        },
+        owner: { sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") },
+      })
+      const { url } = AttachmentStore.describe(projectID, Buffer.from("Hello"), "text/plain").reference
+      expect(value).toEqual({ output: `${note} after ${url}`, metadata: { diagnostic: [note] },
+        attachments: [{ type: "file", mime: "text/plain", url }] })
+      expect((await AttachmentStore.readVerifiedReference({ projectID, url, mime: value.attachments[0]!.mime })).bytes)
+        .toEqual(Buffer.from("Hello"))
+      await expect(materializeToolResultInlineAttachments({
+        projectID, value: { output: bad, attachments: [{ mime: "text/plain", url: bad }] },
+      })).rejects.toThrow("materializeToolResultInlineAttachments: invalid base64 payload")
+      await expect(materializeToolResultInlineAttachments({
+        projectID, value: { mime: "image/png", url: hello },
+      })).rejects.toThrow("Tool result attachment MIME image/png does not match its inline data URL media type")
+      await expect(materializeToolResultInlineAttachments({
+        projectID: "prj_missing", value: { output: hello },
+      })).rejects.toThrow("AttachmentStore.write: unknown project prj_missing")
+    } })
+  })
+
   test("a structured attachment requires a single complete data URL", async () => {
     const url = "data:text/plain;base64, then data:text/plain;base64,SGVsbG8="
     await expect(materializeToolResultInlineAttachments({
