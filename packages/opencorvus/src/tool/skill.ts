@@ -19,6 +19,20 @@ export const MAX_SAMPLED_SKILL_SCAN_LIMIT = 200
 const SKILL_SAMPLE_IGNORE_GLOBS = ["!.git/**", "!node_modules/**", "!.opencorvus/**"]
 
 export async function sampledSkillSupportingFilePaths(dir: string, signal?: AbortSignal) {
+  // Only the root instruction file is excluded unconditionally. Prove that
+  // case with two directory reads, keeping discovery live across loads.
+  signal?.throwIfAborted()
+  const directory = await fs.opendir(dir, { bufferSize: 2 })
+  try {
+    const first = await directory.read()
+    if (first?.isFile() && first.name.toLowerCase() === "skill.md" && (await directory.read()) === null) {
+      signal?.throwIfAborted()
+      return []
+    }
+  } finally {
+    await directory.close()
+  }
+
   const entries: string[] = []
   for await (const raw of Ripgrep.filesForHost({
     cwd: dir,

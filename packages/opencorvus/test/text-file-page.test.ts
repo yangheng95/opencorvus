@@ -298,7 +298,7 @@ test("Read publishes the exact complete-character prefix in its output and previ
 }, 30_000)
 
 test.each(["production", "mission"] as const)(
-  "%s Skill tool publishes actual file totals and tail content",
+  "%s Skill tool discovers newly added files and publishes actual totals and tail content",
   async (family) => {
     await using project = await memoryProject()
     const directory = path.join(
@@ -308,15 +308,6 @@ test.each(["production", "mission"] as const)(
     await fs.mkdir(directory, { recursive: true })
     const location = path.join(directory, "SKILL.md")
     await fs.writeFile(location, "---\nname: page-contract\ndescription: Text page contract\n---\nRead support.txt.\n")
-    await fs.writeFile(path.join(directory, "support.txt"), lines.join("\n"))
-    await fs.writeFile(path.join(directory, "unicode.txt"), "a".repeat(1999) + "🙂tail")
-    await fs.writeFile(path.join(directory, "literal.txt"), "\ufeff原字面�🙂\r\n末行\r\n")
-    await fs.writeFile(path.join(directory, "invalid.txt"), Buffer.from([0xff]))
-    await fs.writeFile(path.join(directory, "nul.txt"), "first\n" + "x".repeat(70_000) + "\0")
-    await fs.writeFile(path.join(directory, "escaped.txt"), "待处理\\0待复核\r\nNUL,0,null\r\n")
-    const unicodeLE = Buffer.from("\ufeffA Ā�😀\r\n支持原文\r\n", "utf16le")
-    await fs.writeFile(path.join(directory, "unicode-LE.txt"), unicodeLE)
-    await fs.writeFile(path.join(directory, "unicode-BE.txt"), Buffer.from(unicodeLE).swap16())
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -370,6 +361,17 @@ test.each(["production", "mission"] as const)(
           metadata: { name: skill.name, count: 1 },
           output: expect.stringContaining(skill.content),
         })
+        await fs.writeFile(path.join(directory, "support.txt"), lines.join("\n"))
+        await fs.writeFile(path.join(directory, "unicode.txt"), "a".repeat(1999) + "🙂tail")
+        await fs.writeFile(path.join(directory, "literal.txt"), "\ufeff原字面�🙂\r\n末行\r\n")
+        await fs.writeFile(path.join(directory, "invalid.txt"), Buffer.from([0xff]))
+        await fs.writeFile(path.join(directory, "nul.txt"), "first\n" + "x".repeat(70_000) + "\0")
+        await fs.writeFile(path.join(directory, "escaped.txt"), "待处理\\0待复核\r\nNUL,0,null\r\n")
+        const unicodeLE = Buffer.from("\ufeffA Ā�😀\r\n支持原文\r\n", "utf16le")
+        await fs.writeFile(path.join(directory, "unicode-LE.txt"), unicodeLE)
+        await fs.writeFile(path.join(directory, "unicode-BE.txt"), Buffer.from(unicodeLE).swap16())
+        const updated = await tool.execute({ name: skill.name }, context)
+        expect(updated.output).toContain("<file>support.txt</file>")
         const first = await tool.execute({ name: skill.name, file: "support.txt" }, context)
         expect(first.metadata).toMatchObject({ file: "support.txt", lines: 25, totalLines: 301, truncated: true })
         const tail = await provider.execute!(
