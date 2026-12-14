@@ -10,6 +10,7 @@ import {
   BrowserObserveParamsSchema,
   BrowserSessionParamsSchema,
   BrowserUseError,
+  browserCancellation,
   normalizeBrowserError,
   type BrowserAction,
   type BrowserMode,
@@ -300,25 +301,29 @@ async function selectedPage(session: ManagedSession, channel: CDPSession, signal
 }
 
 async function syncSelection(session: ManagedSession, returning: boolean, signal: AbortSignal) {
+  const previous = session.tabs.activeId
+  let selected: ManagedTab | undefined
   // The shared isolated browser owns only tool contexts. Attached browsers
   // can contain unrelated tabs and must not be enumerated.
   if (session.ownsContext && session.tabs.size > 1) {
-    const previous = session.tabs.activeId
     const channel = await (session.browser as Browser).newBrowserCDPSession()
     try {
-      const selected = await selectedPage(session, channel, signal)
-      signal.throwIfAborted()
-      if (selected && session.tabs.activeId === previous && session.tabs.get(selected.tabId) === selected) {
-        session.tabs.select(selected)
-      }
+      selected = await selectedPage(session, channel, signal)
     } finally {
       await channel.detach().catch(() => {})
     }
   }
-  if (!returning) return {}
-  const tab = requireTab(session)
-  const title = await tab.page.title()
   signal.throwIfAborted()
+  const tab = selected ?? requireTab(session)
+  const title = returning ? await tab.page.title() : undefined
+  // Commit selection and reference invalidation together, after every
+  // asynchronous operation that could race a new owner or a closed tab.
+  signal.throwIfAborted()
+  if (sessionsById.get(session.sessionId) !== session) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+  if (selected && session.tabs.activeId === previous && session.tabs.get(selected.tabId) === selected) {
+    session.tabs.select(selected)
+  }
+  if (!returning) return {}
   for (const page of session.tabs.values()) invalidateSnapshot(page)
   return { selection: session.tabs.activeId === tab.tabId ? { url: tab.page.url(), title } : undefined }
 }

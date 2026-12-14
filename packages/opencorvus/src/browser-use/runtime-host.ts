@@ -29,6 +29,7 @@ export type BrowserScreencastListener = (frame: BrowserScreencastFrameEvent["pay
 
 interface SessionScreencast {
   started: Promise<Record<string, unknown>>
+  closed: AbortController
   following?: AbortSignal
   consumers: Set<{ frame: BrowserScreencastListener; close?: () => void }>
   latest?: BrowserScreencastFrameEvent["payload"]
@@ -117,6 +118,7 @@ export class BrowserRuntimeHost {
     state: BrowserOwnershipState
     ownerKey: string
     control: AbortController
+    returning?: Promise<BrowserOwnershipState>
   }>()
   private disposed = false
 
@@ -348,7 +350,7 @@ export class BrowserRuntimeHost {
     if (!entry || entry.state.ownerSessionID !== ownerSessionID) {
       throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
-    if (write && entry.state.ownership === "human") throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
+    if (entry.returning || (write && entry.state.ownership === "human")) throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
     return signal ? AbortSignal.any([entry.control.signal, signal]) : entry.control.signal
   }
 
@@ -357,6 +359,7 @@ export class BrowserRuntimeHost {
     if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
     const previous = entry.control
     entry.control = new AbortController()
+    entry.returning = undefined
     entry.state = { ...entry.state, ownership: "human", freshObservationRequired: false }
     previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
     this.recordOwnershipEvent(entry.state)
@@ -370,9 +373,9 @@ export class BrowserRuntimeHost {
     const stream = this.screencasts.get(browserSessionId)
     const entry = this.ownership.get(browserSessionId)
     if (!stream || entry?.state.ownership !== "human" || entry.state.mode !== "isolated") return
-    const signal = entry.control.signal
-    if (signal.aborted || stream.following === signal) return
-    stream.following = signal
+    if (entry.returning || stream.following === entry.control.signal) return
+    stream.following = entry.control.signal
+    const signal = AbortSignal.any([entry.control.signal, stream.closed.signal])
     const active = () => !signal.aborted && this.screencasts.get(browserSessionId) === stream
     const refresh = async () => {
       if (!active()) return
@@ -391,15 +394,18 @@ export class BrowserRuntimeHost {
     const entry = this.ownership.get(browserSessionId)
     if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
     if (entry.state.ownership === "agent") return entry.state
-    // Invalidate reads in flight before clearing all tab snapshots.
+    if (entry.returning) return entry.returning
+    // Concurrent clients share this handoff. A new takeover or disposal
+    // supersedes the worker read as well as the result delivered here.
     const previous = entry.control
+    const control = new AbortController()
+    entry.control = control
     previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
-    try {
-      const { selection } = await this.request(entry.ownerKey, "sync_selection", {
-        session_id: browserSessionId, returning: true,
-      })
+    entry.returning = this.request(entry.ownerKey, "sync_selection", {
+      session_id: browserSessionId, returning: true,
+    }, control.signal).then(({ selection }) => {
       if (this.ownership.get(browserSessionId) !== entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
-      if (entry.control !== previous) throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
+      control.signal.throwIfAborted()
       if (selection && typeof selection === "object" &&
           "url" in selection && typeof selection.url === "string" &&
           "title" in selection && typeof selection.title === "string") {
@@ -408,12 +414,12 @@ export class BrowserRuntimeHost {
       entry.state = { ...entry.state, ownership: "agent", freshObservationRequired: true }
       this.recordOwnershipEvent(entry.state)
       return entry.state
-    } finally {
-      if (entry.control === previous) {
-        entry.control = new AbortController()
-        if (entry.state.ownership === "human") this.followHumanSelection(browserSessionId)
-      }
-    }
+    }).finally(() => {
+      if (entry.control !== control) return
+      entry.returning = undefined
+      if (entry.state.ownership === "human") this.followHumanSelection(browserSessionId)
+    })
+    return entry.returning
   }
 
   private recordOwnershipEvent(state: BrowserOwnershipState): void {
@@ -438,6 +444,7 @@ export class BrowserRuntimeHost {
     const stream = this.screencasts.get(browserSessionId)
     if (!stream) return
     this.screencasts.delete(browserSessionId)
+    stream.closed.abort(browserCancellation("BROWSER_REQUEST_CANCELLED"))
     for (const consumer of stream.consumers) consumer.close?.()
     stream.consumers.clear()
   }
@@ -455,6 +462,7 @@ export class BrowserRuntimeHost {
     if (!stream) {
       stream = {
         consumers: new Set(),
+        closed: new AbortController(),
         started: this.request(ownerKey, "start_screencast", { session_id: browserSessionId }),
       }
       this.screencasts.set(browserSessionId, stream)
@@ -468,14 +476,14 @@ export class BrowserRuntimeHost {
     } catch (error) {
       stream.consumers.delete(consumer)
       if (this.screencasts.get(browserSessionId) === stream && stream.consumers.size === 0) {
-        this.screencasts.delete(browserSessionId)
+        this.finishScreencast(browserSessionId)
       }
       throw error
     }
     return async () => {
       if (this.screencasts.get(browserSessionId) !== stream || !stream.consumers.delete(consumer)) return
       if (stream.consumers.size > 0) return
-      this.screencasts.delete(browserSessionId)
+      this.finishScreencast(browserSessionId)
       if (this.child) {
         await this.request(ownerKey, "stop_screencast", { session_id: browserSessionId }).catch(() => {})
       }

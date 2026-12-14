@@ -739,19 +739,107 @@ describe("Next-Gen Native Browser Use contract", () => {
     })
   })
 
+  test("two controllers returning one browser share the same observation boundary", async () => {
+    const change = Promise.withResolvers<Record<string, unknown>>()
+    const host = new class extends BrowserRuntimeHost {
+      reads = 0
+      override request() {
+        this.reads++
+        return change.promise
+      }
+    }()
+    host.registerSessionOwnership("A", "first", "session:first", { mode: "isolated" })
+    host.registerSessionOwnership("B", "second", "session:second", { title: "Independent" })
+    await host.takeover("A")
+    const first = host.returnControl("A")
+    const second = host.returnControl("A")
+    change.resolve({ selection: { title: "Selected", url: "https://example.org/selected" } })
+    const result = await Promise.allSettled([first, second])
+    const returned = { status: "fulfilled", value: { ownership: "agent", title: "Selected", freshObservationRequired: true } }
+    expect(result).toMatchObject([returned, returned])
+    expect(host.reads).toBe(1)
+    expect(await host.returnControl("A")).toEqual(host.getOwnership("A")!)
+    expect(host.getOwnership("B")).toMatchObject({ title: "Independent", ownership: "agent" })
+    await host.dispose()
+  })
+
+  test("failed selection remains human-owned and a retry can return control", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      attempts = 0
+      override async request() {
+        if (++this.attempts === 1) throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "Tab closed")
+        return { selection: { title: "Remaining tab", url: "https://example.org/remaining" } }
+      }
+    }()
+    host.registerSessionOwnership("A", "owner", "session:owner")
+    await host.takeover("A")
+    await expect(host.returnControl("A")).rejects.toMatchObject({ code: "BROWSER_TAB_NOT_FOUND" })
+    expect(host.getOwnership("A")).toMatchObject({ ownership: "human" })
+    expect(await host.returnControl("A")).toMatchObject({ ownership: "agent", title: "Remaining tab" })
+    await host.dispose()
+  })
+
+  test("the last viewer leaving cancels the shared in-flight tab read", async () => {
+    const read = Promise.withResolvers<Record<string, unknown>>()
+    const signals: (AbortSignal | undefined)[] = []
+    const host = new class extends BrowserRuntimeHost {
+      override async request(_owner: string, method: string, _params: unknown, signal?: AbortSignal) {
+        if (method !== "sync_selection") return { streaming: true }
+        signals.push(signal)
+        return read.promise
+      }
+    }()
+    host.registerSessionOwnership("A", "owner", "session:owner", { mode: "isolated" })
+    await host.takeover("A")
+    const subscribe = () => host.subscribeScreencast("A", () => {})
+    const [first, second] = await Promise.all([subscribe(), subscribe()])
+    await first()
+    expect(signals).toHaveLength(1)
+    await second()
+    read.resolve({})
+    expect(signals[0]?.reason).toMatchObject({ code: "BROWSER_REQUEST_CANCELLED" })
+    expect(host.getOwnership("A")).toMatchObject({ ownership: "human" })
+    await host.dispose()
+  })
+
   test("a reclaimed session rejects a delayed return even when its metadata changes", async () => {
     const invalidate = Promise.withResolvers<Record<string, unknown>>()
+    let returningSignal: AbortSignal | undefined
     const host = new class extends BrowserRuntimeHost {
-      override request() { return invalidate.promise }
+      override request(_owner: string, _method: string, _params: unknown, signal?: AbortSignal) {
+        returningSignal = signal
+        return invalidate.promise
+      }
     }()
     host.registerSessionOwnership("bs_a", "owner", "session:owner")
     await host.takeover("bs_a")
     const returning = host.returnControl("bs_a")
     await host.takeover("bs_a")
     host.updateSessionMetadata("bs_a", { title: "Current page" })
-    invalidate.resolve({ invalidated: true })
+    invalidate.resolve({ selection: { title: "Older page", url: "https://example.org/older" } })
     await expect(returning).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
+    expect(returningSignal?.reason).toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
     expect(host.getOwnership("bs_a")).toMatchObject({ ownership: "human", title: "Current page" })
+    await host.dispose()
+  })
+
+  test("disposing an owner cancels the outstanding handoff for all waiting clients", async () => {
+    const read = Promise.withResolvers<Record<string, unknown>>()
+    const host = new class extends BrowserRuntimeHost {
+      override request(_owner: string, _method: string, _params: unknown, signal?: AbortSignal) {
+        signal?.addEventListener("abort", () => read.reject(signal.reason), { once: true })
+        return read.promise
+      }
+    }()
+    host.registerSessionOwnership("A", "owner", "session:owner")
+    await host.takeover("A")
+    const clients = Promise.allSettled([host.returnControl("A"), host.returnControl("A")])
+    expect(() => host.bindSession("A", "owner", false)).toThrow(
+      expect.objectContaining({ code: "BROWSER_HUMAN_TAKEOVER" }),
+    )
+    await host.disposeOwner("session:owner")
+    const closed = { status: "rejected", reason: { code: "BROWSER_SESSION_NOT_FOUND" } }
+    expect(await clients).toMatchObject([closed, closed])
     await host.dispose()
   })
 
