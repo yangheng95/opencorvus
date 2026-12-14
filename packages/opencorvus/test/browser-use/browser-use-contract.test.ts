@@ -765,6 +765,58 @@ describe("Next-Gen Native Browser Use contract", () => {
     })
   })
 
+  test("an interrupted batch reports the lost target at each step and preserves partial typing", async () => {
+    const tabs = new BrowserTabs<{ tabId: string }>(() => {})
+    const parent = { tabId: "parent" }, child = { tabId: "child" }
+    tabs.add(parent)
+    tabs.add(child)
+    const signal = new AbortController().signal
+    const result = await runBrowserActions([
+      { kind: "back" },
+      { kind: "type", text: "🍐分", submit: false },
+    ], signal, async (action) => {
+      if (action.kind !== "type") return { done: action.kind }
+      await typeBrowserText(action.text, signal, async (character) => {
+        if (character === "分") {
+          tabs.remove(child)
+          throw new Error("Input interrupted")
+        }
+      })
+      return { done: action.kind }
+    }, async () => {
+      tabs.detachAll()
+      throw new Error("Read interrupted")
+    }, () => tabs.closedCode(child))
+    expect(result).toEqual({
+      ok: false,
+      completed_actions: [{ index: 0, kind: "back", detail: { done: "back" } }],
+      failed_action: {
+        index: 1, kind: "type", code: "BROWSER_TAB_NOT_FOUND", message: "Input interrupted",
+        details: { typed_code_points: 1 },
+      },
+      readback_error: { code: "BROWSER_SESSION_NOT_FOUND", message: "Read interrupted" },
+    })
+  })
+
+  test("a live tab reports the driver failure and a concurrent close retains the request's cancellation reason", async () => {
+    const tabs = new BrowserTabs<{ tabId: string }>(() => {})
+    const page = { tabId: "selected" }
+    tabs.add(page)
+    const controller = new AbortController()
+    const result = await runBrowserActions([{ kind: "forward" }], controller.signal, async () => {
+      throw new Error("Driver unavailable")
+    }, async () => {
+      tabs.detachAll()
+      controller.abort(new BrowserUseError("BROWSER_HUMAN_TAKEOVER", "Returned to user"))
+      controller.signal.throwIfAborted()
+      return {}
+    }, () => tabs.closedCode(page))
+    expect(result).toMatchObject({
+      failed_action: { index: 0, kind: "forward", code: "BROWSER_WORKER_ERROR", message: "Driver unavailable" },
+      readback_error: { code: "BROWSER_HUMAN_TAKEOVER", message: "Returned to user" },
+    })
+  })
+
   test("a cancelled driver wait preserves its owner reason and the completed action prefix", async () => {
     const controller = new AbortController()
     const reason = new BrowserUseError("BROWSER_REQUEST_CANCELLED", "Session stopped")

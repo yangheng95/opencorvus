@@ -57,6 +57,11 @@ export class BrowserTabs<T extends { tabId: string; openerTabId?: string }> {
   get(id: string) { return this.pages.get(id) }
   values() { return this.pages.values() }
 
+  closedCode(tab: T) {
+    if (!this.size) return "BROWSER_SESSION_NOT_FOUND"
+    if (this.get(tab.tabId) !== tab) return "BROWSER_TAB_NOT_FOUND"
+  }
+
   // A close belongs to the session, even if the caller stops waiting or
   // another surviving page closes while Chromium is resolving its target.
   async settled(signal?: AbortSignal) {
@@ -142,8 +147,13 @@ export class BrowserWorkerCalls {
   }
 }
 
-function failure(error: unknown) {
-  const { code, message, details } = normalizeBrowserError(error)
+type ClosedTarget = () => "BROWSER_TAB_NOT_FOUND" | "BROWSER_SESSION_NOT_FOUND" | undefined
+
+function failure(error: unknown, closed?: ClosedTarget) {
+  const { code: original, message, details } = normalizeBrowserError(error)
+  // The driver uses a single exception for a lost page, context or browser.
+  // Only refine an unclassified failure, using the owner at this exact step.
+  const code = original === "BROWSER_WORKER_ERROR" ? closed?.() ?? original : original
   return { code, message, ...(Object.keys(details).length > 0 ? { details } : {}) }
 }
 
@@ -152,6 +162,7 @@ export async function runBrowserActions(
   signal: AbortSignal,
   execute: (action: BrowserAction) => Promise<Record<string, unknown>>,
   readback: () => Promise<Record<string, unknown>>,
+  closed?: ClosedTarget,
 ): Promise<Record<string, unknown>> {
   const completed: Array<{ index: number; kind: BrowserAction["kind"]; detail: Record<string, unknown> }> = []
   let failed
@@ -161,7 +172,7 @@ export async function runBrowserActions(
       const detail = await execute(action)
       completed.push({ index, kind: action.kind, detail })
     } catch (error) {
-      failed = { index, kind: action.kind, ...failure(error) }
+      failed = { index, kind: action.kind, ...failure(error, closed) }
       break
     }
   }
@@ -179,7 +190,7 @@ export async function runBrowserActions(
     return { ...receipt, ...observation }
   } catch (error) {
     // An observation failure must not make a successful click look retryable.
-    return { ...receipt, readback_error: failure(error) }
+    return { ...receipt, readback_error: failure(error, closed) }
   }
 }
 

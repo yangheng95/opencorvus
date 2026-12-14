@@ -1288,9 +1288,10 @@ async function handleAct(
       }
       return executeSingleAction(tab, action, signal, downloadDir)
     }, async () => {
-      if (tab.page.isClosed()) {
+      const closed = session.tabs.closedCode(tab)
+      if (closed) {
         if (params.return_snapshot !== "none" || params.return_screenshot) {
-          throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "The tab closed before readback.")
+          throw new BrowserUseError(closed, "The tab closed before readback.")
         }
         return {}
       }
@@ -1321,7 +1322,7 @@ async function handleAct(
         aria: snap.aria,
         ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
       }
-    })
+    }, () => session.tabs.closedCode(tab))
     if (tab.page.isClosed()) await session.tabs.settled()
     const active = tab.tabId === session.tabs.activeId
     return {

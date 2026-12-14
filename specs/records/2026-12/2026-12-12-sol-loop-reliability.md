@@ -3385,3 +3385,16 @@
 - 该五轮对话 49 条模型记录的缓存读取为 2,417,024，未缓存输入为 143,978，缓存写入为零。按输入量加权命中率 94.38%，逐轮为 88.57%、83.46%、98.63%、96.60%、99.54%。各轮上下文不同，不将命中率归因于选页修复。
 - 当前源码用 buildArtifactBrowserNodeBundle 打包，Ubuntu 24.04 可见窗口 33098408，Node.js 22.23.1 和 Chrome for Testing 159.0.8154.6。l253b 至 d 打开 bisect、functools、itertools，手动按 Ctrl+W 关闭第三页，选页事件、l253e 标签表和 l253f 默认正文与窗口均为第二页 tab_145b606e 的 functools。另开 XHTML 页，手工点网页链接逐层开两个子页。l253h 五个标签，tab_f4c4c7b4 到 tab_8ec39da5 到 tab_d2053ef9 两层父子关系。点击网页自身关闭链接两次，事件和 l253i、j 默认正文逐层返回 Type Stuff 和 XHTML Might Be The Future，实图四页与三页分别对应。l253k、l 关闭会话及工作进程，正常退出。Linux 范围为实包浏览器工作进程，未跑全产品或 macOS。
 - 包内 bun run test test/browser-use/browser-use-contract.test.ts 共 38 项、195 个断言通过。包内 bun run typecheck、根目录 docs:check、check:architecture-index、api:routes-check 和差异检查通过。
+
+## 第二百五十四轮 Recall 与实施方案
+
+- 用户要求高复杂度 Browser Use、Computer Use 实测和可靠循环。上批 2be1c4b05 已核实在 origin/main。新样本在可见的 15784 同一真实 openai/gpt-6.2-sol 对话新建三页，窗口 58461444 只属于本轮进程 35048。工具 1814 在第三页先填 MICA-254，等待标记最多 30 秒，再填 PEARL-254。看到首值后手动关闭第三页。13.951 秒后该批次保留第一步，第二步却报 BROWSER_WORKER_ERROR，回读同时报 BROWSER_TAB_NOT_FOUND。1815 默认观察和桌面原图均显示第二页 GRANITE-254，1816 仍有两个标签。人工打开浏览器原图和聊天中两种错误码，工作进程仍可用。
+- 全仓检索 runBrowserActions、typeBrowserText、normalizeBrowserError、TargetClosedError、错误码、调用者、进程与会话释放、持久化协议、界面原生错误投影、04-extensions、213 至 216、230、238 与 251 至 253 轮及现有正向契约。驱动调用在途时关闭页，框架按错误对象归一，此时只有超时和带原因的取消可识别。已安装的 Playwright 客户端将不同层级关闭共用一个异常且没有专用 name。回读另行查页，故前后不一致。依赖错误文字或把所有关闭都归为同一层会误导恢复。涉及所有调用浏览器动作批次的工作流和页面，已有专用读取过期、取消和驱动超时语义应保留。无调度异常证据，不改观察采集契约、独立求值、用户文案、宿主决策、数据库或模型工具清单。
+- 按同一会话真实标签成员身份，在动作和回读失败结算时给通用驱动失败补足已知目标消失层级。保留原始诊断、已确认的 Unicode 码点数和批次进度，已知超时与取消保留各自语义。定向页消失和会话清空分开，仍存活时保持工作进程错误，禁止重放。用非界面正向测试覆盖三类、复跑 Windows 隔离窗口中断实测和后续默认观察，检查新旧原图和回执。只用本轮隔离窗口，不改并行文件，未委托。
+
+### 第二百五十五和二百五十六轮动作中断实测结果
+
+- 15785 的 35344 进程，预检通过，持久消息 2567 起为 openai/gpt-6.2-sol。三张相同的 XHTML 页，专用 Chrome 进程 34724 窗口 171772696，A 为 change，B 为 GRANITE-255，C 在同一批次首步填 MICA-255 后开始等。人工确认 C 值后 Ctrl+W。1828 在 18.639 秒结算，保留填入 8 个字符，第二步和回读均为 BROWSER_TAB_NOT_FOUND。原执行页 tab_231c21fc 与剩余活动页 tab_16ca32fa 分开报告。1829 不带标签参数取得 GRANITE-255 和 browser-6248cd78.png。1830、1831 分别明确读 A 的 change 和 B 的 GRANITE-255，三个输入框都曾有相同的 e18。人工对照两页窗口、动作表、原件和列表一致。原 15784 实验也已通过 1817、1818 确认回收。
+- 1833 到 1835 关闭后台 A，保留 B 并重新观察。在唯一一页读到首步 MARBLE-256 后手动关闭。1836 在 8.002 秒结算，首步填入长度 10，等待与回读均报 BROWSER_SESSION_NOT_FOUND，1837 状态 found=false，所属列表为空。展开真实过程卡显示第二步浏览器会话不可用，输出仍保留完成的首步。两次等待原上限均 30 秒，保留了驱动原文。实际只用本轮隔离窗口，未触碰外接浏览器。
+- 包内聚焦 browser-use-contract.test.ts 共 40 项、197 个断言通过，包含部分字符输入、步骤间释放会话、驱动错误、取消与超时，包内类型及 docs:check、check:architecture-index、api:routes-check 通过。该批次的中断为 Windows 实机，上一批 Linux 只核实普通关页与嵌套子页。
+- 另核对上一批五轮缓存样本。第二轮共 48,759 未缓存输入，消息 2513 占 39,608。事件 9682 到 9757 的系统正文与前 26 个工具逐项相同，新增 computer_observe 与 computer_session 两个声明，2514 立刻读到 47,360 缓存输入。仅为同时出现的变化，未推断提供方内部失效原因。
