@@ -23,7 +23,7 @@ async function detectLinuxLibc(): Promise<"glibc" | "musl"> {
     if (entries.some((entry) => entry.name.startsWith("ld-musl"))) return "musl"
   }
 
-  throw new Error("Cannot determine Linux libc for Browser MCP Node runtime packaging")
+  throw new Error("Cannot determine Linux libc for browser runtime packaging")
 }
 
 export async function detectArtifactNodeRuntimeHost(): Promise<ArtifactNodeRuntimeHost> {

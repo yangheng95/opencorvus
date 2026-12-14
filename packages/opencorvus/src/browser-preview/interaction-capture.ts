@@ -139,7 +139,7 @@ export async function persistBrowserPreviewInteractionCapture(input: {
         summary: input.summary,
       },
       diagnostics: [
-        `Registered explicit Browser MCP interaction state ${input.stateID} from tool part ${input.source.partID}.`,
+        `Registered Browser Use interaction state ${input.stateID} from tool part ${input.source.partID}.`,
       ],
     })
     return { evidenceID, projectRoot, captureSha256 }

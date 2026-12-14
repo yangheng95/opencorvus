@@ -899,7 +899,7 @@ async function analyzePortableMcp(
         } else {
           repairCandidates.push(replacement)
           blockers.push(
-            `${context} is a local stdio process; import requires an explicit evidence-backed OpenCorvus Browser MCP replacement mapping.`,
+            `${context} is a local stdio process; import requires an explicit mapping to native Browser Use tools supported by the source evidence.`,
           )
         }
         continue
@@ -1030,7 +1030,7 @@ async function previewForSnapshot(
   for (const replacement of mcp.replacements) {
     const agent = agents.get(replacement.agentID)
     nonPortable.push(
-      `Agent ${agent?.name ?? replacement.agentID} local MCP server ${JSON.stringify(replacement.sourceName)} is replaced by the evidence-backed OpenCorvus Browser MCP projection; its source command and arguments are not imported.`,
+      `Agent ${agent?.name ?? replacement.agentID} local MCP server ${JSON.stringify(replacement.sourceName)} maps to native Browser Use tools. The source command and arguments stay on the source system.`,
     )
   }
   for (const omission of mcp.omissions) {
@@ -1227,7 +1227,7 @@ function packageFiles(
     ...(approvedMcpOmissions ? [markdownSection("Explicit MCP omissions", approvedMcpOmissions)] : []),
     markdownSection(
       "Portability boundary",
-      "This package preserves the import-time team declaration, exact source Agent instructions, complete Skill directories, every validated public remote MCP capability, and every explicit evidence-backed OpenCorvus Browser MCP replacement listed in the source snapshot. These source bytes are an immutable snapshot, not a synchronization loop. OpenCorvus Orchestrator remains the scheduler. Task Artifact discovery and exact reads are platform-owned scheduler/worker capabilities, while Artifact publishing is platform-owned and worker-only; none of those tool IDs or Artifact bodies are declared, shadowed, or copied by this package. Multica issue routing, runtime, model, environment, credentials, original local-process commands, Composio, task, and autopilot state are not imported.",
+      "This package preserves the import-time team declaration, exact source Agent instructions, complete Skill directories, every validated public remote MCP capability, and each approved mapping to native Browser Use tools. These source bytes are an immutable snapshot, not a synchronization loop. OpenCorvus Orchestrator remains the scheduler. Task Artifact discovery and exact reads are platform-owned scheduler/worker capabilities, while Artifact publishing is platform-owned and worker-only; none of those tool IDs or Artifact bodies are declared, shadowed, or copied by this package. Multica issue routing, runtime, model, environment, credentials, original local-process commands, Composio, task, and autopilot state are not imported.",
     ),
   ].join("\n")
   files.set("README.md", `${readme.trim()}\n`)

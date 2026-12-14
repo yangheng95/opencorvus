@@ -32,15 +32,15 @@ test("Advanced browser responsibilities resolve exact native Browser execution g
         const harness = PromptProfileResolver.workerHarnessGrants({
           taskID: "tsk_browser-grants",
           capability,
-          projectedToolIDs: capability.builtInToolIDs,
+          projectedToolIDs: capability.defaultTools.map((entry) => entry.providerName),
           stageToolIDs: [],
         })
         const grantedBrowserTools = harness.grants
           .filter((grant) => grant.ref.kind === "tool" && expectedBrowserTools.includes(grant.ref.local_ref))
-          .map((grant) => ({ name: grant.ref.local_ref, access: grant.access }))
+          .map(({ ref, access }) => ({ name: ref.local_ref, owner: ref.owner_ref, source: ref.source, access }))
           .sort((a, b) => a.name.localeCompare(b.name))
         expect(grantedBrowserTools).toEqual(
-          expectedBrowserTools.map((name) => ({ name, access: "discover_execute" })),
+          expectedBrowserTools.map((name) => ({ name, owner: "tool-registry", source: "platform", access: "discover_execute" })),
         )
       }
     },
