@@ -149,7 +149,7 @@ export interface FileEditorTarget extends FileOperationScope {
 
 export interface FileDocumentOrigin {
   target: FileEditorTarget
-  position: FileDocumentPosition
+  position?: FileDocumentPosition
 }
 
 const [selectedFileTarget, setSelectedFileTarget] = createSignal<FileEditorTarget | null>(null)
@@ -175,6 +175,7 @@ export interface FileEditorNavigationOwner {
   isBusy: () => boolean
   isDirty: () => boolean
   resourceID?: () => string | undefined
+  previewPaths?: () => Iterable<string>
   requestDiskCheck?: () => void
 }
 export interface FileEditorCommitBoundary {
@@ -246,14 +247,18 @@ export function requestOpenFileDiskCheck(change?: { directory: string; path: str
   if (!editor?.requestDiskCheck || !target || target.sourceAbsolutePath || target.attachment) return
   if (change) {
     if (projectDirectoryKey(change.directory) !== projectDirectoryKey(target.directory)) return
-    let changedPath = normalizeProjectFilePath(change.path, change.directory)
-    let openPath = normalizeProjectFilePath(target.path, target.directory)
-    if (isWindowsPath(target.directory)) {
-      changedPath = changedPath.toLowerCase()
-      openPath = openPath.toLowerCase()
+    const windows = isWindowsPath(target.directory)
+    const key = (path: string) => {
+      const relative = normalizeProjectFilePath(path, target.directory)
+      return windows ? relative.toLowerCase() : relative
     }
-    const matchesPath = changedPath === openPath || (changedPath !== "" && openPath.startsWith(`${changedPath}/`))
-    if (!matchesPath && (!change.resourceID || change.resourceID !== editor.resourceID?.())) return
+    const changed = key(change.path)
+    const matchesPath = (path: string) => {
+      const open = key(path)
+      return changed === open || (changed !== "" && open.startsWith(`${changed}/`))
+    }
+    if (!matchesPath(target.path) && (!change.resourceID || change.resourceID !== editor.resourceID?.()) &&
+      !Array.from(editor.previewPaths?.() ?? []).some(matchesPath)) return
   }
   editor.requestDiskCheck()
 }

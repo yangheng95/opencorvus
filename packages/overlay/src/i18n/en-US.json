@@ -3109,6 +3109,8 @@
   "file_editor.pdf_navigation": "PDF reading controls",
   "file_editor.load_failed": "Could not load this file",
   "file_editor.load_failed_hint": "Check the file path and access, then retry.",
+  "file_editor.preview_resource_failed": "Could not load preview resource “{{name}}”",
+  "file_editor.preview_resources_failed": "Could not load {{count}} preview resources",
   "file_editor.unsaved": "Unsaved changes",
   "file_editor.no_unsaved_changes": "No unsaved changes",
   "file_editor.linked_section_missing": "The linked section was not found. You can still read the file below.",

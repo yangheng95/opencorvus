@@ -60,6 +60,7 @@ import { Icon } from "./ui/Icon"
 // loads on demand.
 const CodeEditor = lazy(async () => ({ default: (await import("./ui/CodeEditor")).CodeEditor }))
 const PdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
+const WorkspaceHtmlPreview = lazy(async () => ({ default: (await import("./WorkspaceHtmlPreview")).WorkspaceHtmlPreview }))
 import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -211,6 +212,8 @@ export function FileEditorPane(props: {
   onTextShortcutsChange: (shortcuts: FileEditorTextShortcuts | undefined) => void
 }) {
   const [draft, setDraft] = createSignal("")
+  const htmlDependencies = new Set<string>()
+  const [previewRevision, setPreviewRevision] = createSignal(0)
   const [savedBaseline, setSavedBaseline] = createSignal<Pick<FileContent, "content" | "revision" | "resourceID"> | null>(null)
   const [saving, setSaving] = createSignal(false)
   const [reloading, setReloading] = createSignal(false)
@@ -967,6 +970,7 @@ export function FileEditorPane(props: {
     getRevision: () => draftRevision,
     isBusy,
     resourceID: () => savedBaseline()?.resourceID,
+    previewPaths: () => htmlDependencies,
     requestDiskCheck: () => {
       const file = target()
       if (file) setPendingDiskCheck({ file, authority: captureApiAuthority() })
@@ -1032,6 +1036,7 @@ export function FileEditorPane(props: {
         })
         if (sameResource && disk.revision === baseline.revision) {
           setLoadedObservationKey(observed)
+          if (htmlDependencies.size) setPreviewRevision(value => value + 1)
           return
         }
       }
@@ -1497,12 +1502,14 @@ export function FileEditorPane(props: {
                         </>
                       }
                     >
-                      <iframe
-                        class="file-editor-html-preview"
+                      <WorkspaceHtmlPreview
                         title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
-                        sandbox="allow-scripts allow-forms"
-                        referrerPolicy="no-referrer"
-                        srcdoc={draft()}
+                        draft={draft()}
+                        target={acceptedContent()!.target}
+                        authority={acceptedContent()!.readerAuthority}
+                        refresh={previewRevision()}
+                        paths={htmlDependencies}
+                        read={readFileContent}
                       />
                     </Show>
                   </Show>

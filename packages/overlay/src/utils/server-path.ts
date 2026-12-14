@@ -135,3 +135,24 @@ export function resolveDocumentFilePath(
     ? normalizeServerPath(relative, isWindowsPath(source))
     : normalizeProjectFilePath(relative, document.directory)
 }
+
+/** A web reference names a file relative to its declaring document, including nested stylesheets. */
+export function projectWebResource(
+  reference: string,
+  document: { directory: string; path: string },
+): { path: string; fragment: string } | undefined {
+  const value = reference.trim()
+  if (!value || /^(?:[a-z][a-z\d+.-]*:|[\\/#?])/i.test(value)) return
+  const [pathname] = value.split(/[?#]/, 1)
+  const decoded = pathname.split("/").map((part) => {
+    const segment = decodeMarkdownFilePath(part)
+    if (/[\\/\0]/.test(segment)) throw new TypeError("Invalid web resource path segment")
+    return segment
+  }).join("/")
+  const path = resolveDocumentFilePath(decoded, document)
+  if (classifyProjectPathInput(decoded, document.directory) !== "relative" || !path || path === ".." || path.startsWith("../")) {
+    throw new TypeError("Expected a resource within the project")
+  }
+  const hash = value.indexOf("#")
+  return { path, fragment: hash < 0 ? "" : "#" + encodeURIComponent(decodeMarkdownFilePath(value.slice(hash + 1))) }
+}

@@ -1910,6 +1910,23 @@ and clipboard output uses the server's path separators. The existing host
 clipboard reports completion or failure in Explorer under the current selection
 and connection. Batch duplication still uses the explicit destination dialog.
 
+Project HTML previews render the current editor draft inside the existing
+script and form sandbox. The preview resolves explicit relative script and
+stylesheet links, image sources, video posters and stylesheet imports and
+image URLs from the declaring file using the accepted project directory and
+file reader authority. Only the preview copy receives data URLs. The source
+editor, its save baseline and all on-disk files retain the authored text.
+The reader shares each file read within one render, tracks those paths for
+disk checks and cancels outstanding reads when replaced. Failed reads name
+the resource and expose a localized retry. Missing images allow the remaining
+document to be read. Relative HTML page links are indexed by the accepted
+preview. Only its focused sandbox can request one of these entries through
+the workbench's file navigation, unsaved-draft and document return flow.
+The parent resolves the index and owns the project path. Standalone attachments, absolute
+source snapshots and historical artifact readers do not import files from
+the current project. This is a static preview, without a development server,
+package resolution or interception of script-initiated requests.
+
 Markdown text files offer Source and Preview views of the same current draft.
 A newly opened nonempty Markdown file without a source range opens in Preview.
 An empty Markdown file opens in Source so its existing editor can accept input.
