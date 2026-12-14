@@ -1985,6 +1985,13 @@ attachment images use these same lazy slots even without a document reader.
 The current API authority reads the verified attachment reference; its actual
 media, canonical URL and original filename feed the existing FilePart image
 presentation and image viewer. Authored alt text remains the image label.
+Streaming updates preserve the image slot and its resource lifetime at the
+same block and image position while the source path and alt text are unchanged.
+Repeated images keep independent preview controls. Removing a slot or changing
+its identity releases its resources through the normal component lifecycle.
+Markdown image previews occupy a separate line within prose. Text before and
+after the image uses the full reading column. The preview button follows the
+rendered image width so the empty space beside it stays outside the hit area.
 Formal task-resource Markdown supplies the same lazy image slots with its
 accepted API authority, project directory and immutable document reference.
 Relative image URIs resolve from that document's parent inside the same

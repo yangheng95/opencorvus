@@ -1,4 +1,4 @@
-import { createContext, createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, useContext } from "solid-js"
+import { createContext, createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js"
 import { Portal } from "solid-js/web"
 import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { apiJson, captureApiAuthority } from "../services/api"
@@ -27,7 +27,7 @@ type DocumentImageContent = (
 ) & { focusOrigin?: HTMLButtonElement }
 
 /** Images and explicit original downloads use owned resource slots. */
-function documentResourceMarkup(html: string, documentImages: boolean, filename?: AttachmentFilename): string {
+function documentResourceFragment(html: string, documentImages: boolean, filename?: AttachmentFilename): DocumentFragment {
   const template = document.createElement("template")
   template.innerHTML = html
   for (const trigger of template.content.querySelectorAll("button[data-image-preview-trigger]")) {
@@ -58,7 +58,7 @@ function documentResourceMarkup(html: string, documentImages: boolean, filename?
     anchor.replaceWith(slot)
     slot.append(anchor)
   }
-  return template.innerHTML
+  return template.content
 }
 
 function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImageReader }) {
@@ -139,16 +139,32 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
 export function MarkdownBlock(props: { html: string; class: string; images?: MarkdownImageReader }) {
   let host!: HTMLDivElement
   const filename = useContext(MarkdownAttachmentFilename)
-  const markup = createMemo(() => documentResourceMarkup(props.html, !!props.images, filename))
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
   const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
   createEffect(() => {
-    markup()
-    setSlots(Array.from(host.querySelectorAll<HTMLElement>("[data-document-image-path]")))
-    setDownloads(Array.from(host.querySelectorAll<HTMLElement>(".md-document-download-slot")))
+    const fragment = documentResourceFragment(props.html, !!props.images, filename)
+    const previous = untrack(slots)
+    const active = document.activeElement
+    const images = Array.from(fragment.querySelectorAll<HTMLElement>("[data-document-image-path]"))
+    const links = Array.from(fragment.querySelectorAll<HTMLElement>(".md-document-download-slot"))
+    // A paragraph can grow on every stream tick. Keep each unchanged image's
+    // portal, loaded resource, and preview trigger alive as its siblings change.
+    for (const [index, slot] of images.entries()) {
+      const old = previous[index]
+      if (!old || old.dataset.documentImagePath !== slot.dataset.documentImagePath ||
+          old.dataset.documentImageAlt !== slot.dataset.documentImageAlt) continue
+      slot.replaceWith(old)
+      images[index] = old
+    }
+    host.replaceChildren(fragment)
+    setSlots(images)
+    setDownloads(links)
+    if (active instanceof HTMLElement && document.activeElement === document.body && host.contains(active)) {
+      active.focus({ preventScroll: true })
+    }
   })
   return <>
-    <div ref={host} class={props.class} innerHTML={markup()} />
+    <div ref={host} class={props.class} />
     <For each={slots()}>{(slot) => <Portal mount={slot} ref={(element) => { element.style.display = "contents" }}>
       <DocumentImage path={slot.dataset.documentImagePath!} alt={slot.dataset.documentImageAlt ?? ""} reader={props.images} />
     </Portal>}</For>

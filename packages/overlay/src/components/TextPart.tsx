@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { createEffect, For, onCleanup, Show, type JSX } from "solid-js"
+import { createEffect, Index, onCleanup, Show, type JSX } from "solid-js"
 import { MARKDOWN_FILE_HREF_ATTRIBUTE } from "../utils/file-reference"
 import { t } from "../utils/i18n"
 import { markdownSectionIndex, markdownSections } from "../utils/markdown-section"
@@ -123,17 +123,17 @@ export function StreamingMarkdownPart(props: {
   return (
     <div ref={owner} class={props.className || "msg-text"} data-markdown-owner="true" on:click={navigateSection}
       data-markdown-rendering={pending() ? "true" : undefined}>
-      <For each={frozenHtml()}>
+      <Index each={frozenHtml()}>
         {(html) => (
           <MarkdownBlock
             class={
-              isStandaloneSourceFileMarkup(html) ? "md-frozen-block md-frozen-block--source-file" : "md-frozen-block"
+              isStandaloneSourceFileMarkup(html()) ? "md-frozen-block md-frozen-block--source-file" : "md-frozen-block"
             }
-            html={html}
+            html={html()}
             images={props.images}
           />
         )}
-      </For>
+      </Index>
       {props.trailing}
       <Show when={pending() && frozenHtml().length === 0}>
         <div class="msg-markdown-state" role="status">

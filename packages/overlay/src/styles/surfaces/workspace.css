@@ -461,7 +461,7 @@ code .file-link:focus-visible {
 
 .md-document-image-slot,
 .md-document-image {
-  display: inline-block;
+  display: block;
   max-width: 100%;
 }
 

@@ -12,7 +12,7 @@ export function visibleStreamingText(text: string, limit = STREAMING_ACTIVE_TEXT
 }
 
 /** Restore finished artifacts before paint; parse/highlight misses off-thread
- * and commit bounded batches. Unchanged HTML retains its Solid For identity. */
+ * and commit bounded batches. Each block updates at its existing position. */
 export function createStreamingTextPartModel(props: { text: string; streaming?: boolean }) {
   const [frozenHtml, setFrozenHtml] = createSignal<string[]>([])
   const [pending, setPending] = createSignal(false)

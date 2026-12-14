@@ -340,6 +340,18 @@ a[data-api-resource-url][aria-busy="true"] {
   border: var(--oc-border-width) solid var(--border);
 }
 
+/* A preview owns a line even when prose follows it in the same paragraph.
+   Keep the focus ring and hit area on the image, not the empty column. */
+.md-frozen-block .oc-button[data-ui="image-preview-trigger"].msg-image-trigger {
+  display: flex;
+  width: fit-content;
+  margin-block: var(--ui-gap-md);
+}
+
+.md-frozen-block .msg-image-trigger .md-img {
+  margin: 0;
+}
+
 .md-content table,
 .msg-text table {
   display: block;
