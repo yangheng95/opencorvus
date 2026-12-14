@@ -191,7 +191,8 @@ function createBashSpawnDiagnostics(input: {
   }
 }
 
-function resolveWorkdir(rawCwd: string): string {
+export function resolveShellWorkdir(rawCwd?: string): string {
+  if (!rawCwd) return Instance.directory
   const nativeCwd = process.platform === "win32" ? Filesystem.windowsPath(rawCwd) : rawCwd
   return path.isAbsolute(nativeCwd) ? nativeCwd : path.resolve(Instance.directory, nativeCwd)
 }
@@ -277,7 +278,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const invocationDirectory = Instance.directory
       const { shell } = Shell.forTool(invocationDirectory, effectiveConfig)
       // Normalize Git Bash, Cygwin and WSL paths before checking or spawning on Windows.
-      const cwd = resolveWorkdir(params.workdir || invocationDirectory)
+      const cwd = resolveShellWorkdir(params.workdir)
       await scope.checkDirectory(cwd)
       if (params.timeout !== undefined && params.timeout < 0) {
         throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number.`)

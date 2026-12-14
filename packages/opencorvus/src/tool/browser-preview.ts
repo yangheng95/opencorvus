@@ -10,12 +10,7 @@ import {
 } from "@/browser-preview/target"
 import { canonicalBrowserPreviewUrl } from "@/browser-preview/url-identity"
 import { BrowserPreviewViewport, normalizeBrowserPreviewViewports } from "@/browser-preview/viewport"
-import {
-  readTaskProcessBinding,
-  TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL,
-} from "@/engine/task-execution-capsule-binding"
-import { Instance } from "@/project/instance"
-import { BashTool } from "./bash"
+import { BashTool, resolveShellWorkdir } from "./bash"
 import { BrowserPreviewToolID } from "./browser-preview-tool-ids"
 import { Tool } from "./tool"
 import { taskExecutionID } from "./execution-files"
@@ -43,7 +38,7 @@ export const BrowserPreviewToolParameters = z.object({
     ),
   workdir: z
     .string()
-    .describe("Working directory for the service command. Defaults to the current project directory.")
+    .describe("Working directory for the service command. Defaults to the current session directory.")
     .optional(),
   url: z
     .string()
@@ -82,11 +77,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
     parameters: BrowserPreviewToolStaticDefinition.parameters,
     async execute(params: BrowserPreviewToolParameters, ctx: Tool.Context) {
       const taskID = taskExecutionID(ctx, "browser_preview")
-      const processBinding = readTaskProcessBinding(taskID)
-      const defaultWorkdir = processBinding.protocol === TASK_EXECUTION_CAPSULE_BINDING_PROTOCOL
-        ? processBinding.workspace.root
-        : processBinding.workspace_root
-      const workdir = params.workdir ?? defaultWorkdir
+      const workdir = resolveShellWorkdir(params.workdir)
       const viewports = normalizeBrowserPreviewViewports(params.viewports)
 
       const explicitUrl = canonicalBrowserPreviewUrl(params.url)
@@ -110,14 +101,13 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
       )
 
       const targetStartupWaitMs = params.timeout ?? DEFAULT_PREVIEW_TARGET_STARTUP_WAIT_MS
-      const capsuleCwd = workdir
       let explicitUrlPersisted = false
       const startupCandidates: BrowserPreviewStartupCandidate[] = []
       if (explicitUrl) {
         const reachable = await waitForBrowserPreviewUrlReachable(explicitUrl, {
           timeoutMs: targetStartupWaitMs,
           taskID,
-          cwd: capsuleCwd,
+          cwd: workdir,
         })
         if (reachable) {
           const persisted = await persistBrowserPreviewTarget({ taskID, url: explicitUrl, viewports })
@@ -145,7 +135,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
             output: () => observedStartupOutput || startupOutput,
             timeoutMs: targetStartupWaitMs,
             viewports,
-            cwd: capsuleCwd,
+            cwd: workdir,
           })),
         )
         startupOutput = observedStartupOutput || startupOutput
@@ -159,7 +149,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         }
       }
       for (const url of deriveBrowserPreviewUrlsFromDevServerCommand(params.command)) {
-        const reachable = await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: capsuleCwd })
+        const reachable = await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir })
         startupCandidates.push({
           source: "command",
           url,

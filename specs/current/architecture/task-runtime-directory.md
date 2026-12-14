@@ -32,6 +32,10 @@ diff cache therefore stays outside source staging and merge readiness checks.
 Tracked entries retain their index state and committed runtime files remain
 subject to the merge guard.
 
+The preview service and its reachability probes resolve the command directory
+like the shell, relative to the current Session directory. The Task process
+boundary still applies. Preview evidence belongs to the primary Task root.
+
 ## Non-Task namespaces
 
 - `missions/<mission-id>/` contains only Mission-owned durable coordination notes.
