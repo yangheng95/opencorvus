@@ -131,15 +131,20 @@ export namespace SessionStatus {
   // Process-singleton execution facts are keyed by the physical Session and
   // the exact input message that caused the work. A reusable Session can own
   // many occurrences; one occurrence's terminal fact must never seal another.
-  const executionStates: Record<string, { inputMessageID: string; status: Info }> = {}
+  type ExecutionOccurrence = {
+    inputMessageID: string
+    owner?: AbortSignal
+    orderKey?: string
+    status?: Info
+    taskID?: string
+  }
+  const executionOccurrences: Record<string, ExecutionOccurrence> = {}
   const activityMonitors: Record<string, StreamActivityMonitor> = {}
   const promptGenerationOwners: Record<string, AbortSignal> = {}
   const finishedPromptGenerationOwners: Record<string, AbortSignal> = {}
   const continuingPromptOwners: Record<string, AbortSignal> = {}
-  const executionOccurrences: Record<string, { inputMessageID: string; owner?: AbortSignal }> = {}
   const publications: Record<string, { status: Info; completion: Promise<void> }> = {}
   const settlementWaiters = new Map<string, Set<() => void>>()
-  const verifiedOccurrences = new Map<string, { inputMessageID: string; orderKey: string }>()
   const settledSessionOrder = new Set<string>()
 
   function hasActivePublication(sessionID: string): boolean {
@@ -162,10 +167,8 @@ export namespace SessionStatus {
 
   function evictSettledEntry(sessionID: string): void {
     settledSessionOrder.delete(sessionID)
-    delete executionStates[sessionID]
     delete executionOccurrences[sessionID]
     delete finishedPromptGenerationOwners[sessionID]
-    verifiedOccurrences.delete(sessionID)
   }
 
   export function pruneSettledSessions(maxRetained = MAX_RETAINED_SETTLED_SESSIONS): number {
@@ -205,20 +208,13 @@ export namespace SessionStatus {
     return `${sessionID}:${inputMessageID}`
   }
 
-  export function get(sessionID: string) {
-    const inputMessageID = executionOccurrences[sessionID]?.inputMessageID
-    return (
-      (inputMessageID && executionStates[sessionID]?.inputMessageID === inputMessageID
-        ? executionStates[sessionID]?.status
-        : undefined) ?? {
-        type: "idle",
-      }
-    )
+  export function get(sessionID: string): Info {
+    return executionOccurrences[sessionID]?.status ?? { type: "idle" }
   }
 
   export function getExecution(sessionID: string, inputMessageID: string): Info {
-    const current = executionStates[sessionID]
-    return current?.inputMessageID === inputMessageID ? current.status : { type: "idle" }
+    const current = executionOccurrences[sessionID]
+    return current?.inputMessageID === inputMessageID && current.status ? current.status : { type: "idle" }
   }
 
   /**
@@ -263,11 +259,10 @@ export namespace SessionStatus {
 
   export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner?: AbortSignal): void {
     settledSessionOrder.delete(sessionID)
-    verifyExecutionInput(sessionID, inputMessageID, true)
     const current = executionOccurrences[sessionID]
     if (current?.inputMessageID === inputMessageID && current.owner === owner) return
-    executionOccurrences[sessionID] = { inputMessageID, owner }
-    if (executionStates[sessionID]?.inputMessageID !== inputMessageID) delete executionStates[sessionID]
+    const orderKey = verifyExecutionInput(sessionID, inputMessageID)
+    executionOccurrences[sessionID] = { inputMessageID, owner, orderKey }
     delete activityMonitors[sessionID]
     notifySettlementWaiters(sessionID)
   }
@@ -275,11 +270,8 @@ export namespace SessionStatus {
   export function executionOccurrence(sessionID: string) {
     const occurrence = executionOccurrences[sessionID]
     if (!occurrence) return undefined
-    const execution = executionStates[sessionID]
-    return {
-      ...occurrence,
-      status: execution?.inputMessageID === occurrence.inputMessageID ? execution.status : undefined,
-    }
+    const { inputMessageID, owner, status } = occurrence
+    return { inputMessageID, owner, status }
   }
 
   /** Wait for one exact input-message generation to leave streaming/retry. */
@@ -389,8 +381,6 @@ export namespace SessionStatus {
   export function release(sessionID: string): void {
     const monitor = activityMonitors[sessionID]
     settledSessionOrder.delete(sessionID)
-    verifiedOccurrences.delete(sessionID)
-    delete executionStates[sessionID]
     delete activityMonitors[sessionID]
     delete promptGenerationOwners[sessionID]
     delete finishedPromptGenerationOwners[sessionID]
@@ -449,28 +439,12 @@ export namespace SessionStatus {
       if (parsedStatus.type === "idle") delete activityMonitors[sessionID]
       return Promise.resolve()
     }
-    const isCurrentOccurrence = executionOccurrences[sessionID]?.inputMessageID === inputMessageID
-    const verified = verifiedOccurrences.get(sessionID)
-    const cachedOrderKey = isCurrentOccurrence && verified?.inputMessageID === inputMessageID
-      ? verified.orderKey
-      : verifyExecutionInput(sessionID, inputMessageID, isCurrentOccurrence || !executionOccurrences[sessionID])
-    if (cachedOrderKey === undefined) return Promise.resolve()
-    if (!executionOccurrences[sessionID]) {
-      executionOccurrences[sessionID] = { inputMessageID, owner: options?.promptGenerationOwner }
-    }
+    const previous = executionOccurrences[sessionID]
+    const occurrence = previous?.inputMessageID === inputMessageID ? previous : undefined
+    const orderKey = occurrence?.orderKey ?? verifyExecutionInput(sessionID, inputMessageID)
+    if (orderKey === undefined) return Promise.resolve()
     const key = occurrenceKey(sessionID, inputMessageID)
-    const effectiveCurrentOccurrence = executionOccurrences[sessionID]?.inputMessageID === inputMessageID
-    const previousExecutionState = executionStates[sessionID]
-    const restoreTerminalAfterPublicationFailure = () => {
-      if (parsedStatus.type !== "terminal" || !effectiveCurrentOccurrence) return
-      const observed = executionStates[sessionID]
-      if (observed?.inputMessageID !== inputMessageID || !sameSessionStatus(observed.status, parsedStatus)) {
-        return
-      }
-      if (previousExecutionState) executionStates[sessionID] = previousExecutionState
-      else delete executionStates[sessionID]
-    }
-    const current = effectiveCurrentOccurrence ? executionStates[sessionID]?.status : undefined
+    const current = occurrence?.status
     if (current?.type === "terminal") {
       const activePublication = publications[key]
       if (activePublication) {
@@ -479,22 +453,30 @@ export namespace SessionStatus {
       }
       return Promise.resolve()
     }
-    if (current && sameSessionStatus(current, parsedStatus)) {
-      const activePublication = publications[key]
-      if (activePublication && sameSessionStatus(activePublication.status, parsedStatus)) {
-        return activePublication.completion
+    if (current && occurrence?.taskID === options?.taskID && sameSessionStatus(current, parsedStatus)) {
+      const pending = publications[key]
+      return pending?.status === current ? pending.completion : Promise.resolve()
+    }
+
+    // Historical settlement publishes its own fact without replacing a live occurrence.
+    if (!previous || occurrence) {
+      executionOccurrences[sessionID] = {
+        inputMessageID,
+        owner: occurrence ? occurrence.owner : options?.promptGenerationOwner,
+        orderKey,
+        taskID: options?.taskID,
+        status: parsedStatus,
       }
-      if (parsedStatus.type === "idle") {
-        return Promise.resolve()
+      if (parsedStatus.type === "idle") delete activityMonitors[sessionID]
+      else {
+        if (isExecuting(parsedStatus)) settledSessionOrder.delete(sessionID)
+        delete continuingPromptOwners[sessionID]
       }
     }
-    if (parsedStatus.type === "idle") {
-      if (effectiveCurrentOccurrence) executionStates[sessionID] = { inputMessageID, status: parsedStatus }
-      if (executionOccurrences[sessionID]?.inputMessageID === inputMessageID) delete activityMonitors[sessionID]
-    } else {
-      if (isExecuting(parsedStatus)) settledSessionOrder.delete(sessionID)
-      delete continuingPromptOwners[sessionID]
-      if (effectiveCurrentOccurrence) executionStates[sessionID] = { inputMessageID, status: parsedStatus }
+    const restoreAfterPublicationFailure = () => {
+      if (executionOccurrences[sessionID]?.status !== parsedStatus) return
+      if (previous) executionOccurrences[sessionID] = previous
+      else delete executionOccurrences[sessionID]
     }
     {
       // Bus subscribers can synchronously re-enter set() with this same fact.
@@ -516,7 +498,7 @@ export namespace SessionStatus {
             sessionID,
             inputMessageID,
             ...(options?.taskID ? { taskID: options.taskID } : {}),
-            orderKey: cachedOrderKey,
+            orderKey,
             status: parsedStatus,
           })
         })
@@ -530,15 +512,15 @@ export namespace SessionStatus {
           })
           .catch((error) => {
             if (publications[key]?.completion === completion) delete publications[key]
-            restoreTerminalAfterPublicationFailure()
+            restoreAfterPublicationFailure()
             throw error
           })
       } catch (error) {
         if (publications[key] === dispatchingPublication) delete publications[key]
-        restoreTerminalAfterPublicationFailure()
+        restoreAfterPublicationFailure()
         throw error
       }
-      publications[key] = { status: parsedStatus, completion }
+      dispatchingPublication.completion = completion
       // Callers may deliberately publish without awaiting, but publication is
       // still a tracked Instance activity and therefore finishes before its
       // execution lease can close. Awaiting callers receive the same failure.
@@ -547,7 +529,7 @@ export namespace SessionStatus {
     }
   }
 
-  function verifyExecutionInput(sessionID: string, inputMessageID: string, cache: boolean) {
+  function verifyExecutionInput(sessionID: string, inputMessageID: string) {
     const message = Database.use((db) =>
       db
         .select({
@@ -564,12 +546,7 @@ export namespace SessionStatus {
     }
     // Lifecycle facts freeze their input. A retry or summary can run before
     // the reply transaction consumes pendingDelivery. Only cache acceptance.
-    if (message.pending === 1) {
-      if (cache) verifiedOccurrences.delete(sessionID)
-      return
-    }
-    const orderKey = timelineOrderKey({ domain: "session", time: message.timeCreated, id: inputMessageID })
-    if (cache) verifiedOccurrences.set(sessionID, { inputMessageID, orderKey })
-    return orderKey
+    if (message.pending === 1) return
+    return timelineOrderKey({ domain: "session", time: message.timeCreated, id: inputMessageID })
   }
 }

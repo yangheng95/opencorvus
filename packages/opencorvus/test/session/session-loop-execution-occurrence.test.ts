@@ -88,6 +88,90 @@ test("Session standby wakes for queued input older than the prior Turn final ass
   } })
 })
 
+async function retryInput() {
+  const { id: sessionID } = await Session.create({ kind: "assistant", title: "Retry the same input" })
+  const input = await Session.updateMessage({
+    id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+    time: { created: Date.now() }, model,
+  })
+  return { sessionID, input }
+}
+
+test("late publication failure belongs to the generation that issued it", async () => {
+  await using project = await memoryProject("late-status-publication")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { sessionID, input } = await retryInput()
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const failure = new Error("first publication failed")
+      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
+        if (properties.sessionID !== sessionID) return
+        entered.resolve()
+        await release.promise
+        throw failure
+      })
+      const publish = (owner: AbortSignal) => {
+        SessionStatus.beginExecutionOccurrence(sessionID, input.id, owner)
+        return SessionStatus.set(sessionID, { type: "streaming" }, { promptGenerationOwner: owner })
+      }
+      try {
+        const first = SessionPromptState.start(sessionID, project.path)!
+        const late = publish(first).catch((error) => error)
+        await entered.promise
+        unsubscribe()
+        await SessionPromptState.finish(sessionID, first, project.path)
+        const next = SessionPromptState.start(sessionID, project.path)!
+        await publish(next)
+        release.resolve()
+        expect(await late).toBe(failure)
+        expect(SessionStatus.executionOccurrence(sessionID)?.owner).toBe(next)
+        expect(SessionStatus.get(sessionID)).toEqual({ type: "streaming" })
+      } finally {
+        release.resolve()
+        unsubscribe()
+        await SessionPromptState.release(sessionID, project.path)
+      }
+    },
+  })
+}, 60_000)
+
+test("a new owner can retry the same input after a terminal and publishes every distinct transition", async () => {
+  await using project = await memoryProject("retry-one-input")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { sessionID, input } = await retryInput()
+      const published: SessionStatus.Info["type"][] = []
+      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, ({ properties }) => {
+        if (properties.sessionID === sessionID && properties.inputMessageID === input.id) published.push(properties.status.type)
+      })
+      const run = async (steps: SessionStatus.Info[]) => {
+        const owner = SessionPromptState.start(sessionID, project.path)!
+        try {
+          SessionStatus.beginExecutionOccurrence(sessionID, input.id, owner)
+          for (const status of steps) {
+            await SessionStatus.set(sessionID, status, { promptGenerationOwner: owner })
+            expect(SessionStatus.getExecution(sessionID, input.id)).toEqual(status)
+          }
+        } finally {
+          await SessionPromptState.finish(sessionID, owner, project.path)
+        }
+      }
+      try {
+        const stream = { type: "streaming" } as const
+        const retry = { type: "retry", attempt: 1, message: "temporary failure", next: Date.now() + 100 } as const
+        await run([stream, stream, retry, retry, stream, { type: "terminal", reason: "error", error: "failed" }])
+        await run([stream, { type: "idle" }])
+        expect(published).toEqual(["streaming", "retry", "streaming", "terminal", "streaming", "idle"])
+      } finally {
+        unsubscribe()
+      }
+    },
+  })
+}, 60_000)
+
 test("SessionLoop binds each accepted user message to its streaming execution occurrence", async () => {
   await using project = await tmpdir({ git: true })
   try {
