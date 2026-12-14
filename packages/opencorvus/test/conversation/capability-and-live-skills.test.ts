@@ -5,7 +5,6 @@ import { RUNTIME_CONTEXT_METADATA_KEY, RuntimeContextMetadataSchema } from "@ope
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { ConversationCapability } from "@/conversation/capability"
-import { MCP } from "@/mcp"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionPrompt } from "@/session/prompt"
@@ -150,84 +149,25 @@ describe("Phase 2: independent capability configuration & live replacement skill
             local_ready: { type: "local", command: ["echo", "ready"] },
           },
         })
-        const observed = spyOn(MCP, "observedCatalogSnapshot").mockResolvedValue(
-          Object.freeze({
-            owner_revision: "1".repeat(64),
-            config_digest: "2".repeat(64),
-            provenance: "runtime_observed" as const,
-            tool_ids: Object.freeze([]),
-            tool_bindings: Object.freeze({}),
-            inventory_revision_vector: Object.freeze({}),
-            statuses: Object.freeze({
-              browser: Object.freeze({ status: "connected" as const }),
-              computer: Object.freeze({ status: "connected" as const }),
-              local_ready: Object.freeze({ status: "connected" as const }),
-            }),
-          }),
-        )
-        try {
-          const initialSettings = await ConversationCapability.settings("work")
-          const initialGrants = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
-          const initialGrantSkills = initialGrants.grants
-            .filter((g) => g.ref.kind === "skill")
-            .map((g) => g.ref.local_ref)
-            .sort()
-          const initialGrantMcp = initialGrants.grants
-            .filter((g) => g.ref.kind === "mcp_server")
-            .map((g) => g.ref.local_ref)
-            .sort()
-
-          expect(initialSettings.skills.policy).toBe("auto")
-          expect(initialSettings.mcp.policy).toBe("auto")
-          expect([...initialSettings.skills.effective_refs].sort()).toEqual(initialGrantSkills)
-          expect([...initialSettings.mcp.effective_server_refs].sort()).toEqual(initialGrantMcp)
-          expect(initialGrantMcp).toEqual(["browser", "computer", "local_ready"])
-          expect(initialGrantSkills).toContain("research-report")
-
-          // Disable ONLY research-report
-          const afterDisableSettings = await ConversationCapability.update("work", {
-            kind: "skill",
-            ref: "research-report",
-            state: "disabled",
-          })
-          const afterDisableGrants = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
-          const afterDisableGrantSkills = afterDisableGrants.grants
-            .filter((g) => g.ref.kind === "skill")
-            .map((g) => g.ref.local_ref)
-            .sort()
-          const afterDisableGrantMcp = afterDisableGrants.grants
-            .filter((g) => g.ref.kind === "mcp_server")
-            .map((g) => g.ref.local_ref)
-            .sort()
-
-          expect(afterDisableGrantSkills).toEqual(initialGrantSkills.filter((name) => name !== "research-report"))
-          expect([...afterDisableSettings.skills.effective_refs].sort()).toEqual(afterDisableGrantSkills)
-          expect(afterDisableGrantMcp).toEqual(initialGrantMcp)
-          expect([...afterDisableSettings.mcp.effective_server_refs].sort()).toEqual(initialGrantMcp)
-
-          // Re-enable research-report (via enabled state or inherit) -> exact full restoration
-          const afterReenableSettings = await ConversationCapability.update("work", {
-            kind: "skill",
-            ref: "research-report",
-            state: "enabled",
-          })
-          const afterReenableGrants = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
-          expect(
-            afterReenableGrants.grants
-              .filter((g) => g.ref.kind === "skill")
-              .map((g) => g.ref.local_ref)
-              .sort(),
-          ).toEqual(initialGrantSkills)
-          expect([...afterReenableSettings.skills.effective_refs].sort()).toEqual(initialGrantSkills)
-          expect(
-            afterReenableGrants.grants
-              .filter((g) => g.ref.kind === "mcp_server")
-              .map((g) => g.ref.local_ref)
-              .sort(),
-          ).toEqual(initialGrantMcp)
-        } finally {
-          observed.mockRestore()
+        const grants = async () => {
+          const settings = await ConversationCapability.settings("work")
+          const { grants } = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
+          const refs = (kind: "skill" | "mcp_server" | "tool") =>
+            grants.filter((grant) => grant.ref.kind === kind).map((grant) => grant.ref.local_ref).sort()
+          const skills = refs("skill")
+          expect(settings.skills.policy).toBe("auto")
+          expect([...settings.skills.effective_refs].sort()).toEqual(skills)
+          expect(settings.mcp).toMatchObject({ policy: "auto", effective_server_refs: ["local_ready"] })
+          expect(refs("mcp_server")).toEqual(["local_ready"])
+          expect(refs("tool")).toEqual(expect.arrayContaining(["browser_observe", "computer_observe"]))
+          return skills
         }
+        const initial = await grants()
+        expect(initial).toContain("research-report")
+        await ConversationCapability.update("work", { kind: "skill", ref: "research-report", state: "disabled" })
+        expect(await grants()).toEqual(initial.filter((name) => name !== "research-report"))
+        await ConversationCapability.update("work", { kind: "skill", ref: "research-report", state: "enabled" })
+        expect(await grants()).toEqual(initial)
       },
     })
   }, 60_000)
@@ -241,6 +181,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
       [
         "{",
         "  // User comment preserved across migration",
+        '  "mcp": { "computer": { "type": "local", "command": ["custom-desktop"], "enabled": false } },',
         '  "primary_assistant_capabilities": {',
         '    "work": {',
         '      "skill_refs": ["work-artifacts", "research-report"],',

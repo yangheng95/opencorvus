@@ -92,7 +92,7 @@ export function nativeAgentConfigSource(config: Config.Info): {
   if (classifyConfigValue(snapshot, [], new Set())) return { snapshot }
   return {
     snapshot,
-    source: canonicalDigestSource(CONFIG_DIGEST_DOMAIN, snapshot),
+    source: canonicalDigestSource(CONFIG_DIGEST_DOMAIN, Config.runtimeIdentity(snapshot)),
   }
 }
 

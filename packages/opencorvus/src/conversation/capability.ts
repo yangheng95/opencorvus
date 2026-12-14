@@ -12,7 +12,6 @@ import type { ResolvedSkillSurface } from "@/skill/surface"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHarnessGrantSet, harnessLeafAccess } from "@/capability/harness-projection"
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { isConversationMcpRef } from "@opencorvus-ai/util/conversation-mcp-ref"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 
 const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
@@ -79,13 +78,7 @@ export namespace ConversationCapability {
       z
         .object({
           kind: z.literal("mcp_server"),
-          ref: z
-            .string()
-            .min(1, { abort: true })
-            .refine(isConversationMcpRef, {
-              message: "An MCP assignment requires a connection name without leading or trailing whitespace.",
-            })
-            .describe("Exact connection name without leading or trailing whitespace."),
+          ref: Config.ConversationMcpRef.describe("Exact connection name without leading or trailing whitespace."),
           state: OverrideState,
         })
         .strict(),

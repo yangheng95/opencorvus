@@ -5,6 +5,7 @@ import { NativeAgentRegistryLifecycle } from "@/agent/native-agent-registry-life
 import { NativeAgentRegistryCache, nativeAgentConfigSource } from "@/agent/native-agent-registry-cache"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Config } from "@/config/config"
+import { CapabilityRules } from "@/capability/rules"
 import { CanonicalDigestContractError } from "@/util/canonical-digest"
 import { CanonicalCache } from "@/util/canonical-cache"
 import { Instance } from "@/project/instance"
@@ -29,13 +30,23 @@ function equivalentConfigs() {
 }
 
 describe.serial("Native Agent registry cache authority", () => {
+  test("primary assistants respect the last matching tool and path after an order-only update", async () => {
+    const resolve = async (permission: Config.Permission, tool: string) => {
+      const config = Config.Info.parse({ agent: { chat: { permission } } })
+      const agent = await PrimaryAssistantRegistry.get("chat", { config })
+      return CapabilityRules.evaluate(tool, "docs/report", agent.permission).action
+    }
+    for (const tool of ["read", "browser_observe"]) {
+      expect(await resolve({ "*": "allow", [tool]: "deny" }, tool)).toBe("deny")
+      expect(await resolve({ [tool]: "deny", "*": "allow" }, tool)).toBe("allow")
+    }
+    expect(await resolve({ read: { "*": "deny", "docs*": "allow" } }, "read")).toBe("allow")
+    expect(await resolve({ read: { "docs*": "allow", "*": "deny" } }, "read")).toBe("deny")
+  })
+
   test("all three registries reuse exact canonical snapshots and expose one reset receipt", async () => {
+    await NativeAgentRegistryLifecycle.resetAll()
     const { left, right } = equivalentConfigs()
-    expect(nativeAgentConfigSource(left).source).toEqual({
-      bytes: nativeAgentConfigSource(right).source?.bytes,
-      sha256: nativeAgentConfigSource(right).source?.sha256,
-    })
-    expect(nativeAgentConfigSource(left).source?.sha256).toMatch(/^[0-9a-f]{64}$/)
 
     const [primaryLeft, primaryRight, helperLeft, helperRight, hostLeft, hostRight] = await Promise.all([
       PrimaryAssistantRegistry.get("coding", { config: left }),

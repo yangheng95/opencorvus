@@ -14,6 +14,8 @@ import { lazy } from "../util/lazy"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
 import { isBunExecutable } from "@opencorvus-ai/util/node-runtime"
+import { isConversationMcpRef } from "@opencorvus-ai/util/conversation-mcp-ref"
+import { CapabilityRules } from "@/capability/rules"
 import { Flag } from "../flag/flag"
 import { Auth } from "../auth"
 import { parseEnvJson } from "./parse-env-json"
@@ -39,8 +41,8 @@ import { Lock } from "@/util/lock"
 import { AgentRoleContract } from "@/agent/role-contract"
 import { PromptProfileConfigSchema, PromptProfileOverlaySchema } from "@/agent/prompt-profile"
 import { isModelReference } from "@/provider/model-ref"
-import { BrowserUseConfigSchema } from "@/browser-use/protocol"
-import { ComputerUseConfigSchema } from "@/computer-use/protocol"
+import { BROWSER_USE_TOOL_IDS, BrowserUseConfigSchema } from "@/browser-use/protocol"
+import { COMPUTER_USE_TOOL_IDS, ComputerUseConfigSchema } from "@/computer-use/protocol"
 import { McpConfigSchema } from "./mcp-schema"
 import { SkillMountOverlaySchema, SkillMountProjectConfigSchema } from "@/skill/mount-config"
 import {
@@ -119,7 +121,7 @@ export namespace Config {
     const caps = rawCaps as Record<string, unknown>
     const migratedAgents: ("chat" | "work")[] = []
     const nextCaps: Record<string, unknown> = { ...caps }
-    for (const agentID of ["chat", "work"] as const) {
+    for (const agentID of conversationAgents) {
       const entry = caps[agentID]
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
       const record = entry as Record<string, unknown>
@@ -795,6 +797,7 @@ export namespace Config {
   }
 
   const legacyBuiltinKinds = ["browser", "computer"] as const
+  const conversationAgents = ["chat", "work"] as const
 
   function legacyBuiltinCommand(kind: (typeof legacyBuiltinKinds)[number], command: string[]): boolean {
     const [executable, argument, target] = command
@@ -967,25 +970,16 @@ export namespace Config {
 
   export const Permission = z
     .union([
-      z
-        .object({
-          read: PermissionRule.optional(),
-          edit: PermissionRule.optional(),
-          glob: PermissionRule.optional(),
-          search_code: PermissionRule.optional(),
-          list: PermissionRule.optional(),
-          bash: PermissionRule.optional(),
-          task: PermissionRule.optional(),
-          external_directory: PermissionRule.optional(),
-          todo: PermissionAction.optional(),
-          question: PermissionAction.optional(),
-          webfetch: PermissionAction.optional(),
-          websearch: PermissionAction.optional(),
-          external_code_search: PermissionAction.optional(),
-          doom_loop: PermissionAction.optional(),
-          skill: PermissionRule.optional(),
-        })
-        .catchall(PermissionRule),
+      // Last matching rule wins. Start with the authored map so named fields
+      // and wildcard fields retain their relative positions during validation.
+      z.record(z.string(), PermissionRule).and(z.looseObject({
+        todo: PermissionAction.optional(),
+        question: PermissionAction.optional(),
+        webfetch: PermissionAction.optional(),
+        websearch: PermissionAction.optional(),
+        external_code_search: PermissionAction.optional(),
+        doom_loop: PermissionAction.optional(),
+      })),
       PermissionAction,
     ])
     .meta({
@@ -1148,19 +1142,23 @@ export namespace Config {
   export const ConversationCapabilityDomainPolicy = z.enum(["auto", "explicit"])
   export type ConversationCapabilityDomainPolicy = z.output<typeof ConversationCapabilityDomainPolicy>
 
-  export const ConversationCapabilityDomainConfig = z
-    .object({
+  export const ConversationMcpRef = z.string().min(1, { abort: true }).refine(isConversationMcpRef, {
+    message: "An MCP assignment requires a connection name without leading or trailing whitespace.",
+  })
+  function capabilityDomain(ref: z.ZodString) {
+    return z.object({
       policy: ConversationCapabilityDomainPolicy.optional(),
-      enabled: z.array(z.string().trim().min(1)).optional(),
-      disabled: z.array(z.string().trim().min(1)).optional(),
-    })
-    .strict()
+      enabled: z.array(ref).optional(),
+      disabled: z.array(ref).optional(),
+    }).strict()
+  }
+  export const ConversationCapabilityDomainConfig = capabilityDomain(z.string().trim().min(1))
   export type ConversationCapabilityDomainConfig = z.output<typeof ConversationCapabilityDomainConfig>
 
   export const PrimaryAssistantAgentCapabilities = z
     .object({
       skills: ConversationCapabilityDomainConfig.optional(),
-      mcp_servers: ConversationCapabilityDomainConfig.optional(),
+      mcp_servers: capabilityDomain(ConversationMcpRef).optional(),
     })
     .strict()
   export type PrimaryAssistantAgentCapabilities = z.output<typeof PrimaryAssistantAgentCapabilities>
@@ -1611,6 +1609,7 @@ export namespace Config {
         .object({
           coding: NativeAgentOverride.optional(),
           chat: NativeAgentOverride.optional(),
+          work: NativeAgentOverride.pick({ permission: true }).optional(),
           control: NativeAgentOverride.optional(),
           mission: NativeAgentOverride.optional(),
           title: NativeAgentOverride.optional(),
@@ -1951,7 +1950,7 @@ export namespace Config {
     .strict()
     .superRefine((config, ctx) => {
       for (const [agentID, agentConfig] of Object.entries(config.agent ?? {})) {
-        if (!agentConfig) continue
+        if (!agentConfig || !("prompt" in agentConfig || "prompt_append" in agentConfig)) continue
         const role = AgentRoleContract.get(agentID)
         if (role.promptConfigMode === "append" && agentConfig.prompt !== undefined) {
           ctx.addIssue({
@@ -2010,12 +2009,35 @@ export namespace Config {
     )
   }
 
+  // The old runtime registered both servers by default, even without a project entry.
+  function migrateBuiltinAssignments(source: Source, effective: Info) {
+    for (const agent of conversationAgents) {
+      const domain = source.primary_assistant_capabilities?.[agent]?.mcp_servers
+      if (!domain) continue
+      for (const kind of legacyBuiltinKinds) {
+        if (Object.hasOwn(effective.mcp ?? {}, kind)) continue
+        if (domain.enabled?.includes(kind)) domain.enabled = domain.enabled.filter((name) => name !== kind)
+        if (!domain.disabled?.includes(kind)) continue
+        domain.disabled = domain.disabled.filter((name) => name !== kind)
+        source.agent ??= {}
+        const settings = (source.agent[agent] ??= {})
+        if (settings.permission === "deny") continue
+        const rules: Record<string, PermissionRule> = settings.permission === "allow" ? { "*": "allow" } : settings.permission ?? {}
+        const tools = kind === "browser" ? BROWSER_USE_TOOL_IDS : COMPUTER_USE_TOOL_IDS
+        for (const tool of tools) rules[tool] ??= "deny"
+        settings.permission = rules
+      }
+    }
+  }
+
   function parseSourceLayer(value: unknown, source: string, base: Info = Info.parse({})): Source {
     // Normalize each declared array as its own value. Extension-list accumulation
     // belongs to the actual layer merge, not the source's writable projection.
     const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value, base) : value
     const effective = parseEffectiveConfig(isRecord(migratedValue) ? mergeDeep(base, migratedValue) : migratedValue, source)
-    return declaredValues(migratedValue, effective) as Source
+    const declared = declaredValues(migratedValue, effective) as Source
+    migrateBuiltinAssignments(declared, effective)
+    return declared
   }
 
   async function loadGlobalConfig(
@@ -2147,8 +2169,17 @@ export namespace Config {
     after: Info
   }>
 
+  /** Permission and pattern order affect behavior even when ordinary object keys are canonicalized. */
+  export function runtimeIdentity(config: Info) {
+    if (!config.agent) return config
+    const agent = Object.fromEntries(Object.entries(config.agent).map(([id, item]) => [
+      id, item?.permission === undefined ? item : { ...item, permission: CapabilityRules.fromConfig(item.permission) },
+    ]))
+    return { ...config, agent }
+  }
+
   function runtimeConfigsEqual(left: Info, right: Info): boolean {
-    return isDeepStrictEqual(JSON.parse(JSON.stringify(left)), JSON.parse(JSON.stringify(right)))
+    return isDeepStrictEqual(JSON.parse(JSON.stringify(runtimeIdentity(left))), JSON.parse(JSON.stringify(runtimeIdentity(right))))
   }
 
   const pendingPeerTransitions = new Map<string, RuntimeTransition>()
@@ -2821,6 +2852,22 @@ export namespace Config {
       if (!source.mcp?.[kind] || projected.mcp?.[kind]) continue
       text = patchJsonc(text, null, ["mcp", kind])
       if (source[kind]?.enabled === undefined) text = patchJsonc(text, projected[kind]?.enabled, [kind, "enabled"])
+    }
+    for (const agent of conversationAgents) {
+      const original = source.primary_assistant_capabilities?.[agent]?.mcp_servers
+      const current = projected.primary_assistant_capabilities?.[agent]?.mcp_servers
+      if (!original || !current) continue
+      for (const key of ["enabled", "disabled"] as const) {
+        if (original[key]?.length === current[key]?.length) continue
+        text = patchJsonc(text, current[key], ["primary_assistant_capabilities", agent, "mcp_servers", key])
+        if (key === "disabled") {
+          const previous = source.agent?.[agent]?.permission
+          const rules = projected.agent?.[agent]?.permission
+          if (!isRecord(rules)) continue
+          const additions = Object.entries(rules).filter(([tool]) => !isRecord(previous) || !Object.hasOwn(previous, tool))
+          text = patchJsonc(text, Object.fromEntries(additions), ["agent", agent, "permission"])
+        }
+      }
     }
     return text
   }

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { CapabilityRules } from "@/capability/rules"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
@@ -153,6 +155,45 @@ describe.serial("declared configuration layers and effective defaults", () => {
         browser: { enabled: true }, computer: { enabled: true },
       })
     } })
+  })
+
+  test("legacy MCP assignments preserve per-assistant native denials across project writes", async () => {
+    await using project = await memoryProject()
+    await source(project.path, {
+      agent: { chat: { permission: "allow" }, work: { permission: { "*": "allow", read: "deny" } } },
+      primary_assistant_capabilities: {
+        chat: { mcp_servers: { disabled: ["browser"] } },
+        work: { mcp_servers: { policy: "explicit", enabled: ["browser"], disabled: ["computer"] } },
+      },
+    })
+    const actions = async (config: Config.Info, id: "chat" | "work") => {
+      const agent = await PrimaryAssistantRegistry.get(id, { config })
+      return ["browser_observe", "computer_observe", "read"].map(
+        (tool) => CapabilityRules.evaluate(tool, "*", agent.permission).action,
+      )
+    }
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const before = await Config.get()
+      expect(await actions(before, "chat")).toEqual(["deny", "allow", "allow"])
+      expect(await actions(before, "work")).toEqual(["allow", "deny", "deny"])
+      await Config.updateProjectPatch({ username: "native-tools" })
+      const after = await Config.snapshotForProject(project.path)
+      expect(after.primary_assistant_capabilities?.work?.mcp_servers).toEqual({ policy: "explicit", enabled: [], disabled: [] })
+      expect(await actions(after, "chat")).toEqual(["deny", "allow", "allow"])
+      expect(await actions(after, "work")).toEqual(["allow", "deny", "deny"])
+    } })
+  })
+
+  test("an MCP assignment with outer whitespace reports its source instead of changing the service identity", async () => {
+    await using project = await memoryProject()
+    await source(project.path, {
+      primary_assistant_capabilities: { work: { mcp_server_refs: [" review-tools "] } },
+    })
+    const error = await invalid(Config.snapshotForProject(project.path))
+    expect(error.issues).toMatchObject([{
+      code: "custom", path: ["primary_assistant_capabilities", "work", "mcp_servers", "enabled", 0],
+      message: "An MCP assignment requires a connection name without leading or trailing whitespace.",
+    }])
   })
 
   test("partial nested objects preserve the actual inherited question, memory and terminal values", async () => {

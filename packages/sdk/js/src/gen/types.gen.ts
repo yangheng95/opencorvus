@@ -566,6 +566,9 @@ export type Config = {
     orchestrator?: NativeAgentOverride
     summary?: NativeAgentOverride
     title?: NativeAgentOverride
+    work?: {
+      permission?: PermissionConfig
+    }
   }
   /**
    * Shared assistant runtime activity and parallelism configuration
@@ -4635,24 +4638,17 @@ export type Path = {
 export type PermissionActionConfig = "allow" | "deny"
 
 export type PermissionConfig =
-  | {
-      bash?: PermissionRuleConfig
+  | ({
+      [key: string]: PermissionRuleConfig
+    } & {
       doom_loop?: PermissionActionConfig
-      edit?: PermissionRuleConfig
       external_code_search?: PermissionActionConfig
-      external_directory?: PermissionRuleConfig
-      glob?: PermissionRuleConfig
-      list?: PermissionRuleConfig
       question?: PermissionActionConfig
-      read?: PermissionRuleConfig
-      search_code?: PermissionRuleConfig
-      skill?: PermissionRuleConfig
-      task?: PermissionRuleConfig
       todo?: PermissionActionConfig
       webfetch?: PermissionActionConfig
       websearch?: PermissionActionConfig
-      [key: string]: PermissionRuleConfig | PermissionActionConfig | undefined
-    }
+      [key: string]: unknown
+    })
   | PermissionActionConfig
 
 export type PermissionDecision = "allow_once" | "allow_task" | "allow_project" | "deny"

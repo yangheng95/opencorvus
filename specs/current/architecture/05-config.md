@@ -543,6 +543,8 @@ bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机�
 Capability（能力）、Permission（审批）与 Sandbox（沙箱）三轴严格正交：
 
 - **Capability 轴（`primary_assistant_capabilities.{chat,work}.{skills,mcp_servers}`）**：每个原生主助手的 Skill 与 MCP 域各自独立配置 `{ policy?: "auto" | "explicit", enabled?: string[], disabled?: string[] }`（默认 `policy: "auto"`，完全独立于 `permission_mode`）。单项 `PATCH /{chat,work}/capability` 仅修补目标域，支持三态 `{ kind: "skill" | "mcp_server", ref, state: "enabled" | "disabled" | "inherit" }` 与域策略 `{ kind: "policy", domain: "skills" | "mcp_servers", policy: "auto" | "explicit" }`；`settings()`、`resolveSkillSurface()` 与 `harnessGrants()` 共享同一解析函数；历史 `{ skill_refs, mcp_server_refs }` 旧结构在 canonical-file owner 内幂等无损迁移为 `{ skills: { policy: "explicit", enabled }, mcp_servers: { policy: "explicit", enabled } }` 并保留 JSONC 注释。
+- 原生主助手的 MCP 授权引用使用连接原名，设置接口和配置文件均拒绝首尾空白。迁移历史内置引用时，仍有同名外部连接的引用指向该连接。缺少外部连接的原内置 browser 和 computer 引用退出 MCP 列表，工具本身遵循原生配置和角色权限，旧显式禁用项转换为对应助手的原生工具拒绝规则，保留已声明的具体工具规则。Work 可通过 `agent.work.permission` 配置权限，提示词固定。
+- `agent.*.permission` 的工具名、通配符和路径规则按次序匹配，以最后一项匹配为准。配置读取、变更识别和原生助手缓存均保留这一顺序。
 - **Permission 轴与统一安全预设（`security_preset`）**：顶层可选组合预设 `security_preset`（`"read-only" | "auto" | "full-access"`，参考 Codex CLI 语义）仅对齐 `permission_mode` 与 OS 沙箱默认策略，绝不干预能力授权：
   - `"read-only"`：`permission_mode: "ask"`、`sandbox.mode: "read-only"`（显式 fail-closed）、`sandbox.allow_network: false`；
   - `"auto"`：`permission_mode: "workspace_auto"`、`sandbox.mode: "workspace-write"`（`modeSource: "default"`，macOS/Linux 内核隔离，Windows 文件工具隔离 + 零出站代理 + 诚实降级披露并在 `workspace_auto` 下保留 Shell 写命令审批）、`sandbox.allow_network: false`；

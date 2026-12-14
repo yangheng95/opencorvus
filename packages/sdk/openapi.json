@@ -2045,6 +2045,15 @@
               },
               "title": {
                 "$ref": "#/components/schemas/NativeAgentOverride"
+              },
+              "work": {
+                "additionalProperties": false,
+                "properties": {
+                  "permission": {
+                    "$ref": "#/components/schemas/PermissionConfig"
+                  }
+                },
+                "type": "object"
               }
             },
             "type": "object"
@@ -16386,57 +16395,41 @@
       "PermissionConfig": {
         "anyOf": [
           {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PermissionRuleConfig"
-            },
-            "properties": {
-              "bash": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
+            "allOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/PermissionRuleConfig"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
               },
-              "doom_loop": {
-                "$ref": "#/components/schemas/PermissionActionConfig"
-              },
-              "edit": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "external_code_search": {
-                "$ref": "#/components/schemas/PermissionActionConfig"
-              },
-              "external_directory": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "glob": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "list": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "question": {
-                "$ref": "#/components/schemas/PermissionActionConfig"
-              },
-              "read": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "search_code": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "skill": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "task": {
-                "$ref": "#/components/schemas/PermissionRuleConfig"
-              },
-              "todo": {
-                "$ref": "#/components/schemas/PermissionActionConfig"
-              },
-              "webfetch": {
-                "$ref": "#/components/schemas/PermissionActionConfig"
-              },
-              "websearch": {
-                "$ref": "#/components/schemas/PermissionActionConfig"
+              {
+                "additionalProperties": {},
+                "properties": {
+                  "doom_loop": {
+                    "$ref": "#/components/schemas/PermissionActionConfig"
+                  },
+                  "external_code_search": {
+                    "$ref": "#/components/schemas/PermissionActionConfig"
+                  },
+                  "question": {
+                    "$ref": "#/components/schemas/PermissionActionConfig"
+                  },
+                  "todo": {
+                    "$ref": "#/components/schemas/PermissionActionConfig"
+                  },
+                  "webfetch": {
+                    "$ref": "#/components/schemas/PermissionActionConfig"
+                  },
+                  "websearch": {
+                    "$ref": "#/components/schemas/PermissionActionConfig"
+                  }
+                },
+                "type": "object"
               }
-            },
-            "type": "object"
+            ]
           },
           {
             "$ref": "#/components/schemas/PermissionActionConfig"

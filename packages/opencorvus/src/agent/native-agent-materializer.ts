@@ -14,7 +14,7 @@ export function materializeNativeAgentDefinitions(input: {
     Object.entries(input.definitions).map(([id, definition]) => [id, { ...definition }]),
   )
   for (const key of Object.keys(input.definitions)) {
-    const value = input.config.agent?.[key as keyof NonNullable<Config.Info["agent"]>]
+    const value: Config.NativeAgentOverride | undefined = input.config.agent?.[key as keyof NonNullable<Config.Info["agent"]>]
     if (!value) continue
     const role = AgentRoleContract.get(key)
     const item = result[key]
