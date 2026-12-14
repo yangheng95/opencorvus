@@ -551,7 +551,7 @@ test("preserves a streamed code literal across chunk boundaries, completion, imp
           .toMatchObject([{ type: "reasoning", text: reasoning }, { type: "text", text: chunks.join("") }])
       }
       await SessionHarnessDriver.open(fork.id).submit({ type: "user_turn", text: "Continue", model, wait: true })
-      expect(provider.promptRequests().at(1)?.body).toMatchObject({
+      expect(structuredClone(provider.promptRequests().at(1)?.body)).toMatchObject({
         stream: true,
         messages: expect.arrayContaining([
           expect.objectContaining({ role: "assistant", content: chunks.join(""), reasoning_content: reasoning }),

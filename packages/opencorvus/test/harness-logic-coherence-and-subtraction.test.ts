@@ -263,6 +263,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
 
     const provider = startControlledStreamingProvider({
       firstPromptToolCall: {
+        id: "constructor",
         name: "read",
         arguments: { filePath: targetFilePath },
       },
@@ -329,11 +330,14 @@ describe("Harness Logic Coherence and Subtraction", () => {
 
           // Wait for Step 2 request (after real ReadTool executed and loaded subdirectory AGENTS.md).
           const req2 = await waitFor(() => provider.promptRequests()[1])
-          expect(JSON.stringify(req2.body)).toContain("feature-a payload line 1")
-          expect(JSON.stringify(req2.body)).toContain("SUBDIR_SENTINEL_RULE")
           req2.release()
-
           await streamTask
+
+          const followup = req2.body as { messages: { role: string; tool_call_id?: string; content: string }[] }
+          const result = followup.messages.find(message => message.role === "tool")
+          expect(result?.tool_call_id).toBe("constructor")
+          expect(result?.content).toContain("feature-a payload line 1")
+          expect(result?.content).toContain("SUBDIR_SENTINEL_RULE")
 
           expect(collectedEvents.length).toBeGreaterThanOrEqual(2)
           for (let i = 1; i < collectedEvents.length; i += 1) {
@@ -347,6 +351,9 @@ describe("Harness Logic Coherence and Subtraction", () => {
           const finalSnap = await port.snapshot()
           expect(finalSnap.busy).toBe(false)
           const messages = await Session.messages({ sessionID: session.id })
+          expect(messages.flatMap(m => m.parts).filter(p => p.type === "tool")).toMatchObject([
+            { callID: "constructor", tool: "read", state: { status: "completed" } },
+          ])
           const assistantText = messages
             .filter((m) => m.info.role === "assistant")
             .flatMap((m) => m.parts)

@@ -88,7 +88,7 @@ export type ControlledProviderRequest = {
 export function startControlledStreamingProvider(options?: {
   failPromptFrom?: number
   memoryModelID?: string
-  firstPromptToolCall?: { name: string; arguments: Record<string, unknown> }
+  firstPromptToolCall?: { id?: string; name: string; arguments: Record<string, unknown> }
   promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
 }) {
   const requests: ControlledProviderRequest[] = []
@@ -131,7 +131,7 @@ export function startControlledStreamingProvider(options?: {
       const toolCall = kind === "prompt" && promptOrdinal === 1 ? options?.firstPromptToolCall : undefined
       const deltas = toolCall
         ? [{ tool_calls: [{
-            index: 0, id: "call_controlled_recovery_next", type: "function",
+            index: 0, id: toolCall.id ?? "call_controlled_recovery_next", type: "function",
             function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) },
           }] }]
         : kind === "prompt" && options?.promptDeltas ? options.promptDeltas : [{ content }]

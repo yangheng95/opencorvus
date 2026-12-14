@@ -694,7 +694,7 @@ export namespace SessionProcessor {
     const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
     const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
     if (toolLoop.sessionID !== input.sessionID) throw new Error("Tool loop belongs to another session")
-    const toolcalls: Record<string, Message.ToolPart> = {}
+    const activeToolParts = new Map<string, Message.ToolPart>()
     const mcpAppToolLifecycles = new Map<string, McpAppToolLifecycleController>()
     const mcpAppCalls = new Map<string, McpAppToolLifecycleController>()
     const toolPartLocks = new Map<string, Promise<void>>()
@@ -755,24 +755,15 @@ export namespace SessionProcessor {
       signal?.throwIfAborted()
     }
 
-    // Resolve the part that already represents `toolCallID` on this assistant
-    // message. `toolcalls` only tracks IN-FLIGHT calls â€” the tool-result /
-    // tool-error cases delete the entry once a call finishes â€” so a
-    // re-delivered tool-call (a provider re-emit, or a retried stream
-    // replaying the same response with identical `call_*` ids) finds nothing
-    // there, and the handlers below would mint a SECOND part for the same
-    // callID. Two parts sharing one callID make `toModelMessages` emit a
-    // duplicate provider `tool_call_id`, which the provider rejects with
-    // HTTP 400 (`Duplicate value for 'tool_call_id'`). Falling back to the
-    // message's persisted parts keeps (messageID, callID) -> exactly one part
-    // however many times the call is delivered.
+    // Completed calls leave the active map. A redelivery must reuse the durable
+    // Part for this message and call ID to preserve the provider's result pairing.
     const persistedToolPart = async (toolCallID: string): Promise<Message.ToolPart | undefined> => {
       const parts = await MessageStore.parts(input.assistantMessage.id)
       return parts.find((p): p is Message.ToolPart => p.type === "tool" && p.callID === toolCallID)
     }
 
     const priorToolPart = async (toolCallID: string): Promise<Message.ToolPart | undefined> =>
-      toolcalls[toolCallID] ?? (await persistedToolPart(toolCallID))
+      activeToolParts.get(toolCallID) ?? (await persistedToolPart(toolCallID))
 
     const preserveSelfCommittedToolPart = (
       part: Message.ToolPart | undefined,
@@ -834,7 +825,7 @@ export namespace SessionProcessor {
 
     const failToolPart = async (part: Message.ToolPart, failure: ToolFailureCause): Promise<void> => {
       if (await recoverCompletedToolResult(part)) {
-        delete toolcalls[part.callID]
+        activeToolParts.delete(part.callID)
         return
       }
       const start = toolStartTime(part)
@@ -847,7 +838,7 @@ export namespace SessionProcessor {
           time: completedToolTime(start),
         },
       })
-      delete toolcalls[part.callID]
+      activeToolParts.delete(part.callID)
     }
 
     const failOpenToolParts = async (failure: ToolFailureCause): Promise<void> => {
@@ -907,7 +898,7 @@ export namespace SessionProcessor {
         return !storedOccurrence || !sameFailureOccurrence(storedOccurrence, occurrence)
       })
       for (const part of parts) {
-        if (!unconverged.some((candidate) => candidate.id === part.id)) delete toolcalls[part.callID]
+        if (!unconverged.some((candidate) => candidate.id === part.id)) activeToolParts.delete(part.callID)
       }
       if (writeErrors.length === 0 && unconverged.length === 0) return
       return new ProcessorConvergenceError(
@@ -953,11 +944,11 @@ export namespace SessionProcessor {
         mcpAppCalls.delete(part.callID)
       }
       await retireToolInputDraft(part)
-      delete toolcalls[part.callID]
+      activeToolParts.delete(part.callID)
     }
 
     const discardPendingToolInputDrafts = async (reason: string): Promise<void> => {
-      const drafts = Object.values(toolcalls).filter((part) => part.state.status === "pending")
+      const drafts = [...activeToolParts.values()].filter((part) => part.state.status === "pending")
       for (const draft of drafts) await discardToolInputDraft(draft, reason)
     }
 
@@ -988,9 +979,9 @@ export namespace SessionProcessor {
         const persistedSelfCommitted =
           persisted?.state.status === "completed" &&
           (isSelfCommittedToolMetadata(persisted.state.metadata) || isSelfCommittedCompletionTool(toolDef))
-        const match = persistedSelfCommitted ? persisted : (toolcalls[value.toolCallId] ?? persisted)
+        const match = persistedSelfCommitted ? persisted : (activeToolParts.get(value.toolCallId) ?? persisted)
         if (match && confirmSelfCommittedCompletion(match, value, toolDef)) {
-          delete toolcalls[value.toolCallId]
+          activeToolParts.delete(value.toolCallId)
           return true
         }
         if (!match || (match.state.status !== "running" && match.state.status !== "pending")) {
@@ -1010,7 +1001,7 @@ export namespace SessionProcessor {
           display: displayParts,
           sources: sourcePayloads,
         })
-        delete toolcalls[value.toolCallId]
+        activeToolParts.delete(value.toolCallId)
         for (const part of completed.parts) onPartCreated(part.id)
         return false
       })
@@ -1032,7 +1023,7 @@ export namespace SessionProcessor {
         return input.assistantMessage
       },
       partFromToolCall(toolCallID: string) {
-        return toolcalls[toolCallID]
+        return activeToolParts.get(toolCallID)
       },
       holdToolExecutionDeadline(toolCallID: string, deadline: ToolExecutionDeadline): Disposable {
         assertToolExecutionDeadline(deadline)
@@ -1049,7 +1040,7 @@ export namespace SessionProcessor {
           const existing = await priorToolPart(toolCallID)
           const committed = preserveSelfCommittedToolPart(existing, toolName, toolInput)
           if (committed) {
-            toolcalls[toolCallID] = committed
+            activeToolParts.set(toolCallID, committed)
             return committed
           }
           if (
@@ -1058,7 +1049,7 @@ export namespace SessionProcessor {
             existing.tool === toolName &&
             canonicalJSONValue(existing.state.input) === canonicalJSONValue(cloneToolInputForPersistence(toolInput))
           ) {
-            toolcalls[toolCallID] = existing
+            activeToolParts.set(toolCallID, existing)
             return existing
           }
           const start = existing ? toolStartTime(existing) : Date.now()
@@ -1080,7 +1071,7 @@ export namespace SessionProcessor {
               time: { start },
             },
           })
-          toolcalls[toolCallID] = part as Message.ToolPart
+          activeToolParts.set(toolCallID, part as Message.ToolPart)
           return part as Message.ToolPart
         })
       },
@@ -1104,7 +1095,7 @@ export namespace SessionProcessor {
       },
       async failRecoveredToolPart(toolCallID: string, failure: ToolFailureCause) {
         await withToolPartLock(toolCallID, async () => {
-          const match = toolcalls[toolCallID] ?? (await priorToolPart(toolCallID))
+          const match = await priorToolPart(toolCallID)
           if (!match || (match.state.status !== "running" && match.state.status !== "pending")) return
           await failToolPart(match, failure)
         })
@@ -1159,7 +1150,7 @@ export namespace SessionProcessor {
                 continue
               }
               await withToolPartLock(part.callID, async () => {
-                if (toolcalls[part.callID] === part && part.state.status === "pending")
+                if (activeToolParts.get(part.callID) === part && part.state.status === "pending")
                   await publishToolInputDraft(part, signal)
               })
             }
@@ -1356,7 +1347,7 @@ export namespace SessionProcessor {
                 }
               }
               for (const toolCallID of scope.toolCallIDs) {
-                delete toolcalls[toolCallID]
+                activeToolParts.delete(toolCallID)
               }
               await restoreAssistantMessage(scope.messageSnapshot)
               attemptScopes.delete(failedAttempt)
@@ -1396,7 +1387,7 @@ export namespace SessionProcessor {
             }): Promise<boolean> => {
               let accepted = false
               await withToolPartLock(errorInput.toolCallId, async () => {
-                const match = toolcalls[errorInput.toolCallId] ?? (await priorToolPart(errorInput.toolCallId))
+                const match = await priorToolPart(errorInput.toolCallId)
                 if (match && (match.state.status === "running" || match.state.status === "pending")) {
                   const resolvedInput =
                     errorInput.input === undefined ? match.state.input : cloneToolInputForPersistence(errorInput.input)
@@ -1435,7 +1426,7 @@ export namespace SessionProcessor {
                     if (errorInput.signal) await Session.updatePartWithSignal(errorInput.signal, updatedPart)
                     else await Session.updatePart(updatedPart)
                   }
-                  delete toolcalls[errorInput.toolCallId]
+                  activeToolParts.delete(errorInput.toolCallId)
                   accepted = true
                 }
               })
@@ -1500,7 +1491,7 @@ export namespace SessionProcessor {
                       if (!taskID) return
                       const rawInputs: string[] = []
                       for (const callID of attemptScopes.get(run.attempt)?.toolCallIDs ?? []) {
-                        const part = toolcalls[callID]
+                        const part = activeToolParts.get(callID)
                         if (part?.state.status === "pending") rawInputs.push(part.state.raw)
                       }
                       const sourceUTF16Budget = Math.floor(AgentTrace.eventByteBudget() / 2)
@@ -1726,7 +1717,7 @@ export namespace SessionProcessor {
                               },
                             })
                             trackToolCall(run.attempt, toolCallID)
-                            toolcalls[toolCallID] = part as Message.ToolPart
+                            activeToolParts.set(toolCallID, part as Message.ToolPart)
                             await publishToolInputDraft(part as Message.ToolPart, run.signal)
                             return part
                           })
@@ -1751,7 +1742,7 @@ export namespace SessionProcessor {
                             observation.reject(!toolCallID ? "missing_id" : "empty_delta")
                             break
                           }
-                          const match = toolcalls[toolCallID]
+                          const match = activeToolParts.get(toolCallID)
                           if (match && match.state.status === "pending") {
                             ;(match.state as any).raw += delta
                             dirtyDrafts.add(match)
@@ -1823,7 +1814,7 @@ export namespace SessionProcessor {
                               },
                               metadata: value.providerMetadata,
                             })
-                            toolcalls[value.toolCallId] = part as Message.ToolPart
+                            activeToolParts.set(value.toolCallId, part as Message.ToolPart)
                             return part
                           })
                           const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
@@ -2413,7 +2404,7 @@ export namespace SessionProcessor {
               [...mcpAppCalls].map(([toolCallID, lifecycle]) =>
                 lifecycle.cancel(
                   toolCallID,
-                  (toolcalls[toolCallID]?.state.input ?? {}) as Record<string, unknown>,
+                  (activeToolParts.get(toolCallID)?.state.input ?? {}) as Record<string, unknown>,
                   input.abort.aborted ? "Session cancelled" : "Tool stream terminated",
                 ),
               ),
