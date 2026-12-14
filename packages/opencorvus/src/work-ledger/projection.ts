@@ -231,11 +231,10 @@ function buildChatForkProjectionContext(
 export async function readWorkLedgerSelection(input: { kind: "task" | "session"; id: string; directory: string }): Promise<WorkLedgerArchiveRowValue> {
   const unavailable = () => new NotFoundError({ message: "Selected Work Ledger item is unavailable in this Project and directory." })
   return Database.transaction((db) => {
-    const pending = pendingInteractionCounts()
     if (input.kind === "task") {
       const task = findTask(input.id)
       if (!task || task.project_id !== Instance.project.id) throw unavailable()
-      const row = workLedgerTaskFromTaskID(task.id, pending, latestTaskSettledAtMap(db, [task.id]))
+      const row = workLedgerTaskFromTaskID(task.id, pendingInteractionCounts([task.id]), latestTaskSettledAtMap(db, [task.id]))
       if (!Project.samePath(row.directory, input.directory)) throw unavailable()
       return row
     }
@@ -246,7 +245,7 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
       return workLedgerMissionFromRecord(
         session,
         record,
-        pending,
+        pendingInteractionCounts(record.tasks.map(task => task.id)),
         latestSessionSettledAtMap(db, [record.sessionID]),
         latestTaskSettledAtMap(db, record.tasks.map((task) => task.id)),
       )
@@ -664,7 +663,6 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
   return Database.transaction((db) => {
     const limit = input.limit ?? 50
     const candidates = topRowCandidates({ ...input, limit })
-    const interactionCounts = pendingInteractionCounts()
     const page = candidates.slice(0, limit)
     const resolvedSessions = new Map<string, Session.Info>()
     const resolvedMissions = new Map<string, ReturnType<typeof missionRecord>>()
@@ -690,6 +688,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
       }
     }
     const sessionSettledAt = latestSessionSettledAtMap(db, sessionIDs)
+    const interactionCounts = pendingInteractionCounts(taskIDs)
     const taskSettledAt = latestTaskSettledAtMap(db, taskIDs)
     const chatForkContext = buildChatForkProjectionContext(db, chatSessions)
     const rows = page.map((candidate) => {

@@ -29,7 +29,7 @@ import { DecisionLogTable } from "@/decision-log/schema"
 import { Log } from "@/util/log"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { withKeyedLock } from "@/util/lock"
-import { projectInteractionRowInTransaction } from "@/engine/store"
+import { interactionRowsInTransaction, projectInteractionRowInTransaction } from "@/engine/store"
 import { ATTACHMENT_ROUTE_PREFIX, attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
@@ -1305,10 +1305,11 @@ export namespace AttachmentStore {
           ]
       for (const row of artifactRows) harvestReferences(row.payload, byProject)
 
-      const interactionRows = db.select().from(EngineInteractionRequestTable).all()
-        .map((row) => projectInteractionRowInTransaction(db, row))
-        .filter((row) => !projectID || db.select({ projectID: EngineTaskTable.project_id }).from(EngineTaskTable).where(eq(EngineTaskTable.id, row.task_id)).get()?.projectID === projectID)
-      for (const row of interactionRows) {
+      const interactionRows = projectID
+        ? interactionRowsInTransaction(db, { projectID })
+        : db.select().from(EngineInteractionRequestTable).all()
+      for (const entry of interactionRows) {
+        const row = projectInteractionRowInTransaction(db, entry)
         harvestReferences(row.title, byProject)
         harvestReferences(row.body, byProject)
         harvestReferences(row.payload, byProject)

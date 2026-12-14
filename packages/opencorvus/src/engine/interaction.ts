@@ -9,7 +9,7 @@ import {
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Question } from "@/question"
-import { Database, and, asc, eq, gt } from "@/storage/db"
+import { Database, and, eq } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
 import {
   EngineInteractionRequestTable,
@@ -19,7 +19,7 @@ import {
 } from "./engine.sql"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "./interaction-request"
 import { requestTaskControlScanInBackground } from "./task-root-ingress-delivery"
-import { findInteractionByExternal, projectInteractionRowInTransaction, type InteractionRow } from "./store"
+import { findInteractionByExternal, interactionRowsInTransaction, projectInteractionRowInTransaction, type InteractionRow } from "./store"
 import { taskIDForSession } from "./task-session-lineage"
 import z from "zod"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -123,7 +123,7 @@ export namespace EngineInteraction {
     retainedControlPlaneGates: Array<{ interactionID: string; externalID: string }>
     /** Rows this pass could not reconcile. They stay pending and are reported;
      * one unreconcilable row must never keep the whole project from opening. */
-    unreconciled: Array<{ interactionID: string; externalID: string; error: string }>
+    unreconciled: Array<{ interactionID: string; externalID?: string; error: string }>
   }> {
     if (input.projectID !== Instance.project.id) {
       throw new Error(
@@ -142,34 +142,40 @@ export namespace EngineInteraction {
     }> = []
     const retainedRecoverablePermissions: Array<{ interactionID: string; externalID: string }> = []
     const retainedControlPlaneGates: Array<{ interactionID: string; externalID: string }> = []
-    const unreconciled: Array<{ interactionID: string; externalID: string; error: string }> = []
+    const unreconciled: Array<{ interactionID: string; externalID?: string; error: string }> = []
+
+    function report(
+      interaction: { id: string; external_id: string | null; task_id: string | null; request_type: string | null },
+      error: unknown,
+    ) {
+      const issue = {
+        interactionID: interaction.id,
+        ...(interaction.external_id && { externalID: interaction.external_id }),
+        error: error instanceof Error ? error.message : String(error),
+      }
+      unreconciled.push(issue)
+      log.error("pending interaction could not be reconciled during project recovery", {
+        ...issue, taskID: interaction.task_id, requestType: interaction.request_type,
+      })
+    }
 
     let cursor = ""
     while (true) {
-      const rawPage = Database.use((db) =>
-        db
-          .select()
-          .from(EngineInteractionRequestTable)
-          .where(cursor ? gt(EngineInteractionRequestTable.id, cursor) : undefined)
-          .orderBy(asc(EngineInteractionRequestTable.id))
-          .limit(64)
-          .all(),
-      )
+      const { rawPage, pending } = Database.transaction((db) => {
+        const rawPage = interactionRowsInTransaction(db, { projectID: input.projectID, after: cursor, limit: 64 })
+        const pending: InteractionRow[] = []
+        for (const row of rawPage) {
+          try {
+            const interaction = projectInteractionRowInTransaction(db, row)
+            if (interaction.status === "pending") pending.push(interaction)
+          } catch (error) {
+            report(row, error)
+          }
+        }
+        return { rawPage, pending }
+      })
       if (rawPage.length === 0) break
       cursor = rawPage.at(-1)!.id
-      const pending = Database.use((db) =>
-        rawPage
-          .map((row) => projectInteractionRowInTransaction(db, row))
-          .filter(
-            (row) =>
-              row.status === "pending" &&
-              db
-                .select({ projectID: EngineTaskTable.project_id })
-                .from(EngineTaskTable)
-                .where(eq(EngineTaskTable.id, row.task_id))
-                .get()?.projectID === input.projectID,
-          ),
-      )
       const actionIDs = pending.flatMap((interaction) => {
         if (interaction.request_type !== "question") return []
         const prefix = "que_agent_coordination_"
@@ -221,23 +227,8 @@ export namespace EngineInteraction {
           }
           throw new Error(`Pending interaction ${interaction.id} has unsupported type ${interaction.request_type}`)
         } catch (error) {
-          // The row keeps its pending fact: this pass has no proof of any
-          // terminal outcome, and inventing one would discard a real waiter.
-          // It is reported instead, so a single unreconcilable row degrades one
-          // Task rather than making the project permanently unopenable.
-          const message = error instanceof Error ? error.message : String(error)
-          unreconciled.push({
-            interactionID: interaction.id,
-            externalID: interaction.external_id,
-            error: message,
-          })
-          log.error("pending interaction could not be reconciled during project recovery", {
-            interactionID: interaction.id,
-            externalID: interaction.external_id,
-            requestType: interaction.request_type ?? "unknown",
-            taskID: interaction.task_id,
-            error: message,
-          })
+          // Recovery has no terminal evidence for this waiter.
+          report(interaction, error)
         }
       }
       if (rawPage.length < 64) break

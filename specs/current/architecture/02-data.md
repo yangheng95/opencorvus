@@ -425,6 +425,8 @@ Task-current Spec/Plan 指针或 latest-wins 选择器。Slice contract 的唯�
 budget/title edits、physical delete、queue reorder/claim
 和 rewind cursor mutation 都只能通过这个 task writer 变更 task row。
 
+问题和权限请求的 Task 归属来自同一事务的 `interaction.requested` 协议事件。按 Task 检索时先筛归属，再读取来源及结算。项目恢复只分页读取本项目现存任务；单行来源缺失时报告交互编号并继续处理其余行，不推断结算或外部编号。直接读取该行仍返回来源错误。历史 Task 标识的查询不依赖可变任务记录是否保留。
+
 Mission 及其 Task 的持久活动游标共用会话树事实。会话创建、消息、普通分片、工具请求、每份进度和工具结算分别保留原始标识与时间。合并重叠会话树时以来源和标识去重，子任务仍各自返回游标。读取执行证据时再批量还原可见工具分片。
 
 专家团 Task 不再拥有 `completed` / `failed` / `cancelled` / `execution_epoch` 终态状态机，

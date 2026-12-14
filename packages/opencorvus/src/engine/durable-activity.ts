@@ -1,6 +1,6 @@
 import { and, asc, Database, desc, eq, inArray } from "@/storage/db"
-import { EngineArtifactTable, EngineInteractionRequestTable, EngineTaskRootIngressTable, EngineTaskTable } from "./engine.sql"
-import { listAllMissionTasks, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
+import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "./engine.sql"
+import { interactionRowsInTransaction, listAllMissionTasks, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
 import {
   MessageTable,
   PartTable,
@@ -163,11 +163,9 @@ function readTaskActivity(db: Database.TxOrDb, task: TaskRow) {
     .where(eq(EngineArtifactTable.task_id, task.id))
     .orderBy(asc(EngineArtifactTable.catalog_revision), asc(EngineArtifactTable.id))
     .all()
-  const interactions = db
-    .select()
-    .from(EngineInteractionRequestTable)
-    .orderBy(asc(EngineInteractionRequestTable.time_created), asc(EngineInteractionRequestTable.id))
-    .all().map((row) => projectInteractionRowInTransaction(db, row)).filter((row) => row.task_id === task.id)
+  const interactions = interactionRowsInTransaction(db, { taskIDs: [task.id] })
+    .map((row) => projectInteractionRowInTransaction(db, row))
+    .sort((a, b) => a.time_created - b.time_created || a.id.localeCompare(b.id))
   const latestIngress = db
     .select({ id: EngineTaskRootIngressTable.id, timeAccepted: EngineTaskRootIngressTable.time_accepted })
     .from(EngineTaskRootIngressTable)

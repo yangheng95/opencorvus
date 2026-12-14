@@ -68,8 +68,7 @@ import {
   EngineTaskRootIngressTable,
   EngineTaskTable,
 } from "./engine.sql"
-import { findTask, taskDeletedInTransaction, type TaskRow } from "./store"
-import { projectInteractionRowInTransaction } from "./store"
+import { findTask, interactionRowsInTransaction, projectInteractionRowInTransaction, taskDeletedInTransaction, type TaskRow } from "./store"
 import {
   currentTaskIngressEpochInTransaction,
   findPendingTaskStopWaveInTransaction,
@@ -643,20 +642,8 @@ function interactionFacts(
 ): InteractionFact[] {
   const ingressID = ingress.id
   return (
-    db
-      .select({ interaction: EngineInteractionRequestTable })
-      .from(EngineInteractionRequestTable)
-      .innerJoin(
-        ProtocolEventTable,
-        and(
-          eq(ProtocolEventTable.type, "interaction.requested"),
-          eq(ProtocolEventTable.aggregate_type, "task"),
-          eq(ProtocolEventTable.aggregate_id, ingress.task_id),
-          eq(ProtocolEventTable.interaction_id, EngineInteractionRequestTable.id),
-        ),
-      )
-      .all()
-      .map((row) => projectInteractionRowInTransaction(db, row.interaction))
+    interactionRowsInTransaction(db, { taskIDs: [ingress.task_id] })
+      .map((row) => projectInteractionRowInTransaction(db, row))
       .flatMap((row) => {
         const payload = row.payload as {
           tool?: { messageID?: string }
@@ -1384,20 +1371,8 @@ function taskRootLifecycleDispositionEvidence(input: {
 }
 
 function taskHasPendingInteractionsInTransaction(db: Database.TxOrDb, taskID: string): boolean {
-  const rows = db
-    .select({ interaction: EngineInteractionRequestTable })
-    .from(EngineInteractionRequestTable)
-    .innerJoin(
-      ProtocolEventTable,
-      and(
-        eq(ProtocolEventTable.type, "interaction.requested"),
-        eq(ProtocolEventTable.aggregate_type, "task"),
-        eq(ProtocolEventTable.aggregate_id, taskID),
-        eq(ProtocolEventTable.interaction_id, EngineInteractionRequestTable.id),
-      ),
-    )
-    .all()
-  return rows.some((row) => projectInteractionRowInTransaction(db, row.interaction).status === "pending")
+  return interactionRowsInTransaction(db, { taskIDs: [taskID] })
+    .some((row) => projectInteractionRowInTransaction(db, row).status === "pending")
 }
 
 function notifyMissionOnTaskIdleSettlementInTransaction(

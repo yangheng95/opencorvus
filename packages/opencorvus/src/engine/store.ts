@@ -12,6 +12,7 @@ import {
   Database,
   NotFoundError,
   and,
+  asc,
   desc,
   eq,
   gt,
@@ -489,6 +490,31 @@ export function findInteractionByExternal(externalID: string) {
       .get()
     return row ? projectInteractionRowInTransaction(db, row.interaction) : undefined
   })
+}
+
+/** The request event owns both direct and source-backed interactions.
+ * Only a live Project scan needs mutable Task membership. */
+export function interactionRowsInTransaction(
+  db: Database.TxOrDb,
+  scope: { taskIDs: readonly string[] } | { projectID: string; after?: string; limit?: number },
+): PersistedInteractionRow[] {
+  if ("taskIDs" in scope && scope.taskIDs.length === 0) return []
+  const owners = "taskIDs" in scope
+    ? inArray(ProtocolEventTable.aggregate_id, [...new Set(scope.taskIDs)])
+    : inArray(ProtocolEventTable.aggregate_id, db.select({ id: EngineTaskTable.id })
+        .from(EngineTaskTable).where(eq(EngineTaskTable.project_id, scope.projectID)))
+  const query = db.select({ interaction: EngineInteractionRequestTable })
+    .from(EngineInteractionRequestTable)
+    .innerJoin(ProtocolEventTable, and(
+      eq(ProtocolEventTable.type, "interaction.requested"),
+      eq(ProtocolEventTable.aggregate_type, "task"),
+      eq(ProtocolEventTable.interaction_id, EngineInteractionRequestTable.id),
+      owners,
+    ))
+    .where("after" in scope && scope.after ? gt(EngineInteractionRequestTable.id, scope.after) : undefined)
+    .orderBy(asc(EngineInteractionRequestTable.id))
+  const rows = "limit" in scope && scope.limit !== undefined ? query.limit(scope.limit).all() : query.all()
+  return rows.map(({ interaction }) => interaction)
 }
 
 export function projectInteractionRowInTransaction(db: Database.TxOrDb, row: PersistedInteractionRow): InteractionRow {
@@ -1079,18 +1105,17 @@ export function listGlobalTasks(input?: {
 }
 
 export function listInteractions(taskID: string) {
-  return Database.use((db) => db.select().from(EngineInteractionRequestTable).all()
+  return Database.use((db) => interactionRowsInTransaction(db, { taskIDs: [taskID] })
     .map((row) => projectInteractionRowInTransaction(db, row))
-    .filter((row) => row.task_id === taskID)
     .toSorted((left, right) => right.time_created - left.time_created || right.id.localeCompare(left.id)))
 }
 
-export function pendingInteractionCounts(taskIDs?: string[]): ReadonlyMap<string, number> {
-  const selected = taskIDs ? new Set(taskIDs) : undefined
+export function pendingInteractionCounts(taskIDs: readonly string[]): ReadonlyMap<string, number> {
   const counts = new Map<string, number>()
   Database.use((db) => {
-    for (const row of db.select().from(EngineInteractionRequestTable).all().map((entry) => projectInteractionRowInTransaction(db, entry))) {
-      if (row.status !== "pending" || (selected && !selected.has(row.task_id))) continue
+    for (const entry of interactionRowsInTransaction(db, { taskIDs })) {
+      const row = projectInteractionRowInTransaction(db, entry)
+      if (row.status !== "pending") continue
       counts.set(row.task_id, (counts.get(row.task_id) ?? 0) + 1)
     }
   })

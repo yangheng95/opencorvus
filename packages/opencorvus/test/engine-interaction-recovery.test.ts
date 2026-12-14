@@ -30,6 +30,8 @@ import {
   listPendingAgentCoordinationRequests,
 } from "@/engine/agent-coordination"
 import { EngineInteraction } from "@/engine/interaction"
+import { readTaskDurableActivityScope } from "@/engine/durable-activity"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { latestTaskIngressFrontierInTransaction } from "@/engine/task-stop-fence"
@@ -122,6 +124,64 @@ async function waitForTaskInteraction(taskID: string) {
 }
 
 describe("recovered pending interaction ownership", () => {
+  test("isolates incomplete sources by owner and resumes healthy waiters after the first page", async () => {
+    await using other = await memoryProject("damaged-interaction-source")
+    await using project = await memoryProject("scoped-interactions")
+    const broken = await Instance.provide({ directory: other.path, fn: async () => {
+      const { taskID, root } = await createTaskFixture("Partial question evidence")
+      const interactionID = Database.immediateTransaction(db => insertEngineInteractionRequest(db, {
+        taskID, sessionID: root.id, externalID: "question-source", requestType: "question",
+        title: "Incomplete", body: "Recover the source", payload: {},
+        eventSource: "test", eventSummary: "Missing Question publication",
+        source: { kind: "bus_question", id: "missing-question-publication" },
+      }))
+      const sibling = await createTaskFixture("Healthy sibling")
+      const gates = Database.immediateTransaction(db => Array.from({ length: 65 }, (_, i) => {
+        const externalID = `gate-${i}`
+        const interactionID = insertEngineInteractionRequest(db, {
+          taskID: sibling.taskID, sessionID: sibling.root.id, externalID, requestType: "question",
+          title: "Review activity", body: "Review this result",
+          payload: { activity_reconciliation: { request_id: externalID } },
+          eventSource: "test", eventSummary: "Healthy control-plane gate",
+        })
+        return { interactionID, externalID }
+      }))
+      return { taskID, interactionID, gates, siblingID: sibling.taskID }
+    } })
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { root, taskID } = await createTaskFixture("Own pending request")
+      const projectID = Instance.project.id
+      const file = await AttachmentStore.write(projectID, Buffer.from("Review material"), "text/plain")
+      const externalID = "selected-request"
+      const interactionID = Database.immediateTransaction(db => insertEngineInteractionRequest(db, {
+        taskID, sessionID: root.id, externalID, requestType: "question",
+        title: "Review activity", body: "Review the file", payload: {
+          attachment: file.url, activity_reconciliation: { request_id: externalID },
+        },
+        eventSource: "test", eventSummary: "Review attached file",
+      }))
+      const recovered = await EngineInteraction.reconcileRecoveredPendingWaiters({ projectID, timeResolved: Date.now() })
+      expect(recovered.retainedControlPlaneGates).toEqual([{ interactionID, externalID }])
+      expect(pendingInteractionCounts([])).toEqual(new Map())
+      expect(pendingInteractionCounts([taskID, taskID])).toEqual(new Map([[taskID, 1]]))
+      expect(listInteractions(taskID)).toMatchObject([{ id: interactionID, status: "pending" }])
+      const scope = Database.transaction(db => readTaskDurableActivityScope(db, requireTask(taskID)))
+      expect(scope.interactions.map(row => row.id)).toEqual([interactionID])
+      expect(AttachmentStore.collectReferencedShas(projectID).get(projectID)).toContain(file.sha)
+    } })
+    await Instance.provide({ directory: other.path, fn: async () => {
+      const error = `Interaction ${broken.interactionID} has incomplete immutable request authority`
+      expect(() => listInteractions(broken.taskID)).toThrow(error)
+      expect(pendingInteractionCounts([broken.siblingID])).toEqual(new Map([[broken.siblingID, 65]]))
+      const recovered = await EngineInteraction.reconcileRecoveredPendingWaiters({
+        projectID: Instance.project.id, timeResolved: Date.now(),
+      })
+      expect(recovered.unreconciled).toEqual([{ interactionID: broken.interactionID, error }])
+      expect(recovered.retainedControlPlaneGates).toEqual(broken.gates)
+    } })
+  }, 60_000)
+
   test("commits Interaction request and outcome with their canonical Protocol facts", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -267,7 +327,7 @@ describe("recovered pending interaction ownership", () => {
       session_id: created.rootSessionID,
       status: "pending",
     })
-    expect(pendingInteractionCounts().get(created.taskID)).toBe(1)
+    expect(pendingInteractionCounts([created.taskID]).get(created.taskID)).toBe(1)
   }, 30_000)
 
   test("restores the exact ordinary durable Question and retains a durable Permission after restart", async () => {

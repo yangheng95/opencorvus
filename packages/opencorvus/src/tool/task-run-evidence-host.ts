@@ -17,7 +17,7 @@ import { SelectedWorkflowBindingSchema } from "@/engine/workflow-binding"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { readTaskDurableActivityScope } from "@/engine/durable-activity"
 import { TaskProcessBindingPayloadSchema } from "@/engine/task-execution-capsule-binding"
-import { projectInteractionRowInTransaction, projectTaskRowInTransaction, requireTask } from "@/engine/store"
+import { projectTaskRowInTransaction, requireTask } from "@/engine/store"
 import { EngineGit } from "@/engine/git"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { executionCapsuleSourceTreeDigest } from "@/execution-capsule/tree-digest"
@@ -104,8 +104,7 @@ export async function collectTaskRunEvidence(input: {
         if (!task.session_id) throw new Error(`Task ${request.taskID} has no root Session identity`)
 
         const durableActivity = readTaskDurableActivityScope(db, task)
-        const { sessions, messages, visibleParts: parts, artifacts: currentArtifacts } = durableActivity
-        const interactions = durableActivity.interactions.map((row) => projectInteractionRowInTransaction(db, row))
+        const { sessions, messages, visibleParts: parts, artifacts: currentArtifacts, interactions } = durableActivity
         const sessionIDs = sessions.map((session) => session.id)
         // One DB snapshot owns lifecycle, transcript and recorded usage. A
         // terminal Tool may precede its request's onStepEnd ledger write;
