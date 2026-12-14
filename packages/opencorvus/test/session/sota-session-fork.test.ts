@@ -41,6 +41,30 @@ afterEach(async () => {
 
 const SAMPLE_HASH = "a".repeat(64)
 
+function recordBaselines(sessionID: string, name: string) {
+  const memory = SessionRuntimeContext.projectMemoryUpdate(sessionID, Instance.project.id, [])
+  if (memory.kind !== "baseline") throw new Error("Expected a new memory baseline")
+  Database.immediateTransaction(db => {
+    SessionRuntimeContext.commitSkillSurfaceBaseline(db, {
+      sessionID, agent: "coding", toolID: "skill", stableSection: name,
+      baselineEntries: [{ name, description: "Guide" }],
+    })
+    memory.commit(db)
+    // Imported histories may have later, conflicting attempts in the same window.
+    SessionEventLog.appendInTransaction(db, {
+      sessionID, kind: "session_control", refID: "coding:skill",
+      payload: {
+        control_kind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, agent: "coding", tool_id: "skill",
+        baseline_names: ["later"], stable_section: "later",
+      },
+    })
+    SessionEventLog.appendInTransaction(db, {
+      sessionID, kind: "session_control", refID: SessionRuntimeContext.MEMORY_BASELINE,
+      payload: { control_kind: SessionRuntimeContext.MEMORY_BASELINE, snapshot: "later" },
+    })
+  })
+}
+
 function makeUserMessage(
   sessionID: string,
   text: string,
@@ -464,6 +488,50 @@ describe("SOTA Session Fork contracts", () => {
     }
   }, 60_000)
 
+  test("imported baselines use the first valid entry in every copied checkpoint window", async () => {
+    await using project = await memoryProject("fork-context-windows")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const source = await Session.create({ kind: "assistant", title: "Windows" })
+        const user = makeUserMessage(source.id, "First request")
+        await Session.persistMessage(user)
+        await Session.persistMessage(makeAssistantMessage(source.id, user.info.id, "First answer"))
+        recordBaselines(source.id, "initial")
+        const summary = makeAssistantMessage(source.id, user.info.id, "Summary", {
+          extraParts: messageID => [{
+            id: Identifier.ascending("part"), messageID, sessionID: source.id, type: "compaction", auto: true,
+          }],
+        })
+        await Session.persistMessage({
+          ...summary, info: { ...summary.info, author: "compaction", agent: "compaction", summary: true } as Message.Assistant,
+        })
+        const next = makeUserMessage(source.id, "Continue")
+        await Session.persistMessage(next)
+        await Session.persistMessage(makeAssistantMessage(source.id, next.info.id, "Second answer"))
+        recordBaselines(source.id, "after")
+        const imported = await Session.create({ kind: "assistant", title: "Imported" })
+        SessionEventLog.importJsonl(imported.id, SessionEventLog.exportJsonl(source.id))
+        const full = await Session.fork({ sessionID: imported.id })
+        const checkpoint = async (sessionID: string) => {
+          const message = (await Session.messages({ sessionID })).find(m => m.parts.some(p => p.type === "compaction"))
+          if (!message) throw new Error("Expected a copied checkpoint")
+          return message.info.id
+        }
+        const direct = await Session.fork({ sessionID: imported.id, messageID: await checkpoint(imported.id) })
+        const nested = await Session.fork({ sessionID: full.id, messageID: await checkpoint(full.id) })
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        for (const [session, expected] of [[imported, "after"], [full, "after"], [direct, "initial"], [nested, "initial"]] as const) {
+          expect(SessionRuntimeContext.loadSkillSurfaceBaseline(session.id, "coding", "skill")).toEqual({
+            stableSection: expected, baselineEntries: [{ name: expected, description: "Guide" }],
+          })
+          expect(SessionRuntimeContext.projectMemoryUpdate(session.id, Instance.project.id, []).kind).toBe("current")
+        }
+      },
+    })
+  })
+
   test("KV cache continuity preserves exact cross-midnight message bytes, remaps capability_search receipts & observation micro-compaction masks, copies prefix baselines, and routes root cacheAffinityKey", async () => {
     await using project = await memoryProject("sota-fork-kv-continuity")
     await Instance.provide({
@@ -583,29 +651,7 @@ describe("SOTA Session Fork contracts", () => {
           promptGeneration: "gen-1",
         })
 
-        // Append session_control prefix baselines and observation micro-compaction receipt to source
-        SessionEventLog.append({
-          sessionID: source.id,
-          kind: "session_control",
-          refID: "skill-baseline:coding:v1",
-          payload: {
-            control_kind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND,
-            fingerprint: "skill-fp-v1",
-            block: "<skills_baseline/>",
-          },
-          timeCreated: threeDaysAgo + 160,
-        })
-        SessionEventLog.append({
-          sessionID: source.id,
-          kind: "session_control",
-          refID: `project-memory-baseline:${project.path}`,
-          payload: {
-            control_kind: "project_memory_baseline",
-            directory: project.path,
-            hash: SAMPLE_HASH,
-          },
-          timeCreated: threeDaysAgo + 170,
-        })
+        recordBaselines(source.id, "initial")
         SessionEventLog.append({
           sessionID: source.id,
           kind: "session_control",
@@ -625,6 +671,10 @@ describe("SOTA Session Fork contracts", () => {
         const fork2 = await Session.fork({ sessionID: fork1.id })
         const fork2Subagent = await Session.fork({ sessionID: fork2.id, purpose: "subagent" })
 
+        for (const copy of [fork1, fork2, fork2Subagent]) {
+          expect(SessionRuntimeContext.loadSkillSurfaceBaseline(copy.id, "coding", "skill")?.stableSection).toBe("initial")
+          expect(SessionRuntimeContext.projectMemoryUpdate(copy.id, Instance.project.id, []).kind).toBe("current")
+        }
         const fork1Messages = await Session.messages({ sessionID: fork1.id })
         const nextOccurrenceID = Identifier.ascending("message")
         const revealedOnFork1 = priorSessionRevealedCapabilities({
@@ -668,7 +718,7 @@ describe("SOTA Session Fork contracts", () => {
           controlKinds: [
             SESSION_FORKED_CONTROL_KIND,
             SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND,
-            "project_memory_baseline",
+            SessionRuntimeContext.MEMORY_BASELINE,
             SessionObservationMicroCompactor.CONTROL_KIND,
           ],
           latchedCharsBefore: 5_000,

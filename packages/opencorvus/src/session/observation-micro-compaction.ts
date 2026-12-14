@@ -15,6 +15,14 @@ import { ToolContextPruning } from "./tool-context-pruning"
 export namespace SessionObservationMicroCompactor {
   export const CONTROL_KIND = "observation_micro_compaction" as const
 
+  export function* validReceipts(raw: unknown) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return
+    for (const [partID, candidate] of Object.entries(raw)) {
+      const parsed = ToolContextPruning.Receipt.safeParse(candidate)
+      if (parsed.success) yield [partID, parsed.data] as const
+    }
+  }
+
   export function loadLatchedReceipts(sessionID: string): Map<string, ToolContextPruning.Receipt> {
     const events = SessionEventLog.listAfterLatestKind(sessionID, {
       checkpointKind: "compaction_checkpoint",
@@ -23,14 +31,7 @@ export namespace SessionObservationMicroCompactor {
     })
     const receipts = new Map<string, ToolContextPruning.Receipt>()
     for (const event of events) {
-      const rawReceipts = event.payload.receipts
-      if (!rawReceipts || typeof rawReceipts !== "object" || Array.isArray(rawReceipts)) continue
-      for (const [partID, candidate] of Object.entries(rawReceipts as Record<string, unknown>)) {
-        const parsed = ToolContextPruning.Receipt.safeParse(candidate)
-        if (parsed.success) {
-          receipts.set(partID, parsed.data)
-        }
-      }
+      for (const [partID, receipt] of validReceipts(event.payload.receipts)) receipts.set(partID, receipt)
     }
     return receipts
   }

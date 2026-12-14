@@ -889,117 +889,85 @@ export namespace Session {
             timeCreated: session.time.created,
           })
 
+          // Retain each copied window. A later fork may rewind across any of
+          // these checkpoints, even when its immediate parent used the last one.
+          const sourceEvents = db.select({
+            kind: SessionEventTable.kind, ref_id: SessionEventTable.ref_id, payload: SessionEventTable.payload,
+          }).from(SessionEventTable).where(and(
+            eq(SessionEventTable.session_id, original.id),
+            or(
+              eq(SessionEventTable.kind, "compaction_checkpoint"),
+              and(eq(SessionEventTable.kind, "session_control"), inArray(
+                sql<string>`json_extract(${SessionEventTable.payload}, '$.control_kind')`,
+                [SessionRuntimeContext.CALENDAR_BASELINE, SessionRuntimeContext.MEMORY_BASELINE,
+                  SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, SessionObservationMicroCompactor.CONTROL_KIND],
+              )),
+            ),
+          )).orderBy(asc(SessionEventTable.seq)).all()
+
+          const windows = new Map<string, typeof sourceEvents>()
+          let boundary: string | undefined = session.id
+          for (const event of sourceEvents) {
+            if (event.kind === "compaction_checkpoint") {
+              boundary = allPartIDMap.get(event.ref_id)
+              continue
+            }
+            const key = event.payload.control_kind === SessionRuntimeContext.CALENDAR_BASELINE ? session.id : boundary
+            if (!key) continue
+            const window = windows.get(key)
+            if (window) window.push(event)
+            else windows.set(key, [event])
+          }
+
+          const sameDirectory = Project.samePath(session.directory, original.directory)
+          const inheritWindow = (key: string) => {
+            const copied = new Set<string>()
+            const receipts = new Map<string, unknown>()
+            const append = (refID: string, payload: Record<string, unknown>) =>
+              SessionEventLog.appendInTransaction(db, {
+                sessionID: session.id, kind: "session_control", refID, payload, timeCreated: session.time.created,
+              })
+            for (const event of windows.get(key) ?? []) {
+              if (event.payload.control_kind === SessionObservationMicroCompactor.CONTROL_KIND) {
+                for (const [id, receipt] of SessionObservationMicroCompactor.validReceipts(event.payload.receipts)) {
+                  const partID = allPartIDMap.get(id)
+                  const sourceMessageID = idMap.get(receipt.sourceMessageID)
+                  if (partID && sourceMessageID) receipts.set(partID, { ...receipt, sourceMessageID })
+                }
+                continue
+              }
+              const baseline = SessionRuntimeContext.readBaseline(event)
+              if (!baseline || copied.has(event.ref_id)) continue
+              if (baseline.kind === SessionRuntimeContext.MEMORY_BASELINE && !sameDirectory) continue
+              append(event.ref_id, event.payload)
+              copied.add(event.ref_id)
+            }
+            if (receipts.size) append(`fork-micro-compaction:${original.id}`, {
+              control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+              inherited_from_session_id: original.id,
+              newly_masked_count: receipts.size, total_masked_count: receipts.size,
+              receipts: Object.fromEntries(receipts),
+            })
+          }
+
           // Finish copied inputs before any assistant reference freezes them.
-          // Source chronology remains authoritative even when causal dependency
-          // order differs from Message creation order. All rows commit together.
+          let window = session.id
           for (const role of ["user", "assistant"] as const) {
             for (const clone of clones) {
               if (clone.info.role !== role) continue
+              const checkpoint = clone.parts.find(part => part.type === "compaction")
+              if (checkpoint) {
+                inheritWindow(window)
+                window = checkpoint.id
+              }
               persistMessageBundleRows(clone, undefined, undefined, undefined, { preserveCreated: true })
             }
           }
+          inheritWindow(window)
           copyMessageInteractiveArtifactsInTransaction(db, {
             projectID: Instance.project.id, sourceSessionID: original.id,
             sessionID: session.id, messages: artifactCopies,
           })
-
-          // Inherit active post-checkpoint prompt-prefix baselines and latched
-          // observation micro-compaction masks strictly after copied checkpoints
-          // so system[0] and message projections remain byte-identical on turn 1.
-          const sourceEvents = db
-            .select()
-            .from(SessionEventTable)
-            .where(
-              and(
-                eq(SessionEventTable.session_id, original.id),
-                inArray(SessionEventTable.kind, ["compaction_checkpoint", "session_control"]),
-              ),
-            )
-            .orderBy(asc(SessionEventTable.seq))
-            .all()
-          let lastCopiedCompactionSeq = 0
-          let nextUncopiedCompactionSeq = Number.POSITIVE_INFINITY
-          for (const ev of sourceEvents) {
-            if (ev.kind !== "compaction_checkpoint") continue
-            if (allPartIDMap.has(ev.ref_id)) {
-              lastCopiedCompactionSeq = ev.seq
-            } else if (ev.seq > lastCopiedCompactionSeq && nextUncopiedCompactionSeq === Number.POSITIVE_INFINITY) {
-              nextUncopiedCompactionSeq = ev.seq
-            }
-          }
-          const latestSkillBaselines = new Map<string, (typeof sourceEvents)[number]>()
-          let latestMemoryBaseline: (typeof sourceEvents)[number] | undefined
-          const remappedMicroCompactionReceipts: Record<string, unknown> = {}
-          for (const ev of sourceEvents) {
-            if (ev.kind !== "session_control") continue
-            const controlKind = ev.payload.control_kind
-            // The initial calendar is shared by every compaction window.
-            if (controlKind === SessionRuntimeContext.CALENDAR_BASELINE) {
-              SessionEventLog.appendInTransaction(db, {
-                sessionID: session.id, kind: "session_control", refID: ev.ref_id,
-                payload: ev.payload, timeCreated: session.time.created,
-              })
-              continue
-            }
-            if (ev.seq <= lastCopiedCompactionSeq || ev.seq >= nextUncopiedCompactionSeq) continue
-            if (controlKind === SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND) {
-              latestSkillBaselines.set(ev.ref_id, ev)
-            } else if (controlKind === "project_memory_baseline") {
-              latestMemoryBaseline = ev
-            } else if (controlKind === SessionObservationMicroCompactor.CONTROL_KIND) {
-              const rawReceipts = ev.payload.receipts
-              if (rawReceipts && typeof rawReceipts === "object" && !Array.isArray(rawReceipts)) {
-                for (const [oldPartID, receipt] of Object.entries(rawReceipts as Record<string, unknown>)) {
-                  const newPartID = allPartIDMap.get(oldPartID)
-                  if (newPartID) {
-                    if (receipt && typeof receipt === "object" && !Array.isArray(receipt)) {
-                      const rec = receipt as Record<string, unknown>
-                      const oldSourceMsgID = typeof rec.sourceMessageID === "string" ? rec.sourceMessageID : undefined
-                      const newSourceMsgID = oldSourceMsgID ? idMap.get(oldSourceMsgID) : undefined
-                      remappedMicroCompactionReceipts[newPartID] = newSourceMsgID
-                        ? { ...rec, sourceMessageID: newSourceMsgID }
-                        : rec
-                    } else {
-                      remappedMicroCompactionReceipts[newPartID] = receipt
-                    }
-                  }
-                }
-              }
-            }
-          }
-          for (const baseline of latestSkillBaselines.values()) {
-            SessionEventLog.appendInTransaction(db, {
-              sessionID: session.id,
-              kind: "session_control",
-              refID: baseline.ref_id,
-              payload: baseline.payload,
-              timeCreated: session.time.created,
-            })
-          }
-          if (latestMemoryBaseline && Project.samePath(session.directory, original.directory)) {
-            SessionEventLog.appendInTransaction(db, {
-              sessionID: session.id,
-              kind: "session_control",
-              refID: latestMemoryBaseline.ref_id,
-              payload: latestMemoryBaseline.payload,
-              timeCreated: session.time.created,
-            })
-          }
-          if (Object.keys(remappedMicroCompactionReceipts).length > 0) {
-            SessionEventLog.appendInTransaction(db, {
-              sessionID: session.id,
-              kind: "session_control",
-              refID: `fork-micro-compaction:${original.id}`,
-              payload: {
-                control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
-                inherited_from_session_id: original.id,
-                newly_masked_count: Object.keys(remappedMicroCompactionReceipts).length,
-                total_masked_count: Object.keys(remappedMicroCompactionReceipts).length,
-                receipts: remappedMicroCompactionReceipts,
-              },
-              timeCreated: session.time.created,
-            })
-          }
 
           if (!side) {
             const todosToPersist = foundHistoricalTodoTool
@@ -2346,9 +2314,7 @@ export namespace Session {
         .outputPart as Message.CompactionPart
     })
     if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
-    // Refresh the session-frozen calendar, environment, project memory, and
-    // instruction baseline snapshots after a compaction boundary so post-compaction
-    // history picks up recent edits cleanly.
+    // Refresh window-scoped context. The admitted calendar spans all windows.
     SystemPrompt.clearSession(input.info.sessionID)
     return { info, part }
   })

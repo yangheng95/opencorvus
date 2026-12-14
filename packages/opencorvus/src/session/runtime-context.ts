@@ -7,12 +7,11 @@ import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
 import { CompactionHandoff } from "./compaction-handoff"
-import { SessionEventLog } from "./event-log"
+import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
 
-const MEMORY_BASELINE = "project_memory_baseline" as const
 export const EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY = "ephemeral_handles_context" as const
 
 function utcOffset(now: Date): string {
@@ -25,6 +24,7 @@ function utcOffset(now: Date): string {
 }
 
 export namespace SessionRuntimeContext {
+  export const MEMORY_BASELINE = "project_memory_baseline"
   export const CALENDAR_BASELINE = "calendar_baseline"
   export const SKILL_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
 
@@ -33,14 +33,28 @@ export namespace SessionRuntimeContext {
     return `Today's date: ${now.toDateString()}\nLocal timezone: ${zone} (UTC${utcOffset(now)})`
   }
 
+  // Live readers and forks must agree on which imported events are usable.
+  export function readBaseline({ ref_id, payload }: Pick<SessionEventRecord, "ref_id" | "payload">) {
+    const kind = payload.control_kind
+    if (kind === MEMORY_BASELINE || kind === CALENDAR_BASELINE) {
+      const snapshot = payload.snapshot
+      if (ref_id === kind && typeof snapshot === "string" && snapshot) return { kind, snapshot }
+    } else if (kind === SKILL_BASELINE_CONTROL_KIND) {
+      const { agent, tool_id: toolID, baseline_names: names, stable_section: stable } = payload
+      if (typeof agent !== "string" || typeof toolID !== "string" || ref_id !== skillBaselineRef(agent, toolID)) return
+      if (!Array.isArray(names) || (stable !== undefined && typeof stable !== "string")) return
+      return { kind, agent, toolID, names, stable, rawEntries: payload.baseline_entries }
+    }
+  }
+
   function savedCalendar(sessionID: string): string | undefined {
     const [event] = SessionEventLog.list(sessionID, {
       kinds: ["session_control"], controlKind: CALENDAR_BASELINE, refID: CALENDAR_BASELINE, limit: 1,
     })
     if (!event) return undefined
-    const snapshot = event.payload.snapshot
-    if (typeof snapshot !== "string" || !snapshot) throw new Error(`Invalid calendar baseline for ${sessionID}`)
-    return snapshot
+    const baseline = readBaseline(event)
+    if (baseline?.kind !== CALENDAR_BASELINE) throw new Error(`Invalid calendar baseline for ${sessionID}`)
+    return baseline.snapshot
   }
 
   /** The session timestamp has no zone. Freeze its first admitted rendering across restarts and checkpoints. */
@@ -86,13 +100,11 @@ export namespace SessionRuntimeContext {
       }
     }
     if (!previous) {
-      const [event] = SessionEventLog.listAfterLatestKind(sessionID, {
-        checkpointKind: "compaction_checkpoint",
-        kinds: ["session_control"],
-        refID: MEMORY_BASELINE,
-        limit: 1,
-      })
-      if (event?.payload.control_kind !== MEMORY_BASELINE || typeof event.payload.snapshot !== "string") {
+      const baseline = SessionEventLog.listAfterLatestKind(sessionID, {
+        checkpointKind: "compaction_checkpoint", kinds: ["session_control"],
+        refID: MEMORY_BASELINE, controlKind: MEMORY_BASELINE,
+      }).map(readBaseline).find(item => item?.kind === MEMORY_BASELINE)
+      if (!baseline) {
         return {
           kind: "baseline" as const,
           commit: (db: Database.TxOrDb) => SessionEventLog.appendInTransaction(db, {
@@ -103,7 +115,7 @@ export namespace SessionRuntimeContext {
           }),
         }
       }
-      previous = event.payload.snapshot
+      previous = baseline.snapshot
     }
     if (previous === snapshot) return { kind: "current" as const }
     return {
@@ -613,11 +625,9 @@ export namespace SessionRuntimeContext {
       refID: skillBaselineRef(agent, toolID),
     })
     for (const event of events) {
-      if (event.payload.agent !== agent || event.payload.tool_id !== toolID) continue
-      const names = event.payload.baseline_names
-      const stable = event.payload.stable_section
-      if (!Array.isArray(names) || (stable !== undefined && typeof stable !== "string")) continue
-      const rawEntries = event.payload.baseline_entries
+      const baseline = readBaseline(event)
+      if (baseline?.kind !== SKILL_BASELINE_CONTROL_KIND || baseline.agent !== agent || baseline.toolID !== toolID) continue
+      const { names, stable, rawEntries } = baseline
       const baselineEntries = Array.isArray(rawEntries)
         ? normalizeSkillCatalogEntries(
             rawEntries.flatMap((entry) => {
