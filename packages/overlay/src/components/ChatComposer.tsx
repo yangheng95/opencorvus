@@ -69,7 +69,9 @@ import {
   type ComposerDraftRevision,
   composerDraftText,
   normalizeComposerDraftKey,
+  otherLauncherDrafts,
   setComposerDraft,
+  takeLauncherDraft,
 } from "../services/composer-draft"
 import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, ExpertSquadOption } from "../services/expert-squad"
 import { currentUIScale } from "../utils/layout-tokens"
@@ -382,6 +384,7 @@ const SUPPORTED_COMPOSER_FILE_ACCEPT = [
 ].join(",")
 
 interface ComposerAttachmentLoadersProps {
+  draftTarget?: string
   disabled: boolean
   parallelism: number | null
   unattended: boolean | null
@@ -399,6 +402,14 @@ function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.E
   let parallelismThumb: HTMLElement | undefined
   const canPickFolder = getHostTransport().capabilities.nativeCommands["workspace.pickDir"]
   const [parallelismDraft, setParallelismDraft] = createSignal(props.parallelism ?? 1)
+  const [otherDrafts, setOtherDrafts] = createSignal<ComposerDraftRevision[]>([])
+
+  async function takeDraft(draft: ComposerDraftRevision) {
+    const target = props.draftTarget
+    if (target && await takeLauncherDraft(draft, target)) return
+    showComposerMessage("draft-changed", t("chat.draft_move_changed"), { kind: "warning" })
+  }
+
   createEffect(() => {
     const saved = props.parallelism
     if (!props.runControlBusy) setParallelismDraft(saved ?? 1)
@@ -441,7 +452,12 @@ function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.E
         aria-hidden="true"
         onChange={handleFileSelection}
       />
-      <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>
+      <DropdownMenu.Root
+        placement="top-start"
+        gutter={6}
+        fitViewport
+        onOpenChange={(open) => setOtherDrafts(open && props.draftTarget ? otherLauncherDrafts(props.draftTarget) : [])}
+      >
         <DropdownMenu.Trigger
           as={Button}
           variant="ghost"
@@ -484,6 +500,30 @@ function ComposerAttachmentLoaders(props: ComposerAttachmentLoadersProps): JSX.E
                 )}
               </span>
             </DropdownMenu.Item>
+            <Show when={otherDrafts().length > 0 && props.draftTarget}>
+              <DropdownMenu.Sub gutter={6}>
+                <DropdownMenu.SubTrigger class="composer-attachment-menu-item composer-attachment-menu-item--command">
+                  <Icon name="restore" size="medium" />
+                  <span>{t("chat.draft_move_here")}</span>
+                  <Icon name="chevron" class="composer-runtime-menu-chevron" />
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.SubContent class="composer-draft-menu">
+                    <For each={otherDrafts()}>
+                      {(draft) => (
+                        <DropdownMenu.Item class="composer-draft-menu-item" onSelect={() => void takeDraft(draft)}>
+                          <span>{draft.entry.text.trim() || draft.entry.quotation?.text}</span>
+                          <time>{new Date(draft.entry.updated).toLocaleString(localeTag(), {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}</time>
+                        </DropdownMenu.Item>
+                      )}
+                    </For>
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+            </Show>
             <DropdownMenu.Separator />
             <DropdownMenu.Item
               as="button"
@@ -1973,6 +2013,7 @@ export function ChatComposer(props: ChatComposerProps) {
         <div ref={toolbarRef} class="chat-compose-meta" data-layout={toolbarLayout()}>
           <div class="chat-compose-meta-left">
             <ComposerAttachmentLoaders
+              draftTarget={!busy() && !attachments().length && !text() ? props.draftKey : undefined}
               disabled={!canAcceptComposerAttachment() || uploadingCount() > 0}
               parallelism={runControlState().parallelism}
               unattended={runControlState().unattended}

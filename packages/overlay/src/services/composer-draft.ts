@@ -28,12 +28,27 @@ export function composerDraftKey(...parts: string[]): string {
   return parts.map((part) => encodeURIComponent(part)).join(":")
 }
 
-export function workspaceComposerDraftKey(taskID: string, sessionID: string, directory: string): string {
+let launcherPageID = randomUUID()
+
+function identifyLauncherPage(): void {
+  // A newly opened tab can inherit a copy of its opener's sessionStorage.
+  // Only an actual refresh resumes the previous page's launcher.
+  const [navigation] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[]
+  const key = "opencorvus-launcher-page"
+  try {
+    const saved = navigation?.type === "reload" && sessionStorage.getItem(key)
+    if (saved) launcherPageID = saved
+    else sessionStorage.setItem(key, launcherPageID)
+  } catch (error) {
+    console.warn("[composer-draft] cannot remember this page across reloads", error)
+  }
+}
+
+export function workspaceComposerDraftKey(taskID: string, sessionID: string, directory: string, pageID = launcherPageID): string {
   if (taskID) return composerDraftKey("task", taskID)
   if (sessionID) return composerDraftKey("session", sessionID)
-  if (!directory) return composerDraftKey("launcher", "new")
   const project = isWindowsPath(directory) ? projectDirectoryKey(directory) : directory
-  return composerDraftKey("launcher", "new", project)
+  return composerDraftKey("launcher", "new", project, pageID)
 }
 
 function migratedProjectDraftKey(key: string): string {
@@ -41,7 +56,7 @@ function migratedProjectDraftKey(key: string): string {
   if (!key.startsWith(prefix)) return key
   try {
     const directory = decodeURIComponent(key.slice(prefix.length))
-    return isWindowsPath(directory) ? workspaceComposerDraftKey("", "", directory) : key
+    return isWindowsPath(directory) ? composerDraftKey("launcher", "new", projectDirectoryKey(directory)) : key
   } catch {
     return key
   }
@@ -61,6 +76,16 @@ export function migrateProjectComposerDrafts(records: ComposerDraftRecords): Com
     const latest = entries.at(-1)!
     const texts = [...new Set(entries.map((entry) => quotedPrompt(entry.text, entry.quotation)))]
     return [key, texts.length === 1 ? latest : { text: texts.join("\n\n"), updated: latest.updated }]
+  }))
+}
+
+/** Version 3 assigns each existing launcher to the page performing the upgrade. */
+export function migrateLauncherDrafts(records: ComposerDraftRecords, pageID: string): ComposerDraftRecords {
+  const launcher = composerDraftKey("launcher", "new")
+  return Object.fromEntries(Object.entries(migrateProjectComposerDrafts(records)).map(([key, entry]) => {
+    if (key === launcher) return [workspaceComposerDraftKey("", "", "", pageID), entry]
+    if (key.startsWith(launcher + ":")) return [key + ":" + encodeURIComponent(pageID), entry]
+    return [key, entry]
   }))
 }
 
@@ -228,6 +253,7 @@ function reportDraftStorageError(owner: DraftStorageOwner, error: unknown): void
 }
 
 export function startComposerDraftStorage(): () => void {
+  identifyLauncherPage()
   const owner: DraftStorageOwner = {
     channel: new BroadcastChannel(DRAFT_CHANNEL_NAME),
     database: openBrowserRecord({
@@ -235,7 +261,7 @@ export function startComposerDraftStorage(): () => void {
       store: "drafts",
       key: "records",
       initialValue: () => ({}),
-      upgrade: { version: 2, migrate: migrateProjectComposerDrafts },
+      upgrade: { version: 3, migrate: (records) => migrateLauncherDrafts(records, launcherPageID) },
     }),
   }
   draftStorage = owner
@@ -344,6 +370,35 @@ export function sameComposerDraftRevision(a: ComposerDraftRevision, b: ComposerD
     a.entry.quotation?.messageID === b.entry.quotation?.messageID &&
     a.entry.submission?.messageID === b.entry.submission?.messageID &&
     a.entry.submission?.text === b.entry.submission?.text
+}
+
+function launcherPrefix(key: string): string | undefined {
+  return key.startsWith("launcher:new:") ? key.slice(0, key.lastIndexOf(":") + 1) : undefined
+}
+
+/** Other pages' unsent drafts are available by explicit choice within this launcher only. */
+export function otherLauncherDrafts(target: string): ComposerDraftRevision[] {
+  const prefix = launcherPrefix(target)
+  if (!prefix || composerDraftStore.drafts[target]) return []
+  return Object.keys(composerDraftStore.drafts)
+    .filter((key) => key !== target && key.startsWith(prefix))
+    .map((key) => captureComposerDraftRevision(key)!)
+    .filter(({ entry }) => entry.text.trim() || entry.quotation)
+    .sort((a, b) => b.entry.updated - a.entry.updated)
+}
+
+export function takeLauncherDraft(source: ComposerDraftRevision, target: string): Promise<boolean> {
+  const prefix = launcherPrefix(target)
+  if (!prefix || launcherPrefix(source.key) !== prefix) return Promise.resolve(false)
+  return mutateComposerDrafts((records) => {
+    const current = records[source.key]
+    if (records[target] || !current || !sameComposerDraftRevision(source, { key: source.key, entry: current })) {
+      return { records, value: false }
+    }
+    const next = { ...records, [target]: current }
+    delete next[source.key]
+    return { records: next, value: true }
+  })
 }
 
 /** Consume only the unchanged author's record after its real acceptance receipt. */

@@ -701,6 +701,29 @@
   margin: var(--ui-gap-xs) var(--ui-gap-xs);
 }
 
+.composer-draft-menu {
+  width: min(calc(284px * var(--ui-scale)), 42vw);
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.composer-draft-menu-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-3xs);
+}
+
+.composer-draft-menu-item span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.composer-draft-menu-item time {
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
 .composer-attachment-menu-item {
   display: grid;
   grid-template-columns: calc(20px * var(--ui-scale)) minmax(0, 1fr);

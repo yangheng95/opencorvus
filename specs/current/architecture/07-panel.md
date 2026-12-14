@@ -3626,13 +3626,21 @@ card is presentation of that draft. Submission serializes the quotation as a
 visible Markdown blockquote in the real user Message, using the same text for
 storage, rendering and model input. Side replies can be quoted back into the
 main composer for the user to review and send.
-Composer drafts are local to the current browser origin. On upgrade, the draft
-database imports and retires the previous browser storage entry after committing
-the import. Windows project launchers use the existing project directory
+Composer drafts are local to the current browser origin. Windows project
+launchers use the existing project directory
 identity. A versioned database upgrade consolidates earlier spellings. It keeps
 a single complete draft and combines distinct authored sections in the editable
 draft in chronological order. Other project and conversation drafts retain
-their established scopes. Each mutation reads and changes the current owning
+their established scopes. Version 3 moves the original global and project
+launcher drafts to the upgrading page with their quotations and retry identities.
+New pages have independent launcher identities, even for the same Project.
+On reload, the page resumes its identity from session storage. IndexedDB holds
+the draft itself. From an empty launcher the author can explicitly move an
+unchanged draft from another page of the same Project, or between two global
+launchers. This moves the whole record in one transaction. Attachments stay
+local to the original page. Once a Session or Task owns the draft, every page
+viewing that owner shares the same draft again.
+Each mutation reads and changes the current owning
 scope in one database transaction. Multiple tabs can author different drafts
 independently. Tabs learn of a committed write and read the database again.
 The writing area projects each tab's pending edits immediately. A send reuses

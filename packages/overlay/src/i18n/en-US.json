@@ -465,6 +465,8 @@
   "chat.attachment.preview": "Review attachment: {{name}}",
   "chat.attachment.duplicate_label": "{{position}} · {{name}}",
   "chat.attachment_loader.file_title": "Add supported files",
+  "chat.draft_move_here": "Move a draft here",
+  "chat.draft_move_changed": "The draft or destination has changed. Review the current text and choose again.",
   "chat.composer_more": "More actions",
   "chat.attachment_loader.folder_title": "Add a folder",
   "chat.attachment_loader.folder_desktop_title": "Add a folder (desktop app)",

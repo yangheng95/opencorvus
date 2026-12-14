@@ -3,18 +3,22 @@ import { reconcile } from "solid-js/store"
 import {
   composerDraftKey,
   composerDraftStore,
+  composerDraftText,
   captureComposerDraftRevision,
   clearComposerDraftRevision,
   composerSubmission,
   forgetComposerSubmission,
+  migrateLauncherDrafts,
   migrateProjectComposerDrafts,
   moveComposerDraft,
   nextComposerDraftRecords,
+  otherLauncherDrafts,
   parseComposerDraftRecords,
   pruneComposerDraftRecords,
   setComposerDraftStore,
   setComposerDraft,
   sameComposerDraftRevision,
+  takeLauncherDraft,
   workspaceComposerDraftKey,
 } from "../src/services/composer-draft"
 
@@ -22,18 +26,63 @@ afterEach(() => setComposerDraftStore("drafts", reconcile({})))
 
 describe("composer draft records", () => {
   test("Windows launcher drafts use the same project key for equivalent directory spellings", () => {
-    const canonical = composerDraftKey("launcher", "new", "c:/projects/alpha")
+    const canonical = composerDraftKey("launcher", "new", "c:/projects/alpha", "page-a")
     expect([
-      workspaceComposerDraftKey("", "", "C:\\Projects\\Alpha"),
-      workspaceComposerDraftKey("", "", "c:/projects/ALPHA/"),
-      workspaceComposerDraftKey("", "", "/projects/Alpha"),
+      workspaceComposerDraftKey("", "", "C:\\Projects\\Alpha", "page-a"),
+      workspaceComposerDraftKey("", "", "c:/projects/ALPHA/", "page-a"),
+      workspaceComposerDraftKey("", "", "/projects/Alpha", "page-a"),
       workspaceComposerDraftKey("", "ses_project", "C:/Projects/Alpha"),
     ]).toEqual([
       canonical,
       canonical,
-      composerDraftKey("launcher", "new", "/projects/Alpha"),
+      composerDraftKey("launcher", "new", "/projects/Alpha", "page-a"),
       composerDraftKey("session", "ses_project"),
     ])
+  })
+
+  test("upgrading global and project drafts retains the original author, quote and retry receipt", () => {
+    const entry = {
+      text: "Keep the last line.",
+      quotation: { sessionID: "ses_ref", messageID: "msg_ref", text: "Quoted" },
+      submission: { messageID: "msg_retry", text: "request" },
+      updated: 500,
+    }
+    const global = { text: "Before project selection", updated: 300 }
+    const reply = { text: "Continue here", updated: 400 }
+    expect(migrateLauncherDrafts({
+      [composerDraftKey("launcher", "new")]: global,
+      [composerDraftKey("launcher", "new", "C:\\Projects\\Alpha")]: entry,
+      [composerDraftKey("session", "ses_ref")]: reply,
+    }, "page-a")).toEqual({
+      [workspaceComposerDraftKey("", "", "", "page-a")]: global,
+      [workspaceComposerDraftKey("", "", "c:/projects/alpha", "page-a")]: entry,
+      [workspaceComposerDraftKey("", "ses_ref", "", "page-b")]: reply,
+    })
+  })
+
+  test("two pages retain their own creation receipts and transfer only the selected unchanged draft", async () => {
+    const first = workspaceComposerDraftKey("", "", "/Alpha", "page-a")
+    const second = workspaceComposerDraftKey("", "", "/Alpha", "page-b")
+    const empty = workspaceComposerDraftKey("", "", "/Alpha", "page-c")
+    const other = workspaceComposerDraftKey("", "", "/alpha", "page-a")
+    setComposerDraft(first, "First instruction")
+    setComposerDraft(second, "Correction")
+    setComposerDraft(other, "Independent project")
+    const a = await composerSubmission(first, "same creation scope")
+    const b = await composerSubmission(second, "same creation scope")
+    expect(new Set([a.messageID, b.messageID]).size).toBe(2)
+    expect(await composerSubmission(first, a.text)).toEqual(a)
+    const choices = otherLauncherDrafts(empty)
+    expect(choices.map((item) => item.entry.text).sort()).toEqual(["Correction", "First instruction"])
+    setComposerDraft(first, "Revised instruction")
+    const stale = choices.find((item) => item.key === first)!
+    expect([await takeLauncherDraft(stale, empty), composerDraftText(first)]).toEqual([false, "Revised instruction"])
+    const selected = choices.find((item) => item.key === second)!
+    expect(await takeLauncherDraft(selected, empty)).toBe(true)
+    expect(await composerSubmission(empty, b.text)).toEqual(b)
+    expect([composerDraftText(empty), composerDraftText(first), composerDraftText(other)])
+      .toEqual(["Correction", "Revised instruction", "Independent project"])
+    expect(otherLauncherDrafts(second).map((item) => item.entry.text).sort()).toEqual(["Correction", "Revised instruction"])
   })
 
   test("the project draft upgrade retains different authored sections and quotation text in order", () => {
