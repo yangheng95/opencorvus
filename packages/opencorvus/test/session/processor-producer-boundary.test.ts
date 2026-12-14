@@ -871,6 +871,50 @@ for (const boundary of ["complete", "cancel"] as const) {
   }, 30_000)
 }
 
+test("slow reasoning publication keeps batch values aligned and delivers new deltas before stream end", async () => {
+  await processorFixture(async ({ process, processor }) => {
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const delivered = Promise.withResolvers<void>()
+    const events: [string, string][] = []
+    let live: [string, string][] = []
+    const stop = Bus.subscribe(Message.Event.PartDelta, async ({ properties: part }) => {
+      if (part.messageID !== processor.message.id || part.partType !== "reasoning") return
+      events.push([part.delta, part.value])
+      if (part.delta === "early") {
+        started.resolve()
+        await release.promise
+      }
+      if (part.value === "other-later") delivered.resolve()
+    })
+    const stream = mockPreparedStream(async () => ({ stream: (async function* () {
+      yield { type: "start" }
+      yield { type: "reasoning-start", id: "constructor" }
+      yield { type: "reasoning-start", id: "second" }
+      yield { type: "reasoning-delta", id: "constructor", text: "early" }
+      yield { type: "reasoning-delta", id: "second", text: "other" }
+      await Promise.race([started.promise, Bun.sleep(2000)])
+      yield { type: "reasoning-delta", id: "constructor", text: "-latest" }
+      yield { type: "reasoning-delta", id: "second", text: "-later" }
+      release.resolve()
+      await Promise.race([delivered.promise, Bun.sleep(2000)])
+      live = events.slice()
+      yield { type: "reasoning-end", id: "constructor" }
+      yield { type: "reasoning-end", id: "second" }
+      yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+    })() }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
+    try {
+      await process({})
+      expect(live).toEqual([
+        ["early", "early"], ["other", "other"],
+        ["-latest", "early-latest"], ["-later", "other-later"],
+      ])
+      const parts = await MessageStore.parts(processor.message.id)
+      expect(parts.filter(part => part.type === "reasoning").map(part => part.text)).toEqual(["early-latest", "other-later"])
+    } finally { release.resolve(); stop(); stream.mockRestore() }
+  })
+}, 30_000)
+
 test("a delta received during slow draft publication produces a complete latest snapshot", async () => {
   await processorFixture(async ({ controller, process, sessionID }) => {
     const publishing = Promise.withResolvers<void>()

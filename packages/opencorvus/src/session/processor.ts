@@ -602,6 +602,43 @@ export namespace SessionProcessor {
     error?: Message.Assistant["error"]
   }
 
+  function createPartPublisher(
+    pending: { readonly size: number },
+    publish: (signal: AbortSignal) => Promise<void>,
+    report?: (error: unknown) => void,
+  ) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let active: Promise<void> | undefined
+    let failure: unknown
+
+    const schedule = (signal: AbortSignal) => {
+      if (timer || active || signal.aborted || failure !== undefined || !pending.size) return
+      timer = setTimeout(() => {
+        timer = undefined
+        active = publish(signal).catch((error) => {
+          if (signal.aborted && error === signal.reason) return
+          if (report) report(error)
+          else failure = error
+        }).finally(() => {
+          active = undefined
+          // A subscriber may have held the previous batch while new deltas arrived.
+          schedule(signal)
+        })
+      }, 200)
+    }
+    const join = async () => {
+      await active
+      if (failure !== undefined) throw failure
+    }
+    const settle = async () => {
+      // Join first so this also cancels a trailing batch queued by the publisher.
+      await join()
+      if (timer) clearTimeout(timer)
+      timer = undefined
+    }
+    return { schedule, join, settle }
+  }
+
   type AttemptWriteScope = {
     createdPartIDs: Set<string>
     toolCallIDs: Set<string>
@@ -1112,11 +1149,6 @@ export namespace SessionProcessor {
           const textParts = new Map<string, StreamedPart>()
           const reasoningParts = new Map<string, StreamedPart>()
           const reasoningDeltaBuf = new Map<Message.ReasoningPart, string>()
-          let reasoningFlushTimer: ReturnType<typeof setTimeout> | null = null
-          let reasoningFlushOperation: Promise<void> | undefined
-          let streamedPartFlushTimer: ReturnType<typeof setTimeout> | undefined
-          let streamedPartFlushOperation: Promise<void> | undefined
-          let streamedPartFlushError: unknown
           const dirtyDrafts = new Set<Message.TextPart | Message.ToolPart>()
           const flushStreamedParts = async (signal: AbortSignal) => {
             signal.throwIfAborted()
@@ -1133,78 +1165,40 @@ export namespace SessionProcessor {
               })
             }
           }
-          const scheduleStreamedPartFlush = (signal: AbortSignal) => {
-            if (streamedPartFlushTimer || streamedPartFlushOperation) return
-            streamedPartFlushTimer = setTimeout(() => {
-              streamedPartFlushTimer = undefined
-              const operation = flushStreamedParts(signal).catch((error) => {
-                if (signal.aborted && error === signal.reason) return
-                streamedPartFlushError = error
-              })
-              streamedPartFlushOperation = operation
-              void operation.finally(() => {
-                if (streamedPartFlushOperation === operation) streamedPartFlushOperation = undefined
-                if (dirtyDrafts.size && streamedPartFlushError === undefined && !signal.aborted)
-                  scheduleStreamedPartFlush(signal)
-              })
-            }, 200)
-          }
+          const draftPublisher = createPartPublisher(dirtyDrafts, flushStreamedParts)
           const settleStreamedPartFlush = async () => {
             dirtyDrafts.clear()
-            if (streamedPartFlushTimer) clearTimeout(streamedPartFlushTimer)
-            streamedPartFlushTimer = undefined
-            await streamedPartFlushOperation
-            if (streamedPartFlushError !== undefined) throw streamedPartFlushError
+            await draftPublisher.settle()
           }
           const flushReasoningDeltas = async (signal?: AbortSignal) => {
             signal?.throwIfAborted()
-            const buffered = [...reasoningDeltaBuf]
+            const batch = Array.from(reasoningDeltaBuf, ([part, delta]) => ({
+              sessionID: part.sessionID,
+              messageID: part.messageID,
+              partID: part.id,
+              partType: part.type,
+              field: "text" as const,
+              delta,
+              value: part.text,
+            }))
             reasoningDeltaBuf.clear()
-            for (const [part, delta] of buffered) {
+            for (const update of batch) {
               signal?.throwIfAborted()
-              if (!reasoningDeltaHasSemanticContent(delta)) continue
-              const input = {
-                sessionID: part.sessionID,
-                messageID: part.messageID,
-                partID: part.id,
-                partType: "reasoning" as const,
-                field: "text" as const,
-                delta,
-                value: part.text,
-              }
-              if (signal) await Session.updatePartDeltaWithSignal(signal, input)
-              else await Session.updatePartDelta(input)
+              if (!reasoningDeltaHasSemanticContent(update.delta)) continue
+              if (signal) await Session.updatePartDeltaWithSignal(signal, update)
+              else await Session.updatePartDelta(update)
             }
             signal?.throwIfAborted()
           }
-          const reportReasoningFlushFailure = (error: unknown) => {
+          const reasoningPublisher = createPartPublisher(reasoningDeltaBuf, flushReasoningDeltas, (error) => {
             log.warn("reasoning delta flush failed", {
               sessionID: input.assistantMessage.sessionID,
               messageID: input.assistantMessage.id,
               error: error instanceof Error ? error.message : String(error),
             })
-          }
-          const scheduleReasoningFlush = (signal: AbortSignal) => {
-            if (reasoningFlushTimer || reasoningFlushOperation) return
-            reasoningFlushTimer = setTimeout(() => {
-              reasoningFlushTimer = null
-              const operation = flushReasoningDeltas(signal).catch((error) => {
-                if (signal.aborted && error === signal.reason) return
-                reportReasoningFlushFailure(error)
-              })
-              reasoningFlushOperation = operation
-              void operation.finally(() => {
-                if (reasoningFlushOperation === operation) reasoningFlushOperation = undefined
-              })
-            }, 200)
-          }
+          })
           const settleReasoningFlush = async (flush: boolean, signal?: AbortSignal) => {
-            if (reasoningFlushTimer) {
-              clearTimeout(reasoningFlushTimer)
-              reasoningFlushTimer = null
-            }
-            const operation = reasoningFlushOperation
-            if (operation) await operation
+            await reasoningPublisher.settle()
             if (flush) await flushReasoningDeltas(signal)
             else reasoningDeltaBuf.clear()
           }
@@ -1648,10 +1642,10 @@ export namespace SessionProcessor {
                           if (value.providerMetadata) part.metadata = value.providerMetadata
                           if (part.type === "reasoning") {
                             reasoningDeltaBuf.set(part, (reasoningDeltaBuf.get(part) ?? "") + value.text)
-                            scheduleReasoningFlush(run.signal)
+                            reasoningPublisher.schedule(run.signal)
                           } else {
                             dirtyDrafts.add(part)
-                            scheduleStreamedPartFlush(run.signal)
+                            draftPublisher.schedule(run.signal)
                             await Session.updatePartDeltaWithSignal(run.signal, {
                               sessionID: part.sessionID,
                               messageID: part.messageID,
@@ -1679,8 +1673,7 @@ export namespace SessionProcessor {
                           } else {
                             // A sibling text stream or Tool input can still own a pending snapshot.
                             dirtyDrafts.delete(part)
-                            await streamedPartFlushOperation
-                            if (streamedPartFlushError !== undefined) throw streamedPartFlushError
+                            await draftPublisher.join()
                             const output = await Plugin.trigger(
                               "experimental.text.complete",
                               { sessionID: part.sessionID, messageID: part.messageID, partID: part.id },
@@ -1765,7 +1758,7 @@ export namespace SessionProcessor {
                           if (match && match.state.status === "pending") {
                             ;(match.state as any).raw += delta
                             dirtyDrafts.add(match)
-                            scheduleStreamedPartFlush(run.signal)
+                            draftPublisher.schedule(run.signal)
                             const lifecycle = mcpAppCalls.get(toolCallID)
                             if (lifecycle) {
                               const partial = await parsePartialJson((match.state as { raw: string }).raw)
