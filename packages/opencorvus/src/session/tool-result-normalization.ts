@@ -2,6 +2,17 @@ import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 
 export const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates"
 
+// The receipt owns the raw tool output. Session notices belong to the
+// completed outcome, including when that outcome refers to a receipt.
+export const SESSION_TOOL_NOTICE = "session_tool_notice_v1"
+
+export function visibleToolResult(output: string, metadata: Record<string, unknown>) {
+  const notice = metadata[SESSION_TOOL_NOTICE]
+  if (typeof notice !== "string" || !notice) return { output, metadata }
+  const { [SESSION_TOOL_NOTICE]: _, ...visible } = metadata
+  return { output: output ? `${output}\n\n${notice}` : notice, metadata: visible }
+}
+
 export type CanonicalToolResult = {
   output: string
   title: string
@@ -38,10 +49,15 @@ function safeJsonStringify(value: unknown): string {
 function toolMetadata(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {}
   const metadata = value as Record<string, unknown>
-  if (!(RUNTIME_CONTEXT_METADATA_KEY in metadata) && !(RUNTIME_CONTEXT_UPDATES_METADATA_KEY in metadata)) return metadata
+  if (
+    !(RUNTIME_CONTEXT_METADATA_KEY in metadata) &&
+    !(RUNTIME_CONTEXT_UPDATES_METADATA_KEY in metadata) &&
+    !(SESSION_TOOL_NOTICE in metadata)
+  ) return metadata
   const copy = { ...metadata }
   delete copy[RUNTIME_CONTEXT_METADATA_KEY]
   delete copy[RUNTIME_CONTEXT_UPDATES_METADATA_KEY]
+  delete copy[SESSION_TOOL_NOTICE]
   return copy
 }
 

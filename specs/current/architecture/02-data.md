@@ -33,6 +33,9 @@
 `execution_succeeded` 配对读取；缺失配对或多成功结果给明确完整性错误。处理器错误收敛与
 共享 Session 中断恢复先用原 receipt 物化输出、附件、display 和 Source，经同一复合 writer
 提交；恢复不再次执行工具，也不伪造助手成功。Full access continuation 已退休仍可恢复。
+
+工具原始正文保存在行内结果或权限回执中。处理器在结算时将实际追加的系统提醒、日期和技能目录按原顺序写入工具结果元数据的宿主保留键 `session_tool_notice_v1`。原始工具返回值中的同名键在归一化时移除。工具分片投影和本轮流式返回共用 `visibleToolResult`，只展开一次提示。导出重放记录时保留正文和元数据，导入后仍经同一投影。分支复制已展开的可见分片。产物溯源继续读取原始结果。
+
 当前触发器纳入版本1基线；后续变更经下述版本化迁移更新，完成校验后才进入业务恢复。
 
 权限恢复的 Message 收尾使用 `Session.completeRecoveredToolMessage`，在单一写事务中

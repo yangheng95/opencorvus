@@ -59,7 +59,7 @@ import { cloneToolInputForPersistence } from "@/tool/result-attachment-materiali
 import { Instance } from "@/project/instance"
 import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
-import { normalizeToolResult } from "./tool-result-normalization"
+import { normalizeToolResult, SESSION_TOOL_NOTICE, visibleToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
 import { canonicalDigestSource, canonicalJSONValue, canonicalWireSha256, sha256Text } from "@/util/canonical-digest"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
@@ -1886,8 +1886,11 @@ export namespace SessionProcessor {
                           const decision = providerCalls.get(value.toolCallId)
                           const advisory = decision?.recordCompletion?.(output)
                           if (advisory && decision) {
-                            output.output = withSystemReminder(output.output, advisory)
-                            output.metadata = { ...output.metadata, ...repeatMetadata(decision, "advisory") }
+                            output.metadata = {
+                              ...output.metadata,
+                              ...repeatMetadata(decision, "advisory"),
+                              [SESSION_TOOL_NOTICE]: withSystemReminder("", advisory),
+                            }
                           }
                           const control = await completeToolPart(
                             {
@@ -2311,50 +2314,44 @@ export namespace SessionProcessor {
                     const toolDef = streamInput.tools[call.toolName] as object | undefined
                     const selfCommitted =
                       isSelfCommittedCompletionTool(toolDef) || isSelfCommittedToolMetadata(output.metadata)
-                    let persistedOutput = !selfCommitted && advisory ? withSystemReminder(output.output, advisory) : output.output
+                    const notices: string[] = []
                     let persistedMetadata = output.metadata
                     if (!selfCommitted && advisory && guardDecision) {
+                      notices.push(withSystemReminder("", advisory))
                       persistedMetadata = { ...persistedMetadata, ...repeatMetadata(guardDecision, "advisory") }
                     }
                     // If a long-running tool crossed midnight without a new user message,
                     // persist the date update once on this settled ToolPart so UI, later
                     // steps, and compaction share one append-only record.
-                    let recordedCalendar = false
                     if (!selfCommitted && !calendarRecordedThisStep) {
                       const calendarUpdate = SessionRuntimeContext.pendingCalendarUpdate(input.sessionID)
                       if (calendarUpdate) {
                         calendarRecordedThisStep = true
-                        recordedCalendar = true
-                        persistedOutput = persistedOutput
-                          ? `${persistedOutput}\n\n${calendarUpdate.text}`
-                          : calendarUpdate.text
+                        notices.push(calendarUpdate.text)
                         persistedMetadata = SessionRuntimeContext.attachToolMetadata(
                           persistedMetadata,
                           calendarUpdate.metadata,
                         )
                       }
                     }
-                    let recordedSkillCatalog = false
                     if (!selfCommitted && !skillCatalogRecordedThisStep && input.resolvePendingSkillCatalogUpdate) {
                       const skillUpdate = await input.resolvePendingSkillCatalogUpdate()
                       if (skillUpdate) {
                         skillCatalogRecordedThisStep = true
-                        recordedSkillCatalog = true
-                        persistedOutput = persistedOutput
-                          ? `${persistedOutput}\n\n${skillUpdate.text}`
-                          : skillUpdate.text
+                        notices.push(skillUpdate.text)
                         persistedMetadata = SessionRuntimeContext.attachToolMetadata(
                           persistedMetadata,
                           skillUpdate.metadata,
                         )
                       }
                     }
+                    if (notices.length) persistedMetadata = { ...persistedMetadata, [SESSION_TOOL_NOTICE]: notices.join("\n\n") }
                     const control = await completeToolPart(
                       {
                         toolCallId: call.toolCallId,
                         input: call.input,
                         output: {
-                          output: persistedOutput,
+                          output: output.output,
                           title: output.title,
                           metadata: persistedMetadata,
                           ...(Array.isArray(output.attachments)
@@ -2368,7 +2365,8 @@ export namespace SessionProcessor {
                       toolDef,
                     )
                     applyToolResultControl(control)
-                    if (!advisory && !recordedCalendar && !recordedSkillCatalog) return undefined
+                    if (!notices.length) return undefined
+                    const persistedOutput = visibleToolResult(output.output, persistedMetadata).output
                     return rawOutput && typeof rawOutput === "object"
                       ? { ...(rawOutput as Record<string, unknown>), output: persistedOutput }
                       : persistedOutput

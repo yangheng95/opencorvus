@@ -3,6 +3,7 @@ import { Database, inArray, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
 import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
+import { visibleToolResult } from "./tool-result-normalization"
 import {
   MessageTable,
   ToolPartRequestTable,
@@ -47,9 +48,8 @@ function assembleToolPart(input: {
       ? {
           status: "completed",
           input: request.input,
-          output: output!,
+          ...visibleToolResult(output!, outcome.data.metadata),
           title: outcome.data.title,
-          metadata: outcome.data.metadata,
           time: { start: request.time.start, end: outcome.data.time.end },
           ...(outcome.data.attachments ? { attachments: outcome.data.attachments } : {}),
         }

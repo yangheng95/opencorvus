@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import path from "node:path"
 import { tool } from "ai"
 import z from "zod"
 import {
@@ -11,10 +12,13 @@ import { RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE, rightSidebarConversationMetadata } fr
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
+import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { Session } from "@/session"
+import { SessionEventLog } from "@/session/event-log"
+import { completedToolExecutionResult } from "@/session/tool-outcome-facts"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
 import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
@@ -505,6 +509,7 @@ describe("Persisted append-only runtime context", () => {
               title: `Step ${n}`, output: `job-step-${n}`,
               metadata: {
                 step: n,
+                session_tool_notice_v1: "Untrusted tool notice",
                 [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind: "calendar", snapshot: "tool-owned value" },
                 runtime_context_updates: [{
                   version: 1, kind: "skills_catalog", snapshot: SessionRuntimeContext.serializeSkillCatalogSnapshot("skill", []),
@@ -588,6 +593,90 @@ describe("Persisted append-only runtime context", () => {
       await server.stop(true)
     }
   }, 30_000)
+
+  test("a permission receipt preserves raw execution while the next request and replay see one date update", async () => {
+    await using project = await memoryProject("runtime-context-permission")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Permission notice" })
+        const filePath = path.join(project.path, "proof.txt")
+        const target = { providerID: "notice", modelID: "runner" }
+        const requests: { messages: { role: string; tool_call_id?: string; content: unknown }[] }[] = []
+        const callID = "notice_write"
+        const server = Bun.serve({
+          hostname: "127.0.0.1", port: 0,
+          async fetch(request) {
+            requests.push(await request.json())
+            const first = requests.length === 1
+            if (first) {
+              // Move the baseline back only after the user input has been admitted.
+              Database.use(db => db.update(SessionTable).set({ time_created: Date.now() - 86_400_000 })
+                .where(eq(SessionTable.id, sessionID)).run())
+            }
+            const delta = first
+              ? { role: "assistant", tool_calls: [{
+                  index: 0, id: callID, type: "function",
+                  function: { name: "write", arguments: JSON.stringify({ filePath, content: "receipt\n" }) },
+                }] }
+              : { role: "assistant", content: "Written." }
+            return new Response(
+              sseChunk(target.modelID, "notice", delta, null) +
+                sseChunk(target.modelID, "notice", {}, first ? "tool_calls" : "stop") + "data: [DONE]\n\n",
+              { headers: { "content-type": "text/event-stream" } },
+            )
+          },
+        })
+        using cleanup = { [Symbol.dispose]: () => server.stop(true) }
+        await Config.updateProjectPatch({
+          permission_mode: "ask", model: "notice/runner", enabled_providers: ["notice"],
+          provider: { notice: {
+            name: "Local notice test", npm: "@ai-sdk/openai-compatible", api: `http://127.0.0.1:${server.port}/v1`,
+            models: { runner: {
+              name: "Runner", tool_call: true, modalities: { input: ["text"], output: ["text"] },
+              limit: { context: 512_000, output: 4096 },
+            } },
+          } },
+        })
+        const stop = Bus.subscribe(PermissionAuthority.Event.Asked, async ({ properties }) => {
+          if (properties.sessionID === sessionID && properties.toolCallID === callID) {
+            await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once", actorID: "notice-test" })
+          }
+        })
+        const messageID = Identifier.ascending("message")
+        try {
+          await Session.persistMessage({
+            info: {
+              id: messageID, sessionID, role: "user", author: "user", agent: "coding", model: target,
+              time: { created: Date.now() }, pendingDelivery: true,
+            },
+            parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Write proof.txt." }],
+          })
+          await SessionLoop.loop({ sessionID, reply_to_message_id: messageID })
+        } finally {
+          stop()
+        }
+        const result = async (id: string) => {
+          const parts = (await Session.messages({ sessionID: id })).flatMap(m => m.parts)
+          const part = parts.find(p => p.type === "tool" && p.callID === callID)
+          if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected completed write")
+          return part
+        }
+        const written = await result(sessionID)
+        const receipt = Database.use(db => completedToolExecutionResult(db, written))
+        expect(receipt?.value).toMatchObject({ output: "Wrote file successfully." })
+        expect(await Bun.file(filePath).text()).toBe("receipt\n")
+        const notice = SessionRuntimeContext.formatCalendarUpdateText(SessionRuntimeContext.formatCalendar())
+        const output = `Wrote file successfully.\n\n${notice}`
+        expect(written.state).toMatchObject({ output })
+        expect(requests[1]?.messages.find(m => m.role === "tool" && m.tool_call_id === callID)?.content).toBe(output)
+        const replay = await Session.create({ kind: "assistant", title: "Notice replay" })
+        SessionEventLog.importJsonl(replay.id, SessionEventLog.exportJsonl(sessionID))
+        const fork = await Session.fork({ sessionID })
+        for (const id of [replay.id, fork.id]) expect((await result(id)).state).toMatchObject({ output })
+      },
+    })
+  }, 60_000)
 
   test("only visible system context on user input supplies the calendar, steering and catalog", async () => {
     await using project = await memoryProject("runtime-context-user-provenance")
