@@ -38,6 +38,7 @@ import {
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
+  subscribeControlLeaseRelease,
 } from "@/engine/control-lease"
 import { EngineControlActivationLeaseGrantTable } from "@/engine/engine.sql"
 import {
@@ -424,9 +425,8 @@ export namespace PermissionAuthority {
     }
   }
 
-  function appendEffectOutcome(request: Request, lease: EffectLease, error: unknown): void {
-    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-    Database.immediateTransaction((db) => {
+  function commitEffect(lease: EffectLease, write: (db: Database.TxOrDb, now: number) => void): void {
+    Database.immediateTransaction(db => {
       const fence = {
         target: "effect" as const,
         targetID: lease.targetID,
@@ -435,85 +435,62 @@ export namespace PermissionAuthority {
         now: Date.now(),
       }
       assertControlLeaseInTransaction(db, fence)
+      write(db, fence.now)
+      releaseControlLeaseInTransaction(db, fence)
+    })
+  }
+
+  function appendEffectOutcome(request: Request, lease: EffectLease, error: unknown): void {
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+    commitEffect(lease, (db, now) => {
       db.insert(PermissionLedgerTable).values({
         id: ledgerEventID(),
         request_id: request.id,
         event_type: "execution_failed",
         attempt_id: lease.targetID,
         outcome_slot: lease.targetID,
-        time_created: fence.now,
+        time_created: now,
         reason,
       }).run()
-      releaseControlLeaseInTransaction(db, fence)
     })
   }
 
-  function completeExecution<T>(input: {
-    request: Request
-    attempt: string
-    toolPartID?: string
-    result: T
-    lease?: EffectLease
-  }): T {
-    const durable = durableExecutionResult(input.result)
-    const event: typeof PermissionLedgerTable.$inferInsert = {
-      id: ledgerEventID(),
-      request_id: input.request.id,
-      event_type: "execution_succeeded",
-      attempt_id: input.attempt,
-      outcome_slot: input.attempt,
-      time_created: Date.now(),
-    }
-    Database.immediateTransaction((db) => {
-      const settledAt = Date.now()
-      if (input.lease)
-        assertControlLeaseInTransaction(db, {
-          target: "effect",
-          targetID: input.lease.targetID,
-          leaseID: input.lease.id,
-          ownerOccurrenceID: input.lease.ownerOccurrenceID,
-          now: settledAt,
-        })
+  function completeExecution<T>(request: Request, lease: EffectLease, result: T): T {
+    const durable = durableExecutionResult(result)
+    commitEffect(lease, (db, settledAt) => {
+      const eventID = ledgerEventID()
       db.insert(PermissionExecutionResultTable)
         .values({
-          attempt_id: input.attempt,
+          attempt_id: lease.targetID,
           result: durable.payload,
           time_created: settledAt,
         })
         .onConflictDoNothing()
         .run()
-      db.insert(PermissionLedgerTable).values(event).run()
-      // A full-access invocation never has an Ask-me continuation to carry
-      // across processes: the decision was policy-settled inline and the
-      // durable result is committed in this very transaction. Retiring it here
-      // keeps it out of every later recovery scan — an unretired inline
-      // success is exactly what let a project open replay a live Turn's own
-      // Tool calls back onto its still-streaming assistant Message.
-      if (input.request.mode === "full_access") {
+      db.insert(PermissionLedgerTable).values({
+        id: eventID,
+        request_id: request.id,
+        event_type: "execution_succeeded",
+        attempt_id: lease.targetID,
+        outcome_slot: lease.targetID,
+        time_created: settledAt,
+      }).run()
+      // Retire inline success with its result so project recovery cannot
+      // replay a live Turn's Tool onto its still-streaming assistant Message.
+      if (request.mode === "full_access") {
         db.insert(PermissionLedgerTable)
           .values({
             id: ledgerEventID(),
-            request_id: input.request.id,
+            request_id: request.id,
             event_type: "stale",
-            source_event_id: event.id,
+            source_event_id: eventID,
             reason: "Full-access inline execution committed its durable result",
             time_created: Date.now(),
           })
           .run()
       }
-      // The durable result is the terminal receipt for this attempt. Its lease
-      // ends with it, so nothing else has to wait out the remaining duration.
-      // The fence above already proved this owner holds it at `settledAt`.
-      if (input.lease)
-        releaseControlLeaseInTransaction(db, {
-          target: "effect",
-          targetID: input.lease.targetID,
-          leaseID: input.lease.id,
-          ownerOccurrenceID: input.lease.ownerOccurrenceID,
-          now: settledAt,
-        })
     })
-    return input.result
+    return result
   }
 
   function requestFacts(row: LedgerRow): PermissionRequestFacts {
@@ -751,21 +728,46 @@ export namespace PermissionAuthority {
     }
   }
 
-  async function awaitExecutionSettlement(request: Request, deadline?: number): Promise<void> {
-    const attempt = attemptID(request.id)
-    for (let remaining = 0; remaining < 1_000; remaining += 1) {
-      assertSessionDeletionDeadline(deadline, `waiting for Permission execution ${attempt}`)
-      const outcome = Database.use((db) =>
-        db
-          .select({ id: PermissionLedgerTable.id })
-          .from(PermissionLedgerTable)
-          .where(eq(PermissionLedgerTable.outcome_slot, attempt))
-          .get(),
+  const EFFECT_WAIT_MS = 10_000
+  const EFFECT_RECHECK_MS = 250
+
+  async function awaitExecutionSettlement(
+    attempt: string,
+    wait: { owner: ProcessLivenessReference } | { deletionDeadline: number | undefined },
+  ): Promise<{ outcome: LedgerRow } | { lease: EffectLease }> {
+    const end = Date.now() + EFFECT_WAIT_MS
+    const deletionDeadline = "deletionDeadline" in wait ? wait.deletionDeadline : undefined
+    let task: McpTask | undefined
+    for (;;) {
+      assertSessionDeletionDeadline(deletionDeadline, `waiting for Permission execution ${attempt}`)
+      const outcome = Database.use(db =>
+        db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.outcome_slot, attempt)).get(),
       )
-      if (outcome) return
-      await Bun.sleep(deadline === undefined ? 10 : Math.max(1, Math.min(10, deadline - Date.now())))
+      if (outcome) return { outcome }
+      if ("owner" in wait) {
+        task ??= currentTaskForAttempt(attempt)
+        if (!task) throw new OutcomeUnknownError(attempt)
+        const lease = acquireEffectLease(attempt, wait.owner, task)
+        if (lease) return { lease }
+      }
+      const remaining = Math.min(end, deletionDeadline ?? end) - Date.now()
+      if (remaining <= 0) {
+        if ("owner" in wait) throw new AwaitTimeoutError(`MCP execution ${attempt} settlement or handback`, EFFECT_WAIT_MS)
+        throw new SessionDeletionRuntimeNotSettledError(`Permission execution ${attempt} did not settle before Session deletion`)
+      }
+
+      // Local release wakes every contender. Another process may exit without a
+      // commit, so periodically recheck the physical owner and durable outcome.
+      await new Promise<void>(resolve => {
+        const stop = subscribeControlLeaseRelease("effect", attempt, wake)
+        const timer = setTimeout(wake, Math.min(remaining, EFFECT_RECHECK_MS))
+        function wake() {
+          clearTimeout(timer)
+          stop()
+          resolve()
+        }
+      })
     }
-    throw new Error(`Permission execution ${attempt} did not settle before Session deletion`)
   }
 
   function activeGrantRequest(db: Database.TxOrDb, grant: LedgerRow): Request | undefined {
@@ -1454,58 +1456,7 @@ export namespace PermissionAuthority {
           )
           .get(),
       )
-      const resolveExistingAttempt = async (start: LedgerRow): Promise<T> => {
-        const outcome = Database.use((db) =>
-          db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.outcome_slot, attempt)).get(),
-        )
-        if (!outcome) {
-          const task = taskFromEvent(mcpTaskEvent(attempt))
-          if (task) {
-            const lease = acquireEffectLease(attempt, processOwner, task)
-            if (!lease) {
-              await awaitExecutionSettlement(request)
-              return resolveExistingAttempt(start)
-            }
-            let result: T
-            try {
-              result = await executeUnderEffectLease(lease, () =>
-                executionContext.run({ request, attemptID: attempt, recovering: true }, execute),
-              )
-            } catch (error) {
-              const latest = currentTaskForAttempt(attempt)
-              if (latest && ["working", "input_required"].includes(latest.status)) {
-                abandonEffectLease(lease)
-                throw error
-              }
-              appendEffectOutcome(request, lease, error)
-              throw error
-            }
-            return completeExecution({
-              request,
-              attempt,
-              toolPartID: input.toolPartID,
-              result,
-              lease,
-            })
-          }
-          throw new OutcomeUnknownError(attempt)
-        }
-        if (outcome.event_type === "outcome_unknown") throw new OutcomeUnknownError(attempt)
-        if (outcome.event_type === "execution_succeeded") {
-          const stored = Database.use((db) =>
-            db
-              .select()
-              .from(PermissionExecutionResultTable)
-              .where(eq(PermissionExecutionResultTable.attempt_id, attempt))
-              .get(),
-          )
-          if (!stored) throw new ExecutionAlreadySucceededError(request.id, attempt, input.toolPartID)
-          return resultFromDurable<T>(stored.result)
-        }
-        throw new Error(`Permission execution ${attempt} already ended as ${outcome.event_type} and cannot be duplicated`)
-      }
-      if (existingStart) return await resolveExistingAttempt(existingStart)
-      const admission = Database.immediateTransaction((db) => {
+      let lease = existingStart ? undefined : Database.immediateTransaction((db) => {
         assertRequestIdentity(request)
         assertAttemptIdentity(request, attempt)
         const decision = db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.id, authority.id)).get()
@@ -1514,7 +1465,7 @@ export namespace PermissionAuthority {
         const started = db.select().from(PermissionLedgerTable).where(and(
           eq(PermissionLedgerTable.attempt_id, attempt), eq(PermissionLedgerTable.event_type, "execution_started"),
         )).get()
-        if (started) return { started }
+        if (started) return
         if (currentControlLeaseInTransaction(db, "effect", attempt))
           throw new ProcessLivenessOwnerUnavailableError(`Permission execution ${attempt} has an effect lease without its canonical start`)
         processOwner.assertOwnedInTransaction(db, processOwner.occurrenceID)
@@ -1523,17 +1474,28 @@ export namespace PermissionAuthority {
           now: Date.now(), leaseMilliseconds: 120_000,
         })
         if (!acquired.acquired) throw new Error(`Permission execution ${attempt} effect admission changed inside its transaction`)
-        return {
-          started: appendEvent(request, "execution_started", { attempt_id: attempt, source_event_id: authority.id }),
-          lease: { id: acquired.lease.id, ownerOccurrenceID: processOwner.occurrenceID, targetID: attempt },
-        }
+        appendEvent(request, "execution_started", { attempt_id: attempt, source_event_id: authority.id })
+        return { id: acquired.lease.id, ownerOccurrenceID: processOwner.occurrenceID, targetID: attempt }
       })
-      const lease = admission.lease
-      if (!lease) return await resolveExistingAttempt(admission.started)
+      const recovering = !lease
+      if (!lease) {
+        const settled = await awaitExecutionSettlement(attempt, { owner: processOwner })
+        if ("outcome" in settled) {
+          const { event_type } = settled.outcome
+          if (event_type === "outcome_unknown") throw new OutcomeUnknownError(attempt)
+          if (event_type !== "execution_succeeded")
+            throw new Error(`Permission execution ${attempt} already ended as ${event_type} and cannot be duplicated`)
+          const stored = Database.use(db => db.select().from(PermissionExecutionResultTable)
+            .where(eq(PermissionExecutionResultTable.attempt_id, attempt)).get())
+          if (!stored) throw new ExecutionAlreadySucceededError(request.id, attempt, input.toolPartID)
+          return resultFromDurable<T>(stored.result)
+        }
+        lease = settled.lease
+      }
       let result: T
       try {
         result = await executeUnderEffectLease(lease, () =>
-          executionContext.run({ request, attemptID: attempt, recovering: false }, execute),
+          executionContext.run({ request, attemptID: attempt, recovering }, execute),
         )
       } catch (error) {
         const task = currentTaskForAttempt(attempt)
@@ -1551,7 +1513,7 @@ export namespace PermissionAuthority {
       // A persistence failure here leaves a start without an outcome. Recovery
       // records outcome_unknown; it must not rewrite an effect that already ran
       // as execution_failed.
-      return completeExecution({ request, attempt, toolPartID: input.toolPartID, result, lease })
+      return completeExecution(request, lease, result)
     } finally {
       processOwner.release()
     }
@@ -2095,7 +2057,7 @@ export namespace PermissionAuthority {
               `resuming Permission request ${request.id}`,
             )
           }
-          await awaitExecutionSettlement(request, options.deadline)
+          await awaitExecutionSettlement(attemptID(request.id), { deletionDeadline: options.deadline })
         }
       }
     }

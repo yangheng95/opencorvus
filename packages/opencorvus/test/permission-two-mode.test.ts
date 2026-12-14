@@ -184,6 +184,51 @@ describe("permission execution physical owners", () => {
     } })
   })
 
+  for (const handback of [true, false]) {
+    test(`concurrent MCP retries share the original task result after ${handback ? "handback" : "completion"}`, async () => {
+      await using project = await memoryProject()
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Concurrent MCP recovery" })
+        const input = { ...invocation(session.id, "mcp-overlap"), providerKind: "mcp" as const,
+          providerID: "public-mcp-fixture", providerDigest: "public-mcp-fixture-v1" }
+        const task = { taskId: "original-task", status: "working" as const, ttl: null,
+          createdAt: new Date().toISOString(), lastUpdatedAt: new Date().toISOString() }
+        const recorded = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
+        const result = { taskId: task.taskId, output: "Completed original task" }
+        const first = PermissionAuthority.authorizeAndExecute(input, async () => {
+          PermissionAuthority.recordMcpTask(task)
+          recorded.resolve()
+          await finish.promise
+          if (handback) throw new Error("Connection released")
+          return result
+        }).catch(error => error.message)
+        await recorded.promise
+        const admitted = Promise.withResolvers<void>()
+        let arrivals = 0, writers = 1
+        using hook = PermissionAuthority.TestHooks.installAfterAuthorizationBeforeExecutionStart(() => {
+          if (++arrivals === 2) admitted.resolve()
+        })
+        const retry = () => PermissionAuthority.authorizeAndExecute(input, async () => {
+          writers++
+          expect(PermissionAuthority.requireMcpExecutionContext()).toEqual({ recovering: true, task })
+          return result
+        })
+        const waiting = Promise.all([retry(), retry()])
+        try {
+          await admitted.promise
+          await new Promise<void>(resolve => setImmediate(resolve))
+        } finally { finish.resolve() }
+        expect(await first).toEqual(handback ? "Connection released" : result)
+        expect(await waiting).toEqual([result, result])
+        expect(writers).toBe(handback ? 2 : 1)
+        expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual([
+          "stale", "execution_succeeded", "mcp_task_created", "execution_started", "allowed_once", "requested",
+        ])
+        Database.use(validateCurrentPermissionLedger)
+      } })
+    }, 60_000)
+  }
+
   for (const owner of ["missing", "opaque"] as const) {
     test(`preserves the complete ${owner}-owner started ledger as unproven recovery evidence`, async () => {
       await using project = await memoryProject()
