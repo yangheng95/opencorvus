@@ -1360,6 +1360,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
 
 - **4 个正交原生工具**（默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
   - `computer_session`（`attach` 默认 `capture_scope: "auto"` 窗口优先模式 / `status` / `health` / `escalate_desktop` 显式升级全桌面 / `destroy`）
+    - `status` 省略 `session_id` 时读取当前对话的 `sessions` 列表，包含零个或一个会话的当前状态。传入编号时读取该会话的状态对象，已失效或不属于当前对话的编号返回 `COMPUTER_SESSION_NOT_FOUND`。
   - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
   - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
   - 整窗、局部放大、全桌面与动作回读按原始图片字节识别 PNG、JPEG 或 WebP 及实际像素尺寸。保持驱动原件和对应媒体类型，由附件存储统一提供扩展名、摘要与资源地址。局部放大的输入区域是窗口截图坐标 `x1, y1, x2, y2`，驱动可能增加边距，输出尺寸以实际图片为准。

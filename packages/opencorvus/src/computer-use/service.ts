@@ -378,6 +378,16 @@ export class ComputerUseService {
           }
         }
 
+        if (params.action === "status" && params.session_id === undefined) {
+          // Resolve the live owner under the same lock as attach and destroy.
+          const sessions = owner.session ? [this.toStatus(owner.session)] : []
+          return {
+            title: "Computer session status",
+            output: JSON.stringify({ sessions }, null, 2),
+            metadata: { computer: { action: "status", count: sessions.length } },
+          }
+        }
+
         const id = sessionID ?? owner.session?.sessionId
         if (!id) {
           throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", "No active Computer session for this conversation.")

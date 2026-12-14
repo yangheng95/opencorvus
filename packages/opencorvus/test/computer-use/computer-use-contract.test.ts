@@ -191,6 +191,28 @@ describe("Desktop execution lifetime", () => {
     }
   }
 
+  test("desktop status lists only the current conversation and distinguishes a stale explicit identity", async () => {
+    const { backend } = createMockBackend([])
+    const service = new ComputerUseService(backend)
+    const list = async (id: string) => JSON.parse((await service.session(id, { action: "status" }, options)).output)
+    try {
+      expect(await list(owner)).toEqual({ sessions: [] })
+      const session_id = JSON.parse((await service.session(owner, { action: "attach" }, options)).output).sessionId
+      expect(await list(owner)).toMatchObject({ sessions: [{ sessionId: session_id, ownership: "agent" }] })
+      expect(await list("peer")).toEqual({ sessions: [] })
+      await service.takeover(owner, session_id)
+      expect(await list(owner)).toMatchObject({ sessions: [{ sessionId: session_id, ownership: "human" }] })
+      service.returnControl(owner, session_id)
+      const destroyed = await service.session(owner, { action: "destroy", session_id }, options)
+      expect(JSON.parse(destroyed.output)).toEqual({ session_id, destroyed: true })
+      expect(await list(owner)).toEqual({ sessions: [] })
+      await expect(service.session(owner, { action: "status", session_id }, options))
+        .rejects.toMatchObject({ code: "COMPUTER_SESSION_NOT_FOUND" })
+    } finally {
+      await service.disposeAll()
+    }
+  })
+
   test("concurrent attaches share the native session and a takeover covers both receipts", async () => {
     const { backend } = createMockBackend([])
     const service = new ComputerUseService(backend)

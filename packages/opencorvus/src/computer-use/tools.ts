@@ -11,7 +11,7 @@ export const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchem
   "computer_session",
   {
     description:
-      "Manage native host Computer Use sessions (`attach`, `status`, `escalate_desktop`, `destroy`, `health`). Starts in non-intrusive window-first mode (`capture_scope: 'auto'`) with floating agent cursor. Call `escalate_desktop` only after verifying window/UIA paths are insufficient.",
+      "Manage native host Computer Use sessions (`attach`, `status`, `escalate_desktop`, `destroy`, `health`). Use status without session_id to list this conversation's sessions (zero or one), or with session_id to inspect that exact session. Starts in non-intrusive window-first mode (`capture_scope: 'auto'`) with floating agent cursor. Call `escalate_desktop` only after verifying window/UIA paths are insufficient.",
     parameters: ComputerSessionParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
