@@ -655,6 +655,7 @@
   "chat.captured_file_context": "Captured file context",
   "chat.captured_folder_context": "Captured folder listing",
   "chat.runtime_context_calendar": "Runtime context · Date & timezone update",
+  "chat.runtime_context_project_memory": "Project memory updated",
   "chat.runtime_context_skills_catalog": "Runtime context · Available skills updated",
   "chat.runtime_context_skills": "Runtime context · Newly mounted skills",
   "chat.runtime_context_steered_input": "Runtime context · Mid-turn user input",

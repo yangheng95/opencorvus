@@ -291,6 +291,7 @@ export namespace SessionEventLog {
     options: {
       checkpointKind: SessionEventKind
       kinds: readonly SessionEventKind[]
+      refID?: string
       limit?: number
     },
   ): SessionEventRecord[] {
@@ -304,6 +305,7 @@ export namespace SessionEventLog {
         .get()
       const afterSeq = checkpoint?.seq ?? 0
       const conditions = [eq(SessionEventTable.session_id, sessionID), gt(SessionEventTable.seq, afterSeq)]
+      if (options.refID !== undefined) conditions.push(eq(SessionEventTable.ref_id, options.refID))
       if (options.kinds.length > 0) {
         conditions.push(inArray(SessionEventTable.kind, [...options.kinds]))
       }

@@ -631,6 +631,23 @@ of explicit semantic notes and workspace writes. Claims about whether a fact was
 saved require current evidence for that fact in the named store. The frozen
 prompt and the main agent's tool history alone cannot establish that outcome.
 
+When memory is enabled and the Memory Tool is available, the Session loop
+observes the committed Project document and semantic note versions together
+at the start of a mutable user turn. The first accepted reply in a checkpoint
+window records the observation identifier in a `project_memory_baseline`
+Session control event. Existing windows without a baseline start on their next
+eligible turn. A subsequent change appends one visible `project_memory` runtime
+context part to the incoming message. Its snapshot becomes the next comparison
+point in active history, including after reopening. The identifier covers the
+Project, trimmed Markdown and ordered note identities, update times and chunk
+versions. Pending input, leases and organizer revision advances with identical
+content leave it stable. A deletion is a change too.
+
+The update signals that prior evidence may be stale. It carries no copy of the
+notes and leaves lookup and interpretation to the model. The frozen prefix,
+immutable Task inputs and already answered messages stay intact. A change
+during tool execution becomes observable on the next eligible user turn.
+
 When the Memory Tool is available, the stable instructions distinguish temporary
 Session details from saved Project conventions. The model can check the current
 semantic record even when the frozen background or an earlier answer contains

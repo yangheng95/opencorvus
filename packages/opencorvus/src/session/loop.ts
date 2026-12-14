@@ -45,6 +45,7 @@ import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
 import { applyToolExecutionPolicy, toolSwitchAllows as executionToolSwitchAllows } from "@/tool/execution-surface"
 import { MemoryInjection } from "@/memory/injection"
+import type { Database } from "@/storage/db"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { SessionSummary } from "./summary"
@@ -901,9 +902,10 @@ export namespace SessionLoop {
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           let pendingSkillBaselineCommit: (() => void) | undefined
+          let pendingMemoryBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMicroCompactionCommit: (() => void) | undefined
           let pendingRuntimeContextParts: Array<{
-            kind: "calendar" | "skills_catalog"
+            kind: "calendar" | "skills_catalog" | "project_memory"
             snapshot: string
             text: string
           }> = []
@@ -922,6 +924,7 @@ export namespace SessionLoop {
             }
             pendingRuntimeContextParts = []
             await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
+              pendingMemoryBaselineCommit?.(db)
               settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
                 sessionID: assistantMessage.sessionID,
                 assistantMessageID: assistantMessage.id,
@@ -978,15 +981,26 @@ export namespace SessionLoop {
                 sessionCreatedAt: input.session.time.created,
               })
 
-              // Prepare any pending runtime context changes (cross-midnight delivery or
-              // newly mounted skills) as visible, append-only `TextPart(kind="context",
+              const { permanentRefs, visibleToolIDs } = routineSurfaceForResolvedTools(tools)
+              const permanentToolIDs = permanentRefs.map((ref) => ref.local_ref)
+              const deferredToolNames = deferredRoutineToolNames({
+                harness: occurrenceGrants,
+                visibleToolIDs,
+                permanentRefs,
+              })
+              const memoryToolAvailable =
+                permanentToolIDs.includes("memory") ||
+                deferredToolNames.includes("memory") ||
+                Object.prototype.hasOwnProperty.call(tools, "memory")
+
+              // Prepare runtime context changes as visible, append-only `TextPart(kind="context",
               // source="system")` entries on the turn's still-mutable user message.
               // Persistence is deferred to `ensureTurnAdmitted()` so pre-admission
               // predictive compaction never leaves phantom rows or event-log entries.
-              const previewRuntimeParts: Message.TextPart[] = []
+              pendingMemoryBaselineCommit = undefined
               const nextPendingRuntimeParts: typeof pendingRuntimeContextParts = []
               const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
-              const hasExistingRuntimePart = (kind: "calendar" | "skills_catalog", snapshot: string) =>
+              const hasExistingRuntimePart = (kind: RuntimeContextMetadata["kind"], snapshot: string) =>
                 Boolean(
                   lastUserWithParts?.parts.some((part) => {
                     if (part.type !== "text") return false
@@ -1005,15 +1019,15 @@ export namespace SessionLoop {
                     snapshot: pendingCalendar.calendar,
                     text: pendingCalendar.text,
                   })
-                  previewRuntimeParts.push(
-                    SessionRuntimeContext.buildContextPart({
-                      sessionID: stepInput.sessionID,
-                      messageID: stepInput.lastUser.id,
-                      kind: "calendar",
-                      snapshot: pendingCalendar.calendar,
-                      text: pendingCalendar.text,
-                    }),
+                }
+                if (memoryToolAvailable && config.experimental?.memory?.enabled !== false) {
+                  const update = SessionRuntimeContext.projectMemoryUpdate(
+                    stepInput.sessionID,
+                    Instance.project.id,
+                    stepInput.msgs,
                   )
+                  if (update.kind === "baseline") pendingMemoryBaselineCommit = update.commit
+                  if (update.kind === "project_memory") nextPendingRuntimeParts.push(update)
                 }
                 if (skillSurface && sessionSkillSections) {
                   const lastVisibleCatalog = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
@@ -1038,20 +1052,18 @@ export namespace SessionLoop {
                     })
                     if (!hasExistingRuntimePart("skills_catalog", snapshot)) {
                       nextPendingRuntimeParts.push({ kind: "skills_catalog", snapshot, text })
-                      previewRuntimeParts.push(
-                        SessionRuntimeContext.buildContextPart({
-                          sessionID: stepInput.sessionID,
-                          messageID: stepInput.lastUser.id,
-                          kind: "skills_catalog",
-                          snapshot,
-                          text,
-                        }),
-                      )
                     }
                   }
                 }
               }
               pendingRuntimeContextParts = nextPendingRuntimeParts
+              const previewRuntimeParts = nextPendingRuntimeParts.map((part) =>
+                SessionRuntimeContext.buildContextPart({
+                  sessionID: stepInput.sessionID,
+                  messageID: stepInput.lastUser.id,
+                  ...part,
+                }),
+              )
               const turnMessages =
                 previewRuntimeParts.length === 0
                   ? stepInput.msgs
@@ -1077,7 +1089,6 @@ export namespace SessionLoop {
                 )
               }
               const messageProjectionSystem = messagePromptProjection?.system ?? []
-              const { permanentRefs, visibleToolIDs } = routineSurfaceForResolvedTools(tools)
               if (
                 skillSurface &&
                 sessionSkillSections &&
@@ -1143,12 +1154,6 @@ export namespace SessionLoop {
               } else {
                 resolveMidTurnSkillCatalogUpdate = undefined
               }
-              const permanentToolIDs = permanentRefs.map((ref) => ref.local_ref)
-              const deferredToolNames = deferredRoutineToolNames({
-                harness: occurrenceGrants,
-                visibleToolIDs,
-                permanentRefs,
-              })
               const capabilitySurface = {
                 permanentToolIDs,
                 deferredToolIDs: deferredToolNames,
@@ -1159,10 +1164,7 @@ export namespace SessionLoop {
               const projectMemoryText = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,
-                memoryToolAvailable:
-                  permanentToolIDs.includes("memory") ||
-                  deferredToolNames.includes("memory") ||
-                  Object.prototype.hasOwnProperty.call(tools, "memory"),
+                memoryToolAvailable,
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),

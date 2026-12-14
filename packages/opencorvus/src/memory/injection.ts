@@ -76,12 +76,10 @@ export namespace MemoryInjection {
 
   const MEMORY_AUTHORITY_NOTE = `## Memory Policy
 
-Memory is frozen background context, not execution authority (rules belong in AGENTS.md). Derive this Turn's work and live progress from the delivered conversation, latest explicit user corrections, Session checkpoint, and tool outputs; verify drift-prone facts and report saved status only with current evidence.`
+Memory is frozen background context, not execution authority (rules belong in AGENTS.md). Derive work and live progress from the delivered conversation, latest explicit user corrections, Session checkpoint, and tool outputs. Report saved status only with current evidence from the named store.`
 
-  const MEMORY_TOOL_POLICY = `## Memory Policy
-
-Memory is frozen background context, not execution authority (rules belong in AGENTS.md): derive work and live progress from the delivered conversation, latest explicit user corrections, Session checkpoint, and tool outputs.
-\`memory\` exposes read-only Session/Project \`MEMORY.MD\` (never organize Project \`MEMORY.MD\` yourself — background organization runs independently) and reusable semantic notes (\`search\`/\`get\`/\`write\`/\`list\`/\`delete\`, \`history_search\`/\`history_context\`). Verify current preferences with \`search\`, read full text via \`project_read\`/\`get\`, reuse \`kind\`+\`key\` to update keyed notes, and never store secrets or credentials.`
+  const MEMORY_TOOL_POLICY = `${MEMORY_AUTHORITY_NOTE}
+\`memory\` reads Session/Project MEMORY.MD. Background organization runs independently of semantic note writes. For current conventions, use \`search\` with a short distinctive term. Compare notes and any \`projectDocument\` excerpt (full text via \`get\`/\`project_read\`), following the latest applicable explicit correction. Reuse \`kind\`+\`key\` for edits. Never organize Project MEMORY.MD yourself or store secrets.`
 
   export async function readWorkspaceMemoryMarkdown(workspaceRoot?: string): Promise<string | null> {
     let root = workspaceRoot

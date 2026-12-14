@@ -1,8 +1,9 @@
 import { Token } from "@/util/token"
+import { canonicalDigestSource } from "@/util/canonical-digest"
 import { splitsSurrogatePair } from "@/util/utf8"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Database, and, asc, desc, eq, inArray, lt, or, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, inArray, lt, notInArray, or, sql } from "@/storage/db"
 import { MemoryChunkTable, MemoryFileTable } from "./memory.sql"
 import { projectDocumentExcerpt } from "./search-text"
 import { UserInputProvenance } from "./user-input-provenance"
@@ -566,6 +567,38 @@ export namespace ProjectMemory {
   /** A new prefix needs only the committed document and its current notice. */
   export function readForPrompt(projectID: string) {
     return withDocument(projectID, (_, envelope) => promptDocument(envelope))
+  }
+
+  /** One read snapshot for the two stores visible to memory.search. Organizer
+   * acknowledgements advance revision even when the document is unchanged.
+   * Semantic writes replace the entire chunk set, including same-clock edits. */
+  export function changeSnapshot(projectID: string) {
+    return withDocument(projectID, (db, envelope) => {
+      const notes = db
+        .select({
+          id: MemoryFileTable.id,
+          updated: MemoryFileTable.time_updated,
+          // Keep the join on the file index. A second join key can make SQLite
+          // scan every chunk in the Project once per file.
+          chunk: sql<string | null>`min(${MemoryChunkTable.id}) filter (where ${MemoryChunkTable.project_id} = ${MemoryFileTable.project_id})`,
+        })
+        .from(MemoryFileTable)
+        .leftJoin(MemoryChunkTable, eq(MemoryChunkTable.file_id, MemoryFileTable.id))
+        .where(
+          and(
+            eq(MemoryFileTable.project_id, projectID),
+            notInArray(MemoryFileTable.kind, ["project_context", "user_message"]),
+          ),
+        )
+        .groupBy(MemoryFileTable.id)
+        .orderBy(asc(MemoryFileTable.id))
+        .all()
+      return canonicalDigestSource("project-memory-change", {
+        projectID,
+        markdown: envelope.markdown.trim(),
+        notes,
+      }).sha256
+    })
   }
 
   export function readExcerptInTransaction(db: Database.TxOrDb, projectID: string, query: string) {

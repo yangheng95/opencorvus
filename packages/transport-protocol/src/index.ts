@@ -1406,7 +1406,7 @@ export type LocalFileContextMetadata = z.infer<typeof LocalFileContextMetadataSc
 export const RUNTIME_CONTEXT_METADATA_KEY = "runtime_context"
 export const RuntimeContextMetadataSchema = z.object({
   version: z.literal(1),
-  kind: z.enum(["calendar", "skills_catalog", "skills_delta", "continued_user_input"]),
+  kind: z.enum(["calendar", "skills_catalog", "skills_delta", "continued_user_input", "project_memory"]),
   snapshot: z.string().min(1),
 }).strict()
 export type RuntimeContextMetadata = z.infer<typeof RuntimeContextMetadataSchema>

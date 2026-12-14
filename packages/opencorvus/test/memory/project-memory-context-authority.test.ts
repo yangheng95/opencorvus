@@ -1,12 +1,15 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { EffectiveConfig } from "../../src/config/effective"
 import { Identifier } from "../../src/id/id"
+import { Memory } from "../../src/memory"
 import { MemoryInjection } from "../../src/memory/injection"
 import { ProjectMemory } from "../../src/memory/project-memory"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionEventLog } from "../../src/session/event-log"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
+import { SessionRuntimeContext } from "../../src/session/runtime-context"
 import { Database } from "../../src/storage/db"
 import { MemoryTool } from "../../src/tool/memory"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -48,9 +51,9 @@ test("dynamic Project context preserves organized goals and identifies delivered
         for (const memoryToolAvailable of [true, false]) {
           const context = await SessionLoop.TestHooks.projectMemoryContext({ projectID, sessionID, memoryToolAvailable })
           expect(context).toContain(markdown.trim())
-          expect(context).toContain("Derive the work for this Turn from the delivered conversation and its execution contract.")
-          expect(context).toContain("Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session.")
-          expect(context).toContain("Report a fact as saved or unsaved only with current evidence for that fact and storage location.")
+          expect(context).toContain("Derive work and live progress from the delivered conversation")
+          expect(context).toContain("latest explicit user corrections")
+          expect(context).toContain("Report saved status only with current evidence from the named store")
         }
       }
       expect(ProjectMemory.read(projectID)).toMatchObject({ revision: 1, content: markdown, pendingCount: 0 })
@@ -59,8 +62,8 @@ test("dynamic Project context preserves organized goals and identifies delivered
       config.mockResolvedValue({ experimental: { memory: { enabled: true, auto_inject: false } } } as never)
       const pointer = await MemoryInjection.systemPromptSection({ projectID, sessionID: session.id, memoryToolAvailable: true })
       expect(pointer).toContain("Project MEMORY.MD is available through memory.project_read")
-      expect(pointer).toContain("Act on remembered requested work when the delivered conversation or its execution contract requests it.")
-      expect(pointer).toContain("Background organization runs independently of your tool calls.")
+      expect(pointer).toContain("Derive work and live progress from the delivered conversation")
+      expect(pointer).toContain("Background organization runs independently of semantic note writes")
     } finally {
       config.mockRestore()
     }
@@ -72,5 +75,49 @@ test("dynamic Project context preserves organized goals and identifies delivered
     const memory = await MemoryTool.init()
     expect(memory.description).toMatch(/\bOrganizer\b.*\bautomatically\b/)
     expect(memory.description).toContain("`write` saves a separate semantic note")
+  } })
+})
+
+test("a peer edit survives reopening, advances delivered context once and tracks deletion and compaction", async () => {
+  await using project = await memoryProject("project-memory-change")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review" })
+    const write = (content: string) => Memory.writeFile({
+      projectId: projectID, source: "agent", title: "Capacity", kind: "note", key: "capacity", content,
+    })
+    const original = write("11 baskets")
+    const first = SessionRuntimeContext.projectMemoryUpdate(sessionID, projectID, [])
+    if (first.kind !== "baseline") throw new Error("Expected first Project memory observation")
+    Database.immediateTransaction(first.commit)
+    const messageID = Identifier.ascending("message")
+    const text = "Plan this batch"
+    await Session.persistMessage({
+      info: {
+        id: messageID, sessionID, role: "user", author: "user", agent: "work",
+        model: { providerID: "test", modelID: "memory-change" }, time: { created: Date.now() },
+        extra: ProjectMemory.userInputExtra({ surface: "session.prompt", literalText: text }),
+      },
+      parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text }],
+    })
+    const read = async () => [await MessageStore.get({ sessionID, messageID })]
+    const observe = async () => SessionRuntimeContext.projectMemoryUpdate(sessionID, projectID, await read())
+    expect((await observe()).kind).toBe("current")
+    expect(write("8 baskets").id).toBe(original.id)
+    Database.close()
+    const changed = await observe()
+    if (changed.kind !== "project_memory") throw new Error("Expected a saved-note update")
+    Session.appendRuntimeContextPart({ sessionID, messageID, ...changed })
+    Database.close()
+    const [delivered] = await read()
+    expect(delivered!.parts).toMatchObject([
+      { type: "text", text },
+      { type: "text", kind: "context", source: "system", text: expect.stringContaining("saved notes changed") },
+    ])
+    expect((await observe()).kind).toBe("current")
+    Memory.deleteFileInProject({ projectId: projectID, fileId: original.id })
+    expect((await observe()).kind).toBe("project_memory")
+    SessionEventLog.append({ sessionID, kind: "compaction_checkpoint", refID: messageID, payload: {} })
+    expect(SessionRuntimeContext.projectMemoryUpdate(sessionID, projectID, []).kind).toBe("baseline")
   } })
 })

@@ -655,6 +655,7 @@
   "chat.captured_file_context": "已捕获的文件上下文",
   "chat.captured_folder_context": "已捕获的文件夹列表",
   "chat.runtime_context_calendar": "运行时上下文 · 日期与时区更新",
+  "chat.runtime_context_project_memory": "项目记忆已更新",
   "chat.runtime_context_skills_catalog": "运行时上下文 · 可用技能目录已更新",
   "chat.runtime_context_skills": "运行时上下文 · 新增已挂载技能",
   "chat.runtime_context_steered_input": "运行时上下文 · 轮次中追加用户输入",

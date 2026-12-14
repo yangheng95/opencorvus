@@ -5,6 +5,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { Identifier } from "@/id/id"
+import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
@@ -12,6 +13,7 @@ import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 
 const SKILL_SURFACE_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
+const MEMORY_BASELINE = "project_memory_baseline" as const
 const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates" as const
 
 function utcOffset(now: Date): string {
@@ -38,6 +40,54 @@ export namespace SessionRuntimeContext {
       calendar,
       "</current_time_reminder>",
     ].join("\n")
+  }
+
+  /** A delivered update supersedes the initial observation in this checkpoint
+   * window. Only the observation identifier is persisted, never a second copy
+   * of the Project document or the semantic notes. */
+  export function projectMemoryUpdate(sessionID: string, projectID: string, messages: readonly Message.WithParts[]) {
+    const snapshot = ProjectMemory.changeSnapshot(projectID)
+    let previous: string | undefined
+    for (let i = messages.length - 1; i >= 0 && !previous; i--) {
+      const message = messages[i]!
+      if (message.info.role !== "user") continue
+      for (const part of message.parts) {
+        if (part.type !== "text" || part.source !== "system" || part.kind !== "context") continue
+        const meta = readMetadata(part.metadata)
+        if (meta?.kind === "project_memory") previous = meta.snapshot
+      }
+    }
+    if (!previous) {
+      const [event] = SessionEventLog.listAfterLatestKind(sessionID, {
+        checkpointKind: "compaction_checkpoint",
+        kinds: ["session_control"],
+        refID: MEMORY_BASELINE,
+        limit: 1,
+      })
+      if (event?.payload.control_kind !== MEMORY_BASELINE || typeof event.payload.snapshot !== "string") {
+        return {
+          kind: "baseline" as const,
+          commit: (db: Database.TxOrDb) => SessionEventLog.appendInTransaction(db, {
+            sessionID,
+            kind: "session_control",
+            refID: MEMORY_BASELINE,
+            payload: { control_kind: MEMORY_BASELINE, snapshot },
+          }),
+        }
+      }
+      previous = event.payload.snapshot
+    }
+    if (previous === snapshot) return { kind: "current" as const }
+    return {
+      kind: "project_memory" as const,
+      snapshot,
+      text: [
+        "<project_memory_update>",
+        "Project MEMORY.MD or saved notes changed. Earlier answers, memory reads and frozen context may be outdated.",
+        "For decisions that depend on saved conventions, verify the applicable current record with memory before relying on it. Explicit user corrections take precedence.",
+        "</project_memory_update>",
+      ].join("\n"),
+    }
   }
 
   export interface SkillCatalogSnapshotEntry {

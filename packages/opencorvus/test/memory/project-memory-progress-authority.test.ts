@@ -5,13 +5,11 @@ import { MemoryInjection } from "../../src/memory/injection"
 import { ProjectMemory } from "../../src/memory/project-memory"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionRuntimeContext } from "../../src/session/runtime-context"
 import { Database } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
-
-const progressAuthority =
-  "For current execution progress and completion, use the delivered conversation, its latest valid Session checkpoint, and subsequent tool results. Project MEMORY.MD is a snapshot of captured user-input evidence, not a live execution ledger. An earlier snapshot's missing or unverified work state does not invalidate later observed results."
 
 for (const memoryToolAvailable of [true, false]) {
   for (const autoInject of [true, false]) {
@@ -22,6 +20,9 @@ for (const memoryToolAvailable of [true, false]) {
         fn: async () => {
           const session = await Session.create({ kind: "assistant", title: "Inventory progress" })
           const projectID = Instance.project.id
+          const initial = SessionRuntimeContext.projectMemoryUpdate(session.id, projectID, [])
+          if (initial.kind !== "baseline") throw new Error("Expected first Project memory observation")
+          Database.immediateTransaction(initial.commit)
           const messageID = Identifier.ascending("message")
           const text = "Run both inventory exports and deliver the verified report."
           await Session.persistMessage({
@@ -61,13 +62,20 @@ for (const memoryToolAvailable of [true, false]) {
               sessionID: session.id,
               memoryToolAvailable,
             })
-            if (autoInject || memoryToolAvailable) expect(context).toContain(progressAuthority)
+            if (autoInject || memoryToolAvailable) {
+              expect(context).toContain("live progress from the delivered conversation")
+              expect(context).toContain("Session checkpoint, and tool outputs")
+            }
             if (autoInject) expect(context).toContain(markdown.trim())
             if (memoryToolAvailable) {
-              expect(context).toContain("This Project MEMORY.MD snapshot is frozen.")
-              expect(context).toContain("verify with `search` using a short distinctive term")
-              expect(context).toContain("Compare the notes with any projectDocument excerpt")
-              expect(context).toContain("Follow the latest applicable explicit correction")
+              expect(context).toContain("frozen background context")
+              expect(context).toContain("`search` with a short distinctive term")
+              expect(context).toContain("Compare notes and any `projectDocument` excerpt")
+              expect(context).toContain("latest applicable explicit correction")
+              expect(SessionRuntimeContext.projectMemoryUpdate(session.id, projectID, [])).toMatchObject({
+                kind: "project_memory",
+                text: expect.stringContaining("Explicit user corrections take precedence"),
+              })
             }
             if (!autoInject && memoryToolAvailable)
               expect(context).toContain("Project MEMORY.MD is available through memory.project_read")

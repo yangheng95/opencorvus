@@ -219,6 +219,8 @@ function runtimeContextLabelKey(kind: RuntimeContextMetadata["kind"]) {
   switch (kind) {
     case "calendar":
       return "chat.runtime_context_calendar" as const
+    case "project_memory":
+      return "chat.runtime_context_project_memory" as const
     case "skills_catalog":
       return "chat.runtime_context_skills_catalog" as const
     case "skills_delta":

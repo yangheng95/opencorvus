@@ -47,6 +47,7 @@ import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
+import type { RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -2032,7 +2033,7 @@ export namespace Session {
   export function appendRuntimeContextPart(input: {
     sessionID: string
     messageID: string
-    kind: "calendar" | "skills_catalog" | "skills_delta" | "continued_user_input"
+    kind: RuntimeContextMetadata["kind"]
     snapshot: string
     text: string
   }): Message.TextPart | undefined {
