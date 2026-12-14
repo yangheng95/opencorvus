@@ -4383,6 +4383,10 @@ by the header and completed cells. Its inline content remains readable with loca
 horizontal scrolling. A cell separator, a completed line or the end of streaming
 restores normal intrinsic sizing. The worker uses the same inline tokens and
 keeps the growing block out of the completed block cache.
+In conversation and Markdown document prose, short inline code stays
+together with adjacent opening, closing and terminal punctuation. Long
+spans can wrap internally. Punctuation remains outside the code itself,
+leaving Markdown source and copied code intact.
 Ordinary links can wrap within their cell. Plain inline code in body cells
 can break at path, extension and fragment separators. Unbroken identifiers
 retain their intrinsic width. Original text and destinations remain intact.

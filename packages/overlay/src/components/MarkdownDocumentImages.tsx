@@ -26,10 +26,33 @@ type DocumentImageContent = (
   | { kind: "attachment"; reference: StoredAttachmentReference }
 ) & { focusOrigin?: HTMLButtonElement }
 
-/** Images and explicit original downloads use owned resource slots. */
-function documentResourceFragment(html: string, documentImages: boolean, filename?: AttachmentFilename): DocumentFragment {
+// Keep adjacent punctuation with an inline code box, but outside the code
+// itself. Work on parsed text nodes so image and link syntax stays intact.
+function groupCodePunctuation(fragment: DocumentFragment) {
+  for (const code of fragment.querySelectorAll("code:not(pre code, table code, a code)")) {
+    if (code.childElementCount) continue
+    const before = code.previousSibling
+    const after = code.nextSibling
+    // Match from a run boundary so a long non-final run is scanned once.
+    const opening = before instanceof Text && before.data.match(/(?:^|[^\p{Ps}\p{Pi}])([\p{Ps}\p{Pi}]+)$/u)?.[1]
+    const closing = after instanceof Text && after.data.match(/^[\p{Pe}\p{Pf}\p{Terminal_Punctuation}]+/u)?.[0]
+    if (!opening && !closing) continue
+    const group = document.createElement("span")
+    group.className = "md-code-with-punctuation"
+    code.replaceWith(group)
+    if (opening) group.append(before.splitText(before.length - opening.length))
+    group.append(code)
+    if (closing) {
+      after.splitText(closing.length)
+      group.append(after)
+    }
+  }
+}
+
+function markdownFragment(html: string, documentImages: boolean, filename?: AttachmentFilename): DocumentFragment {
   const template = document.createElement("template")
   template.innerHTML = html
+  groupCodePunctuation(template.content)
   for (const trigger of template.content.querySelectorAll("button[data-image-preview-trigger]")) {
     const image = trigger.querySelector("img")
     const src = image?.getAttribute("src")
@@ -142,7 +165,7 @@ export function MarkdownBlock(props: { html: string; class: string; images?: Mar
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
   const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
   createEffect(() => {
-    const fragment = documentResourceFragment(props.html, !!props.images, filename)
+    const fragment = markdownFragment(props.html, !!props.images, filename)
     const previous = untrack(slots)
     const active = document.activeElement
     const images = Array.from(fragment.querySelectorAll<HTMLElement>("[data-document-image-path]"))
