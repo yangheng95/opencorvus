@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -10,8 +11,44 @@ import {
   nativeBinaryBuildCommands,
   nativeBinaryBuildEnv,
   nativeBinarySmokeCommands,
+  requiredNativeBundleFiles,
+  resolveNativeBinaryArtifacts,
   runNativeBinarySmokeCommand,
 } from "./package-native-binary"
+
+test("the installer accepts the current native bundle and preserves its packaged files", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "native install "))
+  try {
+    const home = path.join(root, "isolated")
+    const [artifact] = resolveNativeBinaryArtifacts(root, process.platform, process.arch)
+    if (!artifact) throw new Error(`No native bundle for ${process.platform}-${process.arch}`)
+    const files = requiredNativeBundleFiles(artifact, process.platform, process.arch)
+    await fs.mkdir(path.join(artifact.bundleDir, "node_modules"), { recursive: true })
+    for (const file of files) {
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, path.relative(artifact.bundleDir, file))
+    }
+    const bash = process.platform === "win32"
+      ? path.resolve(execFileSync("git", ["--exec-path"], { encoding: "utf8", windowsHide: true }).trim(), "../../../bin/bash.exe")
+      : "bash"
+    const shellPath = (file: string) => file.replaceAll("\\", "/")
+    execFileSync(bash, ["./install", "--bundle", shellPath(artifact.bundleDir), "--no-modify-path"], {
+      cwd: path.resolve(import.meta.dir, ".."),
+      env: {
+        ...process.env, HOME: shellPath(root), SHELL: "bash", OPENCORVUS_HOME: shellPath(home),
+        GITHUB_ACTIONS: "false", BASH_ENV: "",
+      },
+      windowsHide: true,
+      timeout: 20_000,
+    })
+    for (const file of files) {
+      const relative = path.relative(artifact.bundleDir, file)
+      expect(await fs.readFile(path.join(home, "bin", relative), "utf8")).toBe(relative)
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
+}, 30_000)
 
 test("native binary build environment retains the selected release identity", () => {
   expect(nativeBinaryBuildEnv({ OPENCORVUS_CHANNEL: "latest" }, "0.0.37-beta")).toMatchObject({

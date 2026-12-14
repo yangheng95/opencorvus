@@ -1127,8 +1127,7 @@ Language Server Protocol（LSP，语言服务器协议）由 `src/lsp/` 管理�
 | `oauth-callback.ts` · `oauth-provider.ts` | OAuth 流                                        |
 
 OpenCorvus 作为 client / host 接入外部或 package-scoped MCP server，并把 active projection
-授予的工具暴露给 Agent。`mcp browser` 是内置浏览器 MCP 的独立 stdio 入口，Task 调度只使用
-内部 projected-agent runtime。原生 `builtin:browser-use` 的常驻 Playwright Sidecar Page 是浏览、ARIA 快照、截图、诊断和 Overlay 实时画面（CDP Screencast）的唯一页面事实源。
+授予的工具暴露给 Agent。Task 调度使用内部 projected-agent runtime。原生 `builtin:browser-use` 的常驻 Playwright Sidecar Page 是浏览、ARIA 快照、截图、诊断和 Overlay 实时画面（CDP Screencast）的唯一页面事实源。
 
 `POST /mcp` 将请求中的连接原名用作项目配置、连接状态和凭据事务的同一个键。新增或更新要求
 名称至少含一个非空白字符，首尾空白参与名称匹配。相同原名更新现有条目。事务提交前比较实际配置
@@ -1174,13 +1173,7 @@ exposes its canonical invocation `sourceToolPartID`, page URL and attachment
 provenance for strict same-Session interaction-evidence promotion. Screenshot
 and observe producers use one output pixel per CSS pixel, matching the declared
 Task Preview viewport; display scaling does not change that evidence contract.
-`browser` 是该内置 provider 的保留 server identity：配置缺省时注入内置 local declaration，严格
-`{ enabled: false }` override 可将其关闭；显式 typed declaration 只有 command 与当前内置 provider 精确一致时
-才可调整 environment、timeout 或 enabled 等 local options。remote 或其他 local command 必须在配置解析时以
-稳定的 `mcp.browser.type` / `mcp.browser.command` custom issue 拒绝，不能继承 Browser 的 connection ownership、
-permission ledger 和 result materialization 语义，也不能被 host 静默替换。内部唯一
-`configuredDeclaration` 以 `BrowserMCPConfigurationError` 表达原因；`Config.Info` 把它映射为上述 Zod issue，
-配置文件 loader 再通过 `Config.InvalidError` 投影同一 issue，而不把内部 NamedError 作为公共配置错误冒充出去。
+浏览器扩展读取顶层 `browser` 配置。可识别的旧内置配置由[配置加载器](05-config.md)迁移。用户自行配置的同名外部 MCP 服务遵循普通服务的连接与授权契约。
 
 MCP OAuth callback broker 是本地 redirect 的唯一 finish 与 HTTP answer adapter。每个 data root 在
 `mcp-oauth-callback-broker.json` 保存 mode-`0600` 的稳定 positive loopback port（1–65535）、随机 generation 与 proof secret；文件只描述

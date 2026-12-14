@@ -287,7 +287,7 @@ silently substitute a new key in the channel metadata.
 Run the focused packaging contract tests after changing packaging logic:
 
 ```bash
-bun test script/release-asset-contract.test.ts script/stage-release-upload-assets.test.ts script/desktop-update-manifest.test.ts script/github-actions-workflow-contract.test.ts packages/opencorvus/test/browser-mcp-node-bundle.test.ts
+bun test script/release-asset-contract.test.ts script/stage-release-upload-assets.test.ts script/desktop-update-manifest.test.ts script/github-actions-workflow-contract.test.ts script/package-native-binary.test.ts packages/opencorvus/test/script/runtime-executable-contract.test.ts
 ```
 
 Build the complete native CLI package on the current supported host:
@@ -337,7 +337,7 @@ Container release smoke checks:
 
 ```bash
 docker run --rm opencorvus:local --version
-docker run --rm --entrypoint sh opencorvus:local -lc 'node --version && git --version && chromium --version && /opt/opencorvus/browser-mcp-node/node --version && test -f /opt/opencorvus/browser-mcp-node/browser.mjs && test -f /opt/opencorvus/browser-mcp-node/node_modules/playwright/index.js'
+docker run --rm --entrypoint sh opencorvus:local -lc 'node --version && git --version && chromium --version && /opt/opencorvus/browser-runtime-node/node --version && test -f /opt/opencorvus/browser-runtime-node/worker.mjs && test -f /opt/opencorvus/browser-runtime-node/node_modules/playwright/index.js'
 docker run --rm -d --name opencorvus-smoke -p 7878:7878 opencorvus:local
 curl -fsS http://127.0.0.1:7878/ui/ | grep -i '<!doctype html'
 docker rm -f opencorvus-smoke

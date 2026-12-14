@@ -373,6 +373,7 @@ install_bundle() {
     local next="${INSTALL_DIR}.next.$$"
     local rg_name="rg"
     local node_name="node"
+    local browser_runtime="browser-runtime-node"
     if [ "$os" = "windows" ]; then
         rg_name="rg.exe"
         node_name="node.exe"
@@ -381,8 +382,9 @@ install_bundle() {
         "$installed_binary_name" \
         "package.json" \
         "bin/$rg_name" \
-        "browser-mcp-node/$node_name" \
-        "browser-mcp-node/browser.mjs" \
+        "$browser_runtime/$node_name" \
+        "$browser_runtime/worker.mjs" \
+        "$browser_runtime/node_modules/playwright/package.json" \
         "node_modules" \
         "ui/index.html"; do
         if [ ! -e "$source/$required" ]; then
@@ -395,7 +397,7 @@ install_bundle() {
     cp -R "$source"/. "$next"/
     chmod 755 "$next/$installed_binary_name"
     chmod 755 "$next/bin/$rg_name"
-    chmod 755 "$next/browser-mcp-node/$node_name"
+    chmod 755 "$next/$browser_runtime/$node_name"
     rm -rf "$INSTALL_DIR"
     mv "$next" "$INSTALL_DIR"
 }
