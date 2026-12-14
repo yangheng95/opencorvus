@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { Database, eq, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Truncate } from "@/tool/truncation"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -80,6 +81,7 @@ async function persistAssistantTurn(input: {
   summary?: boolean
   author?: string
   toolNames?: string[]
+  toolFiles?: Array<Pick<Message.FilePart, "filename" | "mime" | "url">>
   attachments?: string[]
 }) {
   const messageID = Identifier.ascending("message")
@@ -115,6 +117,9 @@ async function persistAssistantTurn(input: {
         status: "completed" as const,
         input: {},
         output: "ok",
+        attachments: input.toolFiles?.map((file) => ({
+          ...file, type: "file" as const, id: Identifier.ascending("part"), messageID, sessionID: input.sessionID,
+        })),
         title: toolName,
         metadata: {},
         time: { start: input.created, end: input.completed ?? input.created + 1 },
@@ -368,6 +373,100 @@ test("a short correction and its sole reply expose complete evidence in one hist
         { messageID: reply, text: "确认" },
         { messageID: withFile.messageID, text: "清单", attachments: ["清单.csv"], nextOffset: null },
       ])
+    },
+  })
+})
+
+test("history_context binds original project files and same-name tool results to their visible messages", async () => {
+  await using project = await memoryProject("history-originals")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const source = await Session.create({ kind: "assistant", title: "Source" })
+      const reader = await Session.create({ kind: "assistant", title: "Reader" })
+      const save = (value: string) => AttachmentStore.write(projectID, Buffer.from(value), "text/plain", "report.txt")
+      const before = await save("Dock 3")
+      const after = await save("Dock 8")
+      const user = await persistUserTurn({
+        sessionID: source.id, text: "Check the dock change", created: 500,
+        extraParts: [{ type: "file", url: before.url, mime: before.mime, filename: "report.txt" }],
+      })
+      const result = await persistAssistantTurn({
+        sessionID: source.id, parentID: user.messageID, text: "", created: 501, toolNames: ["read"],
+        toolFiles: [before, { ...after, url: after.url.replace(projectID, "prj_elsewhere") },
+          { ...after, url: "file:///elsewhere.txt" }, after],
+      })
+      const memory = await MemoryTool.init()
+      const raw = await memory.execute({ action: "history_context", messageID: user.messageID, before: 0, after: 1 },
+        toolContext(reader.id, projectID))
+      const page = JSON.parse(raw.output) as ConversationHistory.ContextResponse
+      expect(page.messages).toMatchObject([
+        { messageID: user.messageID, attachmentRefs: [{ url: before.url, filename: "report.txt" }] },
+        { messageID: result, attachmentRefs: [
+          { tool: "read", url: before.url, filename: "report.txt" },
+          { tool: "read", url: after.url, filename: "report.txt" },
+        ] },
+      ])
+      const refs = page.messages[1]!.attachmentRefs!
+      expect(refs.map((item) => item.url)).toEqual([before.url, after.url])
+      const file = AttachmentStore.nameFromUrl(refs[1]!.url)!
+      expect((await AttachmentStore.read(file.projectID, file.name))?.toString()).toBe("Dock 8")
+    },
+  })
+})
+
+test("a long tool attachment list pages whole references independently of the text position", async () => {
+  await using project = await memoryProject("history-attachment-pages")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const source = await Session.create({ kind: "assistant", title: "Reports" })
+      const user = await persistUserTurn({ sessionID: source.id, text: "Batch reports", created: 700 })
+      const files = Array.from({ length: 180 }, (_, index) =>
+        AttachmentStore.describe(projectID, Buffer.from(`row ${index}`), "text/plain", `报告 ${index}.txt`).reference)
+      const messageID = await persistAssistantTurn({
+        sessionID: source.id, parentID: user.messageID, text: "Prefix.正文", created: 701,
+        toolNames: ["read"], toolFiles: files,
+      })
+      const memory = await MemoryTool.init()
+      const ctx = toolContext(source.id, projectID)
+      const neighbor = await memory.execute({
+        action: "history_context", messageID: user.messageID, before: 0, after: 1,
+      }, ctx)
+      const discovered = JSON.parse(neighbor.output) as ConversationHistory.ContextResponse
+      expect(discovered.messages.map((item) => item.messageID)).toEqual([user.messageID, messageID])
+      const firstPage = discovered.messages[1]!
+      expect(firstPage.attachmentRefCount).toBe(files.length)
+      expect(firstPage.nextAttachmentOffset).toBe(firstPage.attachmentRefs!.length)
+      expect(firstPage.attachmentRefs![0]!.url).toBe(files[0]!.url)
+      const followUp = await persistUserTurn({ sessionID: source.id, text: "Earlier reports", created: 702 })
+      const older = ConversationHistory.readContext({
+        projectId: projectID, messageID: followUp.messageID, before: 1, after: 0,
+      })!
+      expect(older.messages.map((item) => item.messageID)).toEqual([messageID, followUp.messageID])
+      expect(older.messages[0]!.attachmentRefs![0]!.url).toBe(files[0]!.url)
+      const received: ConversationHistory.AttachmentRef[] = []
+      let offset: number | null = 0
+      do {
+        const raw = await memory.execute({
+          action: "history_context", messageID, targetOffset: 7, attachmentOffset: offset,
+        }, ctx)
+        expect(Buffer.byteLength(raw.output)).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+        const page = JSON.parse(raw.output) as ConversationHistory.ContextResponse
+        expect(page.messages).toMatchObject([{
+          messageID, text: "正文", offset: 7, attachmentOffset: received.length, attachmentRefCount: files.length,
+        }])
+        const row = page.messages[0]!
+        received.push(...row.attachmentRefs!)
+        offset = row.nextAttachmentOffset ?? null
+        if (offset !== null) {
+          expect(offset).toBe(received.length)
+          expect(offset).toBeGreaterThan(row.attachmentOffset!)
+        }
+      } while (offset !== null)
+      expect(received.map(({ filename, url }) => [filename, url])).toEqual(files.map((file) => [file.filename, file.url]))
     },
   })
 })

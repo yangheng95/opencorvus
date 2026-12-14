@@ -1,8 +1,10 @@
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
+import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import {
   MessageTable,
   PartTable,
   SessionTable,
+  ToolPartOutcomeTable,
   ToolPartRequestTable,
   type PartData,
   type SessionKind,
@@ -36,6 +38,8 @@ export namespace ConversationHistory {
   const MAX_READ_MAX_CHARS = 4000
   const PART_SEPARATOR = "\n\n"
 
+  export type AttachmentRef = { partID: string; url: string; filename?: string; tool?: string }
+
   export type ContextMessage = {
     messageID: string
     role: string
@@ -49,6 +53,10 @@ export namespace ConversationHistory {
     totalChars: number
     toolNames?: string[]
     attachments?: string[]
+    attachmentRefs?: AttachmentRef[]
+    attachmentOffset?: number
+    nextAttachmentOffset?: number | null
+    attachmentRefCount?: number
     metadataTruncated?: boolean
     authorTotalChars?: number
     attachmentCount?: number
@@ -120,6 +128,7 @@ export namespace ConversationHistory {
     kind?: unknown
     source?: unknown
     filename?: unknown
+    url?: unknown
     mime?: unknown
   }
 
@@ -182,9 +191,13 @@ export namespace ConversationHistory {
     const projectLabels = (labels: string[] | undefined) =>
       labels?.slice(0, maxChars).map((label) => truncateUtf16Safe(label, maxChars).text)
     const attachments = projectLabels(message.attachments)
+    // Keep whole identities and a usable first reference even under byte pressure.
+    const refs = message.attachmentRefs?.slice(0, Math.max(1, maxChars))
+    const shortenedRefs = refs?.length !== message.attachmentRefs?.length
     const toolNames = projectLabels(message.toolNames)
     const changed =
       author.truncated ||
+      shortenedRefs ||
       (message.attachments !== undefined &&
         (attachments!.length !== message.attachments.length ||
           attachments!.some((label, index) => label !== message.attachments![index]))) ||
@@ -196,6 +209,10 @@ export namespace ConversationHistory {
       ...message,
       author: author.text,
       ...(attachments ? { attachments, attachmentCount: message.attachmentCount ?? message.attachments!.length } : {}),
+      ...(shortenedRefs && refs ? {
+        attachmentRefs: refs,
+        nextAttachmentOffset: (message.attachmentOffset ?? 0) + refs.length,
+      } : {}),
       ...(toolNames ? { toolNames, toolNameCount: message.toolNameCount ?? message.toolNames!.length } : {}),
       ...(author.truncated ? { authorTotalChars: message.authorTotalChars ?? author.totalChars } : {}),
       metadataTruncated: true,
@@ -203,7 +220,7 @@ export namespace ConversationHistory {
   }
 
   /** Fit variable display metadata against the actual complete JSON page, preserving canonical identities and text. */
-  function fitResponseMetadata<T extends SearchResponse | ContextResponse>(payload: T): T | undefined {
+  function fitResponseMetadata<T extends SearchResponse | ContextResponse>(payload: T, neighbor?: ContextMessage): T | undefined {
     if (serializedByteLength(payload) <= MAX_RESPONSE_BYTES) return payload
     const project = (limit: number): T =>
       ({
@@ -220,7 +237,10 @@ export namespace ConversationHistory {
                 },
               })),
             }
-          : { messages: payload.messages.map((message) => projectMessageMetadata(message, limit)) }),
+          : {
+              messages: payload.messages.map((message) =>
+                neighbor && message !== neighbor ? message : projectMessageMetadata(message, limit)),
+            }),
       }) as T
     const preview = project(MAX_METADATA_PREVIEW_CHARS)
     if (serializedByteLength(preview) <= MAX_RESPONSE_BYTES) return preview
@@ -286,11 +306,13 @@ export namespace ConversationHistory {
     db: Database.TxOrDb,
     row: { id: string; time_created: number; data: MessageDataLike },
     previewChars?: number,
+    attachmentProjectID?: string,
+    attachmentOffset = 0,
   ): ContextMessage {
     const role = typeof row.data.role === "string" ? row.data.role : "unknown"
     const author = typeof row.data.author === "string" ? row.data.author : role
     const parts = db
-      .select({ data: PartTable.data })
+      .select({ id: PartTable.id, data: PartTable.data })
       .from(PartTable)
       .where(eq(PartTable.message_id, row.id))
       .orderBy(asc(PartTable.time_created), asc(PartTable.id))
@@ -298,6 +320,17 @@ export namespace ConversationHistory {
 
     const textSegments: string[] = []
     const attachments: string[] = []
+    const refs: AttachmentRef[] = []
+    function reference(file: PartDataLike, partID: string, tool?: string) {
+      if (!attachmentProjectID || typeof file.url !== "string") return
+      if (attachmentNameFromUrl(file.url)?.projectID !== attachmentProjectID) return
+      const filename = typeof file.filename === "string" ? sanitizeMemoryText(file.filename.trim()) : ""
+      refs.push({
+        partID, url: file.url,
+        ...(filename ? { filename: truncateUtf16Safe(filename, MAX_METADATA_PREVIEW_CHARS).text } : {}),
+        ...(tool ? { tool: truncateUtf16Safe(sanitizeMemoryText(tool), MAX_METADATA_PREVIEW_CHARS).text } : {}),
+      })
+    }
     for (const part of parts) {
       const data = part.data as PartDataLike
       if (data.type === "text" && typeof data.text === "string") {
@@ -312,17 +345,30 @@ export namespace ConversationHistory {
               ? sanitizeMemoryText(data.mime.trim())
               : "attachment"
         attachments.push(label)
+        reference(data, part.id)
       }
     }
 
     let toolNames: string[] | undefined
     if (role === "assistant") {
       const toolRows = db
-        .select({ tool: sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')` })
+        .select({
+          id: ToolPartRequestTable.id,
+          tool: sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`,
+          files: attachmentProjectID
+            ? sql<string | null>`json_extract(${ToolPartOutcomeTable.data}, '$.attachments')`
+            : sql<null>`null`,
+        })
         .from(ToolPartRequestTable)
+        .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
         .where(eq(ToolPartRequestTable.message_id, row.id))
         .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
         .all()
+      for (const request of toolRows) {
+        if (request.files) {
+          for (const file of JSON.parse(request.files) as PartDataLike[]) reference(file, request.id, request.tool)
+        }
+      }
       const uniqueTools = [
         ...new Set(toolRows.map((item) => item.tool).filter((name): name is string => Boolean(name))),
       ]
@@ -338,6 +384,12 @@ export namespace ConversationHistory {
       ...truncateUtf16Safe(sanitized, previewChars ?? sanitized.length),
       ...(toolNames ? { toolNames } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
+      ...(refs.length ? {
+        attachmentRefs: refs.slice(attachmentOffset),
+        attachmentRefCount: refs.length,
+        attachmentOffset: Math.min(attachmentOffset, refs.length),
+        nextAttachmentOffset: null,
+      } : {}),
     }
   }
 
@@ -353,6 +405,7 @@ export namespace ConversationHistory {
       before: number
       after: number
       maxChars: number
+      attachmentProjectID?: string
     },
   ): SearchResultItem["context"] {
     const visibleFilter = visibleConversationMessageCondition()
@@ -392,8 +445,9 @@ export namespace ConversationHistory {
     const before = olderRows
       .slice(0, input.before)
       .reverse()
-      .map((row) => projectVisibleMessage(db, row, input.maxChars))
-    const after = newerRows.slice(0, input.after).map((row) => projectVisibleMessage(db, row, input.maxChars))
+      .map((row) => projectVisibleMessage(db, row, input.maxChars, input.attachmentProjectID))
+    const after = newerRows.slice(0, input.after)
+      .map((row) => projectVisibleMessage(db, row, input.maxChars, input.attachmentProjectID))
 
     return { before, after, hasOlder, hasNewer }
   }
@@ -665,13 +719,15 @@ export namespace ConversationHistory {
     sessionID?: string
     messageID: string
     targetOffset?: number
+    attachmentOffset?: number
     before?: number
     after?: number
     maxCharsPerMessage?: number
   }): ContextResponse | null {
     const offset = clampInt(input.targetOffset, 0, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)
-    const before = clampInt(input.before, offset ? 0 : DEFAULT_READ_BEFORE, 0, MAX_READ_NEIGHBORS)
-    const after = clampInt(input.after, offset ? 0 : DEFAULT_READ_AFTER, 0, MAX_READ_NEIGHBORS)
+    const attachmentOffset = clampInt(input.attachmentOffset, 0, 0, Number.MAX_SAFE_INTEGER)
+    const before = clampInt(input.before, offset || attachmentOffset ? 0 : DEFAULT_READ_BEFORE, 0, MAX_READ_NEIGHBORS)
+    const after = clampInt(input.after, offset || attachmentOffset ? 0 : DEFAULT_READ_AFTER, 0, MAX_READ_NEIGHBORS)
     const maxCharsPerMessage = clampInt(
       input.maxCharsPerMessage,
       DEFAULT_READ_MAX_CHARS,
@@ -714,6 +770,7 @@ export namespace ConversationHistory {
         before,
         after,
         maxChars: maxCharsPerMessage,
+        attachmentProjectID: input.projectId,
       })
 
       const title = truncateUtf16Safe(safeSessionTitle(session.title), MAX_METADATA_PREVIEW_CHARS)
@@ -744,7 +801,7 @@ export namespace ConversationHistory {
         messages,
       })
 
-      const source = projectVisibleMessage(db, target)
+      const source = projectVisibleMessage(db, target, undefined, input.projectId, attachmentOffset)
       let targetMessage = targetPage(source, offset, maxCharsPerMessage)
       let byteBudgetTruncated = title.truncated
       // `false` is one serialized byte longer than `true`; reserve the largest final flags.
@@ -764,12 +821,23 @@ export namespace ConversationHistory {
       let olderBlocked = false
       let newerBlocked = false
 
+      // Budget only the incoming neighbor. A large attachment list must not hide
+      // its source message or displace an already selected page of the target.
+      function fitNeighbor(incoming: ContextMessage, side: "before" | "after") {
+        const messages = [...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter]
+        if (side === "before") messages.unshift(incoming)
+        else messages.push(incoming)
+        const page = fitResponseMetadata(buildPayload(messages, false, false, true), incoming)
+        const fitted = page?.messages.at(side === "before" ? 0 : -1)
+        if (fitted?.metadataTruncated) byteBudgetTruncated = true
+        return fitted
+      }
+
       // Expand outward from the target message while preserving a strictly contiguous timeline under MAX_RESPONSE_BYTES.
       while ((!olderBlocked && olderIdx >= 0) || (!newerBlocked && newerIdx < surrounding.after.length)) {
         if (!newerBlocked && newerIdx < surrounding.after.length) {
-          const nextAfter = surrounding.after[newerIdx]!
-          const trialMessages = [...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter, nextAfter]
-          if (serializedByteLength(buildPayload(trialMessages, false, false, true)) <= MAX_RESPONSE_BYTES) {
+          const nextAfter = fitNeighbor(surrounding.after[newerIdx]!, "after")
+          if (nextAfter) {
             keptAfter.push(nextAfter)
             newerIdx += 1
           } else {
@@ -778,9 +846,8 @@ export namespace ConversationHistory {
           }
         }
         if (!olderBlocked && olderIdx >= 0) {
-          const nextBefore = surrounding.before[olderIdx]!
-          const trialMessages = [nextBefore, ...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter]
-          if (serializedByteLength(buildPayload(trialMessages, false, false, true)) <= MAX_RESPONSE_BYTES) {
+          const nextBefore = fitNeighbor(surrounding.before[olderIdx]!, "before")
+          if (nextBefore) {
             keptBeforeReversed.push(nextBefore)
             olderIdx -= 1
           } else {

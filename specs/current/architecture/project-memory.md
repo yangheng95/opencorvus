@@ -811,6 +811,20 @@ Session and enforces live Project membership, Session visibility and message
 visibility together. An optional `sessionID` further restricts the match.
 An inaccessible or missing target returns the same not-found result.
 
+Context messages also expose `attachmentRefs` for project-local file Parts and
+completed Tool result attachments, in Part order followed by request and result
+array order. Each reference identifies its file or Tool request Part, canonical
+URL, optional display filename and originating Tool when applicable. A reference
+identifies the historical resource. The normal attachment reader resolves its
+current availability. Search remains a lightweight text and label projection.
+The response byte limit applies to whole references. Follow a message's
+`nextAttachmentOffset` with `attachmentOffset` and its `messageID` to continue
+that list independently of the text offset. `attachmentRefCount` records the
+complete eligible count. Nonzero offsets default to zero neighbors. When a
+neighbor's metadata exceeds the remaining budget, only its metadata is fitted
+to the available space. This preserves the selected target and allows the reader
+to continue from the neighbor's identity and complete reference prefix.
+
 The reader pages the target after joining its visible text Parts and
 sanitizing the result. `targetOffset` counts UTF-16 code units from the start
 or, for negative values, from the end. The target reports its actual absolute

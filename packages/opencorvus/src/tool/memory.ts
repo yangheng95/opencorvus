@@ -71,6 +71,9 @@ export const MemoryTool = Tool.define("memory", {
       sessionID: z.string().min(1).optional(),
       messageID: z.string().min(1),
       targetOffset: z.coerce.number().int().optional(),
+      attachmentOffset: z.coerce.number().int().nonnegative().optional().describe(
+        "history_context includes project-local attachmentRefs from files and tool results. Read originals by url. Continue from nextAttachmentOffset on that message.",
+      ),
       before: z.coerce.number().int().min(0).max(10).optional(),
       after: z.coerce.number().int().min(0).max(10).optional(),
       maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional(),
@@ -276,6 +279,7 @@ export const MemoryTool = Tool.define("memory", {
           sessionID: params.sessionID,
           messageID: params.messageID,
           targetOffset: params.targetOffset,
+          attachmentOffset: params.attachmentOffset,
           before: params.before,
           after: params.after,
           maxCharsPerMessage: params.maxCharsPerMessage,
