@@ -117,6 +117,26 @@ export function extToLang(filePath: string): string {
 
 marked.setOptions({ async: false, gfm: true, breaks: false })
 
+// A table row occupies a single Markdown line. Treat a bare inline break
+// as a Markdown break, leaving literal code and all other HTML untouched.
+function tableInlineTokens(tokens: Token[], header: boolean): Token[] {
+  return tokens.map((token) => {
+    if (
+      token.type === "html" &&
+      !token.block &&
+      !("inRawBlock" in token && token.inRawBlock) &&
+      /^<br[ \t]*\/?>$/i.test(token.raw)
+    ) {
+      return { type: "br", raw: token.raw }
+    }
+    if (!header && token.type === "codespan") return { ...token, inTableBody: true }
+    if ("tokens" in token && token.tokens?.length) {
+      return { ...token, tokens: tableInlineTokens(token.tokens, header) }
+    }
+    return token
+  })
+}
+
 // Wrap a fenced code block with the language tag + copy affordance the
 // overlay places in its own header row. Raw source goes into a data-attribute so the
 // global click listener (installed in main.tsx) can write it to the
@@ -190,7 +210,11 @@ marked.use({
     },
     table({ header, rows }) {
       const renderRow = (cells: typeof header) =>
-        this.tablerow({ text: cells.map((cell) => this.tablecell(cell)).join("") })
+        this.tablerow({
+          text: cells.map((cell) => this.tablecell({
+            ...cell, tokens: tableInlineTokens(cell.tokens, cell.header),
+          })).join(""),
+        })
       const head = renderRow(header)
       const body = rows.map(renderRow).join("")
       return `<table tabindex="0">\n<thead>\n${head}</thead>\n${body ? `<tbody>${body}</tbody>` : ""}</table>\n`
@@ -201,7 +225,7 @@ marked.use({
       const highlighted = hljs.highlight(text, { language }).value
       return wrapCodeBlock(text, language, highlighted)
     },
-    codespan({ text, inLink }: { text: string; inLink?: boolean }) {
+    codespan({ text, inLink, inTableBody }: { text: string; inLink?: boolean; inTableBody?: boolean }) {
       // `text` is the raw codespan content (before HTML escaping). Always
       // escape before emitting — the default renderer does the same.
       if (inLink) return `<code>${escapeHtml(text)}</code>`
@@ -214,7 +238,9 @@ marked.use({
         const attributes = fileReferenceHtmlAttributes(FILE_REFERENCE_PATH_ATTRIBUTE, reference.reference, escapeAttr)
         return `<code><a class="file-link" href="#"${attributes}>${escapeHtml(reference.display)}</a></code>`
       }
-      return `<code>${escapeHtml(text)}</code>`
+      // Break at path and fragment boundaries, never inside an escaped entity.
+      const label = inTableBody ? text.split(/(?=[.#/\\])/).map(escapeHtml).join("<wbr>") : escapeHtml(text)
+      return `<code>${label}</code>`
     },
     html({ text }: { text: string }) {
       return escapeHtml(text)

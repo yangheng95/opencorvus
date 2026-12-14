@@ -4317,8 +4317,11 @@ by the header and completed cells. Its inline content remains readable with loca
 horizontal scrolling. A cell separator, a completed line or the end of streaming
 restores normal intrinsic sizing. The worker uses the same inline tokens and
 keeps the growing block out of the completed block cache.
-Ordinary links can wrap long URLs within their cell,
-while inline code keeps its original normal wrapping and complete identity.
+Ordinary links can wrap within their cell. Plain inline code in body cells
+can break at path, extension and fragment separators. Unbroken identifiers
+retain their intrinsic width. Original text and destinations remain intact.
+A bare inline HTML line break in a table cell is rendered as a Markdown break.
+Code spans, escaped text and tags with attributes retain their literal content.
 Cells align at the top so multiline rows remain easy to follow across columns.
 The default left alignment applies only to cells without an authored alignment;
 native Markdown column alignment remains effective for headers and body cells.
