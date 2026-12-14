@@ -3,6 +3,8 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
+import { SessionCompaction } from "@/session/compaction"
+import { Database } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionLoop } from "@/session/loop"
 import { timelineMessageOrderKey } from "@/timeline/order"
@@ -14,6 +16,74 @@ afterEach(async () => {
 })
 
 describe("Append-only SessionEventLog and event-driven standby wake", () => {
+  test("compaction replay returns its winner and publishes each committed transition once", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Replay control" })
+        const source = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+          model: { providerID: "test-provider", modelID: "test-model" }, time: { created: Date.now() },
+        })
+        if (source.role !== "user") throw new Error("Expected the stored user message")
+        await Database.awaitEffectIdle(10_000)
+        const id = Identifier.ascending("session_control")
+        const create = () => SessionCompaction.create({ id, sessionID, source, auto: true })
+        const wakeSequences: number[] = []
+        const start = SessionEventLog.latestSeq(sessionID)
+        const unsubscribe = SessionEventLog.subscribeWake(sessionID, () => {
+          wakeSequences.push(SessionEventLog.latestSeq(sessionID))
+        })
+        try {
+          const [first, second, third] = await Promise.all([create(), create(), create()])
+          expect(first).toMatchObject({ id, sessionID, status: "pending" })
+          expect([second, third]).toEqual([first, first])
+          const request = { id, sessionID, kind: first.kind, payload: first.payload }
+          const conflict = `Session control identity ${id} belongs to different persisted semantics`
+          expect(() => SessionControl.create({ ...request, status: "consumed" })).toThrow(conflict)
+          const winner = SessionControl.fail({ id, sessionID, error: "interrupted" })
+          expect(await create()).toEqual(winner)
+          const terminal = { ...request, status: "failed" as const }
+          expect(SessionControl.create({ ...terminal, payload: { ...request.payload, error: "interrupted" } })).toEqual(winner)
+          expect(() => SessionControl.create({ ...terminal, payload: { ...request.payload, error: "different" } }))
+            .toThrow(conflict)
+          expect(() => SessionControl.create({ ...request, status: "consumed" })).toThrow(conflict)
+          await Database.awaitEffectIdle(10_000)
+          expect(SessionControl.list(sessionID)).toEqual([winner])
+          expect(SessionEventLog.list(sessionID, { afterSeq: start }).map((event) => [event.ref_id, event.payload.action]))
+            .toEqual([[id, "created"], [id, "failed"]])
+          expect(wakeSequences).toEqual([start + 1, start + 2])
+        } finally {
+          unsubscribe()
+        }
+      },
+    })
+  }, 30_000)
+
+  test("an already consumed wake replays its original receipt and a different owner conflicts", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Consumed wake" })
+        const peer = await Session.create({ kind: "assistant", title: "Separate session" })
+        const id = Identifier.ascending("session_control")
+        const request = {
+          id, sessionID, kind: "wake_reason" as const, status: "consumed" as const, owner: "test-owner",
+          payload: { messageID: Identifier.ascending("message") },
+        }
+        const receipt = SessionControl.create(request)
+        expect(receipt).toMatchObject({ sessionID, status: "consumed", time: { consumed: expect.any(Number) } })
+        expect(SessionControl.create(request)).toEqual(receipt)
+        expect(() => SessionControl.create({ ...request, sessionID: peer.id }))
+          .toThrow(`Session control identity ${id} belongs to different persisted semantics`)
+        expect(SessionEventLog.list(sessionID, { kinds: ["session_control"] }).map((event) => event.payload))
+          .toEqual([{ control_id: id, control_kind: "wake_reason", action: "consumed" }])
+      },
+    })
+  })
+
   test("canonical Session writes append strictly monotonic session_event entries and roundtrip through JSONL Rollout", async () => {
     await using project = await memoryProject()
     await Instance.provide({

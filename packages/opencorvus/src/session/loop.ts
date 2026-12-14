@@ -514,7 +514,7 @@ export namespace SessionLoop {
   }): Promise<{ type: "result"; message: Message.WithParts } | { type: "retry" }> {
     const waiter = SessionWakeHub.createSignalWaiter({
       sessionID: input.sessionID,
-      sources: ["event_log", "control", "external_db", "status", "message_updated"],
+      sources: ["event_log", "external_db", "status", "message_updated"],
       // Bounded 250ms liveness fallback solely for unnotified cross-process owner exits.
       fallbackIntervalMs: 250,
     })
@@ -2385,7 +2385,6 @@ export namespace SessionLoop {
         "message_updated",
         "event_log",
         "runtime_contract",
-        "control",
         "inbox",
         ...(options?.ignoredActionableControlID !== undefined ? (["control_lease_release"] as const) : []),
         "external_db",

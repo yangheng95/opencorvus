@@ -108,7 +108,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 - **不可变纯追加事件流**：`session_event`（`SessionEventTable`，主键 `(session_id, seq)` 严格单调递增）随 `MessageTable`、`ToolPartRequestTable`、`ToolPartOutcomeTable`、`PartTable`（`compaction`）、`PermissionLedgerTable`（决策槽位提交与快路径决定，仅限存活未删除会话）与 `SessionControl` 在同一 SQLite 写事务内原子追加 `user_input`、`assistant_turn`、`tool_call`、`tool_result`、`compaction_checkpoint`、`permission_decision`、`session_control` 事实；触发器 `session_event_no_update`、`session_event_no_delete`（存活会话禁止单行删除，整会话删除仍级联）与 `deleted_session_event_no_insert` 强制保障不可变性。
 - **JSONL Rollout 导出/导入、纯函数投影与双向 `HarnessProtocol` 事件流**：`src/session/event-log.ts`（`SessionEventLog`）提供 `exportJsonl` / `parseJsonl` / `importJsonl` 与纯函数投影 `projectSummary`、`projectTimeline`，支持离线调试、重放与审计；`src/runtime/harness-protocol.ts` 与 `src/session/harness-driver.ts`（`SessionHarnessDriver`）直接以 `session_event` 为唯一持久事件源提供游标可恢复、零轮询的 `HarnessEvent` 异步流（`port.events()`、`opencorvus session events <sessionID>`）、融合已提交事件与瞬态实时增量（`text_delta`、`reasoning_delta`、`tool_progress`、`permission_asked`、`status`、`error`）的统一实时流（`port.stream()`、`opencorvus session events <sessionID> --live`）及 `HarnessOp`（`user_turn`、`steer`、`interrupt`、`compact`、`permission_reply`、`fork`、`subagent`）双向提交端口，不引入任何冗余事件表；微压缩事件（`observation_micro_compaction`）仅在轮次通过预准入预算门禁并执行 `ensureTurnAdmitted()` 时写入 `session_event`；HTTP 会话控制路由（`abort`、`summarize`、`fork`、`side-chat`）与 CLI/SDK 统一经由 `Plugin.openHarnessPort` / `SessionHarnessDriver` 收口至 `SessionInboxRunner`、`SessionCompaction`/`SessionPrompt.loop`、`PermissionAuthority` 与 `Session.fork`。
-- **统一事件驱动唤醒中心（`SessionWakeHub`）**：`src/session/wake-hub.ts`（`SessionWakeHub`）统一承接 `SessionLoop.waitForUserMessage`、`SessionLoop.waitForPeerPromptOwner` 与 `SessionHarnessDriver.events` 的多源事件唤醒（`SessionEventLog.subscribeWake`、`SessionControl.subscribeWake`、`SessionInbox.subscribeWake`、`subscribeControlLeaseRelease`、`Bus`、`SessionRuntimeContractStore.subscribeWake`）、单次 `wakeAt` 截止定时器、边沿 latch 与跨进程数据库变更唤醒（`SessionEventLog.subscribeExternalDatabaseWake`），保证幂等反注册与零竞态清理。
+- **统一事件驱动唤醒中心（`SessionWakeHub`）**：`src/session/wake-hub.ts`（`SessionWakeHub`）统一承接 `SessionLoop.waitForUserMessage`、`SessionLoop.waitForPeerPromptOwner` 与 `SessionHarnessDriver.events` 的多源事件唤醒（`SessionEventLog.subscribeWake`、`SessionInbox.subscribeWake`、`subscribeControlLeaseRelease`、`Bus`、`SessionRuntimeContractStore.subscribeWake`）、单次 `wakeAt` 截止定时器、边沿 latch 与跨进程数据库变更唤醒（`SessionEventLog.subscribeExternalDatabaseWake`），保证幂等反注册与零竞态清理。
 
 构建入口必须在求值运行模块前绑定唯一仓库专用
 `.scratch/package-runtime`，不能继承应用的 `OPENCORVUS_HOME` 作为构建数据目录。
@@ -770,6 +770,8 @@ assistant 的 timeline cursor 跳过它。该检查只唤醒现有循环，由�
 手动与自动压缩的 session_control 租约使用当前会话的 Prompt generation 作为执行者，
 每次尝试仍有独立租约编号。普通接管与 Mission 恢复在确认原物理进程死亡或进程号已复用后，
 在同一事务中复核完整所有权，并随旧所有权一起释放同一会话、同一轮次的当前压缩租约。
+控制请求的同编号重放核对初始语义，返回已经落盘的当前状态。显式指定的终态及失败原因须与原始回执一致。
+创建和结算仅在实际写入新事实时追加会话事件，使用同一提交后的会话事件通知唤醒本地等待者。
 控制的执行结果由原有终态事件决定。后继可复用已完成的检查点或重新处理待执行控制。
 其他仍有效的租约继续遵循精确控制的唤醒或到期边界。进程内事件只用于降低唤醒延迟。
 恢复中的 Turn 即使失去原调用方的回调，已经接收的输入仍属于当前轮次。

@@ -8,7 +8,6 @@ import { isDeepStrictEqual } from "node:util"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 
 export namespace SessionControl {
-  const wakeWaiters = new Map<string, Set<() => void>>()
   const PersistedPayload = z.record(z.string(), z.json())
 
   export const Kind = z.enum(["manual_summarize", "compaction_request", "wake_reason"])
@@ -99,7 +98,7 @@ export namespace SessionControl {
         : input.payload
     const now = Date.now()
     const id = input.id ?? Identifier.ascending("session_control")
-    db.insert(SessionControlRecordTable)
+    const created = db.insert(SessionControlRecordTable)
       .values({
         id,
         session_id: input.sessionID,
@@ -109,16 +108,23 @@ export namespace SessionControl {
         time_created: now,
       })
       .onConflictDoNothing()
-      .run()
-    const persisted = db.select().from(SessionControlRecordTable).where(eq(SessionControlRecordTable.id, id)).get()
-    if (!persisted) throw new Error(`Session control ${id} was not persisted`)
-    if (
-      persisted.session_id !== input.sessionID ||
-      persisted.kind !== input.kind ||
-      (persisted.source ?? undefined) !== input.owner ||
-      !isDeepStrictEqual(persisted.payload, requestPayload)
-    ) {
-      throw new Error(`Session control identity ${id} belongs to different persisted semantics`)
+      .returning()
+      .get()
+    if (!created) {
+      const persisted = db.select().from(SessionControlRecordTable).where(eq(SessionControlRecordTable.id, id)).get()
+      if (!persisted) throw new Error(`Session control ${id} was not persisted`)
+      const current = project(db, persisted)
+      if (
+        persisted.session_id !== input.sessionID ||
+        persisted.kind !== input.kind ||
+        (persisted.source ?? undefined) !== input.owner ||
+        !isDeepStrictEqual(persisted.payload, requestPayload) ||
+        (input.status === "consumed" && current.status !== "consumed") ||
+        (input.status === "failed" && (current.status !== "failed" || current.payload.error !== failedError))
+      ) {
+        throw new Error(`Session control identity ${id} belongs to different persisted semantics`)
+      }
+      return current
     }
     if (input.status && input.status !== "pending") {
       db.insert(SessionControlEventTable)
@@ -129,7 +135,6 @@ export namespace SessionControl {
           payload: input.status === "failed" ? { error: failedError } : null,
           time_created: now,
         })
-        .onConflictDoNothing()
         .run()
     }
     SessionEventLog.appendInTransaction(db, {
@@ -143,30 +148,14 @@ export namespace SessionControl {
       },
       timeCreated: now,
     })
-    return project(db, persisted)
+    return project(db, created)
   }
 
   export function create(input: CreateInput): Record {
     // This is a cross-process find-or-create writer. Reserve SQLite's writer
     // before reading the persisted identity so a peer winner is replayed
     // instead of making a deferred transaction fail its read-to-write upgrade.
-    const record = Database.immediateTransaction((db) => createInTransaction(db, input))
-    if (record.status === "pending") for (const wake of [...(wakeWaiters.get(record.sessionID) ?? [])]) wake()
-    return record
-  }
-
-  export function subscribeWake(sessionID: string, wake: () => void): () => void {
-    let waiters = wakeWaiters.get(sessionID)
-    if (!waiters) {
-      waiters = new Set()
-      wakeWaiters.set(sessionID, waiters)
-    }
-    waiters.add(wake)
-    return () => {
-      const current = wakeWaiters.get(sessionID)
-      current?.delete(wake)
-      if (current?.size === 0) wakeWaiters.delete(sessionID)
-    }
+    return Database.immediateTransaction((db) => createInTransaction(db, input))
   }
 
   export function pending(sessionID: string): Record[] {
@@ -305,9 +294,6 @@ export namespace SessionControl {
           action: input.kind,
         },
         timeCreated: now,
-      })
-      Database.effect(() => {
-        for (const wake of [...(wakeWaiters.get(input.sessionID) ?? [])]) wake()
       })
       return project(db, current)
     })

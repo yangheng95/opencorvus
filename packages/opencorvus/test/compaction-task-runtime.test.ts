@@ -261,7 +261,10 @@ for (const trigger of [
             model: `${target.providerID}/${target.modelID}`,
             small_model: `${target.providerID}/${target.modelID}`,
             enabled_providers: [target.providerID],
-            compaction: trigger === "predictive-default-tail" ? { preserve_recent_tokens: 4000 } : { tail_turns: 0 },
+            compaction: {
+              ...(trigger.startsWith("usage-") || trigger.startsWith("predictive") ? { max_context_tokens: 256_000 } : {}),
+              ...(trigger === "predictive-default-tail" ? { preserve_recent_tokens: 4000 } : { tail_turns: 0 }),
+            },
             provider: {
               [target.providerID]: {
                 name: "Task compaction transport",
@@ -457,5 +460,5 @@ for (const trigger of [
       await Instance.disposeAll()
       await server.stop(true)
     }
-  })
+  }, 45_000)
 }

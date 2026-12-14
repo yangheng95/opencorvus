@@ -6,7 +6,6 @@ import { ProjectTable } from "@/project/project.sql"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, NotFoundError, and, desc, eq, gt, inArray, lte, sql } from "@/storage/db"
 import { isSettledReplyToUserMessage } from "./completed-reply"
-import { SessionControl } from "./control"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { Message } from "./message"
@@ -17,7 +16,6 @@ import { SessionStatus } from "./status"
 
 export type SessionWakeSource =
   | "event_log"
-  | "control"
   | "inbox"
   | "runtime_contract"
   | "status"
@@ -219,9 +217,6 @@ export namespace SessionWakeHub {
 
     if (requested.has("event_log")) {
       unsubscribers.push(SessionEventLog.subscribeWake(input.sessionID, () => input.onWake({ source: "event_log" })))
-    }
-    if (requested.has("control")) {
-      unsubscribers.push(SessionControl.subscribeWake(input.sessionID, () => input.onWake({ source: "control" })))
     }
     if (requested.has("inbox")) {
       unsubscribers.push(SessionInbox.subscribeWake(input.sessionID, () => input.onWake({ source: "inbox" })))
