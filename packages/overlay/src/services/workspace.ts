@@ -22,6 +22,8 @@ import {
 } from "../store/board"
 import {
   closeFileEditor,
+  retainFileEditor,
+  selectedFileTarget,
   prepareFileEditorClose,
   fileEditorReserved,
   FileEditorAdmissionError,
@@ -1030,7 +1032,7 @@ export function createWorkspaceDepartureIntent(): () => Promise<FileEditorCloseH
   }
 }
 
-export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number }
+export type WorkspaceAdmission = { kind: "unchanged" } | { kind: "admitted"; epoch: number; retainedProjectFiles?: true }
 
 export function isWorkspaceSelectionReady(target: BoardSource): boolean {
   const current = boardStore.selectedSource
@@ -1054,21 +1056,27 @@ export function isWorkspaceSelectionReady(target: BoardSource): boolean {
 }
 
 /** Admit a user navigation before either its file owner or workspace changes. */
-export function requestWorkspaceSelection(target?: BoardSource): Promise<WorkspaceAdmission> {
+export function requestWorkspaceSelection(target?: BoardSource | "project-launch"): Promise<WorkspaceAdmission> {
   return admitWorkspaceSelection(target)
 }
 
 async function admitWorkspaceSelection(
-  target?: BoardSource,
+  target?: BoardSource | "project-launch",
   observer?: { requested?: (sequence: number) => void; committed?: (epoch: number) => void },
 ): Promise<WorkspaceAdmission> {
   if (fileEditorReserved()) throw new FileEditorAdmissionError("busy")
   const sequence = ++workspaceAdmissionSequence
   observer?.requested?.(sequence)
-  if (target && isWorkspaceSelectionReady(target)) return { kind: "unchanged" }
+  if (target && target !== "project-launch" && isWorkspaceSelectionReady(target)) return { kind: "unchanged" }
+  const launcher = target === "project-launch" && !boardStore.selectedSource && !boardStore.taskSwitching
+  const directory = launcher ? activeDirectory().trim() : ""
+  const file = selectedFileTarget()
+  const retain = Boolean(directory) && (!file || (!file.sourceAbsolutePath && !file.attachment &&
+    projectDirectoryKey(file.directory) === projectDirectoryKey(directory)))
   const previousEpoch = boardStore.selectEpoch
   let epoch = previousEpoch
-  const accepted = await closeFileEditor({
+  const selectEditor = retain ? retainFileEditor : closeFileEditor
+  const accepted = await selectEditor({
     isCurrent: () => sequence === workspaceAdmissionSequence && ownsWorkspaceSelection(previousEpoch),
     commit: () => {
       epoch = beginWorkspaceSelection()
@@ -1076,7 +1084,7 @@ async function admitWorkspaceSelection(
     },
   })
   if (!accepted) throw new DOMException("Workspace selection cancelled or superseded", "AbortError")
-  return { kind: "admitted", epoch }
+  return retain ? { kind: "admitted", epoch, retainedProjectFiles: true } : { kind: "admitted", epoch }
 }
 
 export async function applyDirectory(next: string, options: ApplyDirectoryOptions): Promise<boolean> {

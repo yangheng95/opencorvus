@@ -7005,6 +7005,12 @@ Task, Chat Session or model execution and retains the current scoped Composer
 draft. Both Browse files entries focus the search input in the revealed Explorer
 for the current Project. The palette runs this command after its focus scope
 closes. Cancelling the palette returns focus to its original owner.
+Starting work from that Project's unselected launcher keeps the existing File
+and Explorer tabs, their visibility and the live project file draft. Composer
+mode changes and a first Chat, Mission or Goal submission use the same workspace
+admission and file owner, without a second file reveal or a leave decision.
+Changing projects, selecting another work item, directory-free creation,
+standalone attachments and external sources retain the existing departure flow.
 A directory-free launcher offers its existing Project selection flow
 rather than allocating a Project for file browsing. File navigation, dirty
 decisions and conditional saves keep their original owners.

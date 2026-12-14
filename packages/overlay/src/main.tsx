@@ -632,11 +632,15 @@ function revealPendingCenterWorkbenchPanel(): void {
   reveal.onReveal?.(view)
 }
 
-function resetCenterWorkbenchToPrimaryPanel(panel: PrimaryCenterPanel): void {
+function resetCenterWorkbenchToPrimaryPanel(panel: PrimaryCenterPanel, retainProjectFiles = false): void {
   setPrimaryWorkspaceSurface("conversation")
-  setRightDockVisible(false)
   setSelectedSubagentSessionID("")
   setPrimaryCenterPanel(panel)
+  if (retainProjectFiles && (isCenterWorkbenchPanelOpen("file") || isCenterWorkbenchPanelOpen("explorer"))) {
+    removeCenterWorkbenchTabs(tab => tab.panel !== "conversation" && tab.panel !== "file" && tab.panel !== "explorer")
+    return
+  }
+  setRightDockVisible(false)
   setCenterWorkbenchPanels([{ id: "conversation", panel: "conversation" }])
   setSelectedCenterWorkbenchTabID("conversation")
   scheduleCenterWorkbenchPanelReveal("conversation")
@@ -983,6 +987,7 @@ async function applyComposerIntent(
   selectionEpoch: number,
   focusOrigin: Element | null,
   authority = captureApiAuthority(),
+  retainProjectFiles = false,
 ): Promise<void> {
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(selectionEpoch)
@@ -992,7 +997,7 @@ async function applyComposerIntent(
   if (currentDraftKey !== launcherDraftKey && currentDraft) setComposerDraft(launcherDraftKey, currentDraft)
   setComposerIntent(intent)
   runMainAsync("composer.remember-project-intent", () => rememberProjectComposerIntent(activeDirectory(), intent))
-  resetCenterWorkbenchToPrimaryPanel(intent.conversationTarget === "mission" ? "mission" : "chat")
+  resetCenterWorkbenchToPrimaryPanel(intent.conversationTarget === "mission" ? "mission" : "chat", retainProjectFiles)
   await selectTask("", { preserveComposerAttachments: true, selectionEpoch, authority })
   if (!isApiAuthorityCurrent(authority)) return
   assertUserNavigationCurrent(selectionEpoch)
@@ -1002,11 +1007,11 @@ async function applyComposerIntent(
 async function handleComposerIntentChange(intent: ComposerIntent): Promise<void> {
   const focusOrigin = document.activeElement
   const authority = captureApiAuthority()
-  const admission = await requestWorkspaceSelection()
+  const admission = await requestWorkspaceSelection("project-launch")
   if (admission.kind === "unchanged") return
   await closeConfigDialog()
   assertApiAuthorityCurrent(authority)
-  await applyComposerIntent(intent, admission.epoch, focusOrigin, authority)
+  await applyComposerIntent(intent, admission.epoch, focusOrigin, authority, admission.retainedProjectFiles)
   assertApiAuthorityCurrent(authority)
   assertUserNavigationCurrent(admission.epoch)
   if (!activeDirectory()) replaceWorkspaceLocation({ kind: "launcher", ...intent })
@@ -3139,12 +3144,12 @@ function OverlayRoot() {
           const model = appStore.composerModel || undefined
           const experience = conversationExperienceFromProductPillar(composerIntent().productPillar)
           const composerDraftKey = panelComposerDraftKey()
-          const admission = await requestWorkspaceSelection()
+          const admission = await requestWorkspaceSelection("project-launch")
           if (admission.kind === "unchanged") return
           await closeConfigDialog()
           assertApiAuthorityCurrent(authority)
           assertUserNavigationCurrent(admission.epoch)
-          resetCenterWorkbenchToPrimaryPanel("chat")
+          resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles)
           const options = { authority, selectionEpoch: admission.epoch, experience, model, composerDraftKey }
           const created = directory
             ? await createConversationSession({ ...options, directory })
@@ -3453,7 +3458,7 @@ function OverlayRoot() {
             if (intentRoute.kind === "mission" && (submitRoute.kind === "mission" || missionSubmitActive())) {
               setExpertSquadLauncherSubmitting(true)
               try {
-                const admission = await requestWorkspaceSelection()
+                const admission = await requestWorkspaceSelection("project-launch")
                 assertApiAuthorityCurrent(authority)
                 if (admission.kind === "unchanged") throw new DOMException("Mission submission cancelled", "AbortError")
                 const selectionEpoch = admission.epoch
@@ -3470,7 +3475,7 @@ function OverlayRoot() {
                 const { directory, model } = context
                 if (!ownsWorkspaceSelection(selectionEpoch))
                   throw new DOMException("Mission submission superseded", "AbortError")
-                resetCenterWorkbenchToPrimaryPanel("mission")
+                resetCenterWorkbenchToPrimaryPanel("mission", admission.retainedProjectFiles)
                 const result = await wakeMission({
                   authority,
                   directory,
@@ -3497,12 +3502,12 @@ function OverlayRoot() {
               }
             }
             if (conversationSubmitActive()) {
-              const admission = await requestWorkspaceSelection()
+              const admission = await requestWorkspaceSelection("project-launch")
               assertApiAuthorityCurrent(authority)
               if (admission.kind === "unchanged") throw new DOMException("Conversation submission cancelled", "AbortError")
               const selectionEpoch = admission.epoch
               submission.onScope(sourceDraftKey, selectionEpoch)
-              resetCenterWorkbenchToPrimaryPanel("chat")
+              resetCenterWorkbenchToPrimaryPanel("chat", admission.retainedProjectFiles)
               const directory = activeDirectory().trim()
               const experience = intentRoute.kind === "conversation" ? intentRoute.experience : undefined
               if (!experience) throw new Error("Conversation submit resolved without a conversation experience")

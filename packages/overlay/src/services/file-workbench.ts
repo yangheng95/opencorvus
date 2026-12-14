@@ -441,6 +441,7 @@ async function requestFileEditorTarget(
   target: FileEditorTarget | null,
   authority: ApiAuthority,
   boundary?: FileEditorCommitBoundary,
+  reveal = true,
 ): Promise<boolean> {
   const current = selectedFileTarget()
   const revealRevision = fileEditorRevealRevision()
@@ -462,7 +463,7 @@ async function requestFileEditorTarget(
     if (!result.handle.isCurrent()) return false
     batch(() => {
       result.handle.commit()
-      if (target) setFileEditorRevealRevision((value) => value + 1)
+      if (target && reveal) setFileEditorRevealRevision((value) => value + 1)
     })
     return true
   } finally {
@@ -543,6 +544,11 @@ export function openSourceFileEditor(
 
 export function closeFileEditor(boundary?: FileEditorCommitBoundary): Promise<boolean> {
   return requestFileEditorTarget(null, captureApiAuthority(), boundary)
+}
+
+/** Keep the same editor owner across a project launch without stealing focus. */
+export function retainFileEditor(boundary: FileEditorCommitBoundary): Promise<boolean> {
+  return requestFileEditorTarget(selectedFileTarget(), captureApiAuthority(), boundary, false)
 }
 
 async function admitFileMutation(
