@@ -29,6 +29,7 @@ import { AgentTrace } from "@/trace"
 import { completedReadResult } from "../fixture/completed-read-result"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { createToolExecutionDeadline } from "@/tool/execution-deadline"
+import { bindToolExecutionMode } from "@/tool/execution-mode"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 // These producer-boundary substitutes expose a local stream through both public
@@ -381,16 +382,40 @@ function waitOwned(ms: number, signal: AbortSignal) {
   })
 }
 
-function toolCallModel(names: string[]) {
+test("a redelivered Tool call executes once while distinct call IDs keep their own results", async () => {
+  await processorFixture(async ({ directory, process, processor }) => {
+    const file = path.join(directory, "receipts.txt")
+    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(
+      toolCallModel(["first", "first", "second"].map(id => ({ name: "append", id }))),
+    )
+    await process({
+      append: bindToolExecutionMode(tool({
+        inputSchema: z.object({}),
+        execute: async (_, { toolCallId }) => {
+          await fs.appendFile(file, toolCallId + "\n")
+          return { title: "Appended", output: toolCallId, metadata: {} }
+        },
+      }), "serialized"),
+    })
+    expect(await fs.readFile(file, "utf8")).toBe("first\nsecond\n")
+    const parts = await MessageStore.parts(processor.message.id)
+    expect(parts.filter(part => part.type === "tool")).toMatchObject([
+      { callID: "first", state: { status: "completed", output: "first" } },
+      { callID: "second", state: { status: "completed", output: "second" } },
+    ])
+  })
+}, 60_000)
+
+function toolCallModel(calls: (string | { name: string; id: string })[]) {
   return new MockLanguageModelV3({
     doStream: async () => ({
       stream: simulateReadableStream({
         chunks: [
           { type: "stream-start", warnings: [] },
-          ...names.map((name) => ({
+          ...calls.map(call => ({
             type: "tool-call" as const,
-            toolCallId: `${name}-call`,
-            toolName: name,
+            toolCallId: typeof call === "string" ? `${call}-call` : call.id,
+            toolName: typeof call === "string" ? call : call.name,
             input: "{}",
           })),
           {

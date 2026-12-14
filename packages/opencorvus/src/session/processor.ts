@@ -1439,8 +1439,7 @@ export namespace SessionProcessor {
             let nextStepSequence = 0
 
             attemptScopes.clear()
-            let pendingBatchToolCalls: CollectedToolCall[] = []
-            let streamSettledToolCallIDs = new Set<string>()
+            const pendingBatchToolCalls = new Map<string, CollectedToolCall>()
             let deferredStepFinish:
               | {
                   reason: string
@@ -1465,8 +1464,7 @@ export namespace SessionProcessor {
                 input.abort,
                 async (run) => {
                   abortSpeculativeExecutions()
-                  pendingBatchToolCalls = []
-                  streamSettledToolCallIDs = new Set()
+                  pendingBatchToolCalls.clear()
                   deferredStepFinish = undefined
                   lastStepKey = undefined
                   lastAttemptNumber = run.attempt
@@ -1783,7 +1781,7 @@ export namespace SessionProcessor {
                             }
                           }
                           const persistedToolInput = cloneToolInputForPersistence(value.input)
-                          await withToolPartLock(value.toolCallId, async () => {
+                          const running = await withToolPartLock(value.toolCallId, async () => {
                             const match = await priorToolPart(value.toolCallId)
                             const committed = preserveSelfCommittedToolPart(
                               match,
@@ -1791,7 +1789,7 @@ export namespace SessionProcessor {
                               persistedToolInput,
                               streamInput.tools[value.toolName] as object | undefined,
                             )
-                            if (committed) return committed
+                            if (committed) return false
                             if (match?.state.status === "pending") trackCreatedPart(run.attempt, match.id)
                             trackToolCall(run.attempt, value.toolCallId)
                             await retireToolInputDraft(match, run.signal)
@@ -1814,8 +1812,12 @@ export namespace SessionProcessor {
                               },
                               metadata: value.providerMetadata,
                             })
-                            activeToolParts.set(value.toolCallId, part as Message.ToolPart)
-                            return part
+                            if (part.type !== "tool" || part.state.status !== "running") {
+                              activeToolParts.delete(value.toolCallId)
+                              return false
+                            }
+                            activeToolParts.set(value.toolCallId, part)
+                            return true
                           })
                           const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
                           if (mcpAppLifecycle && !hasLocalExecutor) {
@@ -1824,6 +1826,12 @@ export namespace SessionProcessor {
                           }
 
                           if (hasLocalExecutor && !isInvalidToolCall) {
+                            // Reconcile the immutable request before coalescing redelivery.
+                            // A replay must own neither a second prefetch nor a second execution.
+                            if (!running || pendingBatchToolCalls.has(value.toolCallId)) {
+                              observation.reject("nonsemantic")
+                              break
+                            }
                             const collectedCall: CollectedToolCall = {
                               toolCallId: value.toolCallId,
                               toolName: value.toolName,
@@ -1831,7 +1839,7 @@ export namespace SessionProcessor {
                               stepKey: (currentStepState ?? activeStepState)?.stepKey,
                               providerMetadata: value.providerMetadata as Record<string, unknown> | undefined,
                             }
-                            pendingBatchToolCalls.push(collectedCall)
+                            pendingBatchToolCalls.set(value.toolCallId, collectedCall)
                             const definition = streamInput.tools[value.toolName]
                             const execute = definition?.execute
                             let speculated = false
@@ -1905,7 +1913,7 @@ export namespace SessionProcessor {
                           break
                         }
                         case "tool-result": {
-                          streamSettledToolCallIDs.add(value.toolCallId)
+                          pendingBatchToolCalls.delete(value.toolCallId)
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
                           const output = normalizeToolResult(value.output)
@@ -1941,7 +1949,7 @@ export namespace SessionProcessor {
                         }
 
                         case "tool-error": {
-                          streamSettledToolCallIDs.add(value.toolCallId)
+                          pendingBatchToolCalls.delete(value.toolCallId)
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
                           const classification = invalidToolCalls.delete(value.toolCallId)
@@ -1994,10 +2002,7 @@ export namespace SessionProcessor {
                             },
                           }
                           {
-                            const hasPendingLocalTools = pendingBatchToolCalls.some(
-                              (call) => !streamSettledToolCallIDs.has(call.toolCallId),
-                            )
-                            if (hasPendingLocalTools) {
+                            if (pendingBatchToolCalls.size) {
                               // Non-streaming `step-finish` parts are immutable once written; defer
                               // persisting until Phase 2 finishes so any post-mutation snapshot hash
                               // is attached in one immutable write.
@@ -2155,9 +2160,7 @@ export namespace SessionProcessor {
               )
 
               // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
-              const batchCalls = requestDeferred
-                ? []
-                : pendingBatchToolCalls.filter((call) => !streamSettledToolCallIDs.has(call.toolCallId))
+              const batchCalls = requestDeferred ? [] : [...pendingBatchToolCalls.values()]
               if (batchCalls.length === 0) {
                 abortSpeculativeExecutions()
               } else {
