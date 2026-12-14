@@ -11,6 +11,7 @@ import { OperatorSteerBox } from "./OperatorSteerBox"
 import { CardHeader } from "./CardHeader"
 import { CardParts } from "./CardParts"
 import { InlineToolPart } from "./InlineToolPart"
+import { isConversationSourcePart } from "../utils/conversation-source"
 import { ReviewStreamSection } from "./ReviewStreamSection"
 import { TracePanel } from "./TracePanel"
 import { t } from "../utils/i18n"
@@ -215,7 +216,7 @@ export function Card(props: { node: CardNode; depth: number }) {
           </Show>
           {/* Tool card body: delegate to InlineToolPart body mode */}
           <Show when={isTool() && toolPart()}>
-            <InlineToolPart part={toolPart()} mode="body" />
+            <InlineToolPart part={toolPart()} sources={bodyParts().filter(isConversationSourcePart)} mode="body" />
           </Show>
 
           <Show when={props.node.reviewStream}>

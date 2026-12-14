@@ -31,6 +31,7 @@ import {
 } from "../services/api"
 import { readToolPart } from "../services/tool-part"
 import { fileEditorReserved, openSourceFileEditor } from "../services/file-workbench"
+import type { ConversationSourcePart } from "../utils/conversation-source"
 import { formatErrorDetails } from "../services/diagnostics"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -171,7 +172,12 @@ function ToolDiffList(props: { items: ToolFileChange[]; status?: ToolDisplayStat
  *  - mode="body":             output body only (used when the caller already
  *                             rendered its own header, e.g. inside a tool Card).
  */
-export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "body"; headerDetail?: string }) {
+export function InlineToolPart(props: {
+  part: any
+  sources?: readonly ConversationSourcePart[]
+  mode?: "inline" | "block" | "body"
+  headerDetail?: string
+}) {
   const mode = () => props.mode ?? "inline"
   const deferredSource = () => {
     const deferred = conversationDeferredToolState(props.part?.state?.metadata)
@@ -254,12 +260,23 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     if (!receipt) return
     const snapshots = Array.isArray(metadata.snapshots) ? metadata.snapshots : []
     const remaining = [...attachments()]
+    const toolPartID = part().id
+    const titles = new Map<string, string>()
+    for (const source of props.sources ?? []) {
+      if (toolPartID && source.toolPartID === toolPartID && source.type === "source-file" &&
+        source.origin === "attachment" && source.path && source.title) {
+        titles.set(source.path, source.title)
+      }
+    }
     const sections = receipt.sections.map((section, index) => {
       const snapshot = snapshots.find((item: unknown) => isRecord(item) && item.index === index)
-      const url = snapshot?.source?.url
+      // A crop and its original may both be present in the same batch.
+      // Match the actual returned file, not the shared source of the two.
+      const returned = snapshot?.imageRegion ? snapshot.imageRegion.detail : snapshot?.source
+      const url = returned?.url
       const at = section.kind === "binary" ? remaining.findIndex((file) => file.url === url) : -1
       const attachment = at >= 0 ? remaining.splice(at, 1)[0] : undefined
-      const name = firstString(attachment?.filename, snapshot?.source?.filename) ||
+      const name = firstString(attachment?.filename, returned?.filename, titles.get(section.path)) ||
         shortRelativePath(section.path, selectedConversationDirectory())
       const lang = section.kind === "directory" ? "plaintext" : extToLang(section.path)
       const code = section.body && section.kind !== "binary" ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined

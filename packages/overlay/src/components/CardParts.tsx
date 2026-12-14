@@ -539,6 +539,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                         <div class="msg-work-details__event-content">
                           <InlineToolPart
                             part={part()}
+                            sources={props.contextSources}
                             mode="body"
                             headerDetail={props.parts.length > 1 ? toolIdentityDetail(display()) : undefined}
                           />

@@ -1,5 +1,5 @@
 import type { Message } from "./message"
-import { attachmentIndexText } from "./attachment-index"
+import { indexedUserParts } from "./attachment-index"
 import { sliceUtf16 } from "@/util/utf8"
 
 /**
@@ -44,8 +44,7 @@ export namespace CompactionRetainedUsers {
     const retained = new Map<Message.Part, Message.Part>()
     const pending: Reservation["pending"] = []
     let fileChars = 0
-    for (const part of message.parts) {
-      const index = attachmentIndexText(part)
+    for (const { part, index } of indexedUserParts(message.parts)) {
       if (index === undefined) continue
       // Never cut a locator in half or shift a later same-name file to an earlier position.
       if (pending.length || fileChars + index.length > fileBudget) {

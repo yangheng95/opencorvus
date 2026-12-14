@@ -5,6 +5,7 @@ export type ConversationSourcePart = {
   sourceId: string
   sessionID?: string
   messageID?: string
+  toolPartID?: SourceFilePart["toolPartID"]
   title?: string
   provider?: string
   snippet?: string

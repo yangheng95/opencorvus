@@ -310,10 +310,10 @@ test("mixed workspace reads keep Office snapshots, ordered image bytes, text and
     expect(mixed.output).toContain("<type>directory</type>")
     expect(decodeReadOutput(mixed.output, mixed.metadata)?.sections).toMatchObject([
       { kind: "binary", body: single.output },
-      { kind: "binary", body: "Image read successfully" },
+      { kind: "binary", body: "Read item 2 -> Tool attachment 1\nImage read successfully" },
       { kind: "directory", body: "logo.png" },
       { kind: "file", body: "2: B" },
-      { kind: "binary", body: "Image read successfully" },
+      { kind: "binary", body: "Read item 5 -> Tool attachment 2\nImage read successfully" },
     ])
     expect(mixed.metadata).toMatchObject({
       batchCount: 5, readType: "text", lines: 2, totalLines: 4,

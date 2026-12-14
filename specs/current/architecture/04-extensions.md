@@ -765,7 +765,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   普通 read 对当前 profile 目录中三种 Office MIME 的项目文件，在既有路径授权与 executionFiles 下读取，
   单个 filePath 和批量 files 使用相同的文件快照逻辑。files 接受 1–16 个项目内路径字符串或
   带 filePath 的窗口对象，按输入顺序处理文本、目录、图片、PDF 和 Office。metadata.snapshots
-  记录每个二进制来源及从零起的输入下标，图片和 PDF 按序作为附件返回。批次标题的首项使用
+  记录每个二进制来源及从零起的输入下标，图片和 PDF 按序作为附件返回。
+  批读中实际返回附件的段落写明从 1 起的读取项与工具附件编号。文本、目录和
+  仅存储来源的 Office 文件占读取项位置。工具附件再按实际编码结果对应到模型的图片范围。
+  用户上传次序与读取项次序彼此独立。批次标题的首项使用
   同一次读取解析的展示名，附件按当前会话文件身份命名。文本与目录共享窗口预算，
   纯二进制批次的行数为零。外部路径和 asAttachment 继续使用单文件请求。
   位图的单件读取与批量条目均可指定 imageRegion。x1、y1、x2、y2 为校正方向后

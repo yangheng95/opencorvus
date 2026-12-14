@@ -452,8 +452,14 @@ export const ReadTool = Tool.define("read", {
         })
         if (snapshot) {
           snapshots.push({ index: idx, ...(snapshot.facts ?? { source: snapshot.source }) })
-          if (snapshot.attachment) attachments.push(snapshot.attachment)
-          const block = [`<path>${filepath}</path>`, "<type>binary</type>", snapshot.output].join("\n")
+          const lines = [`<path>${filepath}</path>`, "<type>binary</type>"]
+          if (snapshot.attachment) {
+            // Text, directory and Office entries occupy read positions but
+            // do not consume an attachment in the returned media sequence.
+            const ordinal = attachments.push(snapshot.attachment)
+            lines.push(`Read item ${idx + 1} -> Tool attachment ${ordinal}`)
+          }
+          const block = [...lines, snapshot.output].join("\n")
           sections.push(block)
           remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
           previewParts.push(`${entryTitle} (${snapshot.source.mime})`)

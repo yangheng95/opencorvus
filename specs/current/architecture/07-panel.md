@@ -458,7 +458,11 @@ latest visible user message in the same session that indexes this exact project
 URL may identify a single upload name, including Unicode and punctuation. The
 declared media type and storage extension must agree with the published blob.
 Single and batch reads use that name for the source, snapshot, image result
-and named download. If the message identifies several names for the same URL
+and named download. In a mixed batch, a text attachment uses the title from
+the source bound to the same tool part and path. A region read displays the
+returned detail at its input position, even when that batch also reads the
+original. Image navigation follows these positions across non-image sections.
+If the message identifies several names for the same URL
 or the upload cannot be identified, the stored reference is authoritative.
 The original publication metadata is immutable. Only unnamed uploads use the
 existing generated-name policy. Staging-filename safety rules do not filter

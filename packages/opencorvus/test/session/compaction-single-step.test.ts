@@ -5,6 +5,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { SessionMemory } from "@/memory/session-memory"
 import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
@@ -149,10 +150,13 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
       chronological, cutoffMessageID: info.id, alreadyIncludedIDs: new Set(), maxTotalChars,
     })
     expect(select()).toEqual(chronological)
-    const fileChars = `[Attached file index: ${files[0]!.filename} — image/png — ${files[0]!.url}]`.length
+    const fileChars = `[Attached file index 1: ${files[0]!.filename} — image/png — ${files[0]!.url}]`.length
     const nine = correction.text.length + caption.text.length + 9 * fileChars
     expect(select(nine)).toEqual([chronological[0], { info, parts: [...files.slice(0, 8), caption, files[8]] }])
     expect(select(nine - 1)).toEqual([chronological[0], { info, parts: [...files.slice(0, 8), caption] }])
+    const ten = nine + `[Attached file index 10: ${files[9]!.filename} — image/png — ${files[9]!.url}]`.length
+    expect(select(ten - 1)).toEqual(select(nine))
+    expect(select(ten)).toEqual(chronological)
   })
 
   test("retains complete attachment-only inputs and bounds mixed inputs by rendered index length", () => {
@@ -166,7 +170,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
       chronological: [{ info, parts }], cutoffMessageID: info.id, alreadyIncludedIDs: new Set(), maxMessageChars: 420,
     })[0]!
     expect(select([file])).toEqual({ info, parts: [file] })
-    const index = "[Attached file index: 核对.png — image/png — /attachment/prj_images/ticket.png]"
+    const index = "[Attached file index 1: 核对.png — image/png — /attachment/prj_images/ticket.png]"
     expect(select([file, text]).parts).toEqual([
       file, { ...text, text: CompactionRetainedUsers.boundText(text.text, 420 - index.length) },
     ])
@@ -227,14 +231,14 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const session = await Session.create({ kind: "assistant", title: "Single-step streaming compaction" })
           const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
           await persistAssistant(session.id, anchor.info.id, project.path, "Detailed staging log. ".repeat(1_500))
-          const correction = await persistUser(
-            session.id,
-            "User correction: switch target to eu-west and keep permissions strictly read-only.",
-          )
+          const correctionText = "User correction: switch target to eu-west and keep permissions strictly read-only."
+          const correction = await persistUser(session.id, correctionText)
           const uploads = []
+          const urls: string[] = []
           for (const background of ["#248aca", "#a21076"]) {
             const bytes = await sharp({ create: { width: 12, height: 8, channels: 3, background } }).png().toBuffer()
             const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "receipt.png")
+            urls.push(ref.url)
             uploads.push(await Session.updatePart({
               id: Identifier.ascending("part"), sessionID: session.id, messageID: correction.info.id,
               type: "file", filename: "receipt.png", mime: ref.mime, url: ref.url, presentation: "attachment-index",
@@ -288,9 +292,18 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect.objectContaining({
               id: correction.part.id,
               type: "text",
-              text: "User correction: switch target to eu-west and keep permissions strictly read-only.",
+              text: correctionText,
             }),
             ...uploads,
+          ])
+          const model = await Provider.getModel(target.providerID, target.modelID)
+          const [replayed] = await Message.toModelMessages([projected[1]!], model)
+          expect(replayed?.content).toEqual([
+            { type: "text", text: correctionText },
+            ...urls.map((url, index) => ({
+              type: "text",
+              text: `[Attached file index ${index + 1}: receipt.png — image/png — ${url}]`,
+            })),
           ])
         },
       })

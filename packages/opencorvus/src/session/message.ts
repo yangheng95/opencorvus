@@ -24,7 +24,7 @@ import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts } from "./attachment-index"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
@@ -1291,7 +1291,7 @@ export namespace Message {
           parts: [],
         }
         result.push(userMessage)
-        for (const part of msg.parts) {
+        for (const { part, index } of indexedUserParts(msg.parts)) {
           if (part.type === "text")
             userMessage.parts.push({
               type: "text",
@@ -1299,10 +1299,9 @@ export namespace Message {
             })
           // Manual uploads explicitly choose index presentation. Persistence
           // retains the real canonical file part, while provider replay gets
-          // only the stable name/MIME/URL and can inspect it through a visible
+          // only the numbered name/MIME/URL and can inspect it through a visible
           // tool. Programmatic evidence without this marker retains its typed
           // multimodal behavior.
-          const index = attachmentIndexText(part)
           if (index !== undefined) {
             userMessage.parts.push({ type: "text", text: index })
             continue
