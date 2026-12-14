@@ -37,6 +37,7 @@ import { Sandbox, type SandboxBackendInfo } from "@/sandbox"
 import {
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
+  ControlLeaseFenceLostError,
   currentControlLeaseInTransaction,
   releaseControlLeaseInTransaction,
   releaseControlLeaseOnErrorPath,
@@ -173,7 +174,8 @@ export namespace PermissionAuthority {
   const exactContinuation = new AsyncLocalStorage<string>()
   const executionContext = new AsyncLocalStorage<{
     request: Request
-    attemptID: string
+    lease: EffectLease
+    active: boolean
     recovering: boolean
     mcpResultReceived: boolean
   }>()
@@ -321,6 +323,11 @@ export namespace PermissionAuthority {
     targetID: string
   }
 
+  function effectFence(lease: EffectLease, now = Date.now()) {
+    return { target: "effect" as const, targetID: lease.targetID, leaseID: lease.id,
+      ownerOccurrenceID: lease.ownerOccurrenceID, now }
+  }
+
   function readEffectLease(db: Database.TxOrDb, attempt: string) {
     const lease = currentControlLeaseInTransaction(db, "effect", attempt)
     if (!lease)
@@ -381,14 +388,7 @@ export namespace PermissionAuthority {
       }
       try {
         const now = Date.now()
-        renewControlLease({
-          target: "effect",
-          targetID: lease.targetID,
-          leaseID: lease.id,
-          ownerOccurrenceID: lease.ownerOccurrenceID,
-          now,
-          expiresAt: now + 120_000,
-        })
+        renewControlLease({ ...effectFence(lease, now), expiresAt: now + 120_000 })
       } catch (error) {
         renewalFailure ??= error
         clearInterval(heartbeat)
@@ -414,13 +414,7 @@ export namespace PermissionAuthority {
    * and recovery in the next process waits on an owner that no longer exists.
    */
   function abandonEffectLease(lease: EffectLease): void {
-    const handback = releaseControlLeaseOnErrorPath({
-      target: "effect",
-      targetID: lease.targetID,
-      leaseID: lease.id,
-      ownerOccurrenceID: lease.ownerOccurrenceID,
-      now: Date.now(),
-    })
+    const handback = releaseControlLeaseOnErrorPath(effectFence(lease))
     if (handback.error) {
       log.warn("permission effect lease could not be handed back", {
         attempt: lease.targetID,
@@ -431,13 +425,7 @@ export namespace PermissionAuthority {
 
   function commitEffect(lease: EffectLease, write: (db: Database.TxOrDb, now: number) => void): void {
     Database.immediateTransaction(db => {
-      const fence = {
-        target: "effect" as const,
-        targetID: lease.targetID,
-        leaseID: lease.id,
-        ownerOccurrenceID: lease.ownerOccurrenceID,
-        now: Date.now(),
-      }
+      const fence = effectFence(lease)
       assertControlLeaseInTransaction(db, fence)
       write(db, fence.now)
       releaseControlLeaseInTransaction(db, fence)
@@ -1139,45 +1127,26 @@ export namespace PermissionAuthority {
   })
   export type McpTask = z.infer<typeof McpTask>
 
-  function mcpTaskEvent(attempt: string): LedgerRow | undefined {
-    return Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(
-            eq(PermissionLedgerTable.attempt_id, attempt),
-            inArray(PermissionLedgerTable.event_type, ["mcp_task_created", "mcp_task_status"]),
-          ),
-        )
-        .orderBy(desc(sql`rowid`))
-        .get(),
-    )
-  }
-
-  function taskFromEvent(row: LedgerRow | undefined): McpTask | undefined {
-    const parsed = McpTask.safeParse(row?.metadata?.task)
-    return parsed.success ? parsed.data : undefined
-  }
-
-  /**
-   * Returns the protocol task attached to the currently admitted MCP execution.
-   * A recovered executor must query this task instead of issuing tools/call again.
-   */
-  export function currentMcpTask(): McpTask | undefined {
-    const context = executionContext.getStore()
-    return context ? taskFromEvent(mcpTaskEvent(context.attemptID)) : undefined
+  function currentTaskForAttempt(attempt: string): McpTask | undefined {
+    const row = Database.use(db => db.select({ metadata: PermissionLedgerTable.metadata })
+      .from(PermissionLedgerTable).where(and(
+        eq(PermissionLedgerTable.attempt_id, attempt),
+        inArray(PermissionLedgerTable.event_type, ["mcp_task_created", "mcp_task_status"]),
+      )).orderBy(desc(sql`rowid`)).get())
+    return row && McpTask.safeParse(row.metadata?.task).data
   }
 
   function mcpExecution() {
     const context = executionContext.getStore()
     if (!context) throw new Error("MCP Tool execution is outside the canonical permission authority")
+    if (!context.active) throw new ControlLeaseFenceLostError(`MCP execution ${context.lease.targetID} has ended`)
+    Database.use(db => assertControlLeaseInTransaction(db, effectFence(context.lease)))
     return context
   }
 
   export function requireMcpExecutionContext(): { recovering: boolean; task?: McpTask } {
     const context = mcpExecution()
-    return { recovering: context.recovering, task: currentTaskForAttempt(context.attemptID) }
+    return { recovering: context.recovering, task: currentTaskForAttempt(context.lease.targetID) }
   }
 
   // This callback has the response. Later validation or plugin failures
@@ -1187,19 +1156,22 @@ export namespace PermissionAuthority {
   }
 
   export function recordMcpTask(taskInput: McpTask): McpTask {
-    const context = mcpExecution()
     const task = McpTask.parse(taskInput)
-    const existing = currentMcpTask()
-    if (existing && existing.taskId !== task.taskId) {
-      throw new Error(
-        `Permission execution ${context.attemptID} changed MCP task identity from ${existing.taskId} to ${task.taskId}`,
-      )
-    }
-    appendEvent(context.request, existing ? "mcp_task_status" : "mcp_task_created", {
-      attempt_id: context.attemptID,
-      metadata: { task },
+    return Database.immediateTransaction(() => {
+      const { request, lease } = mcpExecution()
+      const existing = currentTaskForAttempt(lease.targetID)
+      if (existing && existing.taskId !== task.taskId) {
+        throw new Error(
+          `Permission execution ${lease.targetID} changed MCP task identity from ${existing.taskId} to ${task.taskId}`,
+        )
+      }
+      if (isDeepStrictEqual(existing, task)) return task
+      appendEvent(request, existing ? "mcp_task_status" : "mcp_task_created", {
+        attempt_id: lease.targetID,
+        metadata: { task },
+      })
+      return task
     })
-    return task
   }
 
   export async function authorizeAndExecute<T>(
@@ -1524,7 +1496,7 @@ export namespace PermissionAuthority {
           throw signal.reason
         }
       }
-      const execution = { request, attemptID: attempt, recovering, mcpResultReceived: false }
+      const execution = { request, lease, active: true, recovering, mcpResultReceived: false }
       let result: T
       try {
         result = await executeUnderEffectLease(lease, () => executionContext.run(execution, run))
@@ -1537,6 +1509,8 @@ export namespace PermissionAuthority {
         }
         appendEffectOutcome(request, lease, error)
         throw error
+      } finally {
+        execution.active = false
       }
       // A persistence failure here leaves a start without an outcome. Recovery
       // records outcome_unknown; it must not rewrite an effect that already ran
@@ -1545,10 +1519,6 @@ export namespace PermissionAuthority {
     } finally {
       processOwner.release()
     }
-  }
-
-  function currentTaskForAttempt(attempt: string): McpTask | undefined {
-    return taskFromEvent(mcpTaskEvent(attempt))
   }
 
   async function replyValidated(input: Reply & { userInput?: InteractionUserInput }) {

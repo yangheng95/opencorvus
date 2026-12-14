@@ -25,7 +25,7 @@ import { SessionDeletionCleanupTestHooks } from "@/session/deletion-cleanup"
 import { ToolPartOutcomeTable } from "@/session/session.sql"
 import { Database, and, desc, eq } from "@/storage/db"
 import { EngineControlActivationLeaseGrantTable } from "@/engine/engine.sql"
-import { acquireControlLease, currentControlLease } from "@/engine/control-lease"
+import { acquireControlLease, ControlLeaseFenceLostError, currentControlLease, releaseControlLease } from "@/engine/control-lease"
 import { observeProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { randomUUID } from "node:crypto"
@@ -169,9 +169,12 @@ describe("permission execution physical owners", () => {
         providerID: "public-mcp-fixture", providerDigest: "public-mcp-fixture-v1" }
       const remote = { taskId: "public-task-406", status: "working" as const, ttl: null,
         createdAt: new Date().toISOString(), lastUpdatedAt: new Date().toISOString() }
+      const wake = Promise.withResolvers<void>()
+      let delayed!: Promise<PermissionAuthority.McpTask>
       await expect(PermissionAuthority.authorizeAndExecute(input, async () => {
         expect(PermissionAuthority.requireMcpExecutionContext()).toEqual({ recovering: false, task: undefined })
         PermissionAuthority.recordMcpTask(remote)
+        delayed = wake.promise.then(() => PermissionAuthority.recordMcpTask({ ...remote, statusMessage: "late" }))
         throw new Error("Public MCP transport released its original task")
       })).rejects.toThrow("Public MCP transport released its original task")
       const started = (await PermissionAuthority.history()).find((row) => row.event_type === "execution_started")!
@@ -181,11 +184,43 @@ describe("permission execution physical owners", () => {
       expect(handedBack.lease.expires_at).toBeLessThan(handedBack.grant.expires_at)
       expect(await PermissionAuthority.authorizeAndExecute(input, async () => {
         expect(PermissionAuthority.requireMcpExecutionContext()).toEqual({ recovering: true, task: remote })
+        for (const statusMessage of ["checking", "checking", "packing", "checking"]) {
+          PermissionAuthority.recordMcpTask({ ...remote, statusMessage })
+        }
+        PermissionAuthority.recordMcpTask({ ...remote, status: "completed" })
         return { taskId: remote.taskId, output: "Original remote task result" }
       })).toEqual({ taskId: remote.taskId, output: "Original remote task result" })
-      expect((await PermissionAuthority.history()).map((row) => row.event_type)).toEqual([
-        "stale", "execution_succeeded", "mcp_task_created", "execution_started", "allowed_once", "requested",
-      ])
+      wake.resolve()
+      await expect(delayed).rejects.toBeInstanceOf(ControlLeaseFenceLostError)
+      const history = await PermissionAuthority.history()
+      expect(history.filter(row => row.event_type === "mcp_task_status").reverse().map(row => row.metadata?.task))
+        .toEqual([
+          { ...remote, statusMessage: "checking" }, { ...remote, statusMessage: "packing" },
+          { ...remote, statusMessage: "checking" }, { ...remote, status: "completed" },
+        ])
+      expect(history.slice(0, 2).map(row => row.event_type)).toEqual(["stale", "execution_succeeded"])
+      Database.use(validateCurrentPermissionLedger)
+    } })
+  })
+
+  test("an open callback must still own the effect lease when publishing MCP progress", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "MCP progress owner" })
+      const input = { ...invocation(session.id, "progress-owner"), providerKind: "mcp" as const,
+        providerID: "progress", providerDigest: "progress-v1" }
+      const task = { taskId: "progress", status: "working" as const, ttl: null,
+        createdAt: new Date().toISOString(), lastUpdatedAt: new Date().toISOString() }
+      await expect(PermissionAuthority.authorizeAndExecute(input, async () => {
+        PermissionAuthority.recordMcpTask(task)
+        const attempt = (await PermissionAuthority.history())[0]!.attempt_id!
+        const { lease } = currentEffect(attempt)
+        expect(releaseControlLease({ target: "effect", targetID: attempt, leaseID: lease.id,
+          ownerOccurrenceID: lease.owner_occurrence_id, now: Date.now() })).toBe(true)
+        return PermissionAuthority.recordMcpTask({ ...task, statusMessage: "after release" })
+      })).rejects.toBeInstanceOf(ControlLeaseFenceLostError)
+      expect(await PermissionAuthority.authorizeAndExecute(input, async () =>
+        PermissionAuthority.requireMcpExecutionContext())).toEqual({ recovering: true, task })
     } })
   })
 
