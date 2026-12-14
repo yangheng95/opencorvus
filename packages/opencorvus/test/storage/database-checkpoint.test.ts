@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
+import { Global } from "../../src/global"
 import { Database, DatabaseUnavailableError, eq } from "../../src/storage/db"
 import { startCheckpoint } from "../../src/storage/checkpoint-worker"
 import { RuntimeExecutionSettlement } from "../../src/runtime/execution-settlement"
@@ -77,6 +78,27 @@ test("the production checkpoint owner writes exact committed rows into the main 
   store(value)
   await waitFor(mainFileBackfilled)
   expect(mainFileRows()).toEqual(expected([value]))
+}, 30_000)
+
+test("reopening checkpoint admission from a different runtime root keeps the original connection's file", async () => {
+  const before = project("original-owner")
+  store(before)
+  Database.checkpointTruncate()
+  const owner = Database.Client()
+  const after = project("after-reopen")
+  await Global.provideRoot(path.join(process.env.OPENCORVUS_TEST_PROCESS_ROOT!, "callback-root"), async () => {
+    using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+    gate.closeAdmission(["database_checkpoint"])
+    gate.requestCancellation(["database_checkpoint"], new Error("suspend periodic checkpoint"))
+    await gate.waitForIdle(["database_checkpoint"])
+  })
+  store(after)
+  await waitFor(() => {
+    if (Database.unavailable()) Database.Client()
+    return mainFileBackfilled()
+  })
+  expect(mainFileRows()).toEqual(expected([before, after]))
+  expect(Database.Client()).toBe(owner)
 }, 30_000)
 
 test("a held reader keeps its original snapshot and the owner checkpoints the complete new value after release", async () => {

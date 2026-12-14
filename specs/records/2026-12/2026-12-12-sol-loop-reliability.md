@@ -2670,3 +2670,18 @@
 - 15721 可见 Work 使用 6.2 Sol。881 勾选首框、等待文字 30 秒、条件还原，return_snapshot 为 none，停止调用起点 1797214084916，回执与中止终态分别在 2407、2534 毫秒后入库。人工展开工具，看到已执行 check(true)、第二步 BROWSER_REQUEST_CANCELLED，页面显示 Stopped。回到原窗口读取仍为选中，未重做动作。乙的表单窗口在甲中止后才开，故另跑重叠场景。后台窗口关闭预览后有焦点仍在页面根的报告，前台关闭正确，窗口激活影响尚待定位。
 - 甲乙再次同时操作两个项目。901 与旧基线相同的 full 返回模式，勾选加 30 秒等待再条件还原。乙在甲开始等待前已有快照 900，在甲等待时打开第二标签 902、获取正文 903。点击甲停止时刻 1797214256327，553 毫秒后持久化真实工具结果，577 毫秒后外层 MessageAbortedError 入库。两组耗时为本机从发起点击到数据库记录的观测，包含界面及调度差异。乙切回首标签、操作后回读、复原后回读、关闭共 904 至 909、912 均成功。新输入未包含错误码和标签号，甲下一轮的首次工具前回复 1376 正确引用了 BROWSER_REQUEST_CANCELLED 和 tab_4e822e4a，910 至 913 中的甲项目调用只读复核并关闭。
 - 另一个等待到期服务用例先失败，修改后真实 Ubuntu 工作进程 q22 再取同页，首个文字等待通过，第二步 600 毫秒到期，收到 BROWSER_OPERATION_TIMEOUT、可读调用日志与 1280×800 正确中文图片。工作进程和浏览器均已正常关闭。追加后浏览器 25、队列 19、批次 7、类型检查通过，复跑桌面有两项因 Database.checkpoint 报 SQLITE_CANTOPEN 失败，下一轮立即审计数据库共享回写归属并重新运行。
+
+## 第二百零九轮 Recall 与实施方案
+
+- 用户要求整体稳定、可靠执行、复杂并发与跨平台，不凭猜测处理。针对上一轮桌面测试的真实数据库错误横向审计，保留原工作区并行修改，未委托。c0e762ded、bab2b0f6b 已分范围提交，遵照用户要求等并行任务结束再推送。并行修改另在 02-data、04-extensions 和工具管道，按差异区分。
+- 原验收 rBgreen 的 computer-use-contract 在 35 项正常后两项 Instance.provide 的 Project.fromDirectory 读取时触发不可用，operation=Database.checkpoint、SQLITE_CANTOPEN，指向该隔离进程下 fixtures/fixture-nCemcJ/data/opencorvus.db。机器所在卷有 190 GB 以上可用。该套件的早期 AttachmentStore 用例已打开进程数据库，随后的两项桌面锁与缓存操作以 Global.provideRoot 切到临时夹具根。该目录在用例结束删除。记录未捕获第一笔错误的调用栈，不能只因一次重跑通过就判定故障消失。
+- 已读 02-data、03-control、task-control-plane、storage/db、checkpoint-worker、Global 和 Context、RuntimeExecutionSettlement、桌面服务与物理锁、原失败套件和 test preload、fixture/db、database-checkpoint、数据库共享多进程约定。检索 startCheckpoint、scheduleCheckpoint、state.sqlite、Path、Database.Path、resetFiles、recordUnavailable、runOutsideContext、Global.provideRoot、onAdmissionReopened、关停和恢复调用点及历史。Bun 的 [Database.filename](https://bun.com/reference/bun/sqlite/Database/filename) 和本机临时文件独立探针确认可取得已开物理连接文件名。进程共用一份连接，Task、Mission、Session 的项目分隔是行归属。各条物理连接独立回写。打开和清理已有真实句柄，定时器却在执行时重算 Global.Path，候选根可能随异步作用域改变；runOutsideContext 只脱离数据库事务和 effect。重启、嵌入服务接管或关停回滚会从新的入场调用方安排同一连接的周期。错误路径会把进程级连接整体设为不可用。真实关闭、严格回收、并发读取和旧代回调仍须遵守原物理边界。
+- 先在真实隔离库写入确切业务行，撤销回写后在另一个临时运行根中重开入场，检查原库主文件并验证未关闭的句柄持续可读。仅在重现后将回写和相应出错路径绑定已打开的连接本身。保留首开配置、已定义的显式文件操作、周期时长、锁、事务、恢复及真正损坏的错误语义。不迁移数据、不重建用户库、不更改任务状态。重跑原来失败的四文件验收和真实数据库关停与恢复测试。
+
+
+### 第二百零九轮结果
+
+- 首跑 rCred 的 8 项中新增用例确实失败，Database.checkpoint 在 callback-root/data/opencorvus.db 报 SQLITE_CANTOPEN。仅改变入场恢复时的异步运行根即可复现错误归属。原 rBgreen 缺失最初调度栈，无法确认它首次切换根的确切时点。修改后以物理连接的 filename 排程及报告错误，原连接持续可读，主文件可读出切根前后两条确切项目记录。未改结构、迁移、定时周期或项目隔离。
+- 使用 opencorvus 包的 test 脚本重新执行 test/storage/database-checkpoint.test.ts 通过 8 项。test/shared-database-multi-backend.test.ts 和 test/storage/database-transaction-contract.test.ts 共 7 项通过。按原批次执行 test/runtime/tool-pipeline.test.ts、test/browser-use/browser-use-contract.test.ts、test/work-conserving-queue.test.ts 和 test/computer-use/computer-use-contract.test.ts 分别通过 7、25、19、37 项。合计 103 项。后端 typecheck 退出 0。
+- 15722 可见开发页面，原隔离目录，核对目录、接口和实际模型 gpt-6.2-sol。请求 920 在浏览器内嵌框勾选首框，下一步等待 600 毫秒到期，回执保留首步成功及 BROWSER_OPERATION_TIMEOUT。921 截图已选。924 至 927 在独立新开的 Windows 字符映射表取得原生编辑框，写入后重新观察。人工分别打开浏览器和桌面原图复核。编辑框可见宽度只显示到 R209-ON:BROWSER_OPERATION，原生读取完整值 R209-ON:BROWSER_OPERATION_TIMEOUT。928 至 930 关闭专用窗口、销毁桌面会话并关闭浏览器会话均已收到完成回执。
+- Ubuntu 另以发行版 fonts-noto-cjk 包解压到隔离临时字体目录复验，q27 原图中文段落可读。未安装到系统或随产品交付。此项覆盖 Linux 浏览器工作进程和字体依赖，不能据此推断 Linux 原生桌面、macOS 或全平台交付通过。

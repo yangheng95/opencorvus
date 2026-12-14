@@ -458,7 +458,9 @@ export namespace Database {
             if (state.sqlite !== sqlite || state.unavailable) return
             let job: ReturnType<typeof startCheckpoint> | undefined
             try {
-              job = startCheckpoint(Path())
+              // Admission may reopen under another async runtime root. This
+              // timer belongs to the physical connection that scheduled it.
+              job = startCheckpoint(sqlite.filename)
               state.checkpointJob = job
               const result = await job.exited
               if (state.sqlite !== sqlite || state.checkpointJob !== job) return
@@ -491,7 +493,7 @@ export namespace Database {
                   ? error
                   : new DatabaseUnavailableError(
                       {
-                        path: Path(),
+                        path: sqlite.filename,
                         operation: "Database.checkpoint",
                         code: "SQLITE_CHECKPOINT_FAILED",
                         message: `SQLite checkpoint failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -527,7 +529,7 @@ export namespace Database {
         ? error
         : new DatabaseUnavailableError(
             {
-              path: Path(),
+              path: state.sqlite?.filename ?? Path(),
               operation: "Database.checkpoint",
               code: stringField(error, "code") ?? "SQLITE_CHECKPOINT_FAILED",
               message: `SQLite checkpoint failed: ${error.message}`,
@@ -714,7 +716,7 @@ export namespace Database {
       client.reset()
       return new DatabaseUnavailableError(state.unavailable, { cause: error })
     }
-    const data = unavailableDataFromSqlite(error, operation, Path())
+    const data = unavailableDataFromSqlite(error, operation, state.sqlite?.filename ?? Path())
     if (!data) return undefined
     if (!state.unavailable) state.unavailable = data
     stopCheckpoint()
