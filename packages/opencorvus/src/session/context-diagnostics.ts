@@ -166,7 +166,7 @@ export function analyzeMessages(
         }
         if (
           (part.state.status === "error" || part.state.status === "completed") &&
-          toolExecutionStatus(part.state) === "error"
+          toolExecutionStatus(part.state, part.tool) === "error"
         ) {
           failedToolCalls += 1
           stats.errors += 1

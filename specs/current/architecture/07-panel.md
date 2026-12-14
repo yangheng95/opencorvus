@@ -5282,6 +5282,15 @@ operation counts. Deferred transport retains the same small fact before optional
 metadata, within the existing state budget. Result bodies still follow the actual
 call lifecycle, retaining complete output, attachments and browser evidence;
 execution errors do not fabricate a ToolFailureCause or change Task/Mission state.
+The native `browser_act` and `computer_act` producers return a completed
+receipt even when the batch stops partway through. Their boolean
+`metadata.ok` determines execution success. An explicit failed step identifies
+the zero-based index and code. Browser cancellation, human takeover and
+desktop control revocation count as cancellations. Other failed batches
+count as errors in both the operation group and session diagnostics. The
+bounded conversation identity carries these facts when the body is deferred.
+Headers localize the operation and display step numbers starting at one.
+The original result, successful prefix and attachments stay readable.
 Question summaries localize the actual request's question count and retain an
 explicit expired outcome from its result metadata. Completed patch summaries
 identify the original target path for one file, or the distinct recorded target

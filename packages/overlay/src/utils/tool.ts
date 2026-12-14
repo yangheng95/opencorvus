@@ -615,6 +615,76 @@ export function readToolResultSummary(metadata: unknown): string | undefined {
  * @param state Tool state object (from part.state)
  * @param base Active working directory (for path shortening)
  */
+function nativeToolDetail(name: string, input: Record<string, any>, state: Record<string, any>): string | undefined {
+  const browser = state.metadata?.browser
+  const computer = state.metadata?.computer
+  switch (name) {
+    case "browser_session":
+      switch (input.action) {
+        case "open": return browser?.mode === "isolated" ? t("tool.native.browser_open_isolated") : t("tool.native.browser_open")
+        case "tabs": return t("tool.native.browser_tabs")
+        case "select": return t("tool.native.browser_select")
+        case "new_tab": return t("tool.native.browser_new_tab")
+        case "close": return input.tab_id ? t("tool.native.browser_close_tab") : t("tool.native.browser_close")
+        case "status": return t("tool.native.browser_status")
+        case "storage":
+          if (input.storage_op === "import") return t("tool.native.browser_import")
+          if (input.storage_op === "export") return t("tool.native.browser_export")
+          break
+      }
+      return t("browser.live.session")
+    case "browser_observe":
+      if (browser?.snapshotStatus === "target_missing") return t("tool.native.page_missing")
+      switch (input.mode) {
+        case "text": return t("tool.native.page_text")
+        case "diagnostics": return t("tool.native.page_diagnostics")
+        case "perf": return t("tool.native.page_perf")
+        case "webmcp": return t("tool.native.page_webmcp")
+        default: return t("tool.native.page_snapshot")
+      }
+    case "browser_eval":
+      return input.read_only === false ? t("tool.native.page_eval") : t("tool.native.page_eval_read")
+    case "computer_session":
+      switch (input.action) {
+        case "attach": return t("tool.native.desktop_attach")
+        case "status": return t("tool.native.desktop_status")
+        case "health": return t("tool.native.desktop_health")
+        case "destroy": return t("computer.control.closed")
+        case "escalate_desktop": return t("tool.native.desktop_escalate")
+      }
+      return t("computer.control.computer")
+    case "computer_discover": {
+      if (input.action === "desktop_tree") return t("tool.native.desktop_tree")
+      const apps = input.action === "list_apps"
+      const count = apps ? computer?.appCount : computer?.windowCount
+      const label = apps ? t("tool.native.desktop_apps") : t("tool.native.desktop_windows")
+      return Number.isSafeInteger(count) ? [label, count.toLocaleString(localeTag())].join(t("card.meta_separator")) : label
+    }
+    case "computer_observe":
+      switch (input.mode) {
+        case "desktop": return t("tool.native.desktop_screen")
+        case "zoom": return t("tool.native.desktop_zoom")
+        default: return t("tool.native.desktop_window")
+      }
+    case "browser_act":
+    case "computer_act": {
+      const receipt = conversationToolIdentity(name, input, state.metadata, state.output)
+      if (receipt?.kind !== "native_action") return
+      if (!receipt.ok) {
+        const errorName = name === "browser_act" ? "BrowserUseError" : "ComputerUseError"
+        const cause = nativeFailureText(errorName, receipt.code)?.headline ?? t("tool.native.batch_failed")
+        if (receipt.index === undefined) return cause
+        const step = (receipt.index + 1).toLocaleString(localeTag())
+        return [t("tool.native.batch_step", { step }), cause].join(t("card.meta_separator"))
+      }
+      if (computer?.observeError) return t("tool.native.readback_error")
+      if (!Array.isArray(input.actions)) return toolStatusLabel("completed")
+      const count = input.actions.length
+      return tc("tool.native.batch_completed", count, { count: count.toLocaleString(localeTag()) })
+    }
+  }
+}
+
 export function displayToolDetail(name: string, input: any, state: any, base = ""): string {
   const safeInput = record(input) ? input : {}
   const safeState = record(state) ? state : {}
@@ -637,6 +707,10 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
+  if (status === "completed") {
+    const native = nativeToolDetail(name, safeInput, safeState)
+    if (native) return native
+  }
   if (n === "delegateagent") {
     if (status === "cancelled") return statusLabel
     const instruction = singleLine(firstNonEmptyString(safeInput.instruction))
@@ -949,7 +1023,7 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
   const facts = record(state) ? state as Record<string, unknown> : {}
   const callStatus = normalizeToolStatus(facts.status)
   const status = callStatus === "completed"
-    ? toolExecutionStatus({ status: callStatus, metadata: facts.metadata })
+    ? toolExecutionStatus({ status: callStatus, metadata: facts.metadata, output: facts.output }, toolName)
     : callStatus === "error"
       ? toolExecutionStatus({ status: callStatus, failure: ToolFailureCause.safeParse(facts.failure).data })
       : callStatus

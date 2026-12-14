@@ -48,9 +48,17 @@ export type ToolFailureCause = z.infer<typeof ToolFailureCause>
 
 /** Classify the execution without changing the stored protocol result or its output. */
 export function toolExecutionStatus(
-  state: { status: "completed"; metadata?: unknown } | { status: "error"; failure: ToolFailureCause | undefined },
+  state: { status: "completed"; metadata?: unknown; output?: unknown } | { status: "error"; failure: ToolFailureCause | undefined },
+  tool?: string,
 ): "completed" | "error" | "cancelled" | "skipped" {
-  if (state.status === "completed") return mcpToolResultMetadata(state.metadata)?.is_error ? "error" : "completed"
+  if (state.status === "completed") {
+    if (mcpToolResultMetadata(state.metadata)?.is_error) return "error"
+    const receipt = nativeActionIdentity(tool, state.metadata, state.output)
+    if (!receipt || receipt.ok) return "completed"
+    if (tool === "browser_act" && (receipt.code === "BROWSER_HUMAN_TAKEOVER" || receipt.code === "BROWSER_REQUEST_CANCELLED")) return "cancelled"
+    if (tool === "computer_act" && receipt.code === "COMPUTER_RUN_REVOKED") return "cancelled"
+    return "error"
+  }
   if (state.failure?.kind === "repeated-tool-call-warning" && state.failure.name === "RepeatedToolCallSoftWarningError") {
     return "skipped"
   }
@@ -738,6 +746,7 @@ function scheduleToolAction(value: unknown): value is ConversationScheduleAction
 
 /** Finite identity facts survive omission of large Tool result bodies. */
 export type ConversationToolIdentity =
+  | { kind: "native_action"; ok: boolean; index?: number; code?: string }
   | { kind: "question"; count: number; status?: "answered" | "expired" }
   | { kind: "patch"; count: number; path?: string }
   | { kind: "mcp"; ref: string }
@@ -754,6 +763,36 @@ function boundedIdentityText(value: unknown): value is string {
   )
 }
 
+// Both native action producers return an ordered receipt before any optional
+// accessibility tree. Keep its execution outcome independent of RPC completion.
+function nativeActionIdentity(
+  tool: string | undefined,
+  metadata: unknown,
+  output: unknown,
+): Extract<ConversationToolIdentity, { kind: "native_action" }> | undefined {
+  if ((tool !== "browser_act" && tool !== "computer_act") || !toolIdentityRecord(metadata)) return
+  const deferred = conversationDeferredToolState(metadata)
+  const facts = deferred ? metadata[CONVERSATION_TOOL_IDENTITY_METADATA_KEY] : metadata
+  if (!toolIdentityRecord(facts) || (deferred && facts.kind !== "native_action") || typeof facts.ok !== "boolean") return
+  if (facts.ok) return { kind: "native_action", ok: true }
+
+  let failure: unknown = deferred ? facts : undefined
+  if (!deferred && typeof output === "string") {
+    const end = output.indexOf("\n\n")
+    try {
+      const receipt: unknown = JSON.parse(end < 0 ? output : output.slice(0, end))
+      if (toolIdentityRecord(receipt) && receipt.ok === false) failure = receipt.failed_action
+    } catch {
+      // Truncation can remove the step details. The producer's outcome survives.
+    }
+  }
+  if (toolIdentityRecord(failure) && typeof failure.index === "number" && Number.isSafeInteger(failure.index) &&
+      failure.index >= 0 && boundedIdentityText(failure.code)) {
+    return { kind: "native_action", ok: false, index: failure.index, code: failure.code }
+  }
+  return { kind: "native_action", ok: false }
+}
+
 function capabilitySearchIdentity(returned: unknown, active: unknown): ConversationToolIdentity | undefined {
   if (typeof returned !== "number" || !Number.isSafeInteger(returned) || returned < 0 ||
     typeof active !== "number" || !Number.isSafeInteger(active) || active < 0) return undefined
@@ -768,6 +807,8 @@ export function conversationToolIdentity(
   output?: unknown,
 ): ConversationToolIdentity | undefined {
   const meta = toolIdentityRecord(metadata) ? metadata : {}
+  const native = nativeActionIdentity(tool, meta, output)
+  if (native) return native
   if (conversationDeferredToolState(meta)) {
     const value = meta[CONVERSATION_TOOL_IDENTITY_METADATA_KEY]
     if (!toolIdentityRecord(value)) return undefined

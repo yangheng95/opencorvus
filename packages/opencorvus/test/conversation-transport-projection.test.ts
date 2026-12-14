@@ -7,6 +7,7 @@ import {
   conversationToolIdentity,
   conversationToolFileChanges,
   mcpToolResultMetadata,
+  toolExecutionStatus,
 } from "@opencorvus-ai/transport-protocol"
 import {
   conversationTransportEventDisposition,
@@ -149,6 +150,55 @@ test("deferred results retain complete occurrence-specific attachment references
       attachments,
     })
     expect(Buffer.byteLength(JSON.stringify(projected.state))).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)
+  }
+})
+
+test.each([
+  { tool: "browser_act", code: "BROWSER_OPERATION_TIMEOUT", status: "error" },
+  { tool: "browser_act", code: "BROWSER_HUMAN_TAKEOVER", status: "cancelled" },
+  { tool: "browser_act", code: "BROWSER_REQUEST_CANCELLED", status: "cancelled" },
+  { tool: "computer_act", code: "COMPUTER_RUN_REVOKED", status: "cancelled" },
+  { tool: "computer_act", code: "COMPUTER_BACKEND_ERROR", status: "error" },
+])("native action receipts retain execution status and step in live and historical projections: %j", ({ tool, code, status }) => {
+  for (const large of [false, true]) {
+    const header = { ok: false, completed_actions: [{ index: 0, kind: "click" }], failed_action: { index: 1, code } }
+    const output = JSON.stringify(header, null, 2) + (large ? "\n\n" + "observed data\n".repeat(2000) : "")
+    const part = completedTool({
+      id: "prt_native_receipt", tool, output, input: { actions: [{ kind: "click" }, { kind: "click" }] },
+      metadata: { ok: false, detail: large ? "data".repeat(1000) : "result" },
+    })
+    for (const projected of [part, ...projectedTools(part)]) {
+      const state = projected.state
+      if (state.status !== "completed") throw new Error("Expected a returned tool receipt")
+      expect(toolExecutionStatus(state, tool)).toBe(status)
+      expect(conversationToolIdentity(tool, state.input, state.metadata, state.output))
+        .toEqual({ kind: "native_action", ok: false, index: 1, code })
+      if (projected !== part) {
+        expect(Buffer.byteLength(JSON.stringify(state))).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)
+      }
+    }
+    expect(part.state).toMatchObject({ status: "completed", output })
+  }
+})
+
+test("ordinary tool results and completed native actions retain their reported status", () => {
+  expect(toolExecutionStatus({ status: "completed", metadata: { ok: false } }, "read")).toBe("completed")
+  expect(toolExecutionStatus({ status: "completed", metadata: { ok: true } }, "computer_act")).toBe("completed")
+  expect(toolExecutionStatus({ status: "completed", metadata: { ok: true } }, "browser_act")).toBe("completed")
+})
+
+test.each([
+  { tool: "browser_session", fields: { action: "close", tab_id: "tab-original" } },
+  { tool: "browser_session", fields: { action: "storage", storage_op: "import" } },
+  { tool: "browser_observe", fields: { mode: "text" } },
+  { tool: "browser_eval", fields: { read_only: false } },
+  { tool: "computer_observe", fields: { mode: "zoom" } },
+])("deferred native titles retain their operation fields: %j", ({ tool, fields }) => {
+  const part = completedTool({
+    id: "prt_deferred_operation", tool, input: { ...fields, detail: "x".repeat(20000) }, output: "{}",
+  })
+  for (const projected of projectedTools(part)) {
+    expect(projected.state.input).toEqual(fields)
   }
 })
 
