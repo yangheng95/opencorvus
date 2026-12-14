@@ -20,11 +20,11 @@ type LatestToolProgressSnapshot = {
   metadata: Record<string, unknown> | null
 }
 
-function assembleToolPart(input: {
-  row: typeof ToolPartRequestTable.$inferSelect
+export function assembleToolPart(input: {
+  row: Pick<typeof ToolPartRequestTable.$inferSelect, "id" | "message_id">
   request: ToolRequestPartData
   sessionID: string
-  outcome?: typeof ToolPartOutcomeTable.$inferSelect
+  outcome?: Pick<typeof ToolPartOutcomeTable.$inferSelect, "data">
   progress?: LatestToolProgressSnapshot
   output?: string
 }): Message.ToolPart {

@@ -4,6 +4,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
+import { SessionEventLog } from "@/session/event-log"
 import { MessageStore } from "@/session/message-store"
 import { SessionCompaction } from "@/session/compaction"
 import { CompactionCoverage } from "@/session/compaction-coverage"
@@ -134,6 +135,23 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
             expect(SessionControl.get(control.id)).toMatchObject({ status: "consumed" })
             return SessionControl.get(control.id)!.payload.result_summary_message_id as string
           }
+          const replay = async (sessionID: string, checkRollback = false) => {
+            const target = await Session.create({ kind: "assistant", title: "Imported open execution" })
+            const jsonl = SessionEventLog.exportJsonl(sessionID)
+            if (checkRollback) {
+              const lines = jsonl.split("\n")
+              const first = JSON.parse(lines[0]!)
+              const messages = first.payload._rollout_hydration.messages as { parts: { data: Message.Part }[] }[]
+              const marker = messages.flatMap((m) => m.parts).map((p) => p.data).find((p) => p.type === "compaction")!
+              marker.covered_parts![0]!.parts[0]!.partID = Identifier.ascending("part")
+              lines[0] = JSON.stringify(first)
+              expect(() => SessionEventLog.importJsonl(target.id, lines.join("\n"))).toThrow(CompactionCoverage.IntegrityError)
+            }
+            const records = SessionEventLog.importJsonl(target.id, jsonl)
+            expect(records[0]?.seq).toBe(1)
+            Database.close()
+            return Message.filterCompacted(MessageStore.stream(target.id))
+          }
           const summaryID = await compact()
           const afterPartID = Identifier.ascending("part")
           const callID = "call_after_checkpoint"
@@ -203,6 +221,9 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
               }),
             ]),
           )
+          const replayed = await replay(session.id, completed && kind === "assistant")
+          const model = await Provider.getModel(target.providerID, target.modelID)
+          expect(await Message.toModelMessages(replayed, model)).toEqual(modelInput)
           if (completed) {
             expect(requests).toHaveLength(1)
             return
@@ -245,6 +266,10 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
               }),
             ]),
           )
+
+          const replayedSettled = await replay(session.id)
+          expect(replayedSettled.at(-1)!.parts.map((part) => part.type === "tool" && part.callID))
+            .toEqual(["call_pending_at_checkpoint", callID])
 
           const originalText = before.parts.find((part) => part.type === "text")!
           const changedText = originalText.text + " Late streaming text TRACE-UPDATED-TEXT-812."
@@ -312,6 +337,7 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
             ...active,
             finish: "error",
             time: { ...active.time, completed: Date.now() },
+            failureOccurrence: { session_id: session.id, assistant_message_id: active.id, error_name: "APIError" },
             error: {
               name: "APIError",
               data: { message: "Late provider failure TRACE-LATE-FAILURE-921", isRetryable: false },
@@ -332,6 +358,20 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
           )
           expect(JSON.stringify(copiedModelInput)).toContain("TRACE-LATE-FAILURE-921")
           expect(copiedActive.info).toMatchObject({ error: { name: "APIError" }, finish: "error" })
+          const replayedCopy = await replay(copy.id)
+          const imported = replayedCopy.at(-1)!
+          const failure = Message.Assistant.parse(imported.info)
+          expect(failure.failureOccurrence).toEqual({
+            session_id: failure.sessionID, assistant_message_id: failure.id, error_name: "APIError",
+          })
+          expect(imported.parts).toEqual([
+            expect.objectContaining({ type: "text", text: expect.stringContaining("TRACE-ROUND-3-17031") }),
+          ])
+          expect(failure.copySources).toContainEqual({
+            partID: imported.parts[0]!.id,
+            sources: [expect.objectContaining({ sessionID: session.id, messageID: active.id })],
+          })
+          expect(JSON.stringify(await Message.toModelMessages(replayedCopy, model))).toContain("TRACE-LATE-FAILURE-921")
           const completedCheckpoint = await compact()
           const finalProjection = await Message.filterCompacted(MessageStore.stream(session.id))
           const finalModelInput = await Message.toModelMessages(
@@ -339,6 +379,7 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
             await Provider.getModel(target.providerID, target.modelID),
           )
           expect(finalModelInput).toEqual([modelInput[0], modelInput[1]])
+          expect(await Message.toModelMessages(await replay(session.id), model)).toEqual(finalModelInput)
           expect((await MessageStore.get({ sessionID: session.id, messageID: active.id })).info).toMatchObject({
             error: { name: "APIError", data: { message: "Late provider failure TRACE-LATE-FAILURE-921" } },
           })
