@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { SessionInboxEventTable, SessionInboxItemTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
@@ -9,6 +9,7 @@ import { Instance } from "@/project/instance"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Session, SessionStatus } from "@/session"
 import { settleInboxOnLoopExit } from "@/session/conversation-turn-adapter"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -134,48 +135,101 @@ test("compound queue changes return the exact committed order and preserve origi
   })
 })
 
-test("an owner change during preparation returns the original batch for the successor", async () => {
+async function withInboxModel(run: (model: SessionInbox.ModelSelection) => Promise<void>) {
   await using project = await memoryProject()
   const provider = startControlledStreamingProvider()
   const model = { providerID: "inbox-claim-test", modelID: "controlled-chat" }
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Transfer during admission" })
-        const sessionID = session.id
-        const enqueue = (text: string) => SessionInbox.enqueue({
-          sessionID, model, lane: "next_step", parts: [{ type: "text", text }],
-        }).item.id
-        const ids = [enqueue("first correction"), enqueue("second correction")]
-        using previous = holdPromptOwner(sessionID)
-        const inflight = claimAndAdmitSessionInbox({
-          session, target: "next_step", ownerGeneration: previous.generation, abort: new AbortController().signal,
-        })
-        expect(SessionInbox.state(sessionID).activeClaim?.items.map((item) => item.id)).toEqual(ids)
-        using successor = holdPromptOwner(sessionID)
-        await expect(inflight).rejects.toMatchObject({ name: "SessionPromptGenerationLostError", sessionID })
-        expect(() => SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: previous.generation }))
-          .toThrow(SessionPromptOwner.GenerationLostError)
-        expect(SessionInbox.state(sessionID).nextTurn.map((item) => item.id)).toEqual(ids)
-
-        const admitted = []
-        for (const id of ids) {
-          const result = await claimAndAdmitSessionInbox({
-            session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
-          })
-          expect(result?.claim.items.map((item) => item.id)).toEqual([id])
-          admitted.push(result!.messages[0]!.info.id)
-        }
-        const messages = await Session.messages({ sessionID })
-        expect(messages.map((item) => item.info.id)).toEqual(admitted)
-        expect(messages.map((item) => item.info.role === "user" && item.info.extra?.sessionInboxItemID)).toEqual(ids)
-      },
-    })
+    await Instance.provide({ directory: project.path, fn: () => run(model) })
   } finally {
     provider.server.stop(true)
   }
+}
+
+test("an owner change during preparation returns the original batch for the successor", async () => {
+  await withInboxModel(async (model) => {
+    const session = await Session.create({ kind: "assistant", title: "Transfer during admission" })
+    const sessionID = session.id
+    const enqueue = (text: string) => SessionInbox.enqueue({
+      sessionID, model, lane: "next_step", parts: [{ type: "text", text }],
+    }).item.id
+    const ids = [enqueue("first correction"), enqueue("second correction")]
+    using previous = holdPromptOwner(sessionID)
+    const inflight = claimAndAdmitSessionInbox({
+      session, target: "next_step", ownerGeneration: previous.generation, abort: new AbortController().signal,
+    })
+    expect(SessionInbox.state(sessionID).activeClaim?.items.map((item) => item.id)).toEqual(ids)
+    using successor = holdPromptOwner(sessionID)
+    await expect(inflight).rejects.toMatchObject({ name: "SessionPromptGenerationLostError", sessionID })
+    expect(() => SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: previous.generation }))
+      .toThrow(SessionPromptOwner.GenerationLostError)
+    expect(SessionInbox.state(sessionID).nextTurn.map((item) => item.id)).toEqual(ids)
+
+    const admitted = []
+    for (const id of ids) {
+      const result = await claimAndAdmitSessionInbox({
+        session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
+      })
+      expect(result?.claim.items.map((item) => item.id)).toEqual([id])
+      admitted.push(result!.messages[0]!.info.id)
+    }
+    const messages = await Session.messages({ sessionID })
+    expect(messages.map((item) => item.info.id)).toEqual(admitted)
+    expect(messages.map((item) => item.info.role === "user" && item.info.extra?.sessionInboxItemID)).toEqual(ids)
+  })
+})
+
+test("interrupt clears the in-flight batch and preserves a new input received while stopping", async () => {
+  await withInboxModel(async (model) => {
+    const session = await Session.create({ kind: "assistant", title: "Stop and clear" })
+    const sessionID = session.id
+    const enqueue = (text: string, lane: SessionInbox.Lane) =>
+      SessionInbox.enqueue({ sessionID, model, lane, parts: [{ type: "text", text }] }).item.id
+    const earlier = [enqueue("steer A", "next_step"), enqueue("steer B", "next_step"), enqueue("later", "next_turn")]
+    const owner = SessionPromptState.start(sessionID, session.directory)!
+    const pending = claimAndAdmitSessionInbox({
+      session, ownerGeneration: SessionPromptOwner.current(sessionID)!.generation, target: "next_step", abort: owner,
+    }).catch((error) => error.name).finally(() => SessionPromptState.finish(sessionID, owner, session.directory))
+    const stopping = SessionHarnessDriver.open(sessionID).submit({ type: "interrupt", clearInbox: true })
+    const fresh = enqueue("new during release", "next_turn")
+    expect(await pending).toBe("ExecutionCancellationError")
+    expect((await stopping).detail).toMatchObject({ aborted: true, inboxRevision: 7 })
+    expect(SessionInbox.view(sessionID).nextTurn.map((item) => item.id)).toEqual([fresh])
+    const events = Database.use((db) => db.select().from(SessionInboxEventTable)
+      .where(eq(SessionInboxEventTable.session_id, sessionID)).orderBy(SessionInboxEventTable.seq).all())
+    expect(events.slice(-3)).toMatchObject([
+      { kind: "returned" },
+      { kind: "cleared", payload: { itemIDs: earlier } },
+      { kind: "enqueued", payload: { itemID: fresh } },
+    ])
+  })
+})
+
+test("an explicit clear counts stranded inputs and publishes the committed revision", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Clear after owner exit" })
+      const first = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "stranded" }] })
+      {
+        using owner = holdPromptOwner(sessionID)
+        SessionInbox.claim({ sessionID, ownerGeneration: owner.generation, target: "next_turn" })
+      }
+      const views: SessionInbox.View[] = []
+      const unsubscribe = Bus.subscribe(SessionInbox.Event.Updated, ({ properties }) => views.push(properties.view))
+      try {
+        const cleared = SessionInbox.clear({ sessionID, reason: "operator_clear" })
+        expect(cleared).toMatchObject({ removedCount: 1, view: { revision: 4, nextTurn: [], parked: false } })
+        expect(views).toEqual([cleared.view])
+        const retry = SessionInbox.enqueue({ sessionID, requestID: "new", parts: first.item.parts })
+        expect(retry.view.nextTurn.map((item) => item.id)).toEqual([retry.item.id])
+      } finally {
+        unsubscribe()
+      }
+    },
+  })
 })
 
 test("queue events, wakeups and cancellation handoff use the outer commit", async () => {

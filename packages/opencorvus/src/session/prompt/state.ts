@@ -527,6 +527,10 @@ export namespace SessionPromptState {
     }
   }
 
+  export function localOwnerGeneration(sessionID: string, directory: string) {
+    return existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]?.durableOwner.generation
+  }
+
   export function promptPhase(sessionID: string, directory?: string): "absent" | "open" | "closing" {
     const owner = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!owner) return "absent"

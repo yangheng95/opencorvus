@@ -230,7 +230,11 @@ export namespace SessionInboxRunner {
   }): Promise<{ aborted: true; view: SessionInbox.View }> {
     if (input.clearInbox === true) {
       SessionInbox.clearPostCancelWakeLatch(input.session.id)
-      SessionInbox.clear({ sessionID: input.session.id, reason: "abort_clear_inbox" })
+      SessionInbox.clear({
+        sessionID: input.session.id,
+        reason: "abort_clear_inbox",
+        interruptGeneration: SessionPromptState.localOwnerGeneration(input.session.id, input.session.directory),
+      })
     }
     cancelSessionPromptInScope({
       session: input.session,

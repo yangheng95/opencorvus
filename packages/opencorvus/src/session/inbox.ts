@@ -904,10 +904,37 @@ export namespace SessionInbox {
     return result
   }
 
-  export function clear(input: { sessionID: string; reason?: string }): { removedCount: number; view: View } {
+  function reclaimInTransaction(
+    db: Database.TxOrDb,
+    queue: Queue,
+    observed: SessionPromptOwner.ObservedAuthority | undefined,
+    interruptGeneration?: string,
+  ) {
+    const claim = queue.activeClaim
+    if (!claim) return false
+    const interrupted = claim.ownerGeneration === interruptGeneration
+    const owner = SessionPromptOwner.currentInTransaction(db, queue.sessionID)
+    const confirmedDead = observed?.authority.generation === claim.ownerGeneration && observed.observation === "dead_or_reused"
+    if (!interrupted && owner?.generation === claim.ownerGeneration && !confirmedDead) return false
+    appendEvent(db, queue, "returned", {
+      claimID: claim.claimID,
+      reason: interrupted ? "abort_clear_inbox" : "dead_owner_recovery",
+    })
+    return true
+  }
+
+  export function clear(input: {
+    sessionID: string
+    reason?: string
+    interruptGeneration?: string
+  }): { removedCount: number; view: View } {
     const active = isSessionActive(input.sessionID)
+    const observed = SessionPromptOwner.observeCurrent(input.sessionID)
     const result = Database.immediateTransaction((db) => {
       const current = readPositions(db, input.sessionID)
+      // Include this interrupt's unadmitted inputs at the clear boundary.
+      // A later cancellation callback can only return a still-active claim.
+      reclaimInTransaction(db, current, observed, input.interruptGeneration)
       const itemIDs = [...current.nextStep.map((e) => e.id), ...current.nextTurn.map((e) => e.id)]
       if (itemIDs.length === 0) {
         return { removedCount: 0, view: buildViewInTransaction(db, materialize(db, current), active) }
@@ -1018,36 +1045,17 @@ export namespace SessionInbox {
     const claim = membership(sessionID).activeClaim
     if (!claim) return false
     const observedOwner = SessionPromptOwner.observeCurrent(sessionID)
-    const ownerGoneOrDifferent =
-      !observedOwner ||
-      observedOwner.authority.generation !== claim.ownerGeneration ||
-      observedOwner.observation === "dead_or_reused"
-    if (!ownerGoneOrDifferent) return false
+    if (observedOwner?.authority.generation === claim.ownerGeneration && observedOwner.observation !== "dead_or_reused")
+      return false
 
+    const active = isSessionActive(sessionID)
     const recoveredView = Database.immediateTransaction((db) => {
       const current = readPositions(db, sessionID)
-      if (current.activeClaim?.claimID !== claim.claimID) return undefined
-      const currentOwner = SessionPromptOwner.currentInTransaction(db, sessionID)
-      if (
-        currentOwner &&
-        currentOwner.generation === claim.ownerGeneration &&
-        observedOwner?.authority.generation === currentOwner.generation &&
-        observedOwner.observation !== "dead_or_reused"
-      ) {
-        return undefined
-      }
-      appendEvent(db, current, "returned", {
-        claimID: claim.claimID,
-        reason: "dead_owner_recovery",
-      })
-      const stillLive = currentOwner !== undefined && observedOwner?.observation !== "dead_or_reused"
-      return buildViewInTransaction(db, materialize(db, current), stillLive)
+      if (current.activeClaim?.claimID !== claim.claimID || !reclaimInTransaction(db, current, observedOwner)) return
+      return buildViewInTransaction(db, materialize(db, current), active)
     })
-    if (recoveredView) {
-      publishView(recoveredView)
-      return true
-    }
-    return false
+    if (recoveredView) publishView(recoveredView)
+    return Boolean(recoveredView)
   }
 
   /** Re-publish the current view (e.g., when transitioning into parked state after Stop). */
