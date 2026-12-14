@@ -1341,7 +1341,7 @@ rejection 后会 best-effort clear 仍由自己 revision 拥有的 pending state
 Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/extension.ts`，`id: "builtin:browser-use"`）挂载，受声明式 `RuntimeProfileFeatures.browserUse`（`studio-full: true`、`cli-minimal: false`）与 `config.browser.enabled` 门控，已彻底删除遗留 `src/mcp/browser/*`（45 工具伪 MCP 包装）与 `opencorvus mcp browser` CLI 子命令。
 
 - **4 个正交原生工具**（均注册在 `GLOBAL_TOOL_IDS` / `codingGlobal`，默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
-  - `browser_session`（`open` / `tabs` / `new_tab` / `select` / `storage` / `status` / `close`）。无编号的 `status` 只返回本对话的会话编号、模式和控制权，指定 `session_id` 查询具体标签。`close` 指定 `tab_id` 时先验证身份，过期编号返回 `BROWSER_TAB_NOT_FOUND`。只要还有标签就保留会话、所有权和投屏订阅。
+  - `browser_session`（`open` / `tabs` / `new_tab` / `select` / `storage` / `status` / `close`）。无编号的 `status` 列出本对话的会话编号、模式、控制权 `ownership` 和交还后是否还需观察活动页 `fresh_observation_required`。指定 `session_id` 返回同样的控制信息和具体标签，读取期间控制权变化会中断该次查询。标签的 `has_snapshot` 只描述该页的快照。交还后只读后台页不会解除对活动页的观察要求。`close` 指定 `tab_id` 时先验证身份，过期编号返回 `BROWSER_TAB_NOT_FOUND`。只要还有标签就保留会话、所有权和投屏订阅。
     隔离模式下，`open` 的 `viewport` 决定浏览器上下文的默认视口。`new_tab` 继承该值，显式指定的尺寸只作用于本次新标签，并在导航之前生效。两种操作均返回该页的实际视口。连接已有浏览器时保留外部对窗口尺寸的控制。
     仅受管页报告的新子页进入同一会话的标签表，并在列表中提供 `opener_tab_id`。当前选中页的新子页成为选中项，后台页打开子页保留原选择。动作回执保留执行页 `tab_id`，若选择已不同且仍有页面则另报 `active_tab_id`。接管标题、地址和投屏跟随会话的选中页，后台求值只返回目标页结果。关闭会话不枚举或关闭外部上下文的其他页面。
     选中页关闭且剩余多个受管页时，隔离会话按下述原生标签身份确定浏览器选中的页面。关页回执、标签列表、默认读写和投屏共用同一次选择，显式切换、连续关闭或销毁会话使过期结果失效。仅剩一页时直接选中该页。外接模式和原生选择无法唯一确认时，按受管关系选择仍存活的父页，其次为首个剩余页。关闭后台页保留选中项。

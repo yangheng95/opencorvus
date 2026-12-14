@@ -63,6 +63,15 @@ function ownerKeyForSession(sessionID: string): string {
   return `session:${normalized}`
 }
 
+function browserStatus(state: BrowserOwnershipState) {
+  return {
+    session_id: state.sessionId,
+    ...(state.mode && { mode: state.mode }),
+    ownership: state.ownership,
+    fresh_observation_required: state.freshObservationRequired === true,
+  }
+}
+
 async function resolveBrowserConfig(override?: Config.Info): Promise<BrowserUseConfig> {
   const cfg = override ?? (await Config.get().catch(() => ({}) as Config.Info))
   const raw = (cfg as { browser?: unknown }).browser
@@ -125,7 +134,7 @@ export class BrowserUseService {
   ): Promise<BrowserToolExecutionResult> {
     const write = params.action === "close" || params.action === "select" || params.action === "new_tab" ||
       (params.action === "storage" && params.storage_op === "import")
-    const signal = write || (params.session_id && params.action !== "open" && params.action !== "status")
+    let signal = write || (params.session_id && params.action !== "open" && params.action !== "status")
       ? this.host.bindSession(params.session_id ?? "", ownerSessionID, write, options?.signal)
       : options?.signal
     const config = await resolveBrowserConfig(options?.config)
@@ -149,12 +158,9 @@ export class BrowserUseService {
             metadata: { browser: { sessionId: params.session_id, action: "status", found: false } },
           }
         }
+        signal = this.host.bindSession(params.session_id, ownerSessionID, false, options?.signal)
       } else {
-        const sessions = this.host.listSessionsForConversation(ownerSessionID).map(({ sessionId, mode, ownership }) => ({
-          session_id: sessionId,
-          mode,
-          ownership,
-        }))
+        const sessions = this.host.listSessionsForConversation(ownerSessionID).map(browserStatus)
         return {
           title: "Browser session status",
           output: JSON.stringify({ sessions }, null, 2),
@@ -163,13 +169,21 @@ export class BrowserUseService {
       }
     }
 
-    const result = await this.host.request(ownerKey, "session", {
+    let result = await this.host.request(ownerKey, "session", {
       ...params,
       _resolvedMode: resolvedMode,
       ...(config.cdp_endpoint ? { _cdpEndpoint: config.cdp_endpoint } : {}),
       ...(typeof config.headless === "boolean" ? { _headless: config.headless } : {}),
     }, signal)
 
+    if (params.action === "status" && params.session_id) {
+      // Title reads can cross a takeover or a return. Pair the tabs only
+      // with live ownership from the same control period.
+      signal?.throwIfAborted()
+      const state = this.host.getOwnership(params.session_id)
+      if (!state || state.ownerSessionID !== ownerSessionID) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+      result = { ...result, ...browserStatus(state) }
+    }
     if (params.action === "close" && params.session_id && result.closed === true) {
       this.host.unregisterSessionOwnership(params.session_id)
     }

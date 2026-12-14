@@ -452,10 +452,65 @@ describe("Next-Gen Native Browser Use contract", () => {
     expect(result.metadata).toEqual({ browser: { action: "status", count: 2 } })
     expect(JSON.parse(result.output)).toEqual({
       sessions: [
-        { session_id: "bs_a", mode: "isolated", ownership: "agent" },
-        { session_id: "bs_b", mode: "attached_chrome", ownership: "human" },
+        { session_id: "bs_a", mode: "isolated", ownership: "agent", fresh_observation_required: false },
+        { session_id: "bs_b", mode: "attached_chrome", ownership: "human", fresh_observation_required: false },
       ],
     })
+    await host.dispose()
+  })
+
+  test("targeted and listed status reflect the same handoff until the active page is observed", async () => {
+    const pages = { active_tab_id: "selected", tabs: [{ tab_id: "selected", active: true, has_snapshot: false }] }
+    const host = new class extends BrowserRuntimeHost {
+      override async request(_owner: string, method: string, params: Record<string, unknown> = {}) {
+        if (method === "sync_selection") return {}
+        if (method === "observe") return {
+          session_id: "bs_a", tab_id: params.tab_id, active: params.tab_id === "selected",
+          url: "https://example.org", origin: "https://example.org", text_status: "read", text: "Ready", truncated: false,
+        }
+        return { session_id: "bs_a", mode: "isolated", ...pages }
+      }
+    }()
+    const service = new BrowserUseService(host)
+    host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
+    const status = async (session_id?: string) =>
+      JSON.parse((await service.session("owner", { action: "status", session_id }, { config: {} })).output)
+    const observe = (tab_id: string) => service.observe("owner",
+      BrowserObserveParamsSchema.parse({ session_id: "bs_a", mode: "text", tab_id }), { config: {} })
+    const agent = { session_id: "bs_a", mode: "isolated", ownership: "agent", fresh_observation_required: false }
+    const human = { ...agent, ownership: "human" }
+    const returned = { ...agent, fresh_observation_required: true }
+    await service.takeover("bs_a")
+    expect(await status("bs_a")).toEqual({ ...human, ...pages })
+    expect(await status()).toEqual({ sessions: [human] })
+    await service.returnControl("bs_a")
+    expect(await status("bs_a")).toEqual({ ...returned, ...pages })
+    await observe("background")
+    expect(await status()).toEqual({ sessions: [returned] })
+    await observe("selected")
+    expect(await status("bs_a")).toEqual({ ...agent, ...pages })
+    expect(await status()).toEqual({ sessions: [agent] })
+    host.unregisterSessionOwnership("bs_a")
+    expect(await status("bs_a")).toEqual({ session_id: "bs_a", found: false, sessions: [] })
+    await host.dispose()
+  })
+
+  test("a status read overtaken by a handoff reports the original control change", async () => {
+    const started = Promise.withResolvers<void>()
+    const response = Promise.withResolvers<Record<string, unknown>>()
+    const host = new class extends BrowserRuntimeHost {
+      override async request() {
+        started.resolve()
+        return response.promise
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
+    const service = new BrowserUseService(host)
+    const reading = service.session("owner", { action: "status", session_id: "bs_a" }, { config: {} })
+    await started.promise
+    await service.takeover("bs_a")
+    response.resolve({ session_id: "bs_a", active_tab_id: "previous", tabs: [] })
+    await expect(reading).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
     await host.dispose()
   })
 

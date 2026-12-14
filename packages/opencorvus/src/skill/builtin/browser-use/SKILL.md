@@ -10,6 +10,7 @@ Use native Browser tools (`browser_session`, `browser_observe`, `browser_act`, `
 ## Session and identity boundaries
 
 - Call `browser_session(action="open")` to start a session and retain `session_id` and `tab_id`.
+- `browser_session(action="status")` reports control for this conversation's sessions. Include `session_id` for one session and its tabs. While `ownership` is `human`, wait for control to return. If `fresh_observation_required` is true, observe the active tab before acting. Each tab's `has_snapshot` describes only its own references.
 - A link may open a new page. `browser_session(action="tabs")` lists its `opener_tab_id`. An action receipt's `tab_id` identifies the page that ran the action. If the selected tab changed, `active_tab_id` identifies the current selection. Each tab has its own snapshot and references.
 - `isolated` (default) uses a clean ephemeral browser profile with zero user cookies and blocks private/loopback/disallowed schemes unless explicitly configured.
 - `attached_chrome` attaches to the user's running Chrome debugging instance and reuses active login state, creating and closing only tool-owned tabs; `storage` export is forbidden in attached mode.
