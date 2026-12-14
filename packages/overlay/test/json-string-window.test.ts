@@ -19,6 +19,14 @@ describe("JSON string escape decoding in streamed argument prefixes", () => {
     expect(jsonStringWindow(start + 'd\\q', 100).readable).toBe('{"name":"中\\q')
   })
 
+  test("keeps a bounded prefix independent of later escapes and advances to the new tail on release", () => {
+    const prefix = "abcd\\nxyz\\u4e"
+    const more = prefix + "2d\\n1234567890"
+    expect(jsonStringWindow(more, 9, prefix.length)).toEqual({ raw: "\\nxyz\\u4e", readable: "\nxyz\\u4e" })
+    expect(jsonStringWindow(more, 9)).toEqual({ raw: "234567890", readable: "234567890" })
+    expect(jsonStringWindow("ok", 9, prefix.length)).toEqual({ raw: "ok", readable: "ok" })
+  })
+
   test("uses only complete tokens at the left edge, including escaped backslashes", () => {
     const source = "path\\u4e2d\\nabc"
     expect(jsonStringWindow(source, 8)).toEqual({ raw: "e2d\\nabc", readable: "\nabc" })

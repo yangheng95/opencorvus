@@ -4622,7 +4622,11 @@ the currently mounted body, and copy continues to use the complete original valu
 While arguments are arriving, only the expanded input reader projects the
 bounded tail of the current JSON prefix. Readable decodes a single layer of
 complete string escapes, preserving literal backslashes in source code. Raw
-shows the same window as received. Both identify a clipped window. Copy uses
+shows the same window as received. The reader follows arriving input until
+the user scrolls up, navigates back with the keyboard or selects text. The
+existing payload record then holds the prefix end for both formats, retaining
+separate scroll anchors without caching a second copy. A localized action
+resumes following. Both formats identify a partial view. Copy uses
 the complete prefix received at the time of the click, including the portion
 outside the window. Pending input is never interpreted as a committed object.
 Running output and final structured payloads keep their own readers.

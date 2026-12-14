@@ -22,6 +22,7 @@ export type ToolPayloadDisplayState = {
   raw?: boolean
   expanded?: boolean
   limit?: number
+  heldInputEnd?: number
   readingPosition?: { top: number; anchor?: TextReadingAnchor }
   rawReadingPosition?: { top: number; anchor?: TextReadingAnchor }
 }

@@ -247,6 +247,11 @@ export function ToolPayload(props: {
   const raw = createMemo(() => toolPayloadDisplayState(props.stateKey)?.raw ?? false)
   const expanded = createMemo(() => toolPayloadDisplayState(props.stateKey)?.expanded ?? false)
   const contentVisible = () => !props.collapsed || expanded()
+  const liveInput = () => props.live === "input"
+  const heldEnd = createMemo(() => liveInput() ? toolPayloadDisplayState(props.stateKey)?.heldInputEnd : undefined)
+  const followInput = () => setToolPayloadDisplayState(props.stateKey, {
+    heldInputEnd: undefined, readingPosition: undefined, rawReadingPosition: undefined,
+  })
   const [content, setContent] = createSignal<HTMLDivElement>()
   createEffect(on([content, () => props.stateKey, raw, expanded, () => props.live], ([element, stateKey, raw, expanded, live]) => {
     if (!element || (expanded && !live)) return
@@ -257,8 +262,9 @@ export function ToolPayload(props: {
     const visible = () => element.isConnected && element.clientHeight > 0 && !element.closest("[hidden], [inert]")
     let restoring = true
     let width = element.clientWidth
+    const following = () => live === "input" && heldEnd() === undefined
     const read = () => {
-      if (restoring || !current() || !visible() || element.clientWidth !== width) return
+      if (restoring || following() || !current() || !visible() || element.clientWidth !== width) return
       setToolPayloadDisplayState(stateKey, { [field]: {
         top: element.scrollTop,
         anchor: captureTextReadingAnchor(element, element.getBoundingClientRect(), position()?.anchor),
@@ -267,7 +273,9 @@ export function ToolPayload(props: {
     const restore = createAnimationFrameScheduler(() => {
       if (!current() || !visible()) return
       const saved = position()
-      element.scrollTop = saved?.anchor ? resolveTextReadingTop(element, saved.anchor) ?? saved.top : saved?.top ?? 0
+      element.scrollTop = following()
+        ? element.scrollHeight
+        : saved?.anchor ? resolveTextReadingTop(element, saved.anchor) ?? saved.top : saved?.top ?? 0
       width = element.clientWidth
       restoring = false
       read()
@@ -277,10 +285,23 @@ export function ToolPayload(props: {
       restoring = true
       restore.schedule()
     })
-    const takeOver = () => {
+    const takeOver = (event: WheelEvent | PointerEvent | KeyboardEvent) => {
+      const hold = following()
+      if (hold) {
+        if ("deltaY" in event && event.deltaY >= 0) return
+        if ("key" in event && !["ArrowUp", "PageUp", "Home"].includes(event.key)) return
+        if (!current() || !visible()) return
+        setToolPayloadDisplayState(stateKey, { heldInputEnd: props.value.length })
+      }
       restoring = false
       restore.cancel()
       width = element.clientWidth
+      if (hold) read()
+    }
+    if (live === "input") {
+      createEffect(on(() => following() ? props.value.length : undefined, (length) => {
+        if (length !== undefined) restore.schedule()
+      }))
     }
     observer.observe(element)
     element.addEventListener("scroll", read)
@@ -299,7 +320,6 @@ export function ToolPayload(props: {
   }))
   const formatLabel = () => t(raw() ? "tool.readable_payload" : "tool.raw_payload", { label: props.label })
   const expansionLabel = () => t(expanded() ? "tool.collapse_payload" : "tool.expand_payload", { label: props.label })
-  const liveInput = () => props.live === "input"
   const hasReadableText = () => liveInput() || props.readableText !== undefined
   const clipboard = createClipboardCopy({
     text: () => props.value,
@@ -323,7 +343,7 @@ export function ToolPayload(props: {
   })
   const displayedText = () => {
     if (!liveInput()) return raw() ? props.value : props.readableText ?? props.value
-    const text = jsonStringWindow(props.value, STREAMING_ACTIVE_TEXT_LIMIT)
+    const text = jsonStringWindow(props.value, STREAMING_ACTIVE_TEXT_LIMIT, heldEnd())
     return raw() ? text.raw : stripAnsi(text.readable)
   }
   return (
@@ -336,6 +356,11 @@ export function ToolPayload(props: {
     >
       <div class="msg-tool-payload__toolbar">
         <span id={`${id}-label`} class="msg-tool-payload__label">{props.label}</span>
+        <Show when={contentVisible() && heldEnd() !== undefined}>
+          <Button variant="outline" tone="neutral" size="mini" aria-controls={`${id}-content`} onClick={followInput}>
+            {t("tool.follow_input")}
+          </Button>
+        </Show>
         <Show when={parsed() || hasReadableText()}>
           <Button
             variant="outline"
@@ -381,7 +406,7 @@ export function ToolPayload(props: {
       </Show>
       {props.children}
       <Show when={contentVisible()}>
-        <Show when={liveInput() && props.value.length > STREAMING_ACTIVE_TEXT_LIMIT}>
+        <Show when={liveInput() && (heldEnd() !== undefined || props.value.length > STREAMING_ACTIVE_TEXT_LIMIT)}>
           <div class="msg-tool-state">{t("tool.input_tail")}</div>
         </Show>
         <div

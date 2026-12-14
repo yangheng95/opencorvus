@@ -2,7 +2,9 @@
 // escape tokens once. Never repair the document or manufacture a value.
 const escapeToken = /\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/g
 
-export function jsonStringWindow(source: string, limit: number): { raw: string; readable: string } {
+export function jsonStringWindow(input: string, limit: number, end = input.length): { raw: string; readable: string } {
+  // A fixed end refers to the received prefix, including any unfinished escape.
+  const source = input.slice(0, end)
   const start = Math.max(0, source.length - limit)
   const raw = source.slice(start)
   // An escape spans at most six code units. If the cut intersects one,
