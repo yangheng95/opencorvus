@@ -218,6 +218,84 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     await resetMemoryDatabase()
   })
 
+  test("a tool-only step leaves room for the originating request alongside its answer", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        using drain = Bus.TestHooks.suppressAutomaticDurableDrain()
+        const session = await Session.create({ kind: "assistant", title: "Temporary comparison" })
+        const request = (text: string, time: number) => userMessage(session.id, text, time,
+          ProjectMemory.userInputExtra({ surface: "test.prompt", literalText: text }))
+        const start = request("Compare for this turn only. password=example", 1_000)
+        await Session.persistMessage({
+          info: start.info,
+          parts: [...start.parts, {
+            id: Identifier.ascending("part"), sessionID: session.id, messageID: start.info.id,
+            type: "file", mime: "text/csv", filename: "counts.csv", url: "file:///private/counts.csv",
+          }],
+        })
+        const step = assistantMessage(session.id, "", 2_000, start.info.id)
+        await Session.persistMessage({ info: { ...step.info, finish: "tool-calls" }, parts: [] })
+        const result = assistantMessage(session.id, "The two samples agree.", 3_000, start.info.id)
+        await Session.persistMessage(result)
+        const next = request("Now review the invoice.", 4_000)
+        await Session.persistMessage(next)
+        await Session.persistMessage(next)
+        const entries = ProjectMemory.pending(Instance.project.id)
+        expect(entries.map((entry) => entry.occurrenceID)).toEqual([start.info.id, next.info.id])
+        expect(entries[1]!.context).toMatchObject([
+          {
+            messageID: start.info.id, role: "user", text: "Compare for this turn only. password=<redacted>",
+            attachments: [{ filename: "counts.csv", mime: "text/csv", reference: "<external-reference-omitted>" }],
+          },
+          { messageID: result.info.id, role: "assistant", text: "The two samples agree." },
+        ])
+      },
+    })
+  })
+
+  test("direct replies preserve authored context and the two evidence slots in chronological order", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        using drain = Bus.TestHooks.suppressAutomaticDurableDrain()
+        const session = await Session.create({ kind: "assistant", title: "Project handoff" })
+        const start = userMessage(session.id, "Carry the decision forward.", 1_000,
+          ProjectMemory.userInputExtra({ surface: "test.prompt", literalText: "Carry the decision forward." }))
+        await Session.persistMessage(start)
+        const first = assistantMessage(session.id, "Reviewed the invoice.", 2_000, start.info.id)
+        const second = assistantMessage(session.id, "Confirm the recipient.", 3_000, start.info.id)
+        await Session.persistMessage(first)
+        await Session.persistMessage(second)
+        const capture = (occurrenceID: string, timeCreated: number) => {
+          Database.transaction((db) => ProjectMemory.captureOccurrenceInTransaction(db, {
+            occurrenceKind: "interaction_reply", occurrenceID, projectID: Instance.project.id, sessionID: session.id,
+            surface: "test.reply", timeCreated, text: "Accounting",
+          }))
+          return ProjectMemory.pending(Instance.project.id).find((entry) => entry.occurrenceID === occurrenceID)!
+            .context.map((item) => item.messageID)
+        }
+        expect(capture("reply-first", 4_000)).toEqual([first.info.id, second.info.id])
+        const action = assistantMessage(session.id, "", 5_000, start.info.id)
+        await Session.persistMessage({ info: { ...action.info, finish: "tool-calls" }, parts: [] })
+        expect(capture("reply-second", 6_000)).toEqual([start.info.id, second.info.id])
+        const another = assistantMessage(session.id, "", 7_000, start.info.id)
+        await Session.persistMessage({ info: { ...another.info, finish: "tool-calls" }, parts: [] })
+        expect(capture("reply-third", 8_000)).toEqual([start.info.id, another.info.id])
+        const followup = userMessage(session.id, "Follow up", 9_000,
+          ProjectMemory.userInputExtra({ surface: "test.prompt", literalText: "Follow up" }))
+        await Session.persistMessage(followup)
+        const current = assistantMessage(session.id, "", 10_000, followup.info.id)
+        await Session.persistMessage({ info: { ...current.info, finish: "tool-calls" }, parts: [] })
+        const late = assistantMessage(session.id, "Final invoice", 11_000, start.info.id)
+        await Session.persistMessage(late)
+        expect(capture("reply-fourth", 12_000)).toEqual([current.info.id, late.info.id])
+      },
+    })
+  })
+
   test("captures trusted turns with two transcript contexts, redaction, replay, rename, and protected access", async () => {
     await using project = await memoryProject()
     await Instance.provide({

@@ -405,16 +405,37 @@ function previousContext(
     .limit(2)
     .all()
     .reverse()
-  return rows.map((row) => {
+  const read = (row: typeof MessageTable.$inferSelect) => {
     const parts = db
       .select()
       .from(PartTable)
       .where(eq(PartTable.message_id, row.id))
       .orderBy(asc(PartTable.time_created), asc(PartTable.id))
       .all()
-    const message = persistedMessage(row, parts)
-    return snapshot(message.info, message.parts, projectID)
-  })
+    return persistedMessage(row, parts)
+  }
+  const messages = rows.map(read)
+  const context = messages.map(({ info, parts }) => snapshot(info, parts, projectID))
+  const [first, last] = messages
+  if (
+    first?.info.role !== "assistant" ||
+    last?.info.role !== "assistant" ||
+    first.info.parentID !== last.info.parentID
+  ) return context
+
+  // A tool loop can occupy both slots with steps from a single request.
+  // A step with no projected text or files can give its slot to that request.
+  const empty = context.findIndex((item) => !item.text.trim() && item.attachments.length === 0)
+  if (empty === -1) return context
+  const parent = db
+    .select()
+    .from(MessageTable)
+    .where(and(eq(MessageTable.id, first.info.parentID), eq(MessageTable.session_id, sessionID)))
+    .get()
+  if (!parent || parent.data.role !== "user" || parent.time_created > rows[0]!.time_created) return context
+  const request = read(parent)
+  if (request.info.role !== "user" || !UserInputProvenance.read(request.info.extra)) return context
+  return [snapshot(request.info, request.parts, projectID), context[empty === 0 ? 1 : 0]!]
 }
 
 function owner(db: Database.TxOrDb, input: { sessionID?: string; taskID?: string; text: string }) {

@@ -587,6 +587,12 @@ remain with the Session's execution participants. The ordered batch and current
 document are the Organizer's evidence, even if later inputs have arrived.
 An input records the request and its preceding context at capture time.
 Preceding message snapshots retain authored text and attachment references.
+When both preceding messages are assistant steps for the same parent input,
+a step with neither projected text nor files yields its slot to the earlier
+trusted user request from that Session. The request comes first, followed by
+the substantive step, or the latest step if both were empty. Two substantive
+messages keep their original order. This selection applies at capture time
+and leaves previously captured evidence intact.
 In one ordered Organizer request, a preceding user snapshot may carry
 `textFromOccurrenceID` in place of a longer identical text already supplied
 by an earlier user input. The Project, Session, message ID, user authorship
