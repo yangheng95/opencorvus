@@ -2,6 +2,8 @@ import { Database, inArray, sql } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
+import { redactToolDiagnosticValue } from "@/tool/diagnostic-value"
+import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
 import { visibleToolResult } from "./tool-result-normalization"
 import {
@@ -18,6 +20,12 @@ const TOOL_PART_QUERY_CHUNK_SIZE = 200
 export type ToolProgressFact = Pick<typeof ToolPartProgressTable.$inferSelect, "title" | "metadata" | "time_created">
 type LatestToolProgressSnapshot = Pick<ToolProgressFact, "title" | "metadata">
 
+/** Progress is a diagnostic, including rows recorded before inline payloads
+ * were removed at admission. Keep immutable history and control identities intact. */
+export function safeToolProgress<T extends LatestToolProgressSnapshot>(fact: T): T {
+  return findNextInlineBase64DataUrl(JSON.stringify(fact)) ? redactToolDiagnosticValue(fact) : fact
+}
+
 export type CopiedToolFacts = {
   request: ToolRequestPartData
   progress: ToolProgressFact[]
@@ -33,7 +41,7 @@ export function toolProgressHistory(db: Database.TxOrDb, requestIDs: readonly st
       .orderBy(ToolPartProgressTable.time_created, ToolPartProgressTable.id).all()
     for (const { request_part_id, title, metadata, time_created } of rows) {
       const bucket = history.get(request_part_id)
-      const fact = { title, metadata, time_created }
+      const fact = safeToolProgress({ title, metadata, time_created })
       if (bucket) bucket.push(fact)
       else history.set(request_part_id, [fact])
     }
@@ -206,10 +214,7 @@ export function projectToolPartsInTransaction(
       } else if (progressRow.metadata && typeof progressRow.metadata === "object") {
         metadata = progressRow.metadata
       }
-      progressByRequestID.set(progressRow.request_part_id, {
-        title: progressRow.title,
-        metadata,
-      })
+      progressByRequestID.set(progressRow.request_part_id, safeToolProgress({ title: progressRow.title, metadata }))
     }
   }
 

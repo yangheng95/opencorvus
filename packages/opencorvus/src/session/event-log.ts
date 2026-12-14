@@ -33,6 +33,7 @@ import {
   assembleToolPart,
   insertCopiedProgress,
   isToolRequestPartData,
+  safeToolProgress,
   toolProgressHistory,
   type ToolProgressFact,
 } from "./tool-part-facts"
@@ -373,7 +374,7 @@ const HydrationMessages = z.array(
         title: z.string().nullable(),
         metadata: z.record(z.string(), z.unknown()).nullable(),
         time_created: z.number().int(),
-      }).refine((row) => row.title !== null || row.metadata !== null))
+      }).refine((row) => row.title !== null || row.metadata !== null).transform(safeToolProgress))
         .refine((rows) => rows.every((row, i) => i === 0 || rows[i - 1]!.time_created <= row.time_created))
         .optional(),
       outcome: HydrationFact.extend({

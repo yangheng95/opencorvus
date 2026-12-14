@@ -88,9 +88,11 @@ import { ConversationHistory } from "@/memory/conversation-history"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import {
   type CopiedToolFacts,
+  assembleToolPart,
   equivalentToolOutcome,
   insertCopiedProgress,
   isToolRequestPartData,
+  safeToolProgress,
   reconcileToolRequestFact,
   projectToolPartInTransaction,
   toolOutcomeData,
@@ -2703,10 +2705,7 @@ export namespace Session {
     input: z.infer<typeof AppendToolProgressInput>,
     beforeWrite?: (db: Database.TxOrDb) => void,
   ) {
-    let publishAfterCommit = Database.hasActiveTransaction()
-    let projected: Message.ToolPart | undefined
-    let orderKey = ""
-    const write = (db: Database.TxOrDb) => {
+    return Database.immediateTransaction((db) => {
       assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
       beforeWrite?.(db)
       const request = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, input.partID)).get()
@@ -2721,22 +2720,16 @@ export namespace Session {
       if (!message || message.sessionID !== input.sessionID) {
         throw new NotFoundError({ message: `Tool request Part not found: ${input.partID}` })
       }
-      const projectRequest = () => {
-        const part = projectToolPartInTransaction(db, request)
-        if (!part) throw new HostProcessingFaultError(`Tool request Part ${input.partID} cannot be projected`)
-        return {
-          ...part,
-          orderKey: timelinePartOrderKey({ id: request.id, timeCreated: request.time_created }),
-        }
-      }
+      const partOrder = timelinePartOrderKey({ id: request.id, timeCreated: request.time_created })
       const outcome = db
         .select({ id: ToolPartOutcomeTable.id })
         .from(ToolPartOutcomeTable)
         .where(eq(ToolPartOutcomeTable.request_part_id, input.partID))
         .get()
       if (outcome) {
-        projected = projectRequest()
-        return false
+        const part = projectToolPartInTransaction(db, request, input.sessionID)
+        if (!part) throw new HostProcessingFaultError(`Tool request Part ${input.partID} cannot be projected`)
+        return { part: { ...part, orderKey: partOrder }, persisted: false }
       }
       const latest = db
         .select()
@@ -2744,35 +2737,28 @@ export namespace Session {
         .where(eq(ToolPartProgressTable.request_part_id, input.partID))
         .orderBy(desc(ToolPartProgressTable.time_created), desc(ToolPartProgressTable.id))
         .get()
-      if (latest && latest.title === input.title && isDeepStrictEqual(latest.metadata ?? undefined, input.metadata)) {
-        projected = projectRequest()
-        return false
+      // Project the actual JSON columns, so omitted fields compare and replay
+      // identically and a running append never needs to re-scan its own history.
+      const snapshot = { title: input.title ?? null, metadata: input.metadata ?? null }
+      const progress = safeToolProgress(JSON.parse(JSON.stringify(snapshot)) as typeof snapshot)
+      const part = {
+        ...assembleToolPart({ row: request, request: request.data, sessionID: input.sessionID, progress }),
+        orderKey: partOrder,
       }
+      if (latest && latest.title === progress.title && isDeepStrictEqual(latest.metadata, progress.metadata)) {
+        return { part, persisted: false }
+      }
+      const id = Identifier.ascending("part")
+      // Readers sort by (time_created, id). A different writer may have
+      // committed in the same millisecond, or the clock may have moved back.
+      const earliest = latest ? latest.time_created + (id > latest.id ? 0 : 1) : request.time_created
       db.insert(ToolPartProgressTable)
-        .values({
-          id: Identifier.ascending("part"),
-          request_part_id: input.partID,
-          title: input.title,
-          metadata: input.metadata,
-          time_created: Date.now(),
-        })
+        .values({ id, request_part_id: input.partID, ...progress, time_created: Math.max(Date.now(), earliest) })
         .run()
-      projected = projectRequest()
-      orderKey = timelineMessageOrderKey({ info: { id: input.messageID, time: { created: message.timeCreated } } })
-      if (publishAfterCommit) {
-        Bus.publishOwnedInTransaction(Message.Event.PartUpdated, { orderKey, part: projected as Message.VisiblePart })
-      }
-      return true
-    }
-    const persisted = Database.immediateTransaction((db) => {
-      publishAfterCommit = true
-      return write(db)
+      const orderKey = timelineMessageOrderKey({ info: { id: input.messageID, time: { created: message.timeCreated } } })
+      Bus.publishOwnedInTransaction(Message.Event.PartUpdated, { orderKey, part })
+      return { part, persisted: true }
     })
-    if (!projected) throw new HostProcessingFaultError(`Tool request Part ${input.partID} cannot be projected`)
-    if (persisted && !publishAfterCommit) {
-      await Bus.publish(Message.Event.PartUpdated, { orderKey, part: projected as Message.VisiblePart })
-    }
-    return { part: projected, persisted }
   }
 
   /** Append a real, durable progress fact for one still-running Tool request. */
