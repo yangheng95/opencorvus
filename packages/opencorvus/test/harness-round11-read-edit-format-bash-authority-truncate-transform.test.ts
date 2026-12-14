@@ -9,7 +9,8 @@ import { contentRevision, createContentRevisionHasher, FileWriteConflictError } 
 import { FileTime } from "@/file/time"
 import { ReadTool } from "@/tool/read"
 import { EditTool, MAX_EDIT_INLINE_DIFF_CHARS } from "@/tool/edit"
-import { BashLiveOutputAccumulator, BASH_LIVE_PREVIEW_LENGTH } from "@/tool/bash"
+import { BashLiveOutputAccumulator } from "@/tool/bash"
+import { LIVE_OUTPUT_PREVIEW_BYTES } from "@/tool/live-metadata-sink"
 import { Format } from "@/format"
 import * as Formatter from "@/format/formatter"
 import {
@@ -176,7 +177,7 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
     acc.end()
     const meta = acc.metadata("long build")
     expect(meta.output_bytes).toBe(3_000 * chunk.byteLength)
-    expect(Buffer.byteLength(meta.output, "utf8")).toBeLessThanOrEqual(BASH_LIVE_PREVIEW_LENGTH)
+    expect(Buffer.byteLength(meta.output, "utf8")).toBeLessThanOrEqual(LIVE_OUTPUT_PREVIEW_BYTES)
     expect(meta.output.endsWith("\n\n...")).toBe(true)
     expect(meta.description).toBe("long build")
   })

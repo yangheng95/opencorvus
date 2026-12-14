@@ -5,6 +5,7 @@ import { ChangeLineStats, DiffView, changeStatusLabel } from "./DiffView"
 import { summarizeFileChanges } from "../services/diff"
 import {
   describeToolCall,
+  type ToolDisplayStatus,
   normalizeToolStatus,
   displayToolDetail,
   TODO_TOOLS,
@@ -160,13 +161,15 @@ function parseReadOutput(output: string): ParsedReadOutput | null {
   }
 }
 
-function ToolDiffList(props: { items: ToolFileChange[]; partial: boolean }) {
+function ToolDiffList(props: { items: ToolFileChange[]; status?: ToolDisplayStatus }) {
   const totals = () => summarizeFileChanges(props.items)
 
   return (
     <section class="msg-tool-diffs">
-      <Show when={props.partial}>
-        <div class="msg-tool-payload__label">{t("tool.changes_before_failure")}</div>
+      <Show when={props.status === "error" || props.status === "cancelled"}>
+        <div class="msg-tool-payload__label">
+          {props.status === "cancelled" ? t("tool.changes_before_cancellation") : t("tool.changes_before_failure")}
+        </div>
       </Show>
       <div class="msg-tool-diffs__summary">
         <span class="msg-tool-diffs__count">{tc("files.changed", props.items.length)}</span>
@@ -280,8 +283,9 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   })
   const error = () => stripAnsi(failure().message || state().error || "") || output()
   const key = () => toolNameKey(toolName())
-  const shellProgressOutput = createMemo(() => {
-    if (!SHELL_TOOLS.has(key()) || (status() !== "running" && status() !== "error")) return ""
+  const progressOutput = createMemo(() => {
+    if (!SHELL_TOOLS.has(key()) && key() !== "runscript") return ""
+    if (status() !== "running" && status() !== "error") return ""
     const metadata = state().metadata
     return isRecord(metadata) && typeof metadata.output === "string" ? stripAnsi(metadata.output) : ""
   })
@@ -435,7 +439,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
         browserLiveView() ||
         computerControl() ||
         attachments().length > 0 ||
-        shellProgressOutput().trim() ||
+        progressOutput().trim() ||
         showPlainOutput() ||
         (status() === "error" && error()),
     ),
@@ -591,7 +595,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
             <div class="msg-tool-state" role="status" aria-live={status() === "pending" ? "off" : "polite"}>
               {status() === "pending"
                 ? toolInputProgress(t("tool.receiving_input"), display().pendingInputChars)
-                : shellProgressOutput().trim()
+                : progressOutput().trim()
                   ? display().statusLabel
                   : t("tool.awaiting_result")}
             </div>
@@ -638,7 +642,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                   )}
                 </Show>
                 <Show when={showStructuredOutput()}>
-                  <ToolDiffList items={toolDiffs()!} partial={status() === "error"} />
+                  <ToolDiffList items={toolDiffs()!} status={display().status} />
                 </Show>
                 <Show
                   when={hasReadOutputBody()}
@@ -723,12 +727,12 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     collapsed={collapseOutput()}
                   />
                 </Show>
-                <Show when={shellProgressOutput().trim()}>
+                <Show when={progressOutput().trim()}>
                   <ToolPayload
                     stateKey={payloadStateKey("output")}
                     messageID={part().messageID}
                     label={t(status() === "running" ? "tool.live_output" : "tool.recorded_output")}
-                    value={shellProgressOutput()}
+                    value={progressOutput()}
                     live={status() === "running"}
                   />
                 </Show>

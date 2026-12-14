@@ -1584,6 +1584,7 @@
   "tool.failure_diagnostic": "工具操作诊断",
   "tool.copy_failure_diagnostic": "复制诊断",
   "tool.changes_before_failure": "工具失败前已完成的更改",
+  "tool.changes_before_cancellation": "取消前已完成的更改",
   "tool.metadata": "详情",
   "markdown.rendering": "正在渲染…",
   "markdown.render_failed": "Markdown 渲染失败：{{message}}",

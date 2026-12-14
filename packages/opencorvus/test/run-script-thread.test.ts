@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { CapabilityRules } from "@/capability/rules"
 import { FileTime } from "@/file/time"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -43,6 +44,60 @@ async function waitForRead(sessionID: string, file: string) {
   }
   throw new Error("The actual read tool did not produce its session receipt")
 }
+
+test("the worker publishes observed stdout while a script can still be stopped", async () => {
+  await using project = await memoryProject("ptc-logged-stop")
+  await inProject(project.path, async (ctx) => {
+    const tool = await RunScriptTool.init()
+    const controller = new AbortController()
+    const progress: unknown[] = []
+    const result = tool.execute({
+      code: 'console.log("样本一：蓝色"); await new Promise(resolve => setTimeout(resolve, 1200)); return 42',
+    }, {
+      ...ctx,
+      abort: controller.signal,
+      metadata: ({ metadata }) => {
+        progress.push(metadata?.output)
+        controller.abort()
+      },
+    })
+    await expect(result).rejects.toThrow("PTC script aborted")
+    expect(progress).toEqual(["Stdout:\n样本一：蓝色"])
+  })
+})
+
+test("a nested patch and previously logged script output share the recorded progress", async () => {
+  await using project = await memoryProject("ptc-patch-progress")
+  await inProject(project.path, async (ctx) => {
+    const tool = await RunScriptTool.init()
+    const patch = "*** Begin Patch\n*** Add File: note.txt\n+first line\n*** End Patch"
+    let latest: unknown
+    const result = await tool.execute({
+      allow_mutations: true,
+      code: `console.log("checkpoint"); await tools.apply_patch({ patchText: ${JSON.stringify(patch)} }); return "written"`,
+    }, {
+      ...ctx,
+      executionSurface: Tool.executionSurface(["apply_patch", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+      metadata: ({ metadata }) => { latest = metadata },
+    })
+    expect(await fs.readFile(path.join(project.path, "note.txt"), "utf8")).toBe("first line\n")
+    expect(result.output).toBe("Stdout:\ncheckpoint\n\nResult:\nwritten")
+    expect(latest).toMatchObject({ output: "Stdout:\ncheckpoint", diff: expect.stringContaining("+first line") })
+  })
+})
+
+test("script stderr is byte-bounded in progress and retained in its successful result", async () => {
+  await using project = await memoryProject("ptc-logged-completion")
+  await inProject(project.path, async (ctx) => {
+    const tool = await RunScriptTool.init()
+    const progress: unknown[] = []
+    const result = await tool.execute({
+      code: 'console.warn("蓝".repeat(2000)); return "finished"',
+    }, { ...ctx, metadata: ({ metadata }) => progress.push(metadata?.output) })
+    expect(progress).toEqual(["Stderr:\n" + "蓝".repeat(1361) + "\n\n..."])
+    expect(result.output).toBe("Result:\nfinished\n\nStderr:\n" + "蓝".repeat(2000))
+  })
+})
 
 test("cancels active synchronous computation while the calling thread processes its heartbeat", async () => {
   await using project = await memoryProject("ptc-thread-cancel")

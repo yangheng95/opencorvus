@@ -15,6 +15,7 @@ import { readOnlySurfaceToolsOf, type ReadOnlySurfaceBridgedTool } from "./execu
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
 import { getBuiltinToolManifest } from "./tool-manifest"
+import { LIVE_PROGRESS_MIN_INTERVAL_MS, liveOutputPreview } from "./live-metadata-sink"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { safeStringify } from "@/util/log-safety"
 
@@ -256,14 +257,44 @@ export const RunScriptTool = Tool.define("run_script", {
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     const scriptAbortController = new AbortController()
     const rpcAbortSignal = AbortSignal.any([ctx.abort, scriptAbortController.signal])
+    // The durable reader selects the latest whole progress record. A nested
+    // edit can publish a diff between log updates on this same tool part.
+    let nestedProgress: Parameters<Tool.Context["metadata"]>[0] = {}
+    let lastPreview = ""
+    const commitProgress = () => restoreCallerContext(() => ctx.metadata(
+      lastPreview ? { ...nestedProgress, metadata: { ...nestedProgress.metadata, output: lastPreview } } : nestedProgress,
+    ))
     const rpcCtx: Tool.Context = {
       ...ctx,
       abort: rpcAbortSignal,
+      metadata(value) {
+        nestedProgress = value
+        commitProgress()
+      },
     }
     let rpcCount = 0
     let outcome: SandboxOutcome | undefined
     let workerError: Error | undefined
     let exited = false
+    let lastProgressAt = -Infinity
+    let pendingProgress: ReturnType<typeof setTimeout> | undefined
+    const publishProgress = () => {
+      pendingProgress = undefined
+      if (outcome || exited || ctx.abort.aborted) return
+      lastProgressAt = performance.now()
+      const output = liveOutputPreview([logs.render("Stdout"), stderrLogs.render("Stderr")].filter(Boolean).join("\n\n"))
+      if (output === lastPreview) return
+      lastPreview = output
+      commitProgress()
+    }
+    // Persist the first observed log right away. Coalesce subsequent bursts
+    // and publish their last change even if the script goes quiet.
+    const scheduleProgress = () => {
+      if (pendingProgress || outcome || exited) return
+      const wait = LIVE_PROGRESS_MIN_INTERVAL_MS - (performance.now() - lastProgressAt)
+      if (wait <= 0) publishProgress()
+      else pendingProgress = setTimeout(publishProgress, wait)
+    }
     const worker = new Worker(new URL("./run-script-worker.ts", import.meta.url), {
       workerData: {
         code: params.code,
@@ -306,12 +337,10 @@ export const RunScriptTool = Tool.define("run_script", {
         resolve(code)
       })
       worker.on("message", (message: WorkerMessage) => {
-        if (message.kind === "stdout") {
-          logs.push(message.text)
-          return
-        }
-        if (message.kind === "stderr") {
-          stderrLogs.push(message.text)
+        if (message.kind === "stdout" || message.kind === "stderr") {
+          const stream = message.kind === "stdout" ? logs : stderrLogs
+          stream.push(message.text)
+          if (message.text) scheduleProgress()
           return
         }
         if (message.kind === "outcome") {
@@ -367,6 +396,7 @@ export const RunScriptTool = Tool.define("run_script", {
       if (ctx.abort.aborted) onAbort()
     })
     clearTimeout(masterTimer)
+    clearTimeout(pendingProgress)
     ctx.abort.removeEventListener("abort", onAbort)
     await Promise.allSettled([...pendingHostRpcs])
     const stdoutSection = logs.render("Stdout")

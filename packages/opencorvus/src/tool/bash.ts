@@ -35,6 +35,7 @@ import { redactInlinePayloads } from "@/util/inline-base64"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
 import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator } from "@/shell/output"
 import { decodeUtf8Prefix, splitsSurrogatePair } from "@/util/utf8"
+import { LIVE_OUTPUT_PREVIEW_BYTES, LIVE_PROGRESS_MIN_INTERVAL_MS, OUTPUT_TRUNCATION_MARKER, liveOutputPreview } from "./live-metadata-sink"
 import {
   assertToolExecutionDurations,
   createToolExecutionDeadline,
@@ -43,8 +44,6 @@ import {
 } from "./execution-deadline"
 
 const MAX_METADATA_LENGTH = 30_000
-export const BASH_LIVE_PREVIEW_LENGTH = 4_096
-export const BASH_LIVE_PROGRESS_MIN_INTERVAL_MS = 5_000
 export const BASH_LIVE_PROGRESS_MIN_BYTES = 64 * 1_024
 const DEFAULT_TIMEOUT = Flag.OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS || DEFAULT_BASH_TIMEOUT_MS
 
@@ -74,15 +73,12 @@ function canAppendForegroundLifecycleHint(output: string) {
   return true
 }
 
-const BASH_LIVE_PREVIEW_MARKER = "\n\n..."
-const BASH_LIVE_PREVIEW_MARKER_BYTES = 5
-
 function bashMetadataOutput(output: string): string {
   const safe = redactInlinePayloads(output)
   if (safe.length <= MAX_METADATA_LENGTH) return safe
   let end = MAX_METADATA_LENGTH
   if (splitsSurrogatePair(safe, end)) end -= 1
-  return safe.slice(0, end) + BASH_LIVE_PREVIEW_MARKER
+  return safe.slice(0, end) + OUTPUT_TRUNCATION_MARKER
 }
 
 /** Bounded visible output plus a real monotone coordinate that continues to
@@ -96,14 +92,8 @@ export function bashLiveProgressMetadata(
   const safe = redactInlinePayloads(preview)
   const previewBytes = knownPreviewBytes ?? Buffer.byteLength(preview, "utf8")
   const safeBytes = safe === preview ? previewBytes : Buffer.byteLength(safe, "utf8")
-  const truncated = safeBytes > BASH_LIVE_PREVIEW_LENGTH || outputBytes > previewBytes
-  const maxContentBytes = BASH_LIVE_PREVIEW_LENGTH - BASH_LIVE_PREVIEW_MARKER_BYTES
   return {
-    output: truncated
-      ? (safeBytes > maxContentBytes
-          ? decodeUtf8Prefix(Buffer.from(safe, "utf8"), maxContentBytes)
-          : safe) + BASH_LIVE_PREVIEW_MARKER
-      : safe,
+    output: liveOutputPreview(safe, outputBytes > previewBytes, safeBytes),
     output_bytes: outputBytes,
     description,
   }
@@ -119,13 +109,13 @@ export class BashLiveOutputAccumulator extends ShellOutputAccumulator {
     if (!text || this.previewDetached || this.previewFull) return
     const nextRaw = this.previewValue + text
     const nextBytes = this.previewBytes + Buffer.byteLength(text, "utf8")
-    if (nextBytes <= BASH_LIVE_PREVIEW_LENGTH) {
+    if (nextBytes <= LIVE_OUTPUT_PREVIEW_BYTES) {
       this.previewValue = nextRaw
       this.previewBytes = nextBytes
-      if (nextBytes >= BASH_LIVE_PREVIEW_LENGTH) this.previewFull = true
+      if (nextBytes >= LIVE_OUTPUT_PREVIEW_BYTES) this.previewFull = true
       return
     }
-    this.previewValue = decodeUtf8Prefix(Buffer.from(nextRaw, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
+    this.previewValue = decodeUtf8Prefix(Buffer.from(nextRaw, "utf8"), LIVE_OUTPUT_PREVIEW_BYTES)
     this.previewBytes = Buffer.byteLength(this.previewValue, "utf8")
     this.previewFull = true
   }
@@ -162,7 +152,7 @@ export function shouldPublishBashLiveProgress(input: {
   lastPublishedBytes: number
 }) {
   return (
-    input.now - input.lastPublishedAt >= BASH_LIVE_PROGRESS_MIN_INTERVAL_MS ||
+    input.now - input.lastPublishedAt >= LIVE_PROGRESS_MIN_INTERVAL_MS ||
     input.outputBytes - input.lastPublishedBytes >= BASH_LIVE_PROGRESS_MIN_BYTES
   )
 }

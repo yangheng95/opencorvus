@@ -1,3 +1,17 @@
+import { decodeUtf8Prefix } from "@/util/utf8"
+
+export const LIVE_OUTPUT_PREVIEW_BYTES = 4_096
+export const LIVE_PROGRESS_MIN_INTERVAL_MS = 5_000
+export const OUTPUT_TRUNCATION_MARKER = "\n\n..."
+const prefixBytes = LIVE_OUTPUT_PREVIEW_BYTES - Buffer.byteLength(OUTPUT_TRUNCATION_MARKER)
+
+/** Clip already redacted progress text without splitting a UTF-8 code point. */
+export function liveOutputPreview(text: string, omitted = false, bytes = Buffer.byteLength(text)) {
+  if (!omitted && bytes <= LIVE_OUTPUT_PREVIEW_BYTES) return text
+  const prefix = bytes > prefixBytes ? decodeUtf8Prefix(Buffer.from(text), prefixBytes) : text
+  return prefix + OUTPUT_TRUNCATION_MARKER
+}
+
 export class ToolLiveMetadataSink<T> {
   private latest: T | undefined
   private draining: Promise<void> | undefined

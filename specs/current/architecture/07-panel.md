@@ -1639,9 +1639,10 @@ retain their non-text state and unavailable line counts. Older records without
 that evidence retain their original paths and explicit incomplete presentation.
 Build nullable object evidence is validated at its sole adapter.
 
-Completed and failed Tool outcomes retain their producer's completed comparisons;
-failed inline cards label changes completed before failure alongside the original
-failure feedback. A failure without recorded endpoints cannot acquire historical
+Completed, failed and cancelled Tool outcomes retain their producer's completed comparisons.
+Inline cards label changes made before cancellation or failure using the same
+display status as the tool row and preserve the original feedback.
+A failure without recorded endpoints cannot acquire historical
 comparisons from current working files. Large terminal Edit and Apply Patch results retain bounded per-file observations
 from their producer metadata: original file index, exact path/move path, explicit
 physical status and text-line counts. The existing 4 KiB deferred Tool state budget
@@ -4529,11 +4530,11 @@ path. Remounting a member's transcript retains those operator choices and its
 layout; translated labels and payload contents do not define identity. The same
 bounded store owns these preferences, without component-local duplicate state
 or a second payload cache. Clipboard feedback remains local to its actual action.
-Shell Tool bodies display the canonical committed progress `metadata.output` while
+Shell and run_script Tool bodies display the canonical committed progress `metadata.output` while
 running and after failure or cancellation. The running view is labelled Live output;
 the terminal partial observation is labelled Recorded output, with the original
 failure or cancellation still visible. These labels and their named copy/expansion
-controls follow the current interface language. A running command with observed
+controls follow the current interface language. A running tool with observed
 output uses its actual active status rather than claiming that it is waiting for a
 result. Completed Tools use their definitive `state.output`. A Bash result with
 only its confirmed exit receipt shows actual command output or a localized
