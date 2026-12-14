@@ -90,8 +90,15 @@ export namespace CapabilityRules {
 
   export function evaluate(permission: string, pattern: string, ...rulesets: (Ruleset | undefined)[]): Rule {
     const subject = permissionSubject(permission)
-    const match = merge(...rulesets).findLast((rule) => matches(subject, pattern, rule))
-    return match ?? { action: "allow", permission: subject, pattern: "*" }
+    for (let r = rulesets.length - 1; r >= 0; r -= 1) {
+      const ruleset = rulesets[r]
+      if (!ruleset) continue
+      for (let i = ruleset.length - 1; i >= 0; i -= 1) {
+        const rule = ruleset[i]!
+        if (matches(subject, pattern, rule)) return rule
+      }
+    }
+    return { action: "allow", permission: subject, pattern: "*" }
   }
 
   /**

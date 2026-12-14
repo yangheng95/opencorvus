@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import z from "zod"
 import type { Message } from "@/session/message"
 import { canonicalDigestSource, canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
@@ -26,21 +27,61 @@ export const NormalizedProviderToolDefinition = z
   .strict()
 export type NormalizedProviderToolDefinition = z.infer<typeof NormalizedProviderToolDefinition>
 
+type MeasuredToolDefinition = Readonly<{
+  digest: string
+  chars: number
+  tokens: number
+}>
+
+const frozenToolDefinitionMetrics = new WeakMap<object, MeasuredToolDefinition>()
+
+function measureParsedToolDefinition(parsed: NormalizedProviderToolDefinition): MeasuredToolDefinition {
+  if (Object.isFrozen(parsed)) {
+    const cached = frozenToolDefinitionMetrics.get(parsed)
+    if (cached) return cached
+  }
+  const canonicalSchema = canonicalJSONValue(parsed.input_schema)
+  // Keys are strictly ordered: description < input_schema < name < strict.
+  const canonicalPayload = `{"description":${JSON.stringify(parsed.description)},"input_schema":${canonicalSchema},"name":${JSON.stringify(parsed.name)},"strict":${parsed.strict ? "true" : "false"}}`
+  const digest = createHash("sha256")
+    .update('{"domain":"provider-tool-definition-v2","payload":')
+    .update(canonicalPayload)
+    .update("}")
+    .digest("hex")
+  const measured: MeasuredToolDefinition = {
+    digest,
+    chars: canonicalPayload.length,
+    tokens: Token.estimate(parsed.name) + Token.estimate(parsed.description) + Token.estimate(canonicalSchema),
+  }
+  if (Object.isFrozen(parsed)) {
+    frozenToolDefinitionMetrics.set(parsed, measured)
+  }
+  return measured
+}
+
+function measureToolDefinition(definition: NormalizedProviderToolDefinition): MeasuredToolDefinition {
+  if (Object.isFrozen(definition)) {
+    const cached = frozenToolDefinitionMetrics.get(definition)
+    if (cached) return cached
+  }
+  const parsed = NormalizedProviderToolDefinition.parse(definition)
+  const measured = measureParsedToolDefinition(parsed)
+  if (Object.isFrozen(definition)) {
+    frozenToolDefinitionMetrics.set(definition, measured)
+  }
+  return measured
+}
+
 export function providerToolDefinitionDigest(definition: NormalizedProviderToolDefinition): string {
-  return canonicalDigestSource("provider-tool-definition-v2", NormalizedProviderToolDefinition.parse(definition)).sha256
+  return measureToolDefinition(definition).digest
 }
 
 export function providerToolDefinitionChars(definition: NormalizedProviderToolDefinition): number {
-  return canonicalJSONValue(NormalizedProviderToolDefinition.parse(definition)).length
+  return measureToolDefinition(definition).chars
 }
 
 export function providerToolDefinitionTokens(definition: NormalizedProviderToolDefinition): number {
-  const parsed = NormalizedProviderToolDefinition.parse(definition)
-  return (
-    Token.estimate(parsed.name) +
-    Token.estimate(parsed.description) +
-    Token.estimate(canonicalJSONValue(parsed.input_schema))
-  )
+  return measureToolDefinition(definition).tokens
 }
 
 class CapabilityToolDefinitionBudgetError extends Error {
@@ -61,8 +102,7 @@ export function assertCapabilityToolDefinitionBudget(
   capabilityRef: string,
   definition: NormalizedProviderToolDefinition,
 ): void {
-  const chars = providerToolDefinitionChars(definition)
-  const tokens = providerToolDefinitionTokens(definition)
+  const { chars, tokens } = measureToolDefinition(definition)
   if (chars > CAPABILITY_REVEAL_MAX_LEAF_CHARS || tokens > CAPABILITY_REVEAL_MAX_LEAF_TOKENS) {
     throw new CapabilityToolDefinitionBudgetError(capabilityRef, chars, tokens)
   }
@@ -76,30 +116,45 @@ export type CapabilityRevealBaseDefinition = Readonly<{
   providerDefinitionDigests?: Readonly<Record<string, string>>
 }>
 
+function isStrictlySortedCanonical(values: readonly string[]): boolean {
+  for (let i = 1; i < values.length; i += 1) {
+    if (compareCanonicalStrings(values[i - 1]!, values[i]!) >= 0) return false
+  }
+  return true
+}
+
 export function capabilityRevealBaseDefinitions(
   definitions: readonly NormalizedProviderToolDefinition[],
 ): CapabilityRevealBaseDefinition {
   const parsed = definitions
-    .map((definition) => NormalizedProviderToolDefinition.parse(definition))
-    .sort((left, right) => compareCanonicalStrings(left.name, right.name))
-  const names = parsed.map((definition) => definition.name)
-  if (new Set(names).size !== names.length) {
+    .map((definition) => {
+      const normalized = NormalizedProviderToolDefinition.parse(definition)
+      return { normalized, metrics: measureParsedToolDefinition(normalized) }
+    })
+    .sort((left, right) => compareCanonicalStrings(left.normalized.name, right.normalized.name))
+  const names = parsed.map((entry) => entry.normalized.name)
+  if (!isStrictlySortedCanonical(names)) {
     throw new Error("Capability reveal base Provider Tool definitions must have unique names.")
+  }
+  const providerDefinitionDigests: Record<string, string> = {}
+  const digestInputs: Array<{ name: string; definition_digest: string }> = []
+  let payloadChars = 0
+  let payloadTokens = 0
+  for (const { normalized, metrics } of parsed) {
+    providerDefinitionDigests[normalized.name] = metrics.digest
+    digestInputs.push({ name: normalized.name, definition_digest: metrics.digest })
+    payloadChars += metrics.chars
+    payloadTokens += metrics.tokens
   }
   return Object.freeze({
     providerNames: Object.freeze(names),
-    providerDefinitionDigests: Object.freeze(
-      Object.fromEntries(parsed.map((definition) => [definition.name, providerToolDefinitionDigest(definition)])),
-    ),
+    providerDefinitionDigests: Object.freeze(providerDefinitionDigests),
     definitionDigest: canonicalDigestSource(
       "capability-reveal-base-provider-tool-definitions-v2",
-      parsed.map((definition) => ({
-        name: definition.name,
-        definition_digest: providerToolDefinitionDigest(definition),
-      })),
+      digestInputs,
     ).sha256,
-    payloadChars: parsed.reduce((total, definition) => total + providerToolDefinitionChars(definition), 0),
-    payloadTokens: parsed.reduce((total, definition) => total + providerToolDefinitionTokens(definition), 0),
+    payloadChars,
+    payloadTokens,
   })
 }
 
@@ -107,23 +162,24 @@ function parseBaseDefinition(value: CapabilityRevealBaseDefinition): CapabilityR
   const providerNamesResult = z.array(z.string().trim().min(1)).safeParse(value.providerNames)
   if (!providerNamesResult.success) throw new Error("Capability reveal base Tool definition is invalid.")
   const providerNames = providerNamesResult.data
-  const sortedProviderNames = [...providerNames].sort(compareCanonicalStrings)
   const providerDefinitionDigests = value.providerDefinitionDigests
   const providerDefinitionDigestEntries = providerDefinitionDigests
     ? Object.entries(providerDefinitionDigests).sort(([left], [right]) => compareCanonicalStrings(left, right))
     : undefined
+  const digestEntriesValid =
+    providerDefinitionDigestEntries === undefined ||
+    (providerDefinitionDigestEntries.length === providerNames.length &&
+      providerDefinitionDigestEntries.every(
+        ([name, digest], index) => name === providerNames[index] && SHA256.test(digest),
+      ))
   if (
-    new Set(providerNames).size !== providerNames.length ||
-    canonicalJSONValue(providerNames) !== canonicalJSONValue(sortedProviderNames) ||
+    !isStrictlySortedCanonical(providerNames) ||
     !SHA256.test(value.definitionDigest) ||
     !Number.isSafeInteger(value.payloadChars) ||
     value.payloadChars < 0 ||
     !Number.isSafeInteger(value.payloadTokens) ||
     value.payloadTokens < 0 ||
-    (providerDefinitionDigestEntries !== undefined &&
-      (canonicalJSONValue(providerDefinitionDigestEntries.map(([name]) => name)) !==
-        canonicalJSONValue(providerNames) ||
-        providerDefinitionDigestEntries.some(([, digest]) => !SHA256.test(digest))))
+    !digestEntriesValid
   ) {
     throw new Error("Capability reveal base Tool definition is invalid.")
   }
@@ -152,7 +208,7 @@ export const ActivatedCapability = z
   })
   .strict()
   .superRefine((activation, context) => {
-    const digest = providerToolDefinitionDigest(activation.definition)
+    const { digest, chars, tokens } = measureParsedToolDefinition(activation.definition)
     if (activation.definition_digest !== digest) {
       context.addIssue({
         code: "custom",
@@ -160,7 +216,6 @@ export const ActivatedCapability = z
         message: `Definition digest must equal ${digest}.`,
       })
     }
-    const chars = providerToolDefinitionChars(activation.definition)
     if (activation.payload_chars !== chars) {
       context.addIssue({
         code: "custom",
@@ -168,7 +223,6 @@ export const ActivatedCapability = z
         message: `Definition payload chars must equal ${chars}.`,
       })
     }
-    const tokens = providerToolDefinitionTokens(activation.definition)
     if (activation.payload_tokens !== tokens) {
       context.addIssue({
         code: "custom",

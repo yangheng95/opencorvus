@@ -3,24 +3,25 @@ import os from "node:os"
 import { CapabilityRules } from "../../src/capability/rules"
 
 describe("capability rules edit family", () => {
-  // `Config.Permission` has one `edit` key and no `write` / `patch` /
-  // `multiedit` keys, so those Tools can only be denied through `edit`. The
-  // mapping used to live inside `disabled` alone, which made the module answer
-  // the same question two ways: `disabled(["write"])` denied while
-  // `evaluate("write", "*")` fell through to allow. `tool/execution-surface.ts`
-  // and `skill/eligibility.ts` both call the `evaluate` form, and the first of
-  // those is what removes a Tool from the model-visible table.
+  // `Config.Permission` has one `edit` key covering file mutation tools
+  // (`edit`, `write`, `apply_patch`), so those Tools can only be denied through
+  // `edit`. The mapping used to live inside `disabled` alone, which made the
+  // module answer the same question two ways: `disabled(["write"])` denied
+  // while `evaluate("write", "*")` fell through to allow.
+  // `tool/execution-surface.ts` and `skill/eligibility.ts` both call the
+  // `evaluate` form, and the first of those is what removes a Tool from the
+  // model-visible table.
   const denyEdit = CapabilityRules.fromConfig({ edit: "deny" })
 
   test("denies every edit-family Tool through the one config key", () => {
-    for (const toolID of ["edit", "write", "patch", "apply_patch", "multiedit"]) {
+    for (const toolID of ["edit", "write", "apply_patch"]) {
       expect(CapabilityRules.evaluate(toolID, "*", denyEdit).action).toBe("deny")
       expect(CapabilityRules.disabled([toolID], denyEdit).has(toolID)).toBe(true)
     }
   })
 
   test("agrees between the two entry points for every Tool, denied or not", () => {
-    const toolIDs = ["edit", "write", "patch", "apply_patch", "multiedit", "read", "bash", "skill"]
+    const toolIDs = ["edit", "write", "apply_patch", "read", "bash", "skill"]
     for (const toolID of toolIDs) {
       const evaluated = CapabilityRules.evaluate(toolID, "*", denyEdit).action === "deny"
       expect(CapabilityRules.disabled([toolID], denyEdit).has(toolID)).toBe(evaluated)

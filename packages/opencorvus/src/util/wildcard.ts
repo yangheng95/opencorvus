@@ -30,13 +30,22 @@ export namespace Wildcard {
   }
 
   export function match(str: string, pattern: string) {
-    let text = str ? str.replaceAll("\\", "/") : ""
-    let pat = pattern ? pattern.replaceAll("\\", "/").replace(/\*+/g, "*") : ""
+    if (pattern === "*") return true
+    const rawStr = str ?? ""
+    const rawPat = pattern ?? ""
+    if (!rawPat.includes("*") && !rawPat.includes("?") && !rawPat.includes("\\") && !rawStr.includes("\\")) {
+      return process.platform === "win32" ? rawStr.toLowerCase() === rawPat.toLowerCase() : rawStr === rawPat
+    }
+
+    let text = rawStr ? rawStr.replaceAll("\\", "/") : ""
+    let pat = rawPat ? rawPat.replaceAll("\\", "/").replace(/\*+/g, "*") : ""
 
     if (process.platform === "win32") {
       text = text.toLowerCase()
       pat = pat.toLowerCase()
     }
+
+    if (pat === "*") return true
 
     // If pattern ends with " *" (space + wildcard), make the trailing part optional.
     // This allows "ls *" to match both "ls" and "ls -la".

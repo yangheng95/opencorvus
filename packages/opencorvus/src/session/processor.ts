@@ -1,5 +1,6 @@
 import { Message } from "./message"
 import { Log } from "@/util/log"
+import { safeStringify } from "@/util/log-safety"
 import { NotFoundError } from "@/storage/db"
 import { MessageStore } from "./message-store"
 import { Identifier } from "@/id/id"
@@ -327,7 +328,8 @@ export namespace SessionProcessor {
 
   function failureComparisonKey(error: unknown): string {
     if (error instanceof Error) return `${error.name}:${error.message.slice(0, 4_096)}`
-    return `value:${String(error).slice(0, 4_096)}`
+    if (typeof error === "string") return `value:${error.slice(0, 4_096)}`
+    return `value:${safeStringify(error).slice(0, 4_096)}`
   }
 
   function evaluateRepeatedToolCall(

@@ -106,7 +106,27 @@ export namespace ProviderError {
     return { offset: node.offset, length: node.length, text: JSON.stringify(value) }
   }
 
+  function looksLikeJsonOrComment(input: string): boolean {
+    let i = 0
+    const len = input.length
+    while (i < len) {
+      const code = input.charCodeAt(i)
+      if (code === 32 || code === 9 || code === 10 || code === 13 || code === 0xfeff) {
+        i += 1
+        continue
+      }
+      if (code === 123 || code === 91 || code === 34) return true // { [ "
+      if (code === 47 && i + 1 < len) {
+        const next = input.charCodeAt(i + 1)
+        return next === 47 || next === 42 // // or /*
+      }
+      return false
+    }
+    return false
+  }
+
   function redactSensitiveJSONPayload(input: string, depth: number, rootContainerField?: string): string | undefined {
+    if (!looksLikeJsonOrComment(input)) return undefined
     const errors: Array<{ error: number; offset: number; length: number }> = []
     const root = parseTree(input, errors, { allowTrailingComma: true, disallowComments: false })
     if (!root || errors.length > 0) return undefined
@@ -149,36 +169,25 @@ export namespace ProviderError {
         replacements.push(jsonStringReplacement(node, "<redacted>"))
         return
       }
-      const nested = redactSensitiveJSONPayload(node.value, depth + 1, parentField)
+      const nested = looksLikeJsonOrComment(node.value)
+        ? redactSensitiveJSONPayload(node.value, depth + 1, parentField)
+        : undefined
       const redacted = nested ?? redactSensitiveProviderText(node.value)
       if (redacted !== node.value) replacements.push(jsonStringReplacement(node, redacted))
     }
     visit(root, rootContainerField)
     if (replacements.length === 0) return input
-    const nonOverlapping = replacements
-      .filter(
-        (candidate, index) =>
-          !replacements.some(
-            (container, containerIndex) =>
-              containerIndex !== index &&
-              container.offset <= candidate.offset &&
-              container.offset + container.length >= candidate.offset + candidate.length &&
-              (container.offset < candidate.offset || container.length > candidate.length),
-          ),
-      )
-      .filter(
-        (candidate, index, all) =>
-          all.findIndex((other) => other.offset === candidate.offset && other.length === candidate.length) === index,
-      )
-    return nonOverlapping
-      .sort((left, right) => right.offset - left.offset)
-      .reduce(
-        (current, replacement) =>
-          current.slice(0, replacement.offset) +
-          replacement.text +
-          current.slice(replacement.offset + replacement.length),
-        input,
-      )
+    replacements.sort((left, right) => left.offset - right.offset || right.length - left.length)
+    const chunks: string[] = []
+    let cursor = 0
+    for (const replacement of replacements) {
+      if (replacement.offset < cursor) continue
+      if (replacement.offset > cursor) chunks.push(input.slice(cursor, replacement.offset))
+      chunks.push(replacement.text)
+      cursor = replacement.offset + replacement.length
+    }
+    if (cursor < input.length) chunks.push(input.slice(cursor))
+    return chunks.join("")
   }
 
   function redactSensitiveProviderPayloadAtField(input: string, parentField?: string): string {

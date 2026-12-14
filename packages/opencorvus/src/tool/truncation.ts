@@ -125,7 +125,7 @@ export namespace Truncate {
   async function cleanupRoot(
     root: string,
     cutoff: number,
-    initiallyReferenced: ReadonlySet<string>,
+    getInitiallyReferenced: () => ReadonlySet<string>,
     signal?: AbortSignal,
   ): Promise<{ scanned: number; removed: string[]; retained: string[] }> {
     signal?.throwIfAborted()
@@ -153,7 +153,7 @@ export namespace Truncate {
       )
       for (const { filepath, stat } of inspected) {
         if (!stat || stat.mtimeMs >= cutoff) continue
-        if (initiallyReferenced.has(Filesystem.normalizeForCompare(filepath))) retained.push(filepath)
+        if (getInitiallyReferenced().has(Filesystem.normalizeForCompare(filepath))) retained.push(filepath)
         else candidates.push(filepath)
       }
       // Keep the reference read and physical reclamation under the same writer
@@ -183,12 +183,16 @@ export namespace Truncate {
     signal?.throwIfAborted()
     const cutoff = Date.now() - RETENTION_MS
     const receipt = { scanned: 0, removed: [] as string[], retained: [] as string[] }
-    // This snapshot can only retain extra files. Every deletion candidate is
-    // rechecked against current references under the writer reservation.
-    const initiallyReferenced = Database.use(referencedOutputPaths)
+    // Defer the 4-table SQLite reference scan until at least one expired file
+    // is actually observed on disk, avoiding full-table JSON scans on clean ticks.
+    let cachedInitiallyReferenced: ReadonlySet<string> | undefined
+    const getInitiallyReferenced = () => {
+      cachedInitiallyReferenced ??= Database.use(referencedOutputPaths)
+      return cachedInitiallyReferenced
+    }
     for (const root of registeredRuntimeRoots()) {
       signal?.throwIfAborted()
-      const rootReceipt = await cleanupRoot(root, cutoff, initiallyReferenced, signal)
+      const rootReceipt = await cleanupRoot(root, cutoff, getInitiallyReferenced, signal)
       receipt.scanned += rootReceipt.scanned
       receipt.removed.push(...rootReceipt.removed)
       receipt.retained.push(...rootReceipt.retained)

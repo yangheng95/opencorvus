@@ -70,6 +70,10 @@ export namespace Process {
     }
   }
 
+  function toBufferView(bytes: Uint8Array): Buffer {
+    return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  }
+
   export async function readBytes(
     source: ProcessByteSource | null,
     options?: { maxBytes?: number; label?: string },
@@ -79,7 +83,7 @@ export namespace Process {
     const chunks: Buffer[] = []
     let total = 0
     for await (const chunk of source) {
-      const buf = Buffer.from(chunk)
+      const buf = toBufferView(chunk)
       total += buf.byteLength
       if (maxBytes !== undefined && total > maxBytes) {
         throw new Error(`${options?.label ?? "Process output"} exceeded ${maxBytes} byte limit`)
@@ -171,21 +175,21 @@ export namespace Process {
       const result = await facade.run(runRequest(cmd, opts))
       return {
         code: result.receipt.exitCode ?? (result.receipt.signal ? 1 : 0),
-        stdout: Buffer.from(result.stdout),
-        stderr: Buffer.from(result.stderr),
+        stdout: toBufferView(result.stdout),
+        stderr: toBufferView(result.stderr),
       }
     } catch (error) {
       if (error instanceof SharedProcessRunFailedError) {
-        throw new RunFailedError(cmd, error.receipt.exitCode ?? 1, Buffer.from(error.stdout), Buffer.from(error.stderr))
+        throw new RunFailedError(cmd, error.receipt.exitCode ?? 1, toBufferView(error.stdout), toBufferView(error.stderr))
       }
       if (error instanceof ProcessInactivityTimeoutError) {
-        const resultStderr = Buffer.from(error.result.stderr)
-        const separator = resultStderr.length > 0 && !resultStderr.toString().endsWith("\n") ? "\n" : ""
+        const resultStderr = toBufferView(error.result.stderr)
+        const separator = resultStderr.length > 0 && resultStderr[resultStderr.length - 1] !== 10 ? "\n" : ""
         const stderr = Buffer.concat([resultStderr, Buffer.from(`${separator}${error.message}`)])
         const code =
           error.result.receipt.exitCode && error.result.receipt.exitCode !== 0 ? error.result.receipt.exitCode : 1
-        if (opts.nothrow) return { code, stdout: Buffer.from(error.result.stdout), stderr }
-        throw new RunFailedError(cmd, code, Buffer.from(error.result.stdout), stderr)
+        if (opts.nothrow) return { code, stdout: toBufferView(error.result.stdout), stderr }
+        throw new RunFailedError(cmd, code, toBufferView(error.result.stdout), stderr)
       }
       if (error instanceof ProcessDeadlineExceededError) {
         throw new Error(`Process timed out after ${opts.timeoutMs}ms: ${cmd.join(" ")}`, { cause: error })

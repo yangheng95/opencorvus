@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第二十轮根因治理（`reveal-receipt` 单次测量与不可变 `WeakMap` 缓存及零分配有序性检验、`ProviderError` JSONC 快速短路与 $O(R \log R)$ 线性脱敏组装、`Process` 零拷贝 `Uint8Array` 视图与末字节直检、`SessionProcessor` 结构化失败签名 `safeStringify`、`CapabilityRules`/`Wildcard` 逆序零分配求值与通配短路及 `Truncate.cleanup` 懒加载引用扫描）与第二十一轮深度审计方案](2026-12-14-harness-round20-reveal-error-process-processor-rules-wildcard-truncate-fixes.md)
+
 - [Harness 第十九轮根因治理（`BashTool` 代理对安全截断与零重复预览字节长、`materializeMcpToolResult` 并发落盘与文本内联 `data:` URL 物化、`ApplyPatchTool` 零回读免格式化分支、`PromptComposition` 流式零拷贝消息与工具哈希、`CompactionCoverage` 流式 `canonicalWireSha256` 与未覆盖短路、`ShellOutputAccumulator` 分块队列 $O(N)$ 滞回裁剪及 `PromptAssembler` 去重过滤）与第二十轮深度审计方案](2026-12-14-harness-round19-bash-mcp-patch-composition-coverage-shell-assembler-fixes.md)
 
 - [Harness 第十八轮根因治理（`Auth` 动态路径与纳秒 `stat` 缓存、`SearchCode` 批量 stat 取消/超时与单遍脱敏、`Format.file` 布尔回执免写后回读及零分配计行、`base64`/`text-mime`/`ProviderTransform` 零分配校验与并发内联、`ToolSurfaceResolver` 消除重复授权提取与嵌套扫描、`LLM.prepare` 单次键枚举与步骤零预算复用及 `Message.fromError` 全量瞬态网络错误码与 `safeStringify`）与第十九轮深度审计方案](2026-12-14-harness-round18-auth-grep-format-transform-surface-llm-message-fixes.md)
