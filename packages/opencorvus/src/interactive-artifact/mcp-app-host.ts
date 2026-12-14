@@ -15,7 +15,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js"
 import { Identifier } from "@/id/id"
 import { MCP } from "@/mcp"
-import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
+import { materializeMcpToolResult } from "@/mcp/materialize"
+import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -353,7 +354,6 @@ async function callTool(input: {
     const materialized = await materializeMcpToolResult({
       projectID: Instance.project.id,
       result,
-      serverName: input.artifact.payload.server.id,
     })
     await Session.updatePart({
       id: partID,
@@ -369,11 +369,7 @@ async function callTool(input: {
         output: materialized.text,
         title: currentTool.title ?? currentTool.name,
         metadata: { ...materialized.metadata, ...source },
-        attachments: materializedMcpAttachmentsToFileParts({
-          attachments: materialized.attachments,
-          sessionID: input.artifact.sessionID,
-          messageID: input.artifact.messageID,
-        }),
+        attachments: toolResultFileParts(materialized.attachments, input.artifact),
         time: { start, end: terminalTime(start) },
       },
     })

@@ -7,6 +7,12 @@ import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol
 import z from "zod"
 import { materializeMcpToolResult } from "../../src/mcp/materialize"
 import { Instance } from "../../src/project/instance"
+import { Session, Message } from "../../src/session"
+import { SessionEventLog } from "../../src/session/event-log"
+import { Identifier } from "../../src/id/id"
+import { Database } from "../../src/storage/db"
+import { toolResultFileParts } from "../../src/tool/result-attachment-materialization"
+import { streamingModelMetadata } from "../fixture/streaming-language"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { attachmentNameFromUrl, mcpToolResultMetadata, toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -163,7 +169,6 @@ for (const example of cases)
         withRemoteResult(example.result, async (received) => {
           const materialized = await materializeMcpToolResult({
             projectID: Instance.project.id,
-            serverName: "public-reports",
             result: received,
           })
           expect(materialized).toEqual({
@@ -178,6 +183,67 @@ for (const example of cases)
         }),
     })
   })
+
+test("small MCP originals survive protocol transport, persistence and cross-project replay as a single index", async () => {
+  await using project = await memoryProject("mcp-source")
+  await using target = await memoryProject("mcp-import")
+  const bytes = Buffer.from("Hello")
+  const mime = "text/plain", inline = `data:${mime};base64,${bytes.toString("base64")}`
+  const archive = await Instance.provide({ directory: project.path, fn: async () => {
+    const start = Date.now()
+    return withRemoteResult({
+      content: [
+        { type: "text", text: inline },
+        { type: "resource", resource: { uri: "file:///report", text: inline } },
+      ],
+      structuredContent: { note: inline },
+      isError: true,
+    }, async received => {
+      const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "MCP source" })
+      const model = streamingModelMetadata
+      const user = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "work",
+        model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() },
+      })
+      const { id: messageID } = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, parentID: user.id, role: "assistant", author: "work", agent: "work",
+        time: { created: Date.now() }, providerID: model.providerID, modelID: model.id,
+        path: { cwd: project.path, root: project.path }, cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+      })
+      const result = await materializeMcpToolResult({ projectID, result: {
+        ...received, metadata: { detail: [inline] },
+      } })
+      const { url } = AttachmentStore.describe(projectID, bytes, mime).reference
+      expect(result.text).toBe(`${url}\n\n${url}\n\n{"note":"${url}"}`)
+      expect(result.metadata).toEqual({ detail: [url], mcp_tool_result: { is_error: true } })
+      const attachments = toolResultFileParts(result.attachments, { sessionID, messageID })
+      expect(attachments).toMatchObject([{ mime, url, presentation: "attachment-index", sessionID, messageID }])
+      const part = await Session.updatePart({
+        sessionID, messageID, type: "tool", id: Identifier.ascending("part"), tool: "report", callID: "call_report",
+        state: { status: "completed", title: "Report", input: {}, output: result.text, metadata: result.metadata,
+          attachments, time: { start, end: Date.now() } },
+      })
+      const original = await Message.toModelProjection(await Session.messages({ sessionID }), model)
+      expect(original.toolResults.get(part.id)?.result.output).toMatchObject({ type: "error-text", value: result.text })
+      return SessionEventLog.exportJsonl(sessionID)
+    })
+  } })
+  await Instance.provide({ directory: target.path, fn: async () => {
+    const { id: sessionID, projectID } = await Session.create({ kind: "assistant", title: "MCP import" })
+    await SessionEventLog.importJsonl(sessionID, archive)
+    Database.close()
+    const messages = await Session.messages({ sessionID })
+    const part = messages.flatMap(message => message.parts).find(part => part.type === "tool")!
+    const { url } = AttachmentStore.describe(projectID, bytes, mime).reference
+    expect(part.state).toMatchObject({ status: "completed", attachments: [{ url, sessionID, messageID: part.messageID }] })
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url })).bytes).toEqual(bytes)
+    const replay = await Message.toModelProjection(messages, streamingModelMetadata)
+    expect(replay.toolResults.get(part.id)?.result.output).toMatchObject({
+      type: "error-text", value: expect.stringContaining(`[Attached file index: file — text/plain — ${url}]`),
+    })
+  } })
+}, 60_000)
 
 test("materializes mixed MCP text, image, resource and structured data with complete stored bytes", async () => {
   await using project = await memoryProject()
@@ -212,7 +278,6 @@ test("materializes mixed MCP text, image, resource and structured data with comp
       await withRemoteResult(result, async (received) => {
         const materialized = await materializeMcpToolResult({
           projectID: Instance.project.id,
-          serverName: "public-reports",
           result: received,
         })
         expect(materialized.text).toBe('Report summary\n\n  detail\r\n\n\n{"total":7,"rows":["first","last"]}')
@@ -247,7 +312,6 @@ for (const mime of ["application/octet-stream", "text/csv"])
         await withRemoteResult(result, async (received) => {
           const materialized = await materializeMcpToolResult({
             projectID: Instance.project.id,
-            serverName: "public-reports",
             result: received,
           })
           expect(materialized.text).toBe('Public export succeeded; zero records.\n\n{"records":0}')
@@ -280,9 +344,7 @@ test("materializes actual MCP audio and the same resource bytes as canonical aud
         await withRemoteResult(result, async (received) => {
           const materialized = await materializeMcpToolResult({
             projectID: Instance.project.id,
-            serverName: "public-reports",
             result: received,
-            imageFilename: "screenshot.png",
           })
           expect(materialized.text).toBe("Public audio generated.")
           expect(materialized.metadata).toEqual({ mcp_tool_result: { is_error: false } })

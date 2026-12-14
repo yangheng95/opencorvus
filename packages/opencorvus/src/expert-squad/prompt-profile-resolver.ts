@@ -27,7 +27,8 @@ import { defaultSkillNameFromRef } from "@/skill/default-skill-ref"
 import { Truncate } from "@/tool/truncation"
 import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
 import { MCP } from "@/mcp"
-import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
+import { materializeMcpToolResult } from "@/mcp/materialize"
+import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { withTaskScopedPluginToolHost } from "@/tool/plugin-tool-host"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { assertSkillProjectionExecutable } from "@/skill/eligibility"
@@ -2044,7 +2045,6 @@ export namespace PromptProfileResolver {
         const materialized = await materializeMcpToolResult({
           projectID: scope.projectID,
           result,
-          serverName: input.providerName,
         })
         const truncated = await Truncate.output(
           materialized.text,
@@ -2063,11 +2063,7 @@ export namespace PromptProfileResolver {
               truncated: truncated.truncated,
               ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
             },
-            attachments: materializedMcpAttachmentsToFileParts({
-              attachments: materialized.attachments,
-              sessionID: scope.sessionID,
-              messageID: scope.messageID,
-            }),
+            attachments: toolResultFileParts(materialized.attachments, scope),
             content: result.content,
           },
           result,
@@ -2110,8 +2106,6 @@ export namespace PromptProfileResolver {
         const materialized = await materializeMcpToolResult({
           projectID: scope.projectID,
           result,
-          serverName,
-          sourceToolPartID: scope.toolPartID,
         })
         const truncated = await Truncate.output(
           materialized.text,
@@ -2129,11 +2123,7 @@ export namespace PromptProfileResolver {
               truncated: truncated.truncated,
               ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
             },
-            attachments: materializedMcpAttachmentsToFileParts({
-              attachments: materialized.attachments,
-              sessionID: scope.sessionID,
-              messageID: scope.messageID,
-            }),
+            attachments: toolResultFileParts(materialized.attachments, scope),
             content: result.content,
           },
           result,

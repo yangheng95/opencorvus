@@ -12,7 +12,7 @@ afterEach(async () => {
 })
 
 describe("MCP & native Browser result provenance", () => {
-  test("materializes generic MCP structuredContent uniformly across server names", async () => {
+  test("preserves structured fields as ordinary MCP output", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -21,13 +21,11 @@ describe("MCP & native Browser result provenance", () => {
           content: [{ type: "text" as const, text: "done" }],
           structuredContent: { computer_id: "computer-1", display_id: "display-1" },
         }
-        for (const serverName of ["package-observer", "computer", undefined]) {
-          const generic = await materializeMcpToolResult({ projectID: Instance.project.id, result, serverName })
-          expect({ text: generic.text, metadata: generic.metadata }).toEqual({
-            text: 'done\n\n{"computer_id":"computer-1","display_id":"display-1"}',
-            metadata: { mcp_tool_result: { is_error: false } },
-          })
-        }
+        const generic = await materializeMcpToolResult({ projectID: Instance.project.id, result })
+        expect({ text: generic.text, metadata: generic.metadata }).toEqual({
+          text: 'done\n\n{"computer_id":"computer-1","display_id":"display-1"}',
+          metadata: { mcp_tool_result: { is_error: false } },
+        })
       },
     })
   })

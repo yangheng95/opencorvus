@@ -1,90 +1,20 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
+import { decodeRawBase64Payload } from "@/session/text-mime"
 import { decodeMcpResourceBlob } from "./resource-content"
-import { Identifier } from "@/id/id"
-import type { Message } from "@/session/message"
+import { materializeToolResultData, type ToolResultFile } from "@/tool/result-attachment-materialization"
 import { safeStringify } from "@/util/log-safety"
-import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { MCP_TOOL_RESULT_METADATA_FIELD } from "@opencorvus-ai/transport-protocol"
 
 export interface MaterializedMcpToolResult {
   text: string
-  attachments: AttachmentStore.Reference[]
+  attachments: ToolResultFile[]
   metadata: Record<string, unknown>
-}
-
-const MIN_INLINE_MCP_TEXT_BASE64_CHARS = 64
-
-export function materializedMcpAttachmentsToFileParts(input: {
-  attachments: readonly AttachmentStore.Reference[]
-  sessionID: string
-  messageID: string
-}): Message.FilePart[] {
-  return input.attachments.map((attachment) => ({
-    id: Identifier.ascending("part"),
-    sessionID: input.sessionID,
-    messageID: input.messageID,
-    type: "file",
-    mime: attachment.mime,
-    url: attachment.url,
-    ...(attachment.filename ? { filename: attachment.filename } : {}),
-  }))
-}
-
-async function materializeInlineDataUrlsInText(
-  projectID: string,
-  text: string,
-  seenByDataUrl: Map<string, AttachmentStore.Reference>,
-  attachments: AttachmentStore.Reference[],
-): Promise<string> {
-  const first = findNextInlineBase64DataUrl(text, 0)
-  if (!first) return text
-  const chunks: string[] = []
-  let cursor = 0
-  let span: ReturnType<typeof findNextInlineBase64DataUrl> = first
-  let changed = false
-  while (span) {
-    const payloadLength = span.end - (span.start + span.header.length)
-    let replacement: string | undefined
-    if (span.mime && payloadLength >= MIN_INLINE_MCP_TEXT_BASE64_CHARS) {
-      const dataUrl = text.slice(span.start, span.end)
-      let ref = seenByDataUrl.get(dataUrl)
-      if (!ref) {
-        try {
-          const bytes = decodeDataUrlBase64Bytes(dataUrl, "materializeMcpToolResult inline text data URL")
-          ref = await AttachmentStore.write(projectID, bytes, span.mime)
-          seenByDataUrl.set(dataUrl, ref)
-          attachments.push(ref)
-        } catch {
-          ref = undefined
-        }
-      }
-      if (ref) replacement = ref.url
-    }
-    if (replacement !== undefined) {
-      if (span.start > cursor) chunks.push(text.slice(cursor, span.start))
-      chunks.push(replacement)
-      cursor = span.end
-      changed = true
-    }
-    span = findNextInlineBase64DataUrl(text, span.end)
-  }
-  if (!changed) return text
-  if (cursor < text.length) chunks.push(text.slice(cursor))
-  return chunks.join("")
 }
 
 export async function materializeMcpToolResult(input: {
   projectID: string
   result: CallToolResult & { metadata?: unknown }
-  imageFilename?: string
-  /** Canonical request Part of this real invocation, exposed with screenshot evidence. */
-  sourceToolPartID?: string
-  /**
-   * The MCP server this result came from, preserved for provenance and audit metadata.
-   */
-  serverName?: string
 }): Promise<MaterializedMcpToolResult> {
   type PendingBlobWrite = {
     bytes: Buffer
@@ -111,7 +41,6 @@ export async function materializeMcpToolResult(input: {
       pendingWrites.push({
         bytes: decodeRawBase64Payload(contentItem.data, `MCP tool ${contentItem.type} content`),
         mime: contentItem.mimeType,
-        filename: contentItem.type === "image" ? input.imageFilename : undefined,
       })
       continue
     }
@@ -147,23 +76,21 @@ export async function materializeMcpToolResult(input: {
         )
       : []
 
-  const inlineSeen = new Map<string, AttachmentStore.Reference>()
-  const textParts: string[] = []
-  for (const rawText of rawTextParts) {
-    textParts.push(await materializeInlineDataUrlsInText(input.projectID, rawText, inlineSeen, attachments))
-  }
-
   const metadata =
     input.result.metadata && typeof input.result.metadata === "object" && !Array.isArray(input.result.metadata)
       ? (input.result.metadata as Record<string, unknown>)
       : {}
 
-  return {
-    text: textParts.join("\n\n"),
-    attachments,
-    metadata: {
-      ...metadata,
-      [MCP_TOOL_RESULT_METADATA_FIELD]: { is_error: input.result.isError === true },
+  const { result, indexes } = await materializeToolResultData({
+    projectID: input.projectID,
+    value: {
+      text: rawTextParts.join("\n\n"),
+      attachments,
+      metadata: {
+        ...metadata,
+        [MCP_TOOL_RESULT_METADATA_FIELD]: { is_error: input.result.isError === true },
+      },
     },
-  }
+  })
+  return { ...result, attachments: [...result.attachments, ...indexes] }
 }

@@ -152,38 +152,40 @@ export function cloneToolInputForPersistence<T>(value: T): T {
   return cloneInputValue(value, new WeakMap(), new WeakSet()) as T
 }
 
-/**
- * Materialize inline binary data URLs emitted inside tool output or metadata.
- *
- * Tool results are a producer boundary: binary bytes become content-addressed
- * AttachmentStore objects before Session.updatePart persists the result. The
- * surrounding text remains intact and contains the durable attachment URL.
- */
-export async function materializeToolResultInlineAttachments<T>(input: {
-  projectID: string | (() => string)
-  value: T
-  owner?: Pick<Message.FilePart, "sessionID" | "messageID">
-}): Promise<T> {
-  const files: OutputFiles | undefined = input.owner && new Map()
+type ResultInput<T> = { projectID: string | (() => string); value: T }
+type Owner = Pick<Message.FilePart, "sessionID" | "messageID">
+export type ToolResultFile = AttachmentStore.Reference & Pick<Message.FilePart, "presentation">
+
+export function toolResultFileParts(files: readonly ToolResultFile[], owner: Owner): Message.FilePart[] {
+  return files.map(({ url, mime, filename, presentation }) => ({
+    type: "file", id: Identifier.ascending("part"), sessionID: owner.sessionID, messageID: owner.messageID,
+    mime, url, ...(filename && { filename }), ...(presentation && { presentation }),
+  }))
+}
+
+/** Persist inline bytes before result binding. A file explicitly delivered
+ * by the producer takes precedence over an index for the same original. */
+export async function materializeToolResultData<T>(input: ResultInput<T>) {
+  const files: OutputFiles = new Map()
   const result = await materializeValue(input.value, {
     projectID: input.projectID,
     references: new Map(),
     memo: new WeakMap(),
     ancestors: new WeakSet(),
-  }, files)
-  // Only the producer knows which links originated here. Explicit file delivery
-  // wins over an index for the same bytes, regardless of object key order.
-  if (files?.size && input.owner) {
-    const record = result as { attachments?: Message.FilePart[] }
-    for (const file of record.attachments ?? []) files.delete(file.url)
-    for (const { url, mime } of files.values()) {
-      record.attachments ??= []
-      record.attachments.push({
-        type: "file", id: Identifier.ascending("part"),
-        sessionID: input.owner.sessionID, messageID: input.owner.messageID,
-        presentation: "attachment-index", url, mime,
-      })
-    }
+  }, files) as T
+  if (files.size) {
+    const declared = (result as { attachments?: { url: string }[] }).attachments
+    for (const file of declared ?? []) files.delete(file.url)
   }
-  return result as T
+  const indexes: ToolResultFile[] = Array.from(files.values(), (file) => ({ ...file, presentation: "attachment-index" }))
+  return { result, indexes }
+}
+
+export async function materializeToolResultInlineAttachments<T>(input: ResultInput<T> & { owner?: Owner }): Promise<T> {
+  const { result, indexes } = await materializeToolResultData(input)
+  if (input.owner && indexes.length) {
+    const record = result as { attachments?: Message.FilePart[] }
+    record.attachments = [...(record.attachments ?? []), ...toolResultFileParts(indexes, input.owner)]
+  }
+  return result
 }

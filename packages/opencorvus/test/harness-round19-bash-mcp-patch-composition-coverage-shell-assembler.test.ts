@@ -50,7 +50,6 @@ describe("Harness Round 19: Bash Surrogate/Progress, MCP Concurrent & Inline Tex
           const inlineUrl = `data:image/png;base64,${png1.toString("base64")}`
           const materialized = await materializeMcpToolResult({
             projectID: Instance.project.id,
-            serverName: "r19-mcp",
             result: {
               content: [
                 { type: "image", mimeType: "image/png", data: png1.toString("base64") },
@@ -60,11 +59,8 @@ describe("Harness Round 19: Bash Surrogate/Progress, MCP Concurrent & Inline Tex
             },
           })
 
-          expect(materialized.attachments).toHaveLength(3)
-          expect(materialized.attachments.map((a) => a.mime)).toEqual(["image/png", "image/png", "image/png"])
-          expect(materialized.text).toContain(`/attachment/${Instance.project.id}/`)
-          expect(materialized.text).toContain("Captured preview: /attachment/")
-          expect(materialized.text).toContain(" done.")
+          expect(materialized.attachments.map((a) => a.mime)).toEqual(["image/png", "image/png"])
+          expect(materialized.text).toBe(`Captured preview: ${materialized.attachments[0]!.url} done.`)
 
           const storedBytes0 = await AttachmentStore.read(
             Instance.project.id,

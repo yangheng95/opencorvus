@@ -12,7 +12,7 @@ import { Session } from "@/session"
 import type { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { Shell } from "@/shell/shell"
-import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
+import { materializeMcpToolResult } from "@/mcp/materialize"
 import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
 import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
@@ -51,7 +51,7 @@ import {
   type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { cloneToolInputForPersistence, redactToolDiagnosticValue } from "@/tool/result-attachment-materialization"
+import { cloneToolInputForPersistence, redactToolDiagnosticValue, toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import type { Config } from "@/config/config"
@@ -1135,7 +1135,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               const materialized = await materializeMcpToolResult({
                 projectID: Instance.project.id,
                 result,
-                serverName: mcpAuthorityBinding.serverID,
               })
               const truncated = await Truncate.output(
                 materialized.text,
@@ -1150,8 +1149,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                   ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
                 },
                 output: truncated.content,
-                attachments: materializedMcpAttachmentsToFileParts({
-                  attachments: materialized.attachments,
+                attachments: toolResultFileParts(materialized.attachments, {
                   sessionID: ctx.sessionID,
                   messageID: input.processor.message.id,
                 }),
@@ -1214,7 +1212,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           const materialized = await materializeMcpToolResult({
             projectID: Instance.project.id,
             result,
-            serverName: mcpAuthorityBinding.serverID,
           })
           // This binding feeds run_script. Only its final result is a model
           // preview, so preserve the intermediate text for parsing.
@@ -1222,8 +1219,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             title: key,
             output: materialized.text,
             metadata: { ...materialized.metadata, truncated: false },
-            attachments: materializedMcpAttachmentsToFileParts({
-              attachments: materialized.attachments,
+            attachments: toolResultFileParts(materialized.attachments, {
               sessionID: input.session.id,
               messageID: input.processor.message.id,
             }),

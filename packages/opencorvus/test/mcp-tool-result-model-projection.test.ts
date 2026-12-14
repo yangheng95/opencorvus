@@ -3,7 +3,8 @@ import type { ModelMessage } from "ai"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
 import sharp from "sharp"
 import { Identifier } from "@/id/id"
-import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
+import { materializeMcpToolResult } from "@/mcp/materialize"
+import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
@@ -87,7 +88,7 @@ for (const is_error of [false, true]) {
         } })
         const output = await Message.toolResultToModelOutput({
           output: materialized.text, metadata: materialized.metadata,
-          attachments: materializedMcpAttachmentsToFileParts({ attachments: materialized.attachments,
+          attachments: toolResultFileParts(materialized.attachments, {
             sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") }),
         }, model)
         const projected = ToolContextPruning.project(output, policy, version)
