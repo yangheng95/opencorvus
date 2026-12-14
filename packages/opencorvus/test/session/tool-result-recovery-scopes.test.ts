@@ -1,6 +1,12 @@
 import { afterAll, expect, test } from "bun:test"
 import { createServer } from "node:http"
 import { once } from "node:events"
+import { HostAgentRegistry } from "../../src/agent/host-agent-registry"
+import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
+import type { LLM } from "../../src/session/llm"
+import type { Message } from "../../src/session/message"
+import { SessionProcessor } from "../../src/session/processor"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 import { Config } from "../../src/config/config"
 import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
 import { EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
@@ -35,42 +41,97 @@ async function expectResult(value: Awaited<ReturnType<typeof completedReadResult
   expect(message.info.time.completed).toBeNumber()
 }
 
+async function activatedAssistant(directory: string) {
+  await Config.updateProjectPatch({ permission_mode: "ask", prompt_profile: { active: "base" } })
+  const { schedulerCapability } = await PromptProfileResolver.resolveSchedulerTurnProjection({
+    projectDirectory: directory, config: await Config.get(),
+  })
+  const taskID = Identifier.ascending("task"), now = Date.now()
+  const root = Session.prepareRootNext({ kind: "root", directory, title: "Result recovery Task",
+    metadata: { configOverlay: { prompt_profile: { active: schedulerCapability.expertSquadID } } } })
+  persistEstablishedTask({ taskID, rootSession: root, now, title: "Result recovery Task",
+    request: "Inspect a recorded successful read", productPillar: "code", metadata: { actor: "user" },
+    projectID: Instance.project.id, packageRevision: schedulerCapability.packageRevision,
+    executionCapsuleBinding: await prepareTaskProcessBinding({ mode: "native", taskID,
+      projectID: Instance.project.id, rootDirectory: directory,
+      packageRevisionSHA256: schedulerCapability.packageRevision.packageDigest, timeCreated: now }),
+  })
+  const session = await Session.create({ kind: "orchestrator", parentID: root.id, title: "Accepted result activation" })
+  const ingress = Database.use((db) => db.select().from(EngineTaskRootIngressTable)
+    .where(eq(EngineTaskRootIngressTable.task_id, taskID)).orderBy(EngineTaskRootIngressTable.sequence).get())!
+  const owner = `result-recovery:${taskID}`
+  const activation = acquireTaskRootIngressLease({ ingressID: ingress.id, ownerOccurrenceID: owner,
+    now: Date.now(), leaseMilliseconds: 120_000, assertControlOwnerInTransaction() {} })
+  if (!activation.acquired) throw new Error("Task activation was not acquired")
+  const control = currentOrchestratorControlMessage({ taskCreation: { taskID } }, taskID, ingress.id, ingress.id)!
+  const model = resultRecoveryModel
+  const user = await Session.updateMessage({ id: control.messageID, sessionID: session.id, role: "user",
+    author: "orchestrator", agent: "orchestrator", time: { created: Date.now() },
+    model: { providerID: model.providerID, modelID: model.id }, extra: control.extra })
+  await Session.updatePart({ id: control.partID, sessionID: session.id, messageID: user.id,
+    type: "text", text: control.text, kind: "control", source: "system" })
+  const message = await Session.updateMessage({ id: Identifier.ascending("message"), sessionID: session.id,
+    parentID: user.id, role: "assistant", author: "orchestrator", agent: "orchestrator", activationID: activation.activationID,
+    time: { created: Date.now() }, modelID: model.id, providerID: model.providerID,
+    path: { cwd: directory, root: directory }, cost: 0,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } })
+  if (user.role !== "user" || message.role !== "assistant") throw new Error("Task assistant required")
+  return {
+    user, message, session, taskID, model,
+    release: () => releaseControlLease({ target: "task_root_ingress", targetID: ingress.id,
+      leaseID: activation.activationID, ownerOccurrenceID: owner, now: Date.now() }),
+  }
+}
+
+test("Task-root retry closes the retained attempt before reusing its stream identifiers", async () => {
+  await scope(async (directory) => {
+    const { user, message, session, model, release } = await activatedAssistant(directory)
+    const agent = sessionRuntimeFromNativeAgent(await HostAgentRegistry.get("orchestrator", { config: await Config.get() }))
+    const abort = new AbortController().signal
+    const processor = SessionProcessor.create({ assistantMessage: message, sessionID: session.id, model, abort })
+    let attempts = 0
+    let retained: Message.Part[] = []
+    using stream = mockPreparedStream(async () => {
+      attempts++
+      if (attempts === 2) retained = await MessageStore.parts(message.id)
+      return { stream: (async function* () {
+        yield { type: "start" }
+        yield { type: "text-start", id: "answer" }
+        if (attempts === 1) {
+          yield { type: "text-delta", id: "answer", text: "interrupted\t " }
+          yield { type: "reasoning-start", id: "thought" }
+          yield { type: "reasoning-delta", id: "thought", text: "partial\n" }
+          throw new Error("Cannot connect to API: The socket connection was closed unexpectedly")
+        }
+        yield { type: "text-delta", id: "answer", text: "recovered" }
+        yield { type: "text-end", id: "answer" }
+        yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+        yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+      })() } as LLM.StreamResult
+    })
+    await processor.process({ user, agentID: "orchestrator", agent, abort, sessionID: session.id,
+      system: [], messages: [], tools: {}, model })
+    expect(release()).toBe(true)
+    expect(attempts).toBe(2)
+    const interrupted = [
+      { type: "text", text: "interrupted\t ", time: { end: expect.any(Number) } },
+      { type: "reasoning", text: "partial\n", time: { end: expect.any(Number) } },
+    ]
+    expect(retained.filter(part => part.type === "text" || part.type === "reasoning")).toMatchObject(interrupted)
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const stored = await MessageStore.get({ sessionID: session.id, messageID: message.id })
+    expect(stored.info).toMatchObject({ finish: "stop" })
+    expect(stored.parts.filter(part => part.type === "text" || part.type === "reasoning")).toMatchObject([
+      ...interrupted,
+      { type: "text", text: "recovered", time: { end: expect.any(Number) } },
+    ])
+  })
+}, 60_000)
+
 test("Task-root recovery settles the accepted web result after its activation is released", async () => {
   await scope(async (directory) => {
-    await Config.updateProjectPatch({ permission_mode: "ask", prompt_profile: { active: "base" } })
-    const { schedulerCapability } = await PromptProfileResolver.resolveSchedulerTurnProjection({
-      projectDirectory: directory, config: await Config.get(),
-    })
-    const taskID = Identifier.ascending("task"), now = Date.now()
-    const root = Session.prepareRootNext({ kind: "root", directory, title: "Result recovery Task",
-      metadata: { configOverlay: { prompt_profile: { active: schedulerCapability.expertSquadID } } } })
-    persistEstablishedTask({ taskID, rootSession: root, now, title: "Result recovery Task",
-      request: "Inspect a recorded successful read", productPillar: "code", metadata: { actor: "user" },
-      projectID: Instance.project.id, packageRevision: schedulerCapability.packageRevision,
-      executionCapsuleBinding: await prepareTaskProcessBinding({ mode: "native", taskID,
-        projectID: Instance.project.id, rootDirectory: directory,
-        packageRevisionSHA256: schedulerCapability.packageRevision.packageDigest, timeCreated: now }),
-    })
-    const session = await Session.create({ kind: "orchestrator", parentID: root.id, title: "Accepted result activation" })
-    const ingress = Database.use((db) => db.select().from(EngineTaskRootIngressTable)
-      .where(eq(EngineTaskRootIngressTable.task_id, taskID)).orderBy(EngineTaskRootIngressTable.sequence).get())!
-    const owner = `result-recovery:${taskID}`
-    const activation = acquireTaskRootIngressLease({ ingressID: ingress.id, ownerOccurrenceID: owner,
-      now: Date.now(), leaseMilliseconds: 120_000, assertControlOwnerInTransaction() {} })
-    if (!activation.acquired) throw new Error("Task activation was not acquired")
-    const control = currentOrchestratorControlMessage({ taskCreation: { taskID } }, taskID, ingress.id, ingress.id)!
-    const model = resultRecoveryModel
-    const user = await Session.updateMessage({ id: control.messageID, sessionID: session.id, role: "user",
-      author: "orchestrator", agent: "orchestrator", time: { created: Date.now() },
-      model: { providerID: model.providerID, modelID: model.id }, extra: control.extra })
-    await Session.updatePart({ id: control.partID, sessionID: session.id, messageID: user.id,
-      type: "text", text: control.text, kind: "control", source: "system" })
-    const message = await Session.updateMessage({ id: Identifier.ascending("message"), sessionID: session.id,
-      parentID: user.id, role: "assistant", author: "orchestrator", agent: "orchestrator", activationID: activation.activationID,
-      time: { created: Date.now() }, modelID: model.id, providerID: model.providerID,
-      path: { cwd: directory, root: directory }, cost: 0,
-      tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } })
-    if (message.role !== "assistant") throw new Error("Task assistant required")
+    const { session, message, taskID, release } = await activatedAssistant(directory)
     const server = createServer((_request, response) => {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
       response.end("<html><title>Accepted task source</title><body>Actual accepted web result.</body></html>")
@@ -82,8 +143,7 @@ test("Task-root recovery settles the accepted web result after its activation is
     try {
       value = await completedReadResult({ mode: "ask", url: `http://127.0.0.1:${address.port}/source`, session, message, taskID })
     } finally { await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())) }
-    expect(releaseControlLease({ target: "task_root_ingress", targetID: ingress.id,
-      leaseID: activation.activationID, ownerOccurrenceID: owner, now: Date.now() })).toBe(true)
+    expect(release()).toBe(true)
     await SessionLoop.terminalizeRecoveredIncompleteAssistant(session.id, undefined,
       [{ messageID: message.id, completedAt: Date.now() }])
     await expectResult(value)

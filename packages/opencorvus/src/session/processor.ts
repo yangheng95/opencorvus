@@ -1297,7 +1297,6 @@ export namespace SessionProcessor {
               const scope = attemptScopes.get(failedAttempt)
               if (!scope) return
               await reasoningPublisher.settle()
-              pendingReasoning.clear()
               await settleStreamedPartFlush()
               await discardPendingToolInputDrafts("Provider activity retried before validated Tool input")
               const createdPartIDs = [...scope.createdPartIDs]
@@ -1325,14 +1324,9 @@ export namespace SessionProcessor {
               // subdirectory instructions faithfully.
               InstructionPrompt.clear(input.assistantMessage.id)
               if (Session.isTaskRootCausalMessage(input.assistantMessage.id)) {
-                // A causal assistant Message (activated, ingress-referenced, or
-                // already continued) forbids Part removal, so the failed
-                // attempt's Parts stay as durable occurrence history and the
-                // retried attempt appends after them. Rolling back here turned
-                // every transient provider error inside an orchestrator turn
-                // into Task death: the fence refused the removal from inside
-                // the retry cleanup, and that refusal replaced the retryable
-                // cause as the terminal Task error.
+                // This attempt remains visible. Seal its accepted deltas before the
+                // next physical request reuses the provider's stream identifiers.
+                await closeOpenParts()
                 log.warn("retry keeps parts of causal assistant message", {
                   sessionID: input.assistantMessage.sessionID,
                   messageID: input.assistantMessage.id,
@@ -1340,6 +1334,9 @@ export namespace SessionProcessor {
                   partIDs: createdPartIDs,
                 })
               } else {
+                pendingReasoning.clear()
+                textParts.clear()
+                reasoningParts.clear()
                 const createdParts = new Map(
                   (await MessageStore.parts(input.assistantMessage.id))
                     .filter((part) => scope.createdPartIDs.has(part.id))
@@ -1360,11 +1357,6 @@ export namespace SessionProcessor {
               }
               for (const toolCallID of scope.toolCallIDs) {
                 delete toolcalls[toolCallID]
-              }
-              for (const parts of [textParts, reasoningParts]) {
-                for (const [streamID, part] of parts) {
-                  if (scope.createdPartIDs.has(part.id)) parts.delete(streamID)
-                }
               }
               await restoreAssistantMessage(scope.messageSnapshot)
               attemptScopes.delete(failedAttempt)
