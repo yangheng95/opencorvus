@@ -162,14 +162,18 @@ test.each([false, true])("delegation retains read-only restrictions after reload
     const tools = (body.tools ?? []) as Array<{ function: { name: string } }>
     if (tools.length) {
       requests.push(tools.map((tool) => tool.function.name).filter((name) =>
-        ["read", "write", "edit", "apply_patch", "bash"].includes(name),
+        ["read", "write", "edit", "apply_patch", "bash", "glob"].includes(name),
       ).sort())
+    }
+    if (tools.length && requests.length === 3) {
+      return { toolCalls: [{ id: "stale_child_read", name: "read", args: { filePath: "sample.txt" } }] }
     }
     return { text: "Checked the delegated request." }
   })
   const port = await stream.listen()
   try {
     await writeProviderConfig(project.path, port)
+    await writeFile(path.join(project.path, "sample.txt"), "Delegation permission probe")
     const run = async (parentID: string, session_id?: string, read_only?: boolean) => {
       const model = await Provider.getModel("local-p1", "coder")
       const delegate = await DelegateAgentTool.init()
@@ -203,6 +207,10 @@ test.each([false, true])("delegation retains read-only restrictions after reload
           })
         }
         expect(await run(parentID, childID, fork ? undefined : true)).toBe(childID)
+        await Session.setPermission({ sessionID: parentID, permission: CapabilityRules.fromConfig({ read: "deny" }) })
+        expect(await run(parentID, childID)).toBe(childID)
+        await Session.setPermission({ sessionID: parentID, permission: CapabilityRules.fromConfig({ glob: "deny" }) })
+        expect(await run(parentID, childID)).toBe(childID)
         return { parentID, childID }
       },
     })
@@ -223,13 +231,24 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       expect(await run(parentID, childID)).toBe(childID)
       expect(await run(parentID, childID, false)).toBe(childID)
       const child = await Session.get(childID)
+      const stale = (await Session.messages({ sessionID: childID })).flatMap((message) => message.parts)
+        .find((part) => part.type === "tool" && part.callID === "stale_child_read")
+      expect(stale).toMatchObject({
+        tool: "read",
+        state: { status: "error", failure: {
+          classification: "tool-input-invalid", data: { toolName: "read", toolCallId: "stale_child_read" },
+        } },
+      })
       expect(child.metadata?.delegation).toMatchObject({ kind: "session-local", profileID: "delegated-read-only", readOnly: true })
       expect(CapabilityRules.evaluate("edit", "*", child.permission).action).toBe("deny")
       await expect(Session.setPermission({
         sessionID: childID, permission: [], delegation: { parentID, profileID: "delegated-default", readOnly: false },
       })).rejects.toThrow("already restricted to read-only delegation")
     } })
-    expect(requests).toEqual([fork ? ["read"] : ["bash", "edit", "read", "write"], ["read"], ["read"], ["read"]])
+    expect(requests).toEqual([
+      fork ? ["glob", "read"] : ["bash", "edit", "glob", "read", "write"],
+      ["glob", "read"], ["glob"], ["glob"], ["read"], ["read"], ["read"],
+    ])
   } finally {
     await stream.close()
   }

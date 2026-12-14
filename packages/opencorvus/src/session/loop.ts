@@ -2203,7 +2203,8 @@ export namespace SessionLoop {
                   step: stepInput.step,
                   toolLoop,
                   sessionID,
-                  session,
+                  // An idle loop can admit another input after its session permissions change.
+                  session: await Session.getInProject({ sessionID, projectID: session.projectID }),
                   msgs: stepInput.msgs,
                   lastUser: stepInput.lastUser,
                   lastFinished: stepInput.lastFinished,
