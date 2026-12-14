@@ -10,6 +10,7 @@ import {
   BrowserEvalParamsSchema,
   BrowserObserveParamsSchema,
   BrowserSessionParamsSchema,
+  BrowserSnapshotObservationSchema,
   BrowserTextObservationSchema,
   BrowserUseConfigSchema,
   BrowserUseError,
@@ -239,13 +240,17 @@ export class BrowserUseService {
       })
     }
 
-    const reading = params.mode === "text" ? BrowserTextObservationSchema.safeParse(raw) : undefined
+    const reading = params.mode === "text" ? BrowserTextObservationSchema.safeParse(raw)
+      : params.mode === "snapshot" ? BrowserSnapshotObservationSchema.safeParse(raw)
+      : undefined
     if (reading && !reading.success) {
-      throw new BrowserUseError("BROWSER_WORKER_ERROR", "Invalid text observation receipt.", {
+      throw new BrowserUseError("BROWSER_WORKER_ERROR", `Invalid ${params.mode} observation receipt.`, {
         session_id: params.session_id, tab_id: raw.tab_id, mode: params.mode,
       })
     }
-    const observation = reading?.data
+    const observation = reading?.data && "text_status" in reading.data ? reading.data : undefined
+    const snapshot = reading?.data && "snapshot_status" in reading.data ? reading.data : undefined
+    const captured = snapshot?.snapshot_status === "captured" ? snapshot : undefined
 
     // Apply page identity in receipt order, before attachment writes can yield to a later tab selection.
     if (raw.active === true) {
@@ -269,15 +274,15 @@ export class BrowserUseService {
     const header = {
       session_id: raw.session_id,
       tab_id: raw.tab_id,
-      ...(raw.snapshot_id ? { snapshot_id: raw.snapshot_id } : {}),
-      ...(raw.snapshot_kind ? { snapshot_kind: raw.snapshot_kind } : {}),
+      ...(snapshot ? { snapshot_status: snapshot.snapshot_status } : {}),
+      ...(captured ? { snapshot_id: captured.snapshot_id, snapshot_kind: captured.snapshot_kind } : {}),
       url,
       title: raw.title,
       origin,
       provenance: { untrusted_surface: "web", origin },
       ...(observation ? { text_status: observation.text_status } : {}),
       ...(observation?.text_status === "read" ? { truncated: observation.truncated } : {}),
-      ...(raw.stats ? { stats: raw.stats } : {}),
+      ...(captured && raw.stats ? { stats: raw.stats } : {}),
       ...(raw.diagnostics_summary ? { diagnostics_summary: raw.diagnostics_summary } : {}),
       ...(materializedScreenshot
         ? {
@@ -301,8 +306,8 @@ export class BrowserUseService {
     }
 
     let untrustedBody = ""
-    if (params.mode === "snapshot" && typeof raw.aria === "string") {
-      untrustedBody = wrapUntrustedWebContent({ origin, url, kind: `aria_${raw.snapshot_kind ?? "full"}`, body: raw.aria })
+    if (captured) {
+      untrustedBody = wrapUntrustedWebContent({ origin, url, kind: `aria_${captured.snapshot_kind}`, body: captured.aria })
     } else if (observation?.text_status === "read") {
       untrustedBody = wrapUntrustedWebContent({ origin, url, kind: "text", body: observation.text })
     } else if (params.mode === "webmcp") {
@@ -343,7 +348,8 @@ export class BrowserUseService {
         browser: {
           sessionId: raw.session_id,
           tabId: raw.tab_id,
-          snapshotId: raw.snapshot_id,
+          snapshotId: captured?.snapshot_id,
+          ...(snapshot ? { snapshotStatus: snapshot.snapshot_status } : {}),
           url,
           origin,
           ...(materializedScreenshot ? { screenshot: materializedScreenshot } : {}),

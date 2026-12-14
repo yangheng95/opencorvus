@@ -105,7 +105,21 @@ export const BrowserObserveParamsSchema = z
     boxes: z.boolean().default(false),
   })
   .strict()
+  .refine((input) => !(input.scope_ref && input.selector), {
+    path: ["selector"],
+    message: "Specify either a selector or a scope_ref for one observation.",
+  })
 export type BrowserObserveParams = z.infer<typeof BrowserObserveParamsSchema>
+
+export const BrowserSnapshotObservationSchema = z.discriminatedUnion("snapshot_status", [
+  z.object({
+    snapshot_status: z.literal("captured"),
+    snapshot_id: z.string().min(1),
+    snapshot_kind: z.enum(["full", "diff"]),
+    aria: z.string(),
+  }),
+  z.object({ snapshot_status: z.literal("target_missing") }),
+])
 
 export const BrowserTextObservationSchema = z.discriminatedUnion("text_status", [
   z.object({ text_status: z.literal("read"), text: z.string(), truncated: z.boolean() }),

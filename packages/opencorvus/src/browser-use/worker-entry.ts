@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
 import readline from "node:readline"
+import type { Locator } from "playwright-core"
 import { BrowserRuntime } from "../browser/runtime/index"
 import {
   BrowserActParamsSchema,
@@ -51,13 +52,6 @@ interface DownloadRecord {
   url: string
 }
 
-interface SnapshotState {
-  snapshotId: string
-  url: string
-  rawAria: string
-  at: number
-}
-
 interface ManagedTab {
   tabId: string
   sessionId: string
@@ -68,7 +62,7 @@ interface ManagedTab {
   dialogs: DialogRecord[]
   downloads: DownloadRecord[]
   navigation: number
-  latestSnapshot?: SnapshotState
+  latestSnapshotId?: string
   previousView?: { url: string; tree: string; interactiveOnly: boolean; boxes: boolean; depth?: number }
   opQueue: Promise<void>
 }
@@ -196,8 +190,7 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
   page.on("framenavigated", (frame: any) => {
     if (frame === page.mainFrame()) {
       tab.navigation++
-      tab.latestSnapshot = undefined
-      tab.previousView = undefined
+      invalidateSnapshot(tab)
     }
   })
   page.on("dialog", async (dialog: any) => {
@@ -303,14 +296,27 @@ function assertCaptureStillCurrent(tab: ManagedTab, navigation: number) {
   }
 }
 
+function invalidateSnapshot(tab: ManagedTab) {
+  tab.latestSnapshotId = undefined
+  tab.previousView = undefined
+}
+
+function observationLocator(tab: ManagedTab, params: BrowserObserveParams): Locator | undefined {
+  const root = params.frame ? tab.page.frameLocator(params.frame) : tab.page
+  const selector = params.scope_ref ? `aria-ref=${params.scope_ref}` : params.selector
+  if (selector) return root.locator(selector).first()
+  if (params.mode === "text") return root.locator("body")
+  if (params.frame) return root.locator(":root")
+  return undefined
+}
+
 async function captureAriaSnapshot(
   tab: ManagedTab,
   signal: AbortSignal,
   options: {
     depth?: number
     boxes?: boolean
-    scopeRef?: string
-    frame?: string
+    target?: Locator
     interactiveOnly?: boolean
     diff?: boolean
     forceFull?: boolean
@@ -329,24 +335,14 @@ async function captureAriaSnapshot(
   screenshot?: Awaited<ReturnType<typeof captureViewportScreenshot>>
 }> {
   const { page, navigation } = tab
-  const snapOpts: Record<string, unknown> = {
-    mode: "ai",
+  const snapOpts = {
+    mode: "ai" as const,
+    signal,
     ...(typeof options.depth === "number" ? { depth: options.depth } : {}),
     ...(options.boxes ? { boxes: true } : {}),
   }
 
-  let rawAria: string
-  if (options.frame) {
-    const frameTarget = page.frameLocator(options.frame)
-    const locator = options.scopeRef ? frameTarget.locator(`aria-ref=${options.scopeRef}`) : frameTarget.locator(":root")
-    rawAria = await locator.ariaSnapshot(snapOpts)
-  } else if (options.scopeRef) {
-    rawAria = await page.locator(`aria-ref=${options.scopeRef}`).ariaSnapshot(snapOpts)
-  } else if (typeof page.ariaSnapshot === "function") {
-    rawAria = await page.ariaSnapshot(snapOpts)
-  } else {
-    rawAria = await page.locator("body").ariaSnapshot(snapOpts)
-  }
+  const rawAria: string = await (options.target ?? page).ariaSnapshot(snapOpts)
 
   const url = String(page.url?.() ?? "about:blank")
   const title = String((await page.title?.().catch(() => "")) ?? "")
@@ -354,15 +350,10 @@ async function captureAriaSnapshot(
   const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
 
   const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
-  tab.latestSnapshot = {
-    snapshotId,
-    url,
-    rawAria,
-    at: Date.now(),
-  }
+  tab.latestSnapshotId = snapshotId
 
   const previous = tab.previousView
-  const view = options.scopeRef || options.frame ? undefined : {
+  const view = options.target ? undefined : {
     url, tree: filtered, interactiveOnly: Boolean(options.interactiveOnly), boxes: Boolean(options.boxes), depth: options.depth,
   }
   const comparable = view && previous && previous.url === view.url &&
@@ -953,7 +944,7 @@ async function handleSession(
         url: String(tab.page.url?.() ?? "about:blank"),
         title: String((await tab.page.title?.().catch(() => "")) ?? ""),
         active: tab.tabId === session.activeTabId,
-        has_snapshot: Boolean(tab.latestSnapshot),
+        has_snapshot: Boolean(tab.latestSnapshotId),
       })),
     )
     return {
@@ -1051,8 +1042,7 @@ async function readPageData(tab: ManagedTab, params: BrowserObserveParams) {
   // Resolve once in the selector's own world. evaluateAll forces the page
   // world, which cannot see refs issued by Playwright's accessibility tree.
   // A current observation must not wait for a future match under the tab lock.
-  const selector = params.scope_ref ? `aria-ref=${params.scope_ref}` : params.selector ?? "body"
-  const [target] = await tab.page.locator(selector).first().elementHandles()
+  const [target] = await observationLocator(tab, params)!.elementHandles()
   if (!target) return { text_status: "target_missing" }
   try {
     return await target.evaluate((element: Element, attribute?: string): BrowserTextObservation => {
@@ -1083,9 +1073,13 @@ async function handleObserve(
       tab_id: tab.tabId,
       active: tab.tabId === session.activeTabId,
     })
-    if (params.mode !== "snapshot") {
-      const navigation = tab.navigation
-      const data = await readPageData(tab, params)
+    const navigation = tab.navigation
+    const target = params.mode === "snapshot" ? observationLocator(tab, params) : undefined
+    // A missing scoped target still has a real viewport. It cannot issue an
+    // actionable snapshot or leave an earlier snapshot current for this tab.
+    if (params.mode !== "snapshot" || (target && await target.count() === 0)) {
+      if (params.mode === "snapshot") invalidateSnapshot(tab)
+      const data = params.mode === "snapshot" ? { snapshot_status: "target_missing" } : await readPageData(tab, params)
       signal.throwIfAborted()
       const url = String(tab.page.url())
       const title = await tab.page.title().catch(() => "")
@@ -1093,11 +1087,12 @@ async function handleObserve(
       return { ...identity(), url, title, origin: safeOrigin(url), ...data, ...(screenshot ? { screenshot } : {}) }
     }
 
+    signal.throwIfAborted()
+    assertCaptureStillCurrent(tab, navigation)
     const snap = await captureAriaSnapshot(tab, signal, {
       depth: params.depth,
       boxes: params.boxes,
-      scopeRef: params.scope_ref,
-      frame: params.frame,
+      target,
       interactiveOnly: params.interactive_only,
       diff: params.diff,
       screenshot: params.screenshot,
@@ -1105,6 +1100,7 @@ async function handleObserve(
     const screenshot = snap.screenshot
     return {
       ...identity(),
+      snapshot_status: "captured",
       snapshot_id: snap.snapshotId,
       snapshot_kind: snap.snapshotKind,
       url: snap.url,
@@ -1142,7 +1138,7 @@ async function handleAct(
     signal.throwIfAborted()
     const needsRef = params.actions.some(actionRequiresRef)
     if (needsRef || params.snapshot_id) {
-      const latest = tab.latestSnapshot?.snapshotId
+      const latest = tab.latestSnapshotId
       if (!params.snapshot_id || !latest || params.snapshot_id !== latest) {
         throw new BrowserUseError(
           "STALE_SNAPSHOT",
@@ -1156,7 +1152,7 @@ async function handleAct(
     }
 
     const receipt = await runBrowserActions(params.actions, signal, async (action) => {
-      if (actionRequiresRef(action) && tab.latestSnapshot?.snapshotId !== params.snapshot_id) {
+      if (actionRequiresRef(action) && tab.latestSnapshotId !== params.snapshot_id) {
         throw new BrowserUseError("STALE_SNAPSHOT", "The page changed during this batch. Observe again before using refs.")
       }
       return executeSingleAction(tab, action, signal, downloadDir)
@@ -1175,7 +1171,7 @@ async function handleAct(
         return {
           url,
           origin: safeOrigin(url),
-          has_snapshot: Boolean(tab.latestSnapshot),
+          has_snapshot: Boolean(tab.latestSnapshotId),
           ...(screenshot ? { screenshot } : {}),
         }
       }
@@ -1257,10 +1253,7 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
       case "invalidate_snapshot": {
         const sessionId = String(req.params?.session_id ?? "")
         const session = requireSession(req.ownerKey, sessionId)
-        for (const tab of session.tabs.values()) {
-          tab.latestSnapshot = undefined
-          tab.previousView = undefined
-        }
+        for (const tab of session.tabs.values()) invalidateSnapshot(tab)
         result = { invalidated: true }
         break
       }

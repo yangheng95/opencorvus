@@ -365,6 +365,40 @@ describe("Next-Gen Native Browser Use contract", () => {
     }
   })
 
+  test("snapshot receipts distinguish a scoped tree from a missing target on the same tab", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      result: Record<string, unknown> = {}
+      override async request() {
+        return { session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org", ...this.result }
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    const service = new BrowserUseService(host)
+    const read = (selector: string) => service.observe("owner", BrowserObserveParamsSchema.parse({
+      session_id: "bs_a", mode: "snapshot", frame: "#panel", selector,
+    }), { config: {} })
+    try {
+      host.result = { snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "table [ref=e7]" }
+      const snapshot = await read("table")
+      expect(JSON.parse(snapshot.output.split("\n\n")[0]!)).toMatchObject({
+        snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full",
+      })
+      expect(snapshot.output).toContain("table [ref=e7]")
+      host.result = { snapshot_status: "target_missing" }
+      const missing = await read("aside")
+      expect(JSON.parse(missing.output)).toMatchObject({ tab_id: "first", snapshot_status: "target_missing" })
+      expect(missing.metadata.browser).toMatchObject({ tabId: "first", snapshotStatus: "target_missing" })
+      host.result = { snapshot_status: "captured", aria: "fragment" }
+      await expect(read("table")).rejects.toMatchObject({
+        code: "BROWSER_WORKER_ERROR", details: { session_id: "bs_a", tab_id: "first", mode: "snapshot" },
+      })
+      const conflict = BrowserObserveParamsSchema.safeParse({ session_id: "bs_a", selector: "nav", scope_ref: "e3" })
+      expect(conflict.error?.issues[0]).toMatchObject({ path: ["selector"], code: "custom" })
+    } finally {
+      await host.dispose()
+    }
+  })
+
   test("an incomplete screenshot receipt identifies the requested observation", async () => {
     const host = new class extends BrowserRuntimeHost {
       override async request() {
@@ -431,7 +465,10 @@ describe("Next-Gen Native Browser Use contract", () => {
           return { closed_tab_id: params.tab_id, remaining_tabs: 1, active_tab_id: "first", title: "One page" }
         }
         if (method === "session" && params.action === "close") return { closed: true }
-        if (method === "observe") return { session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org" }
+        if (method === "observe") return {
+          session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org",
+          snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "document",
+        }
         return { streaming: true }
       }
     }()

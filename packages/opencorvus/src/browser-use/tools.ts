@@ -23,7 +23,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   "browser_observe",
   async (initCtx) => ({
   description:
-    "Inspect a live browser tab (`snapshot`, `text`, `diagnostics`, `perf`, `webmcp`). `snapshot` returns a compact ARIA accessibility tree with stable `[ref=eN]` handles, `snapshot_id`, and incremental diff by default. `text` reads the current body or first match of an observed scope_ref or verified selector. Check text_status (read, target_missing, attribute_missing) and truncated. Use browser_act wait for future content. Any mode can include the viewport with screenshot: true.",
+    "Inspect a live browser tab (snapshot, text, diagnostics, perf, webmcp). Scope snapshot or text to one observed scope_ref or the first match of a verified selector, optionally inside a frame. Snapshot returns an ARIA tree, refs and snapshot_id, with diffs for whole pages. Check snapshot_status (captured or target_missing). Text returns text_status (read, target_missing, attribute_missing) and truncated. Use browser_act wait for future content. screenshot: true adds the viewport even on a miss.",
   parameters: BrowserObserveParamsSchema,
   previewDirection: "both",
   async execute(params, ctx) {
