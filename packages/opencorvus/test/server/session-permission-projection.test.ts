@@ -222,7 +222,7 @@ test("completed invocation replay returns the original result with its original 
   })
 })
 
-test("two registered Projects hydrate each conversation's actual Permission owner", async () => {
+test("parallel Project streams and cold reads agree on each conversation's Permission owner", async () => {
   await using firstProject = await memoryProject("permission-project-first")
   await using secondProject = await memoryProject("permission-project-second")
   const create = (directory: string) =>
@@ -236,28 +236,34 @@ test("two registered Projects hydrate each conversation's actual Permission owne
     })
   const first = await create(firstProject.path),
     second = await create(secondProject.path)
+  const owners = [
+    [firstProject, first],
+    [secondProject, second],
+  ] as const
+  const abort = new AbortController()
+  const streams: ReturnType<typeof events>[] = []
   try {
-    for (const [project, owner] of [
-      [firstProject, first],
-      [secondProject, second],
-    ] as const) {
-      const response = await Server.App().request(`/session/${owner.session.id}/conversation`, {
-        headers: { "x-opencorvus-directory": project.path },
-      })
+    await Promise.all(owners.map(async ([project, owner]) => {
+      const headers = { "x-opencorvus-directory": project.path }
+      const response = await Server.App().request(`/session/${owner.session.id}/conversation`, { headers })
       expect(response.status).toBe(200)
+      const snapshot = (await response.json()) as { pendingPermissions: PermissionAuthority.Request[] }
       expect(
-        ((await response.json()) as any).pendingPermissions.map((request: any) => ({
+        snapshot.pendingPermissions.map((request) => ({
           id: request.id,
           projectID: request.projectID,
           sessionID: request.sessionID,
         })),
       ).toEqual([{ id: owner.current.request.id, projectID: owner.session.projectID, sessionID: owner.session.id }])
-    }
+      const stream = events(await Server.App().request(`/session/${owner.session.id}/events`, { headers, signal: abort.signal }))
+      streams.push(stream)
+      const connected = await stream.next("session.connected")
+      expect(connected.payload.conversationSnapshot.pendingPermissions).toEqual(snapshot.pendingPermissions)
+    }))
   } finally {
-    for (const [project, owner] of [
-      [firstProject, first],
-      [secondProject, second],
-    ] as const) {
+    abort.abort()
+    await Promise.all(streams.map(stream => stream.close()))
+    for (const [project, owner] of owners) {
       await Instance.provide({
         directory: project.path,
         fn: () => PermissionAuthority.cancelPendingForSession(owner.session.id, "contract finished"),

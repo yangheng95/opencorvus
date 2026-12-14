@@ -733,7 +733,9 @@ export function protocolSessionEvent(event: ReturnType<typeof ProtocolStore.list
 }
 
 async function pendingPermissionsForConversation(projectID: string, sessionIDs: ReadonlySet<string>) {
-  return (await PermissionAuthority.list()).flatMap((request) => {
+  // The event stream outlives the admission context. Use the admitted Session's
+  // Project for both hydration and every subsequent snapshot.
+  return (await PermissionAuthority.list(projectID)).flatMap((request) => {
     if (!sessionIDs.has(request.sessionID)) return []
     const projected = standalonePendingPermission(request, projectID)
     return projected ? [projected] : []

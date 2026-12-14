@@ -1277,6 +1277,9 @@ The event
 handler captures its existing Question reader before entering streamGlobalSSE;
 the stream runs outside Instance context and reads explicit Session/Project
 identities, canonical message/protocol facts and the real Permission ledger.
+Cold conversation reads, initial connections and peer refreshes pass the
+admitted Session's Project ID to the ledger before filtering the Session
+tree. The subscription does not retain the request's Instance lease.
 Snapshot/live ordering, durable terminal/error recovery and abort cleanup retain
 their existing owners. Session config and execution routes keep their runtime
 validation contract.
