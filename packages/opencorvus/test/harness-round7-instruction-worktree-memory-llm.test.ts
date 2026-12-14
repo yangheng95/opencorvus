@@ -23,6 +23,8 @@ import {
   removeSubagentWorktree,
 } from "@/session/subagent-worktree"
 import { MemoryTool } from "@/tool/memory"
+import { ReadTool } from "@/tool/read"
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
@@ -34,7 +36,7 @@ afterEach(async () => {
 })
 
 describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Single-Flight, Worktree Streaming/Settlement, MemoryTool & LLM Bounds", () => {
-  test("R7-1a: InstructionPrompt.system enforces Sandbox egress policy, redirect hop validation, and remote byte limit", async () => {
+  test("R7-1a: InstructionPrompt.sessionSystem enforces Sandbox egress policy, redirect hop validation, and remote byte limit", async () => {
     await using project = await memoryProject("r7-instruction-sandbox")
     const server = http.createServer((req, res) => {
       if (req.url === "/redirect-blocked") {
@@ -57,33 +59,34 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
       await Instance.provide({
         directory: project.path,
         fn: async () => {
+          const session = await Session.create({ kind: "assistant", title: "Retry remote instructions" })
           // 1. Explicit allow_network: false rejects remote instruction URL via Sandbox policy.
           await Config.updateProjectPatch({
             sandbox: { mode: "workspace-write", allow_network: false },
             instructions: [`http://127.0.0.1:${port}/safe`],
           })
-          await expect(InstructionPrompt.system()).rejects.toThrow(/Sandbox network policy/i)
+          await expect(InstructionPrompt.sessionSystem(session.id)).rejects.toThrow(/Sandbox network policy/i)
 
           // 2. Explicit allowed_domains allows 127.0.0.1 on hop 0, then blocks 302 hop to blocked.invalid.
           await Config.updateProjectPatch({
             sandbox: { mode: "workspace-write", allow_network: false, allowed_domains: ["127.0.0.1"] },
             instructions: [`http://127.0.0.1:${port}/redirect-blocked`],
           })
-          await expect(InstructionPrompt.system()).rejects.toThrow(/blocked\.invalid/i)
+          await expect(InstructionPrompt.sessionSystem(session.id)).rejects.toThrow(/blocked\.invalid/i)
 
           // 3. Oversized response (> 256 KiB) is rejected by bounded body reader.
           await Config.updateProjectPatch({
             sandbox: { mode: "workspace-write", allow_network: false, allowed_domains: ["127.0.0.1"] },
             instructions: [`http://127.0.0.1:${port}/oversized`],
           })
-          await expect(InstructionPrompt.system()).rejects.toThrow(/exceeds .* byte limit/i)
+          await expect(InstructionPrompt.sessionSystem(session.id)).rejects.toThrow(/exceeds .* byte limit/i)
 
           // 4. Allowed bounded remote instruction succeeds.
           await Config.updateProjectPatch({
             sandbox: { mode: "workspace-write", allow_network: false, allowed_domains: ["127.0.0.1"] },
             instructions: [`http://127.0.0.1:${port}/safe`],
           })
-          const loaded = await InstructionPrompt.system()
+          const loaded = await InstructionPrompt.sessionSystem(session.id)
           expect(loaded.join("\n")).toContain("SAFE_REMOTE_RULE")
         },
       })
@@ -96,7 +99,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     await using project = await memoryProject("r7-instruction-lru-sf")
     let version = 1
     let fetches = 0
-    let releaseSlowFetch: (() => void) | undefined
+    const slowFetch = Promise.withResolvers<() => void>()
     const server = http.createServer((_req, res) => {
       fetches += 1
       const currentVersion = version
@@ -105,7 +108,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         res.end(`REMOTE_V${currentVersion}`)
       }
       if (currentVersion === 2) {
-        releaseSlowFetch = send
+        slowFetch.resolve(send)
         return
       }
       setTimeout(send, 20)
@@ -122,7 +125,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
           })
 
           // 4 concurrent cold loads for the same session execute exactly 1 HTTP fetch.
-          const hotSession = "ses_hot_lru"
+          const hotSession = (await Session.create({ kind: "assistant", title: "Long-lived instruction prefix" })).id
           const parallel = await Promise.all([
             InstructionPrompt.sessionSystem(hotSession),
             InstructionPrompt.sessionSystem(hotSession),
@@ -138,10 +141,10 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
           version = 2
           InstructionPrompt.clearSession(hotSession)
           const stalePromise = InstructionPrompt.sessionSystem(hotSession)
-          await new Promise((r) => setTimeout(r, 30))
+          const releaseSlowFetch = await slowFetch.promise
           InstructionPrompt.clearSession(hotSession)
           version = 3
-          releaseSlowFetch?.()
+          releaseSlowFetch()
           const staleResult = await stalePromise
           expect(staleResult.join("\n")).toContain("REMOTE_V2")
 
@@ -153,7 +156,8 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
           // True LRU: touch hotSession periodically across 300 ephemeral sibling sessions.
           await Config.updateProjectPatch({ instructions: [] })
           for (let i = 0; i < 300; i += 1) {
-            await InstructionPrompt.sessionSystem(`ses_ephemeral_${i}`)
+            const sibling = await Session.create({ kind: "assistant", title: `Short-lived prefix ${i}` })
+            await InstructionPrompt.sessionSystem(sibling.id)
             if (i % 100 === 0) {
               const hot = await InstructionPrompt.sessionSystem(hotSession)
               expect(hot.join("\n")).toContain("REMOTE_V3")
@@ -167,9 +171,9 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
-  })
+  }, 60_000)
 
-  test("R7-1c: InstructionPrompt.resolve short-circuits root files and shares single-flight per-message systemPaths scan across parallel reads", async () => {
+  test("R7-1c: parallel reads share scoped claims, and retry reloads the selected rule", async () => {
     await using project = await memoryProject("r7-instruction-resolve-cache")
     const nestedDir = path.join(project.path, "packages", "alpha")
     await fs.mkdir(nestedDir, { recursive: true })
@@ -182,26 +186,110 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const msgID = Identifier.ascending("message")
-        // Root-level file short-circuits cleanly with zero nested instructions.
-        const rootResolved = await InstructionPrompt.resolve([], path.join(project.path, "root.ts"), msgID)
-        expect(rootResolved).toEqual([])
+        const session = await Session.create({ kind: "assistant", title: "Parallel read claims" })
+        const context = { sessionID: session.id, messageID: Identifier.ascending("message"), messages: [] }
+        expect((await InstructionPrompt.sessionSystem(session.id)).join("\n")).toContain("ROOT_INSTR")
+        const rootResolved = await InstructionPrompt.resolve(context, path.join(project.path, "root.ts"))
 
         // Parallel reads in the same step resolve nested AGENTS.md exactly once via claim deduplication.
         const [first, second] = await Promise.all([
-          InstructionPrompt.resolve([], path.join(nestedDir, "a.ts"), msgID),
-          InstructionPrompt.resolve([], path.join(nestedDir, "b.ts"), msgID),
+          InstructionPrompt.resolve(context, path.join(nestedDir, "a.ts")),
+          InstructionPrompt.resolve(context, path.join(nestedDir, "b.ts")),
         ])
-        const combined = [...first, ...second]
+        const combined = [...rootResolved, ...first, ...second]
         expect(combined).toHaveLength(1)
         expect(Filesystem.normalizeForCompare(combined[0]!.filepath)).toBe(
           Filesystem.normalizeForCompare(path.join(nestedDir, "AGENTS.md")),
         )
 
-        // Clearing the message resets both claims and per-message cached system paths.
-        InstructionPrompt.clear(msgID)
-        const afterClear = await InstructionPrompt.resolve([], path.join(nestedDir, "a.ts"), msgID)
+        InstructionPrompt.clear(context.messageID)
+        const afterClear = await InstructionPrompt.resolve(context, path.join(nestedDir, "a.ts"))
         expect(afterClear).toHaveLength(1)
+      },
+    })
+  })
+
+  test("read delivers each scoped rule once across frozen config, imports and checkpoint refresh", async () => {
+    await using project = await memoryProject("frozen-rule-sources")
+    const folder = path.join(project.path, "library")
+    const guide = path.join(folder, "AGENTS.md")
+    const source = path.join(folder, "item.txt")
+    const top = path.join(project.path, "AGENTS.md")
+    const marker = "LIBRARY_RULE"
+    await fs.mkdir(folder)
+    await fs.writeFile(guide, marker)
+    await fs.writeFile(source, "data for reading")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Frozen instruction sources" })
+        const executionAuthority = await conversationAuthority(sessionID)
+        const read = await ReadTool.init()
+        async function locations() {
+          const prefix = await InstructionPrompt.sessionSystem(sessionID)
+          const result = await read.execute({ filePath: source }, {
+            sessionID,
+            messageID: Identifier.ascending("message"),
+            agent: "coding",
+            abort: new AbortController().signal,
+            messages: [],
+            executionAuthority,
+            executionSurface: Tool.executionSurface(["read"], []),
+            metadata() {},
+          })
+          expect(result.output).toContain("1: data for reading")
+          return [
+            ...prefix.join("\n").split(marker).slice(1).map(() => "system"),
+            ...result.output.split(marker).slice(1).map(() => "read"),
+          ]
+        }
+        await Config.updateProjectPatch({ instructions: ["library/AGENTS.md"] })
+        expect(await locations()).toEqual(["system"])
+        await Config.updateProjectPatch({ instructions: [] })
+        expect(await locations()).toEqual(["system"])
+
+        InstructionPrompt.clearSession(sessionID)
+        await InstructionPrompt.sessionSystem(sessionID)
+        await Config.updateProjectPatch({ instructions: ["library/AGENTS.md"] })
+        expect(await locations()).toEqual(["read"])
+
+        InstructionPrompt.clearSession(sessionID)
+        await fs.writeFile(guide, "")
+        await InstructionPrompt.sessionSystem(sessionID)
+        await fs.writeFile(guide, marker)
+        expect(await locations()).toEqual(["read"])
+
+        InstructionPrompt.clearSession(sessionID)
+        await Config.updateProjectPatch({ instructions: [] })
+        await fs.writeFile(top, "Root\n@./library/AGENTS.md\n")
+        await fs.writeFile(guide, marker + "\n@../AGENTS.md\n")
+        expect(await locations()).toEqual(["system"])
+      },
+    })
+  }, 30_000)
+
+  test("concurrent scoped reads share included files and record the delivered sources", async () => {
+    await using project = await memoryProject("scoped-imports")
+    const shared = path.join(project.path, "shared.md")
+    await fs.writeFile(shared, "SHARED_RULE")
+    const folders = ["one", "two"].map((name) => path.join(project.path, name))
+    for (const dir of folders) {
+      await fs.mkdir(dir)
+      await fs.writeFile(path.join(dir, "AGENTS.md"), path.basename(dir) + "\n@../shared.md\n")
+    }
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Concurrent imports" })
+        await InstructionPrompt.sessionSystem(session.id)
+        const context = { sessionID: session.id, messageID: Identifier.ascending("message"), messages: [] }
+        const results = await Promise.all(folders.map((dir) =>
+          InstructionPrompt.deliver(context, "read", [path.join(dir, "item.txt")], "body"),
+        ))
+        expect(results.flatMap((item) => item.metadata.loaded).sort()).toEqual(
+          [shared, ...folders.map((dir) => path.join(dir, "AGENTS.md"))].sort(),
+        )
+        expect(results.map((item) => item.output).join("\n").match(/SHARED_RULE/g)).toEqual(["SHARED_RULE"])
       },
     })
   })

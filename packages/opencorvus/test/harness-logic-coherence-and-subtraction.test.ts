@@ -568,19 +568,18 @@ describe("Harness Logic Coherence and Subtraction", () => {
         fn: async () => {
           repoProjectID = Instance.project.id
           const msgID = Identifier.ascending("message")
-          const resolvedNested = await InstructionPrompt.resolve([], path.join(deepDir, "index.ts"), msgID)
-          expect(resolvedNested.map((item) => Filesystem.normalizeForCompare(item.filepath))).toEqual([
+          const session = await Session.create({ kind: "assistant", title: "Nested directory rules" })
+          const context = { sessionID: session.id, messageID: msgID, messages: [] }
+          const resolvedNested = await InstructionPrompt.resolve(context, path.join(deepDir, "index.ts"))
+          const resolvedSibling = await InstructionPrompt.resolve(context, path.join(siblingDir, "outside.ts"))
+          expect([...resolvedNested, ...resolvedSibling].map((item) => Filesystem.normalizeForCompare(item.filepath))).toEqual([
             Filesystem.normalizeForCompare(path.join(subDir, "AGENTS.md")),
             Filesystem.normalizeForCompare(path.join(deepDir, "AGENTS.md")),
           ])
 
-          // 2. Sibling directory sharing string prefix (`app-sibling` vs `app`) resolves zero instructions.
-          const resolvedSibling = await InstructionPrompt.resolve([], path.join(siblingDir, "outside.ts"), msgID)
-          expect(resolvedSibling).toEqual([])
-
-          // 3. Clearing claims on retry rollback restores subdirectory instruction discovery on the same messageID.
+          // Clearing claims on retry restores subdirectory discovery for the same message.
           InstructionPrompt.clear(msgID)
-          const reloadedAfterRetry = await InstructionPrompt.resolve([], path.join(deepDir, "index.ts"), msgID)
+          const reloadedAfterRetry = await InstructionPrompt.resolve(context, path.join(deepDir, "index.ts"))
           expect(reloadedAfterRetry.map((item) => Filesystem.normalizeForCompare(item.filepath))).toEqual([
             Filesystem.normalizeForCompare(path.join(subDir, "AGENTS.md")),
             Filesystem.normalizeForCompare(path.join(deepDir, "AGENTS.md")),

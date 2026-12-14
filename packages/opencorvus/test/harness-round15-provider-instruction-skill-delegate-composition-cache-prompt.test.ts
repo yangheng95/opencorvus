@@ -96,11 +96,10 @@ describe("Harness Round 15: Provider Single-Parse & Instance State, Single-Readd
 
         // Exercise >256 message IDs to confirm bounded LRU claims map remains healthy and deduplicates active IDs.
         for (let i = 0; i < 260; i += 1) {
-          const id = `msg-claim-${i}`
-          const first = await InstructionPrompt.resolve([], path.join(subA, "index.ts"), id)
-          expect(first.length).toBe(1)
-          const second = await InstructionPrompt.resolve([], path.join(subA, "index.ts"), id)
-          expect(second.length).toBe(0)
+          const context = { sessionID: session.id, messageID: `msg-claim-${i}`, messages: [] }
+          const first = await InstructionPrompt.resolve(context, path.join(subA, "index.ts"))
+          const second = await InstructionPrompt.resolve(context, path.join(subA, "index.ts"))
+          expect([...first, ...second].map((item) => item.filepath)).toEqual([foundA])
         }
       },
     })

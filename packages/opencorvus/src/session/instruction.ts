@@ -15,8 +15,7 @@ import { createInstanceState } from "../project/instance-state"
 import { Flag } from "@/flag/flag"
 import { Log } from "../util/log"
 import { Glob } from "../util/glob"
-import { Database, eq } from "../storage/db"
-import { SessionTable } from "./session.sql"
+import { LruCache } from "../util/lru-cache"
 import type { Message } from "./message"
 import { ConfigMarkdown } from "@/config/markdown"
 
@@ -28,57 +27,22 @@ function isEnoent(error: unknown) {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT"
 }
 
-async function findNamedFilesInDir(
-  dir: string,
-  filenames: readonly string[],
-  options?: { firstOnly?: boolean },
-): Promise<string[]> {
-  if (filenames.length === 0) return []
-  const lowerOrder = filenames.map((name) => name.toLowerCase())
-  const byLower = new Map<string, string[]>()
-  for (const lower of lowerOrder) {
-    if (!byLower.has(lower)) byLower.set(lower, [])
-  }
-
+async function findNamedFile(dir: string, filenames: readonly string[] = FILES) {
   const entries = await readdir(dir, { withFileTypes: true }).catch((error) => {
     if (isEnoent(error)) return undefined
     throw error
   })
-  if (!entries) return []
-
-  for (const entry of entries) {
-    if (!entry.isFile()) continue
-    const bucket = byLower.get(entry.name.toLowerCase())
-    if (!bucket) continue
-    bucket.push(Filesystem.normalizePath(path.join(dir, entry.name)))
-  }
-
-  const result: string[] = []
-  for (let i = 0; i < filenames.length; i += 1) {
-    const bucket = byLower.get(lowerOrder[i]!)
-    if (!bucket || bucket.length === 0) continue
-    bucket.sort((a, b) => a.localeCompare(b))
-    // Preserve exact-case preference when multiple case variants coexist on case-sensitive filesystems.
-    const exactPath = Filesystem.normalizePath(path.join(dir, filenames[i]!))
-    const exactIndex = bucket.indexOf(exactPath)
-    if (exactIndex > 0) {
-      bucket.splice(exactIndex, 1)
-      bucket.unshift(exactPath)
+  if (!entries) return
+  for (const filename of filenames) {
+    const lower = filename.toLowerCase()
+    let best: string | undefined
+    for (const entry of entries) {
+      if (!entry.isFile() || entry.name.toLowerCase() !== lower) continue
+      if (entry.name === filename) return path.resolve(Filesystem.normalizePath(path.join(dir, filename)))
+      if (!best || entry.name.localeCompare(best) < 0) best = entry.name
     }
-    if (options?.firstOnly) return [bucket[0]!]
-    result.push(...bucket)
+    if (best) return path.resolve(Filesystem.normalizePath(path.join(dir, best)))
   }
-  return result
-}
-
-async function findNamedFiles(dir: string, filename: string): Promise<string[]> {
-  const exact = path.join(dir, filename)
-  if (await Filesystem.exists(exact)) return [Filesystem.normalizePath(exact)]
-  return findNamedFilesInDir(dir, [filename])
-}
-
-async function findInstructionFilesInDir(dir: string, files = FILES): Promise<string[]> {
-  return findNamedFilesInDir(dir, files)
 }
 
 function ancestorDirectoriesRootToLeaf(start: string, stop?: string): string[] {
@@ -110,8 +74,8 @@ async function firstGlobalInstructionFile(): Promise<string | undefined> {
     roots.push({ dir: path.join(os.homedir(), ".claude"), files: ["CLAUDE.md"] })
   }
   for (const root of roots) {
-    const matches = await findInstructionFilesInDir(root.dir, root.files)
-    if (matches.length > 0) return matches[0]
+    const match = await findNamedFile(root.dir, root.files)
+    if (match) return match
   }
 }
 
@@ -133,61 +97,28 @@ export namespace InstructionPrompt {
   export const MAX_REMOTE_INSTRUCTION_BYTES = 256 * 1024
   const REMOTE_INSTRUCTION_TIMEOUT_MS = 5000
 
+  type Instruction = { filepath: string; content: string }
+  type Snapshot = { sections: string[]; files: ReadonlySet<string> }
+  type ReadContext = { sessionID: string; messageID: string; messages: Message.WithParts[] }
+
   const state = createInstanceState(
-    () => {
-      return {
-        claims: new Map<string, Set<string>>(),
-        messageSystemPathKeys: new Map<string, Promise<Set<string>>>(),
-        sessionSnapshots: new Map<string, readonly string[]>(),
-        pendingSessionSnapshots: new Map<string, Promise<readonly string[]>>(),
-      }
-    },
+    () => ({
+      claims: new LruCache<string, Set<string>>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
+      sessions: new LruCache<string, Promise<Snapshot>>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
+    }),
     async (current) => {
       current.claims.clear()
-      current.messageSystemPathKeys.clear()
-      current.sessionSnapshots.clear()
-      current.pendingSessionSnapshots.clear()
+      current.sessions.clear()
     },
     "session-instruction",
   )
 
   export function clearSession(sessionID: string) {
-    for (const { state: current } of state.inspectAll()) {
-      current.sessionSnapshots.delete(sessionID)
-      current.pendingSessionSnapshots.delete(sessionID)
-    }
-  }
-
-  function isClaimed(messageID: string, filepath: string) {
-    const current = state()
-    const claimed = current.claims.get(messageID)
-    if (!claimed) return false
-    current.claims.delete(messageID)
-    current.claims.set(messageID, claimed)
-    return claimed.has(Filesystem.normalizeForCompare(filepath))
-  }
-
-  function claim(messageID: string, filepath: string) {
-    const current = state()
-    let claimed = current.claims.get(messageID)
-    if (claimed) {
-      current.claims.delete(messageID)
-      current.claims.set(messageID, claimed)
-    } else {
-      claimed = new Set()
-      if (current.claims.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
-        const oldest = current.claims.keys().next().value
-        if (oldest !== undefined) current.claims.delete(oldest)
-      }
-      current.claims.set(messageID, claimed)
-    }
-    claimed.add(Filesystem.normalizeForCompare(filepath))
+    for (const { state: current } of state.inspectAll()) current.sessions.delete(sessionID)
   }
 
   export function clear(messageID: string) {
-    const current = state()
-    current.claims.delete(messageID)
-    current.messageSystemPathKeys.delete(messageID)
+    state().claims.delete(messageID)
   }
 
   export async function systemPaths(resolvedConfig?: Config.Info) {
@@ -246,40 +177,28 @@ export namespace InstructionPrompt {
         ? reference
         : path.resolve(path.dirname(filepath), reference)
     if (await Filesystem.exists(target)) return path.resolve(Filesystem.normalizePath(target))
-    const matches = await findNamedFiles(path.dirname(target), path.basename(target))
-    return matches[0] ? path.resolve(matches[0]) : undefined
+    return findNamedFile(path.dirname(target), [path.basename(target)])
   }
 
-  async function renderInstructionFile(filepath: string, visited = new Set<string>()): Promise<string> {
+  async function renderInstructionFile(filepath: string, visited: Set<string>, result: Instruction[]) {
     const key = Filesystem.normalizeForCompare(filepath)
-    if (visited.has(key)) return ""
-    visited.add(key)
-
+    if (visited.has(key)) return
     const content = await Filesystem.readText(filepath).catch((error) => {
       throw new Error(
         `Failed to read instruction file ${filepath}: ${error instanceof Error ? error.message : String(error)}`,
-        {
-          cause: error,
-        },
+        { cause: error },
       )
     })
-    if (!content) return ""
+    if (!content) return
+    visited.add(key)
+    result.push({ filepath, content: "Instructions from: " + filepath + "\n" + content })
 
-    const includes: string[] = []
-    const seenRefs = new Set<string>()
     for (const match of ConfigMarkdown.files(content)) {
       const ref = match[1]
       if (ref.startsWith("https://") || ref.startsWith("http://")) continue
       const resolved = await resolveReference(filepath, ref)
-      if (!resolved) continue
-      const refKey = Filesystem.normalizeForCompare(resolved)
-      if (seenRefs.has(refKey)) continue
-      seenRefs.add(refKey)
-      const rendered = await renderInstructionFile(resolved, visited)
-      if (rendered) includes.push(rendered)
+      if (resolved) await renderInstructionFile(resolved, visited, result)
     }
-
-    return ["Instructions from: " + filepath, content, ...includes].filter(Boolean).join("\n")
   }
 
   async function fetchRemoteInstruction(url: string, config: Config.Info): Promise<string> {
@@ -328,96 +247,41 @@ export namespace InstructionPrompt {
     }
   }
 
-  export async function system(sessionID?: string) {
-    const hasPersistedSession =
-      sessionID !== undefined &&
-      Boolean(
-        Database.use((db) =>
-          db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
-        ),
-      )
-    const config = await EffectiveConfig.effective(hasPersistedSession ? { sessionID } : undefined)
-    const paths = await systemPaths(config)
-
-    const visited = new Set<string>()
-    const files: string[] = []
-    for (const p of paths) {
-      const rendered = await renderInstructionFile(p, visited)
-      if (rendered) files.push(rendered)
+  async function loadSystem(sessionID: string): Promise<Snapshot> {
+    const config = await EffectiveConfig.effective({ sessionID })
+    const files = new Set<string>()
+    const sections: string[] = []
+    for (const filepath of await systemPaths(config)) {
+      const rendered: Instruction[] = []
+      await renderInstructionFile(filepath, files, rendered)
+      if (rendered.length) sections.push(rendered.map((item) => item.content).join("\n"))
     }
-
-    const urls: string[] = []
-    if (config.instructions) {
-      for (const instruction of config.instructions) {
-        if (instruction.startsWith("https://") || instruction.startsWith("http://")) {
-          urls.push(instruction)
-        }
-      }
-    }
-    const fetches = urls.map((url) => fetchRemoteInstruction(url, config))
-
-    return Promise.all([...files, ...fetches]).then((result) => result.filter(Boolean))
+    const urls = config.instructions?.filter((item) => item.startsWith("https://") || item.startsWith("http://")) ?? []
+    const remote = await Promise.all(urls.map((url) => fetchRemoteInstruction(url, config)))
+    return { sections: [...sections, ...remote.filter(Boolean)], files }
   }
 
-  /**
-   * Freeze instruction files and remote instruction URLs once per sessionID so
-   * mid-session edits to AGENTS.md/CLAUDE.md or remote URL hiccups never drift
-   * the leading static system[0] KV Cache prefix. Cleared on session removal
-   * and after compaction checkpoints. Uses true LRU eviction and single-flight
-   * cold-load deduplication.
-   */
+  /** Freeze the actual rendered sources with the session prefix until its checkpoint. */
   export async function sessionSystem(sessionID: string): Promise<string[]> {
-    const current = state()
-    const existing = current.sessionSnapshots.get(sessionID)
-    if (existing) {
-      // Refresh recency for true LRU eviction so long-lived active sessions survive ephemeral children.
-      current.sessionSnapshots.delete(sessionID)
-      current.sessionSnapshots.set(sessionID, existing)
-      return [...existing]
+    const { sessions } = state()
+    let snapshot = sessions.get(sessionID)
+    if (!snapshot) {
+      snapshot = loadSystem(sessionID)
+      sessions.set(sessionID, snapshot)
+      snapshot.catch(() => {
+        if (sessions.peek(sessionID) === snapshot) sessions.delete(sessionID)
+      })
     }
-
-    const inflight = current.pendingSessionSnapshots.get(sessionID)
-    if (inflight) {
-      return [...(await inflight)]
-    }
-
-    let loadPromise!: Promise<readonly string[]>
-    loadPromise = system(sessionID).then(
-      (loaded) => {
-        if (current.pendingSessionSnapshots.get(sessionID) === loadPromise) {
-          current.pendingSessionSnapshots.delete(sessionID)
-          current.sessionSnapshots.delete(sessionID)
-          if (current.sessionSnapshots.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
-            const oldest = current.sessionSnapshots.keys().next().value
-            if (oldest !== undefined) current.sessionSnapshots.delete(oldest)
-          }
-          current.sessionSnapshots.set(sessionID, loaded)
-        }
-        return loaded
-      },
-      (error) => {
-        if (current.pendingSessionSnapshots.get(sessionID) === loadPromise) {
-          current.pendingSessionSnapshots.delete(sessionID)
-        }
-        throw error
-      },
-    )
-    current.pendingSessionSnapshots.set(sessionID, loadPromise)
-    return [...(await loadPromise)]
+    return [...(await snapshot).sections]
   }
 
   export function carriesFileInstructions(tool: string) {
     return tool === "read" || tool === "run_script"
   }
 
-  export async function deliver(
-    ctx: { messages: Message.WithParts[]; messageID: string },
-    tool: string,
-    files: readonly string[],
-    page: string,
-  ) {
+  export async function deliver(ctx: ReadContext, tool: string, files: readonly string[], page: string) {
     // A script can summarize even the instruction file itself.
-    const instructions = await resolve(ctx.messages, files, ctx.messageID, tool === "read")
+    const instructions = await resolve(ctx, files, tool === "read")
     if (!instructions.length) return { output: page, metadata: { loaded: [] as string[] } }
     const rules = redactInlinePayloads(instructions.map((item) => item.content).join("\n\n"))
     return {
@@ -442,46 +306,18 @@ export namespace InstructionPrompt {
     return paths
   }
 
-  export async function find(dir: string) {
-    const matches = await findNamedFilesInDir(dir, FILES, { firstOnly: true })
-    return matches[0] ? path.resolve(matches[0]) : undefined
+  export function find(dir: string) {
+    return findNamedFile(dir)
   }
 
-  async function systemPathKeysForMessage(messageID: string): Promise<Set<string>> {
-    const current = state()
-    const existing = current.messageSystemPathKeys.get(messageID)
-    if (existing) {
-      current.messageSystemPathKeys.delete(messageID)
-      current.messageSystemPathKeys.set(messageID, existing)
-      return existing
-    }
-
-    let pending!: Promise<Set<string>>
-    pending = systemPaths().then(
-      (paths) => new Set(Array.from(paths, (p) => Filesystem.normalizeForCompare(p))),
-      (error) => {
-        if (current.messageSystemPathKeys.get(messageID) === pending) {
-          current.messageSystemPathKeys.delete(messageID)
-        }
-        throw error
-      },
-    )
-    if (current.messageSystemPathKeys.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
-      const oldest = current.messageSystemPathKeys.keys().next().value
-      if (oldest !== undefined) current.messageSystemPathKeys.delete(oldest)
-    }
-    current.messageSystemPathKeys.set(messageID, pending)
-    return pending
-  }
-
-  export async function resolve(messages: Message.WithParts[], files: string | readonly string[], messageID: string, showingFiles = true) {
+  export async function resolve(ctx: ReadContext, files: string | readonly string[], showingFiles = true) {
     const root = path.resolve(Instance.directory)
     const rootKey = Filesystem.normalizeForCompare(root)
     const candidateDirs = new Set<string>()
-    const targets = new Set<string>()
+    const visited = new Set<string>()
     for (const file of typeof files === "string" ? [files] : files) {
       const target = path.resolve(file)
-      if (showingFiles) targets.add(Filesystem.normalizeForCompare(target))
+      if (showingFiles) visited.add(Filesystem.normalizeForCompare(target))
       const dirs: string[] = []
       let current = path.dirname(target)
       while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
@@ -493,28 +329,29 @@ export namespace InstructionPrompt {
       for (const dir of dirs.reverse()) candidateDirs.add(dir)
     }
     if (candidateDirs.size === 0) return []
-    const system = await systemPathKeysForMessage(messageID)
-    const already = new Set(Array.from(loaded(messages), (p) => Filesystem.normalizeForCompare(p)))
-    const results: { filepath: string; content: string }[] = []
-
+    const { claims, sessions } = state()
+    const { messageID } = ctx
+    // Input materialization can precede the first system request. Never start a
+    // remote instruction load from a file read or infer what the model saw.
+    const system = await sessions.get(ctx.sessionID)
+    for (const key of system?.files ?? []) visited.add(key)
+    for (const file of loaded(ctx.messages)) visited.add(Filesystem.normalizeForCompare(file))
+    for (const key of claims.get(messageID) ?? []) visited.add(key)
+    const results: Instruction[] = []
     for (const dir of candidateDirs) {
       const found = await find(dir)
-      if (!found) continue
-      const foundKey = Filesystem.normalizeForCompare(found)
-      if (targets.has(foundKey) || system.has(foundKey) || already.has(foundKey) || isClaimed(messageID, found)) {
-        continue
-      }
-      const content = await renderInstructionFile(found)
-      if (content) {
-        results.push({ filepath: found, content })
-      }
+      if (found) await renderInstructionFile(found, visited, results)
     }
 
-    // Claim together only after every render succeeded. A failed batch must
-    // not prevent another read from delivering its rules in the same step.
+    // A competing read may have finished during rendering. Claim only after
+    // the entire batch succeeds, so failed reads can be retried.
+    if (results.length === 0) return []
+    const claimed = claims.get(messageID) ?? new Set<string>()
+    claims.set(messageID, claimed)
     return results.filter(({ filepath }) => {
-      if (isClaimed(messageID, filepath)) return false
-      claim(messageID, filepath)
+      const key = Filesystem.normalizeForCompare(filepath)
+      if (claimed.has(key)) return false
+      claimed.add(key)
       return true
     })
   }
