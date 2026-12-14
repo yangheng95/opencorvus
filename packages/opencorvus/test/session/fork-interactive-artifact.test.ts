@@ -4,6 +4,8 @@ import { Identifier } from "../../src/id/id"
 import { findInteractiveArtifact, publishInteractiveArtifact, updateMcpAppToolLifecycle } from "../../src/interactive-artifact/persist"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionEventLog } from "../../src/session/event-log"
+import { attachmentIndexText } from "../../src/session/attachment-index"
 import type { Message } from "../../src/session/message"
 import { InteractiveArtifactTable, MessageTable, PartTable, SessionTable } from "../../src/session/session.sql"
 import { Server } from "../../src/server/server"
@@ -171,5 +173,121 @@ test("an unavailable owned payload returns its canonical corruption identity and
       data: { artifactID: source.artifact.id, message: `Copied Message ${source.artifact.messageID} has no owned interactive artifact ${source.artifact.id}` },
     })
     expect(await Session.messages({ sessionID: source.session.id })).toEqual(original)
+  } })
+}, 60_000)
+
+test("rollout retains one owned snapshot for both display rows across upgrade, restart and concurrent import", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const original = await delivery(table)
+    const jsonl = await SessionEventLog.exportJsonl(original.session.id)
+    const lines = jsonl.split("\n")
+    const first = JSON.parse(lines[0]!)
+    const bundle = first.payload._rollout_hydration
+    expect(bundle.version).toBe(2)
+    expect(bundle.resources.artifacts).toHaveLength(1)
+    first.payload._rollout_hydration = { version: 1, messages: bundle.messages }
+    const legacy = [JSON.stringify(first), ...lines.slice(1)].join("\n")
+    const upgraded = await Session.create({ kind: "assistant", title: "Local upgrade" })
+    await SessionEventLog.importJsonl(upgraded.id, legacy)
+    expect((await copied(upgraded.id)).record.payload).toEqual(table)
+    Database.immediateTransaction(db => db.delete(SessionTable).where(eq(SessionTable.id, original.session.id)).run())
+    Database.close()
+    const target = await Session.create({ kind: "assistant", title: "Recovered delivery" })
+    await expect(SessionEventLog.importJsonl(target.id, legacy)).rejects.toMatchObject({ data: { code: "invalid_bundle" } })
+    const attempts = await Promise.allSettled([1, 2].map(() => SessionEventLog.importJsonl(target.id, jsonl)))
+    expect(attempts).toContainEqual(expect.objectContaining({ status: "fulfilled" }))
+    expect(attempts).toContainEqual(expect.objectContaining({
+      status: "rejected", reason: expect.objectContaining({ data: expect.objectContaining({ code: "target_not_empty" }) }),
+    }))
+    Database.close()
+    const copy = await copied(target.id)
+    const tool = copy.assistant.parts.find((part) => part.type === "tool")!
+    expect(copy.record).toMatchObject({ payload: table, sessionID: target.id, messageID: copy.assistant.info.id })
+    expect(copy.displays.map(part => [part.artifactID, part.toolPartID])).toEqual([
+      [copy.record.id, tool.id], [copy.record.id, tool.id],
+    ])
+    expect(SessionEventLog.list(target.id)).toHaveLength(lines.length)
+  } })
+}, 60_000)
+
+test("export checks every reference when two displays share the same attachment bytes", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const text = await AttachmentStore.write(Instance.project.id, Buffer.from("canonical"), "text/plain", "note.txt")
+    const source = await delivery({
+      schemaVersion: "1", renderer: "file-preview@1", title: "Note", kind: "text", source: text,
+    }, [{
+      id: Identifier.ascending("part"), sessionID: "", messageID: "", type: "file",
+      mime: "application/xml", url: text.url, filename: "note.xml",
+    }])
+    await expect(SessionEventLog.exportJsonl(source.session.id)).rejects.toMatchObject({
+      data: { code: "invalid_bundle", message: `Conflicting attachment reference ${text.url}` },
+    })
+  } })
+}, 60_000)
+
+test("a portable rollout restores actual file bytes and local bindings after the source session is deleted", async () => {
+  await using source = await memoryProject("portable-original")
+  await using target = await memoryProject("portable-copy")
+  const bytes = Buffer.from([0, 1, 2, 255])
+  const previewBytes = Buffer.from("Score: 37\n")
+  const { jsonl, sourceID, originalID } = await Instance.provide({ directory: source.path, fn: async () => {
+    const sourceID = Instance.project.id
+    const binary = await AttachmentStore.write(sourceID, bytes, "application/octet-stream", "score.bin")
+    const text = await AttachmentStore.write(sourceID, previewBytes, "text/plain", "score.txt")
+    const original = await delivery({
+      schemaVersion: "1", renderer: "file-preview@1", title: "Score", kind: "text", source: text,
+    }, [binary, text].map(ref => ({
+      id: Identifier.ascending("part"), sessionID: "", messageID: "", type: "file", url: ref.url, mime: ref.mime, filename: ref.filename,
+    })), binary.sha)
+    const sessionID = original.session.id
+    const input = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+      model: { providerID: "test", modelID: "copy" }, time: { created: 6 },
+    })
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: input.id, type: "file",
+      presentation: "attachment-index", url: text.url, mime: text.mime, filename: "copy.txt",
+    })
+    const jsonl = await SessionEventLog.exportJsonl(sessionID)
+    Database.immediateTransaction(db => db.delete(SessionTable).where(eq(SessionTable.id, sessionID)).run())
+    Database.close()
+    return { jsonl, sourceID, originalID: original.artifact.id }
+  } })
+  await Instance.provide({ directory: target.path, fn: async () => {
+    const projectID = Instance.project.id
+    expect(new Set([sourceID, projectID]).size).toBe(2)
+    const replay = await Session.create({ kind: "assistant", title: "Files" })
+    const lines = jsonl.split("\n")
+    const first = JSON.parse(lines[0]!)
+    const files = first.payload._rollout_hydration.resources.files
+    expect(files).toHaveLength(2)
+    files[0].base64 = Buffer.from("changed").toString("base64")
+    lines[0] = JSON.stringify(first)
+    await expect(SessionEventLog.importJsonl(replay.id, lines.join("\n"))).rejects.toMatchObject({
+      data: { code: "invalid_bundle" },
+    })
+    expect((await SessionEventLog.importJsonl(replay.id, jsonl))[0]?.seq).toBe(1)
+    Database.close()
+    const fork = await Session.fork({ sessionID: replay.id })
+    for (const session of [replay, fork]) {
+      const { assistant, record } = await copied(session.id)
+      const tool = assistant.parts.find((part) => part.type === "tool")!
+      if (tool.state.status !== "completed" || record.payload.renderer !== "file-preview@1") throw Error("Expected preview")
+      const [binary, text] = tool.state.attachments!
+      expect(tool.state.output).toBe(`Original artifact ${originalID}`)
+      expect(record.payload.source.url).toBe(text!.url)
+      for (const file of [binary!, text!]) {
+        expect(file).toMatchObject({ sessionID: session.id, messageID: assistant.info.id })
+        expect(AttachmentStore.nameFromUrl(file.url)?.projectID).toBe(projectID)
+      }
+      const manual = (await Session.messages({ sessionID: session.id })).at(-1)!.parts[0]!
+      expect(attachmentIndexText(manual)).toBe(`[Attached file index: copy.txt — text/plain — ${text!.url}]`)
+      const downloaded = await Server.App().request(record.downloads![0]!.url)
+      expect(downloaded.status).toBe(200)
+      expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(bytes)
+      expect((await AttachmentStore.readVerifiedReference({ projectID, url: text!.url })).bytes).toEqual(previewBytes)
+    }
   } })
 }, 60_000)

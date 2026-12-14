@@ -17,7 +17,6 @@ import { projectCandlestickSeries } from "@opencorvus-ai/util/candlestick-series
 import { createHash } from "node:crypto"
 import z from "zod"
 import {
-  InteractiveArtifactAttachment,
   InteractiveArtifactPayload,
   McpAppToolLifecycle,
   type InteractiveArtifactRecord,
@@ -58,10 +57,10 @@ export const InteractiveArtifactCandlestickTimeRangeError = NamedError.create(
   }),
 )
 
-function attachmentReferences(payload: z.infer<typeof InteractiveArtifactPayload>) {
+export function interactiveArtifactAttachments(payload: InteractiveArtifactPayload) {
   const direct =
     payload.renderer === "media@1" || payload.renderer === "file-preview@1" || payload.renderer === "model-3d@1"
-      ? InteractiveArtifactAttachment.parse(payload.source)
+      ? payload.source
       : undefined
   const presentation =
     payload.renderer === "presentation@1" ? payload.slides.flatMap((slide) => (slide.image ? [slide.image] : [])) : []
@@ -123,12 +122,7 @@ async function validateEmbeddedGltf(input: { projectID: string; url: string }) {
   }
 }
 
-export async function publishInteractiveArtifact(input: {
-  sessionID: string
-  messageID: string
-  payload: unknown
-}): Promise<InteractiveArtifactRecord> {
-  const payload = InteractiveArtifactPayload.parse(input.payload)
+export async function validateInteractiveArtifact(payload: InteractiveArtifactPayload, projectID: string) {
   if (payload.renderer === "candlestick@1") {
     const projection = projectCandlestickSeries(payload.series)
     if (projection.kind === "time-out-of-range") {
@@ -153,19 +147,10 @@ export async function publishInteractiveArtifact(input: {
   ) {
     throw new Error("MCP App resource snapshot digest does not match the supplied HTML")
   }
-  const owner = Database.use((db) =>
-    db
-      .select({ id: MessageTable.id, projectID: SessionTable.project_id })
-      .from(MessageTable)
-      .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
-      .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
-      .get(),
-  )
-  if (!owner) throw new Error(`Interactive artifact owner message not found: ${input.messageID}`)
   await Promise.all(
-    attachmentReferences(payload).map(async (reference) => {
+    interactiveArtifactAttachments(payload).map(async (reference) => {
       const canonical = await AttachmentStore.requireReference({
-        projectID: owner.projectID,
+        projectID,
         url: reference.url,
         mime: reference.mime,
       })
@@ -175,8 +160,26 @@ export async function publishInteractiveArtifact(input: {
     }),
   )
   if (payload.renderer === "model-3d@1" && payload.source.mime.toLowerCase() === "model/gltf+json") {
-    await validateEmbeddedGltf({ projectID: owner.projectID, url: payload.source.url })
+    await validateEmbeddedGltf({ projectID, url: payload.source.url })
   }
+}
+
+export async function publishInteractiveArtifact(input: {
+  sessionID: string
+  messageID: string
+  payload: unknown
+}): Promise<InteractiveArtifactRecord> {
+  const payload = InteractiveArtifactPayload.parse(input.payload)
+  const owner = Database.use((db) =>
+    db
+      .select({ projectID: SessionTable.project_id })
+      .from(MessageTable)
+      .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
+      .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
+      .get(),
+  )
+  if (!owner) throw new Error(`Interactive artifact owner message not found: ${input.messageID}`)
+  await validateInteractiveArtifact(payload, owner.projectID)
   const timeCreated = Date.now()
   const id = Identifier.ascending("artifact")
   Database.use((db) => {

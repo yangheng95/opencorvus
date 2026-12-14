@@ -2,9 +2,9 @@ import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
 import { Identifier } from "@/id/id"
-import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, NotFoundError, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import {
+  InteractiveArtifactTable,
   MessageTable,
   PartTable,
   SessionEventTable,
@@ -15,8 +15,16 @@ import {
   type ToolOutcomePartData,
 } from "./session.sql"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
-import { completedToolOutcomeOutputs, toolOutcomePartIdentity } from "./tool-outcome-facts"
-import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
+import { completedToolOutcomeOutputs, copiedToolResultBindings, toolOutcomePartIdentity } from "./tool-outcome-facts"
+import { prepareInteractiveArtifactCopies } from "@/interactive-artifact/copy"
+import {
+  invalidRollout,
+  materializeRolloutResources,
+  packRolloutResources,
+  readRolloutArtifacts,
+  RolloutImportError,
+  RolloutResources,
+} from "./rollout-resources"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { Message } from "./message"
@@ -235,7 +243,7 @@ type RolloutHydrationToolRequest = Omit<typeof ToolPartRequestTable.$inferSelect
   outcome?: Omit<typeof ToolPartOutcomeTable.$inferSelect, "request_part_id">
 }
 
-type RolloutHydrationMessage = {
+export type RolloutHydrationMessage = {
   id: string
   time_created: number
   time_updated: number
@@ -346,9 +354,8 @@ const HydrationFact = z.object({
   data: z.record(z.string(), z.unknown()),
 })
 const HydrationRow = HydrationFact.extend({ time_updated: z.number().int() })
-const HydrationBundle = z.object({
-  version: z.literal(1),
-  messages: z.array(HydrationRow.extend({
+const HydrationMessages = z.array(
+  HydrationRow.extend({
     parts: z.array(HydrationRow),
     tool_requests: z.array(HydrationFact.extend({
       outcome: HydrationFact.extend({
@@ -359,17 +366,17 @@ const HydrationBundle = z.object({
         }),
       }).optional(),
     })),
-  })).min(1),
-})
+  }),
+).min(1)
+const HydrationBundle = z.discriminatedUnion("version", [
+  z.object({ version: z.literal(1), messages: HydrationMessages }).strict(),
+  z.object({ version: z.literal(2), messages: HydrationMessages, resources: RolloutResources }).strict(),
+])
 
-function invalidRollout(message: string): never {
-  throw new SessionEventLog.ImportError({ code: "invalid_bundle", message })
-}
-
-function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]): RolloutHydrationMessage[] {
+function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]) {
   const first = lines[0]!
   const index = lines.findIndex((line) => ROLLOUT_HYDRATION_KEY in line.payload)
-  if (index === -1) return []
+  if (index === -1) return { messages: [], resources: undefined }
   if (index !== 0 || lines.some((line, i) =>
     line.session_id !== first.session_id || (i > 0 && ROLLOUT_HYDRATION_KEY in line.payload)
   )) invalidRollout("A full rollout must contain one Session with its message bundle on the first event")
@@ -403,7 +410,10 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
       }
     }
   }
-  return bundle.data.messages as RolloutHydrationMessage[]
+  return {
+    messages: bundle.data.messages as RolloutHydrationMessage[],
+    resources: bundle.data.version === 2 ? bundle.data.resources : undefined,
+  }
 }
 
 function rolloutEvidence(
@@ -429,37 +439,35 @@ function rolloutEvidence(
   }
 }
 
+function emptyRolloutProject(db: Database.TxOrDb, sessionID: string) {
+  const target = db
+    .select({
+      projectID: SessionTable.project_id,
+      hasMessages: sql<number>`exists(select 1 from ${MessageTable} where ${MessageTable.session_id} = ${sessionID})`,
+      hasEvents: sql<number>`exists(select 1 from ${SessionEventTable} where ${SessionEventTable.session_id} = ${sessionID})`,
+    })
+    .from(SessionTable)
+    .where(eq(SessionTable.id, sessionID))
+    .get()
+  if (!target) throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+  if (target.hasMessages || target.hasEvents) {
+    throw new RolloutImportError({
+      code: "target_not_empty",
+      message: `Full rollout import requires an empty Session: ${sessionID}`,
+    })
+  }
+  return target.projectID
+}
+
 function hydrateRolloutMessagesInTransaction(
   db: Database.TxOrDb,
   sourceSessionID: string,
   targetSessionID: string,
   messages: readonly RolloutHydrationMessage[],
-  hasEvents: boolean,
-): { msgIdMap: Map<string, string>; partIdMap: Map<string, string> } {
+  resources: Awaited<ReturnType<typeof materializeRolloutResources>>,
+) {
   const msgIdMap = new Map<string, string>()
   const partIdMap = new Map<string, string>()
-  if (messages.length === 0) return { msgIdMap, partIdMap }
-
-  const targetSession = db
-    .select({ id: SessionTable.id })
-    .from(SessionTable)
-    .where(eq(SessionTable.id, targetSessionID))
-    .get()
-  if (!targetSession) throw new NotFoundError({ message: `Session not found: ${targetSessionID}` })
-
-  const existingMessage = db
-    .select({ id: MessageTable.id })
-    .from(MessageTable)
-    .where(eq(MessageTable.session_id, targetSessionID))
-    .limit(1)
-    .get()
-  if (hasEvents || existingMessage) {
-    throw new SessionEventLog.ImportError({
-      code: "target_not_empty",
-      message: `Full rollout import requires an empty Session: ${targetSessionID}`,
-    })
-  }
-
   const users = new Set<string>()
   for (const msg of messages) {
     if (msgIdMap.has(msg.id)) invalidRollout(`Duplicate Message ${msg.id}`)
@@ -509,8 +517,13 @@ function hydrateRolloutMessagesInTransaction(
         return { ...entry, partID: partIdMap.get(entry.partID)! }
       })
     }
-    const parts = msg.parts.filter((part) => part.data.type !== "interactive-artifact").map((part) => {
+    const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(({ data }) =>
+      data.type === "interactive-artifact" ? [data.artifactID] : [],
+    ))
+    const parts = msg.parts.map((part) => {
       const data = { ...part.data }
+      if (data.type === "interactive-artifact") data.artifactID = artifacts.get(data.artifactID)!
+      if (data.type === "file") data.url = resources.urls.get(data.url)!
       if ("toolPartID" in data && data.toolPartID) {
         if (!tools.has(data.toolPartID)) invalidRollout(`Missing Tool ${data.toolPartID} on Message ${msg.id}`)
         data.toolPartID = partIdMap.get(data.toolPartID)!
@@ -525,14 +538,14 @@ function hydrateRolloutMessagesInTransaction(
       const request = { ...req, id: partIdMap.get(req.id)! }
       if (req.outcome) {
         let data = req.outcome.data
-        if (req.data.tool === "capability_search" && data.outcome === "completed") {
-          data = { ...data, metadata: copiedCapabilityRevealMetadata(data.metadata, msgIdMap) }
+        if (data.outcome === "completed") {
+          data = { ...data, ...copiedToolResultBindings(req.data.tool, data, info, msgIdMap, resources.urls) }
         }
         request.outcome = { ...req.outcome, id: partIdMap.get(req.outcome.id)!, data }
       }
       return request
     })
-    return [msg.id, { msg, source, info, parts, requests }] as const
+    return [msg.id, { msg, source, info, parts, requests, artifacts }] as const
   }))
 
   // Materialize only owners referenced by a checkpoint. Both views use
@@ -560,7 +573,7 @@ function hydrateRolloutMessagesInTransaction(
   // Freeze users before their assistants reference them. Finalize each
   // assistant only after its requests, outcomes and ordinary parts exist.
   const rows = [...prepared.values()]
-  for (const { msg, info, parts, requests } of [
+  for (const { msg, info, parts, requests, artifacts } of [
     ...rows.filter(({ info }) => info.role === "user"),
     ...rows.filter(({ info }) => info.role === "assistant"),
   ]) {
@@ -582,6 +595,11 @@ function hydrateRolloutMessagesInTransaction(
       .values({ id, session_id: sessionID, time_created: msg.time_created, time_updated: msg.time_updated, data: initial })
       .run()
 
+    for (const [original, artifactID] of artifacts) {
+      db.insert(InteractiveArtifactTable)
+        .values({ ...resources.artifacts.get(original)!, id: artifactID, message_id: id })
+        .run()
+    }
     for (const { outcome, ...request } of requests) {
       db.insert(ToolPartRequestTable).values({ ...request, message_id: id }).run()
       if (outcome) db.insert(ToolPartOutcomeTable).values({ ...outcome, request_part_id: request.id }).run()
@@ -604,10 +622,7 @@ function hydrateRolloutMessagesInTransaction(
 }
 
 export namespace SessionEventLog {
-  export const ImportError = NamedError.create(
-    "SessionRolloutImportError",
-    z.object({ code: z.enum(["invalid_bundle", "target_not_empty"]), message: z.string() }),
-  )
+  export const ImportError = RolloutImportError
 
   /**
    * Appends one immutable event with strictly monotonic `(session_id, seq)`
@@ -706,35 +721,22 @@ export namespace SessionEventLog {
   }
 
   /** Exports a Session's ordered append-only event log (with self-contained message hydration) as JSONL Rollout text. */
-  export function exportJsonl(sessionID: string): string {
-    return Database.transaction((db) => {
+  export async function exportJsonl(sessionID: string): Promise<string> {
+    const snapshot = Database.transaction((db) => {
       const events = readEvents(db, [eq(SessionEventTable.session_id, sessionID)], {})
-      if (events.length === 0) return ""
-      const hydrationMessages = buildRolloutHydrationMessages(db, sessionID)
-      return events
-        .map((event, index) => {
-          const payload =
-            index === 0 && hydrationMessages.length > 0
-              ? {
-                  ...event.payload,
-                  [ROLLOUT_HYDRATION_KEY]: {
-                    version: 1,
-                    messages: hydrationMessages,
-                  },
-                }
-              : event.payload
-          return JSON.stringify({
-            version: 1,
-            session_id: event.session_id,
-            seq: event.seq,
-            kind: event.kind,
-            ref_id: event.ref_id,
-            time_created: event.time_created,
-            payload,
-          })
-        })
-        .join("\n")
+      if (!events.length) return
+      const { projectID } = db.select({ projectID: SessionTable.project_id }).from(SessionTable)
+        .where(eq(SessionTable.id, sessionID)).get()!
+      const messages = buildRolloutHydrationMessages(db, sessionID)
+      return { events, messages, projectID, artifacts: readRolloutArtifacts(db, sessionID, projectID, messages) }
     })
+    if (!snapshot) return ""
+    const { events, messages, projectID, artifacts } = snapshot
+    if (messages.length) {
+      const resources = await packRolloutResources(projectID, messages, artifacts)
+      events[0]!.payload = { ...events[0]!.payload, [ROLLOUT_HYDRATION_KEY]: { version: 2, messages, resources } }
+    }
+    return events.map((event) => JSON.stringify({ version: 1, ...event })).join("\n")
   }
 
   /** Parses and validates JSONL Rollout text line by line. */
@@ -766,22 +768,27 @@ export namespace SessionEventLog {
   const IMPORT_BATCH_SIZE = 100
 
   /** Imports validated JSONL Rollout lines (and hydrates self-contained message bundles when present) into `targetSessionID` atomically. */
-  export function importJsonl(targetSessionID: string, jsonl: string): SessionEventRecord[] {
+  export async function importJsonl(targetSessionID: string, jsonl: string): Promise<SessionEventRecord[]> {
     const lines = parseJsonl(jsonl)
     if (lines.length === 0) return []
-    const hydrationMessages = parseRolloutHydrationMessages(lines)
-    return Database.immediateTransaction((db) => {
-      const latest = db
-        .select({ seq: SessionEventTable.seq })
-        .from(SessionEventTable)
-        .where(eq(SessionEventTable.session_id, targetSessionID))
-        .orderBy(desc(SessionEventTable.seq))
-        .limit(1)
-        .get()
-      const { msgIdMap, partIdMap } = hydrateRolloutMessagesInTransaction(
-        db, lines[0]!.session_id, targetSessionID, hydrationMessages, !!latest,
+    const { messages, resources } = parseRolloutHydrationMessages(lines)
+    const sourceSessionID = lines[0]!.session_id
+    let prepared: Awaited<ReturnType<typeof materializeRolloutResources>> | undefined
+    let projectID: string | undefined
+    if (messages.length) {
+      projectID = Database.use((db) => emptyRolloutProject(db, targetSessionID))
+      // Version 1 omitted resource bodies. Upgrade using only verified facts from the destination project.
+      const bundle = resources ?? await packRolloutResources(
+        projectID, messages, Database.transaction((db) => readRolloutArtifacts(db, sourceSessionID, projectID!, messages)),
       )
-      let nextSeq = (latest?.seq ?? 0) + 1
+      prepared = await materializeRolloutResources(projectID, messages, bundle)
+    }
+    return Database.immediateTransaction((db) => {
+      if (prepared && emptyRolloutProject(db, targetSessionID) !== projectID) invalidRollout("Target project changed")
+      const { msgIdMap, partIdMap } = prepared
+        ? hydrateRolloutMessagesInTransaction(db, sourceSessionID, targetSessionID, messages, prepared)
+        : { msgIdMap: new Map<string, string>(), partIdMap: new Map<string, string>() }
+      let nextSeq = prepared ? 1 : latestSeq(targetSessionID) + 1
       const inserted: SessionEventRecord[] = lines.map((line) => {
         let cleanPayload = line.payload
         if (ROLLOUT_HYDRATION_KEY in cleanPayload || msgIdMap.size > 0 || partIdMap.size > 0) {

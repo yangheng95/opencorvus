@@ -137,7 +137,7 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
           }
           const replay = async (sessionID: string, checkRollback = false) => {
             const target = await Session.create({ kind: "assistant", title: "Imported open execution" })
-            const jsonl = SessionEventLog.exportJsonl(sessionID)
+            const jsonl = await SessionEventLog.exportJsonl(sessionID)
             if (checkRollback) {
               const lines = jsonl.split("\n")
               const first = JSON.parse(lines[0]!)
@@ -145,9 +145,9 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
               const marker = messages.flatMap((m) => m.parts).map((p) => p.data).find((p) => p.type === "compaction")!
               marker.covered_parts![0]!.parts[0]!.partID = Identifier.ascending("part")
               lines[0] = JSON.stringify(first)
-              expect(() => SessionEventLog.importJsonl(target.id, lines.join("\n"))).toThrow(CompactionCoverage.IntegrityError)
+              await expect(SessionEventLog.importJsonl(target.id, lines.join("\n"))).rejects.toThrow(CompactionCoverage.IntegrityError)
             }
-            const records = SessionEventLog.importJsonl(target.id, jsonl)
+            const records = await SessionEventLog.importJsonl(target.id, jsonl)
             expect(records[0]?.seq).toBe(1)
             Database.close()
             return Message.filterCompacted(MessageStore.stream(target.id))

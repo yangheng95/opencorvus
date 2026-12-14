@@ -696,7 +696,7 @@ describe("Persisted append-only runtime context", () => {
         expect(written.state).toMatchObject({ output })
         expect(requests[1]?.messages.find(m => m.role === "tool" && m.tool_call_id === callID)?.content).toBe(output)
         const replay = await Session.create({ kind: "assistant", title: "Notice replay" })
-        SessionEventLog.importJsonl(replay.id, SessionEventLog.exportJsonl(sessionID))
+        await SessionEventLog.importJsonl(replay.id, await SessionEventLog.exportJsonl(sessionID))
         const fork = await Session.fork({ sessionID })
         const system = (i: number) => requests[i]?.messages.find(m => m.role === "system")?.content
         expect(system(0)).toContain(originalCalendar)

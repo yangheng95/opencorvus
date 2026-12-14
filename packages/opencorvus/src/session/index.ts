@@ -100,7 +100,7 @@ import {
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { normalizeToolResult } from "./tool-result-normalization"
-import { completedToolExecutionResult, toolOutcomePartIdentity } from "./tool-outcome-facts"
+import { completedToolExecutionResult, copiedToolResultBindings, toolOutcomePartIdentity } from "./tool-outcome-facts"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { toolResultControl, toolResultDisposition, type ToolResultDisposition } from "./tool-result-control"
 import { SessionPromptOwner } from "./prompt/owner"
@@ -110,7 +110,6 @@ import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-r
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
 import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
-import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Todo } from "./todo"
 import {
@@ -749,12 +748,12 @@ export namespace Session {
               if (messageID === undefined) return undefined
               return copiedMessageID(messageID, `Compaction Part ${part.id}`)
             }
-            const search = part.type === "tool" && part.tool === "capability_search" && part.state.status === "completed"
-              ? part.state
+            const completed = part.type === "tool" && part.state.status === "completed"
+              ? { ...part.state, ...copiedToolResultBindings(part.tool, part.state, clonedInfo, idMap) }
               : undefined
             return {
               ...partInfo,
-              ...(search && { state: { ...search, metadata: copiedCapabilityRevealMetadata(search.metadata, idMap) } }),
+              ...(completed && { state: completed }),
               id: partIDs.get(part.id)!,
               messageID: clonedInfo.id,
               sessionID: prepared.id,

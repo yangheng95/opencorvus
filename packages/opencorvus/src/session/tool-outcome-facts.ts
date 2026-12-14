@@ -1,3 +1,4 @@
+import { copiedCapabilityRevealMetadata } from "@/capability/reveal-receipt"
 import { Identifier } from "@/id/id"
 import { permissionAttemptIdentity } from "@/permission/ledger-facts"
 import { HostProcessingFaultError } from "@/llm/host-fault"
@@ -13,6 +14,28 @@ const PERMISSION_RESULT_QUERY_CHUNK_SIZE = 200
 
 export function toolOutcomePartIdentity(requestPartID: string): string {
   return Identifier.deterministic("part", `tool-outcome\0${requestPartID}`)
+}
+
+/** File Parts have local owners, even when their canonical bytes are shared. */
+export function copiedToolResultBindings(
+  tool: string,
+  result: Pick<Message.ToolStateCompleted, "metadata" | "attachments">,
+  owner: Pick<Message.Info, "sessionID" | "id">,
+  messages: ReadonlyMap<string, string>,
+  urls?: ReadonlyMap<string, string>,
+) {
+  return {
+    metadata: tool === "capability_search" ? copiedCapabilityRevealMetadata(result.metadata, messages) : result.metadata,
+    ...(result.attachments && {
+      attachments: result.attachments.map(({ orderKey: _order, ...file }) => ({
+        ...file,
+        id: Identifier.ascending("part"),
+        sessionID: owner.sessionID,
+        messageID: owner.id,
+        url: urls ? urls.get(file.url)! : file.url,
+      })),
+    }),
+  }
 }
 
 function resolveDurableOutcomeOutput(

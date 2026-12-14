@@ -716,7 +716,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           refID: "call_r1",
           payload: { tool: "read" },
         })
-        const jsonl = SessionEventLog.exportJsonl(session.id)
+        const jsonl = await SessionEventLog.exportJsonl(session.id)
         const lines = SessionEventLog.parseJsonl(jsonl)
         expect(lines).toHaveLength(2)
         const summary = SessionEventLog.projectSummary(SessionEventLog.list(session.id))

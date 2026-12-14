@@ -192,14 +192,14 @@ test("import and fork preserve a completed search under the destination project'
       const first = await occurrence()
       const base = Object.keys(first.resolved.tools)
       const { receipt } = await executeSearch(first, "call_across_projects", ["browser_observe"], {})
-      return { jsonl: SessionEventLog.exportJsonl(first.session.id), receipt, base }
+      return { jsonl: await SessionEventLog.exportJsonl(first.session.id), receipt, base }
     },
   })
   await Instance.provide({
     directory: target.path,
     fn: async () => {
       const imported = await Session.create({ kind: "assistant", title: "Imported search" })
-      SessionEventLog.importJsonl(imported.id, jsonl)
+      await SessionEventLog.importJsonl(imported.id, jsonl)
       Database.close()
       const fork = await Session.fork({ sessionID: imported.id })
       for (const copy of [imported, fork]) {

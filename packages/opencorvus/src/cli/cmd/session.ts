@@ -67,7 +67,7 @@ export const SessionCommand = cmd({
 
 const SessionRolloutCommand = cmd({
   command: "rollout <sessionID>",
-  describe: "export or summarize a session's append-only event log (JSONL rollout)",
+  describe: "export a session rollout including messages, interactive artifacts and attachment bytes, or summarize its events",
   builder: (yargs: Argv) =>
     yargs
       .positional("sessionID", {
@@ -143,7 +143,7 @@ const SessionRolloutCommand = cmd({
           ].join(EOL) + EOL
         }
       } else {
-        const jsonl = SessionEventLog.exportJsonl(args.sessionID)
+        const jsonl = await SessionEventLog.exportJsonl(args.sessionID)
         rendered = jsonl ? jsonl + EOL : ""
       }
       if (args.output) {

@@ -511,7 +511,7 @@ describe("SOTA Session Fork contracts", () => {
         await Session.persistMessage(makeAssistantMessage(source.id, next.info.id, "Second answer"))
         recordBaselines(source.id, "after")
         const imported = await Session.create({ kind: "assistant", title: "Imported" })
-        SessionEventLog.importJsonl(imported.id, SessionEventLog.exportJsonl(source.id))
+        await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(source.id))
         const full = await Session.fork({ sessionID: imported.id })
         const checkpoint = async (sessionID: string) => {
           const message = (await Session.messages({ sessionID })).find(m => m.parts.some(p => p.type === "compaction"))

@@ -277,7 +277,7 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           }),
         ).join("\n")
 
-        const imported = SessionEventLog.importJsonl(session.id, importLines)
+        const imported = await SessionEventLog.importJsonl(session.id, importLines)
         expect(imported).toHaveLength(150)
         expect(imported[0]!.seq).toBe(3)
         expect(imported.at(-1)!.seq).toBe(152)

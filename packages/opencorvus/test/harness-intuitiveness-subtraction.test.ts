@@ -695,9 +695,9 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
         })
 
         const sourceEvents = SessionEventLog.list(sourceSession.id)
-        const exportedJsonl = SessionEventLog.exportJsonl(sourceSession.id)
+        const exportedJsonl = await SessionEventLog.exportJsonl(sourceSession.id)
         const importedTarget = await Session.create({ kind: "assistant", title: "Rollout Imported" })
-        const importedEvents = SessionEventLog.importJsonl(importedTarget.id, exportedJsonl)
+        const importedEvents = await SessionEventLog.importJsonl(importedTarget.id, exportedJsonl)
         expect(importedEvents).toHaveLength(sourceEvents.length)
 
         const hydratedMessages = await Session.messages({ sessionID: importedTarget.id })

@@ -150,7 +150,7 @@ for (const is_error of [false, true]) {
       await Database.awaitEffectIdle(10_000)
       Database.close()
       const restored = await Session.create({ kind: "assistant", title: "Imported MCP result" })
-      SessionEventLog.importJsonl(restored.id, SessionEventLog.exportJsonl(session.id))
+      await SessionEventLog.importJsonl(restored.id, await SessionEventLog.exportJsonl(session.id))
       const fork = await Session.fork({ sessionID: restored.id })
       const projected = await Promise.all([session, restored, fork].map(async owner => {
         const history = await Session.messages({ sessionID: owner.id })
