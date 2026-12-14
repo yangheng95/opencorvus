@@ -7,7 +7,7 @@ import { Identifier } from "../src/id/id"
 import { ensureMissionSession, MissionExpertSquadSnapshotMismatchError } from "../src/mission/session"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
-import { MessageTable, SessionTable, ToolPartProgressTable } from "../src/session/session.sql"
+import { MessageTable, SessionTable, ToolPartOutcomeTable, ToolPartProgressTable } from "../src/session/session.sql"
 import { Database } from "../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk/client"
@@ -738,6 +738,60 @@ describe("Mission durable activity", () => {
       },
     })
   })
+
+  test.each(["root", "child"] as const)("projects Mission %s Tool requests, progress and outcomes through the public route", async (kind) => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const missionID = "activity-tools-" + kind
+      const mission = await ensureMissionSession({
+        missionID, defaultCwd: project.path, productPillar: "code", heldExpertSquadIDs: ["base"],
+      })
+      const sessionID = kind === "root" ? mission.id : (await Session.create({
+        kind: "assistant", parentID: mission.id, title: "Mission worker",
+      })).id
+      const app = new Hono().route("/mission", MissionRoutes())
+      const client = createOpenCorvusClient({
+        baseUrl: "http://opencorvus.test", directory: project.path, fetch: request => app.fetch(request),
+      })
+      const cursor = async () => (await client.mission.activityCursor({ missionID }, { throwOnError: true })).data
+      const user = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+        model: { providerID: "test", modelID: "local" }, time: { created: Date.now() },
+      })
+      const assistant = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, parentID: user.id, role: "assistant", author: "chat",
+        agent: "chat", providerID: "test", modelID: "local", path: { cwd: project.path, root: project.path },
+        cost: 0, tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        time: { created: Date.now() },
+      })
+      await Bun.sleep(8)
+      const input = { command: "example" }, start = Date.now()
+      const request = await Session.updatePart({
+        id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool",
+        tool: "bash", callID: "call_activity", state: { status: "running", input, time: { start } },
+      })
+      if (request.type !== "tool") throw Error("Missing request")
+      expect(await cursor()).toMatchObject({ source: "part", id: request.id, tasks: [] })
+      await Bun.sleep(8)
+      await Session.appendToolProgress({ sessionID, messageID: assistant.id, partID: request.id, metadata: { output_bytes: 17 } })
+      const progress = Database.use(db => db.select().from(ToolPartProgressTable)
+        .where(eq(ToolPartProgressTable.request_part_id, request.id)).get()!)
+      expect(await cursor()).toMatchObject({ source: "part", id: progress.id, time_updated: progress.time_created })
+      await Bun.sleep(8)
+      const time = { start, end: Date.now() }
+      await Session.updatePart({ ...request, state: kind === "root"
+        ? { status: "completed", input, title: "Done", output: "Observed result", metadata: { exit: 0 }, time }
+        : { status: "error", input, time, failure: {
+          kind: "MessageAbortedError", name: "MessageAbortedError", message: "Interrupted",
+          originSite: "mission-activity", classification: "llm-activity",
+        } },
+      })
+      const outcome = Database.use(db => db.select().from(ToolPartOutcomeTable)
+        .where(eq(ToolPartOutcomeTable.request_part_id, request.id)).get()!)
+      Database.close()
+      expect(await cursor()).toMatchObject({ source: "part", id: outcome.id, time_updated: outcome.time_created, tasks: [] })
+    } })
+  }, 60_000)
 
   test("projects one restart-safe cursor from Mission and child Task durable facts", async () => {
     await using project = await memoryProject()

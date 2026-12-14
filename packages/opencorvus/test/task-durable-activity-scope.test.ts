@@ -68,6 +68,10 @@ test("retains completed worker facts in the exact Project and Task root scope wi
     expect(initial.toolOutcomes.map((row) => ({ requestID: row.request_part_id, data: row.data }))).toEqual([
       { requestID: tool.id, data: expect.objectContaining({ outcome: "completed", output: "Hello\n" }) },
     ])
+    expect(initial.visibleParts.find(part => part.id === tool.id)).toMatchObject({
+      message_id: message.id, time_updated: initial.toolOutcomes[0]!.time_created,
+      data: { type: "tool", tool: "read", state: { status: "completed", output: "Hello\n" } },
+    })
     const initialAssistant = initial.messages.find((row) => row.id === message.id)
     if (!initialAssistant) throw new Error("Completed assistant must remain in Task scope")
     const sameTime = initialAssistant.time_updated

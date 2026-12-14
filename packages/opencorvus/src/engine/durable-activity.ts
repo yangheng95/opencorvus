@@ -12,7 +12,7 @@ import {
 import { DurableActivityCursorSchema, type DurableActivityCursor } from "@opencorvus-ai/plugin"
 import z from "zod"
 import { createHash } from "node:crypto"
-import { projectToolPartInTransaction } from "@/session/tool-part-facts"
+import { projectToolPartsInTransaction } from "@/session/tool-part-facts"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
 type ActivityRow = DurableActivityCursor & { revision: string }
@@ -103,31 +103,58 @@ function readSessionTree(db: Database.TxOrDb, input: { projectID: string; rootSe
         .orderBy(asc(ToolPartProgressTable.time_created), asc(ToolPartProgressTable.id))
         .all()
     : []
-  const projectedToolParts = toolRequests.map((request) => {
-    const projected = projectToolPartInTransaction(db, request)
-    if (!projected) throw new Error(`Tool request ${request.id} could not be projected`)
-    const { id, messageID, sessionID: _sessionID, orderKey: _orderKey, ...data } = projected
-    const outcome = toolOutcomes.find((candidate) => candidate.request_part_id === request.id)
-    return {
-      id,
-      message_id: messageID,
-      time_created: request.time_created,
-      time_updated: outcome?.time_created ?? request.time_created,
-      data,
-    }
-  })
   return {
     sessions,
     messages,
     parts,
-    visibleParts: [...parts, ...projectedToolParts],
     toolRequests,
     toolProgress,
     toolOutcomes,
   }
 }
 
-export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow) {
+function sessionActivity(sessionTree: ReturnType<typeof readSessionTree>): ActivityRow[] {
+  return [
+    ...sessionTree.sessions.map((session) => ({
+      source: "session" as const,
+      id: session.id,
+      time_updated: session.time_created,
+      revision: revisionDigest({ time_created: session.time_created }),
+    })),
+    ...sessionTree.messages.map((message) => ({
+      source: "message" as const,
+      id: message.id,
+      time_updated: message.time_updated,
+      revision: revisionDigest(message.data),
+    })),
+    ...sessionTree.parts.map((part) => ({
+      source: "part" as const,
+      id: part.id,
+      time_updated: part.time_updated,
+      revision: revisionDigest(part.data),
+    })),
+    ...sessionTree.toolRequests.map((request) => ({
+      source: "part" as const,
+      id: request.id,
+      time_updated: request.time_created,
+      revision: revisionDigest(request.data),
+    })),
+    ...sessionTree.toolProgress.map((progress) => ({
+      source: "part" as const,
+      id: progress.id,
+      time_updated: progress.time_created,
+      revision: revisionDigest({ title: progress.title, metadata: progress.metadata }),
+    })),
+    ...sessionTree.toolOutcomes.map((outcome) => ({
+      source: "part" as const,
+      id: outcome.id,
+      time_updated: outcome.time_created,
+      revision: revisionDigest(outcome.data),
+    })),
+  ]
+}
+
+function readTaskActivity(db: Database.TxOrDb, task: TaskRow) {
   if (!task.session_id) throw new Error(`Task ${task.id} has no root Session identity`)
   const sessionTree = readSessionTree(db, { projectID: task.project_id, rootSessionID: task.session_id })
   const artifacts = db
@@ -168,42 +195,7 @@ export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow)
         latestExecutionBoundary,
       }),
     },
-    ...sessionTree.sessions.map((session) => ({
-      source: "session" as const,
-      id: session.id,
-      time_updated: session.time_created,
-      revision: revisionDigest({ time_created: session.time_created }),
-    })),
-    ...sessionTree.messages.map((message) => ({
-      source: "message" as const,
-      id: message.id,
-      time_updated: message.time_updated,
-      revision: revisionDigest(message.data),
-    })),
-    ...sessionTree.parts.map((part) => ({
-      source: "part" as const,
-      id: part.id,
-      time_updated: part.time_updated,
-      revision: revisionDigest(part.data),
-    })),
-    ...sessionTree.toolRequests.map((request) => ({
-      source: "part" as const,
-      id: request.id,
-      time_updated: request.time_created,
-      revision: revisionDigest(request.data),
-    })),
-    ...sessionTree.toolProgress.map((progress) => ({
-      source: "part" as const,
-      id: progress.id,
-      time_updated: progress.time_created,
-      revision: revisionDigest({ title: progress.title, metadata: progress.metadata }),
-    })),
-    ...sessionTree.toolOutcomes.map((outcome) => ({
-      source: "part" as const,
-      id: outcome.id,
-      time_updated: outcome.time_created,
-      revision: revisionDigest(outcome.data),
-    })),
+    ...sessionActivity(sessionTree),
     ...artifacts.map((artifact) => ({
       source: "engine_artifact" as const,
       id: artifact.id,
@@ -221,6 +213,28 @@ export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow)
     })),
   ]
   return { ...sessionTree, artifacts, interactions, activity, latest: latestActivity(activity) }
+}
+
+/** Only an evidence read needs the visible transcript. Cursor reads use the
+ * immutable request, progress and outcome facts directly. */
+export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow) {
+  const scope = readTaskActivity(db, task)
+  const owners = new Map(scope.messages.map((message) => [message.id, message.session_id]))
+  const projected = projectToolPartsInTransaction(db, scope.toolRequests, owners)
+  const ends = new Map(scope.toolOutcomes.map((row) => [row.request_part_id, row.time_created]))
+  const tools = scope.toolRequests.map((request) => {
+    const part = projected.get(request.id)
+    if (!part) throw new Error(`Tool request ${request.id} could not be projected`)
+    const { id, messageID, sessionID: _sessionID, orderKey: _orderKey, ...data } = part
+    return {
+      id,
+      message_id: messageID,
+      time_created: request.time_created,
+      time_updated: ends.get(id) ?? request.time_created,
+      data,
+    }
+  })
+  return { ...scope, visibleParts: [...scope.parts, ...tools] }
 }
 
 export const MissionDurableActivityCursorSchema = z
@@ -244,35 +258,22 @@ export function readMissionDurableActivity(input: {
 }): MissionDurableActivityCursor {
   return Database.transaction((db) => {
     const missionTree = readSessionTree(db, { projectID: input.projectID, rootSessionID: input.sessionID })
-    const missionActivity: ActivityRow[] = [
-      ...missionTree.sessions.map((session) => ({
-        source: "session" as const,
-        id: session.id,
-        time_updated: session.time_created,
-        revision: revisionDigest({ time_created: session.time_created }),
-      })),
-      ...missionTree.messages.map((message) => ({
-        source: "message" as const,
-        id: message.id,
-        time_updated: message.time_updated,
-        revision: revisionDigest(message.data),
-      })),
-      ...missionTree.parts.map((part) => ({
-        source: "part" as const,
-        id: part.id,
-        time_updated: part.time_updated,
-        revision: revisionDigest(part.data),
-      })),
-    ]
     const tasks = listAllMissionTasks({
       projectID: input.projectID,
       missionID: input.missionID,
       sessionID: input.sessionID,
     })
     const taskScopes = tasks
-      .map((task) => ({ task, scope: readTaskDurableActivityScope(db, task) }))
+      .map((task) => ({ task, scope: readTaskActivity(db, task) }))
       .sort((left, right) => left.task.id.localeCompare(right.task.id))
-    const activity = [...missionActivity, ...taskScopes.flatMap((entry) => entry.scope.activity)]
+    // A Task root can also descend from the Mission Session. Count each
+    // persisted occurrence once, retaining the independent per-Task cursor.
+    const unique = new Map<string, ActivityRow>()
+    for (const row of sessionActivity(missionTree)) unique.set(`${row.source}:${row.id}`, row)
+    for (const { scope } of taskScopes) {
+      for (const row of scope.activity) unique.set(`${row.source}:${row.id}`, row)
+    }
+    const activity = [...unique.values()]
     const latest = latestActivity(activity)
     return MissionDurableActivityCursorSchema.parse({
       mission_id: input.missionID,

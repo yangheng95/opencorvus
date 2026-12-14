@@ -425,6 +425,8 @@ Task-current Spec/Plan 指针或 latest-wins 选择器。Slice contract 的唯�
 budget/title edits、physical delete、queue reorder/claim
 和 rewind cursor mutation 都只能通过这个 task writer 变更 task row。
 
+Mission 及其 Task 的持久活动游标共用会话树事实。会话创建、消息、普通分片、工具请求、每份进度和工具结算分别保留原始标识与时间。合并重叠会话树时以来源和标识去重，子任务仍各自返回游标。读取执行证据时再批量还原可见工具分片。
+
 专家团 Task 不再拥有 `completed` / `failed` / `cancelled` / `execution_epoch` 终态状态机，
 也不再写入 `task_completion_decision` 或 `task-completion-closure-v1` 租约。
 Task 仅通过实时运行活动态 `activity_status`（`running` / `inactive`）与瞬态波次停止围栏
