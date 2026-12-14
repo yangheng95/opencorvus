@@ -1,5 +1,6 @@
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import type { Session } from "@/session"
 import { SessionContext } from "@/session/context"
 import { MissingModelConfigError } from "./model-resolution-error"
 
@@ -10,27 +11,24 @@ export namespace EffectiveConfig {
     return structuredClone(await Config.get()) as Config.Info
   }
 
-  export async function base(opts?: { taskID?: string; sessionID?: string }): Promise<Config.Info> {
-    if (!opts?.taskID && !opts?.sessionID) {
-      const ambient = SessionContext.tryUse()
-      if (ambient && !ambient.parentID) {
-        return Config.get()
-      }
-    }
+  type Scope = { taskID?: string; sessionID?: string }
 
-    const sessionID = await rootSessionID(opts)
-    if (!sessionID) return Config.get()
-
-    const projectDirectory = await capabilityProjectDirectory({ sessionID })
-    return Instance.provideProjectIdentity({
-      directory: projectDirectory,
-      fn: () => Config.get(),
-    })
+  export async function base(opts?: Scope): Promise<Config.Info> {
+    const { root, local } = await source(opts)
+    return projectBase(root, local)
   }
 
-  export async function effective(opts?: { taskID?: string; sessionID?: string }): Promise<Config.Info> {
-    const [baseConfig, sessionOverlay] = await Promise.all([base(opts), overlay(opts)])
-    return Config.mergeOverlay(baseConfig, sessionOverlay ?? {})
+  export async function effective(opts?: Scope): Promise<Config.Info> {
+    const { root, local } = await source(opts, true)
+    return Config.mergeOverlay(await projectBase(root, local), parseOverlay(root?.metadata?.configOverlay) ?? {})
+  }
+
+  async function projectBase(root: Session.Info | undefined, local: boolean): Promise<Config.Info> {
+    if (local || !root) return Config.get()
+    return Instance.provideProjectIdentity({
+      directory: await projectDirectory(root),
+      fn: () => Config.get(),
+    })
   }
 
   /** Bind only the fixed-role model selectors of a live Task-root Turn. Tool,
@@ -61,93 +59,70 @@ export namespace EffectiveConfig {
     }
   }
 
-  export async function directory(opts?: { taskID?: string; sessionID?: string }): Promise<string> {
-    const sessionID = await rootSessionID(opts)
-    if (!sessionID) return Instance.directory
-
-    const { Session } = await import("@/session")
-    return (await Session.get(sessionID)).directory
+  export async function directory(opts?: Scope): Promise<string> {
+    return (await rootSession(opts))?.directory ?? Instance.directory
   }
 
-  /**
-   * Directory that owns project configuration and project-scoped capability
-   * packages. This is deliberately distinct from `directory()`, which is the
-   * Task execution repository persisted on the root Session.
-   */
-  export async function capabilityProjectDirectory(opts?: {
-    taskID?: string
-    sessionID?: string
-  }): Promise<string> {
-    const sessionID = await rootSessionID(opts)
-    if (!sessionID) return Instance.project.worktree
+  /** A Task may execute outside the project that owns its configuration and capabilities. */
+  export async function capabilityProjectDirectory(opts?: Scope): Promise<string> {
+    const root = await rootSession(opts)
+    return root ? projectDirectory(root) : Instance.project.worktree
+  }
 
-    const [{ Session }, { Project }] = await Promise.all([import("@/session"), import("@/project/project")])
-    const session = await Session.get(sessionID)
-    const project = Project.get(session.projectID)
-    if (!project) throw new Error(`Session ${session.id} belongs to missing project ${session.projectID}.`)
+  async function projectDirectory(root: Session.Info) {
+    const { Project } = await import("@/project/project")
+    const project = Project.get(root.projectID)
+    if (!project) throw new Error(`Session ${root.id} belongs to missing project ${root.projectID}.`)
     return project.worktree
   }
 
-  export async function overlay(opts?: { taskID?: string; sessionID?: string }): Promise<Config.Overlay | undefined> {
+  export async function overlay(opts?: Scope): Promise<Config.Overlay | undefined> {
+    const { root } = await source(opts, true)
+    return parseOverlay(root?.metadata?.configOverlay)
+  }
+
+  // An ambient root already runs under its owning config context. Explicit targets and
+  // descendants must resolve their persisted owner, including outside the current project.
+  async function source(opts?: Scope, requireOverlay = false) {
+    if (!opts?.taskID && !opts?.sessionID) {
+      const ambient = SessionContext.tryUse()
+      if (!ambient?.parentID) return { root: ambient, local: true }
+    }
+    return { root: await rootSession(opts, requireOverlay), local: false }
+  }
+
+  async function rootSession(opts?: Scope, requireOverlay = false): Promise<Session.Info | undefined> {
+    const { Session } = await import("@/session")
     if (opts?.taskID) {
-      const taskRoot = await taskRootSessionID(opts.taskID)
+      const { requireTask } = await import("@/engine/store")
+      const taskRoot = requireTask(opts.taskID).session_id
       if (!taskRoot) {
+        if (!requireOverlay) return undefined
         throw new MissingModelConfigError({
           message:
             `Task ${opts.taskID} has no bound root session (engine_task.session_id is null); ` +
-            `cannot resolve session config overlay. Repair task.session_id — ` +
-            `the resolver must not silently fall back to the project base.`,
+            `cannot resolve session config overlay. Repair task.session_id — the resolver must not silently fall back to the project base.`,
         })
       }
-      if (opts.sessionID) {
-        const explicitRoot = await resolveRootSessionID(opts.sessionID)
-        if (explicitRoot !== taskRoot) {
-          throw new MissingModelConfigError({
-            message:
-              `Contradictory model-resolution inputs: taskID ${opts.taskID} binds root session ` +
-              `${taskRoot} but sessionID ${opts.sessionID} resolves to root ${explicitRoot}.`,
-          })
-        }
+      if (!requireOverlay || !opts.sessionID) return Session.get(taskRoot)
+      const root = await rootSession({ sessionID: opts.sessionID })
+      if (root?.id !== taskRoot) {
+        throw new MissingModelConfigError({
+          message:
+            `Contradictory model-resolution inputs: taskID ${opts.taskID} binds root session ` +
+            `${taskRoot} but sessionID ${opts.sessionID} resolves to root ${root?.id}.`,
+        })
       }
-      return loadRootOverlay(taskRoot)
+      return root
     }
-    if (opts?.sessionID) return loadRootOverlay(await resolveRootSessionID(opts.sessionID))
-    const ambient = SessionContext.tryUse()
-    if (!ambient) return undefined
-    if (!ambient.parentID) return parseOverlay(ambient.metadata?.configOverlay)
-    return loadRootOverlay(await resolveRootSessionID(ambient.id))
-  }
-
-  async function rootSessionID(opts?: { taskID?: string; sessionID?: string }): Promise<string | undefined> {
-    if (opts?.taskID) {
-      return taskRootSessionID(opts.taskID)
+    const id = opts?.sessionID ?? SessionContext.tryUse()?.id
+    if (!id) return undefined
+    let root = await Session.get(id)
+    for (let hops = 0; root.parentID; hops++) {
+      if (hops >= 64) throw new Error(`Session parent chain for ${id} exceeds 64 hops`)
+      root = await Session.getInProject({ sessionID: root.parentID, projectID: root.projectID })
     }
-    if (opts?.sessionID) return resolveRootSessionID(opts.sessionID)
-
-    const ambient = SessionContext.tryUse()
-    if (!ambient) return undefined
-    if (!ambient.parentID) return ambient.id
-    return resolveRootSessionID(ambient.id)
-  }
-
-  async function resolveRootSessionID(sessionID: string): Promise<string> {
-    const { Session } = await import("@/session")
-    let current = await Session.get(sessionID)
-    for (let hops = 0; current.parentID && hops < 64; hops++) {
-      current = await Session.get(current.parentID)
-    }
-    return current.id
-  }
-
-  async function taskRootSessionID(taskID: string): Promise<string | undefined> {
-    const { requireTask } = await import("@/engine/store")
-    return requireTask(taskID).session_id ?? undefined
-  }
-
-  async function loadRootOverlay(rootSessionID: string): Promise<Config.Overlay | undefined> {
-    const { Session } = await import("@/session")
-    const session = await Session.get(rootSessionID)
-    return parseOverlay(session.metadata?.configOverlay)
+    return root
   }
 
   function parseOverlay(raw: unknown): Config.Overlay | undefined {

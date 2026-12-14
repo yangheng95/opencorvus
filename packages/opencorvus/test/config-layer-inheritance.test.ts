@@ -6,6 +6,8 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { CapabilityRules } from "@/capability/rules"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
+import { EffectiveConfig } from "@/config/effective"
+import { SessionContext } from "@/session/context"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { ConfigRoutes } from "@/server/routes/config"
@@ -82,6 +84,45 @@ describe.serial("declared configuration layers and effective defaults", () => {
       expect(selected(await Config.snapshotForProject(project.path))).toEqual({ profile: "base", mode: "ask" })
     })
   }
+
+  test("explicit descendants resolve their current root overlay and owning project across directories", async () => {
+    await using owner = await memoryProject("configuration-owner")
+    await using unrelated = await memoryProject("unrelated-configuration")
+    await source(owner.path, { username: "owner", agent: { chat: { temperature: 0.1 } } })
+    await source(unrelated.path, { username: "other" })
+    const directory = path.join(owner.path, "execution")
+    await fs.mkdir(directory)
+    const { root, leaf } = await Instance.provide({ directory: owner.path, fn: async () => {
+      const root = await Session.createNext({
+        kind: "assistant", directory, title: "Root",
+        metadata: { configOverlay: { model: "controlled/root", agent: { chat: { temperature: 0.2 } } } },
+      })
+      const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Child" })
+      const leaf = await Session.create({ kind: "assistant", parentID: child.id, title: "Nested child" })
+      return { root, leaf }
+    } })
+    await Instance.provide({ directory: unrelated.path, fn: async () => {
+      const ambient = await Session.create({ kind: "assistant", metadata: { configOverlay: { model: "controlled/other" } } })
+      const target = { sessionID: leaf.id }
+      await SessionContext.provide(ambient, async () => {
+        expect(await EffectiveConfig.effective()).toMatchObject({ username: "other", model: "controlled/other" })
+        expect(await EffectiveConfig.directory(target)).toBe(directory)
+        expect(await EffectiveConfig.capabilityProjectDirectory(target)).toBe(owner.path)
+        expect(await EffectiveConfig.base(target)).toMatchObject({ username: "owner", agent: { chat: { temperature: 0.1 } } })
+        expect(await EffectiveConfig.effective(target)).toMatchObject({
+          username: "owner", model: "controlled/root", agent: { chat: { temperature: 0.2 } },
+        })
+      })
+    } })
+    await Instance.provide({ directory: owner.path, fn: async () => {
+      await Session.mergeMetadata({ sessionID: root.id, patch: { configOverlay: { model: "controlled/revised" } } })
+      await SessionContext.provide(leaf, async () => {
+        expect(await EffectiveConfig.effective()).toMatchObject({
+          username: "owner", model: "controlled/revised", agent: { chat: { temperature: 0.1 } },
+        })
+      })
+    } })
+  }, 30_000)
 
   test("management reads keep the authored connection when runtime project settings are disabled", async () => {
     await using project = await memoryProject()

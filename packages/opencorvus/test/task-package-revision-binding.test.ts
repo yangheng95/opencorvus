@@ -264,6 +264,27 @@ describe("Task package revision binding", () => {
     })
   }, 30_000)
 
+  test("effective configuration follows the bound Task root and reports contradictory explicit descendants", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { taskID, session } = await createBoundTask()
+        const child = await Session.create({ kind: "orchestrator", parentID: session.id, title: "Scheduler" })
+        const unrelated = await Session.create({ kind: "assistant", title: "Another conversation" })
+        const scope = { taskID, sessionID: child.id }
+        expect(await EffectiveConfig.overlay(scope)).toEqual({ prompt_profile: { active: packageRevision.id } })
+        expect((await EffectiveConfig.effective(scope)).prompt_profile.active).toBe(packageRevision.id)
+        await expect(EffectiveConfig.effective({ taskID, sessionID: unrelated.id })).rejects.toMatchObject({
+          name: "MissingModelConfigError",
+          data: {
+            message: `Contradictory model-resolution inputs: taskID ${taskID} binds root session ${session.id} but sessionID ${unrelated.id} resolves to root ${unrelated.id}.`,
+          },
+        })
+      },
+    })
+  }, 30_000)
+
   test("accepts same-profile root configuration updates and returns the immutable-profile error contract", async () => {
     const project = await memoryProject()
     try {

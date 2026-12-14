@@ -240,6 +240,8 @@ I/O 错误、schema 验证与成功读取配置保持各自原契约。
 
 JSON Merge Patch（JavaScript Object Notation Merge Patch，JSON 合并补丁）的对象补丁先将缺席、scalar 或 array 目标初始化为对象，再递归应用成员；现有对象保留未触及的成员。明确 `{}` 因此可以建立空对象或替换非对象，但不表示清空已有对象。JSONC 文本 writer 与内存 merge primitive 使用同一 RFC 7396 合同，原注释、数组整体替换和候选校验继续保留。
 
+显式会话的有效配置在单次解析中沿同一项目的持久父级关系定位根会话一次。项目配置取根会话所属项目，覆盖取同一根记录。Task 和会话同时指定时，覆盖必须属于该 Task 的根。执行目录仍取会话的 directory，能力与项目配置目录取所属项目的工作目录。解析结果不跨步骤缓存。
+
 Session overlay 的 nested null 是删除当前覆盖的标记。preview 先将该标记应用到当前 overlay，再向 base 投影；缺席覆盖的删除仍形成合法空对象，删除已有覆盖恢复 base。持久 configOverlay 使用归一化后的 nextOverlay，原无 null 完整性校验保持。直接 mergeOverlay 对传入 base 的删除仍遵循同一 merge patch 语义。
 
 会话有效配置在根 Session 所属 Project 的身份上下文读取项目配置，再合并该会话的覆盖层。读取配置通过同一项目归属解析，执行入口负责取得完整 Project 运行上下文。
