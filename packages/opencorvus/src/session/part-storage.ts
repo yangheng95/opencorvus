@@ -1,5 +1,7 @@
 import { findNextInlineBase64DataUrl, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
-import type { ToolRequestPartData } from "./session.sql"
+import { UserInputProvenance } from "@/memory/user-input-provenance"
+import type { Message } from "./message"
+import type { PartData, ToolRequestPartData } from "./session.sql"
 
 export class InlineBase64InPartError extends Error {
   constructor(public readonly partID: string, snippet: string) {
@@ -11,9 +13,24 @@ export class InlineBase64InPartError extends Error {
   }
 }
 
-export function assertPartDataHasNoInlineBase64(partID: string, data: unknown) {
+function assertPartDataHasNoInlineBase64(partID: string, data: unknown) {
   const span = findNextInlineBase64DataUrl(JSON.stringify(data))
   if (span) throw new InlineBase64InPartError(partID, inlineBase64DataUrlSnippet(span))
+}
+
+export function assertOrdinaryPartStorable(
+  partID: string,
+  data: PartData | Record<string, unknown>,
+  owner: Pick<Message.Info, "role" | "author">,
+) {
+  // Literal source is input. Everything surrounding it, including metadata,
+  // still has to use stored references for binary data.
+  if (owner.role === "user" && owner.author === "user" && UserInputProvenance.isUserTextPart(data)) {
+    const { text: _literal, ...fields } = data
+    assertPartDataHasNoInlineBase64(partID, fields)
+    return
+  }
+  assertPartDataHasNoInlineBase64(partID, data)
 }
 
 export function assertToolFactsStorable(partID: string, request: ToolRequestPartData, outcome?: unknown) {

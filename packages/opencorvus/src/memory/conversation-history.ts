@@ -12,6 +12,7 @@ import { Log } from "@/util/log"
 import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import { memoryExcerptMarkers, memoryFtsQuery, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
 import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
+import { UserInputProvenance } from "./user-input-provenance"
 
 export namespace ConversationHistory {
   const log = Log.create({ service: "memory.conversation-history" })
@@ -129,13 +130,6 @@ export namespace ConversationHistory {
       data?.author === "user" &&
       (data?.copySources === undefined || data?.copySources === null)
     )
-  }
-
-  function isEligibleUserTextPartData(data: PartDataLike | null | undefined): data is { type: "text"; text: string } {
-    if (!data || data.type !== "text" || typeof data.text !== "string") return false
-    if (data.kind !== undefined && data.kind !== null && data.kind !== "user_content") return false
-    if (data.source !== undefined && data.source !== null && data.source !== "user") return false
-    return true
   }
 
   function bm25RankToScore(rank: number): number {
@@ -274,7 +268,7 @@ export namespace ConversationHistory {
     }
     if (!isEligibleUserMessageData(input.messageData)) return
     const partData = input.partData as PartDataLike
-    if (!isEligibleUserTextPartData(partData)) return
+    if (!UserInputProvenance.isUserTextPart(partData)) return
     const session = db
       .select({ kind: SessionTable.kind })
       .from(SessionTable)
@@ -307,7 +301,7 @@ export namespace ConversationHistory {
     for (const part of parts) {
       const data = part.data as PartDataLike
       if (data.type === "text" && typeof data.text === "string") {
-        if (role === "user" && !isEligibleUserTextPartData(data)) continue
+        if (role === "user" && !UserInputProvenance.isUserTextPart(data)) continue
         const trimmed = data.text.trim()
         if (trimmed) textSegments.push(trimmed)
       } else if (data.type === "file") {

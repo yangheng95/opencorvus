@@ -32,7 +32,7 @@ describe("tool result attachment materialization", () => {
     })
   })
 
-  test("a nonempty payload after an empty header is stored through its attachment reference", async () => {
+  test("user input retains data URL literals while context and metadata require stored references", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({
       directory: tmp.path,
@@ -45,14 +45,25 @@ describe("tool result attachment materialization", () => {
         const id = Identifier.ascending("part")
         const prefix = "data:text/plain;base64, then "
         const payload = "data:text/plain;base64,SGVsbG8="
-        const part = { type: "text" as const, id, sessionID, messageID, text: prefix + payload }
+        const literal = { type: "text" as const, id: Identifier.ascending("part"), sessionID, messageID, text: prefix + payload }
+        await Session.updatePart(literal)
+        const command = `Show the source: const sample = "${payload}"`
+        await Session.updatePartData({ partID: literal.id, data: {
+          type: "text", kind: "user_content", source: "user", text: command,
+        } })
+        await expect(Session.updatePartData({ partID: literal.id, data: {
+          type: "text", kind: "user_content", source: "user", text: command, metadata: { receipt: payload },
+        } })).rejects.toMatchObject({ name: "InlineBase64InPartError", partID: literal.id })
+        const part = { type: "text" as const, kind: "context" as const, source: "system" as const,
+          id, sessionID, messageID, text: prefix + payload }
         await expect(Session.updatePart(part)).rejects.toMatchObject({ name: "InlineBase64InPartError", partID: id })
 
         const projectID = Instance.project.id
         const { text } = await materializeToolResultInlineAttachments({ projectID, value: part })
         await Session.updatePart({ ...part, text })
-        const stored = (await Session.messages({ sessionID }))[0]!.parts[0]!
-        expect(stored).toMatchObject({ id, text })
+        const stored = (await Session.messages({ sessionID }))[0]!.parts
+        expect(stored.find(item => item.id === literal.id)).toMatchObject({ source: "user", kind: "user_content", text: command })
+        expect(stored.find(item => item.id === id)).toMatchObject({ source: "system", kind: "context", text })
         expect(text).toStartWith(prefix + `/attachment/${projectID}/`)
         const name = AttachmentStore.nameFromUrl(text.slice(prefix.length))!.name
         expect(await AttachmentStore.read(projectID, name)).toEqual(Buffer.from("Hello"))

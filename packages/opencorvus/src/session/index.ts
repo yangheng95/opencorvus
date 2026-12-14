@@ -2621,24 +2621,12 @@ export namespace Session {
   export const InlineBase64InPartError = PartStorage.InlineBase64InPartError
   export type InlineBase64InPartError = PartStorage.InlineBase64InPartError
 
-  export function assertPartHasNoInlineBase64(part: Message.Part): void {
-    if (part.type === "tool") {
-      if (part.state.status !== "pending") {
-        PartStorage.assertToolFactsStorable(part.id, toolRequestData(part), toolOutcomeData(part))
-      }
-      return
-    }
-    const { id, messageID: _message, sessionID: _session, orderKey: _order, ...data } = part
-    PartStorage.assertPartDataHasNoInlineBase64(id, data)
-  }
-
   const UpdatePartDataInput = z.object({
     partID: z.string(),
     data: z.custom<PartData>(),
   })
 
   export const updatePartData = fn(UpdatePartDataInput, async (input) => {
-    PartStorage.assertPartDataHasNoInlineBase64(input.partID, input.data)
     const row = Database.immediateTransaction((db) => {
       const toolRequest = db
         .select({ id: ToolPartRequestTable.id })
@@ -2657,6 +2645,7 @@ export namespace Session {
         .get()
       if (!message) return undefined
       assertSessionDeletionAdmissionInTransaction(db, message.sessionID)
+      PartStorage.assertOrdinaryPartStorable(input.partID, input.data, message.data)
       if (jsonEquivalent(existing.data, input.data)) return { id: existing.id }
       assertTaskRootMessageMutable(db, existing.message_id)
       const current = existing.data as { type?: string }
@@ -2786,7 +2775,6 @@ export namespace Session {
     options: TransactionPartWriteOptions & { completedCompactionCheckpoint?: boolean; settledToolPartID?: string },
     transaction?: Database.TxOrDb,
   ): { outputPart: Message.Part; wrotePart: boolean } {
-    assertPartHasNoInlineBase64(part)
     const { id, messageID, sessionID, orderKey: providedOrderKey, ...data } = part
     const assertProvidedPartOrderKey = (canonicalOrderKey: string) => {
       const supplied = typeof providedOrderKey === "string" ? providedOrderKey.trim() : ""
@@ -2812,6 +2800,11 @@ export namespace Session {
         .where(and(eq(MessageTable.id, messageID), eq(MessageTable.session_id, sessionID)))
         .get()
       if (!message) throw new NotFoundError({ message: `Message not found: ${messageID}` })
+      if (part.type !== "tool") {
+        PartStorage.assertOrdinaryPartStorable(id, data, message.data)
+      } else if (part.state.status !== "pending") {
+        PartStorage.assertToolFactsStorable(id, toolRequestData(part), toolOutcomeData(part))
+      }
       let acceptedToolResult = false
       const boundToolPartID = "toolPartID" in part ? part.toolPartID : undefined
       if (boundToolPartID !== undefined || options.settledToolPartID !== undefined) {

@@ -615,7 +615,8 @@ describe("public Session shell identity", () => {
         try {
           const app = new Hono().route("/session", SessionRoutes())
           app.onError(serverErrorResponse)
-          const body = publicShellBody(messageID, `bun -e "require('fs').appendFileSync('${effectFile}','ran;')"`)
+          const effect = "ran;data:text/plain;base64,SGVsbG8="
+          const body = publicShellBody(messageID, `bun -e "require('fs').appendFileSync('${effectFile}','${effect}')"`)
           const send = () => shellRequest(app, session.id, body)
 
           const commandRuns = async () =>
@@ -654,6 +655,16 @@ describe("public Session shell identity", () => {
           })
           expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", messageID)?.payload?.status)
             .toEqual({ type: "terminal", reason: "completed", final_message_id: first.info.id })
+          expect(await readFile(effectFile, "utf8")).toBe(effect)
+          const imported = await Session.create({ kind: "assistant", title: "Replayed command text" })
+          await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
+          for (const copy of [session, imported, await Session.fork({ sessionID: imported.id })]) {
+            const messages = await Session.messages({ sessionID: copy.id })
+            expect(messages.find(m => m.info.role === "user")?.parts).toMatchObject([{ type: "text", text: body.command }])
+            expect(messages.flatMap(m => m.parts).find(p => p.type === "tool")).toMatchObject({
+              state: { status: "completed", input: { command: body.command } },
+            })
+          }
         } finally {
           provider.mockRestore()
         }

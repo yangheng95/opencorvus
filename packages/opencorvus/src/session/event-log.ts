@@ -38,7 +38,7 @@ import {
   toolProgressHistory,
   type ToolProgressFact,
 } from "./tool-part-facts"
-import { assertPartDataHasNoInlineBase64, assertToolFactsStorable } from "./part-storage"
+import { assertOrdinaryPartStorable, assertToolFactsStorable } from "./part-storage"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
 
@@ -411,7 +411,7 @@ function parseRolloutHydrationMessages(lines: readonly SessionEventRolloutLine[]
     for (const part of msg.parts) {
       const value = Message.Part.safeParse({ ...part.data, id: part.id, messageID: msg.id, sessionID: first.session_id })
       if (!value.success || value.data.type === "tool") invalidRollout(`Invalid ordinary Part ${part.id}`)
-      assertPartDataHasNoInlineBase64(part.id, part.data)
+      assertOrdinaryPartStorable(part.id, part.data, info.data)
     }
     for (const request of msg.tool_requests) {
       if (!isToolRequestPartData(request.data) || typeof request.data.time?.start !== "number") {
