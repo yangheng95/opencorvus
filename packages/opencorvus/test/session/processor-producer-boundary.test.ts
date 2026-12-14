@@ -871,6 +871,37 @@ for (const boundary of ["complete", "cancel"] as const) {
   }, 30_000)
 }
 
+test("reasoning fragments retain separators across sibling closure and terminal flush", async () => {
+  await processorFixture(async ({ process, processor }) => {
+    const updates: [string, string][] = []
+    const stop = Bus.subscribe(Message.Event.PartDelta, ({ properties: part }) => {
+      if (part.messageID === processor.message.id && part.partType === "reasoning") {
+        updates.push([part.delta, part.value])
+      }
+    })
+    const stream = mockPreparedStream(async () => ({ stream: (async function* () {
+      yield { type: "start" }
+      yield { type: "reasoning-start", id: "main" }
+      for (const [id, text] of [["first", "early"], ["separator", "\n[] \t"], ["last", "-latest"]]) {
+        yield { type: "reasoning-delta", id: "main", text }
+        yield { type: "reasoning-start", id }
+        yield { type: "reasoning-end", id }
+      }
+      yield { type: "reasoning-delta", id: "main", text: "\r\n" }
+      yield { type: "reasoning-end", id: "main" }
+      yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+    })() }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
+    try {
+      await process({})
+      expect(updates).toEqual([
+        ["early", "early"],
+        ["\n[] \t-latest", "early\n[] \t-latest"],
+        ["\r\n", "early\n[] \t-latest\r\n"],
+      ])
+    } finally { stop(); stream.mockRestore() }
+  })
+}, 30_000)
+
 test("slow reasoning publication keeps batch values aligned and delivers new deltas before stream end", async () => {
   await processorFixture(async ({ process, processor }) => {
     const started = Promise.withResolvers<void>()

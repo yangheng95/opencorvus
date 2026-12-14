@@ -603,7 +603,6 @@ export namespace SessionProcessor {
   }
 
   function createPartPublisher(
-    pending: { readonly size: number },
     publish: (signal: AbortSignal) => Promise<void>,
     report?: (error: unknown) => void,
   ) {
@@ -612,29 +611,29 @@ export namespace SessionProcessor {
     let failure: unknown
 
     const schedule = (signal: AbortSignal) => {
-      if (timer || active || signal.aborted || failure !== undefined || !pending.size) return
-      timer = setTimeout(() => {
+      if (timer || signal.aborted || failure !== undefined) return
+      const scheduled = setTimeout(async () => {
+        // Later deltas can queue one batch while a slow subscriber holds the last.
+        await active
+        if (timer !== scheduled) return
         timer = undefined
+        if (signal.aborted || failure !== undefined) return
         active = publish(signal).catch((error) => {
           if (signal.aborted && error === signal.reason) return
           if (report) report(error)
           else failure = error
-        }).finally(() => {
-          active = undefined
-          // A subscriber may have held the previous batch while new deltas arrived.
-          schedule(signal)
         })
       }, 200)
+      timer = scheduled
     }
     const join = async () => {
       await active
       if (failure !== undefined) throw failure
     }
-    const settle = async () => {
-      // Join first so this also cancels a trailing batch queued by the publisher.
-      await join()
+    const settle = () => {
       if (timer) clearTimeout(timer)
       timer = undefined
+      return join()
     }
     return { schedule, join, settle }
   }
@@ -1148,7 +1147,7 @@ export namespace SessionProcessor {
           type StreamedPart = Message.TextPart | Message.ReasoningPart
           const textParts = new Map<string, StreamedPart>()
           const reasoningParts = new Map<string, StreamedPart>()
-          const reasoningDeltaBuf = new Map<Message.ReasoningPart, string>()
+          const pendingReasoning = new Map<Message.ReasoningPart, number>()
           const dirtyDrafts = new Set<Message.TextPart | Message.ToolPart>()
           const flushStreamedParts = async (signal: AbortSignal) => {
             signal.throwIfAborted()
@@ -1165,42 +1164,46 @@ export namespace SessionProcessor {
               })
             }
           }
-          const draftPublisher = createPartPublisher(dirtyDrafts, flushStreamedParts)
+          const draftPublisher = createPartPublisher(flushStreamedParts)
           const settleStreamedPartFlush = async () => {
             dirtyDrafts.clear()
             await draftPublisher.settle()
           }
-          const flushReasoningDeltas = async (signal?: AbortSignal) => {
+          const flushReasoningDeltas = async (signal?: AbortSignal, ending?: Message.ReasoningPart | "all") => {
             signal?.throwIfAborted()
-            const batch = Array.from(reasoningDeltaBuf, ([part, delta]) => ({
-              sessionID: part.sessionID,
-              messageID: part.messageID,
-              partID: part.id,
-              partType: part.type,
-              field: "text" as const,
-              delta,
-              value: part.text,
-            }))
-            reasoningDeltaBuf.clear()
+            const batch: Parameters<typeof Session.updatePartDelta>[0][] = []
+            for (const [part, start] of pendingReasoning) {
+              const delta = part.text.slice(start)
+              // Framing cannot renew idle on its own. Keep it for the next content or this Part's end.
+              if (ending !== "all" && ending !== part && !reasoningDeltaHasSemanticContent(delta)) continue
+              pendingReasoning.delete(part)
+              batch.push({
+                sessionID: part.sessionID,
+                messageID: part.messageID,
+                partID: part.id,
+                partType: part.type,
+                field: "text",
+                delta,
+                value: part.text,
+              })
+            }
             for (const update of batch) {
               signal?.throwIfAborted()
-              if (!reasoningDeltaHasSemanticContent(update.delta)) continue
               if (signal) await Session.updatePartDeltaWithSignal(signal, update)
               else await Session.updatePartDelta(update)
             }
             signal?.throwIfAborted()
           }
-          const reasoningPublisher = createPartPublisher(reasoningDeltaBuf, flushReasoningDeltas, (error) => {
+          const reasoningPublisher = createPartPublisher(flushReasoningDeltas, (error) => {
             log.warn("reasoning delta flush failed", {
               sessionID: input.assistantMessage.sessionID,
               messageID: input.assistantMessage.id,
               error: error instanceof Error ? error.message : String(error),
             })
           })
-          const settleReasoningFlush = async (flush: boolean, signal?: AbortSignal) => {
+          const settleReasoningFlush = async (ending: Message.ReasoningPart | "all", signal?: AbortSignal) => {
             await reasoningPublisher.settle()
-            if (flush) await flushReasoningDeltas(signal)
-            else reasoningDeltaBuf.clear()
+            await flushReasoningDeltas(signal, ending)
           }
           const closeStreamedPart = async (part: StreamedPart, signal?: AbortSignal) => {
             if (!part.time) throw new Error(`Streaming ${part.type} Part ${part.id} has no start time`)
@@ -1209,7 +1212,7 @@ export namespace SessionProcessor {
             else await Session.updatePart(part)
           }
           const closeOpenParts = async (signal?: AbortSignal) => {
-            await settleReasoningFlush(true, signal)
+            await settleReasoningFlush("all", signal)
             for (const parts of [reasoningParts, textParts]) {
               for (const [streamID, part] of parts) {
                 await closeStreamedPart(part, signal)
@@ -1293,7 +1296,8 @@ export namespace SessionProcessor {
               const failedAttempt = event.attempt - 1
               const scope = attemptScopes.get(failedAttempt)
               if (!scope) return
-              await settleReasoningFlush(false)
+              await reasoningPublisher.settle()
+              pendingReasoning.clear()
               await settleStreamedPartFlush()
               await discardPendingToolInputDrafts("Provider activity retried before validated Tool input")
               const createdPartIDs = [...scope.createdPartIDs]
@@ -1638,11 +1642,12 @@ export namespace SessionProcessor {
                             observation.reject("stream_mismatch")
                             break
                           }
+                          const start = part.text.length
                           part.text += value.text
                           if (value.providerMetadata) part.metadata = value.providerMetadata
                           if (part.type === "reasoning") {
-                            reasoningDeltaBuf.set(part, (reasoningDeltaBuf.get(part) ?? "") + value.text)
-                            reasoningPublisher.schedule(run.signal)
+                            if (value.text && !pendingReasoning.has(part)) pendingReasoning.set(part, start)
+                            if (reasoningDeltaHasSemanticContent(value.text)) reasoningPublisher.schedule(run.signal)
                           } else {
                             dirtyDrafts.add(part)
                             draftPublisher.schedule(run.signal)
@@ -1669,7 +1674,7 @@ export namespace SessionProcessor {
                             break
                           }
                           if (part.type === "reasoning") {
-                            await settleReasoningFlush(true, run.signal)
+                            await settleReasoningFlush(part, run.signal)
                           } else {
                             // A sibling text stream or Tool input can still own a pending snapshot.
                             dirtyDrafts.delete(part)
