@@ -708,18 +708,9 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
           const snap = await port.snapshot()
           expect(snap.busy).toBe(false)
 
-          const events: unknown[] = []
-          await Promise.race([
-            (async () => {
-              for await (const ev of port.events({ afterSeq: 0, stopWhenIdle: true })) {
-                events.push(ev)
-              }
-            })(),
-            Bun.sleep(2_000).then(() => {
-              throw new Error("HarnessPort stopWhenIdle stream hung on idle standby session")
-            }),
-          ])
-          expect(events.length).toBeGreaterThan(0)
+          const events = await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true }))
+          expect(events[0]).toMatchObject({ sessionID: session.id, seq: 1, kind: "user_input" })
+          expect(events.map((event) => event.seq)).toEqual(Array.from({ length: snap.latestSeq }, (_, i) => i + 1))
         } finally {
           streamSpy.mockRestore()
           providerSpy.mockRestore()

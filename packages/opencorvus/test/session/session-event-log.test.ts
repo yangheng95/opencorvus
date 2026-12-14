@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import yargs from "yargs"
+import { SessionCommand } from "@/cli/cmd/session"
+import { FormatError } from "@/cli/error"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { createHarnessLiveEventStream, type HarnessTransientLiveEvent } from "@/runtime/harness-protocol"
@@ -57,12 +60,35 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           expect(await iterator.next()).toEqual({ done: true, value: undefined })
           const zero = port[method]({ maxEvents: 0 })[Symbol.asyncIterator]()
           expect(await zero.next()).toEqual({ done: true, value: undefined })
-          for (const maxEvents of [-1, 1.5]) {
-            await expect(port[method]({ maxEvents })[Symbol.asyncIterator]().next()).rejects.toThrow(RangeError)
+          const tail = port[method]({ afterSeq: Number.MAX_SAFE_INTEGER, follow: false })[Symbol.asyncIterator]()
+          expect(await tail.next()).toEqual({ done: true, value: undefined })
+          for (const field of ["afterSeq", "maxEvents"] as const) {
+            for (const value of [-1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+              const invalid = port[method]({ [field]: value })[Symbol.asyncIterator]()
+              await expect(invalid.next()).rejects.toThrow(new RangeError(`${field} must be a nonnegative safe integer`))
+            }
           }
         }
       },
     })
+  })
+
+  test("session events reports malformed numeric options before opening the session", () => {
+    function parse(args: string[]) {
+      const cli = yargs().exitProcess(false).command(SessionCommand).fail((message, error) => {
+        throw error ?? new Error(message)
+      })
+      try {
+        return cli.parseSync(["session", "events", "ses_cursor", ...args])
+      } catch (error) {
+        return FormatError(error)
+      }
+    }
+    for (const flag of ["--after-seq", "--max-events"]) {
+      for (const args of [[flag], [flag + "="], [flag, "abc"], [flag, "1", flag, "2"]]) {
+        expect(parse(args)).toBe(`${flag} must be a nonnegative safe integer`)
+      }
+    }
   })
 
   test("aborting during live delivery releases every subscription before the consumer resumes", async () => {
@@ -307,7 +333,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
     })
   })
 
-  test("event-driven waitForUserMessage wakes immediately on persisted message without repeating poll timers", async () => {
+  test("standby observes the committed input in the same event loop turn as publication", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -324,45 +350,46 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           time: { created: t0 },
         })
         const afterOrderKey = timelineMessageOrderKey({ info: seed })
-        const controller = new AbortController()
-        let wokeAt: number | undefined
-        const waiting = SessionLoop.TestHooks.waitForUserMessage(session.id, controller.signal, afterOrderKey).then(() => {
-          wokeAt = Date.now()
-        })
-
-        await Bun.sleep(25)
-        const persistedAt = Date.now()
+        await Database.awaitEffectIdle(10_000)
+        const afterSeq = SessionEventLog.latestSeq(session.id)
         const followUpID = Identifier.ascending("message")
-        await Session.persistMessage({
-          info: {
-            id: followUpID,
-            sessionID: session.id,
-            role: "user",
-            author: "user",
-            agent: "coding",
-            model: { providerID: "test-provider", modelID: "test-model" },
-            time: { created: persistedAt + 1 },
-          },
-          parts: [
-            {
+        const order: string[] = []
+        const controller = new AbortController()
+        const stop = SessionEventLog.subscribeWake(session.id, () => {
+          order.push("published")
+          setImmediate(() => order.push("next turn"))
+        })
+        try {
+          const waiting = SessionLoop.TestHooks.waitForUserMessage(session.id, controller.signal, afterOrderKey).then(() => {
+            order.push("awake")
+            return SessionEventLog.list(session.id, { afterSeq })
+          })
+          await Promise.resolve()
+          await Session.persistMessage({
+            info: {
+              id: followUpID,
+              sessionID: session.id,
+              role: "user",
+              author: "user",
+              agent: "coding",
+              model: { providerID: "test-provider", modelID: "test-model" },
+              time: { created: t0 + 1 },
+            },
+            parts: [{
               id: Identifier.ascending("part"),
               sessionID: session.id,
               messageID: followUpID,
               type: "text",
               text: "event-driven wake signal",
-            },
-          ],
-        })
-        await Promise.race([
-          waiting,
-          Bun.sleep(1000).then(() => {
-            throw new Error("waitForUserMessage did not wake on event-log commit")
-          }),
-        ])
-        expect(wokeAt).toBeDefined()
-        // Immediate post-commit wake (well under old 100ms-500ms poll latency)
-        expect(wokeAt! - persistedAt).toBeLessThan(80)
-        controller.abort()
+            }],
+          })
+          expect(await waiting).toMatchObject([{ seq: afterSeq + 1, kind: "user_input", ref_id: followUpID }])
+          await new Promise<void>((resolve) => setImmediate(resolve))
+          expect(order).toEqual(["published", "awake", "next turn"])
+        } finally {
+          stop()
+          controller.abort()
+        }
       },
     })
   })

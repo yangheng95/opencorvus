@@ -6,6 +6,8 @@ import { UI } from "./ui"
 import { AttachError } from "./cmd/attach"
 
 export function FormatError(input: unknown) {
+  // yargs wraps option errors before logging starts and does not export YError.
+  if (input instanceof Error && input.name === "YError") return input.message
   if (AttachError.isInstance(input)) {
     const { operation, baseUrl, status, detail } = input.data
     return [

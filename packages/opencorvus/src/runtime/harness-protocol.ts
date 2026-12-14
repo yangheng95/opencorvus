@@ -320,6 +320,7 @@ export interface RawDurableSessionEvent {
 }
 
 export interface HarnessEventStreamOptions {
+  /** Exclusive cursor, starting at zero when omitted. */
   readonly afterSeq?: number
   readonly kinds?: readonly HarnessEventKind[]
   readonly follow?: boolean
@@ -389,18 +390,30 @@ export function createHarnessLiveEventStream(source: HarnessLiveEventSource, opt
   )
 }
 
+const streamBound = z.number().int().nonnegative()
+
+// Reject empty or repeated text arguments before numeric coercion can turn them into valid cursors.
+export const HarnessStreamQueryBoundSchema = z.preprocess(
+  (raw) => typeof raw === "string" && raw.trim() ? Number(raw) : raw,
+  streamBound,
+)
+
+function harnessStreamBound(field: string, value: number) {
+  if (!streamBound.safeParse(value).success) throw new RangeError(`${field} must be a nonnegative safe integer`)
+  return value
+}
+
 async function* streamFrames<T>(
   source: HarnessEventStreamSource,
   options: HarnessEventStreamOptions,
   project: ((row: RawDurableSessionEvent) => T) | undefined,
   subscribeLive?: (push: (frame: T) => void) => () => void,
 ): AsyncGenerator<T, void, void> {
-  const { signal, follow, kinds } = options
-  let remaining = options.maxEvents ?? Number.MAX_SAFE_INTEGER
-  if (!Number.isSafeInteger(remaining) || remaining < 0) throw new RangeError("maxEvents must be a nonnegative safe integer")
+  const { signal, follow, kinds, afterSeq = 0, maxEvents = Number.MAX_SAFE_INTEGER } = options
+  let cursor = harnessStreamBound("afterSeq", afterSeq)
+  let remaining = harnessStreamBound("maxEvents", maxEvents)
   if (remaining === 0 || signal?.aborted) return
 
-  let cursor = Math.max(0, options.afterSeq ?? 0)
   let live: T[] = []
   let wakeQueued = false
   let resume: (() => void) | undefined

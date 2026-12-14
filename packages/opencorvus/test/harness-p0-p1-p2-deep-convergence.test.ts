@@ -732,9 +732,16 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
         app.onError((error, c) => serverErrorResponse(error, c))
         app.route("/session", SessionRoutes())
 
+        const endpoint = `http://localhost/session/${session.id}/harness/stream`
+        for (const cursor of ["", "%20", "2.5", "-1", "1&afterSeq=2"]) {
+          const invalid = await app.request(`${endpoint}?follow=false&afterSeq=${cursor}`)
+          expect(invalid.status).toBe(400)
+          expect(await invalid.json()).toMatchObject({ data: { message: "Request validation failed" } })
+        }
+
         const controller = new AbortController()
         const response = await app.request(
-          `http://localhost/session/${session.id}/harness/stream?follow=true&stopWhenIdle=false`,
+          `${endpoint}?follow=true&stopWhenIdle=false`,
           { signal: controller.signal },
         )
         expect(response.status).toBe(200)

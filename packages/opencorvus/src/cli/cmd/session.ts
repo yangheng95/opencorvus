@@ -4,7 +4,7 @@ import { Session } from "../../session"
 import { SessionContextDiagnostics } from "../../session/context-diagnostics"
 import { SessionEventLog } from "../../session/event-log"
 import { Plugin } from "@/plugin"
-import { HarnessOpSchema } from "../../runtime/harness-protocol"
+import { HarnessOpSchema, HarnessStreamQueryBoundSchema } from "../../runtime/harness-protocol"
 import { SessionRewind } from "../../session/rewind"
 import fs from "node:fs/promises"
 import { bootstrap } from "../bootstrap"
@@ -156,6 +156,15 @@ const SessionRolloutCommand = cmd({
   },
 })
 
+// Numeric yargs options turn an empty argument into zero before validation.
+function eventNumber(field: "--after-seq" | "--max-events") {
+  return (raw: unknown) => {
+    const result = HarnessStreamQueryBoundSchema.safeParse(raw)
+    if (!result.success) throw new Error(`${field} must be a nonnegative safe integer`)
+    return result.data
+  }
+}
+
 const SessionEventsCommand = cmd({
   command: "events <sessionID>",
   describe: "stream replayable or live HarnessEvent NDJSON records from a session's HarnessProtocol port",
@@ -167,9 +176,9 @@ const SessionEventsCommand = cmd({
         demandOption: true,
       })
       .option("after-seq", {
-        type: "number",
-        describe: "only emit events strictly after this sequence cursor",
-        default: 0,
+        type: "string",
+        coerce: eventNumber("--after-seq"),
+        describe: "only emit events after this nonnegative integer sequence cursor (default 0)",
       })
       .option("follow", {
         alias: "f",
@@ -189,8 +198,9 @@ const SessionEventsCommand = cmd({
         default: false,
       })
       .option("max-events", {
-        type: "number",
-        describe: "optional maximum number of events to emit before closing",
+        type: "string",
+        coerce: eventNumber("--max-events"),
+        describe: "maximum number of events to emit (nonnegative integer, zero closes immediately)",
       }),
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {

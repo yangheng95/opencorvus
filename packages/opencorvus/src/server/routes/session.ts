@@ -27,7 +27,7 @@ import { Provider } from "@/provider/provider"
 import { SessionPrompt } from "../../session/prompt"
 import { SessionLoop } from "../../session/loop"
 import { Plugin } from "@/plugin"
-import { HarnessLiveEventSchema } from "@/runtime/harness-protocol"
+import { HarnessLiveEventSchema, HarnessStreamQueryBoundSchema } from "@/runtime/harness-protocol"
 import { SessionInbox } from "../../session/inbox"
 import { SessionWakeHub } from "../../session/wake-hub"
 import { SessionEventLog } from "../../session/event-log"
@@ -1613,7 +1613,7 @@ export const SessionRoutes = lazy(() =>
       validator(
         "query",
         z.object({
-          afterSeq: z.coerce.number().int().nonnegative().optional(),
+          afterSeq: HarnessStreamQueryBoundSchema.optional(),
           follow: z.enum(["true", "false"]).optional(),
           stopWhenIdle: z.enum(["true", "false"]).optional(),
         }),
