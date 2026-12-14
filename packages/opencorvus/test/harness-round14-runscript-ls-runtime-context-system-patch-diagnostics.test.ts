@@ -1,5 +1,7 @@
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
+import { jsonSchema } from "ai"
+import { Database } from "../src/storage/db"
 import fs from "node:fs/promises"
 import path from "node:path"
 import type { SessionAgentRuntime } from "../src/agent/session-agent-runtime"
@@ -216,7 +218,40 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
     })
   })
 
-  test("R14-4: SystemPrompt renders compact sorted skills policy and refreshes true LRU position on activePrefix and sessionSkills hits", async () => {
+  test("active prefixes follow committed transitions, including rollback and a new compaction window", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id } = await Session.create({ kind: "assistant", title: "Prefix transitions" })
+        const record = (system0: string) => SystemPrompt.recordActivePrefix(id, {
+          providerID: "p", modelID: "m", system0,
+          tools: { read: { inputSchema: jsonSchema({ type: "object" }), description: "Read a file", strict: false } },
+        })
+        const history = () => SessionEventLog.list(id, { kinds: ["session_control"] }).map((event) => event.payload.system0)
+        record("A")
+        SystemPrompt.clearSession(id)
+        record("A")
+        expect(history()).toEqual(["A"])
+        expect(() => Database.immediateTransaction(() => {
+          record("uncommitted")
+          throw new Error("roll back prefix")
+        })).toThrow("roll back prefix")
+        expect(SystemPrompt.activePrefix(id)).toMatchObject({
+          system0: "A", tools: { read: { description: "Read a file", strict: false } },
+        })
+        record("B")
+        record("A")
+        SessionEventLog.append({ sessionID: id, kind: "compaction_checkpoint", refID: "checkpoint", payload: {} })
+        record("A")
+        expect(history()).toEqual(["A", "B", "A", "A"])
+        SessionEventLog.append({ sessionID: id, kind: "session_control", refID: "other", payload: { control_kind: "other" } })
+        expect(SystemPrompt.activePrefix(id)?.system0).toBe("A")
+      },
+    })
+  })
+
+  test("R14-4: SystemPrompt renders compact sorted skills policy and refreshes the sessionSkills cache on hits", async () => {
     await using project = await memoryProject("r14-system-lru")
     await Instance.provide({
       directory: project.path,
@@ -241,26 +276,6 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         expect(missionText!).toContain("## Mission Skill Policy")
         expect(missionText!).toContain('@mission("<exact-name>")')
         expect(missionText!).toContain("<available_skills>\n- brief: Mission brief\n</available_skills>")
-
-        // Verify true LRU refresh on activePrefix: 256 entries fill cache, hitting entry 0 moves it to MRU,
-        // inserting entry 256 evicts entry 1 while retaining entry 0 and entry 256.
-        for (let i = 0; i < 256; i += 1) {
-          SystemPrompt.recordActivePrefix(`prefix-lru-${i}`, {
-            providerID: "p",
-            modelID: "m",
-            system0: `sys-${i}`,
-            tools: {},
-          })
-        }
-        expect(SystemPrompt.activePrefix("prefix-lru-0")?.system0).toBe("sys-0")
-        SystemPrompt.recordActivePrefix("prefix-lru-256", {
-          providerID: "p",
-          modelID: "m",
-          system0: "sys-256",
-          tools: {},
-        })
-        expect(SystemPrompt.activePrefix("prefix-lru-0")?.system0).toBe("sys-0")
-        expect(SystemPrompt.activePrefix("prefix-lru-256")?.system0).toBe("sys-256")
 
         // Verify true LRU refresh on sessionSkills: hit s0 before inserting s256 so s0 retains frozen baseline.
         const initialSurface = makeSkillSurface([{ name: "pinned-zero", description: "Zero baseline" }])

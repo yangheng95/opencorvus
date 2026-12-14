@@ -23,7 +23,6 @@ import { Message } from "./message"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
-import { projectWireToolsForStream } from "@/runtime/tool-pipeline"
 import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
 import { SystemPrompt } from "./system"
 import { Flag } from "@/flag/flag"
@@ -437,16 +436,12 @@ export namespace LLM {
             // Budget inspection can defer a request without ever starting it.
             // Helpers share a session for accounting, not its conversation prefix.
             if (!input.abort.aborted && !HelperAgentRegistry.isID(input.agentID)) {
-              try {
-                SystemPrompt.recordActivePrefix(input.sessionID, {
-                  providerID: input.model.providerID,
-                  modelID: input.model.id,
-                  system0: stepSystem[0] ?? "",
-                  tools: projectWireToolsForStream(activeTools),
-                })
-              } catch {
-                // Standalone requests may run outside an Instance.
-              }
+              SystemPrompt.recordActivePrefix(input.sessionID, {
+                providerID: input.model.providerID,
+                modelID: input.model.id,
+                system0: stepSystem[0] ?? "",
+                tools: activeTools,
+              })
             }
             return prepared
           },

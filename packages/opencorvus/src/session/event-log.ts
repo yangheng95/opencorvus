@@ -256,11 +256,20 @@ export namespace SessionEventLog {
     })
   }
 
-  type EventFilter = { kinds?: readonly SessionEventKind[]; limit?: number }
+  type EventFilter = {
+    kinds?: readonly SessionEventKind[]
+    controlKind?: string
+    newestFirst?: boolean
+    limit?: number
+  }
 
   function readEvents(db: Database.TxOrDb, conditions: SQL[], filter: EventFilter) {
     if (filter.kinds?.length) conditions.push(inArray(SessionEventTable.kind, [...filter.kinds]))
-    const query = db.select().from(SessionEventTable).where(and(...conditions)).orderBy(asc(SessionEventTable.seq))
+    if (filter.controlKind !== undefined) {
+      conditions.push(eq(sql`json_extract(${SessionEventTable.payload}, '$.control_kind')`, filter.controlKind))
+    }
+    const order = filter.newestFirst ? desc(SessionEventTable.seq) : asc(SessionEventTable.seq)
+    const query = db.select().from(SessionEventTable).where(and(...conditions)).orderBy(order)
     const rows = filter.limit === undefined ? query.all() : query.limit(filter.limit).all()
     return rows.map(mapRow)
   }
@@ -280,12 +289,7 @@ export namespace SessionEventLog {
   /** The boundary and matching events must share one SQLite statement snapshot. */
   export function listAfterLatestKind(
     sessionID: string,
-    options: {
-      checkpointKind: SessionEventKind
-      kinds: readonly SessionEventKind[]
-      refID?: string
-      limit?: number
-    },
+    options: EventFilter & { checkpointKind: SessionEventKind; refID?: string },
   ): SessionEventRecord[] {
     return Database.use((db) => {
       const session = eq(SessionEventTable.session_id, sessionID)
