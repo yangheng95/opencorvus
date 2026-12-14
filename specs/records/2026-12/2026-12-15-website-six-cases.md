@@ -37,3 +37,28 @@
 
 - 前三案已逐项核验，平台提交 382b73196、4a2b762c3 均在 origin/main。独立案例工作区在本机 LOCALAPPDATA 下 oc-six-1215/cases。命令行仅用本轮 OPENCORVUS_HOME，保留 14992 旧服务。当前 15035 为本轮服务，启动于 2c67dcb5c。每次复核先确认服务、目录、任务身份与待决权限，不重复创建，保留进度和真实截图。
 - 第四项游戏重新从仅含 GAME_BRIEF.md 的 396df0d 开始，03:14:56 提交原始委托，builtin/advanced，真实请求 openai/gpt-6.2-sol，Mission wake-a2260d8b15ea0469b4a24582901da277，Session ses_-zUMByLNlzzjo6mIsopH。待完成并实测构建、核心算法和实际游戏页面，再依次启动论文、量化。原版对比分别按 12-14 website-cases-redo-and-comparison 及官网现存记录核验。
+
+### 多目录权限唤醒调查
+
+- 03:39:47–49 主项目答复四个子工作树请求，三次 bash 和一次 write。03:42 仍各仅 requested、allowed_once，工具无结算，四会话都在原调用，五个目录的待决列表均为空。四个 session.directory 与主目录不同，project_id 相同。同项目主目录此前 03:35:45 派发有执行结果。已读 security-permission、02-data、权限权威、会话恢复、实例状态及两模式测试。
+- 全仓检索 permission_reply、replyUser、releaseDecisionWaiters、resumeApprovedContinuations。网页、任务接口和运行时共用 replyValidated。权限状态由 createInstanceState 按目录保存，提交决定后却只从答复目录释放。无等待者才恢复，而存活提示在任何目录均算 live，故无法唤醒持有原调用的会话。拒绝也需送达，重试只能沿用首次决定。终止事件与会话删除已有按持久化会话目录投递的处理。风险覆盖串行或并发子任务、主任务、Mission 子任务、普通对话及其工作树，不能按专家团特判。
+- 计划以原请求及既有决定在确切执行目录重投唤醒，核对同一 decision_slot 与唯一执行结果，不修改数据库。修复统一按 Session 所属项目和目录释放等待者，保留项目隔离、已结束或已处置会话、重启时无存活等待者的精确恢复、并行同请求和跨项目控制。验证跨目录正向测试，复查权限重启、任务取消、Mission 和现有并发测试，随后用真实服务核对。无新权限、数据库结构、接口或界面变动。
+
+- 现场用原请求号和原决定送达真实子目录，四项各只有一个批准决定与一个执行结果，三次命令成功，设计写入进入实际沙箱后拒绝。未直接写库，未重建任务。新增同项目双目录测试修前在尝试恢复活动调用时错误查找 msg_directory-approval，修后批准返回 worker 路径和完整执行账本，拒绝返回 RejectedError 和对应账本。统一权限、取消、恢复、消息退役、公开拒绝共六文件 67 项 624 断言通过，另四项 Mission 跨进程调度恢复通过。原服务继续在启动版本运行，期间逐条核对并从执行目录送达决定。
+
+### 工作树文件边界调查与计划
+
+- 设计会话 ses_hsp3q406ZprH7AWKa0Pm 类型 frontend-design。真实 write 已获一次批准，随后 workspace-write 拒绝了提示投影要求写入的主任务 visual-html-skeleton。已读 task-runtime-directory、02-data、9 月 16 日记录及 459647ea0。旧修复对齐投影与采集，但测试仅核对路径。全仓搜索 writeScope、assertFileWriteAllowed、frontendDesignPaths、可执行任务绑定。write、edit、apply_patch 共享外部路径与沙箱校验。计划只在真实同项目任务绑定的设计会话中，将规范主任务骨架目录用于文件写入检查，拒绝链接逃逸，保持进程根、只读、敏感路径、审批、shell 和 build 约束。通过真实 WriteTool 与明确越界错误验证，避免临时目录隐式许可污染结论。
+- f2c69a0 合回仅被子工作树自动生成的 .opencorvus/.r/project/cache/session-diffs 文件阻塞。主目录 .gitignore 尚未提交，独立工作树无此规则。已读 SessionSummary、git-source-paths、git-source-links、git-source-stage、worktree、项目运行目录定义和 12 月 11 日版本控制记录。临时仅在隔离样例库排除该缓存，复核合回提交 bc8db62、036a612。旧校验仅拦截已提交运行文件，未跟踪文件枚举仍进入运行树，影响状态、暂存、构建与交付。计划使用既有 isSourceEnumerationAllowed 在公共未跟踪路径遍历入口裁剪，保留所有索引项与已提交内部路径拒绝契约。测试真实仓库未跟踪源文件、项目配置和运行缓存并存的状态及暂存。两项无需数据、接口、发布或界面迁移。
+
+- 03:58 可见桌面工作台显示 Running，展开派发详情，核对两项接收的会话与实际持久化会话。03:59 在游戏项目 498fa86 独立遍历六幅地图的地面出生点并对两座桥各移除一次，最短格数由 [24,25] 改为 [32,25] 或 [24,31]。64 个种子各 256 波，共 16384 组，检查复现、出兵通道数、单位与通道类型一致。未完成实机战斗和画面验收。
+- 审阅发现独立案例 test/campaign-content.test.ts 的种子差异只断言不等，任何无关变化均可通过。按仓库正向契约，在该案例未修改的主工作区将这一处替换成两种输入对应的前四波通道序列并定向复验，不调整生成算法、已归档快照或工作中子目录。
+
+### 并行 Git 状态读取调查
+
+- Windows 工作树回归在 Vcs.info 的 ls-files 打开 .git/index 时报告 Permission denied，位置早于运行目录过滤。检索 gitSourceEntryArgs、gitSourceEntryGit、gitSourceStatus、gitSourceSnapshot、GIT_OPTIONAL_LOCKS、文件观察接口和 12 月 11 日记录。Vcs.info 与 gitSourceStatus 都把 status 和 ls-files 并行，默认 status 会为时间戳变化而改写索引，碰撞具体进程仍未知。隔离 Git 2.45.1.windows.1 实测同一内容只改工作文件时间后普通状态把索引写入时间从 639328752961175226 改为 639328752962453732，再改时间用 --no-optional-locks 读取则仍为后者。
+- 计划复用已有文件观察方式，两个只读状态入口禁用可选锁写入，不更改实际暂存、锁所有权、错误或数据契约。用真实暂存过程中插入状态读取验证源文件正确落入索引，保留真实并发写入冲突测试，复跑原错误用例和接口。
+
+- 修复提交 90f5d8c44、0fec83718、43b09cbc8。实测指定规范设计目录写入从 SANDBOX_WRITE_DENIED 变为可读回原文，骨架同级与链接越界保持精确错误。Git 暂存回归修前额外列出缓存，修后仅交付源文件及项目配置。索引竞争聚焦测试修前稳定抛出 Canonical Git index changed during checkpoint preparation，修后观察与真实写入竞争各自得到预期结果。
+- 游戏独立库 d216f9f 修正种子测试，4 项 1610 断言通过，该隔离库无远端。04:03 实现中的模拟工作树 ses_hAsR1UHt2lhodNuqQLOf，6 幅地图各 60 组地形与阻塞组合，独立松弛算法对照 181440 个格子的距离与下一步。供电以独立分量合并对照 128 种断线组合与两种节点顺序共 256 例，供电对象、总容量和用量相符。仅证明当前模块，后续以合回代码复核。
+- 修后复跑 frontend-design-path-authority、git-source-stage、engine-git-project-metadata 和 server/vcs-info-contract 全部 21 项 154 断言通过，覆盖原失败的未合并链接索引、真实缓存写入后的工作树合回。连同权限与 Mission 恢复共 92 项。opencorvus 类型检查、文档检查通过。任务主页面已核对，游戏操作和最终交付仍待完成。
