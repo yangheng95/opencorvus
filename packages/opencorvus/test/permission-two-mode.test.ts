@@ -916,9 +916,9 @@ describe("two-mode permission authority", () => {
     })
   })
 
-  test("an unknown execution outcome is explicitly reconciled without rewriting its history", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
+  test("an unknown execution keeps its owning Project's first reconciliation across retries", async () => {
+    await using project = await memoryProject(), peer = await memoryProject("reconciliation-peer")
+    const receipt = await Instance.provide({
       directory: project.path,
       fn: async () => {
         await Config.updateProjectPatch({ permission_mode: "ask" })
@@ -948,21 +948,64 @@ describe("two-mode permission authority", () => {
             })
             .run(),
         )
-        const reconciled = await PermissionAuthority.reconcileExecution({
-          attemptID,
-          outcome: "execution_succeeded",
-          actorID: "test-operator",
-          reason: "verified controlled provider receipt",
-        })
+        const report = { attemptID, outcome: "execution_succeeded", actorID: "test-operator",
+          reason: "verified controlled provider receipt" } as const
+        await Instance.provide({ directory: peer.path, fn: async () => {
+          await expect(PermissionAuthority.reconcileExecution(report)).rejects.toMatchObject({ name: "NotFoundError" })
+        } })
+        const [reconciled, retry] = await Promise.all([
+          PermissionAuthority.reconcileExecution(report),
+          PermissionAuthority.reconcileExecution({ ...report, actorID: "retry", outcome: "execution_failed" }),
+        ])
+        expect(PermissionAuthority.LedgerEvent.parse(reconciled)).toEqual(retry)
         expect(reconciled).toMatchObject({
           event_type: "execution_reconciled",
           attempt_id: attemptID,
           actor_id: "test-operator",
           metadata: { outcome: "execution_succeeded" },
         })
-        expect((await PermissionAuthority.history()).map((row) => row.event_type)).toContain("outcome_unknown")
+        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "reconcile-source"), async () => 1))
+          .rejects.toBeInstanceOf(PermissionAuthority.OutcomeUnknownError)
+        return reconciled
       },
     })
+    await Instance.disposeAll()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    const late = { attemptID: receipt.attempt_id!, outcome: "execution_failed", actorID: "late", reason: "late report" } as const
+    await Instance.provide({ directory: peer.path, fn: async () => {
+      await expect(PermissionAuthority.reconcileExecution(late)).rejects.toMatchObject({ name: "NotFoundError" })
+    } })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      expect(await PermissionAuthority.reconcileExecution(late)).toEqual(receipt)
+      const history = await PermissionAuthority.history()
+      expect(history.map(row => row.event_type)).toEqual([
+        "execution_reconciled", "outcome_unknown", "execution_started", "allowed_once", "requested",
+      ])
+      expect(receipt.source_event_id).toBe(history[1]!.id)
+      Database.use(validateCurrentPermissionLedger)
+    } })
+  }, 60_000)
+
+  test("a failed execution commits the leased attempt and releases its exact owner", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const session = await Session.create({ kind: "assistant", title: "Failed permission attempt" })
+      const stop = autoApproveAsked()
+      try {
+        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "failed"), async () => {
+          throw new Error("Local execution failed")
+        })).rejects.toThrow("Local execution failed")
+      } finally { stop() }
+      const [failure, start] = await PermissionAuthority.history()
+      const attempt = start!.attempt_id!
+      expect(failure).toMatchObject({ event_type: "execution_failed", attempt_id: attempt,
+        outcome_slot: attempt, reason: "Error: Local execution failed" })
+      const { lease, grant } = currentEffect(attempt)
+      expect(lease.expires_at).toBeLessThan(grant.expires_at)
+      Database.use(validateCurrentPermissionLedger)
+    } })
   })
 
   test("a completed execution replays the original Session-owned result and outcome identity", async () => {

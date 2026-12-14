@@ -153,6 +153,8 @@ Pending requests whose Message remains unfinished survive process release and pr
 
 Recovery selects starts through their canonical requested Project owner. It observes the original physical receipt outside the writer, then rechecks the same start, lease, owner, latest immutable lease grant, MCP task and terminal winner in one immediate transaction. Only proven physical death admits `outcome_unknown` for an ordinary unfinished attempt. A live or unproven owner retains its original facts; natural lease expiry is not proof of process death. Dead expired leases retain their original expiry, while a still-valid dead lease is released with its unknown outcome. Missing or opaque physical evidence remains explicitly unproven. The same attempt is not blindly replayed.
 
+Only the owning Project can reconcile an unknown execution. One write transaction locates its original outcome, validates the request and returns the first persisted reconciliation or records one. The audit receipt links to the unknown outcome. The original outcome slot remains authoritative for replay because a human report cannot reconstruct the Tool result.
+
 MCP continuation retains its exact attempt and server task identity. A lease expiry earlier than that same lease's latest immutable grant proves an explicit handback; equal expiry only proves the original deadline. A confirmed handback or physical death admits the existing remote-task continuation, with the normal result writer retaining its unexpired execution fence. Engine interaction rows remain presentation projections that reference the ledger request rather than a second approval authority.
 
 A paired `execution_succeeded` and durable execution result remain authoritative after the

@@ -304,11 +304,10 @@ export namespace PermissionAuthority {
       time_created: Date.now(),
       ...extra,
     }
-    Database.immediateTransaction((db) => {
+    return Database.immediateTransaction((db) => {
       if (eventType === "requested") assertSessionDeletionAdmissionInTransaction(db, request.sessionID)
-      db.insert(PermissionLedgerTable).values(row).run()
+      return db.insert(PermissionLedgerTable).values(row).returning().get()
     })
-    return row as LedgerRow
   }
 
   type EffectLease = {
@@ -425,40 +424,28 @@ export namespace PermissionAuthority {
     }
   }
 
-  function appendEffectOutcome(
-    request: Request,
-    eventType: "execution_failed" | "outcome_unknown" | "execution_reconciled",
-    extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
-    lease?: EffectLease,
-  ): LedgerRow {
-    const row = {
-      id: ledgerEventID(),
-      request_id: request.id,
-      event_type: eventType,
-      time_created: Date.now(),
-      ...extra,
-    } satisfies typeof PermissionLedgerTable.$inferInsert
+  function appendEffectOutcome(request: Request, lease: EffectLease, error: unknown): void {
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
     Database.immediateTransaction((db) => {
-      const settledAt = Date.now()
-      if (lease)
-        assertControlLeaseInTransaction(db, {
-          target: "effect",
-          targetID: lease.targetID,
-          leaseID: lease.id,
-          ownerOccurrenceID: lease.ownerOccurrenceID,
-          now: settledAt,
-        })
-      db.insert(PermissionLedgerTable).values(row).run()
-      if (lease)
-        releaseControlLeaseInTransaction(db, {
-          target: "effect",
-          targetID: lease.targetID,
-          leaseID: lease.id,
-          ownerOccurrenceID: lease.ownerOccurrenceID,
-          now: settledAt,
-        })
+      const fence = {
+        target: "effect" as const,
+        targetID: lease.targetID,
+        leaseID: lease.id,
+        ownerOccurrenceID: lease.ownerOccurrenceID,
+        now: Date.now(),
+      }
+      assertControlLeaseInTransaction(db, fence)
+      db.insert(PermissionLedgerTable).values({
+        id: ledgerEventID(),
+        request_id: request.id,
+        event_type: "execution_failed",
+        attempt_id: lease.targetID,
+        outcome_slot: lease.targetID,
+        time_created: fence.now,
+        reason,
+      }).run()
+      releaseControlLeaseInTransaction(db, fence)
     })
-    return row as LedgerRow
   }
 
   function completeExecution<T>(input: {
@@ -1490,16 +1477,7 @@ export namespace PermissionAuthority {
                 abandonEffectLease(lease)
                 throw error
               }
-              appendEffectOutcome(
-                request,
-                "execution_failed",
-                {
-                  attempt_id: attempt,
-                  outcome_slot: attempt,
-                  reason: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-                },
-                lease,
-              )
+              appendEffectOutcome(request, lease, error)
               throw error
             }
             return completeExecution({
@@ -1523,9 +1501,6 @@ export namespace PermissionAuthority {
           )
           if (!stored) throw new ExecutionAlreadySucceededError(request.id, attempt, input.toolPartID)
           return resultFromDurable<T>(stored.result)
-        }
-        if (outcome.event_type === "execution_reconciled" && outcome.metadata?.outcome === "execution_succeeded") {
-          throw new OutcomeUnknownError(attempt)
         }
         throw new Error(`Permission execution ${attempt} already ended as ${outcome.event_type} and cannot be duplicated`)
       }
@@ -1570,16 +1545,7 @@ export namespace PermissionAuthority {
           abandonEffectLease(lease)
           throw error
         }
-        appendEffectOutcome(
-          request,
-          "execution_failed",
-          {
-            attempt_id: attempt,
-            outcome_slot: attempt,
-            reason: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-          },
-          lease,
-        )
+        appendEffectOutcome(request, lease, error)
         throw error
       }
       // A persistence failure here leaves a start without an outcome. Recovery
@@ -1955,41 +1921,25 @@ export namespace PermissionAuthority {
     return Resolution.parse({ request, decision: decisionFromRow(settled), eventID: settled.id })
   }
 
-  export const reconcileExecution = fn(Reconciliation, async (input) => {
-    const unknown = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(
-            eq(PermissionLedgerTable.attempt_id, input.attemptID),
-            eq(PermissionLedgerTable.event_type, "outcome_unknown"),
-          ),
-        )
-        .get(),
-    )
-    if (!unknown) throw new Error(`Unknown permission execution outcome not found: ${input.attemptID}`)
-    const already = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(
-            eq(PermissionLedgerTable.attempt_id, input.attemptID),
-            eq(PermissionLedgerTable.event_type, "execution_reconciled"),
-          ),
-        )
-        .get(),
-    )
-    if (already) return already
-    return appendEvent(requestFromRow(unknown), "execution_reconciled", {
-      attempt_id: input.attemptID,
-      source_event_id: unknown.id,
-      actor_id: input.actorID,
-      reason: input.reason,
-      metadata: { outcome: input.outcome },
-    })
-  })
+  export const reconcileExecution = fn(Reconciliation, async (input) =>
+    Database.immediateTransaction(db => {
+      const unknown = db.select().from(PermissionLedgerTable).where(and(
+        eq(PermissionLedgerTable.outcome_slot, input.attemptID),
+        eq(PermissionLedgerTable.event_type, "outcome_unknown"),
+        permissionRequestOwnerBelongsToProject(Instance.project.id),
+      )).get()
+      if (!unknown) throw new NotFoundError({ message: `Unknown permission execution outcome not found: ${input.attemptID}` })
+      const { request, rows } = requestFacts(unknown)
+      const recorded = rows.find(row => row.event_type === "execution_reconciled" && row.source_event_id === unknown.id)
+      return recorded ?? appendEvent(request, "execution_reconciled", {
+        attempt_id: input.attemptID,
+        source_event_id: unknown.id,
+        actor_id: input.actorID,
+        reason: input.reason,
+        metadata: { outcome: input.outcome },
+      })
+    }),
+  )
 
   export async function cancelPendingForSession(
     sessionID: string,
