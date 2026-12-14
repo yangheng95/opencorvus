@@ -317,13 +317,18 @@ export namespace SessionInbox {
     enqueuedID: string | null
   }
 
-  /** Replay order and claims before reading the submitted bodies that are still needed. */
-  function reduce(sessionID: string, events: readonly QueueEvent[]): ProjectionState<Position> {
-    let nextTurn: Position[] = []
-    let nextStep: Position[] = []
-    let activeClaim: ActiveClaim<Position> | undefined
-    let revision = 0
+  interface Queue {
+    readonly sessionID: string
+    revision: number
+    nextTurn: Position[]
+    nextStep: Position[]
+    activeClaim?: ActiveClaim<Position>
+  }
 
+  /** One transaction-local projection for both replay and freshly inserted events. */
+  function applyEvent(queue: Queue, event: QueueEvent) {
+    queue.revision = event.seq
+    const { nextTurn, nextStep, activeClaim } = queue
     const removeByID = (itemID: string): Position | undefined => {
       const turnIdx = nextTurn.findIndex((entry) => entry.id === itemID)
       if (turnIdx >= 0) return nextTurn.splice(turnIdx, 1)[0]
@@ -331,115 +336,104 @@ export namespace SessionInbox {
       if (stepIdx >= 0) return nextStep.splice(stepIdx, 1)[0]
     }
 
-    for (const event of events) {
-      revision = event.seq
-      const payload = event.payload
-      switch (event.kind) {
-        case "enqueued": {
-          const itemID = event.enqueuedID
-          if (!itemID) continue
-          const lane: Lane = payload.lane === "next_step" ? "next_step" : "next_turn"
-          if (nextTurn.some((e) => e.id === itemID) || nextStep.some((e) => e.id === itemID)) continue
-          const entry = { id: itemID, lane, timeUpdated: event.time_created }
-          if (lane === "next_step") nextStep.push(entry)
-          else nextTurn.push(entry)
-          break
-        }
-        case "edited": {
-          const itemID = String(payload.itemID ?? "")
-          const parts = z.array(PartInput).safeParse(payload.parts)
-          if (!parts.success) continue
-          const entry = nextTurn.find((item) => item.id === itemID) ?? nextStep.find((item) => item.id === itemID)
-          if (entry) {
-            entry.edit = parts.data
-            entry.timeUpdated = event.time_created
-          }
-          break
-        }
-        case "moved": {
-          const itemID = String(payload.itemID ?? "")
-          const rawIndex = typeof payload.toIndex === "number" ? Math.trunc(payload.toIndex) : 0
-          const removed = removeByID(itemID)
-          if (!removed) continue
-          const clamped = Math.max(0, Math.min(rawIndex, nextTurn.length))
-          nextTurn.splice(clamped, 0, { ...removed, lane: "next_turn", timeUpdated: event.time_created })
-          break
-        }
-        case "promoted": {
-          const itemID = String(payload.itemID ?? "")
-          const turnIdx = nextTurn.findIndex((entry) => entry.id === itemID)
-          if (turnIdx < 0) continue
-          const [entry] = nextTurn.splice(turnIdx, 1)
-          nextStep.push({ ...entry!, lane: "next_step", timeUpdated: event.time_created })
-          break
-        }
-        case "removed": {
-          const itemID = String(payload.itemID ?? "")
-          removeByID(itemID)
-          break
-        }
-        case "cleared": {
-          nextStep = []
-          nextTurn = []
-          break
-        }
-        case "claimed": {
-          const claimID = String(payload.claimID ?? "")
-          const ownerGeneration = String(payload.ownerGeneration ?? "")
-          const targetLane: Lane = payload.targetLane === "next_step" ? "next_step" : "next_turn"
-          const itemIDs = Array.isArray(payload.itemIDs) ? payload.itemIDs.map(String) : []
-          const claimedItems: Position[] = []
-          for (const itemID of itemIDs) {
-            const removed = removeByID(itemID)
-            if (removed) claimedItems.push(removed)
-          }
-          if (claimID && claimedItems.length > 0) {
-            activeClaim = {
-              claimID,
-              ownerGeneration,
-              targetLane,
-              items: claimedItems,
-              timeCreated: event.time_created,
-            }
-          }
-          break
-        }
-        case "admitted": {
-          const claimID = String(payload.claimID ?? "")
-          if (activeClaim?.claimID === claimID) activeClaim = undefined
-          break
-        }
-        case "returned": {
-          const claimID = String(payload.claimID ?? "")
-          if (activeClaim?.claimID !== claimID) break
-          const existingIDs = new Set([...nextTurn.map((e) => e.id), ...nextStep.map((e) => e.id)])
-          const restored = activeClaim.items
-            .filter((entry) => !existingIDs.has(entry.id))
-            .map((entry) => ({
-              ...entry,
-              lane: "next_turn" as const,
-              timeUpdated: event.time_created,
-            }))
-          nextTurn = [...restored, ...nextTurn]
-          activeClaim = undefined
-          break
-        }
+    const payload = event.payload
+    switch (event.kind) {
+      case "enqueued": {
+        const itemID = event.enqueuedID
+        if (!itemID) return
+        const lane: Lane = payload.lane === "next_step" ? "next_step" : "next_turn"
+        if (nextTurn.some((e) => e.id === itemID) || nextStep.some((e) => e.id === itemID)) return
+        const entry = { id: itemID, lane, timeUpdated: event.time_created }
+        if (lane === "next_step") nextStep.push(entry)
+        else nextTurn.push(entry)
+        break
       }
-    }
-
-    return {
-      sessionID,
-      revision,
-      nextTurn,
-      nextStep,
-      ...(activeClaim ? { activeClaim } : {}),
+      case "edited": {
+        const itemID = String(payload.itemID ?? "")
+        const parts = z.array(PartInput).safeParse(payload.parts)
+        if (!parts.success) return
+        const entry = nextTurn.find((item) => item.id === itemID) ?? nextStep.find((item) => item.id === itemID)
+        if (entry) {
+          entry.edit = parts.data
+          entry.timeUpdated = event.time_created
+        }
+        break
+      }
+      case "moved": {
+        const itemID = String(payload.itemID ?? "")
+        const rawIndex = typeof payload.toIndex === "number" ? Math.trunc(payload.toIndex) : 0
+        const removed = removeByID(itemID)
+        if (!removed) return
+        const clamped = Math.max(0, Math.min(rawIndex, nextTurn.length))
+        nextTurn.splice(clamped, 0, { ...removed, lane: "next_turn", timeUpdated: event.time_created })
+        break
+      }
+      case "promoted": {
+        const itemID = String(payload.itemID ?? "")
+        const turnIdx = nextTurn.findIndex((entry) => entry.id === itemID)
+        if (turnIdx < 0) return
+        const [entry] = nextTurn.splice(turnIdx, 1)
+        nextStep.push({ ...entry!, lane: "next_step", timeUpdated: event.time_created })
+        break
+      }
+      case "removed": {
+        const itemID = String(payload.itemID ?? "")
+        removeByID(itemID)
+        break
+      }
+      case "cleared": {
+        nextStep.length = 0
+        nextTurn.length = 0
+        break
+      }
+      case "claimed": {
+        const claimID = String(payload.claimID ?? "")
+        const ownerGeneration = String(payload.ownerGeneration ?? "")
+        const targetLane: Lane = payload.targetLane === "next_step" ? "next_step" : "next_turn"
+        const itemIDs = Array.isArray(payload.itemIDs) ? payload.itemIDs.map(String) : []
+        const claimedItems: Position[] = []
+        for (const itemID of itemIDs) {
+          const removed = removeByID(itemID)
+          if (removed) claimedItems.push(removed)
+        }
+        if (claimID && claimedItems.length > 0) {
+          queue.activeClaim = {
+            claimID,
+            ownerGeneration,
+            targetLane,
+            items: claimedItems,
+            timeCreated: event.time_created,
+          }
+        }
+        break
+      }
+      case "admitted": {
+        const claimID = String(payload.claimID ?? "")
+        if (activeClaim?.claimID === claimID) queue.activeClaim = undefined
+        break
+      }
+      case "returned": {
+        const claimID = String(payload.claimID ?? "")
+        if (activeClaim?.claimID !== claimID) break
+        const existingIDs = new Set([...nextTurn.map((e) => e.id), ...nextStep.map((e) => e.id)])
+        const restored = activeClaim.items
+          .filter((entry) => !existingIDs.has(entry.id))
+          .map((entry) => ({
+            ...entry,
+            lane: "next_turn" as const,
+            timeUpdated: event.time_created,
+          }))
+        queue.nextTurn = [...restored, ...nextTurn]
+        queue.activeClaim = undefined
+        break
+      }
     }
   }
 
-  function readPositions(db: Database.TxOrDb, sessionID: string) {
+  function readEvents(db: Database.TxOrDb, sessionID: string) {
     const event = SessionInboxEventTable
     const item = SessionInboxItemTable
-    const events = db
+    return db
       .select({
         seq: event.seq, kind: event.kind, payload: event.payload, time_created: event.time_created,
         enqueuedID: item.id,
@@ -453,18 +447,27 @@ export namespace SessionInbox {
       .where(eq(event.session_id, sessionID))
       .orderBy(asc(event.seq))
       .all()
-    return reduce(sessionID, events)
   }
 
-  function loadStateInTransaction(db: Database.TxOrDb, sessionID: string): ProjectionState {
-    const { revision, nextTurn, nextStep, activeClaim } = readPositions(db, sessionID)
+  function readPositions(db: Database.TxOrDb, sessionID: string, events = readEvents(db, sessionID)): Queue {
+    const queue: Queue = { sessionID, revision: 0, nextTurn: [], nextStep: [] }
+    for (const event of events) applyEvent(queue, event)
+    return queue
+  }
+
+  function readOriginals(db: Database.TxOrDb, queue: Queue) {
+    const { sessionID, nextTurn, nextStep, activeClaim } = queue
     const ids = [...nextTurn, ...nextStep, ...(activeClaim?.items ?? [])].map((entry) => entry.id)
     const rows = ids.length ? db.select().from(SessionInboxItemTable)
       .where(and(
         eq(SessionInboxItemTable.session_id, sessionID),
         sql`${SessionInboxItemTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`,
       )).all() : []
-    const originals = new Map(rows.map((row) => [row.id, row]))
+    return new Map(rows.map((row) => [row.id, row]))
+  }
+
+  function materialize(db: Database.TxOrDb, queue: Queue, originals = readOriginals(db, queue)): ProjectionState {
+    const { sessionID, revision, nextTurn, nextStep, activeClaim } = queue
     const hydrate = (position: Position) =>
       itemRowToEntry(originals.get(position.id)!, position.lane, position.edit, position.timeUpdated)
     return {
@@ -476,29 +479,20 @@ export namespace SessionInbox {
     }
   }
 
-  function appendEventInTransaction(
+  function appendEvent(
     db: Database.TxOrDb,
-    input: {
-      sessionID: string
-      currentRevision: number
-      kind: SessionInboxEventKind
-      payload: Record<string, unknown>
-      now?: number
-    },
-  ): { seq: number; timeCreated: number } {
-    const seq = input.currentRevision + 1
-    const timeCreated = input.now ?? Date.now()
-    db.insert(SessionInboxEventTable)
-      .values({
-        id: Identifier.ascending("session_inbox_event"),
-        session_id: input.sessionID,
-        seq,
-        kind: input.kind,
-        payload: input.payload,
-        time_created: timeCreated,
-      })
-      .run()
-    return { seq, timeCreated }
+    queue: Queue,
+    kind: SessionInboxEventKind,
+    payload: Record<string, unknown>,
+    now = Date.now(),
+  ) {
+    const event = { seq: queue.revision + 1, kind, payload, time_created: now }
+    db.insert(SessionInboxEventTable).values({
+      ...event,
+      id: Identifier.ascending("session_inbox_event"),
+      session_id: queue.sessionID,
+    }).run()
+    applyEvent(queue, { ...event, enqueuedID: kind === "enqueued" ? String(payload.itemID) : null })
   }
 
   function capabilitiesForSessionInTransaction(
@@ -557,14 +551,14 @@ export namespace SessionInbox {
   }
 
   export function state(sessionID: string): ProjectionState {
-    return Database.transaction((db) => loadStateInTransaction(db, sessionID))
+    return Database.transaction((db) => materialize(db, readPositions(db, sessionID)))
   }
 
   export function view(sessionID: string, options?: { activeExecution?: boolean }): View {
     const active = options?.activeExecution ?? isSessionActive(sessionID)
     // Items and events must belong to the same snapshot when a peer enqueues
     // between the two reads. Otherwise the cursor can skip the new item.
-    return Database.transaction((db) => buildViewInTransaction(db, loadStateInTransaction(db, sessionID), active))
+    return Database.transaction((db) => buildViewInTransaction(db, materialize(db, readPositions(db, sessionID)), active))
   }
 
   /** External commits include unrelated projects. Inspect only the indexed
@@ -586,7 +580,7 @@ export namespace SessionInbox {
     return Database.transaction((db) => readPositions(db, sessionID).nextStep.length > 0)
   }
 
-  export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState) => void
+  export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
 
   export function enqueue(rawInput: EnqueueInput, options?: { deferSteer?: boolean; admitNew?: NewItemAdmission }): {
     item: Entry
@@ -604,6 +598,7 @@ export namespace SessionInbox {
     }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
+      const events = readEvents(db, input.sessionID)
       if (input.requestID) {
         const existing = db
           .select()
@@ -611,15 +606,7 @@ export namespace SessionInbox {
           .where(and(eq(SessionInboxItemTable.session_id, input.sessionID), eq(SessionInboxItemTable.request_id, input.requestID)))
           .get()
         if (existing) {
-          const events = db
-            .select()
-            .from(SessionInboxEventTable)
-            .where(eq(SessionInboxEventTable.session_id, input.sessionID))
-            .orderBy(asc(SessionInboxEventTable.seq))
-            .all()
-          const enqueueEvent = events.find(
-            (event) => event.kind === "enqueued" && String(event.payload.itemID ?? "") === existing.id,
-          )
+          const enqueueEvent = events.find((event) => event.enqueuedID === existing.id)
           const initialLane: Lane = enqueueEvent?.payload.lane === "next_step" ? "next_step" : "next_turn"
           const expectedFingerprint = itemRowFingerprint(existing, initialLane)
           const receivedFingerprint = enqueueFingerprint(input)
@@ -630,7 +617,7 @@ export namespace SessionInbox {
               message: `Inbox request ${input.requestID} was already accepted with different content`,
             })
           }
-          const current = loadStateInTransaction(db, input.sessionID)
+          const current = materialize(db, readPositions(db, input.sessionID, events))
           const liveEntry =
             current.nextTurn.find((entry) => entry.id === existing.id) ??
             current.nextStep.find((entry) => entry.id === existing.id) ??
@@ -650,10 +637,10 @@ export namespace SessionInbox {
 
       const now = Date.now()
       const itemID = Identifier.ascending("session_inbox_item")
-      const current = loadStateInTransaction(db, input.sessionID)
+      const queue = readPositions(db, input.sessionID, events)
       // Exact replays above acknowledge the original receipt. Only a new
       // append needs approval from the current execution occurrence.
-      options?.admitNew?.(db, current)
+      options?.admitNew?.(db, queue)
       db.insert(SessionInboxItemTable)
         .values({
           id: itemID,
@@ -668,30 +655,18 @@ export namespace SessionInbox {
           time_created: now,
         })
         .run()
-      const enqueued = appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "enqueued",
-        payload: {
-          itemID,
-          lane: input.lane,
-          ...(input.requestID ? { requestID: input.requestID } : {}),
-        },
-        now,
-      })
+      appendEvent(db, queue, "enqueued", {
+        itemID,
+        lane: input.lane,
+        ...(input.requestID ? { requestID: input.requestID } : {}),
+      }, now)
       // The original lane belongs to request identity. Move a deferred steer
       // atomically so readers only ever see it at the tail of the next turn.
       const deferred = options?.deferSteer && input.lane === "next_step"
       if (deferred) {
-        appendEventInTransaction(db, {
-          sessionID: input.sessionID,
-          currentRevision: enqueued.seq,
-          kind: "moved",
-          payload: { itemID, toIndex: current.nextTurn.length },
-          now,
-        })
+        appendEvent(db, queue, "moved", { itemID, toIndex: queue.nextTurn.length }, now)
       }
-      const updated = loadStateInTransaction(db, input.sessionID)
+      const updated = materialize(db, queue)
       const list = input.lane === "next_step" && !deferred ? updated.nextStep : updated.nextTurn
       const position = list.findIndex((entry) => entry.id === itemID)
       const item = list[position]!
@@ -724,7 +699,9 @@ export namespace SessionInbox {
     }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
+      const queue = readPositions(db, input.sessionID)
+      const originals = readOriginals(db, queue)
+      const current = materialize(db, queue, originals)
       const target =
         current.nextTurn.find((entry) => entry.id === input.itemID) ??
         current.nextStep.find((entry) => entry.id === input.itemID)
@@ -754,16 +731,11 @@ export namespace SessionInbox {
         })
       }
       const nextParts: PartInput[] = [{ type: "text", text: input.text }]
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "edited",
-        payload: {
-          itemID: input.itemID,
-          parts: nextParts,
-        },
+      appendEvent(db, queue, "edited", {
+        itemID: input.itemID,
+        parts: nextParts,
       })
-      const updated = loadStateInTransaction(db, input.sessionID)
+      const updated = materialize(db, queue, originals)
       const edited =
         updated.nextTurn.find((entry) => entry.id === input.itemID) ??
         updated.nextStep.find((entry) => entry.id === input.itemID)!
@@ -775,18 +747,10 @@ export namespace SessionInbox {
 
   // A new turn has no running step to steer. Keep the visible order and the
   // original enqueue identities, including when recovering a parked inbox.
-  function prepareTurnQueue(db: Database.TxOrDb, current: ProjectionState): ProjectionState {
-    if (!current.nextStep.length) return current
-    let revision = current.revision
-    for (const [toIndex, entry] of current.nextStep.entries()) {
-      revision = appendEventInTransaction(db, {
-        sessionID: current.sessionID,
-        currentRevision: revision,
-        kind: "moved",
-        payload: { itemID: entry.id, toIndex },
-      }).seq
+  function prepareTurnQueue(db: Database.TxOrDb, current: Queue) {
+    for (const [toIndex, entry] of [...current.nextStep].entries()) {
+      appendEvent(db, current, "moved", { itemID: entry.id, toIndex })
     }
-    return loadStateInTransaction(db, current.sessionID)
   }
 
   export function move(
@@ -819,8 +783,8 @@ export namespace SessionInbox {
         active = owner.active !== undefined
       }
       if (forResume && active) throw conflict()
-      const pending = loadStateInTransaction(db, input.sessionID)
-      const current = active ? pending : prepareTurnQueue(db, pending)
+      const current = readPositions(db, input.sessionID)
+      if (!active) prepareTurnQueue(db, current)
       const fromIndex = current.nextTurn.findIndex((entry) => entry.id === input.itemID)
       if (fromIndex < 0 && !current.nextStep.some((entry) => entry.id === input.itemID)) {
         throw new ItemNotPendingError({
@@ -837,13 +801,8 @@ export namespace SessionInbox {
       ) {
         throw conflict()
       }
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "moved",
-        payload: { itemID: input.itemID, toIndex },
-      })
-      const updated = loadStateInTransaction(db, input.sessionID)
+      appendEvent(db, current, "moved", { itemID: input.itemID, toIndex })
+      const updated = materialize(db, current)
       return { view: buildViewInTransaction(db, updated, active) }
     })
     publishView(result.view)
@@ -864,7 +823,7 @@ export namespace SessionInbox {
       })
     }
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
+      const current = readPositions(db, input.sessionID)
       if (!current.nextTurn.some((entry) => entry.id === input.itemID)) {
         if (current.nextStep.some((entry) => entry.id === input.itemID)) {
           throw new SteerUnavailableError({
@@ -879,13 +838,8 @@ export namespace SessionInbox {
           message: `Inbox item ${input.itemID} is no longer pending`,
         })
       }
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "promoted",
-        payload: { itemID: input.itemID },
-      })
-      const updated = loadStateInTransaction(db, input.sessionID)
+      appendEvent(db, current, "promoted", { itemID: input.itemID })
+      const updated = materialize(db, current)
       const promoted = updated.nextStep.find((entry) => entry.id === input.itemID)!
       return { item: promoted, view: buildViewInTransaction(db, updated, active) }
     })
@@ -897,7 +851,7 @@ export namespace SessionInbox {
   export function remove(input: { sessionID: string; itemID: string }): { view: View } {
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
+      const current = readPositions(db, input.sessionID)
       const exists =
         current.nextTurn.some((entry) => entry.id === input.itemID) ||
         current.nextStep.some((entry) => entry.id === input.itemID)
@@ -908,13 +862,8 @@ export namespace SessionInbox {
           message: `Inbox item ${input.itemID} is no longer pending`,
         })
       }
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "removed",
-        payload: { itemID: input.itemID },
-      })
-      const updated = loadStateInTransaction(db, input.sessionID)
+      appendEvent(db, current, "removed", { itemID: input.itemID })
+      const updated = materialize(db, current)
       return { view: buildViewInTransaction(db, updated, active) }
     })
     publishView(result.view)
@@ -929,23 +878,15 @@ export namespace SessionInbox {
     if (!prefix) return { removedCount: 0, view: view(input.sessionID) }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
-      const matching = [...current.nextTurn, ...current.nextStep].filter(
-        (entry) => typeof entry.requestID === "string" && entry.requestID.startsWith(prefix),
+      const queue = readPositions(db, input.sessionID)
+      const originals = readOriginals(db, queue)
+      const matching = [...queue.nextTurn, ...queue.nextStep].filter(
+        (entry) => originals.get(entry.id)?.request_id?.startsWith(prefix),
       )
-      if (matching.length === 0) {
-        return { removedCount: 0, view: buildViewInTransaction(db, current, active) }
-      }
-      let rev = current.revision
       for (const entry of matching) {
-        rev = appendEventInTransaction(db, {
-          sessionID: input.sessionID,
-          currentRevision: rev,
-          kind: "removed",
-          payload: { itemID: entry.id },
-        }).seq
+        appendEvent(db, queue, "removed", { itemID: entry.id })
       }
-      const updated = loadStateInTransaction(db, input.sessionID)
+      const updated = materialize(db, queue, originals)
       return { removedCount: matching.length, view: buildViewInTransaction(db, updated, active) }
     })
     if (result.removedCount > 0) publishView(result.view)
@@ -955,21 +896,16 @@ export namespace SessionInbox {
   export function clear(input: { sessionID: string; reason?: string }): { removedCount: number; view: View } {
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
+      const current = readPositions(db, input.sessionID)
       const itemIDs = [...current.nextStep.map((e) => e.id), ...current.nextTurn.map((e) => e.id)]
       if (itemIDs.length === 0) {
-        return { removedCount: 0, view: buildViewInTransaction(db, current, active) }
+        return { removedCount: 0, view: buildViewInTransaction(db, materialize(db, current), active) }
       }
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "cleared",
-        payload: {
-          itemIDs,
-          ...(input.reason ? { reason: input.reason } : {}),
-        },
+      appendEvent(db, current, "cleared", {
+        itemIDs,
+        ...(input.reason ? { reason: input.reason } : {}),
       })
-      const updated = loadStateInTransaction(db, input.sessionID)
+      const updated = materialize(db, current)
       return { removedCount: itemIDs.length, view: buildViewInTransaction(db, updated, active) }
     })
     if (result.removedCount > 0) publishView(result.view)
@@ -987,33 +923,27 @@ export namespace SessionInbox {
     ownerGeneration: string
   }): { claim: ActiveClaim; view: View } | undefined {
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
-      if (current.activeClaim) {
-        if (current.activeClaim.ownerGeneration === input.ownerGeneration) {
-          return {
-            claim: current.activeClaim,
-            view: buildViewInTransaction(db, current, true),
-            changed: false,
-          }
+      const queue = readPositions(db, input.sessionID)
+      if (queue.activeClaim) {
+        if (queue.activeClaim.ownerGeneration !== input.ownerGeneration) return undefined
+        const current = materialize(db, queue)
+        return {
+          claim: current.activeClaim!,
+          view: buildViewInTransaction(db, current, true),
+          changed: false,
         }
-        return undefined
       }
-      const queue = input.target === "next_turn" ? prepareTurnQueue(db, current) : current
+      if (input.target === "next_turn") prepareTurnQueue(db, queue)
       const selected = input.target === "next_turn" ? queue.nextTurn.slice(0, 1) : queue.nextStep
       if (selected.length === 0) return undefined
       const claimID = Identifier.ascending("session_inbox_event")
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: queue.revision,
-        kind: "claimed",
-        payload: {
-          claimID,
-          ownerGeneration: input.ownerGeneration,
-          targetLane: input.target,
-          itemIDs: selected.map((entry) => entry.id),
-        },
+      appendEvent(db, queue, "claimed", {
+        claimID,
+        ownerGeneration: input.ownerGeneration,
+        targetLane: input.target,
+        itemIDs: selected.map((entry) => entry.id),
       })
-      const updated = loadStateInTransaction(db, input.sessionID)
+      const updated = materialize(db, queue)
       return {
         claim: updated.activeClaim!,
         view: buildViewInTransaction(db, updated, true),
@@ -1036,21 +966,15 @@ export namespace SessionInbox {
     },
   ): View {
     Database.requireActiveTransaction("SessionInbox.markAdmittedInTransaction")
-    const current = loadStateInTransaction(db, input.sessionID)
+    const current = readPositions(db, input.sessionID)
     if (current.activeClaim?.claimID !== input.claimID) {
       throw new Error(`Session ${input.sessionID} inbox claim ${input.claimID} is not active during admission`)
     }
-    appendEventInTransaction(db, {
-      sessionID: input.sessionID,
-      currentRevision: current.revision,
-      kind: "admitted",
-      payload: {
-        claimID: input.claimID,
-        admittedMessageIDs: [...input.admittedMessageIDs],
-      },
-      now: input.now,
-    })
-    return buildViewInTransaction(db, loadStateInTransaction(db, input.sessionID), true)
+    appendEvent(db, current, "admitted", {
+      claimID: input.claimID,
+      admittedMessageIDs: [...input.admittedMessageIDs],
+    }, input.now)
+    return buildViewInTransaction(db, materialize(db, current), true)
   }
 
   /** Return an unadmitted active claim back to the head of `next_turn` in original order. */
@@ -1062,18 +986,13 @@ export namespace SessionInbox {
   }): View | undefined {
     const active = input.activeExecution ?? isSessionActive(input.sessionID)
     const viewAfter = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
+      const current = readPositions(db, input.sessionID)
       if (current.activeClaim?.claimID !== input.claimID) return undefined
-      appendEventInTransaction(db, {
-        sessionID: input.sessionID,
-        currentRevision: current.revision,
-        kind: "returned",
-        payload: {
-          claimID: input.claimID,
-          reason: input.reason,
-        },
+      appendEvent(db, current, "returned", {
+        claimID: input.claimID,
+        reason: input.reason,
       })
-      return buildViewInTransaction(db, loadStateInTransaction(db, input.sessionID), active)
+      return buildViewInTransaction(db, materialize(db, current), active)
     })
     if (viewAfter) publishView(viewAfter)
     return viewAfter
@@ -1095,7 +1014,7 @@ export namespace SessionInbox {
     if (!ownerGoneOrDifferent) return false
 
     const recoveredView = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, sessionID)
+      const current = readPositions(db, sessionID)
       if (current.activeClaim?.claimID !== claim.claimID) return undefined
       const currentOwner = SessionPromptOwner.currentInTransaction(db, sessionID)
       if (
@@ -1106,17 +1025,12 @@ export namespace SessionInbox {
       ) {
         return undefined
       }
-      appendEventInTransaction(db, {
-        sessionID,
-        currentRevision: current.revision,
-        kind: "returned",
-        payload: {
-          claimID: claim.claimID,
-          reason: "dead_owner_recovery",
-        },
+      appendEvent(db, current, "returned", {
+        claimID: claim.claimID,
+        reason: "dead_owner_recovery",
       })
       const stillLive = currentOwner !== undefined && observedOwner?.observation !== "dead_or_reused"
-      return buildViewInTransaction(db, loadStateInTransaction(db, sessionID), stillLive)
+      return buildViewInTransaction(db, materialize(db, current), stillLive)
     })
     if (recoveredView) {
       publishView(recoveredView)

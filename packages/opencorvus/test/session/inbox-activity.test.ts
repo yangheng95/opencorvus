@@ -57,6 +57,42 @@ test("queue replay reads the pending and claimed originals and restores the late
   })
 })
 
+test("compound queue changes return the exact committed order and preserve original request lanes", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Compound queue transitions" })
+      const enqueue = (requestID: string, lane: SessionInbox.Lane, deferSteer = false) =>
+        SessionInbox.enqueue({ sessionID, requestID, lane, parts: [{ type: "text", text: requestID }] }, { deferSteer })
+
+      const first = enqueue("deferred", "next_step", true)
+      const a = enqueue("a", "next_step")
+      const b = enqueue("b", "next_step")
+      const moved = SessionInbox.move({ sessionID, itemID: first.item.id, forResume: true })
+      expect(moved.view.nextTurn.map((item) => item.id)).toEqual([first.item.id, a.item.id, b.item.id])
+      expect(moved.view).toEqual(SessionInbox.view(sessionID))
+      expect(enqueue("deferred", "next_step")).toMatchObject({
+        item: { id: first.item.id, lane: "next_turn" }, view: moved.view, deduplicated: true, position: 0,
+      })
+
+      enqueue("background-a", "next_turn")
+      enqueue("background-b", "next_step")
+      const removed = SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "background-" })
+      expect(removed.removedCount).toBe(2)
+      expect(removed.view).toEqual(SessionInbox.view(sessionID))
+      const taken = SessionInbox.claim({ sessionID, ownerGeneration: "compound-owner", target: "next_turn" })!
+      expect(taken.claim.items.map((item) => item.id)).toEqual([first.item.id])
+      const cleared = SessionInbox.clear({ sessionID })
+      expect(cleared.removedCount).toBe(2)
+      expect(SessionInbox.state(sessionID).activeClaim).toEqual(taken.claim)
+      const restored = SessionInbox.returnClaim({ sessionID, claimID: taken.claim.claimID, reason: "interrupted" })!
+      expect(restored.nextTurn.map((item) => item.id)).toEqual([first.item.id])
+      expect(restored).toEqual(SessionInbox.view(sessionID))
+    },
+  })
+})
+
 test("a peer queue replacement becomes visible with its own revision at the next scheduling read", async () => {
   await using project = await memoryProject()
   await Instance.provide({
