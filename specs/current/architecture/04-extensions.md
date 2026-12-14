@@ -1567,7 +1567,7 @@ Task 根负责者生产的验收缺口在现有 Mission acceptance ledger 中使
 
 ## 默认工具面收敛与 `EditTool` / `ApplyPatchTool` 契约
 
-- **`conversation:coding` 核心 18 工具常驻面（`src/capability/routine-tools.ts`）**：`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS` 将 `coding` 对话常驻工具面收口为 18 个核心通用工具（`apply_patch`、`bash`、`capability_search`、`code_intel`、`delegate_agent`、`edit`、`glob`、`memory`、`process`、`question`、`read`、`run_script`、`search_code`、`skill`、`todo`、`webfetch`、`websearch`、`write`）；其余授权专有/扩展工具继续保持 `discover_execute`，通过 `capability_search` 按需单调追加激活。
+- **对话常驻能力**由 `agent/role-contract.ts` 声明，`capability/routine-tools.ts` 与当前角色授权、档案和当轮开关求交。编辑工具选择、持续目标、脚本绑定、跨轮继承与预算遵循 [能力运行契约](capability-search-runtime.md)。
 - **规划工具收敛**：重复的 `planner` 工具已下线，规划任务统一使用 `todo`；`TaskPlanTable`、只读 `TaskPlan.list/toMarkdown` 与 `TaskPlan.Event.Updated` 保留以兼容历史数据库记录与只读 OpenAPI/SDK 投影。
 - **`EditTool` 有界统一 diff 回显**：`src/tool/edit.ts` 保持精确字面匹配编辑契约，并在返回给模型的 `output` 中附加有界统一 diff 片段（上限 40 行 / 4,000 字符），避免模型盲猜编辑结果。
 - **编辑后自动激活驻留 LSP（Language Server Protocol，语言服务器协议）与跨文件错误诊断（`src/lsp/client.ts`、`src/lsp/manager.ts`）**：`edit`、`write` 与 `apply_patch` 调用 `LspManager.postEditDiagnostics` 时，只要未显式关闭 `config.lsp` 且当前环境存在对应语言服务器可执行文件，即自动按需拉起或复用实例级驻留 `LspClient`（无需前置手动调用 `code_intel`），并在返回当前编辑文件 `<lsp-diagnostics>` 的同时，从语言服务器已推送的 `diagnosticsByUri` 缓存提取工作区内其他关联文件的 Error（`severity === 1`）诊断（有界封装为 `<cross_file_diagnostics>`）。

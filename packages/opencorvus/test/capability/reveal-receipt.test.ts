@@ -79,6 +79,23 @@ function receiptPart(receipt: ReturnType<typeof createCapabilityRevealReceipt>, 
 }
 
 describe("monotonic occurrence capability reveal receipts", () => {
+  test("counts inherited and newly activated definitions against one session allowance", () => {
+    const carried = Array.from({ length: 63 }, (_, index) => makeToolActivation("prior_" + index))
+    const base = capabilityRevealBaseDefinitions(
+      [alphaActivation.definition, ...carried.map((item) => item.definition)],
+      Object.fromEntries(carried.map((item) => [item.provider_name, item.provider_name])),
+    )
+    const prior = foldCapabilityRevealReceipts({ occurrenceID, parts: [], baseDefinition: base })
+    const atLimit = reduceCapabilityRevealCandidate({ prior, activated: [zetaActivation] })
+    expect(atLimit.budget).toMatchObject({
+      routine: { count: 1, tokens: alphaActivation.payload_tokens }, carried: { count: 63 },
+      added: { count: 1, tokens: zetaActivation.payload_tokens },
+      total: { count: 65, tokens: base.payloadTokens + zetaActivation.payload_tokens },
+    })
+    expect(() => reduceCapabilityRevealCandidate({ prior, activated: [zetaActivation, makeToolActivation("more")] }))
+      .toThrow("Session extension budget exceeded (65/64 tools")
+  })
+
   test("folds sequential reveals strictly in monotonic activation order without alphabetical reordering", () => {
     const initial = foldCapabilityRevealReceipts({ occurrenceID, parts: [], baseDefinition })
     expect({ chars: initial.payloadChars, tokens: initial.payloadTokens }).toEqual({

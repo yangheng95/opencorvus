@@ -308,7 +308,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     )
   })
 
-  test("Pillar R2-3: ProviderTransform.applyCaching anchors breakpoints on immutable history when volatile system is folded into the tail message", async () => {
+  test("Pillar R2-3: ProviderTransform.applyCaching anchors the system update and real conversation tail", async () => {
     const proxyClaudeModel = makeProviderModel({
       id: "claude-sonnet-4-5",
       providerID: "anthropic-proxy",
@@ -330,20 +330,17 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
       {},
     )
 
-    expect(out.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"])
-    // Volatile system block folded into the final user message
-    expect(typeof out[3]?.content === "string" && out[3].content).toContain("<system-reminder>")
-    expect(typeof out[3]?.content === "string" && out[3].content).toContain("volatile turn 3")
-
-    // Exact messages carrying Anthropic cacheControl: system[0] (1h) + immutable user1 & assistant1 (5m).
-    // The mutated volatile tail user2 is excluded from ephemeral caching.
+    expect(out.map((m) => m.role)).toEqual(["system", "system", "user", "assistant", "user"])
+    expect(out[1]?.content).toBe("<session-state>volatile turn 3</session-state>")
+    expect(out[4]?.content).toBe("Turn 2 follow-up")
     const cachedIndices = out
       .map((msg, idx) => ({ idx, cc: (msg.providerOptions as Record<string, any>)?.anthropic?.cacheControl }))
       .filter((entry) => entry.cc !== undefined)
     expect(cachedIndices).toEqual([
       { idx: 0, cc: { type: "ephemeral", ttl: "1h" } },
       { idx: 1, cc: { type: "ephemeral" } },
-      { idx: 2, cc: { type: "ephemeral" } },
+      { idx: 3, cc: { type: "ephemeral" } },
+      { idx: 4, cc: { type: "ephemeral" } },
     ])
   })
 

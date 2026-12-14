@@ -108,7 +108,22 @@ export function assertCapabilityToolDefinitionBudget(
   }
 }
 
+type ToolUsage = Readonly<{ count: number; chars: number; tokens: number }>
+
+const EMPTY_USAGE: ToolUsage = Object.freeze({ count: 0, chars: 0, tokens: 0 })
+
+function addUsage(used: ToolUsage, chars: number, tokens: number): ToolUsage {
+  return { count: used.count + 1, chars: used.chars + chars, tokens: used.tokens + tokens }
+}
+
+function withinExtensionBudget(usage: ToolUsage): boolean {
+  return usage.count <= CAPABILITY_REVEAL_MAX_ACTIVE_REFS &&
+    usage.chars <= CAPABILITY_REVEAL_MAX_ACTIVE_CHARS &&
+    usage.tokens <= CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS
+}
+
 export type CapabilityRevealBaseDefinition = Readonly<{
+  carried?: ToolUsage
   providerNames: readonly string[]
   definitionDigest: string
   payloadChars: number
@@ -143,7 +158,11 @@ export function capabilityRevealBaseDefinitions(
   const digestInputs: Array<{ name: string; definition_digest: string }> = []
   let payloadChars = 0
   let payloadTokens = 0
+  let carried = EMPTY_USAGE
   for (const { normalized, metrics } of parsed) {
+    if (providerExecutableRefs && Object.hasOwn(providerExecutableRefs, normalized.name)) {
+      carried = addUsage(carried, metrics.chars, metrics.tokens)
+    }
     providerDefinitionDigests[normalized.name] = metrics.digest
     digestInputs.push({ name: normalized.name, definition_digest: metrics.digest })
     payloadChars += metrics.chars
@@ -156,7 +175,7 @@ export function capabilityRevealBaseDefinitions(
   return Object.freeze({
     providerNames: Object.freeze(names),
     providerDefinitionDigests: Object.freeze(providerDefinitionDigests),
-    ...(normalizedExecutableRefs ? { providerExecutableRefs: normalizedExecutableRefs } : {}),
+    ...(normalizedExecutableRefs ? { providerExecutableRefs: normalizedExecutableRefs, carried: Object.freeze(carried) } : {}),
     definitionDigest: canonicalDigestSource(
       "capability-reveal-base-provider-tool-definitions-v2",
       digestInputs,
@@ -328,12 +347,18 @@ export function priorSessionRevealedCapabilities(input: {
     }
   }
 
+  let used = EMPTY_USAGE
   for (const priorOccurrenceID of occurrenceOrder) {
     const receipts = receiptsByOccurrence.get(priorOccurrenceID)!
     receipts.sort((left, right) => left.revision - right.revision)
     for (const receipt of receipts) {
       for (const activation of receipt.activated) {
         if (orderedByProviderName.has(activation.provider_name)) continue
+        // Bound old histories as well as newly admitted sessions. Reconstructed
+        // live schemas are measured again with the current provider.
+        const next = addUsage(used, activation.payload_chars, activation.payload_tokens)
+        if (!withinExtensionBudget(next)) continue
+        used = next
         orderedByProviderName.set(activation.provider_name, {
           requestedRef: activation.requested_ref,
           executableRef: activation.executable_ref,
@@ -437,8 +462,23 @@ function activeDefinitionState(
     }
   }
   const definitions = [...byProviderName.values()]
-  const payloadChars = definitions.reduce((total, activation) => total + activation.payload_chars, base.payloadChars)
-  const payloadTokens = definitions.reduce((total, activation) => total + activation.payload_tokens, base.payloadTokens)
+  const carried = base.carried ?? EMPTY_USAGE
+  const added = definitions.reduce((usage, item) => addUsage(usage, item.payload_chars, item.payload_tokens), EMPTY_USAGE)
+  const payloadChars = base.payloadChars + added.chars
+  const payloadTokens = base.payloadTokens + added.tokens
+  const extensions = { count: carried.count + added.count, chars: carried.chars + added.chars, tokens: carried.tokens + added.tokens }
+  if (!withinExtensionBudget(extensions)) {
+    throw new Error(
+      `Session extension budget exceeded (${extensions.count}/${CAPABILITY_REVEAL_MAX_ACTIVE_REFS} tools, ` +
+      `${extensions.chars}/${CAPABILITY_REVEAL_MAX_ACTIVE_CHARS} chars, ${extensions.tokens}/${CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS} estimated tokens).`,
+    )
+  }
+  const budget = {
+    routine: { count: base.providerNames.length - carried.count, chars: base.payloadChars - carried.chars, tokens: base.payloadTokens - carried.tokens },
+    carried,
+    added,
+    total: { count: base.providerNames.length + added.count, chars: payloadChars, tokens: payloadTokens },
+  }
   const digest = canonicalDigestSource("active-provider-tool-definitions-v3", {
     base_definition_digest: base.definitionDigest,
     leaves: definitions.map((activation) => ({
@@ -447,7 +487,7 @@ function activeDefinitionState(
       definition_digest: activation.definition_digest,
     })),
   }).sha256
-  return { definitions, payloadChars, payloadTokens, digest }
+  return { definitions, payloadChars, payloadTokens, digest, budget }
 }
 
 export function matchesPermanentBaseDefinition(
@@ -626,18 +666,9 @@ export function reduceCapabilityRevealCandidate(input: {
     )
   }
   const definitions = activeDefinitionState(active, input.prior.baseDefinition)
-  if (definitions.payloadChars - input.prior.baseDefinition.payloadChars > CAPABILITY_REVEAL_MAX_ACTIVE_CHARS) {
-    throw new Error(
-      `Capability reveal extension Tool payload would be ${definitions.payloadChars - input.prior.baseDefinition.payloadChars} chars; maximum is ${CAPABILITY_REVEAL_MAX_ACTIVE_CHARS}.`,
-    )
-  }
-  if (definitions.payloadTokens - input.prior.baseDefinition.payloadTokens > CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS) {
-    throw new Error(
-      `Capability reveal extension Tool payload would be ${definitions.payloadTokens - input.prior.baseDefinition.payloadTokens} estimated tokens; maximum is ${CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS}.`,
-    )
-  }
   return {
     active,
+    budget: definitions.budget,
     activeRefs: uniqueOrderedRefs([...active.values()].map((activation) => activation.requested_ref)),
     definitions: definitions.definitions,
     payloadChars: definitions.payloadChars,

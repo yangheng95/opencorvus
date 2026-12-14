@@ -291,135 +291,22 @@ export namespace ProviderTransform {
     return false
   }
 
-  function foldVolatileSystemIntoTailMessage(lastMsg: ModelMessage, volatileText: string): ModelMessage | undefined {
-    const reminder = `<system-reminder>\n${volatileText}\n</system-reminder>`
-    if (lastMsg.role === "user") {
-      if (typeof lastMsg.content === "string") {
-        return {
-          ...lastMsg,
-          content: lastMsg.content.length > 0 ? `${lastMsg.content}\n\n${reminder}` : reminder,
-        }
-      }
-      if (Array.isArray(lastMsg.content)) {
-        return {
-          ...lastMsg,
-          content: [...lastMsg.content, { type: "text", text: `\n\n${reminder}` }],
-        }
-      }
-      return undefined
-    }
-    if (lastMsg.role === "tool" && Array.isArray(lastMsg.content)) {
-      for (let index = lastMsg.content.length - 1; index >= 0; index -= 1) {
-        const part = lastMsg.content[index]
-        if (!part || part.type !== "tool-result") continue
-        const output = part.output
-        if (output.type === "text" || output.type === "error-text") {
-          const updatedPart = {
-            ...part,
-            output: {
-              ...output,
-              value: output.value.length > 0 ? `${output.value}\n\n${reminder}` : reminder,
-            },
-          }
-          return {
-            ...lastMsg,
-            content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
-          }
-        }
-        if (output.type === "json" || output.type === "error-json") {
-          const serialized = JSON.stringify(output.value ?? null) ?? "null"
-          const updatedPart = {
-            ...part,
-            output: {
-              type: output.type === "error-json" ? ("error-text" as const) : ("text" as const),
-              value: `${serialized}\n\n${reminder}`,
-            },
-          }
-          return {
-            ...lastMsg,
-            content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
-          }
-        }
-        if (output.type === "content") {
-          const updatedPart = {
-            ...part,
-            output: {
-              ...output,
-              value: [...output.value, { type: "text" as const, text: `\n\n${reminder}` }],
-            },
-          }
-          return {
-            ...lastMsg,
-            content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
-          }
-        }
-      }
-    }
-    return undefined
+  // System updates always keep their own role. For protocols that allow
+  // it, moving them behind the conversation also preserves the cached prefix.
+  function relocateVolatileSystemToTail(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
+    if (!supportsTrailingSystemMessage(model) || msgs[1]?.role !== "system") return msgs
+    const last = msgs.at(-1)
+    if (last?.role !== "user" && last?.role !== "tool") return msgs
+    const firstTurn = msgs.findIndex((msg) => msg.role !== "system")
+    if (firstTurn < 2) return msgs
+    return [msgs[0]!, ...msgs.slice(firstTurn), ...msgs.slice(1, firstTurn)]
   }
 
-  function relocateVolatileSystemToTail(
-    msgs: ModelMessage[],
-    model: ProviderModel,
-  ): { messages: ModelMessage[]; foldedVolatileTailMessage?: ModelMessage } {
+  function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
+    // Four breakpoints at most: stable header, final leading update (if
+    // present), and the last two conversation messages.
     let leadingSystemCount = 0
-    while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
-      leadingSystemCount++
-    }
-    if (leadingSystemCount < 2 || leadingSystemCount >= msgs.length) return { messages: msgs }
-    const conversation = msgs.slice(leadingSystemCount)
-    const lastConversation = conversation[conversation.length - 1]
-    if (!lastConversation || (lastConversation.role !== "user" && lastConversation.role !== "tool")) {
-      return { messages: msgs }
-    }
-    if (supportsTrailingSystemMessage(model)) {
-      return { messages: [msgs[0]!, ...conversation, ...msgs.slice(1, leadingSystemCount)] }
-    }
-    // Providers that reject non-leading `role: "system"` messages (DeepSeek,
-    // Google Gemini, Amazon Bedrock, OpenRouter, custom Anthropic proxies, and
-    // generic OpenAI-compatible endpoints) still get full conversation prefix
-    // KV caching by projecting volatile runtime blocks as a wire-only
-    // `<system-reminder>` on the tail `user` or text-bearing `tool-result`
-    // message without mutating persisted history or breaking `deepseek-reasoner`
-    // thinking-mode turn boundaries.
-    const volatileText = msgs
-      .slice(1, leadingSystemCount)
-      .map((entry) => (typeof entry.content === "string" ? entry.content.trim() : ""))
-      .filter(Boolean)
-      .join("\n\n")
-    if (!volatileText) {
-      return { messages: [msgs[0]!, ...conversation] }
-    }
-    const foldedTail = foldVolatileSystemIntoTailMessage(lastConversation, volatileText)
-    if (!foldedTail) return { messages: msgs }
-    return {
-      messages: [msgs[0]!, ...conversation.slice(0, -1), foldedTail],
-      foldedVolatileTailMessage: foldedTail,
-    }
-  }
-
-  function applyCaching(
-    msgs: ModelMessage[],
-    model: ProviderModel,
-    foldedVolatileTailMessage?: ModelMessage,
-  ): ModelMessage[] {
-    // Anthropic allows up to 4 cache_control breakpoints per request. Layout:
-    //   1. leadingSystem[0]  — session-stable prompt header at 1h TTL
-    //   2. leadingSystem[-1] — only when volatile system blocks stay leading
-    //                          (providers that reject mid-conversation system
-    //                          messages such as Bedrock or custom proxies),
-    //                          anchored at 5m TTL. When volatile system blocks
-    //                          are relocated to the request tail (either as a
-    //                          trailing system message or folded into the tail
-    //                          conversation message), skip caching that mutating
-    //                          tail so conversation breakpoints anchor strictly
-    //                          on immutable append-only history for the next turn.
-    //   3. immutableConversation[-2] — second-to-last immutable message at 5m
-    //   4. immutableConversation[-1] — last immutable message at 5m
-    let leadingSystemCount = 0
-    while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
-      leadingSystemCount++
-    }
+    while (msgs[leadingSystemCount]?.role === "system") leadingSystemCount++
     const stableSystem: ModelMessage | undefined = leadingSystemCount > 0 ? msgs[0] : undefined
     const leadingVolatileSystem: ModelMessage | undefined =
       leadingSystemCount > 1 ? msgs[leadingSystemCount - 1] : undefined
@@ -427,9 +314,7 @@ export namespace ProviderTransform {
       ...(stableSystem ? [stableSystem] : []),
       ...(leadingVolatileSystem ? [leadingVolatileSystem] : []),
     ]
-    const final = msgs
-      .filter((msg) => msg.role !== "system" && msg !== foldedVolatileTailMessage)
-      .slice(-2)
+    const final = msgs.filter((msg) => msg.role !== "system").slice(-2)
 
     const systemOptions = {
       anthropic: {
@@ -673,8 +558,7 @@ export namespace ProviderTransform {
     msgs = unsupportedParts(msgs, model)
     msgs = await inlineLocalAttachments(msgs)
     msgs = normalizeMessages(msgs, model)
-    const relocated = relocateVolatileSystemToTail(msgs, model)
-    msgs = relocated.messages
+    msgs = relocateVolatileSystemToTail(msgs, model)
     if (
       (model.providerID === "anthropic" ||
         model.api.id.includes("anthropic") ||
@@ -684,7 +568,7 @@ export namespace ProviderTransform {
         model.api.npm === "@ai-sdk/anthropic") &&
       model.api.npm !== "@ai-sdk/gateway"
     ) {
-      msgs = applyCaching(msgs, model, relocated.foldedVolatileTailMessage)
+      msgs = applyCaching(msgs, model)
     }
 
     // Remap providerOptions keys from stored providerID to expected SDK key
@@ -1264,6 +1148,7 @@ export namespace ProviderTransform {
     instructions: string | Array<{ role: "system"; content: string }> | undefined
     options: Record<string, any>
   } {
+    const { preferred_edit_tool: _editor, ...options } = input.options
     const nonEmptyParts = input.parts?.filter((part) => part.length > 0)
     const projectedInstructions: string | Array<{ role: "system"; content: string }> | undefined =
       nonEmptyParts && nonEmptyParts.length >= 2
@@ -1277,10 +1162,10 @@ export namespace ProviderTransform {
     if (model.providerID === "openai" && input.oauth) {
       return {
         instructions: projectedInstructions,
-        options: { ...input.options, instructions: OPENAI_OAUTH_BASE_INSTRUCTIONS },
+        options: { ...options, instructions: OPENAI_OAUTH_BASE_INSTRUCTIONS },
       }
     }
-    return { instructions: projectedInstructions ?? input.text, options: input.options }
+    return { instructions: projectedInstructions ?? input.text, options }
   }
 
   // Maps model ID prefix to provider slug used in providerOptions.

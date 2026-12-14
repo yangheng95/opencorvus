@@ -175,9 +175,15 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
             mcp: { browser: { enabled: false }, computer: { enabled: false } },
           })
 
-          for (const profileID of ["cli-minimal", "review-minimal"] as const) {
-            activeLabel = profileID
-            process.env.OPENCORVUS_RUNTIME_PROFILE = profileID
+        },
+      })
+      for (const profileID of ["cli-minimal", "review-minimal"] as const) {
+        await Instance.disposeAll()
+        activeLabel = profileID
+        process.env.OPENCORVUS_RUNTIME_PROFILE = profileID
+        await Instance.provide({
+          directory: project.path,
+          fn: async () => {
             const session = await Session.create({ kind: "assistant", title: `Profile ${profileID}` })
             await SessionPrompt.prompt({
               sessionID: session.id,
@@ -186,20 +192,11 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
               model: { providerID: "local-p4", modelID: "test-coder" },
               parts: [{ type: "text", text: "Hello" }],
             })
-          }
-
-          expect(capturedByProfile["cli-minimal"]).toEqual([
-            "bash",
-            "edit",
-            "glob",
-            "process",
-            "read",
-            "search_code",
-            "write",
-          ])
-          expect(capturedByProfile["review-minimal"]).toEqual(capturedByProfile["cli-minimal"])
-        },
-      })
+          },
+        })
+      }
+      expect(capturedByProfile["cli-minimal"]).toEqual(["bash", "edit", "glob", "process", "read", "search_code", "write"])
+      expect(capturedByProfile["review-minimal"]).toEqual(capturedByProfile["cli-minimal"])
     } finally {
       await server.stop(true)
     }

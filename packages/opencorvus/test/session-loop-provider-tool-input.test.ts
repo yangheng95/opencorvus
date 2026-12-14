@@ -203,7 +203,7 @@ describe("SessionLoop provider Tool execution input", () => {
             .filter((entry: { role: string }) => entry.role === "developer" || entry.role === "system")
             .map((entry: { content: string }) => entry.content)
           expect(instructions.join("\n")).toContain(
-            "Issue independent read-only calls (`read`, `glob`, `search_code`, `code_intel`, `webfetch`, `websearch`, or background `delegate_agent`) in parallel in a single response",
+            "Issue independent read-only calls (`read`, `glob`) in parallel",
           )
         },
       })

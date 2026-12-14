@@ -1,2 +1,2 @@
 Write UTF-8 text (`content`) or save verbatim project attachment bytes (`attachmentUrl` `/attachment/...`, new path only, `FileConflictError` if exists) to `filePath`.
-- Read existing files first via `read`; invalid UTF-8 returns `INVALID_TEXT_ENCODING`. Prefer `edit` over overwriting existing files.
+- Read existing files first via `read`; invalid UTF-8 returns `INVALID_TEXT_ENCODING`. Prefer the active incremental editor for existing files.

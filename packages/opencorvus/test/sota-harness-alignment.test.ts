@@ -166,7 +166,7 @@ describe("SOTA Harness Alignment Contracts", () => {
         expect(capturedPrompts[0]!.systemMessages).toHaveLength(1)
         expect(capturedPrompts[0]!.toolCount).toBeGreaterThan(0)
         expect(capturedPrompts[0]!.systemMessages[0]).toContain(
-          "Issue independent read-only calls (`read`, `glob`, `search_code`, `code_intel`, `webfetch`, `websearch`, or background `delegate_agent`) in parallel in a single response",
+          "Issue independent read-only calls (`read`, `glob`, `search_code`, `code_intel`, `webfetch`, `websearch`) in parallel",
         )
 
         // Step 2 (`isLastStep === true`): Byte-0 `tools` and `system[0]` both stay 100% byte-identical

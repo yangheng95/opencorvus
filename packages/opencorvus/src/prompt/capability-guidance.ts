@@ -76,9 +76,6 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
 
   // 3. Parallel read-only batching — intersects strictly with active permanent tools
   const parallelCandidates: string[] = PARALLEL_READ_TOOL_IDS.filter((id) => permanent.has(id)).map((id) => `\`${id}\``)
-  if (permanent.has("delegate_agent")) {
-    parallelCandidates.push("background `delegate_agent`")
-  }
   if (parallelCandidates.length >= 2) {
     sections.push({
       id: "parallel-reads",
@@ -116,7 +113,8 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   if (reachable.has("delegate_agent")) {
     const lines: string[] = [
       "# Session-local delegation",
-      "- Use `delegate_agent` for bounded parallel/isolated work (self-contained brief in request language; `fork_context: true` only when parent history is needed; `read_only: true` for research/review; `isolation: \"worktree\"` for concurrent edits). Manage async children via `background: true` and `wait`/`resume`/`cancel` (keeps worktree) or `action: \"discard\"` (deletes worktree). Children cannot delegate; verify and integrate results yourself.",
+      "- Delegate a self-contained brief with `delegate_agent`. Use `read_only: true` for research, `isolation: \"worktree\"` for independent edits. Shared workspaces allow edits by default. `background: true` only changes when the call returns.",
+      "- Fork context only when needed. Wait or resume by session ID. Cancel preserves work, `action: \"discard\"` deletes the worktree. Verify and integrate results yourself.",
     ]
     if (input.agentID === "work") {
       lines.push(

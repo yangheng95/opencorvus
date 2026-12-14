@@ -472,6 +472,8 @@ export function validateCapabilityCatalogSnapshot(raw: unknown): CapabilityCatal
   return canonical
 }
 
+export const EXACT_CAPABILITY_NAME_SCORE = 2
+
 function searchFields(descriptor: CapabilityDescriptorValue): DiscoverySearchField[] {
   return [
     { text: descriptor.name, weight: 1 },
@@ -571,7 +573,7 @@ export function projectCapabilityCatalogSearch(
         lowered === candidate.descriptor.ref.local_ref.toLowerCase() ||
         lowered === candidate.descriptor.name.toLowerCase()
       ) {
-        return [2]
+        return [EXACT_CAPABILITY_NAME_SCORE]
       }
       const score = scoreDiscoveryFields(needle, searchFields(candidate.descriptor))
       return score === undefined ? [] : [score]

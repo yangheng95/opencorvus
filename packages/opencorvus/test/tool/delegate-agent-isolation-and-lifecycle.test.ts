@@ -10,6 +10,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { hostGit } from "@/util/git"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -140,6 +141,7 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
     callID,
     abort: new AbortController().signal,
     messages: [],
+    executionSurface: Tool.executionSurface(["read", "write", "delegate_agent"], []),
     executionAuthority: {
       kind: "conversation" as const,
       sessionID: parentSessionID,
@@ -148,8 +150,7 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
     },
     extra: { model },
     metadata: () => {},
-    ask: async () => {},
-  } as any
+  } satisfies Tool.Context
 }
 
 describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel/Resume/Discard separation", () => {

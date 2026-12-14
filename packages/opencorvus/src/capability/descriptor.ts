@@ -278,7 +278,7 @@ export const CapabilitySearchInput = z
       .max(5)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
-    auto_reveal: z.boolean().optional().describe("Auto-activate matches (default true)"),
+    auto_reveal: z.boolean().optional().describe("true also activates fuzzy matches, false browses only. Default: exact names only."),
     limit: z.coerce.number().int().min(1).max(5).default(5),
   })
   .strict()

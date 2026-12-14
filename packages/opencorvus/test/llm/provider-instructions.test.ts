@@ -6,7 +6,7 @@ test("projects OpenAI OAuth instructions into developer prompt messages with min
   const prompt = ProviderTransform.instructionOptions(streamingModelMetadata, {
     text: "Use only the supplied evidence.",
     oauth: true,
-    options: { store: false, reasoningEffort: "low" },
+    options: { store: false, reasoningEffort: "low", preferred_edit_tool: "edit" },
   })
   expect(prompt).toEqual({
     instructions: "Use only the supplied evidence.",

@@ -141,7 +141,7 @@ afterEach(async () => {
 })
 
 describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Controlled PTC, Sandbox Escalation, and HarnessPort", () => {
-  test("Pillar 1A: ProviderTransform folds volatile system reminders into structured json and error-json tool outputs cleanly", async () => {
+  test("Pillar 1A: ProviderTransform preserves structured json and error-json tool outputs alongside system updates", async () => {
     const deepseekModel = makeFakeModel({
       providerID: "deepseek",
       apiId: "deepseek-reasoner",
@@ -149,7 +149,6 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
     })
     const stablePrefix = "STATIC_SYSTEM_BASELINE_V1"
     const volatileBody = "[Active Todo State]\n- [in_progress] step 1"
-    const expectedWrappedReminder = `<system-reminder>\n${volatileBody}\n</system-reminder>`
 
     const buildMessages = (toolOutput: { type: "json" | "error-json"; value: Record<string, unknown> }): ModelMessage[] => [
       { role: "system", content: stablePrefix },
@@ -172,28 +171,15 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
       },
     ]
 
-    const transformedOk = await ProviderTransform.message(
-      buildMessages({ type: "json", value: { ok: true, items: 3 } }),
-      deepseekModel,
-      {},
-    )
-    expect(transformedOk.filter((m) => m.role === "system")).toHaveLength(1)
-    expect(transformedOk[0]).toEqual({ role: "system", content: stablePrefix })
-    const lastOkTool = transformedOk.at(-1)!
-    expect(lastOkTool.role).toBe("tool")
-    const lastOkPart = (lastOkTool.content as Array<{ output: { type: string; value: string } }>)[0]!
-    expect(lastOkPart.output.type).toBe("text")
-    expect(lastOkPart.output.value).toBe(`{"ok":true,"items":3}\n\n${expectedWrappedReminder}`)
-
-    const transformedErr = await ProviderTransform.message(
-      buildMessages({ type: "error-json", value: { code: "E_PROBE", retryable: false } }),
-      deepseekModel,
-      {},
-    )
-    expect(transformedErr.filter((m) => m.role === "system")).toHaveLength(1)
-    const lastErrPart = (transformedErr.at(-1)!.content as Array<{ output: { type: string; value: string } }>)[0]!
-    expect(lastErrPart.output.type).toBe("error-text")
-    expect(lastErrPart.output.value).toBe(`{"code":"E_PROBE","retryable":false}\n\n${expectedWrappedReminder}`)
+    for (const type of ["json", "error-json"] as const) {
+      const input = buildMessages({ type, value: { progress: 6 } })
+      const transformed = await ProviderTransform.message(input, deepseekModel, {})
+      expect(transformed.map((message) => message.role)).toEqual(["system", "system", "user", "assistant", "tool"])
+      expect(transformed[1]?.content).toBe(volatileBody)
+      expect(transformed.at(-1)?.content).toMatchObject([
+        { type: "tool-result", output: { type, value: { progress: 6 } } },
+      ])
+    }
   })
 
   test("Pillar 1B: @skill directives accumulate monotonically across turns while freezing system[0] <available_skills> baseline", async () => {

@@ -60,7 +60,7 @@ const DelegateAgentParameters = z
     read_only: z
       .boolean()
       .optional()
-      .describe("Read-only child (no writes/shell)"),
+      .describe("Research only: disable writes and shell. Defaults to false on spawn. Resume preserves earlier restrictions."),
     fork_context: z
       .boolean()
       .optional()
@@ -68,7 +68,7 @@ const DelegateAgentParameters = z
     background: z
       .boolean()
       .optional()
-      .describe("Run asynchronously and return session_id immediately"),
+      .describe("Return session_id immediately. Scheduling only, with the same access and workspace."),
     wait_ms: z.coerce
       .number()
       .int()
@@ -85,7 +85,7 @@ const DelegateAgentParameters = z
     isolation: z
       .enum(["shared", "worktree"])
       .optional()
-      .describe("Workspace mode on spawn: 'shared' (default) or detached Git 'worktree'"),
+      .describe("Shared workspace by default. Choose worktree for isolated edits."),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -302,9 +302,10 @@ async function settleManagedSubagentRun(input: {
         session_id: registered.sessionID,
         status: "running",
         read_only: registered.readOnly,
+        isolation: input.worktreeDirectory ? "worktree" : "shared",
         ...(input.includeForkedFieldOnBackground ? { forked: registered.forked } : {}),
         ...(input.worktreeDirectory
-          ? { isolation: "worktree", worktree_path: input.worktreeDirectory }
+          ? { worktree_path: input.worktreeDirectory }
           : {}),
       }),
     }

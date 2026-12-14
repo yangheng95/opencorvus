@@ -156,7 +156,7 @@ describe("global KV prompt cache prefix architecture", () => {
     expect(transformed[transformed.length - 1]?.content).toBe("<session-state>step=2</session-state>")
   })
 
-  test("relocates volatile system to tail on Azure and official Anthropic and folds volatile system as wire-only <system-reminder> on Bedrock, Google, DeepSeek, and custom Anthropic proxies", async () => {
+  test("relocates volatile system on supported routes and preserves leading roles on strict routes", async () => {
     const baseMsgs: ModelMessage[] = [
       { role: "system", content: "STATIC_PREFIX" },
       { role: "system", content: "<session-state>step=3</session-state>" },
@@ -214,20 +214,9 @@ describe("global KV prompt cache prefix architecture", () => {
     expect((anthropicOut[3]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({ type: "ephemeral" })
     expect((anthropicOut[4]?.providerOptions as any)?.anthropic?.cacheControl).toBeUndefined()
 
-    // Providers rejecting non-leading system -> fold volatile system into tail user message as <system-reminder>,
-    // keeping a single immutable leading system[0] and byte-identical prior turns for full KV prefix caching.
     for (const strictModel of [anthropicProxy, bedrock, google, deepseek]) {
       const transformed = await ProviderTransform.message(baseMsgs, strictModel, {})
-      expect(transformed.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"])
-      expect(transformed[0]?.content).toBe("STATIC_PREFIX")
-      expect(transformed[1]?.content).toBe("Turn 1")
-      expect(transformed[2]?.content).toBe("Answer 1")
-      const tailText =
-        typeof transformed[3]?.content === "string"
-          ? transformed[3].content
-          : JSON.stringify(transformed[3]?.content)
-      expect(tailText).toContain("Turn 2")
-      expect(tailText).toContain("<system-reminder>\n<session-state>step=3</session-state>\n</system-reminder>")
+      expect(transformed.map(({ role, content }) => ({ role, content }))).toEqual(baseMsgs)
     }
 
     // Bare trailing assistant turn stays leading even on OpenAI/Azure to preserve role alternation

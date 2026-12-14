@@ -604,18 +604,8 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       [...CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS].sort(),
     )
 
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-5.4" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-6.2-sol" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-4.1-mini" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "openai/codex-mini" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "o3-mini" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "o4-mini" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-4o" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-oss-120b" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "claude-sonnet-4-5" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "deepseek-reasoner" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "gemini-3-pro" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "qwen3-coder" })).toBe("edit")
+    expect(preferredPrimaryEditToolForModel({ id: "team-model", api: { npm: "@ai-sdk/azure" } })).toBe("apply_patch")
+    expect(preferredPrimaryEditToolForModel({ id: "team-model", api: { npm: "@ai-sdk/deepseek" } })).toBe("edit")
 
     const assignment = AgentToolPool.assignment("coding")
     const codingPool = [...assignment.global, ...assignment.private]
@@ -631,7 +621,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     const gpt5Permanent = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
-      model: { id: "gpt-5.4", providerID: "openai" },
+      model: { id: "gpt-5.4", providerID: "openai", api: { npm: "@ai-sdk/openai" } },
       runtimeProfile: resolveRuntimeProfile("studio-full"),
     })
     const gpt5Names = gpt5Permanent.map((ref) => ref.local_ref)
@@ -664,16 +654,16 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     const gpt5WithoutApplyPatch = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool.filter((id) => id !== "apply_patch"),
-      model: { id: "gpt-5.4", providerID: "openai" },
+      model: { id: "gpt-5.4", providerID: "openai", api: { npm: "@ai-sdk/openai" } },
       runtimeProfile: resolveRuntimeProfile("studio-full"),
     }).map((ref) => ref.local_ref)
     expect(gpt5WithoutApplyPatch).toContain("edit")
 
-    // cli-minimal converges to 7 core primitives matching the model family.
+    // cli-minimal converges to 7 core primitives matching the adapter.
     const minimalGpt5 = routineToolRefs({
       harness: grants,
       visibleToolIDs: codingPool,
-      model: { id: "gpt-5.4", providerID: "openai" },
+      model: { id: "gpt-5.4", providerID: "openai", api: { npm: "@ai-sdk/openai" } },
       runtimeProfile: resolveRuntimeProfile("cli-minimal"),
     }).map((ref) => ref.local_ref)
     expect(minimalGpt5).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "edit").sort())

@@ -37,9 +37,9 @@ universal executable interface.
    `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`). When both `apply_patch` and
    `edit` are authorized and visible on a conversation surface,
    `preferredPrimaryEditToolForModel` selects one primary editor at Revision 0
-   (`apply_patch` for OpenAI GPT-4.1/5/6/Codex/o1/o3/o4 models excluding
-   `gpt-4o`/`gpt-4-turbo`/`oss`, `edit` for Claude/DeepSeek/Gemini/Qwen/all
-   other models) and places the secondary editor into zero-schema
+   using the explicit model option `preferred_edit_tool`, otherwise the adapter
+   (`apply_patch` on native OpenAI or Azure and `edit` elsewhere). The model
+   name is opaque. The preference stays local to the harness. The secondary editor uses
    `deferredRoutineToolNames` for 1-step reveal via `capability_search` (if the
    preferred editor is policy-disabled, the remaining authorized editor stays
    active). Under any `RuntimeProfile` whose declarative `toolSurface.mode` is
@@ -57,46 +57,30 @@ universal executable interface.
    `browser_act`, `browser_eval`, `computer_session`, `computer_discover`,
    `computer_observe`, `computer_act`, `publish_interactive_artifact`,
    `work_artifact_author`, `work_artifact_validate`, `work_artifact_deliver`,
-   secondary `panel_*`, `schedule`, `skill_market`,
-   `continuous_goal`, `mission_state`) to on-demand monotonic reveal via
+   secondary `panel_*`, `schedule`, `skill_market`, `mission_state`) to on-demand monotonic reveal via
    `capability_search` without reducing role grants (with native Browser Use and
    Computer Use additionally gated by `RuntimeProfileFeatures.{browserUse,computerUse}`
    and bridging read-only `browser_observe`, `computer_discover`, and
    `computer_observe` into read-only PTC `run_script`), while `routineToolPrompt`
    appends a single static, byte-stable, name-only list of deferred authorized
-   tool names (`deferredRoutineToolNames`) inside `system[0]` so the model
-   retains 100% recall without carrying dormant JSON schemas or breaking the
-   prefix KV Cache. Exact tool-name queries receive deterministic top rank in
-   `projectCapabilityCatalogSearch` for single-step activation. Skill/Mission
-   Skill behavior and external extensions retain their exact on-demand loading
-   contracts. Declared dispatch-stage interfaces also belong to their worker's
-   base.
-   `capability_search` discovers and activates specialist and extension
-   capabilities that are not already callable. On a later input in the same
-   primary conversation, a tool provider that still owns a live conversation
-   session may retain previously revealed registry tools. Only ordered names
-   from earlier search receipts for that conversation and role are candidates.
-   The same input occurrence must have a completed tool receipt for a connection
-   that the provider still owns. A new connection cannot revive tools used only
-   by a previously closed connection in the same conversation.
-   The role-default profile binds the selection once per input, after the
-   routine and skill definitions and before new reveals. Current grants,
-   profile exclusions, permissions and message switches still constrain each
-   rebuild. The registry supplies fresh definitions, included in base payload
-   accounting and active refs at revision zero. Earlier permissions, definitions
-   and revision chains do not transfer. Closing the last session removes that
-   provider's eligibility on the next input. The static on-demand name index
-   stays stable and instructs callers to use already declared tools directly.
+   tool names (`deferredRoutineToolNames`) inside `system[0]`. The role-default
+   conversation profile supplies the owner's continuous goal controls directly.
+   A delegated worker receives the owner's context without ownership controls.
+   Background delegation changes waiting behavior only. Research uses explicit
+   read-only access and independent edits can request an isolated worktree.
+   The script worker receives its exact bindings from the filtered active tool
+   surface. Its inventory and dispatch share those bindings.
+   Between inputs, prior search receipts from the same session and role in
+   the current compaction epoch retain activation order. Each candidate must
+   still be authorized, enabled, and materializable. Rebuilds measure current
+   definitions. Connection state and old permissions do not transfer.
    A caller-requested JSON-schema
    response can additionally use the existing reserved `StructuredOutput`
    response encoder; it is not a capability grant, effect, or permission
    occurrence, but its normalized Provider definition is included in the base
-   and total payload budget. Non-empty `capability_search` queries (when
-   `auto_reveal` is omitted or `true` and `exact_refs` is omitted) automatically
-   activate up to five matched visible, authorized, non-permanent extension
-   leaves in the same call within the active-ref and definition budgets;
-   browsing calls (`queries=[]` or `[""]`) or `auto_reveal: false` return
-   metadata only, and explicit `exact_refs` activate the named leaves directly.
+   and total payload budget. Exact names in `queries` activate matching leaves.
+   Fuzzy matches are candidates. Explicit `auto_reveal: true` also activates
+   fuzzy matches, `false` only browses, and `exact_refs` selects explicit leaves.
    Native `chat` and `work` conversations resolve Skill and MCP grants
    independently of `permission_mode` through per-domain policies
    (`primary_assistant_capabilities.<agent>.{skills,mcp_servers}` with
@@ -281,10 +265,12 @@ and stale contenders receive a typed conflict.
   response encoder remains outside the Harness but is counted in the immutable
   Provider base and total payload budget.
 - One search activates at most five exact leaves.
-- At most ten dynamically revealed leaf refs remain active.
-- Revealed extension definitions have an allowance of 32,000 normalized
-  characters and 8,000 estimated tokens. The immutable routine base is included
-  in total accounting but does not consume the extension allowance.
+- The session extension allowance covers carried and newly revealed tools
+  together. It is bounded by 64 active references, 160,000 normalized characters
+  and 40,000 estimated tokens. Individual extension leaves are bounded by
+  32,000 characters and 8,000 estimated tokens. Tool search reports
+  `tool_budget` for routine, carried, added and total definitions. The routine
+  surface counts toward the request budget only.
   Reveal admission uses the same exact permanent Registry identity/definition
   predicate as receipt reduction and reconstruction before applying the
   individual extension limit. An exact repeated base definition stays in the

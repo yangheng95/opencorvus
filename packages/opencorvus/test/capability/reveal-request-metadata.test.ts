@@ -145,6 +145,20 @@ async function executeSearch(
   return { params, options, result, completed, request, receipt }
 }
 
+test("name queries activate only the requested tool and fuzzy browsing preserves the inherited budget", async () => {
+  await using project = await memoryProject("exact-discovery")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const context = await occurrence()
+    const core = Object.keys(context.resolved.tools)
+    await executeSearch(context, "call_observe", ["browser_observe"], {})
+    const updated = await context.resolve()
+    expect(Object.keys(updated.tools)).toEqual([...core, "browser_observe"])
+    context.resolved = updated
+    await executeSearch(context, "call_browse", ["browser"], {})
+    expect(Object.keys((await context.resolve()).tools)).toEqual([...core, "browser_observe"])
+  } })
+}, 30_000)
+
 test("a live conversation monotonically carries forward revealed tools in activation order across inputs under current grants and switches", async () => {
   await using project = await memoryProject("live-conversation-projection")
   await Instance.provide({

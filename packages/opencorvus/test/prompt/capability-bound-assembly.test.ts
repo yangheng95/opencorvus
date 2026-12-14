@@ -262,10 +262,15 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
               computer: { enabled: false },
             },
           })
+        },
+      })
 
-          // 1. cli-minimal coding session: exactly 7 tools and matching headings
-          process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
-          currentLabel = "cli-minimal"
+      // A profile is bound when the project instance mounts its extensions.
+      await Instance.disposeAll()
+      process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
           const minimalSession = await Session.create({ kind: "assistant", title: "CLI minimal check" })
           await SessionPrompt.prompt({
             sessionID: minimalSession.id,
@@ -274,10 +279,14 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
             model: { providerID: "local-p3", modelID: "test-coder" },
             parts: [{ type: "text", text: "Say ok." }],
           })
-
-          // 2. studio-full work session: exclusive Work identity
-          process.env.OPENCORVUS_RUNTIME_PROFILE = "studio-full"
-          currentLabel = "work"
+        },
+      })
+      await Instance.disposeAll()
+      process.env.OPENCORVUS_RUNTIME_PROFILE = "studio-full"
+      currentLabel = "work"
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
           const workSession = await Session.create({ kind: "assistant", title: "Work prompt check" })
           await SessionPrompt.prompt({
             sessionID: workSession.id,

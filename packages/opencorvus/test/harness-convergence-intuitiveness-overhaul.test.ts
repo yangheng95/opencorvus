@@ -957,26 +957,15 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
     })
   }, 60_000)
 
-  test("Pillar 6B: preferredPrimaryEditToolForModel honors explicit options override, family field, and forward OpenAI versions", () => {
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-7-turbo" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-10-pro" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "o5-mini" })).toBe("apply_patch")
-    expect(preferredPrimaryEditToolForModel({ id: "custom-endpoint", family: "codex-next" })).toBe("apply_patch")
-    expect(
-      preferredPrimaryEditToolForModel({
-        id: "claude-sonnet-4-5",
-        options: { preferred_edit_tool: "apply_patch" },
-      }),
-    ).toBe("apply_patch")
-    expect(
-      preferredPrimaryEditToolForModel({
-        id: "gpt-5.3-codex",
-        options: { preferred_edit_tool: "edit" },
-      }),
-    ).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-4o" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "gpt-oss-120b" })).toBe("edit")
-    expect(preferredPrimaryEditToolForModel({ id: "deepseek-reasoner" })).toBe("edit")
+  test("Pillar 6B: editor choice follows adapter capability and explicit preferences across aliases", () => {
+    for (const id of ["custom-endpoint", "gpt-5.3-codex", "team/proxy"]) {
+      const native = { id, api: { npm: "@ai-sdk/openai" } }
+      const compatible = { id, api: { npm: "@ai-sdk/openai-compatible" } }
+      expect(preferredPrimaryEditToolForModel(native)).toBe("apply_patch")
+      expect(preferredPrimaryEditToolForModel(compatible)).toBe("edit")
+      expect(preferredPrimaryEditToolForModel({ ...native, options: { preferred_edit_tool: "edit" } })).toBe("edit")
+      expect(preferredPrimaryEditToolForModel({ ...compatible, options: { preferred_edit_tool: "apply_patch" } })).toBe("apply_patch")
+    }
   })
 
   test("Pillar 6C: shellCommandAnalysis extracts POSIX & PowerShell write-redirect targets and degraded-sandbox BashTool blocks protected/outside writes", async () => {

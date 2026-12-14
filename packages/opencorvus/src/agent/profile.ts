@@ -1,5 +1,6 @@
 import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
+import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
@@ -66,6 +67,7 @@ export type DelegatedSubagentProfileID = (typeof DELEGATED_SUBAGENT_PROFILE_IDS)
 
 const DELEGATED_BASE_DISABLED_TOOLS: readonly string[] = Object.freeze([
   "delegate_agent",
+  ...CONTINUOUS_GOAL_TOOL_IDS,
   ...PANEL_LEAF_TOOL_IDS,
   "schedule",
   "mission_state",

@@ -126,7 +126,7 @@ LLM.stream 请求 compaction_trigger，将真实返回的 native context 写入�
 
 ### 全 Provider KV Cache 易变系统投影与同前缀热缓存压缩
 
-- **跨 Provider 尾部投影（`src/provider/transform.ts`）**：对于仍须以派生 system 块投影的终态单步（`max-steps`）及 Task Orchestrator 实时任务视图（`runtime:orchestrator-*`），支持尾部 `role: "system"` 的 Provider（OpenAI、Azure、直连 `api.anthropic.com`）由 `relocateVolatileSystemToTail` 将 `system[1..]` 移至对话尾部；其余 Provider（DeepSeek、`@ai-sdk/openai-compatible`、Google Gemini、Amazon Bedrock、OpenRouter、自定义 Anthropic 代理）折叠进尾部消息，保持单条首部 `system[0]` 恒等。
+- **跨 Provider 尾部投影（`src/provider/transform.ts`）**：对于仍须以派生 system 块投影的终态单步（`max-steps`）及 Task Orchestrator 实时任务视图（`runtime:orchestrator-*`），支持尾部 `role: "system"` 的 Provider（OpenAI、Azure、直连 `api.anthropic.com`）由 `relocateVolatileSystemToTail` 将 `system[1..]` 移至对话尾部；其余 Provider 保持系统段在对话之前，保持用户正文和工具结果的角色、类型及内容。此处优先保障来源，即使系统段变化会缩短可复用前缀。
 - **持久化只追加运行时上下文（`src/session/runtime-context.ts`、`src/session/index.ts`、`src/session/system.ts`、`src/session/loop.ts`、`src/session/processor.ts`）**：
   - 对话级运行时上下文变化（跨午夜/跨时区 `calendar`、会话中途技能目录变化 `skills_catalog`、轮次中插真实用户输入 `continued_user_input`；历史 `skills_delta` 仅保留反序列化兼容读取）不再作为只发给模型的隐藏易变 system 块折叠，而是按变化一次持久化为真实、可见、只追加的 `TextPart { kind: "context", source: "system", metadata: { runtime_context: { version: 1, kind, snapshot } } }`（复用与 `local_file_context` 一致的协议原语与前端折叠披露渲染，UI、模型输入、Rollout 与压缩读取同一事实来源）。
   - 静态 `system[0]` 中的 `environment:calendar` 固定由 SQLite 不可变 `session.time.created` 推导；当新用户消息到达日历异于活跃历史最近一次日历（或单轮长工具执行跨越午夜落盘）时，原子追加一次 `<current_time_reminder>`；同日后续消息与后续步零重复、零尾消息改写，全 Provider 维持 100% 只追加 KV Cache 前缀命中，且跨压缩与跨重启均精确生效。

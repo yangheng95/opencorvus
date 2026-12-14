@@ -6,15 +6,12 @@ import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
 import { projectToolPartInTransaction } from "@/session/tool-part-facts"
-import { projectCapabilityCatalogSearch } from "./catalog"
+import { EXACT_CAPABILITY_NAME_SCORE, projectCapabilityCatalogSearch } from "./catalog"
 import { CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
 import type { LiveCapabilityCatalog } from "./catalog-binding"
 import { harnessGrantAllows, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import {
   assertCapabilityToolDefinitionBudget,
-  CAPABILITY_REVEAL_MAX_ACTIVE_CHARS,
-  CAPABILITY_REVEAL_MAX_ACTIVE_REFS,
-  CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS,
   CAPABILITY_REVEAL_MAX_RESULTS,
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
   ActivatedCapability,
@@ -421,8 +418,8 @@ export function createCapabilityRevealOwner(input: {
         const permanentNames = new Set(input.baseDefinition.providerNames)
         const activeKeys = new Set(prior.active.keys())
         for (const result of results) {
+          if (result.score !== EXACT_CAPABILITY_NAME_SCORE && params.auto_reveal !== true) continue
           if (activated.length >= CAPABILITY_REVEAL_MAX_RESULTS) break
-          if (activeKeys.size >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
           if (result.availability !== "visible") continue
           if (result.next_owner.kind === "open_settings" || result.next_owner.kind === "unavailable") continue
           const encoded = CapabilityRefCodec.encode(result.ref)
@@ -444,20 +441,14 @@ export function createCapabilityRevealOwner(input: {
           try {
             const activation = await materializeRequestedRef(result.ref)
             if (matchesPermanentBaseDefinition(input.baseDefinition, activation)) continue
-            const trial = reduceCapabilityRevealCandidate({
+            reduceCapabilityRevealCandidate({
               prior,
               activated: [...activated, activation],
             })
-            if (
-              trial.payloadChars - input.baseDefinition.payloadChars > CAPABILITY_REVEAL_MAX_ACTIVE_CHARS ||
-              trial.payloadTokens - input.baseDefinition.payloadTokens > CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS
-            ) {
-              continue
-            }
             activated.push(activation)
             activeKeys.add(encoded)
-          } catch {
-            continue
+          } catch (error) {
+            if (result.score === EXACT_CAPABILITY_NAME_SCORE) throw error
           }
         }
       } else {
@@ -488,6 +479,7 @@ export function createCapabilityRevealOwner(input: {
         active_refs: receipt.active_refs,
         active_payload_chars: receipt.active_payload_chars,
         active_payload_tokens: receipt.active_payload_tokens,
+        tool_budget: candidate.budget,
         visible_expert_squad_count: visibleExpertSquadCount,
         ...(missionAuthority ? { held_expert_squad_count: missionAuthority.heldExpertSquadCount } : {}),
         ...(productPillar ? { product_pillar: productPillar } : {}),
@@ -508,6 +500,7 @@ export function createCapabilityRevealOwner(input: {
         active_ref_count: receipt.active_refs.length,
         active_payload_chars: receipt.active_payload_chars,
         active_payload_tokens: receipt.active_payload_tokens,
+        tool_budget: candidate.budget,
         visible_expert_squad_count: visibleExpertSquadCount,
         ...(missionAuthority ? { held_expert_squad_count: missionAuthority.heldExpertSquadCount } : {}),
         ...(productPillar ? { product_pillar: productPillar } : {}),

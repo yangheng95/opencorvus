@@ -81,7 +81,7 @@ afterEach(async () => {
 })
 
 describe("SOTA Harness P0+P1 Overhaul", () => {
-  test("P0-1a: folds volatile system into tail tool-result and array user messages on DeepSeek, Gemini, Bedrock, OpenRouter, and Anthropic proxies without mutating prefix", async () => {
+  test("P0-1a: leading system roles preserve tool results and user content across adapters", async () => {
     const toolTailMsgs: ModelMessage[] = [
       { role: "system", content: "IMMUTABLE_SYSTEM_0" },
       { role: "system", content: "MAX_STEPS_REMINDER" },
@@ -113,29 +113,24 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
 
     for (const model of strictModels) {
       const transformed = await ProviderTransform.message(toolTailMsgs, model, {})
-      // Single leading system[0] + untouched user/assistant prefix + folded tool tail (no extra user turn breaking reasoning_content)
-      expect(transformed.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool"])
+      expect(transformed.map((m) => m.role)).toEqual(["system", "system", "user", "assistant", "tool"])
       expect(transformed[0]?.content).toBe("IMMUTABLE_SYSTEM_0")
-      expect(transformed[1]?.content).toBe("Inspect repo")
-      const toolPart = (transformed[3]?.content as Array<any>)[0]
-      expect(toolPart.output.type).toBe("text")
-      expect(toolPart.output.value).toContain("export const a = 1")
-      expect(toolPart.output.value).toContain("<system-reminder>\nMAX_STEPS_REMINDER\n</system-reminder>")
+      expect(transformed[1]?.content).toBe("MAX_STEPS_REMINDER")
+      expect(transformed[2]?.content).toBe("Inspect repo")
+      expect(transformed[4]?.content).toMatchObject([
+        { type: "tool-result", output: { type: "text", value: "export const a = 1" } },
+      ])
     }
 
-    // Verify array-content user tail also preserves existing parts and appends <system-reminder>
     const arrayUserMsgs: ModelMessage[] = [
       { role: "system", content: "IMMUTABLE_SYSTEM_0" },
       { role: "system", content: "LIVE_DELTA_1" },
       { role: "user", content: [{ type: "text", text: "First prompt" }] },
     ]
     const transformedUser = await ProviderTransform.message(arrayUserMsgs, strictModels[0]!, {})
-    expect(transformedUser.map((m) => m.role)).toEqual(["system", "user"])
-    expect(transformedUser[0]?.content).toBe("IMMUTABLE_SYSTEM_0")
-    expect(transformedUser[1]?.content).toEqual([
-      { type: "text", text: "First prompt" },
-      { type: "text", text: "\n\n<system-reminder>\nLIVE_DELTA_1\n</system-reminder>" },
-    ])
+    expect(transformedUser.map((m) => m.role)).toEqual(["system", "system", "user"])
+    expect(transformedUser[1]?.content).toBe("LIVE_DELTA_1")
+    expect(transformedUser[2]?.content).toEqual([{ type: "text", text: "First prompt" }])
   })
 
   test("P0-1a: dynamic capability_search reveal of memory/deferred tools keeps system[0] byte-identical across steps", async () => {

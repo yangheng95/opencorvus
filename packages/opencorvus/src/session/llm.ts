@@ -213,9 +213,12 @@ export namespace LLM {
       Auth.get(input.model.providerID),
     ])
 
+    const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
+    const toolKeys = Object.keys(tools)
+    const activeToolCount = toolKeys.length
     const system = input.systemPrecomposed
       ? [...input.system]
-      : await assembleRequestSystemPrompt({ ...input, agent, sessionID: input.sessionID })
+      : await assembleRequestSystemPrompt({ ...input, agent, capabilitySurface: { permanentToolIDs: toolKeys } })
 
     const header = system[0]
     await Plugin.trigger(
@@ -231,9 +234,6 @@ export namespace LLM {
       system.push(header, rest.join("\n"))
     }
 
-    const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
-    const toolKeys = Object.keys(tools)
-    const activeToolCount = toolKeys.length
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
     const base = input.small
