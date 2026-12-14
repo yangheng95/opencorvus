@@ -14,6 +14,8 @@ import { createInstanceState } from "../project/instance-state"
 import { Flag } from "@/flag/flag"
 import { Log } from "../util/log"
 import { Glob } from "../util/glob"
+import { Database, eq } from "../storage/db"
+import { SessionTable } from "./session.sql"
 import type { Message } from "./message"
 import { ConfigMarkdown } from "@/config/markdown"
 
@@ -25,26 +27,57 @@ function isEnoent(error: unknown) {
   return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "ENOENT"
 }
 
+async function findNamedFilesInDir(
+  dir: string,
+  filenames: readonly string[],
+  options?: { firstOnly?: boolean },
+): Promise<string[]> {
+  if (filenames.length === 0) return []
+  const lowerOrder = filenames.map((name) => name.toLowerCase())
+  const byLower = new Map<string, string[]>()
+  for (const lower of lowerOrder) {
+    if (!byLower.has(lower)) byLower.set(lower, [])
+  }
+
+  const entries = await readdir(dir, { withFileTypes: true }).catch((error) => {
+    if (isEnoent(error)) return undefined
+    throw error
+  })
+  if (!entries) return []
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    const bucket = byLower.get(entry.name.toLowerCase())
+    if (!bucket) continue
+    bucket.push(Filesystem.normalizePath(path.join(dir, entry.name)))
+  }
+
+  const result: string[] = []
+  for (let i = 0; i < filenames.length; i += 1) {
+    const bucket = byLower.get(lowerOrder[i]!)
+    if (!bucket || bucket.length === 0) continue
+    bucket.sort((a, b) => a.localeCompare(b))
+    // Preserve exact-case preference when multiple case variants coexist on case-sensitive filesystems.
+    const exactPath = Filesystem.normalizePath(path.join(dir, filenames[i]!))
+    const exactIndex = bucket.indexOf(exactPath)
+    if (exactIndex > 0) {
+      bucket.splice(exactIndex, 1)
+      bucket.unshift(exactPath)
+    }
+    if (options?.firstOnly) return [bucket[0]!]
+    result.push(...bucket)
+  }
+  return result
+}
+
 async function findNamedFiles(dir: string, filename: string): Promise<string[]> {
   const exact = path.join(dir, filename)
   if (await Filesystem.exists(exact)) return [Filesystem.normalizePath(exact)]
-  const lower = filename.toLowerCase()
-  const entries = await readdir(dir, { withFileTypes: true }).catch((error) => {
-    if (isEnoent(error)) return []
-    throw error
-  })
-  return entries
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase() === lower)
-    .map((entry) => Filesystem.normalizePath(path.join(dir, entry.name)))
-    .sort((a, b) => a.localeCompare(b))
+  return findNamedFilesInDir(dir, [filename])
 }
 
 async function findInstructionFilesInDir(dir: string, files = FILES): Promise<string[]> {
-  const result: string[] = []
-  for (const file of files) {
-    result.push(...(await findNamedFiles(dir, file)))
-  }
-  return result
+  return findNamedFilesInDir(dir, files)
 }
 
 function ancestorDirectoriesRootToLeaf(start: string, stop?: string): string[] {
@@ -125,16 +158,26 @@ export namespace InstructionPrompt {
   }
 
   function isClaimed(messageID: string, filepath: string) {
-    const claimed = state().claims.get(messageID)
+    const current = state()
+    const claimed = current.claims.get(messageID)
     if (!claimed) return false
+    current.claims.delete(messageID)
+    current.claims.set(messageID, claimed)
     return claimed.has(Filesystem.normalizeForCompare(filepath))
   }
 
   function claim(messageID: string, filepath: string) {
     const current = state()
     let claimed = current.claims.get(messageID)
-    if (!claimed) {
+    if (claimed) {
+      current.claims.delete(messageID)
+      current.claims.set(messageID, claimed)
+    } else {
       claimed = new Set()
+      if (current.claims.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
+        const oldest = current.claims.keys().next().value
+        if (oldest !== undefined) current.claims.delete(oldest)
+      }
       current.claims.set(messageID, claimed)
     }
     claimed.add(Filesystem.normalizeForCompare(filepath))
@@ -286,8 +329,15 @@ export namespace InstructionPrompt {
     }
   }
 
-  export async function system() {
-    const config = await EffectiveConfig.effective()
+  export async function system(sessionID?: string) {
+    const hasPersistedSession =
+      sessionID !== undefined &&
+      Boolean(
+        Database.use((db) =>
+          db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
+        ),
+      )
+    const config = await EffectiveConfig.effective(hasPersistedSession ? { sessionID } : undefined)
     const paths = await systemPaths(config)
 
     const visited = new Set<string>()
@@ -333,7 +383,7 @@ export namespace InstructionPrompt {
     }
 
     let loadPromise!: Promise<readonly string[]>
-    loadPromise = system().then(
+    loadPromise = system(sessionID).then(
       (loaded) => {
         if (current.pendingSessionSnapshots.get(sessionID) === loadPromise) {
           current.pendingSessionSnapshots.delete(sessionID)
@@ -374,10 +424,8 @@ export namespace InstructionPrompt {
   }
 
   export async function find(dir: string) {
-    for (const file of FILES) {
-      const matches = await findNamedFiles(dir, file)
-      if (matches[0]) return path.resolve(matches[0])
-    }
+    const matches = await findNamedFilesInDir(dir, FILES, { firstOnly: true })
+    return matches[0] ? path.resolve(matches[0]) : undefined
   }
 
   async function systemPathKeysForMessage(messageID: string): Promise<Set<string>> {

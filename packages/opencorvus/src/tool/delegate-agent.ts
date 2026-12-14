@@ -231,18 +231,19 @@ function subscribeLiveChildProgress(input: {
   let latestChildTool: string | undefined
   return SessionEventLog.subscribeWake(input.childSessionID, () => {
     try {
-      const events = SessionEventLog.list(input.childSessionID, { afterSeq: cursorSeq })
+      const events = SessionEventLog.list(input.childSessionID, {
+        afterSeq: cursorSeq,
+        kinds: ["tool_call"],
+      })
       if (events.length === 0) return
       let updated = false
       for (const ev of events) {
         if (ev.seq > cursorSeq) cursorSeq = ev.seq
-        if (ev.kind === "tool_call") {
-          childToolCalls += 1
-          if (typeof ev.payload.tool === "string" && ev.payload.tool) {
-            latestChildTool = ev.payload.tool
-          }
-          updated = true
+        childToolCalls += 1
+        if (typeof ev.payload.tool === "string" && ev.payload.tool) {
+          latestChildTool = ev.payload.tool
         }
+        updated = true
       }
       if (updated) {
         input.publishMetadata({
@@ -350,7 +351,7 @@ async function settleManagedSubagentRun(input: {
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
-    "Manage session-local child agents (`spawn` | `resume` | `wait` | `cancel` | `discard` | `list`). Supports `read_only`, `isolation: 'worktree'`, `fork_context`, `background`, and `model` override; `cancel` keeps worktree artifacts, `discard` removes an isolated worktree.",
+    "Manage session-local child agents (`spawn`|`resume`|`wait`|`cancel`|`discard`|`list`). Supports `read_only`, `isolation:'worktree'`, `fork_context`, `background`, `model`; `cancel` keeps worktree, `discard` deletes it.",
   parameters: DelegateAgentParameters,
   async execute(input, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)

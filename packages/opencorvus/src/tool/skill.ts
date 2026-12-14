@@ -15,22 +15,24 @@ import { scoreDiscoveryFields, type DiscoverySearchField } from "@/capability/fu
 
 const DEFAULT_SKILL_SEARCH_RESULT_LIMIT = 5
 const SAMPLED_SKILL_FILE_LIMIT = 10
+export const MAX_SAMPLED_SKILL_SCAN_LIMIT = 200
+const SKILL_SAMPLE_IGNORE_GLOBS = ["!.git/**", "!node_modules/**", "!.opencorvus/**"]
 
 export async function sampledSkillSupportingFilePaths(dir: string, signal?: AbortSignal) {
-  return Array.fromAsync(
-    Ripgrep.filesForHost({
-      cwd: dir,
-      follow: false,
-      hidden: true,
-      signal,
-    }),
-  ).then((entries) =>
-    entries
-      .map((file) => file.replaceAll("\\", "/"))
-      .filter((file) => file.toLowerCase() !== "skill.md")
-      .sort((a, b) => a.localeCompare(b))
-      .slice(0, SAMPLED_SKILL_FILE_LIMIT),
-  )
+  const entries: string[] = []
+  for await (const raw of Ripgrep.filesForHost({
+    cwd: dir,
+    glob: SKILL_SAMPLE_IGNORE_GLOBS,
+    follow: false,
+    hidden: true,
+    signal,
+  })) {
+    const file = raw.replaceAll("\\", "/")
+    if (file.toLowerCase() === "skill.md") continue
+    entries.push(file)
+    if (entries.length >= MAX_SAMPLED_SKILL_SCAN_LIMIT) break
+  }
+  return entries.sort((a, b) => a.localeCompare(b)).slice(0, SAMPLED_SKILL_FILE_LIMIT)
 }
 
 function filesystemSkillDirectory(location: string) {
@@ -59,7 +61,7 @@ async function resolveSupportingFile(dir: string, relativePath: string) {
   const target = path.join(dir, ...segments)
   let resolved: [string, string]
   try {
-    resolved = await Promise.all([fs.realpath(dir), fs.realpath(target)])
+    resolved = await Promise.all([Filesystem.realpath(dir), Filesystem.realpath(target)])
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       throw new Error(`Skill supporting file not found: ${relativePath}`, { cause: error })
@@ -86,10 +88,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const mounted = surface.skills
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
-    const description = [
-      `Load an exact ${input.label} via {"name":"<name>"} when the exact Skill name is already visible in the request, or read a bundled file via {"name","file"} (offset/column/limit; strict UTF-8 or BOM).`,
-      `Current agent: ${surface.agent}. Search via {"query":"<terms>"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list via {}.`,
-    ].join("\n")
+    const description = `Load an exact ${input.label} via {"name"} when the exact Skill name is already visible in the request, read bundled file via {"name","file"} (offset/column/limit), search via {"query"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}), or list via {}. Agent: ${surface.agent}.`
 
     const parameters = z
       .object({

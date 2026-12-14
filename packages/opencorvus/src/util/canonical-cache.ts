@@ -1,43 +1,61 @@
 import type { CanonicalDigestSource } from "@/util/canonical-digest"
 
-type Entry<T> = {
-  bytes: string
-  value: T
+const DEFAULT_MAX_CANONICAL_CACHE_ENTRIES = 256
+
+/** Length-prefixed injective composite key so hash collisions never alias distinct canonical bytes. */
+function canonicalCacheKey(source: CanonicalDigestSource): string {
+  return `${source.sha256.length}:${source.sha256}:${source.bytes}`
 }
 
-/** SHA-256 is an index only; canonical bytes remain the equality authority. */
+/**
+ * Bounded O(1) true-LRU cache keyed by canonical digest + exact bytes.
+ * SHA-256 acts as prefix framing while exact canonical bytes remain the equality authority.
+ */
 export class CanonicalCache<T> {
-  private readonly buckets = new Map<string, Entry<T>[]>()
+  private readonly entries = new Map<string, T>()
+  private readonly maxEntries: number
+
+  constructor(maxEntries = DEFAULT_MAX_CANONICAL_CACHE_ENTRIES) {
+    if (!Number.isInteger(maxEntries) || maxEntries < 1) {
+      throw new RangeError(`CanonicalCache maxEntries must be a positive integer, got ${maxEntries}`)
+    }
+    this.maxEntries = maxEntries
+  }
 
   get size(): number {
-    let count = 0
-    for (const bucket of this.buckets.values()) count += bucket.length
-    return count
+    return this.entries.size
   }
 
   get(source: CanonicalDigestSource): T | undefined {
-    return this.buckets.get(source.sha256)?.find((entry) => entry.bytes === source.bytes)?.value
+    const key = canonicalCacheKey(source)
+    if (!this.entries.has(key)) return undefined
+    const value = this.entries.get(key) as T
+    this.entries.delete(key)
+    this.entries.set(key, value)
+    return value
   }
 
   set(source: CanonicalDigestSource, value: T): void {
-    const bucket = this.buckets.get(source.sha256) ?? []
-    const existing = bucket.find((entry) => entry.bytes === source.bytes)
-    if (existing) existing.value = value
-    else bucket.push({ bytes: source.bytes, value })
-    this.buckets.set(source.sha256, bucket)
+    const key = canonicalCacheKey(source)
+    this.entries.delete(key)
+    this.entries.set(key, value)
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value
+      if (oldest === undefined) break
+      this.entries.delete(oldest)
+    }
   }
 
   delete(source: CanonicalDigestSource, value?: T): void {
-    const bucket = this.buckets.get(source.sha256)
-    if (!bucket) return
-    const retained = bucket.filter((entry) => entry.bytes !== source.bytes || (value !== undefined && entry.value !== value))
-    if (retained.length === 0) this.buckets.delete(source.sha256)
-    else this.buckets.set(source.sha256, retained)
+    const key = canonicalCacheKey(source)
+    if (!this.entries.has(key)) return
+    if (value !== undefined && this.entries.get(key) !== value) return
+    this.entries.delete(key)
   }
 
   clear(): number {
-    const detached = this.size
-    this.buckets.clear()
+    const detached = this.entries.size
+    this.entries.clear()
     return detached
   }
 }

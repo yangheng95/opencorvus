@@ -1,6 +1,7 @@
 import crypto from "node:crypto"
-import { type Tool as AITool } from "ai"
+import { type ModelMessage, type Tool as AITool } from "ai"
 import { Token } from "@/util/token"
+import { safeStringify } from "@/util/log-safety"
 import { RequestBudget } from "./request-budget"
 
 /**
@@ -103,11 +104,7 @@ function digest(value: string): string {
  * block whose size did not change, which is itself readable in the evidence.
  */
 function messageText(message: unknown): string {
-  try {
-    return JSON.stringify(message) ?? ""
-  } catch {
-    return ""
-  }
+  return safeStringify(message)
 }
 
 function messageRole(message: unknown): string {
@@ -148,9 +145,18 @@ export function fingerprintPromptComposition(input: {
   input.system.forEach((text, index) =>
     push("system", index, input.systemLabels?.[index] ?? `system[${index}]`, text ?? ""),
   )
-  input.messages.forEach((message, index) =>
-    push("message", index, `message[${index}]:${messageRole(message)}`, messageText(message)),
-  )
+  input.messages.forEach((message, index) => {
+    const serialized = messageText(message)
+    const mediaAware = RequestBudget.estimateModelMessagePayload([message as ModelMessage])
+    blocks.push({
+      kind: "message",
+      index,
+      label: `message[${index}]:${messageRole(message)}`,
+      chars: mediaAware.messagePayloadChars,
+      tokensEst: mediaAware.messagePayloadTokensEst + mediaAware.mediaTokensEst,
+      sha256: digest(serialized),
+    })
+  })
 
   const physicalSystem =
     input.physicalSystemText === undefined

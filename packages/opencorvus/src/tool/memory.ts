@@ -24,10 +24,10 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_read"),
-      recoveryListOffset: z.number().int().nonnegative().optional().describe("List offset"),
+      recoveryListOffset: z.coerce.number().int().nonnegative().optional().describe("List offset"),
       recoveryOccurrenceID: z.string().min(1).optional().describe("Occurrence ID"),
-      offset: z.number().int().nonnegative().optional().describe("UTF-16 offset"),
-      limit: z.number().int().min(1).max(4000).optional().describe("Page size (<=4000)"),
+      offset: z.coerce.number().int().nonnegative().optional().describe("UTF-16 offset"),
+      limit: z.coerce.number().int().min(1).max(4000).optional().describe("Page size (<=4000)"),
     }),
     z.object({
       action: z.literal("project_organize"),

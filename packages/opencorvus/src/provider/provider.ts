@@ -10,7 +10,6 @@ import { Auth } from "../auth"
 import { Env } from "../env"
 import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
-import { currentProjectDirectory } from "../project/instance-context"
 import { Flag } from "../flag/flag"
 import { iife } from "@/util/iife"
 import { entries } from "@/util/object"
@@ -142,16 +141,15 @@ export namespace Provider {
   }
 
   export function dedupeLoadIssues(issues: LoadIssue[]): LoadIssue[] {
-    return issues.filter(
-      (issue, index) =>
-        issues.findIndex(
-          (candidate) =>
-            candidate.phase === issue.phase &&
-            candidate.providerID === issue.providerID &&
-            candidate.modelID === issue.modelID &&
-            candidate.message === issue.message,
-        ) === index,
-    )
+    const seen = new Set<string>()
+    const deduped: LoadIssue[] = []
+    for (const issue of issues) {
+      const key = `${issue.phase}\0${issue.providerID ?? ""}\0${issue.modelID ?? ""}\0${issue.message}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      deduped.push(issue)
+    }
+    return deduped
   }
 
   export function mergeModelCost(
@@ -703,16 +701,24 @@ export namespace Provider {
     }
   }
 
-  const scopedStates = new Map<string, CanonicalCache<Promise<ProviderState>>>()
-  const globalScopedStates = new CanonicalCache<Promise<ProviderState>>()
-  const defaultStates = createInstanceState(() => new CanonicalCache<Promise<ProviderState>>(), undefined, "provider")
+  const scopedStates = createInstanceState(
+    () => new CanonicalCache<Promise<ProviderState>>(64),
+    async (cache) => {
+      cache.clear()
+    },
+    "provider-scoped",
+  )
+  const globalScopedStates = new CanonicalCache<Promise<ProviderState>>(128)
+  const defaultStates = createInstanceState(
+    () => new CanonicalCache<Promise<ProviderState>>(64),
+    async (cache) => {
+      cache.clear()
+    },
+    "provider",
+  )
 
-  function configStateSource(config: Config.Info, configAvailable = true) {
-    const snapshot = Config.Info.parse(config)
-    return {
-      snapshot,
-      source: canonicalDigestSource("opencorvus.provider.config-state.v2", { config: snapshot, configAvailable }),
-    }
+  function configStateSource(snapshot: Config.Info, configAvailable = true) {
+    return canonicalDigestSource("opencorvus.provider.config-state.v2", { config: snapshot, configAvailable })
   }
 
   function cachedState(
@@ -736,12 +742,9 @@ export namespace Provider {
     const snapshot = Config.Info.parse(config)
     const init = () => buildState(snapshot, { configAvailable })
     if (containsRuntimeCapability(snapshot)) return init()
-    const { source } = configStateSource(snapshot, configAvailable)
+    const source = configStateSource(snapshot, configAvailable)
     if (isDefault) return cachedState(defaultStates(), source, init)
-    const directory = currentProjectDirectory()
-    const states = scopedStates.get(directory) ?? new CanonicalCache<Promise<ProviderState>>()
-    scopedStates.set(directory, states)
-    return cachedState(states, source, init)
+    return cachedState(scopedStates(), source, init)
   }
 
   function globalBuildOptions(configAvailable = true) {
@@ -757,17 +760,17 @@ export namespace Provider {
     const snapshot = Config.Info.parse(config)
     const init = () => buildState(snapshot, globalBuildOptions(configAvailable))
     if (containsRuntimeCapability(snapshot)) return init()
-    const { source } = configStateSource(snapshot, configAvailable)
+    const source = configStateSource(snapshot, configAvailable)
     return cachedState(globalScopedStates, source, init)
   }
 
   export async function reset(): Promise<void> {
-    scopedStates.delete(currentProjectDirectory())
+    await scopedStates.reset()
     await defaultStates.reset()
   }
 
   export async function resetAll(): Promise<void> {
-    scopedStates.clear()
+    await scopedStates.resetAll()
     globalScopedStates.clear()
     await defaultStates.resetAll()
   }

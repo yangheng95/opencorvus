@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第十五轮根因治理（`Provider` 消除双次全量配置解析与跨实例泄漏、`InstructionPrompt` 单次 `readdir` 与有界 `claims`/`sessionID` 作用域、`SkillTool` 有界支持文件采样与 `Filesystem.realpath`、`DelegateAgentTool` SQL 下推子进度、`CanonicalCache` 真 LRU 与 `PromptComposition` 媒体安全指纹、跨模块原语统一及常驻提示词去重瘦身）与第十六轮深度审计方案](2026-12-14-harness-round15-provider-instruction-skill-delegate-composition-cache-prompt-fixes.md)
+
 - [Harness 第十四轮根因治理（`RunScriptTool` 周期内工具初始化缓存/去重校验/安全有界 IPC 与数字强转、`ListTool` Windows 路径分隔符与 $O(D)$ 树渲染、`SessionRuntimeContext` SQL 检查点下推、`SystemPrompt` 真 LRU 刷新与 `skills()` 瘦身、`ApplyPatchTool` Windows 路径归一及 `SessionContextDiagnostics` 零分配长度统计）与第十五轮深度审计方案](2026-12-14-harness-round14-runscript-ls-runtime-context-system-patch-diagnostics-fixes.md)
 
 - [Harness 第十三轮根因治理（`SessionSummary` 零工具水合索引快照范围、`SessionStatus` 有界真 LRU 回收与零序列化状态比较/轮次校验复用、`PermissionPolicyRules` 正则 LRU 缓存与单次规范路径解析、`WebFetch`/`WebSearch` 会话级有效配置 + `TurndownService` 复用与数字强转、`TodoStore` 分块查询、`SessionCompaction` `BigInt` 安全投影及剩余常驻工具描述瘦身）与第十四轮深度审计方案](2026-12-14-harness-round13-summary-status-policy-webfetch-todo-compaction-fixes.md)

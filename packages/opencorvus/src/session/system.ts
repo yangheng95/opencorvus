@@ -128,7 +128,7 @@ export namespace SystemPrompt {
     return [
       "## Response Language",
       "",
-      "Answer in the language used by the current request's authored instructions. Treat quoted source text, code, paths, commands, identifiers, API names, and runtime protocol scaffolding as content to preserve, not evidence that changes the response language. If the request explicitly asks for a response language, follow that request.",
+      "Reply in the language of the request's authored instructions (or explicitly requested language); ignore quoted code, paths, identifiers, and runtime scaffolding.",
     ].join("\n")
   }
 

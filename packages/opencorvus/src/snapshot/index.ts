@@ -780,7 +780,11 @@ export namespace Snapshot {
         .stat(target)
         .then(() => true)
         .catch(() => false)
-      if (targetExists) return
+      if (targetExists) {
+        lastWrittenExcludes.delete(target)
+        lastWrittenExcludes.set(target, merged)
+        return
+      }
     }
     await fs.mkdir(path.join(git, "info"), { recursive: true })
     const tmpTarget = `${target}.${process.pid}.${randomUUID()}.tmp`

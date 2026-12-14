@@ -336,7 +336,7 @@ export const RunScriptTool = Tool.define("run_script", {
   description: [
     "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()` for mounted `tools.<name>` bindings).",
     "Read-only by default (`allow_mutations: true` enables `apply_patch`, `edit`, `write`, `todo`, `memory` under PermissionAuthority/Sandbox).",
-    `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Max ${MAX_RPC_CALLS} host-tool calls per script.`,
+    `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Supports at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches.`,
   ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {

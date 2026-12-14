@@ -41,9 +41,9 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   if (presentFileTools.length > 0) {
     const lines: string[] = ["# File tools"]
     const discoveryParts: string[] = []
-    if (permanent.has("glob")) discoveryParts.push("`glob` for filename discovery")
-    if (permanent.has("search_code")) discoveryParts.push("`search_code` for content search")
-    if (permanent.has("read")) discoveryParts.push("`read` for exact file contents")
+    if (permanent.has("glob")) discoveryParts.push("`glob` (filenames)")
+    if (permanent.has("search_code")) discoveryParts.push("`search_code` (content)")
+    if (permanent.has("read")) discoveryParts.push("`read` (verbatim contents, paginate via `offset`/`limit`)")
     if (discoveryParts.length > 0) {
       lines.push(`- Use ${discoveryParts.join(", ")}.`)
     }
@@ -53,21 +53,15 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
     if (editors.length > 0 || hasWrite) {
       const editorPhrase =
         editors.length > 0 ? `Use ${editors.map((id) => `\`${id}\``).join(" or ")} for file modifications` : ""
-      const writePhrase = hasWrite ? "`write` for full-file creation or binary attachment materialization" : ""
+      const writePhrase = hasWrite ? "`write` for full-file creation/binary materialization" : ""
       const combined = [editorPhrase, writePhrase ? (editorPhrase ? `and ${writePhrase}` : `Use ${writePhrase}`) : ""]
         .filter(Boolean)
         .join(", ")
       if (hasBash) {
-        const readClause = permanent.has("read") ? "`read` instead of `cat`/`head`/`tail`, and " : ""
-        lines.push(
-          `- Prefer dedicated file tools over shell commands for file operations (${readClause}file edit/write tools instead of \`sed\`/\`awk\`/heredocs). ${combined}.`,
-        )
+        lines.push(`- Prefer dedicated file tools over shell commands for file operations. ${combined}.`)
       } else {
         lines.push(`- ${combined}.`)
       }
-    }
-    if (permanent.has("read")) {
-      lines.push("- For exact, verbatim contents, call `read` directly and paginate large files with `offset`/`limit`.")
     }
     sections.push({ id: "file-tools", text: lines.join("\n") })
   }
@@ -75,12 +69,8 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   // 2. Shell & process tools guidance
   if (permanent.has("bash") || permanent.has("process")) {
     const lines: string[] = ["# Shell and process execution"]
-    if (permanent.has("bash")) {
-      lines.push("- Reserve `bash` for system commands, builds, tests, and terminal operations.")
-    }
-    if (permanent.has("process")) {
-      lines.push("- Use `process` to inspect output from, interact with, or stop background processes started in this session.")
-    }
+    if (permanent.has("bash")) lines.push("- Reserve `bash` for builds, tests, and system commands.")
+    if (permanent.has("process")) lines.push("- Use `process` to inspect, interact with, or stop background processes.")
     sections.push({ id: "shell-tools", text: lines.join("\n") })
   }
 
@@ -94,7 +84,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
       id: "parallel-reads",
       text: [
         "# Parallel read-only calls",
-        `- Issue independent read-only calls (${parallelCandidates.join(", ")}) in parallel in a single response to minimize round-trips; wait for prerequisite results before dependent mutations.`,
+        `- Issue independent read-only calls (${parallelCandidates.join(", ")}) in parallel; wait before dependent mutations.`,
       ].join("\n"),
     })
   }
@@ -104,13 +94,10 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   if (webTools.length > 0) {
     const lines: string[] = [
       "# External evidence",
-      `- For time-sensitive or external questions, use the available web tools (${webTools.map((id) => `\`${id}\``).join(" and ")}) to retrieve current evidence before answering.`,
+      `- Use ${webTools.map((id) => `\`${id}\``).join(" and ")} for current/external evidence.${
+        reachable.has("webfetch") ? " Follow cross-host `webfetch` redirects with a fresh `webfetch` call." : ""
+      }`,
     ]
-    if (reachable.has("webfetch")) {
-      lines.push(
-        "- When using `webfetch` and it returns a redirect to a different host, immediately make a new `webfetch` request with the redirect URL.",
-      )
-    }
     sections.push({ id: "web-evidence", text: lines.join("\n") })
   }
 
@@ -120,7 +107,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
       id: "todo-management",
       text: [
         "# Turn task tracking",
-        "- Reserve `todo` for tracking multi-step work inside your current turn when the turn itself is complex, and mark items complete as soon as each step finishes. Skip `todo` for single-shot actions.",
+        "- Use `todo` only for complex multi-step turns and mark items complete promptly.",
       ].join("\n"),
     })
   }
@@ -129,9 +116,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   if (reachable.has("delegate_agent")) {
     const lines: string[] = [
       "# Session-local delegation",
-      "`delegate_agent` spawns a bounded child session for the current request (not Task Orchestrator `dispatch_agent` or durable Task workflow state). Use it when context isolation or parallelism helps (exploration, non-overlapping edits, review); keep small or tightly coupled changes in this session.",
-      "- Give fresh children a self-contained brief in the request's language (preserving exact code/paths/identifiers). Pass `fork_context: true` only when parent transcript context is needed; combine with `isolation: \"worktree\"` for isolated concurrent edits (never overlap writes in the shared workspace). Use `read_only: true` for parallel research/review.",
-      "- Use `background: true` for parallel children and manage lifecycle via `action: \"wait\"`, `action: \"resume\"`, `action: \"cancel\"` (keeps worktree/commits), or `action: \"discard\"` (removes worktree and uncommitted/unmerged changes). Children cannot delegate further; verify and integrate their results yourself, and never claim child state without tool evidence.",
+      "- Use `delegate_agent` for bounded parallel/isolated work (self-contained brief in request language; `fork_context: true` only when parent history is needed; `read_only: true` for research/review; `isolation: \"worktree\"` for concurrent edits). Manage async children via `background: true` and `wait`/`resume`/`cancel` (keeps worktree) or `action: \"discard\"` (deletes worktree). Children cannot delegate; verify and integrate results yourself.",
     ]
     if (input.agentID === "work") {
       lines.push(
