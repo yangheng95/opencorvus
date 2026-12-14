@@ -13,7 +13,6 @@ import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import type { Message } from "@/session/message"
 import { toolPayloadTexts } from "@/session/prompt-composition"
 import { RequestBudget } from "@/session/request-budget"
-import { SystemPrompt } from "@/session/system"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { CodeIntelTool } from "@/tool/code-intel"
 import { EditTool } from "@/tool/edit"
@@ -432,28 +431,5 @@ describe("Harness Round 6: RunScript Bounded/Abort, Edit Rollback, LSP Single-Fl
     expect(report.cacheHealth.stalledCacheSteps).toBe(0)
     expect(report.payloadChars.toolOutputChars).toBe(charsAfter)
     expect(report.topToolsByOutputChars[0]?.outputChars).toBe(charsAfter)
-  })
-
-  test("R6-8: SystemPrompt.sessionCalendar uses true LRU so active sessions survive >256 ephemeral sibling sessions", async () => {
-    await using project = await memoryProject("round6-system-lru")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const day1 = new Date("2026-12-01T10:00:00Z")
-        const day2 = new Date("2026-12-14T10:00:00Z")
-        const anchorSnapshot = SystemPrompt.sessionCalendar("ses_long_lived_anchor", day1)
-
-        // Create 200 ephemeral sessions, refresh anchor (LRU touch), then create 200 more (> 256 total).
-        for (let i = 0; i < 200; i += 1) {
-          SystemPrompt.sessionCalendar(`ses_ephemeral_a_${i}`, day2)
-        }
-        expect(SystemPrompt.sessionCalendar("ses_long_lived_anchor", day2)).toBe(anchorSnapshot)
-
-        for (let i = 0; i < 200; i += 1) {
-          SystemPrompt.sessionCalendar(`ses_ephemeral_b_${i}`, day2)
-        }
-        expect(SystemPrompt.sessionCalendar("ses_long_lived_anchor", day2)).toBe(anchorSnapshot)
-      },
-    })
   })
 })

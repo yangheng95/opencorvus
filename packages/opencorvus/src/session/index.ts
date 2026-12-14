@@ -932,8 +932,16 @@ export namespace Session {
           const remappedMicroCompactionReceipts: Record<string, unknown> = {}
           for (const ev of sourceEvents) {
             if (ev.kind !== "session_control") continue
-            if (ev.seq <= lastCopiedCompactionSeq || ev.seq >= nextUncopiedCompactionSeq) continue
             const controlKind = ev.payload.control_kind
+            // The initial calendar is shared by every compaction window.
+            if (controlKind === SessionRuntimeContext.CALENDAR_BASELINE) {
+              SessionEventLog.appendInTransaction(db, {
+                sessionID: session.id, kind: "session_control", refID: ev.ref_id,
+                payload: ev.payload, timeCreated: session.time.created,
+              })
+              continue
+            }
+            if (ev.seq <= lastCopiedCompactionSeq || ev.seq >= nextUncopiedCompactionSeq) continue
             if (controlKind === SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND) {
               latestSkillBaselines.set(ev.ref_id, ev)
             } else if (controlKind === "project_memory_baseline") {

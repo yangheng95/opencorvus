@@ -639,12 +639,14 @@ export namespace SessionEventLog {
   type EventFilter = {
     kinds?: readonly SessionEventKind[]
     controlKind?: string
+    refID?: string
     newestFirst?: boolean
     limit?: number
   }
 
   function readEvents(db: Database.TxOrDb, conditions: SQL[], filter: EventFilter) {
     if (filter.kinds?.length) conditions.push(inArray(SessionEventTable.kind, [...filter.kinds]))
+    if (filter.refID !== undefined) conditions.push(eq(SessionEventTable.ref_id, filter.refID))
     if (filter.controlKind !== undefined) {
       conditions.push(eq(sql`json_extract(${SessionEventTable.payload}, '$.control_kind')`, filter.controlKind))
     }
@@ -669,7 +671,7 @@ export namespace SessionEventLog {
   /** The boundary and matching events must share one SQLite statement snapshot. */
   export function listAfterLatestKind(
     sessionID: string,
-    options: EventFilter & { checkpointKind: SessionEventKind; refID?: string },
+    options: EventFilter & { checkpointKind: SessionEventKind },
   ): SessionEventRecord[] {
     return Database.use((db) => {
       const session = eq(SessionEventTable.session_id, sessionID)
@@ -678,7 +680,6 @@ export namespace SessionEventLog {
         .from(SessionEventTable)
         .where(and(session, eq(SessionEventTable.kind, options.checkpointKind)))
       const conditions = [session, gt(SessionEventTable.seq, checkpoint)]
-      if (options.refID !== undefined) conditions.push(eq(SessionEventTable.ref_id, options.refID))
       return readEvents(db, conditions, options)
     })
   }

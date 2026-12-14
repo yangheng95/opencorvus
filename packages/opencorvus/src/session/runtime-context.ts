@@ -24,6 +24,7 @@ function utcOffset(now: Date): string {
 }
 
 export namespace SessionRuntimeContext {
+  export const CALENDAR_BASELINE = "calendar_baseline"
   export const SKILL_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
 
   export function formatCalendar(now = new Date()): string {
@@ -31,10 +32,39 @@ export namespace SessionRuntimeContext {
     return `Today's date: ${now.toDateString()}\nLocal timezone: ${zone} (UTC${utcOffset(now)})`
   }
 
+  function savedCalendar(sessionID: string): string | undefined {
+    const [event] = SessionEventLog.list(sessionID, {
+      kinds: ["session_control"], controlKind: CALENDAR_BASELINE, refID: CALENDAR_BASELINE, limit: 1,
+    })
+    if (!event) return undefined
+    const snapshot = event.payload.snapshot
+    if (typeof snapshot !== "string" || !snapshot) throw new Error(`Invalid calendar baseline for ${sessionID}`)
+    return snapshot
+  }
+
+  /** The session timestamp has no zone. Freeze its first admitted rendering across restarts and checkpoints. */
+  export function calendarBaseline(sessionID: string, sessionCreatedAt: number) {
+    const saved = savedCalendar(sessionID)
+    if (saved) return { text: saved }
+    const text = formatCalendar(new Date(sessionCreatedAt))
+    return {
+      text,
+      commit(db: Database.TxOrDb) {
+        const existing = savedCalendar(sessionID)
+        if (existing === text) return
+        if (existing) throw new Error(`Calendar baseline changed before reply admission for ${sessionID}`)
+        SessionEventLog.appendInTransaction(db, {
+          sessionID, kind: "session_control", refID: CALENDAR_BASELINE,
+          payload: { control_kind: CALENDAR_BASELINE, snapshot: text },
+        })
+      },
+    }
+  }
+
   export function formatCalendarUpdateText(calendar: string): string {
     return [
       "<current_time_reminder>",
-      "Current date and timezone update (this session started on an earlier date):",
+      "Use this local date and timezone for the current request.",
       calendar,
       "</current_time_reminder>",
     ].join("\n")
@@ -401,8 +431,7 @@ export namespace SessionRuntimeContext {
 
   /**
    * Return the latest calendar snapshot visible to the model in the session's
-   * active (post-compaction) history, falling back to the immutable
-   * `session.time.created` baseline rendered in `system[0]`.
+   * active history, including the original calendar in `system[0]`.
    */
   export function latestActiveCalendarInTransaction(
     db: Database.TxOrDb,
@@ -442,7 +471,7 @@ export namespace SessionRuntimeContext {
       const parsed = RuntimeContextMetadataSchema.safeParse(JSON.parse(entry))
       if (parsed.success) return parsed.data.snapshot
     }
-    return formatCalendar(new Date(sessionCreatedAt))
+    return calendarBaseline(sessionID, sessionCreatedAt).text
   }
 
   export function pendingCalendarUpdate(

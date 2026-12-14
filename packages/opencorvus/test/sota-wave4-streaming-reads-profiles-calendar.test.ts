@@ -31,7 +31,7 @@ import { LLM } from "@/session/llm"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
-import { SystemPrompt } from "@/session/system"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { bindToolExecutionMode, ToolTurnExecutionCoordinator } from "@/tool/execution-mode"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -454,7 +454,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     })
   }, 30_000)
 
-  test("P1-2: sessionCalendarBaseline preserves deterministic system[0] across midnight and process restart while persisting live date updates once into history", async () => {
+  test("P1-2: the committed calendar preserves system[0] across midnight and database reopen while persisting live date updates once into history", async () => {
     await using project = await memoryProject("wave4-p1-2-calendar-blocks")
     await Instance.provide({
       directory: project.path,
@@ -463,29 +463,6 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         const day1Evening = new Date(2026, 11, 13, 22, 45, 0)
         const day2Morning = new Date(2026, 11, 14, 8, 5, 0)
         const createdAt = day1Morning.getTime()
-
-        const sameDayBaseline = SystemPrompt.sessionCalendarBaseline({
-          sessionID: "ses_p1_2_cal",
-          sessionCreatedAt: createdAt,
-          now: day1Evening,
-        })
-        expect(sameDayBaseline).toBe(SystemPrompt.calendar(day1Morning))
-
-        const afterMidnightBaseline = SystemPrompt.sessionCalendarBaseline({
-          sessionID: "ses_p1_2_cal",
-          sessionCreatedAt: createdAt,
-          now: day2Morning,
-        })
-        expect(afterMidnightBaseline).toBe(sameDayBaseline)
-
-        // Simulate full process restart (clearing all in-memory session snapshots).
-        SystemPrompt.clearSession("ses_p1_2_cal")
-        const afterRestartBaseline = SystemPrompt.sessionCalendarBaseline({
-          sessionID: "ses_p1_2_cal",
-          sessionCreatedAt: createdAt,
-          now: day2Morning,
-        })
-        expect(afterRestartBaseline).toBe(sameDayBaseline)
 
         // Real persisted session: Day 2 user message records one visible append-only calendar
         // context TextPart while `system[0]` stays 100% byte-identical across OpenAI and DeepSeek.
@@ -496,6 +473,14 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
           db.update(SessionTable).set({ time_created: createdAt }).where(eq(SessionTable.id, session.id)).run(),
         )
         const modelRef = { providerID: "deepseek", modelID: "deepseek-reasoner" }
+        const initial = SessionRuntimeContext.calendarBaseline(session.id, createdAt)
+        const sameDayBaseline = initial.text
+        expect(sameDayBaseline).toBe(SessionRuntimeContext.formatCalendar(day1Morning))
+        Database.immediateTransaction(db => initial.commit!(db))
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        const afterRestartBaseline = SessionRuntimeContext.calendarBaseline(session.id, createdAt).text
+        expect(afterRestartBaseline).toBe(sameDayBaseline)
         const day1UserID = Identifier.ascending("message")
         const day1Persisted = await Session.persistMessage({
           info: {
@@ -529,7 +514,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
           type: "text",
           kind: "context",
           source: "system",
-          text: expect.stringContaining(SystemPrompt.calendar(day2Morning)),
+          text: expect.stringContaining(SessionRuntimeContext.formatCalendar(day2Morning)),
         })
 
         // Subsequent message on Day 2 emits zero duplicate calendar context parts.
@@ -588,7 +573,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
             ? [deepseekWire[2].content]
             : []
         expect(day2WireTexts.join("\n")).toContain("<current_time_reminder>")
-        expect(day2WireTexts.join("\n")).toContain(SystemPrompt.calendar(day2Morning))
+        expect(day2WireTexts.join("\n")).toContain(SessionRuntimeContext.formatCalendar(day2Morning))
       },
     })
   })

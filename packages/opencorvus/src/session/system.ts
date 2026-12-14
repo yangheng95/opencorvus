@@ -39,8 +39,6 @@ function displayServer(): string | undefined {
 }
 
 export namespace SystemPrompt {
-  // Cache the environment and session-start calendar snapshots per session so
-  // multi-step turns and cross-midnight sessions preserve a single static system[0] prefix.
   const MAX_SESSION_ENV_SNAPSHOTS = 256
   const sessionEnvironmentState = createInstanceState(
     () => new Map<string, string>(),
@@ -123,14 +121,6 @@ export namespace SystemPrompt {
       .digest("hex")
   }
 
-  const sessionCalendarState = createInstanceState(
-    () => new Map<string, string>(),
-    async (snapshots) => {
-      snapshots.clear()
-    },
-    "session-system-calendar",
-  )
-
   function latestPrefixPayload(sessionID: string) {
     return SessionEventLog.listAfterLatestKind(sessionID, {
       checkpointKind: "compaction_checkpoint",
@@ -182,9 +172,6 @@ export namespace SystemPrompt {
         if (key.startsWith(prefix)) snapshots.delete(key)
       }
     }
-    for (const { state: calendars } of sessionCalendarState.inspectAll()) {
-      calendars.delete(sessionID)
-    }
     MemoryInjection.clearSession(sessionID)
     InstructionPrompt.clearSession(sessionID)
   }
@@ -214,51 +201,6 @@ export namespace SystemPrompt {
     const override = await resolveCoreHeaderOverride(opts?.sessionID)
     if (override) return [override]
     return [PROMPT_SYSTEM]
-  }
-
-  export function calendar(now = new Date()): string {
-    return SessionRuntimeContext.formatCalendar(now)
-  }
-
-  /**
-   * Session-frozen calendar snapshot when no persisted `sessionCreatedAt`
-   * timestamp is available.
-   */
-  export function sessionCalendar(sessionID?: string, now = new Date()): string {
-    if (!sessionID) return calendar(now)
-    const snapshots = sessionCalendarState()
-    const existing = snapshots.get(sessionID)
-    if (existing) {
-      // Refresh LRU position so active long-lived sessions are not evicted by short-lived subagents.
-      snapshots.delete(sessionID)
-      snapshots.set(sessionID, existing)
-      return existing
-    }
-    const rendered = calendar(now)
-    snapshots.set(sessionID, rendered)
-    if (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
-      const oldest = snapshots.keys().next().value
-      if (oldest !== undefined) snapshots.delete(oldest)
-    }
-    return rendered
-  }
-
-  /**
-   * Deterministic static `environment:calendar` baseline for `system[0]`,
-   * derived from persisted `sessionCreatedAt` so `system[0]` stays 100%
-   * byte-identical across midnight and across process restarts. Subsequent
-   * date/timezone changes are persisted as visible `runtime_context` history
-   * parts rather than wire-only volatile system blocks.
-   */
-  export function sessionCalendarBaseline(input?: {
-    sessionID?: string
-    sessionCreatedAt?: number
-    now?: Date
-  }): string {
-    if (typeof input?.sessionCreatedAt === "number" && Number.isFinite(input.sessionCreatedAt)) {
-      return calendar(new Date(input.sessionCreatedAt))
-    }
-    return sessionCalendar(input?.sessionID, input?.now ?? new Date())
   }
 
   export async function environment(model: Provider.Model, opts?: { sessionID?: string; config?: Config.Info }) {

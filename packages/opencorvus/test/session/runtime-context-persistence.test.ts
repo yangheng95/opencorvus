@@ -26,7 +26,6 @@ import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PartTable, SessionTable } from "@/session/session.sql"
-import { SystemPrompt } from "@/session/system"
 import { Database, eq, sql } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -219,11 +218,11 @@ describe("Persisted append-only runtime context", () => {
         expect(meta2).toEqual({
           version: 1,
           kind: "calendar",
-          snapshot: SystemPrompt.calendar(day2Morning),
+          snapshot: SessionRuntimeContext.formatCalendar(day2Morning),
         })
 
         // Simulate Step 1 wire payload on Day 2, then an assistant + tool step, then Step 2 wire payload on Day 2.
-        const system0 = SystemPrompt.sessionCalendarBaseline({ sessionCreatedAt: day1.getTime() })
+        const system0 = SessionRuntimeContext.calendarBaseline(session.id, day1.getTime()).text
         const step1Messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), deepseekModel)
         const step1Wire = await ProviderTransform.message(
           [{ role: "system", content: system0 }, ...step1Messages],
@@ -281,7 +280,7 @@ describe("Persisted append-only runtime context", () => {
           kind: "context",
           source: "system",
         })
-        expect((u3.parts[1] as Message.TextPart).text).toContain(SystemPrompt.calendar(day3Morning))
+        expect((u3.parts[1] as Message.TextPart).text).toContain(SessionRuntimeContext.formatCalendar(day3Morning))
       },
     })
   }, 30_000)
@@ -352,7 +351,7 @@ describe("Persisted append-only runtime context", () => {
           kind: "context",
           source: "system",
         })
-        expect((u2Post.parts[1] as Message.TextPart).text).toContain(SystemPrompt.calendar(day2T2))
+        expect((u2Post.parts[1] as Message.TextPart).text).toContain(SessionRuntimeContext.formatCalendar(day2T2))
 
         // Second compaction summary RETAINING u2Post via tail_start_id -> Day 2 calendar stays visible in active tail!
         const summary2ID = Identifier.ascending("message")
@@ -568,7 +567,7 @@ describe("Persisted append-only runtime context", () => {
               [RUNTIME_CONTEXT_METADATA_KEY]: {
                 version: 1,
                 kind: "calendar",
-                snapshot: SystemPrompt.calendar(new Date()),
+                snapshot: SessionRuntimeContext.formatCalendar(new Date()),
               },
             },
           })
@@ -599,7 +598,20 @@ describe("Persisted append-only runtime context", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Permission notice" })
+        const previousTZ = process.env.TZ
+        using restoreZone = { [Symbol.dispose]() {
+          if (previousTZ === undefined) delete process.env.TZ
+          else process.env.TZ = previousTZ
+        } }
+        process.env.TZ = "Asia/Shanghai"
+        const session = await Session.create({ kind: "assistant", title: "Permission notice" })
+        const sessionID = session.id
+        const prepared = () => SessionRuntimeContext.calendarBaseline(sessionID, session.time.created)
+        const concurrent = prepared()
+        const originalCalendar = concurrent.text
+        process.env.TZ = "Europe/Paris"
+        const conflicting = prepared()
+        process.env.TZ = "Asia/Shanghai"
         const filePath = path.join(project.path, "proof.txt")
         const target = { providerID: "notice", modelID: "runner" }
         const requests: { messages: { role: string; tool_call_id?: string; content: unknown }[] }[] = []
@@ -609,11 +621,7 @@ describe("Persisted append-only runtime context", () => {
           async fetch(request) {
             requests.push(await request.json())
             const first = requests.length === 1
-            if (first) {
-              // Move the baseline back only after the user input has been admitted.
-              Database.use(db => db.update(SessionTable).set({ time_created: Date.now() - 86_400_000 })
-                .where(eq(SessionTable.id, sessionID)).run())
-            }
+            if (first) process.env.TZ = "Europe/Paris"
             const delta = first
               ? { role: "assistant", tool_calls: [{
                   index: 0, id: callID, type: "function",
@@ -662,6 +670,9 @@ describe("Persisted append-only runtime context", () => {
           if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected completed write")
           return part
         }
+        Database.immediateTransaction(db => concurrent.commit!(db))
+        expect(() => Database.immediateTransaction(db => conflicting.commit!(db)))
+          .toThrow(`Calendar baseline changed before reply admission for ${sessionID}`)
         const written = await result(sessionID)
         const receipt = Database.use(db => completedToolExecutionResult(db, written))
         expect(receipt?.value).toMatchObject({ output: "Wrote file successfully." })
@@ -673,7 +684,15 @@ describe("Persisted append-only runtime context", () => {
         const replay = await Session.create({ kind: "assistant", title: "Notice replay" })
         SessionEventLog.importJsonl(replay.id, SessionEventLog.exportJsonl(sessionID))
         const fork = await Session.fork({ sessionID })
-        for (const id of [replay.id, fork.id]) expect((await result(id)).state).toMatchObject({ output })
+        const system = (i: number) => requests[i]?.messages.find(m => m.role === "system")?.content
+        expect(system(0)).toContain(originalCalendar)
+        expect(system(1)).toBe(system(0))
+        for (const copy of [session, replay, fork]) {
+          expect((await result(copy.id)).state).toMatchObject({ output })
+          expect(SessionRuntimeContext.calendarBaseline(copy.id, copy.time.created).text).toBe(originalCalendar)
+          const baselines = SessionEventLog.list(copy.id, { controlKind: SessionRuntimeContext.CALENDAR_BASELINE })
+          expect(baselines.map(event => event.payload.snapshot)).toEqual([originalCalendar])
+        }
       },
     })
   }, 60_000)

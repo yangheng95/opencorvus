@@ -6,6 +6,7 @@ import { CodexAuthPlugin } from "@/plugin/openai/codex"
 import { Instance } from "@/project/instance"
 import { ProviderTransform } from "@/provider/transform"
 import { LLM } from "@/session/llm"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SystemPrompt } from "@/session/system"
 import { MemoryInjection } from "@/memory/injection"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -244,9 +245,9 @@ describe("global KV prompt cache prefix architecture", () => {
         const day1 = new Date(2026, 11, 10, 23, 59, 0)
         const day2 = new Date(2026, 11, 11, 0, 5, 0)
         const envTurn1 = await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })
-        expect(SystemPrompt.calendar(day1)).toContain("Today's date: Thu Dec 10 2026")
+        expect(SessionRuntimeContext.formatCalendar(day1)).toContain("Today's date: Thu Dec 10 2026")
         const envTurn2 = await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })
-        expect(SystemPrompt.calendar(day2)).toContain("Today's date: Fri Dec 11 2026")
+        expect(SessionRuntimeContext.formatCalendar(day2)).toContain("Today's date: Fri Dec 11 2026")
         expect(envTurn1).toEqual(envTurn2)
 
         SystemPrompt.clearSession("ses_freeze_1")

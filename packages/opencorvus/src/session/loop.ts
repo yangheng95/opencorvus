@@ -901,6 +901,7 @@ export namespace SessionLoop {
             bindReservedProviderTool(tools, structuredOutput.name, structuredOutput.owner, structuredOutput.tool)
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
+          const calendar = SessionRuntimeContext.calendarBaseline(stepInput.sessionID, input.session.time.created)
           let pendingSkillBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMemoryBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingRuntimeContextParts: Message.TextPart[] = []
@@ -909,6 +910,7 @@ export namespace SessionLoop {
             if (turnAdmitted) return
             stepInput.abort.throwIfAborted()
             await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
+              calendar.commit?.(db)
               pendingMemoryBaselineCommit?.(db)
               pendingSkillBaselineCommit?.(db)
               settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
@@ -951,10 +953,6 @@ export namespace SessionLoop {
               const environmentSystem = await SystemPrompt.environment(input.model, {
                 config,
                 sessionID: stepInput.sessionID,
-              })
-              const calendarBaseline = SystemPrompt.sessionCalendarBaseline({
-                sessionID: stepInput.sessionID,
-                sessionCreatedAt: input.session.time.created,
               })
 
               const { permanentRefs, visibleToolIDs } = routineSurfaceForResolvedTools(tools)
@@ -1124,7 +1122,7 @@ export namespace SessionLoop {
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
-                { label: "environment:calendar", text: calendarBaseline },
+                { label: "environment:calendar", text: calendar.text },
                 ...(routineSystem ? [{ label: "routine-capabilities", text: routineSystem }] : []),
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),

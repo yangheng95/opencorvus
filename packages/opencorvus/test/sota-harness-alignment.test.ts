@@ -21,7 +21,6 @@ import { SessionLoop } from "@/session/loop"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionStatus } from "@/session/status"
-import { SystemPrompt } from "@/session/system"
 import { TodoStore } from "@/session/todo-store"
 import { BashTool } from "@/tool/bash"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
@@ -62,22 +61,11 @@ async function configureSynthesis(steps: number) {
 }
 
 describe("SOTA Harness Alignment Contracts", () => {
-  test("Wave 1: SystemPrompt.sessionCalendar freezes across midnight and SessionLoop preserves single static system[0] through maxSteps final synthesis", async () => {
+  test("Wave 1: SessionLoop preserves single static system[0] through maxSteps final synthesis", async () => {
     await using project = await memoryProject("sota-wave1-kv-prefix")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const beforeMidnight = new Date(2026, 11, 12, 23, 59, 0)
-        const afterMidnight = new Date(2026, 11, 13, 0, 5, 0)
-        const snap1 = SystemPrompt.sessionCalendar("ses_cal_1", beforeMidnight)
-        const snap2 = SystemPrompt.sessionCalendar("ses_cal_1", afterMidnight)
-        expect(snap1).toBe(snap2)
-        expect(snap1).toContain("Sat Dec 12 2026")
-
-        SystemPrompt.clearSession("ses_cal_1")
-        const refreshed = SystemPrompt.sessionCalendar("ses_cal_1", afterMidnight)
-        expect(refreshed).toContain("Sun Dec 13 2026")
-
         // Verify real 2-step turn (`steps: 2` -> step 2 is `isLastStep === true`) on @ai-sdk/openai
         // keeps `system[0]` byte-for-byte identical between step 1 and final synthesis step 2.
         const ref = await configureSynthesis(2)
