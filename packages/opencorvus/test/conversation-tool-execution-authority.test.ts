@@ -1,6 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { conversationAuthority } from "./fixture/conversation-authority"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
@@ -38,11 +40,7 @@ async function conversationContext(): Promise<Tool.Context> {
     agent: "coding",
     abort: new AbortController().signal,
     messages: [],
-    executionAuthority: await resolveSessionExecutionAuthority({
-      sessionID: session.id,
-      projectID: Instance.project.id,
-      expected: { kind: "conversation" },
-    }),
+    executionAuthority: await conversationAuthority(session.id),
     executionSurface: Tool.executionSurface(
       ["write", "edit", "apply_patch", "read", "glob", "search_code", "list", "bash", "webfetch", "code_intel"],
       [],
@@ -52,7 +50,7 @@ async function conversationContext(): Promise<Tool.Context> {
 }
 
 describe("conversation Tool execution authority", () => {
-  test("session-bound tools report the deleted session when replaying a previously valid context", async () => {
+  test.each(["physically_deleted", "tombstoned"] as const)("a %s session reports its identity on resolution and replay", async (status) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -62,9 +60,25 @@ describe("conversation Tool execution authority", () => {
         const [write, edit, patch, shell, intel] = await Promise.all([
           WriteTool.init(), EditTool.init(), ApplyPatchTool.init(), BashTool.init(), CodeIntelTool.init(),
         ])
-        const deletion = await EngineService.deleteSession(sessionID, { projectID: Instance.project.id })
-        expect(deletion).toMatchObject({ status: "physically_deleted", sessionID })
+        const projectID = Instance.project.id
+        const source = path.join(project.path, "source.txt")
+        await fs.writeFile(source, "owned sample\n")
+        if (status === "tombstoned") {
+          await Session.mergeMetadata({ sessionID, patch: { globalChatStart: { requestID: "retained-tool-context" } } })
+        }
+        const original = await Session.getInProject({ sessionID, projectID })
+        const deletion = await EngineService.deleteSession(sessionID, { projectID })
+        expect(deletion).toMatchObject({ status, sessionID, sessionHistoryRetained: status === "tombstoned" })
         const missing = { name: "NotFoundError", data: { message: `Session not found: ${sessionID}` } }
+        const owner = { sessionID, projectID, expected: { kind: "conversation" as const } }
+        await expect(resolveSessionExecutionAuthority(owner)).rejects.toMatchObject(missing)
+        await expect(resolveSessionExecutionAuthority({ ...owner, pendingSession: original })).rejects.toMatchObject(missing)
+        const read = await ReadTool.init()
+        await expect(read.execute({ filePath: source }, context)).rejects.toMatchObject(missing)
+        await expect(read.execute({ files: [source] }, context)).rejects.toMatchObject(missing)
+        await expect((await GlobTool.init()).execute({ pattern: "*.txt" }, context)).rejects.toMatchObject(missing)
+        await expect((await ListTool.init()).execute({ path: project.path }, context)).rejects.toMatchObject(missing)
+        await expect((await SearchCodeTool.init()).execute({ pattern: "owned", path: source }, context)).rejects.toMatchObject(missing)
         const filePath = path.join(project.path, "sample.txt")
         await expect(write.execute({ filePath, content: "sample" }, context)).rejects.toMatchObject(missing)
         await expect(edit.execute({ filePath, oldString: "", newString: "sample" }, context)).rejects.toMatchObject(missing)
@@ -73,6 +87,34 @@ describe("conversation Tool execution authority", () => {
         await expect(shell.execute({ command: "echo sample", description: "Print sample" }, context)).rejects.toMatchObject(missing)
         await expect(intel.execute({ action: "workspace_symbols", query: "sample" }, context)).rejects.toMatchObject(missing)
         await expect(executeWebFetch({ url: "http://127.0.0.1:1/sample", format: "text" }, context)).rejects.toMatchObject(missing)
+      },
+    })
+  }, 30_000)
+
+  test("a bound read belongs to its issuing session and project", async () => {
+    await using first = await memoryProject("origin")
+    await using second = await memoryProject("peer")
+    const read = await ReadTool.init()
+    const args = { filePath: "owned.txt" }
+    const mismatch = "Tool execution authority does not match the current Session and Project."
+    for (const [directory, text] of [[first.path, "first"], [second.path, "second"]] as const) {
+      await fs.writeFile(path.join(directory, args.filePath), text)
+    }
+    const issued = await Instance.provide({
+      directory: first.path,
+      fn: async () => {
+        const context = await conversationContext()
+        const peer = await conversationContext()
+        await expect(read.execute(args, { ...context, sessionID: peer.sessionID })).rejects.toThrow(mismatch)
+        expect((await read.execute(args, context)).output).toContain("1: first")
+        return context
+      },
+    })
+    await Instance.provide({
+      directory: second.path,
+      fn: async () => {
+        await expect(read.execute(args, issued)).rejects.toThrow(mismatch)
+        expect((await read.execute(args, await conversationContext())).output).toContain("1: second")
       },
     })
   }, 30_000)
@@ -112,18 +154,24 @@ describe("conversation Tool execution authority", () => {
             timeCreated: now,
           }),
         })
-        const workerSession = await Session.create({
+        const workerSession = await Session.prepareNext({
+          directory: project.path,
           kind: "assistant",
           title: "Task authority bootstrap worker",
           parentID: taskSession.id,
         })
+        const file = path.join(project.path, "worker-input.txt")
+        await fs.writeFile(file, "Pending worker input\n")
         const prompt = {
           sessionID: workerSession.id,
           messageID: Identifier.ascending("message"),
           author: "orchestrator",
           agent: "coding",
           model: { providerID: "test", modelID: "task-bootstrap-model" },
-          parts: [{ type: "text" as const, text: "Materialize the Task-owned bootstrap occurrence." }],
+          parts: [
+            { type: "text" as const, text: "Materialize the Task-owned bootstrap occurrence." },
+            { type: "file" as const, mime: "text/plain", filename: "worker-input.txt", url: pathToFileURL(file).href },
+          ],
         }
         const config = await Config.get()
         const runtime = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config }))
@@ -134,14 +182,16 @@ describe("conversation Tool execution authority", () => {
           identity: { agentID: "coding", baseRole: "coding", runtime },
           modelPreflight: { model: prompt.model },
         })
+        const expected = { kind: "task" as const, taskID }
+        const materialized = await materializeUserMessage(prompt, {
+          prepared,
+          executionAuthorityResolution: { expected, pendingSession: workerSession },
+        })
+        Session.persistPreparedNext(workerSession)
         const executionAuthority = await resolveSessionExecutionAuthority({
           sessionID: workerSession.id,
           projectID: Instance.project.id,
-          expected: { kind: "task", taskID },
-        })
-        const materialized = await materializeUserMessage(prompt, {
-          prepared,
-          executionAuthorityResolution: { expected: { kind: "task", taskID } },
+          expected,
         })
 
         expect({
@@ -178,6 +228,9 @@ describe("conversation Tool execution authority", () => {
               sessionID: workerSession.id,
               messageID: prompt.messageID,
             },
+            { type: "text", text: expect.stringContaining(path.basename(file)), sessionID: workerSession.id, messageID: prompt.messageID },
+            { type: "text", text: expect.stringContaining("1: Pending worker input"), sessionID: workerSession.id, messageID: prompt.messageID },
+            { type: "file" },
           ],
         })
       },

@@ -31,6 +31,14 @@ mounted Skill metadata, `SKILL.md` instructions, and bundled supporting files, s
 and `CapabilityRules` remain enforced. External non-builtin Tools named `skill` or
 `mission_skill` retain their own provider authorization.
 
+Execution authority is issued from live Session ancestry. A prepared Task worker
+can read its input before the worker row is committed, using its verified parent
+lineage. A recorded `session.deleted` retires the identity for both pending and
+persisted Sessions, including those with retained history. When a built-in Tool
+receives execution authority, it checks the Session and current Project against
+that authority and rechecks the deletion fact before executing. History and
+cleanup operations keep their own access to retained records.
+
 At invocation, `write`, `edit`, `apply_patch` and `bash` resolve the live Session in
 the executing Project. File targets and move destinations are checked individually
 against that invocation's build directory and sandbox policy. Post-edit diagnostics

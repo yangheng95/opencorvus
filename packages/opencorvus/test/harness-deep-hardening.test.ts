@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -555,7 +556,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
           messages: [],
           metadata: () => {},
           ask: async () => {},
-          executionAuthority: { kind: "conversation", directory: project.path },
+          executionAuthority: await conversationAuthority(session.id),
           extra: {},
         } as unknown as Tool.Context
 

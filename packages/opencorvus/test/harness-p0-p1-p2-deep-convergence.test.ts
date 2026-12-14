@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -86,7 +87,7 @@ function mockModel(contextLimit = 4_000) {
   } as any
 }
 
-function makeToolCtx(sessionID: string, toolNames: string[]) {
+async function makeToolCtx(sessionID: string, toolNames: string[]) {
   return {
     sessionID,
     messageID: Identifier.ascending("message"),
@@ -94,7 +95,7 @@ function makeToolCtx(sessionID: string, toolNames: string[]) {
     agent: "coding",
     abort: AbortSignal.timeout(30_000),
     messages: [],
-    executionAuthority: { kind: "conversation" as const, sessionID },
+    executionAuthority: await conversationAuthority(sessionID),
     executionSurface: Tool.executionSurface(toolNames, []),
     metadata() {},
   }
@@ -545,7 +546,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
 
         const applyPatch = await ApplyPatchTool.init()
         const readTool = await ReadTool.init()
-        const ctx = makeToolCtx(session.id, ["read", "apply_patch"])
+        const ctx = await makeToolCtx(session.id, ["read", "apply_patch"])
 
         // 1. Unread update fails closed with FileTime read-before-edit error.
         const updatePatch = [
@@ -815,7 +816,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
             sandbox: { mode: "read-only", allow_network: false },
           })
           const bash = await BashTool.init()
-          const bashCtx = makeToolCtx(session.id, ["bash"])
+          const bashCtx = await makeToolCtx(session.id, ["bash"])
 
           const command = "Get-Content -Encoding UTF8 -LiteralPath readonly-probe.txt"
           const native = path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")

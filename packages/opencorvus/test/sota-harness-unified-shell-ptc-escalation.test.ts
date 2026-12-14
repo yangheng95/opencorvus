@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -306,6 +307,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
       directory: dir,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Unified Persistent Shell" })
+        const executionAuthority = await conversationAuthority(session.id)
         const preferredShell = Shell.preferred()
         const flavor = detectPersistentShellFlavor(preferredShell)
         expect(flavor === "powershell" || flavor === "posix").toBe(true)
@@ -323,7 +325,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
           abort: new AbortController().signal,
           callID,
           messages: [],
-          executionAuthority: { kind: "standalone", sessionID: session.id },
+          executionAuthority,
           executionSurface,
           metadata: () => {},
         })
@@ -460,6 +462,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
       directory: dir,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "PTC Controlled Mutations" })
+        const executionAuthority = await conversationAuthority(session.id)
         const runScript = await RunScriptTool.init()
         const fullSurface = Tool.executionSurface(
           CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
@@ -472,7 +475,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
           abort: new AbortController().signal,
           callID,
           messages: [],
-          executionAuthority: { kind: "standalone", sessionID: session.id },
+          executionAuthority,
           executionSurface: surface,
           metadata: () => {},
         })
@@ -566,6 +569,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
       directory: dir,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Sandbox Escalation Approval" })
+        const executionAuthority = await conversationAuthority(session.id)
 
         // Missing justification fails immediately during permission descriptor building
         await expect(
@@ -654,7 +658,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
               abort: new AbortController().signal,
               callID,
               messages: [],
-              executionAuthority: { kind: "standalone", sessionID: session.id },
+              executionAuthority,
               executionSurface,
               metadata: () => {},
             }),

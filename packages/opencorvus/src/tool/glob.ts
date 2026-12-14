@@ -52,7 +52,7 @@ export const GlobTool = Tool.define("glob", {
     // / path.resolve / fs.stat see it.
     if (process.platform === "win32") search = Filesystem.windowsPath(search)
     search = path.isAbsolute(search) ? search : path.resolve(Instance.directory, search)
-    await assertExternalDirectory(ctx, search, { kind: "directory" })
+    await assertExternalDirectory(ctx, search)
 
     const candidates: string[] = []
     const seenPaths = new Set<string>()

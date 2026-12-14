@@ -311,11 +311,8 @@ export const ReadTool = Tool.define("read", {
           filepath = path.resolve(Instance.directory, filepath)
         }
         await assertBatchWorkspaceContained(filepath)
+        await assertExternalDirectory(ctx, filepath)
         const stat = await taskFileStatOrMissing(() => fsAdapter.stat(filepath))
-        await assertExternalDirectory(ctx, filepath, {
-          bypass: Boolean(ctx.extra?.["bypassCwdCheck"]),
-          kind: stat?.isDirectory() ? "directory" : "file",
-        })
         if (!stat) {
           throw new File.EntryNotFoundError({
             path: filepath,
@@ -452,12 +449,8 @@ export const ReadTool = Tool.define("read", {
     let title = path.relative(Instance.worktree, filepath)
 
     const files = executionFiles(ctx)
+    await assertExternalDirectory(ctx, filepath)
     const stat = await taskFileStatOrMissing(() => files.stat(filepath))
-
-    await assertExternalDirectory(ctx, filepath, {
-      bypass: Boolean(ctx.extra?.["bypassCwdCheck"]),
-      kind: stat?.isDirectory() ? "directory" : "file",
-    })
 
     if (!stat) {
       const dir = path.dirname(filepath)

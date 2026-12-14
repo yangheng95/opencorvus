@@ -1,6 +1,7 @@
 import { EngineTaskTable } from "./engine.sql"
 import { SessionTable, type SessionKind } from "@/session/session.sql"
-import { Database, eq, sql } from "@/storage/db"
+import { assertSessionNotDeleted, sessionNotDeletedSql } from "@/session/retention-read"
+import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { LruCache } from "@/util/lru-cache"
 import path from "node:path"
 import { resolveTaskProcessExecution } from "./task-execution-capsule-binding"
@@ -174,6 +175,7 @@ export async function resolveSessionExecutionAuthority(input: {
       `Pending Session authority ${input.pendingSession.id} does not match execution Session ${input.sessionID}`,
     )
   }
+  if (input.pendingSession) assertSessionNotDeleted(input.sessionID)
   const visited = new Set<string>()
   const taskOwners = new Set<string>()
   let executionDirectory: string | undefined
@@ -192,10 +194,10 @@ export async function resolveSessionExecutionAuthority(input: {
             directory: SessionTable.directory,
           })
           .from(SessionTable)
-          .where(eq(SessionTable.id, current!))
+          .where(and(eq(SessionTable.id, current!), sessionNotDeletedSql(SessionTable.id)))
           .get(),
       )
-    if (!row) throw new Error(`Session lineage is missing durable Session ${current}`)
+    if (!row) throw new NotFoundError({ message: `Session not found: ${current}` })
     if (row.projectID !== input.projectID) {
       throw new Error(`Session ${current} belongs to project ${row.projectID}, expected ${input.projectID}`)
     }

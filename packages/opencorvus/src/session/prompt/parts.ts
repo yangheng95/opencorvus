@@ -382,7 +382,7 @@ export async function materializeUserMessage(
   const prepared = persistence.prepared
     ? consumePreparedUserMessage(input, persistence.prepared)
     : await prepareUserMessage(input)
-  const { config, identity } = prepared
+  const { identity } = prepared
   const { agentID, runtime: agent } = identity
   const { model, variant } = prepared
   const runtimeContract = preparedRuntimeContracts.get(prepared)
@@ -563,6 +563,16 @@ export async function materializeUserMessage(
                 }
 
                 const contextOwner = { messageID: info.id, sessionID: input.sessionID }
+                const readContext = async (args: { filePath: string; offset?: number; limit?: number }) =>
+                  (await ReadTool.init()).execute(args, {
+                    ...contextOwner,
+                    abort: new AbortController().signal,
+                    agent: input.agent!,
+                    messages: [],
+                    executionAuthority,
+                    executionSurface: Tool.executionSurface([], []),
+                    metadata() {},
+                  })
                 if (part.mime === "text/plain") {
                   let offset: number | undefined = undefined
                   let limit: number | undefined = undefined
@@ -583,20 +593,7 @@ export async function materializeUserMessage(
                   }
                   const args = { filePath: filepath, offset, limit }
 
-                  const t = await ReadTool.init()
-                  const model = await Provider.getModel(info.model.providerID, info.model.modelID, { config })
-                  const readCtx: Tool.Context = {
-                    sessionID: input.sessionID,
-                    abort: new AbortController().signal,
-                    agent: input.agent!,
-                    messageID: info.id,
-                    extra: { bypassCwdCheck: true, model },
-                    messages: [],
-                    executionAuthority,
-                    executionSurface: Tool.executionSurface([], []),
-                    metadata: async () => {},
-                  }
-                  const result = await t.execute(args, readCtx)
+                  const result = await readContext(args)
                   const completedExplicitRange = limit !== undefined && result.metadata.lines === limit
                   if (result.metadata.truncated === true && !completedExplicitRange) {
                     throw new Error(
@@ -626,18 +623,7 @@ export async function materializeUserMessage(
 
                 if (part.mime === LOCAL_DIRECTORY_REFERENCE_MIME) {
                   const args = { filePath: filepath }
-                  const listCtx: Tool.Context = {
-                    sessionID: input.sessionID,
-                    abort: new AbortController().signal,
-                    agent: input.agent!,
-                    messageID: info.id,
-                    extra: { bypassCwdCheck: true },
-                    messages: [],
-                    executionAuthority,
-                    executionSurface: Tool.executionSurface([], []),
-                    metadata: async () => {},
-                  }
-                  const result = await ReadTool.init().then((t) => t.execute(args, listCtx))
+                  const result = await readContext(args)
                   if (result.metadata.truncated === true) {
                     throw new Error(
                       `Host-provided directory context ${filepath} exceeds one complete read and has no model tool recovery path.`,

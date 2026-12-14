@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -58,7 +59,7 @@ describe("Harness Round 18: Auth Stat Cache, Grep Abort/Single-Pass Redaction, F
             extra: {},
             messages: [],
             metadata: () => {},
-            executionAuthority: { kind: "conversation" as const, projectID: Instance.project.id },
+            executionAuthority: await conversationAuthority(session.id),
           } as never
 
           // Write a large file (> MAX_WRITE_INLINE_DIFF_CHARS) to exercise zero-re-read + countLines loop.

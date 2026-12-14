@@ -110,7 +110,7 @@ export const ListTool = Tool.define("list", {
     const rawPath =
       params.path && process.platform === "win32" ? Filesystem.windowsPath(params.path) : params.path
     const searchPath = path.resolve(Instance.directory, rawPath || ".")
-    await assertExternalDirectory(ctx, searchPath, { kind: "directory" })
+    await assertExternalDirectory(ctx, searchPath)
 
     const ignoreGlobs = IGNORE_PATTERNS.map((p) => `!${p}*`).concat(params.ignore?.map((p) => `!${p}`) || [])
     const files: string[] = []

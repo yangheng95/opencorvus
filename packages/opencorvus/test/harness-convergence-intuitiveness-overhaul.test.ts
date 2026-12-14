@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -1009,7 +1010,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
             agent: "coding",
             abort: AbortSignal.timeout(30_000),
             messages: [],
-            executionAuthority: { kind: "conversation" as const, sessionID: session.id },
+            executionAuthority: await conversationAuthority(session.id),
             executionSurface: Tool.executionSurface(["bash"], []),
             metadata() {},
           }

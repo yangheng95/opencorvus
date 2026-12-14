@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -26,7 +27,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-function makeToolCtx(sessionID: string, toolIDs: readonly string[] = CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS): Tool.Context {
+async function makeToolCtx(sessionID: string, toolIDs: readonly string[] = CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS): Promise<Tool.Context> {
   return {
     sessionID,
     messageID: Identifier.ascending("message"),
@@ -34,7 +35,7 @@ function makeToolCtx(sessionID: string, toolIDs: readonly string[] = CONVERSATIO
     abort: new AbortController().signal,
     callID: Identifier.ascending("part"),
     messages: [],
-    executionAuthority: { kind: "standalone", sessionID },
+    executionAuthority: await conversationAuthority(sessionID),
     executionSurface: Tool.executionSurface(
       [...toolIDs],
       CapabilityRules.fromConfig({ "*": "allow" }),
@@ -121,7 +122,7 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
               }
             `,
           },
-          makeToolCtx(session.id),
+          await makeToolCtx(session.id),
         )
         expect(result.output).toContain('"hasAlpha": true')
         expect(result.output).toContain('"hasBeta": true')
@@ -163,10 +164,10 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "R14 List" })
         const listTool = await ListTool.init()
-        const result = await listTool.execute({ path: path.join(project.path, "pkg") }, makeToolCtx(session.id))
+        const result = await listTool.execute({ path: path.join(project.path, "pkg") }, await makeToolCtx(session.id))
         expect(result.metadata.count).toBe(1)
         expect(result.output).toContain("  sub/\n    leaf.ts\n")
-        const rootResult = await listTool.execute({}, makeToolCtx(session.id))
+        const rootResult = await listTool.execute({}, await makeToolCtx(session.id))
         expect(rootResult.metadata.count).toBeGreaterThanOrEqual(2)
         expect(rootResult.output).toContain("  pkg/\n    sub/\n      leaf.ts\n")
         expect(rootResult.output).toContain("  root.txt\n")
@@ -303,7 +304,7 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "R14 ApplyPatch" })
         const reader = await ReadTool.init()
-        const observed = await reader.execute({ filePath: srcFile }, makeToolCtx(session.id))
+        const observed = await reader.execute({ filePath: srcFile }, await makeToolCtx(session.id))
         expect(observed.output).toContain("export const value = 1")
         const applyPatch = await ApplyPatchTool.init()
 
@@ -328,7 +329,7 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
           "*** End Patch",
         ].join("\n")
 
-        const result = await applyPatch.execute({ patchText }, makeToolCtx(session.id))
+        const result = await applyPatch.execute({ patchText }, await makeToolCtx(session.id))
         expect(result.output).toContain("Success. Updated the following files:")
         const movedContent = await fs.readFile(targetFile, "utf8")
         expect(movedContent).toBe("export const value = 42\n")

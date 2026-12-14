@@ -1,4 +1,5 @@
 import z from "zod"
+import { assertSessionNotDeleted } from "../session/retention-read"
 import { InstructionPrompt } from "../session/instruction"
 import type { Message } from "../session/message"
 import type { CapabilityRules } from "../capability/rules"
@@ -115,6 +116,14 @@ export namespace Tool {
               `The ${id} tool was called with invalid arguments: ${err.message}.\nPlease rewrite the input so it satisfies the expected schema.`,
               { cause: err },
             )
+          }
+          // A bound definition can outlive its owning session, including inside a script.
+          if (ctx.executionAuthority) {
+            const { sessionID, projectID } = ctx.executionAuthority
+            if (sessionID !== ctx.sessionID || projectID !== Instance.project.id) {
+              throw new Error("Tool execution authority does not match the current Session and Project.")
+            }
+            assertSessionNotDeleted(sessionID)
           }
           let result: Awaited<ReturnType<typeof execute>>
           try {

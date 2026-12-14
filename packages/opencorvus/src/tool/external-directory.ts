@@ -7,13 +7,6 @@ import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "@/sandbox"
 import { readTaskProcessBinding, TASK_NATIVE_PROCESS_BINDING_PROTOCOL } from "@/engine/task-execution-capsule-binding"
 
-type Kind = "file" | "directory"
-
-type Options = {
-  bypass?: boolean
-  kind?: Kind
-}
-
 export class TaskProcessBoundaryError extends Error {
   override readonly name = "TaskProcessBoundaryError"
   readonly code = "TASK_PROCESS_BOUNDARY_VIOLATION" as const
@@ -83,9 +76,7 @@ export async function writeScope(ctx: Tool.Context) {
   }
 }
 
-export async function assertExternalDirectory(ctx: Tool.Context, target?: string, _options?: Options) {
-  if (!target) return
-
+export async function assertExternalDirectory(ctx: Tool.Context, target: string) {
   const executionAuthority = Tool.requireExecutionAuthority(ctx)
   const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
   const binding = taskID ? readTaskProcessBinding(taskID) : undefined

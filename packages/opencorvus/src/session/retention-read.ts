@@ -1,6 +1,6 @@
 import type { SQLWrapper } from "drizzle-orm"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
-import { and, eq, sql, type Database } from "@/storage/db"
+import { and, eq, sql, Database, NotFoundError } from "@/storage/db"
 
 function sessionDeletionCondition(sessionID: string | SQLWrapper) {
   return and(
@@ -17,6 +17,13 @@ export function sessionDeletionEventIDInTransaction(db: Database.TxOrDb, session
 
 export function sessionDeletedInTransaction(db: Database.TxOrDb, sessionID: string): boolean {
   return sessionDeletionEventIDInTransaction(db, sessionID) !== undefined
+}
+
+/** A prepared worker may read its input before its first row is committed. */
+export function assertSessionNotDeleted(sessionID: string) {
+  if (Database.use((db) => sessionDeletedInTransaction(db, sessionID))) {
+    throw new NotFoundError({ message: `Session not found: ${sessionID}` })
+  }
 }
 
 /** Apply before sorting or limiting an ordinary Session projection. */

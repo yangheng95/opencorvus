@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
@@ -312,7 +313,7 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
           messages: [],
           metadata: () => {},
           ask: async () => {},
-          executionAuthority: { kind: "conversation", directory: project.path },
+          executionAuthority: await conversationAuthority(session.id),
           extra: {},
         } as unknown as Tool.Context
 

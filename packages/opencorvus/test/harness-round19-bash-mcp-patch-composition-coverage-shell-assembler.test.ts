@@ -1,3 +1,4 @@
+import { conversationAuthority } from "./fixture/conversation-authority"
 import { describe, expect, test } from "bun:test"
 import crypto from "node:crypto"
 import fs from "node:fs/promises"
@@ -117,7 +118,7 @@ describe("Harness Round 19: Bash Surrogate/Progress, MCP Concurrent & Inline Tex
               extra: {},
               messages: [],
               metadata: () => {},
-              executionAuthority: { kind: "conversation" as const, projectID: Instance.project.id },
+              executionAuthority: await conversationAuthority(session.id),
             } as never,
           )
           expect(result.output).toContain("Success")
