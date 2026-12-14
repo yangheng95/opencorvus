@@ -595,7 +595,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         const streamPromise = (async () => {
           for await (const ev of createHarnessEventStream(
             {
-              listAfter: (afterSeq) => SessionEventLog.list(session.id, { afterSeq }),
+              listAfter: (afterSeq, kinds, limit) => SessionEventLog.list(session.id, { afterSeq, kinds, limit }),
               subscribeWake: (listener) => SessionEventLog.subscribeWake(session.id, listener),
             },
             { afterSeq: 2, follow: true, maxEvents: 2 },

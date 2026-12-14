@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { createHarnessLiveEventStream, type HarnessTransientLiveEvent } from "@/runtime/harness-protocol"
 import { Session } from "@/session"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
 import { SessionControlEventTable } from "@/session/session.sql"
 import { SessionCompaction } from "@/session/compaction"
@@ -17,6 +19,78 @@ afterEach(async () => {
 })
 
 describe("Append-only SessionEventLog and event-driven standby wake", () => {
+  test("both ports page filtered replay to its initial boundary and resume from the last delivery", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Paged event replay" })
+        const append = (count: number) => Database.immediateTransaction((db) =>
+          Array.from({ length: count }, (_, index) => SessionEventLog.appendInTransaction(db, {
+            sessionID, kind: index % 2 === 0 ? "tool_call" : "tool_result",
+            refID: `step-${index}`, payload: { tool: "read" },
+          })),
+        )
+        const rows = append(521)
+        await Database.awaitEffectIdle(10_000)
+        const port = SessionHarnessDriver.open(sessionID)
+        const afterSeq = rows[4]!.seq
+        const calls = rows.filter((row) => row.seq > afterSeq && row.kind === "tool_call").map((row) => row.seq)
+        const delivered: number[] = []
+        for await (const event of port.events({ afterSeq, kinds: ["tool_call"] })) {
+          delivered.push(event.seq)
+          if (delivered.length === 1) append(1)
+        }
+        expect(delivered).toEqual(calls)
+        const resumed = await Array.fromAsync(port.stream({ afterSeq: calls.at(-1), stopWhenIdle: true }))
+        expect(resumed).toMatchObject([{ type: "event", event: { seq: rows.at(-1)!.seq + 1, kind: "tool_call" } }])
+        const page = await Array.fromAsync(port.stream({ afterSeq, follow: false, kinds: ["tool_call"], maxEvents: 129 }))
+        expect(page.map((frame) => frame.type === "event" && frame.event.seq)).toEqual(calls.slice(0, 129))
+
+        for (const method of ["events", "stream"] as const) {
+          const abort = new AbortController()
+          const iterator = port[method]({ afterSeq, signal: abort.signal })[Symbol.asyncIterator]()
+          const next = await iterator.next()
+          const expected = { seq: afterSeq + 1, kind: "tool_result" }
+          expect(next.value).toMatchObject(method === "events" ? expected : { type: "event", event: expected })
+          abort.abort()
+          expect(await iterator.next()).toEqual({ done: true, value: undefined })
+          const zero = port[method]({ maxEvents: 0 })[Symbol.asyncIterator]()
+          expect(await zero.next()).toEqual({ done: true, value: undefined })
+          for (const maxEvents of [-1, 1.5]) {
+            await expect(port[method]({ maxEvents })[Symbol.asyncIterator]().next()).rejects.toThrow(RangeError)
+          }
+        }
+      },
+    })
+  })
+
+  test("aborting during live delivery releases every subscription before the consumer resumes", async () => {
+    const abort = new AbortController()
+    const closed: string[] = []
+    let publish!: (frame: HarnessTransientLiveEvent) => void
+    const stream = createHarnessLiveEventStream({
+      listAfter: () => [],
+      subscribeLive: (listener) => {
+        publish = listener
+        return () => closed.push("live")
+      },
+      subscribeWake: () => () => closed.push("wake"),
+      subscribeExternalWake: () => () => closed.push("external"),
+    }, { signal: abort.signal, types: ["text_delta"] })
+    const first = stream.next()
+    for (const delta of ["a", "b"]) {
+      publish({
+        version: 1, type: "text_delta", sessionID: "ses_stream", messageID: "msg_live",
+        partID: "prt_live", delta, value: delta, timestamp: Date.now(),
+      })
+    }
+    expect(await first).toMatchObject({ done: false, value: { type: "text_delta", delta: "a" } })
+    abort.abort()
+    expect(closed.sort()).toEqual(["external", "live", "wake"])
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
   test("compaction replay returns its winner and publishes each committed transition once", async () => {
     await using project = await memoryProject()
     await Instance.provide({

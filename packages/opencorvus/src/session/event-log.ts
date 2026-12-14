@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
-import { Database, and, asc, desc, eq, gt, inArray } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lte } from "@/storage/db"
 import { SessionEventTable, type SessionEventKind } from "./session.sql"
 import { Log } from "@/util/log"
 
@@ -260,6 +260,7 @@ export namespace SessionEventLog {
     sessionID: string,
     options?: {
       afterSeq?: number
+      throughSeq?: number
       kinds?: readonly SessionEventKind[]
       limit?: number
     },
@@ -269,6 +270,7 @@ export namespace SessionEventLog {
       if (options?.afterSeq !== undefined) {
         conditions.push(gt(SessionEventTable.seq, options.afterSeq))
       }
+      if (options?.throughSeq !== undefined) conditions.push(lte(SessionEventTable.seq, options.throughSeq))
       if (options?.kinds && options.kinds.length > 0) {
         conditions.push(inArray(SessionEventTable.kind, [...options.kinds]))
       }

@@ -324,25 +324,20 @@ export interface HarnessEventStreamOptions {
   readonly kinds?: readonly HarnessEventKind[]
   readonly follow?: boolean
   readonly stopWhenIdle?: boolean
+  /** Total frame limit, including transient frames. Zero closes the stream immediately. */
   readonly maxEvents?: number
   readonly signal?: AbortSignal
 }
 
 export interface HarnessEventStreamSource {
-  listAfter(afterSeq: number, kinds?: readonly HarnessEventKind[]): readonly RawDurableSessionEvent[]
+  listAfter(afterSeq: number, kinds: readonly HarnessEventKind[] | undefined, limit: number): Iterable<RawDurableSessionEvent>
   subscribeWake(listener: () => void): () => void
   subscribeExternalWake?(listener: () => void): () => void
   isBusy?(): boolean
 }
 
-export interface HarnessLiveStreamOptions {
-  readonly afterSeq?: number
-  readonly kinds?: readonly HarnessEventKind[]
+export interface HarnessLiveStreamOptions extends HarnessEventStreamOptions {
   readonly types?: readonly HarnessLiveEventType[]
-  readonly follow?: boolean
-  readonly stopWhenIdle?: boolean
-  readonly maxEvents?: number
-  readonly signal?: AbortSignal
 }
 
 export interface HarnessLiveEventSource extends HarnessEventStreamSource {
@@ -369,228 +364,105 @@ export function projectHarnessEvent(raw: RawDurableSessionEvent): HarnessEvent {
   }
 }
 
-/**
- * Cursor-resumable, zero-polling async event stream projected directly from
- * the append-only session event source. Replays all committed events after
- * `afterSeq` in strictly monotonic `seq` order and optionally follows live
- * wake notifications until `maxEvents`, `stopWhenIdle`, or `signal` abort.
- */
-export async function* createHarnessEventStream(
-  source: HarnessEventStreamSource,
-  options?: HarnessEventStreamOptions,
-): AsyncGenerator<HarnessEvent, void, void> {
-  let cursor = Math.max(0, options?.afterSeq ?? 0)
-  let emitted = 0
-  const maxEvents =
-    options?.maxEvents !== undefined && options.maxEvents > 0
-      ? Math.floor(options.maxEvents)
-      : Number.POSITIVE_INFINITY
-  const follow = options?.follow === true
-  const stopWhenIdle = options?.stopWhenIdle === true
-  const signal = options?.signal
-
-  const drainBatch = (): HarnessEvent[] => {
-    if (signal?.aborted || emitted >= maxEvents) return []
-    const rows = source.listAfter(cursor, options?.kinds)
-    const batch: HarnessEvent[] = []
-    for (const row of rows) {
-      if (row.seq <= cursor) continue
-      cursor = row.seq
-      batch.push(projectHarnessEvent(row))
-      emitted += 1
-      if (emitted >= maxEvents) break
-    }
-    return batch
-  }
-
-  for (const event of drainBatch()) {
-    yield event
-  }
-
-  if (!follow || emitted >= maxEvents || signal?.aborted) {
-    return
-  }
-
-  let notifyPending: (() => void) | undefined
-  let wakeQueued = false
-  const trigger = () => {
-    wakeQueued = true
-    const waiter = notifyPending
-    notifyPending = undefined
-    waiter?.()
-  }
-
-  const unsubLocal = source.subscribeWake(trigger)
-  const unsubExternal = source.subscribeExternalWake ? source.subscribeExternalWake(trigger) : () => {}
-  const onAbort = () => trigger()
-  signal?.addEventListener("abort", onAbort, { once: true })
-
-  try {
-    while (!signal?.aborted && emitted < maxEvents) {
-      const nextBatch = drainBatch()
-      if (nextBatch.length > 0) {
-        for (const event of nextBatch) {
-          yield event
-        }
-        if (emitted >= maxEvents || signal?.aborted) break
-        continue
-      }
-      if (stopWhenIdle && source.isBusy && !source.isBusy()) {
-        // Re-check once after observing idle so events committed right before idle are never missed.
-        const finalBatch = drainBatch()
-        for (const event of finalBatch) {
-          yield event
-        }
-        break
-      }
-      if (!wakeQueued) {
-        await new Promise<void>((resolve) => {
-          notifyPending = resolve
-        })
-      }
-      wakeQueued = false
-    }
-  } finally {
-    signal?.removeEventListener("abort", onAbort)
-    unsubLocal()
-    unsubExternal()
-  }
+/** Durable replay stops at the initial cursor boundary unless follow is requested. */
+export function createHarnessEventStream(source: HarnessEventStreamSource, options: HarnessEventStreamOptions = {}) {
+  return streamFrames(source, options, projectHarnessEvent)
 }
 
-/**
- * Unified real-time Harness stream interleaving cursor-resumable durable
- * `HarnessEvent` frames (`type: "event"`) with transient live execution frames
- * (`text_delta`, `reasoning_delta`, `tool_progress`, `permission_asked`,
- * `status`, `error`).
- *
- * Subscribes before the initial durable drain so live deltas emitted during
- * cursor catch-up are never lost. Uses an $O(1)$ cursor queue and exits
- * cleanly on `maxEvents`, `signal` abort, or `stopWhenIdle` after draining all
- * trailing frames.
- */
-export async function* createHarnessLiveEventStream(
-  source: HarnessLiveEventSource,
-  options?: HarnessLiveStreamOptions,
-): AsyncGenerator<HarnessLiveEvent, void, void> {
-  let cursor = Math.max(0, options?.afterSeq ?? 0)
-  let emitted = 0
-  const maxEvents =
-    options?.maxEvents !== undefined && options.maxEvents > 0
-      ? Math.floor(options.maxEvents)
-      : Number.POSITIVE_INFINITY
-  const follow = options?.follow !== false
-  const stopWhenIdle = options?.stopWhenIdle === true
-  const signal = options?.signal
-  const allowedTypes = options?.types && options.types.length > 0 ? new Set(options.types) : undefined
-  const includeDurable = !allowedTypes || allowedTypes.has("event")
+function durableFrame(row: RawDurableSessionEvent): HarnessLiveEvent {
+  const event = projectHarnessEvent(row)
+  return { version: 1, type: "event", sessionID: event.sessionID, timestamp: event.timestamp, event }
+}
 
-  const liveQueue: HarnessTransientLiveEvent[] = []
-  let liveHead = 0
-  let notifyPending: (() => void) | undefined
+export function createHarnessLiveEventStream(source: HarnessLiveEventSource, options: HarnessLiveStreamOptions = {}) {
+  const types = options.types?.length ? new Set(options.types) : undefined
+  const durable = !types || types.has("event")
+  return streamFrames<HarnessLiveEvent>(
+    source,
+    { ...options, follow: options.follow ?? true },
+    durable ? durableFrame : undefined,
+    durable && types?.size === 1
+      ? undefined
+      : (push) => source.subscribeLive((event) => {
+          if (!types || types.has(event.type)) push(event)
+        }),
+  )
+}
+
+async function* streamFrames<T>(
+  source: HarnessEventStreamSource,
+  options: HarnessEventStreamOptions,
+  project: ((row: RawDurableSessionEvent) => T) | undefined,
+  subscribeLive?: (push: (frame: T) => void) => () => void,
+): AsyncGenerator<T, void, void> {
+  const { signal, follow, kinds } = options
+  let remaining = options.maxEvents ?? Number.MAX_SAFE_INTEGER
+  if (!Number.isSafeInteger(remaining) || remaining < 0) throw new RangeError("maxEvents must be a nonnegative safe integer")
+  if (remaining === 0 || signal?.aborted) return
+
+  let cursor = Math.max(0, options.afterSeq ?? 0)
+  let live: T[] = []
   let wakeQueued = false
-
-  const trigger = () => {
+  let resume: (() => void) | undefined
+  const wake = () => {
     wakeQueued = true
-    const waiter = notifyPending
-    notifyPending = undefined
-    waiter?.()
+    resume?.()
+    resume = undefined
   }
 
-  const enqueueLive = (frame: HarnessTransientLiveEvent) => {
-    if (signal?.aborted) return
-    if (allowedTypes && !allowedTypes.has(frame.type)) return
-    liveQueue.push(frame)
-    trigger()
+  // Subscribe before replay. Aborting while the generator is suspended at yield
+  // must release the source even if the consumer never requests another frame.
+  using subscriptions = new DisposableStack()
+  if (follow) {
+    if (subscribeLive) {
+      subscriptions.defer(subscribeLive((frame) => {
+        if (signal?.aborted || live.length >= remaining) return
+        live.push(frame)
+        wake()
+      }))
+    }
+    subscriptions.defer(source.subscribeWake(wake))
+    if (source.subscribeExternalWake) subscriptions.defer(source.subscribeExternalWake(wake))
+    const abort = () => {
+      wake()
+      subscriptions.dispose()
+    }
+    signal?.addEventListener("abort", abort, { once: true })
+    subscriptions.defer(() => signal?.removeEventListener("abort", abort))
   }
 
-  const unsubLive = follow ? source.subscribeLive(enqueueLive) : () => {}
-  const unsubLocal = follow ? source.subscribeWake(trigger) : () => {}
-  const unsubExternal = follow && source.subscribeExternalWake ? source.subscribeExternalWake(trigger) : () => {}
-  const onAbort = () => trigger()
-  signal?.addEventListener("abort", onAbort, { once: true })
-
-  const drainDurable = (): HarnessLiveEvent[] => {
-    if (!includeDurable || signal?.aborted || emitted >= maxEvents) return []
-    const rows = source.listAfter(cursor, options?.kinds)
-    const batch: HarnessLiveEvent[] = []
-    for (const row of rows) {
+  function* batch(initial: boolean) {
+    // Detach only the current live batch so new arrivals cannot starve durable rows.
+    if (!initial && live.length) {
+      const pending = live
+      live = []
+      yield* pending
+    }
+    if (!project) return
+    for (const row of source.listAfter(cursor, kinds, remaining)) {
       if (row.seq <= cursor) continue
       cursor = row.seq
-      const event = projectHarnessEvent(row)
-      batch.push({
-        version: 1,
-        type: "event",
-        sessionID: event.sessionID,
-        timestamp: event.timestamp,
-        event,
-      })
-      emitted += 1
-      if (emitted >= maxEvents) break
+      yield project(row)
     }
-    return batch
   }
 
-  const drainLive = (): HarnessLiveEvent[] => {
-    if (signal?.aborted || emitted >= maxEvents || liveHead >= liveQueue.length) return []
-    const batch: HarnessLiveEvent[] = []
-    while (liveHead < liveQueue.length && emitted < maxEvents && !signal?.aborted) {
-      batch.push(liveQueue[liveHead++]!)
-      emitted += 1
-    }
-    if (liveHead >= liveQueue.length) {
-      liveQueue.length = 0
-      liveHead = 0
-    } else if (liveHead >= 64 && liveHead * 2 >= liveQueue.length) {
-      liveQueue.splice(0, liveHead)
-      liveHead = 0
-    }
-    return batch
-  }
-
-  try {
-    for (const frame of drainDurable()) {
+  let initial = true
+  let final = false
+  while (!signal?.aborted) {
+    wakeQueued = false
+    for (const frame of batch(initial)) {
+      if (--remaining === 0) subscriptions.dispose()
       yield frame
+      if (signal?.aborted || remaining === 0) return
     }
-    if (!follow || emitted >= maxEvents || signal?.aborted) {
-      return
+    if (!follow || final) return
+    initial = false
+    if (wakeQueued || live.length) continue
+    if (options.stopWhenIdle && source.isBusy?.() === false) {
+      // Recheck once for events committed immediately before observing idle.
+      final = true
+      continue
     }
-
-    while (!signal?.aborted && emitted < maxEvents) {
-      let progressed = false
-      const liveBatch = drainLive()
-      if (liveBatch.length > 0) {
-        progressed = true
-        for (const frame of liveBatch) {
-          yield frame
-        }
-        if (emitted >= maxEvents || signal?.aborted) break
-      }
-      const durableBatch = drainDurable()
-      if (durableBatch.length > 0) {
-        progressed = true
-        for (const frame of durableBatch) {
-          yield frame
-        }
-        if (emitted >= maxEvents || signal?.aborted) break
-      }
-      if (progressed) continue
-
-      if (stopWhenIdle && source.isBusy && !source.isBusy()) {
-        for (const frame of drainLive()) yield frame
-        for (const frame of drainDurable()) yield frame
-        break
-      }
-      if (!wakeQueued && liveHead >= liveQueue.length) {
-        await new Promise<void>((resolve) => {
-          notifyPending = resolve
-        })
-      }
-      wakeQueued = false
-    }
-  } finally {
-    signal?.removeEventListener("abort", onAbort)
-    unsubLive()
-    unsubLocal()
-    unsubExternal()
+    if (!wakeQueued && !signal?.aborted) await new Promise<void>((resolve) => { resume = resolve })
   }
 }

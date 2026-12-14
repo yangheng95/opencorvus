@@ -458,7 +458,9 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
     const streamTask = (async () => {
       for await (const frame of createHarnessLiveEventStream(
         {
-          listAfter: (afterSeq) => durableRows.filter((row) => row.seq > afterSeq),
+          listAfter: (afterSeq, kinds, limit) => durableRows.filter((row) =>
+            row.seq > afterSeq && (!kinds?.length || kinds.includes(row.kind)),
+          ).slice(0, limit),
           subscribeWake: (cb) => {
             wakeCb = cb
             return () => {

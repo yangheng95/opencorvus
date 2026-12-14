@@ -47,6 +47,7 @@ import {
 import { SessionWakeHub } from "./wake-hub"
 
 const log = Log.create({ service: "session.harness-driver" })
+const REPLAY_PAGE_SIZE = 128
 const activeAsyncUserTurns = new Map<string, number>()
 const asyncTurnWakeListeners = new Map<string, Set<() => void>>()
 
@@ -92,11 +93,19 @@ export namespace SessionHarnessDriver {
     function eventSource(): HarnessEventStreamSource {
       currentSession()
       return {
-        listAfter: (afterSeq, kinds) =>
-          SessionEventLog.list(sessionID, {
-            afterSeq,
-            ...(kinds && kinds.length > 0 ? { kinds } : {}),
-          }),
+        *listAfter(afterSeq, kinds, remaining) {
+          // A finite replay ends at the same sequence even if a writer appends
+          // while the consumer is suspended between pages.
+          const throughSeq = remaining > REPLAY_PAGE_SIZE ? SessionEventLog.latestSeq(sessionID) : undefined
+          while (throughSeq === undefined || afterSeq < throughSeq) {
+            const limit = Math.min(remaining, REPLAY_PAGE_SIZE)
+            const rows = SessionEventLog.list(sessionID, { afterSeq, throughSeq, kinds, limit })
+            yield* rows
+            if (rows.length < limit || remaining <= limit) return
+            afterSeq = rows.at(-1)!.seq
+            remaining -= rows.length
+          }
+        },
         subscribeWake: (listener) => {
           const unsubHub = SessionWakeHub.subscribe({
             sessionID,
