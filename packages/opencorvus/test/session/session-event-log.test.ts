@@ -3,6 +3,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionControl } from "@/session/control"
+import { SessionControlEventTable } from "@/session/session.sql"
 import { SessionCompaction } from "@/session/compaction"
 import { Database } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
@@ -80,6 +81,40 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           .toThrow(`Session control identity ${id} belongs to different persisted semantics`)
         expect(SessionEventLog.list(sessionID, { kinds: ["session_control"] }).map((event) => event.payload))
           .toEqual([{ control_id: id, control_kind: "wake_reason", action: "consumed" }])
+      },
+    })
+  })
+
+  test("pending, list and get fold amendments in receipt order and retain the exact terminal payload", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Control projection" })
+        const peer = await Session.create({ kind: "assistant", title: "Peer control" })
+        const source = Identifier.ascending("message")
+        const request = { sessionID, kind: "manual_summarize" as const, payload: { source_user_message_id: source } }
+        const first = SessionControl.create(request)
+        const second = SessionControl.create({ ...request, kind: "compaction_request" })
+        const separate = SessionControl.create({ ...request, sessionID: peer.id })
+        const amended = { ...request.payload, focus: "current revision" }
+        const timestamp = first.time.created
+        const entries = [request.payload, amended].map((payload) => ({
+          id: Identifier.ascending("session_control"), control_id: first.id, kind: "amended" as const,
+          payload, time_created: timestamp,
+        }))
+        Database.immediateTransaction((db) => db.insert(SessionControlEventTable).values(entries.reverse()).run())
+        expect(SessionControl.pending(sessionID)).toEqual([{ ...first, payload: amended }, second])
+        const failure = SessionControl.fail({ sessionID, id: first.id, error: "cancelled" })
+        expect(failure).toMatchObject({ status: "failed", payload: { ...amended, error: "cancelled" } })
+        expect(SessionControl.pending(sessionID)).toEqual([second])
+        const payload = { ...second.payload, result_summary_message_id: Identifier.ascending("message") }
+        const success = SessionControl.consume({ sessionID, id: second.id, payload })
+        expect(success).toMatchObject({ status: "consumed", payload, time: { consumed: expect.any(Number) } })
+        expect(SessionControl.get(first.id)).toEqual(failure)
+        expect(SessionControl.get(second.id)).toEqual(success)
+        expect(SessionControl.list(sessionID)).toEqual([failure, success])
+        expect(SessionControl.pending(peer.id)).toEqual([separate])
       },
     })
   })

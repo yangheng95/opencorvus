@@ -1,9 +1,8 @@
 import z from "zod"
-import { and, asc, eq, isNull } from "@/storage/db"
-import { Database } from "@/storage/db"
+import { Database, and, asc, eq, notExists, sql, type SQL } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { SessionEventLog } from "./event-log"
-import { SessionControlEventTable, SessionControlRecordTable, type SessionControlKind, type SessionControlStatus } from "./session.sql"
+import { SessionControlEventTable as Receipt, SessionControlRecordTable as Request } from "./session.sql"
 import { isDeepStrictEqual } from "node:util"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 
@@ -37,53 +36,47 @@ export namespace SessionControl {
   })
   export type CreateInput = z.infer<typeof CreateInput>
 
-  function project(db: Database.TxOrDb, row: typeof SessionControlRecordTable.$inferSelect): Record {
-    const events = db
-      .select()
-      .from(SessionControlEventTable)
-      .where(eq(SessionControlEventTable.control_id, row.id))
-      .orderBy(asc(SessionControlEventTable.time_created), asc(SessionControlEventTable.id))
-      .all()
-    let payload = PersistedPayload.parse(row.payload)
-    let status: SessionControlStatus = "pending"
-    let updated = row.time_created
-    let consumed: number | undefined
-    for (const event of events) {
-      updated = event.time_created
-      if (event.kind === "amended") payload = PersistedPayload.parse(event.payload ?? {})
-      if (event.kind === "consumed") {
-        status = "consumed"
-        consumed = event.time_created
-      }
-      if (event.kind === "failed") {
-        status = "failed"
-        payload = { ...payload, ...PersistedPayload.parse(event.payload ?? {}) }
-      }
-    }
+  function fromRequest(row: typeof Request.$inferSelect): Record {
     return {
       id: row.id,
       sessionID: row.session_id,
-      kind: row.kind as SessionControlKind,
-      status,
+      kind: row.kind,
+      status: "pending",
       owner: row.source ?? undefined,
-      payload,
-      time: { created: row.time_created, updated, consumed },
+      payload: PersistedPayload.parse(row.payload),
+      time: { created: row.time_created, updated: row.time_created },
     }
   }
 
-  function terminalExists(db: Database.TxOrDb, controlID: string): boolean {
-    return (
-      db
-        .select({ id: SessionControlEventTable.id })
-        .from(SessionControlEventTable)
-        .where(and(eq(SessionControlEventTable.control_id, controlID), isNull(SessionControlEventTable.payload)))
-        .get() !== undefined ||
-      db
-        .select({ id: SessionControlEventTable.id })
-        .from(SessionControlEventTable)
-        .where(and(eq(SessionControlEventTable.control_id, controlID), eq(SessionControlEventTable.kind, "failed")))
-        .get() !== undefined
-    )
+  function applyReceipt(record: Record, event: typeof Receipt.$inferSelect) {
+    record.time.updated = event.time_created
+    if (event.kind === "amended") {
+      record.payload = PersistedPayload.parse(event.payload)
+      return
+    }
+    record.status = event.kind
+    if (event.kind === "consumed") record.time.consumed = event.time_created
+    else record.payload = { ...record.payload, ...PersistedPayload.parse(event.payload) }
+  }
+
+  function read(db: Database.TxOrDb, scope: SQL, ...conditions: SQL[]): Record[] {
+    const rows = db
+      .select({ request: Request, receipt: Receipt })
+      .from(Request)
+      .leftJoin(Receipt, eq(Receipt.control_id, Request.id))
+      .where(and(scope, ...conditions))
+      .orderBy(asc(Request.time_created), asc(Request.id), asc(Receipt.time_created), asc(Receipt.id))
+      .all()
+    const records: Record[] = []
+    let current: Record | undefined
+    for (const { request, receipt } of rows) {
+      if (current?.id !== request.id) {
+        current = fromRequest(request)
+        records.push(current)
+      }
+      if (receipt) applyReceipt(current, receipt)
+    }
+    return records
   }
 
   export function createInTransaction(db: Database.TxOrDb, rawInput: CreateInput): Record {
@@ -98,7 +91,7 @@ export namespace SessionControl {
         : input.payload
     const now = Date.now()
     const id = input.id ?? Identifier.ascending("session_control")
-    const created = db.insert(SessionControlRecordTable)
+    const created = db.insert(Request)
       .values({
         id,
         session_id: input.sessionID,
@@ -111,9 +104,9 @@ export namespace SessionControl {
       .returning()
       .get()
     if (!created) {
-      const persisted = db.select().from(SessionControlRecordTable).where(eq(SessionControlRecordTable.id, id)).get()
+      const persisted = db.select().from(Request).where(eq(Request.id, id)).get()
       if (!persisted) throw new Error(`Session control ${id} was not persisted`)
-      const current = project(db, persisted)
+      const current = read(db, eq(Request.id, id))[0]!
       if (
         persisted.session_id !== input.sessionID ||
         persisted.kind !== input.kind ||
@@ -126,8 +119,9 @@ export namespace SessionControl {
       }
       return current
     }
+    const record = fromRequest(created)
     if (input.status && input.status !== "pending") {
-      db.insert(SessionControlEventTable)
+      const terminal = db.insert(Receipt)
         .values({
           id: Identifier.deterministic("session_control", `terminal\0${id}`),
           control_id: id,
@@ -135,7 +129,9 @@ export namespace SessionControl {
           payload: input.status === "failed" ? { error: failedError } : null,
           time_created: now,
         })
-        .run()
+        .returning()
+        .get()
+      applyReceipt(record, terminal)
     }
     SessionEventLog.appendInTransaction(db, {
       sessionID: input.sessionID,
@@ -148,7 +144,7 @@ export namespace SessionControl {
       },
       timeCreated: now,
     })
-    return project(db, created)
+    return record
   }
 
   export function create(input: CreateInput): Record {
@@ -159,35 +155,21 @@ export namespace SessionControl {
   }
 
   export function pending(sessionID: string): Record[] {
-    return Database.use((db) =>
-      db
-        .select()
-        .from(SessionControlRecordTable)
-        .where(eq(SessionControlRecordTable.session_id, sessionID))
-        .orderBy(asc(SessionControlRecordTable.time_created), asc(SessionControlRecordTable.id))
-        .all()
-        .map((row) => project(db, row))
-        .filter((row) => row.status === "pending"),
-    )
-  }
-
-  export function get(id: string): Record | undefined {
     return Database.use((db) => {
-      const row = db.select().from(SessionControlRecordTable).where(eq(SessionControlRecordTable.id, id)).get()
-      return row ? project(db, row) : undefined
+      const terminal = db
+        .select({ id: Receipt.id })
+        .from(Receipt)
+        .where(and(eq(Receipt.control_id, Request.id), sql`${Receipt.kind} IN ('consumed', 'failed')`))
+      return read(db, eq(Request.session_id, sessionID), notExists(terminal))
     })
   }
 
+  export function get(id: string): Record | undefined {
+    return Database.use((db) => read(db, eq(Request.id, id))[0])
+  }
+
   export function list(sessionID: string): Record[] {
-    return Database.use((db) =>
-      db
-        .select()
-        .from(SessionControlRecordTable)
-        .where(eq(SessionControlRecordTable.session_id, sessionID))
-        .orderBy(asc(SessionControlRecordTable.time_created), asc(SessionControlRecordTable.id))
-        .all()
-        .map((row) => project(db, row)),
-    )
+    return Database.use((db) => read(db, eq(Request.session_id, sessionID)))
   }
 
   type SettlementLease = { leaseID: string; ownerOccurrenceID: string; now: number }
@@ -223,14 +205,8 @@ export namespace SessionControl {
     lease?: SettlementLease
   }): Record | undefined {
     return Database.immediateTransaction((db) => {
-      const current = db
-        .select()
-        .from(SessionControlRecordTable)
-        .where(
-          and(eq(SessionControlRecordTable.id, input.id), eq(SessionControlRecordTable.session_id, input.sessionID)),
-        )
-        .get()
-      if (!current || terminalExists(db, input.id)) {
+      const current = read(db, eq(Request.id, input.id), eq(Request.session_id, input.sessionID))[0]
+      if (current?.status !== "pending") {
         // Somebody else already settled this control. This caller is no longer
         // its executor and must not keep holding the lease while it reports the
         // conflict.
@@ -254,7 +230,7 @@ export namespace SessionControl {
         })
       const now = Date.now()
       if (input.kind === "consumed" && input.payload !== undefined) {
-        db.insert(SessionControlEventTable)
+        db.insert(Receipt)
           .values({
             id: Identifier.ascending("session_control"),
             control_id: input.id,
@@ -265,7 +241,7 @@ export namespace SessionControl {
           .run()
       }
       const payload = input.kind === "failed" ? (input.payload ?? {}) : null
-      db.insert(SessionControlEventTable)
+      db.insert(Receipt)
         .values({
           id: Identifier.deterministic("session_control", `terminal\0${input.id}`),
           control_id: input.id,
@@ -295,7 +271,7 @@ export namespace SessionControl {
         },
         timeCreated: now,
       })
-      return project(db, current)
+      return read(db, eq(Request.id, input.id))[0]
     })
   }
 }
