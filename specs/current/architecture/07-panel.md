@@ -4335,8 +4335,9 @@ provide their intrinsic column width, while body cells retain normal wrapping.
 Default and authored-left cells normally have a 12ch minimum reading width.
 Authored-right and authored-center cells normally use an 8ch minimum.
 For tables with five or more columns in a chat workbench under 760px wide,
-the two minimums drop to 8ch and 7ch respectively. Left-aligned cells with
-inline code retain 12ch for identifiers. Centered and right-aligned cells
+the two minimums drop to 8ch and 7ch respectively. Cells with direct inline
+code reserve 12ch for identifiers plus code padding and column spacing.
+Centered and right-aligned cells
 use tabular numerals. Content may require wider columns.
 Overflowing tables expose a themed horizontal scrollbar.
 While the last body cell is being streamed, it uses the column width established
@@ -4349,7 +4350,8 @@ can break at path, extension and fragment separators. Unbroken identifiers
 retain their intrinsic width. Original text and destinations remain intact.
 Short inline identifiers without explicit break opportunities and emphasized
 amounts in right- or center-aligned cells stay together at ordinary spaces and
-hyphens. Longer phrases retain wrapping and the table owns horizontal overflow.
+hyphens. Longer phrases wrap within the space allocated by the column. The
+table owns horizontal overflow.
 A bare inline HTML line break in a table cell is rendered as a Markdown break.
 Code spans, escaped text and tags with attributes retain their literal content.
 Cells align at the top so multiline rows remain easy to follow across columns.

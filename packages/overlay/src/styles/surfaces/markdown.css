@@ -431,9 +431,13 @@ a[data-api-resource-url][aria-busy="true"] {
 :is(.md-content, .msg-text) td > code:not(:has(wbr, a)),
 :is(.md-content, .msg-text) td:is([align="right"], [align="center"]) > strong {
   display: inline-block;
-  inline-size: max-content;
   min-inline-size: min-content;
-  max-inline-size: 16ch;
+  max-inline-size: 100%;
+  vertical-align: top;
+}
+/* Preserve the reading width inside the inline code padding and column gap. */
+:is(.md-content, .msg-text) td:has(> code) {
+  min-inline-size: calc(var(--md-column-min, 12ch) + 2 * var(--ui-gap-xs) + var(--ui-gap-lg));
 }
 :is(.md-content, .msg-text) td {
   text-wrap: pretty;
