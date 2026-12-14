@@ -136,6 +136,21 @@ export namespace SessionInboxRunner {
     reservation.settleWith(run)
   }
 
+  function wakeAfterCommit(sessionID: string, directory: string, action: "enqueue" | "resume") {
+    SessionInbox.afterCommit(() => {
+      const phase = SessionPromptState.promptPhase(sessionID, directory)
+      if (phase === "closing") {
+        // A closing owner cannot consume a standby notification. Replay on release.
+        SessionInbox.latchPostCancelWake(sessionID)
+      } else if (phase === "absent" && !SessionInbox.isSessionActive(sessionID)) {
+        scheduleDrain(sessionID, directory)
+      } else if (action === "resume") {
+        // Enqueue already signals standby waiters alongside its committed view.
+        SessionInbox.notifyWake(sessionID)
+      }
+    })
+  }
+
   /**
    * Enqueue an interactive/steerable message and wake the Session driver.
    * If the Session is currently unwinding an active cancellation, waking
@@ -161,17 +176,8 @@ export namespace SessionInboxRunner {
     // still owns the queue, including while its prompt is being released.
     if (!wakeup || result.deduplicated) return result
 
-    if (deferWake) {
-      SessionInbox.latchPostCancelWake(input.sessionID)
-      return result
-    }
-
-    SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    const active = SessionInbox.isSessionActive(input.sessionID)
-    const localOwner = SessionPromptState.hasOwnedPrompt(input.sessionID, input.directory)
-    if (!active && !localOwner) {
-      scheduleDrain(input.sessionID, input.directory)
-    }
+    if (!deferWake) SessionInbox.recoverDeadOwnerClaim(input.sessionID)
+    wakeAfterCommit(input.sessionID, directory, "enqueue")
     return result
   }
 
@@ -182,19 +188,10 @@ export namespace SessionInboxRunner {
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
     if (!SessionInbox.hasPending(input.sessionID)) {
-      SessionInbox.clearPostCancelWakeLatch(input.sessionID)
+      SessionInbox.afterCommit(() => SessionInbox.clearPostCancelWakeLatch(input.sessionID))
       return { resumed: false, view: SessionInbox.view(input.sessionID) }
     }
-    const phase = SessionPromptState.promptPhase(input.sessionID, input.directory)
-    if (phase === "closing") {
-      // A closing loop cannot consume a standby notification. Its release
-      // will replay this explicit resume just like a newly accepted input.
-      SessionInbox.latchPostCancelWake(input.sessionID)
-    } else if (phase === "absent" && !SessionInbox.isSessionActive(input.sessionID)) {
-      scheduleDrain(input.sessionID, input.directory)
-    } else {
-      SessionInbox.notifyWake(input.sessionID)
-    }
+    wakeAfterCommit(input.sessionID, input.directory, "resume")
     return { resumed: true, view: SessionInbox.view(input.sessionID, { activeExecution: true }) }
   }
 

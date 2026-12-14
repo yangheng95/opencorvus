@@ -537,17 +537,22 @@ export namespace SessionInbox {
     return localExecution(sessionID) ?? (SessionPromptOwner.activeExecution(sessionID) !== undefined)
   }
 
-  function publishView(view: View): void {
-    try {
+  /** A nested queue write releases a savepoint. Only the outer commit may
+   * signal subscribers or start a new, independently owned execution. */
+  export function afterCommit(notify: () => void): void {
+    if (!Database.hasActiveTransaction()) return notify()
+    Database.effect(() => Database.runOutsideContext(notify))
+  }
+
+  function publishView(view: View, wake = false): void {
+    afterCommit(() => {
       void Bus.publish(Event.Updated, {
         sessionID: view.sessionID,
         view,
         updatedAt: Date.now(),
       })
-    } catch {
-      // Outside an initialized Instance context (e.g., direct storage unit tests)
-      // there is no live Bus subscriber to notify.
-    }
+      if (wake) notifyWake(view.sessionID)
+    })
   }
 
   export function state(sessionID: string): ProjectionState {
@@ -677,10 +682,7 @@ export namespace SessionInbox {
         position,
       }
     })
-    if (!result.deduplicated) {
-      publishView(result.view)
-      notifyWake(input.sessionID)
-    }
+    if (!result.deduplicated) publishView(result.view, true)
     return result
   }
 
@@ -843,8 +845,7 @@ export namespace SessionInbox {
       const promoted = updated.nextStep.find((entry) => entry.id === input.itemID)!
       return { item: promoted, view: buildViewInTransaction(db, updated, active) }
     })
-    publishView(result.view)
-    notifyWake(input.sessionID)
+    publishView(result.view, true)
     return result
   }
 
@@ -965,7 +966,7 @@ export namespace SessionInbox {
       admittedMessageIDs: readonly string[]
       now?: number
     },
-  ): View {
+  ): void {
     Database.requireActiveTransaction("SessionInbox.markAdmittedInTransaction")
     const current = readPositions(db, input.sessionID)
     if (current.activeClaim?.claimID !== input.claimID) {
@@ -975,7 +976,7 @@ export namespace SessionInbox {
       claimID: input.claimID,
       admittedMessageIDs: [...input.admittedMessageIDs],
     }, input.now)
-    return buildViewInTransaction(db, materialize(db, current), true)
+    publishView(buildViewInTransaction(db, materialize(db, current), true))
   }
 
   /** Return an unadmitted active claim back to the head of `next_turn` in original order. */

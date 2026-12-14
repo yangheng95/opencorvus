@@ -117,7 +117,7 @@ export async function claimAndAdmitSessionInbox(input: {
     }
 
     abort.throwIfAborted()
-    const { persisted, viewAfter } = Database.immediateTransaction((db) => {
+    const persisted = Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, session.id, claim.ownerGeneration)
       if (session.kind === "mission" && !reopen && currentMissionExecutionClosureInTransaction(db, session.id)?.state !== "opened") {
         throw new Error(`Mission ${session.id} closed before inbox admission`)
@@ -137,12 +137,12 @@ export async function claimAndAdmitSessionInbox(input: {
           },
         })
       })
-      const viewAfter = SessionInbox.markAdmittedInTransaction(db, {
+      SessionInbox.markAdmittedInTransaction(db, {
         sessionID: session.id,
         claimID: claim.claimID,
         admittedMessageIDs,
       })
-      return { persisted: handles, viewAfter }
+      return handles
     })
     committed = true
     if (reopen) SessionPromptState.bindPromptOwnerLifecycle(session.id, abort, reopen.admission.ownerLifecycle)
@@ -162,8 +162,6 @@ export async function claimAndAdmitSessionInbox(input: {
       })
     }
     await Session.touch(session.id)
-    SessionInbox.publishCurrentView(session.id, { activeExecution: true })
-    void viewAfter
     return { claim, messages }
   } catch (error) {
     if (!committed) {

@@ -143,6 +143,55 @@ test("an owner change during preparation returns the original batch for the succ
   }
 })
 
+test("queue events, wakeups and cancellation handoff use the outer commit", async () => {
+  await using project = await memoryProject()
+  const directory = project.path
+  await Instance.provide({
+    directory,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Queue commit" })
+      const owner = SessionPromptState.start(sessionID, directory)!
+      SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "initial" }] })
+      const views: SessionInbox.View[] = []
+      const wakes: number[] = []
+      const handoffs: string[] = []
+      const unsubscribe = Bus.subscribe(SessionInbox.Event.Updated, ({ properties }) => {
+        if (properties.sessionID === sessionID) views.push(properties.view)
+      })
+      const stop = SessionInbox.subscribeWake(sessionID, () => wakes.push(SessionInbox.state(sessionID).revision))
+      const rollback = (run: () => void) => {
+        const cancel = new Error("cancel enclosing operation")
+        expect(() => Database.immediateTransaction(() => {
+          run()
+          throw cancel
+        })).toThrow(cancel)
+      }
+      try {
+        const resume = () => SessionInboxRunner.resumeParked({ sessionID, directory })
+        rollback(resume)
+        Database.immediateTransaction(resume)
+        SessionPromptState.beginTermination(sessionID, owner, directory)
+        const enqueue = (text: string) => SessionInboxRunner.enqueueAndWake({
+          sessionID, directory, parts: [{ type: "text", text }],
+        })
+        rollback(() => enqueue("cancelled"))
+        if (SessionInbox.consumePostCancelWakeLatch(sessionID)) handoffs.push("cancelled")
+        const accepted = Database.immediateTransaction(() => enqueue("accepted"))
+        if (SessionInbox.consumePostCancelWakeLatch(sessionID)) handoffs.push("accepted")
+
+        expect(views).toEqual([accepted.view])
+        expect(wakes).toEqual([1, 2])
+        expect(handoffs).toEqual(["accepted"])
+        expect(accepted.view.nextTurn.map((item) => item.textPreview)).toEqual(["initial", "accepted"])
+      } finally {
+        stop()
+        unsubscribe()
+        await SessionPromptState.finish(sessionID, owner, directory)
+      }
+    },
+  })
+})
+
 test("a peer queue replacement becomes visible with its own revision at the next scheduling read", async () => {
   await using project = await memoryProject()
   await Instance.provide({
