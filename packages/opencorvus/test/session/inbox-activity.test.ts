@@ -135,17 +135,48 @@ test("compound queue changes return the exact committed order and preserve origi
   })
 })
 
-async function withInboxModel(run: (model: SessionInbox.ModelSelection) => Promise<void>) {
+async function withInboxModel(
+  run: (model: SessionInbox.ModelSelection, provider: ReturnType<typeof startControlledStreamingProvider>) => Promise<void>,
+) {
   await using project = await memoryProject()
   const provider = startControlledStreamingProvider()
   const model = { providerID: "inbox-claim-test", modelID: "controlled-chat" }
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
-    await Instance.provide({ directory: project.path, fn: () => run(model) })
+    await Instance.provide({ directory: project.path, fn: () => run(model, provider) })
   } finally {
     provider.server.stop(true)
   }
 }
+
+test("following a waking steer covers startup and standby through the final assistant event", async () => {
+  await withInboxModel(async (model, provider) => {
+    const session = await Session.create({ kind: "assistant", title: "Follow accepted work" })
+    const port = SessionHarnessDriver.open(session.id)
+    const release = setInterval(() => {
+      for (const request of provider.promptRequests()) request.release()
+    }, 25)
+    try {
+      for (const text of ["first input", "after standby"]) {
+        const before = await port.snapshot()
+        await port.submit({ type: "steer", lane: "next_turn", wakeup: true, model, text })
+        const snapshot = await port.snapshot()
+        const live = await Array.fromAsync(port.events({
+          afterSeq: before.latestSeq, follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(30_000),
+        }))
+        await SessionInboxRunner.waitForDrainForTest(session.id)
+        const replay = await Array.fromAsync(port.events({ afterSeq: before.latestSeq }))
+        expect(snapshot).toMatchObject({ busy: true, pendingInboxCount: 1 })
+        expect(live.at(-1)?.kind).toBe("assistant_turn")
+        expect(live).toEqual(replay)
+        expect(await port.snapshot()).toMatchObject({ busy: false, latestSeq: live.at(-1)!.seq, pendingInboxCount: 0 })
+      }
+      expect(provider.promptRequests()).toHaveLength(2)
+    } finally {
+      clearInterval(release)
+    }
+  })
+}, 90_000)
 
 test("an owner change during preparation returns the original batch for the successor", async () => {
   await withInboxModel(async (model) => {
@@ -217,6 +248,7 @@ test("an explicit clear counts stranded inputs and publishes the committed revis
         using owner = holdPromptOwner(sessionID)
         SessionInbox.claim({ sessionID, ownerGeneration: owner.generation, target: "next_turn" })
       }
+      expect(await SessionHarnessDriver.open(sessionID).snapshot()).toMatchObject({ busy: false, pendingInboxCount: 1 })
       const views: SessionInbox.View[] = []
       const unsubscribe = Bus.subscribe(SessionInbox.Event.Updated, ({ properties }) => views.push(properties.view))
       try {

@@ -90,6 +90,10 @@ export namespace SessionHarnessDriver {
       return Database.use((db) => Session.readLiveInTransaction(db, { sessionID, projectID: Instance.project.id }))
     }
 
+    function busy() {
+      return hasActiveAsyncUserTurn(sessionID) || SessionInboxRunner.isDraining(sessionID) || SessionInbox.isSessionActive(sessionID)
+    }
+
     function eventSource(): HarnessEventStreamSource {
       currentSession()
       return {
@@ -109,7 +113,7 @@ export namespace SessionHarnessDriver {
         subscribeWake: (listener) => {
           const unsubHub = SessionWakeHub.subscribe({
             sessionID,
-            sources: ["event_log", "status"],
+            sources: ["event_log", "status", "inbox"],
             onWake: () => listener(),
           })
           const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
@@ -119,7 +123,7 @@ export namespace SessionHarnessDriver {
           }
         },
         subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
-        isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
+        isBusy: busy,
       }
     }
 
@@ -699,7 +703,6 @@ export namespace SessionHarnessDriver {
 
       async snapshot(): Promise<HarnessSessionSnapshot> {
         const session = currentSession()
-        const inbox = SessionInbox.view(sessionID)
         const activeBackgroundProcesses = BackgroundProcessRegistry.list(sessionID).filter(
           (item) => item.status === "running",
         ).length
@@ -710,8 +713,8 @@ export namespace SessionHarnessDriver {
           title: session.title,
           directory: session.directory,
           latestSeq: SessionEventLog.latestSeq(sessionID),
-          busy: SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
-          pendingInboxCount: inbox.nextStep.length + inbox.nextTurn.length,
+          busy: busy(),
+          pendingInboxCount: SessionInbox.pendingCount(sessionID, { includeClaim: true }),
           pendingDirectMessageCount: MessageStore.pendingInputCount(sessionID),
           activeBackgroundProcesses,
           activePersistentShells,

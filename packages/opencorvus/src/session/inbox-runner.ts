@@ -13,11 +13,16 @@ import {
   type ExecutionCancellationOrigin,
 } from "./prompt/cancellation"
 import { SessionPromptState } from "./prompt/state"
+import { SessionStatus } from "./status"
 
 const log = Log.create({ service: "session.inbox" })
 
 export namespace SessionInboxRunner {
   const activeDrains = new Map<string, Promise<void>>()
+
+  export function isDraining(sessionID: string) {
+    return activeDrains.has(sessionID)
+  }
 
   /**
    * Shared bridge connecting a `RuntimeExecutionSettlement` reservation to
@@ -128,7 +133,10 @@ export namespace SessionInboxRunner {
         )
       } finally {
         // Do not yield between the last wake check and retiring this driver.
-        if (activeDrains.get(sessionID) === run) activeDrains.delete(sessionID)
+        if (activeDrains.get(sessionID) === run) {
+          activeDrains.delete(sessionID)
+          SessionInbox.notifyWake(sessionID)
+        }
       }
     })
 
@@ -144,9 +152,11 @@ export namespace SessionInboxRunner {
         SessionInbox.latchPostCancelWake(sessionID)
       } else if (phase === "absent" && !SessionInbox.isSessionActive(sessionID)) {
         scheduleDrain(sessionID, directory)
-      } else if (action === "resume") {
+      } else {
+        const owner = SessionPromptState.promptOwner(sessionID)
+        if (owner) SessionStatus.markContinuingPromptGeneration(sessionID, owner)
         // Enqueue already signals standby waiters alongside its committed view.
-        SessionInbox.notifyWake(sessionID)
+        if (action === "resume") SessionInbox.notifyWake(sessionID)
       }
     })
   }

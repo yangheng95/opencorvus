@@ -586,9 +586,13 @@ export namespace SessionInbox {
     })
   }
 
-  export function hasPending(sessionID: string, options?: { includeClaim?: boolean }): boolean {
+  export function pendingCount(sessionID: string, options?: { includeClaim?: boolean }): number {
     const { pending, activeClaim } = membership(sessionID)
-    return pending > 0 || (options?.includeClaim === true && activeClaim !== undefined)
+    return pending + (options?.includeClaim && activeClaim ? activeClaim.items.length : 0)
+  }
+
+  export function hasPending(sessionID: string, options?: { includeClaim?: boolean }): boolean {
+    return pendingCount(sessionID, options) > 0
   }
 
   export function hasPendingNextStep(sessionID: string): boolean {
