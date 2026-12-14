@@ -9,6 +9,7 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
+import { ProjectMemory } from "@/memory/project-memory"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { settleEstablishedTaskIdle } from "./engine-task"
 import { EngineProtocol } from "@/engine/protocol"
@@ -25,7 +26,15 @@ try {
       const session = await Session.get(sessionID)
       const agent = session.kind === "mission" || session.kind === "orchestrator" ? session.kind : "work"
       if (session.projectID !== Instance.project.id) throw new Error("Unexpected Session owner")
-      if (operation === "enqueue") {
+      if (operation === "memory-notice" || operation === "memory-ack") {
+        const notice = { projectID: session.projectID, generation: messageID }
+        const applied = Database.immediateTransaction((db) => operation === "memory-notice"
+          ? ProjectMemory.setStatusInTransaction(db, {
+              ...notice, status: "capacity_reached", message: "The proposal exceeds the project memory limit.",
+            })
+          : ProjectMemory.acknowledgeNoticeInTransaction(db, notice))
+        if (!applied) throw new Error("Expected the peer memory notice to settle")
+      } else if (operation === "enqueue") {
         SessionInbox.enqueue({ sessionID, requestID: messageID, parts: [{ type: "text", text: "First request" }] })
       } else if (operation === "reorder") {
         const first = SessionInbox.view(sessionID).nextTurn.find((entry) => entry.requestID === messageID)

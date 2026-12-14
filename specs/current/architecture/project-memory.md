@@ -705,6 +705,13 @@ disclosure, while the product summary, title and controls are localized. This
 presentation preserves the existing Project/connection-generation ownership,
 organize/acknowledge actions, committed document and pending input.
 
+An open Work Ledger follows committed Project memory notice publications
+across service processes. Local delivery and external database wakes advance
+one cursor per stream. Each read coalesces new publications by live Project
+generation and emits only a refresh notification. The UI reads current
+notice state from the Project document, including after acknowledgement
+or a successful consolidation.
+
 FIFO applies only to the pending inbox when the Organizer has independently resolved the same closed missing-model configuration as unavailable on two consecutive serialized attempts and pending count exceeds the configured availability limit. A database-persisted exclusive lease carries a fencing token, expiry, current availability generation, and Project revision into both semantic commit and deletion transactions. A competing runtime cannot overwrite an unexpired lease; expiry permits crash recovery, while configuration changes immediately increment the generation and revoke the lease before another organization request is published. Known failed attempts release only their own lease. The first unavailable attempt only records a visible notice and deletes nothing. FIFO never edits Project `MEMORY.MD` and is never semantic organization. Provider request, authentication, transport, timeout, output, parse, capacity, and evidence-size failures are not closed-unavailable deletion authority.
 
 Lease identity and active write authority share one identity predicate. Semantic

@@ -6,6 +6,7 @@ import { ProtocolStore } from "@/protocol/store"
 import { Database } from "@/storage/db"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Instance, runOutsideInstanceContext } from "@/project/instance"
+import { ProjectMemory } from "@/memory/project-memory"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
@@ -63,6 +64,7 @@ function eventReader(response: Response) {
 }
 
 type PeerOperation = "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear" | "progress" | "retry" | "tool-step"
+  | "memory-notice" | "memory-ack"
 
 function startPeer(directory: string, sessionID: string, messageID: string, operation: PeerOperation) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
@@ -80,6 +82,35 @@ async function publishFromPeer(directory: string, sessionID: string, messageID: 
   const [code, diagnostic] = await Promise.all([child.exited, new Response(child.stderr).text()])
   expect(code, diagnostic).toBe(0)
 }
+
+test("a peer memory notice and its acknowledgement reach the open Work Ledger", async () => {
+  await using project = await memoryProject("peer-memory")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await createRightSidebarConversationSession("work")
+      const generation = Identifier.ascending("message")
+      await Database.awaitEffectIdle(5_000)
+      const abort = new AbortController()
+      const ledger = eventReader(await Server.App().request("/work-ledger/events", { signal: abort.signal }))
+      try {
+        await ledger.next("work-ledger.connected")
+        for (const operation of ["memory-notice", "memory-ack"] as const) {
+          await publishFromPeer(project.path, session.id, generation, operation)
+          expect(await ledger.next("work-ledger.changed")).toMatchObject({
+            projectID: session.projectID, sourceType: ProjectMemory.Event.NoticeChanged.type,
+          })
+          expect(ProjectMemory.read(session.projectID).notice).toMatchObject({
+            generation, status: "capacity_reached", acknowledged: operation === "memory-ack",
+          })
+        }
+      } finally {
+        abort.abort()
+        await ledger.close()
+      }
+    },
+  })
+}, 60_000)
 
 test("active Task replay directs a reader to the committed peer input for the selected Task", async () => {
   await using project = await memoryProject("peer-task-stream")
@@ -245,10 +276,13 @@ for (const operation of ["tool-step", "retry", "cutover"] as const) {
         const input = Identifier.ascending("message")
         await publishFromPeer(project.path, session.id, input, "send")
         await publishFromPeer(project.path, session.id, input, "accept")
-        if (operation === "cutover") {
+        const cutover = operation === "cutover" ? Promise.withResolvers<void>() : undefined
+        if (cutover) {
           await publishFromPeer(project.path, session.id, input, "retry")
-          SessionEventStreamTestHooks.afterConversationSnapshotRead = async ({ sessionID }) => {
-            if (sessionID === session.id) await publishFromPeer(project.path, sessionID, input, "retry")
+          SessionEventStreamTestHooks.afterConversationSnapshotRead = ({ sessionID }) => {
+            if (sessionID !== session.id) return
+            cutover.resolve(publishFromPeer(project.path, sessionID, input, "retry"))
+            return cutover.promise
           }
         }
         const history = ProtocolStore.latestSessionEvent(session.id, "agent.execution.lifecycle")
@@ -257,6 +291,9 @@ for (const operation of ["tool-step", "retry", "cutover"] as const) {
           headers: { "x-opencorvus-directory": project.path }, signal: abort.signal,
         }))
         try {
+          // The route awaits the injected writer before sending the first frame.
+          // Finish the child before timing reads or releasing the test database.
+          if (cutover) await cutover.promise
           const initial = (await events.next("session.connected")).payload.conversationSnapshot
           const assistant = initial.transcript.at(-1).info.id
           if (operation === "tool-step") {

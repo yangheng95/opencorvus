@@ -3,7 +3,7 @@ import { canonicalDigestSource } from "@/util/canonical-digest"
 import { splitsSurrogatePair } from "@/util/utf8"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Database, and, asc, desc, eq, inArray, lt, notInArray, or, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lt, lte, notInArray, or, sql } from "@/storage/db"
 import { MemoryChunkTable, MemoryFileTable } from "./memory.sql"
 import { projectDocumentExcerpt } from "./search-text"
 import { UserInputProvenance } from "./user-input-provenance"
@@ -13,6 +13,8 @@ import { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { deriveTitle } from "@/title/derive"
 import { Bus } from "@/bus"
+import { BusPublicationOutboxTable, BusPublicationOwnerTable } from "@/bus/bus.sql"
+import { ProjectTable } from "@/project/project.sql"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -495,6 +497,39 @@ export namespace ProjectMemory {
   export const filename = "MEMORY.MD" as const
   export const scope = "project" as const
   export const documentTokenLimit = DEFAULT_DOCUMENT_TOKEN_LIMIT
+
+  // The notice and its publication commit together. A local bus delivery
+  // and an external database wake may both cover the same publication.
+  export function createNoticeReader() {
+    const publication = BusPublicationOutboxTable
+    const owner = BusPublicationOwnerTable
+    const row = sql<number>`${publication}.rowid`
+    const tip = () => Database.use((db) =>
+      db.select({ position: row }).from(publication).orderBy(desc(row)).limit(1).get()?.position ?? 0,
+    )
+    let position = tip()
+    const epoch = Database.physicalConnectionEpoch()
+    return () => {
+      if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Project memory stream database changed")
+      const end = tip()
+      if (end < position) throw new Error("Project memory publication cursor invalidated")
+      if (end === position) return []
+      const changes = Database.use((db) => db
+        .select({ projectID: publication.project_id, sequence: sql<number>`max(${publication.time_created})` })
+        .from(publication)
+        .innerJoin(owner, eq(publication.occurrence_id, owner.occurrence_id))
+        .innerJoin(ProjectTable, and(
+          eq(ProjectTable.id, publication.project_id),
+          eq(ProjectTable.generation, owner.project_generation),
+        ))
+        .where(and(gt(row, position), lte(row, end), eq(publication.event_type, NoticeChanged.type)))
+        .groupBy(publication.project_id)
+        .all())
+      position = end
+      return changes
+    }
+  }
+
   export const TestHooks = {
     userFile: fileID,
     userChunk: (projectID: string, kind: Entry["occurrenceKind"], occurrenceID: string) =>

@@ -197,27 +197,6 @@ function workLedgerGlobalBusStatusEvent(input: {
   return { sourceType, sessionID: parsed.data.sessionID, sequence: Date.now() }
 }
 
-function workLedgerGlobalBusProjectMemoryEvent(input: {
-  payload?: unknown
-}): { sourceType: string; projectID: string; sequence: number } | null {
-  const payload = input.payload
-  if (!payload || typeof payload !== "object") return null
-  const envelope = payload as { type?: unknown; properties?: unknown }
-  if (envelope.type !== ProjectMemory.Event.NoticeChanged.type) return null
-  const parsed = ProjectMemory.Event.NoticeChanged.properties.safeParse(envelope.properties)
-  if (!parsed.success) return null
-  return {
-    sourceType: ProjectMemory.Event.NoticeChanged.type,
-    projectID: parsed.data.projectID,
-    sequence: Date.now(),
-  }
-}
-
-export const WorkLedgerRouteTestHooks = {
-  workLedgerGlobalBusProjectMemoryEvent,
-  workLedgerSessionChangedEvent,
-}
-
 function workLedgerGlobalBusMissionHandoffEvent(input: {
   payload?: unknown
 }): z.output<typeof WorkLedgerMissionHandoffEvent> | null {
@@ -385,6 +364,16 @@ export function WorkLedgerRoutes() {
                 cleanup({ closeStream: true })
               })
           }
+          const readMemoryNotices = ProjectMemory.createNoticeReader()
+          const deliverMemoryNotices = () => {
+            for (const change of readMemoryNotices()) {
+              writeWorkLedgerEventData(writeData, {
+                type: "work-ledger.changed",
+                sourceType: ProjectMemory.Event.NoticeChanged.type,
+                ...change,
+              })
+            }
+          }
           const globalBusListener = bind((event: { directory?: string; payload?: unknown }) => {
             const envelope = event.payload as { type?: unknown; properties?: unknown } | undefined
             if (envelope?.type === SideChatDeleted.type) {
@@ -496,14 +485,12 @@ export function WorkLedgerRoutes() {
               if (changed) writeWorkLedgerEventData(writeData, changed)
               return
             }
-            const projectMemoryEvent = workLedgerGlobalBusProjectMemoryEvent(event)
-            if (projectMemoryEvent) {
-              writeWorkLedgerEventData(writeData, {
-                type: "work-ledger.changed",
-                sourceType: projectMemoryEvent.sourceType,
-                projectID: projectMemoryEvent.projectID,
-                sequence: projectMemoryEvent.sequence,
-              })
+            if (envelope?.type === ProjectMemory.Event.NoticeChanged.type) {
+              try {
+                deliverMemoryNotices()
+              } catch {
+                cleanup({ closeStream: true })
+              }
               return
             }
             const statusEvent = workLedgerGlobalBusStatusEvent(event)
@@ -537,6 +524,7 @@ export function WorkLedgerRoutes() {
             const deliverCommitted = bind(() => {
               if (closed) return
               try {
+                deliverMemoryNotices()
                 for (const event of readTaskEvents()) projectTaskEvent(event)
                 for (const { sessionID } of readPeerActivity()) {
                   if (!sessionID) continue
