@@ -191,6 +191,45 @@ test("project evidence locates distinct words, reports further sections and pres
   })
 })
 
+test("nearby headings preserve a continuous passage and prefer a complete local match", () => {
+  const prefix = "# Dispatch\r\n\r\n## Atlas\r\n温控回执缺失待核。\r\n\r\n"
+  const weekend = "## 周末验单\r\n签收十分钟内可补交。"
+  const combined = prefix.slice(prefix.indexOf("## Atlas")) + weekend
+  const query = "周末验单 ATLAS 温控回执 Atlas"
+  expect(projectDocumentExcerpt(prefix + weekend, query)).toEqual({
+    offset: prefix.indexOf("## Atlas"), excerpt: combined, spannedSections: 2,
+    matchingSections: 0, partialSection: false,
+  })
+  const amendment = "## Atlas 周末验单\n温控回执在签收五分钟内可补交。"
+  const updated = prefix + weekend + "\n\n" + amendment
+  expect(projectDocumentExcerpt(updated, query)).toEqual({
+    offset: updated.indexOf(amendment), excerpt: amendment, spannedSections: 1,
+    matchingSections: 1, partialSection: false,
+  })
+})
+
+test("a bounded cross-section excerpt retains whole phrases and the original Unicode offsets", () => {
+  const opening = "## 交接\n" + "🙂".repeat(390)
+  const paired = "𠮷野港" + "。".repeat(670) + "\n\n## 回执\n" + "re\u0301sume\u0301.xlsx"
+  const text = opening + paired + "🙂".repeat(390)
+  const match = projectDocumentExcerpt(text, "RÉSUMÉ.xlsx 𠮷野港")!
+  expect(match).toMatchObject({ spannedSections: 2, partialSection: true })
+  expect(match.excerpt).toContain(paired)
+  expect(match.excerpt.length).toBeLessThanOrEqual(700)
+  expect(text.slice(match.offset, match.offset + match.excerpt.length)).toBe(match.excerpt)
+  expect(Buffer.from(match.excerpt).toString("utf8")).toBe(match.excerpt)
+})
+
+test("the shortest section range wins and each Han phrase has a single source section", () => {
+  const earlier = "# 北仓 周日 温控\n\n## 回执\n周一。\n\n## 温控回执\n常规。\n\n## 库房\n西门。\n\n"
+  const adjacent = "## 北仓\n周日。\n\n## 温控回执\n延长五分钟。"
+  const markdown = earlier + adjacent
+  expect(projectDocumentExcerpt(markdown, "北仓 温控回执 周日")).toEqual({
+    offset: earlier.length, excerpt: adjacent, spannedSections: 2,
+    matchingSections: 0, partialSection: false,
+  })
+})
+
 test("document matches are located before clipping even across distant words or a partial lookalike", () => {
   const paired = "结转" + "○".repeat(456) + "印章核验"
   const text = "空".repeat(326) + paired + "余".repeat(400)
@@ -258,6 +297,14 @@ test("an open conversation reads the current Project handoff alongside the origi
       const { offset, excerpt } = page.projectDocument
       expect(stored.slice(offset, offset + excerpt.length)).toBe(excerpt)
       expect(Buffer.from(excerpt, "utf8").toString("utf8")).toBe(excerpt)
+      const current = "# 交接表\n\n缺回单待核。\n\n## 周末交付\n海岬清册由周组验单。"
+      publish(2, current)
+      expect(await search("交接表 海岬清册 缺回单")).toMatchObject({
+        projectDocument: {
+          scope: "project", filename: "MEMORY.MD", revision: 3,
+          offset: 0, excerpt: current, spannedSections: 2, partialSection: false,
+        },
+      })
     },
   })
 })

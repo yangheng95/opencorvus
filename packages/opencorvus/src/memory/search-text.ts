@@ -42,40 +42,54 @@ export function projectDocumentExcerpt(markdown: string, query: string) {
   }
   let base = 0
   let matchingSections = 0
-  let first: { offset: number; excerpt: string; partialSection: boolean } | undefined
-  for (const section of markdown.split(/^(?=## )/m)) {
+  type Position = { at: number; section: number; offset: number }
+  const starts = new Map<string[], Position>()
+  let best: { left: number; right: number; from: number; to: number; spannedSections: number } | undefined
+  for (const [index, section] of markdown.split(/^(?=## )/m).entries()) {
     const text = section.trim()
     const offset = base + section.indexOf(text)
     base += section.length
+    // A phrase belongs to one section. Separate query terms can straddle a
+    // heading, but a complete local hit always outranks a wider passage.
+    if (matchingSections) starts.clear()
     const tokens = [...text.matchAll(word)]
     const folded = tokens.map((token) => token[0].normalize("NFC").toLowerCase())
-    const starts = new Map<string[], number>()
     for (const [i, token] of tokens.entries()) {
       const candidates = endings.get(folded[i]!)
       if (!candidates) continue
+      const right = offset + token.index + token[0].length
+      let matched = false
       for (const phrase of candidates) {
         const start = i + 1 - phrase.length
         if (start >= 0 && phrase.every((value, j) => folded[start + j] === value)) {
-          starts.set(phrase, tokens[start]!.index)
+          starts.set(phrase, { at: offset + tokens[start]!.index, section: index, offset })
+          matched = true
         }
       }
-      if (starts.size !== terms.length) continue
+      if (!matched || starts.size !== terms.length) continue
       // At this end position the latest occurrence of each phrase gives the tightest span.
-      const left = Math.min(...starts.values())
-      const right = token.index + token[0].length
-      if (right - left > limit) continue
-      matchingSections++
-      if (!first) {
-        const margin = Math.floor((limit - (right - left)) / 2)
-        let from = Math.max(0, Math.min(text.length - limit, left - margin))
-        if (splitsSurrogatePair(text, from)) from++
-        const excerpt = sliceUtf16(text, from, from + limit)
-        first = { offset: offset + from, excerpt, partialSection: excerpt.length < text.length }
+      let earliest: Position | undefined
+      for (const pos of starts.values()) {
+        if (!earliest || pos.at < earliest.at) earliest = pos
       }
-      break
+      if (!earliest || right - earliest.at > limit) continue
+      const spannedSections = index - earliest.section + 1
+      if (!best || spannedSections < best.spannedSections) {
+        best = { left: earliest.at, right, from: earliest.offset, to: offset + text.length, spannedSections }
+      }
+      if (spannedSections === 1) {
+        matchingSections++
+        break
+      }
     }
   }
-  if (first) return { ...first, matchingSections }
+  if (!best) return
+  const { left, right, from, to, spannedSections } = best
+  const margin = Math.floor((limit - (right - left)) / 2)
+  let offset = Math.max(from, Math.min(to - limit, left - margin))
+  if (splitsSurrogatePair(markdown, offset)) offset++
+  const excerpt = sliceUtf16(markdown, offset, Math.min(to, offset + limit))
+  return { offset, excerpt, partialSection: excerpt.length < to - from, matchingSections, spannedSections }
 }
 
 export class MemorySearchExcerptError extends Error {

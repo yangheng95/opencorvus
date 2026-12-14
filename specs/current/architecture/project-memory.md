@@ -690,9 +690,15 @@ The main Memory Tool has read access to both sources. Its `search` response
 keeps ranked semantic notes in `results` and can also return `projectDocument`
 with the current committed revision, a verbatim excerpt and its UTF-16 offset.
 Both reads share one database snapshot. The excerpt contains all query terms
-within a bounded window of the same section, independent of note ranking.
-The response identifies how many sections matched and whether the returned
-section was clipped. Both permit a reader to identify when more context is needed.
+in one continuous window of up to 700 UTF-16 code units, independent of note
+ranking. Each phrase must occur within a single section. Distinct terms can
+straddle level-two headings, which remain part of the original passage.
+The reader selects the passage spanning the fewest sections and breaks
+ties in document order. `matchingSections` counts
+sections that independently cover the whole query. It is zero for a match
+that requires multiple sections. `spannedSections` counts the sections in the
+selected passage and `partialSection` signals clipping at either edge.
+Proximity across sections alone does not establish that rules apply together.
 It can contain a correction made in another Session after a note was written.
 The notes can also be newer than the organized text. Only an applicable
 correction establishes which fact supersedes another. A complete note alone
