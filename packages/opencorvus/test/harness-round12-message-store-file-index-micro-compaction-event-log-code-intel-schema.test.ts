@@ -21,7 +21,8 @@ import {
   ToolPartProgressTable,
   ToolPartRequestTable,
 } from "../src/session/session.sql"
-import { projectToolPartsInTransaction, toolOutcomePartIdentity } from "../src/session/tool-part-facts"
+import { projectToolPartsInTransaction } from "../src/session/tool-part-facts"
+import { toolOutcomePartIdentity } from "../src/session/tool-outcome-facts"
 import { Database } from "../src/storage/db"
 import { BashTool } from "../src/tool/bash"
 import { CodeIntelTool } from "../src/tool/code-intel"
@@ -313,7 +314,7 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           kind: "session_control",
           refID: "mc_old",
           payload: {
-            control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+            control_kind: ToolContextPruning.CONTROL_KIND,
             receipts: { prt_old: oldReceipt },
           },
         })
@@ -328,7 +329,7 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           kind: "session_control",
           refID: "mc_new",
           payload: {
-            control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+            control_kind: ToolContextPruning.CONTROL_KIND,
             receipts: { prt_new: newReceipt },
           },
         })

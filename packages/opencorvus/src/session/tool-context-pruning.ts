@@ -6,6 +6,7 @@ import z from "zod"
  * the same projection across steps, turns and restarts.
  */
 export namespace ToolContextPruning {
+  export const CONTROL_KIND = "observation_micro_compaction"
   export const CURRENT_VERSION = 2 as const
   export const Version = z.literal(CURRENT_VERSION)
   export type Version = z.infer<typeof Version>
@@ -105,6 +106,26 @@ export namespace ToolContextPruning {
     promptGeneration: z.string().min(1),
   }).meta({ ref: "ToolContextPruningReceipt" })
   export type Receipt = z.infer<typeof Receipt>
+
+  export function* validReceipts(raw: unknown) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return
+    for (const [partID, candidate] of Object.entries(raw)) {
+      const parsed = Receipt.safeParse(candidate)
+      if (parsed.success) yield [partID, parsed.data] as const
+    }
+  }
+
+  export function* copiedReceipts(
+    raw: unknown,
+    messageIDs: ReadonlyMap<string, string>,
+    partIDs: ReadonlyMap<string, string>,
+  ) {
+    for (const [id, receipt] of validReceipts(raw)) {
+      const partID = partIDs.get(id)
+      const sourceMessageID = messageIDs.get(receipt.sourceMessageID)
+      if (partID && sourceMessageID) yield [partID, { ...receipt, sourceMessageID }] as const
+    }
+  }
 
   export function textBlocks(output: ToolResultOutput): string[] {
     if (output.type === "text" || output.type === "error-text") return [output.value]

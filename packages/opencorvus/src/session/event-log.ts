@@ -15,7 +15,9 @@ import {
   type ToolOutcomePartData,
   type ToolRequestPartData,
 } from "./session.sql"
-import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
+import { compareCanonicalStrings } from "@/util/canonical-digest"
+import { completedToolOutcomeOutputs, toolOutcomePartIdentity } from "./tool-outcome-facts"
+import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
 
 const log = Log.create({ service: "session.event-log" })
@@ -400,13 +402,15 @@ function hydrateRolloutMessagesInTransaction(
 
   for (const msg of messages) {
     msgIdMap.set(msg.id, Identifier.ascending("message"))
-    for (const part of msg.parts) {
-      if (part && typeof part.id === "string") partIdMap.set(part.id, Identifier.ascending("part"))
-    }
+    // MessageStore merges ordinary parts and tool requests on this same
+    // timeline. Preserve their relative order when timestamps tie.
+    const timeline = [...msg.parts, ...msg.tool_requests]
+      .filter(part => part && typeof part.id === "string")
+      .sort((a, b) => a.time_created - b.time_created || compareCanonicalStrings(a.id, b.id))
+    for (const part of timeline) partIdMap.set(part.id, Identifier.ascending("part"))
     for (const req of msg.tool_requests) {
-      if (req && typeof req.id === "string") partIdMap.set(req.id, Identifier.ascending("part"))
       if (req?.outcome && typeof req.outcome.id === "string") {
-        partIdMap.set(req.outcome.id, Identifier.ascending("part"))
+        partIdMap.set(req.outcome.id, toolOutcomePartIdentity(partIdMap.get(req.id)!))
       }
     }
   }
@@ -769,11 +773,20 @@ export namespace SessionEventLog {
         let cleanPayload = line.payload
         if (ROLLOUT_HYDRATION_KEY in cleanPayload || msgIdMap.size > 0 || partIdMap.size > 0) {
           const { [ROLLOUT_HYDRATION_KEY]: _stripped, ...rest } = cleanPayload
-          if (typeof rest.message_id === "string" && msgIdMap.has(rest.message_id)) {
-            rest.message_id = msgIdMap.get(rest.message_id)!
+          const rebind = (field: string, ids: Map<string, string>) => {
+            const id = rest[field]
+            if (typeof id === "string" && ids.has(id)) rest[field] = ids.get(id)!
           }
-          if (typeof rest.part_id === "string" && partIdMap.has(rest.part_id)) {
-            rest.part_id = partIdMap.get(rest.part_id)!
+          rebind("message_id", msgIdMap)
+          rebind("part_id", partIdMap)
+          if (line.kind === "assistant_turn") rebind("parent_id", msgIdMap)
+          if (line.kind === "tool_result") rebind("outcome_id", partIdMap)
+          if (line.kind === "compaction_checkpoint") {
+            rebind("anchor_id", msgIdMap)
+            rebind("tail_start_id", msgIdMap)
+          }
+          if (msgIdMap.size && line.kind === "session_control" && rest.control_kind === ToolContextPruning.CONTROL_KIND) {
+            rest.receipts = Object.fromEntries(ToolContextPruning.copiedReceipts(rest.receipts, msgIdMap, partIdMap))
           }
           cleanPayload = rest
         }
@@ -1123,7 +1136,7 @@ export namespace SessionEventLog {
     let microCompactionPartsMasked = 0
     let microCompactionCharsSaved = 0
     for (const event of events) {
-      if (event.kind === "session_control" && event.payload.control_kind === "observation_micro_compaction") {
+      if (event.kind === "session_control" && event.payload.control_kind === ToolContextPruning.CONTROL_KIND) {
         microCompactionEvents += 1
         if (typeof event.payload.part_count === "number") {
           microCompactionPartsMasked += event.payload.part_count

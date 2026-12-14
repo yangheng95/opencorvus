@@ -313,7 +313,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
           kind: "session_control",
           refID: `micro_compact:${asstID}`,
           payload: {
-            control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+            control_kind: ToolContextPruning.CONTROL_KIND,
             receipts: {
               [part1ID]: receipt,
             },

@@ -356,7 +356,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         kind: "session_control",
         refID: "hist_receipts",
         payload: {
-          control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+          control_kind: ToolContextPruning.CONTROL_KIND,
           receipts: historicalReceipts,
         },
       })

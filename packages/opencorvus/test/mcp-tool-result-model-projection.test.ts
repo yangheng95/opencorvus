@@ -11,7 +11,6 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionEventLog } from "@/session/event-log"
-import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { RequestBudget } from "@/session/request-budget"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -146,12 +145,23 @@ for (const is_error of [false, true]) {
       })
       SessionEventLog.append({
         sessionID: session.id, kind: "session_control", refID: part.id,
-        payload: { control_kind: SessionObservationMicroCompactor.CONTROL_KIND, receipts: { [part.id]: receipt } },
+        payload: { control_kind: ToolContextPruning.CONTROL_KIND, receipts: { [part.id]: receipt } },
       })
       await Database.awaitEffectIdle(10_000)
       Database.close()
-      const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
-      const prunedOutput = replay.toolResults.get(part.id)!.result.output
+      const restored = await Session.create({ kind: "assistant", title: "Imported MCP result" })
+      SessionEventLog.importJsonl(restored.id, SessionEventLog.exportJsonl(session.id))
+      const fork = await Session.fork({ sessionID: restored.id })
+      const projected = await Promise.all([session, restored, fork].map(async owner => {
+        const history = await Session.messages({ sessionID: owner.id })
+        const tool = history.flatMap(msg => msg.parts).find(p => p.type === "tool")
+        if (tool?.type !== "tool") throw new Error("Expected the copied MCP invocation")
+        expect(tool.contextPruning).toMatchObject({ sourceMessageID: tool.messageID, charsBefore: chars })
+        expect(tool.state).toMatchObject({ status: "completed", output: text, metadata: metadata(is_error) })
+        return (await Message.toModelProjection(history, model)).toolResults.get(tool.id)!.result.output
+      }))
+      const prunedOutput = projected[0]!
+      expect(projected).toEqual([prunedOutput, prunedOutput, prunedOutput])
       expect(prunedOutput).toEqual({
         type: is_error ? "error-text" : "text",
         value: marker,

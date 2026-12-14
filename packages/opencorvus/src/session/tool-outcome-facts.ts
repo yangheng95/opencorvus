@@ -1,3 +1,4 @@
+import { Identifier } from "@/id/id"
 import { permissionAttemptIdentity } from "@/permission/ledger-facts"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { resultFromDurable } from "@/permission/execution-result"
@@ -9,6 +10,10 @@ import type { Message } from "./message"
 import { normalizeToolResult } from "./tool-result-normalization"
 
 const PERMISSION_RESULT_QUERY_CHUNK_SIZE = 200
+
+export function toolOutcomePartIdentity(requestPartID: string): string {
+  return Identifier.deterministic("part", `tool-outcome\0${requestPartID}`)
+}
 
 function resolveDurableOutcomeOutput(
   stored: { kind?: string; value?: unknown } | undefined,

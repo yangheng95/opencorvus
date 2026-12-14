@@ -657,7 +657,7 @@ describe("SOTA Session Fork contracts", () => {
           kind: "session_control",
           refID: `micro-compaction:${a1.info.id}`,
           payload: {
-            control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+            control_kind: ToolContextPruning.CONTROL_KIND,
             newly_masked_count: 1,
             total_masked_count: 1,
             receipts: {
@@ -719,7 +719,7 @@ describe("SOTA Session Fork contracts", () => {
             SESSION_FORKED_CONTROL_KIND,
             SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND,
             SessionRuntimeContext.MEMORY_BASELINE,
-            SessionObservationMicroCompactor.CONTROL_KIND,
+            ToolContextPruning.CONTROL_KIND,
           ],
           latchedCharsBefore: 5_000,
           latchedSourceMessageID: forkedAssistantMessage.info.id,

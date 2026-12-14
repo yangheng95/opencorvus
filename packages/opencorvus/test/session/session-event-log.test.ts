@@ -8,9 +8,10 @@ import { createHarnessLiveEventStream, type HarnessTransientLiveEvent } from "@/
 import { Session } from "@/session"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
-import { SessionControlEventTable } from "@/session/session.sql"
+import { SessionControlEventTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { toolOutcomePartIdentity } from "@/session/tool-outcome-facts"
 import { SessionCompaction } from "@/session/compaction"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionLoop } from "@/session/loop"
 import { SessionRuntimeContext } from "@/session/runtime-context"
@@ -279,6 +280,8 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           time: { created: now },
         })
         const assistantID = Identifier.ascending("message")
+        // Both parts receive the same creation time, so their identities break the tie.
+        const assistantTime = now + 60_000
         await Session.updateMessage({
           id: assistantID,
           sessionID: session.id,
@@ -292,7 +295,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           path: { cwd: project.path, root: project.path },
           cost: 0,
           tokens: { total: 15, input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
-          time: { created: now + 1 },
+          time: { created: assistantTime },
         })
         const toolPartID = Identifier.ascending("part")
         await Session.updatePart({
@@ -325,6 +328,10 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
               time: { start: now + 2, end: now + 3 },
             },
           },
+        })
+        const literal = `Original reference ${toolPartID}`
+        await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: session.id, messageID: assistantID, type: "text", text: literal,
         })
         const control = SessionControl.create({
           sessionID: session.id,
@@ -370,6 +377,19 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         const replay = await Session.create({ kind: "assistant", title: "Replay Target" })
         const imported = SessionEventLog.importJsonl(replay.id, jsonl)
         expect(imported.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6])
+        expect(SessionEventLog.projectSummary(SessionEventLog.list(replay.id))).toEqual(summary)
+        const [parent, answer] = await Session.messages({ sessionID: replay.id })
+        expect(answer!.info).toMatchObject({ parentID: parent!.info.id })
+        expect(imported[1]!.payload).toMatchObject({ parent_id: parent!.info.id, message_id: answer!.info.id })
+        expect(answer!.parts).toMatchObject([{ type: "tool", callID: "call_read_1" }, { type: "text", text: literal }])
+        const copied = answer!.parts[0]!
+        const outcome = Database.use(db => db.select().from(ToolPartOutcomeTable)
+          .where(eq(ToolPartOutcomeTable.request_part_id, copied.id)).get())
+        expect(outcome?.id).toBe(toolOutcomePartIdentity(copied.id))
+        expect(imported[3]!).toMatchObject({
+          ref_id: copied.id, payload: { outcome_id: outcome!.id, part_id: copied.id, message_id: answer!.info.id },
+        })
+        expect(await Session.updatePart(copied)).toMatchObject({ id: copied.id, state: { status: "completed", output: "hello" } })
         expect(SessionEventLog.projectSummary(SessionEventLog.list(replay.id))).toEqual(summary)
       },
     })

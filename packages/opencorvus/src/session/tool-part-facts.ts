@@ -1,4 +1,3 @@
-import { Identifier } from "@/id/id"
 import { Database, inArray, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
@@ -76,10 +75,6 @@ export function isToolRequestPartData(value: unknown): value is ToolRequestPartD
   if (!value || typeof value !== "object" || Array.isArray(value)) return false
   const data = value as Partial<ToolRequestPartData>
   return data.type === "tool-request" && typeof data.callID === "string" && typeof data.tool === "string"
-}
-
-export function toolOutcomePartIdentity(requestPartID: string): string {
-  return Identifier.deterministic("part", `tool-outcome\0${requestPartID}`)
 }
 
 /**

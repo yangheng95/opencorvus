@@ -92,7 +92,6 @@ import {
   reconcileToolRequestFact,
   projectToolPartInTransaction,
   toolOutcomeData,
-  toolOutcomePartIdentity,
   toolRequestData,
 } from "./tool-part-facts"
 import {
@@ -101,7 +100,8 @@ import {
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { normalizeToolResult } from "./tool-result-normalization"
-import { completedToolExecutionResult } from "./tool-outcome-facts"
+import { completedToolExecutionResult, toolOutcomePartIdentity } from "./tool-outcome-facts"
+import { ToolContextPruning } from "./tool-context-pruning"
 import { toolResultControl, toolResultDisposition, type ToolResultDisposition } from "./tool-result-control"
 import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
@@ -900,7 +900,7 @@ export namespace Session {
               and(eq(SessionEventTable.kind, "session_control"), inArray(
                 sql<string>`json_extract(${SessionEventTable.payload}, '$.control_kind')`,
                 [SessionRuntimeContext.CALENDAR_BASELINE, SessionRuntimeContext.MEMORY_BASELINE,
-                  SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, SessionObservationMicroCompactor.CONTROL_KIND],
+                  SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND, ToolContextPruning.CONTROL_KIND],
               )),
             ),
           )).orderBy(asc(SessionEventTable.seq)).all()
@@ -922,17 +922,15 @@ export namespace Session {
           const sameDirectory = Project.samePath(session.directory, original.directory)
           const inheritWindow = (key: string) => {
             const copied = new Set<string>()
-            const receipts = new Map<string, unknown>()
+            const receipts = new Map<string, ToolContextPruning.Receipt>()
             const append = (refID: string, payload: Record<string, unknown>) =>
               SessionEventLog.appendInTransaction(db, {
                 sessionID: session.id, kind: "session_control", refID, payload, timeCreated: session.time.created,
               })
             for (const event of windows.get(key) ?? []) {
-              if (event.payload.control_kind === SessionObservationMicroCompactor.CONTROL_KIND) {
-                for (const [id, receipt] of SessionObservationMicroCompactor.validReceipts(event.payload.receipts)) {
-                  const partID = allPartIDMap.get(id)
-                  const sourceMessageID = idMap.get(receipt.sourceMessageID)
-                  if (partID && sourceMessageID) receipts.set(partID, { ...receipt, sourceMessageID })
+              if (event.payload.control_kind === ToolContextPruning.CONTROL_KIND) {
+                for (const [partID, receipt] of ToolContextPruning.copiedReceipts(event.payload.receipts, idMap, allPartIDMap)) {
+                  receipts.set(partID, receipt)
                 }
                 continue
               }
@@ -943,7 +941,7 @@ export namespace Session {
               copied.add(event.ref_id)
             }
             if (receipts.size) append(`fork-micro-compaction:${original.id}`, {
-              control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+              control_kind: ToolContextPruning.CONTROL_KIND,
               inherited_from_session_id: original.id,
               newly_masked_count: receipts.size, total_masked_count: receipts.size,
               receipts: Object.fromEntries(receipts),
