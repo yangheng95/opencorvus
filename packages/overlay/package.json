@@ -91,7 +91,7 @@
     "solid-js": "^1",
     "strip-ansi": "7.2.0",
     "vega-embed": "^7.1.0",
-    "vega-lite": "^6.4.3",
+    "vega-lite": "catalog:",
     "virtua": "catalog:",
     "moment": "2.31.0",
     "vis-timeline": "^8.5.4"

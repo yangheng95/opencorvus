@@ -1,6 +1,12 @@
 const INTERACTIVE_ARTIFACT_RENDERER_SELECTION =
   "`document@1` (Markdown), `table@1` (filterable/sortable/paginated rows), `chart@1` (inline-data Vega-Lite), `diagram@1` (Mermaid), `code@1`/`diff@1` (source), `candlestick@1` (OHLCV), `media@1`/`file-preview@1` (canonical project attachments), `map@1` (inline GeoJSON, no remote tiles), `notebook@1` (display-only cells/outputs, never executes code), `presentation@1` (ordered Markdown slides, no HTML/scripts), `spreadsheet@1` (declarative cells/formulas, no macros/external links), `dashboard@1` (coordinated inline views/filters), `timeline@1`/`network@1`/`tree@1` (inline stable IDs), `terminal@1` (immutable ANSI replay), `model-3d@1` (canonical glTF 2.0/GLB attachments with embedded resources only)."
 
+export const CHART_ARTIFACT_BAR_SPACING_GUIDANCE =
+  "For separate categorical bars, omit mark.size and set scale.paddingInner on the categorical axis to preserve gaps after layout."
+
+export const CHART_ARTIFACT_THEME_GUIDANCE =
+  "Let Chart/Dashboard text marks, labels and backgrounds inherit the light/dark theme. Reserve fixed colors for data meaning or requested designs with matching foreground and background contrast."
+
 export const CHART_ARTIFACT_VALUE_LABEL_GUIDANCE =
   "Chart/Dashboard bar labels must stay readable across positive, negative, and zero values (place outside bar endpoints away from zero or use contrasting fill; check zero labels separately)."
 
@@ -30,6 +36,8 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   "Renderers:",
   INTERACTIVE_ARTIFACT_RENDERER_SELECTION,
   "All data/specs must be inline (never fetch remote URLs or embed base64; media/3D require canonical 64-hex SHA-256 project attachment objects; never author `mcp-app@1` HTML manually).",
+  CHART_ARTIFACT_BAR_SPACING_GUIDANCE,
+  CHART_ARTIFACT_THEME_GUIDANCE,
   CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
   CHART_ARTIFACT_TIME_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,

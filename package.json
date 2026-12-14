@@ -80,6 +80,7 @@
       "marked": "17.0.1",
       "marked-shiki": "1.2.1",
       "typescript": "5.8.2",
+      "vega-lite": "6.4.3",
       "@typescript/native-preview": "7.0.0-dev.20251207.1",
       "zod": "4.6.6",
       "remeda": "2.26.0",

@@ -8108,6 +8108,12 @@ companion native Table in the same assistant turn; its independent controls are
 explained as such. Categorical text marks remain chart labels, rather than a
 replacement for the existing grid in this long-record case. These authoring
 contracts do not rewrite historical publications or add a host routing decision.
+Before saving a new Chart or Dashboard, the publication owner validates each
+plot with its inline rows against the renderer's Vega-Lite schema. The shared
+catalog pins the grammar and renderer together. Errors locate the affected view
+and field so the author can correct the specification. Historical reads and
+imports retain their stored payloads. Publication guidance leaves ordinary
+labels and surfaces theme-aware and uses categorical band spacing for separate bars.
 The shared theme configuration
 supplies the native View's default background from the product surface token,
 so SVG/PNG exports carry the same background as the visible plot. Explicit

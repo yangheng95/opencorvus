@@ -173,6 +173,10 @@ export async function publishInteractiveArtifact(input: {
       .get(),
   )
   if (!owner) throw new Error(`Interactive artifact owner message not found: ${input.messageID}`)
+  if (payload.renderer === "chart@1" || payload.renderer === "dashboard@1") {
+    const { validateVegaPublication } = await import("./vega-publication")
+    validateVegaPublication(payload)
+  }
   await validateInteractiveArtifact(payload, ({ url, mime }) =>
     AttachmentStore.readVerifiedReference({ projectID: owner.projectID, url, mime }),
   )

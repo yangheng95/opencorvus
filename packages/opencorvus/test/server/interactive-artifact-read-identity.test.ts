@@ -77,6 +77,28 @@ test("cold reads retain complete Mermaid source across publication and persisten
   }
 }, 30_000)
 
+test("chart publication preserves layered bars and identifies malformed marks in individual dashboard views", async () => {
+  await using project = await memoryProject("interactive-artifact-vega")
+  const base = { schemaVersion: "1" as const, title: "Regional totals", data: [{ region: "West", net: 45 }] }
+  const encoding = {
+    x: { field: "net", type: "quantitative" },
+    y: { field: "region", type: "nominal", scale: { paddingInner: 0.35 } },
+  }
+  const spec = { encoding, layer: [{ mark: { type: "bar" } }] }
+  const malformed = { encoding, layer: [{ mark: { type: "bar", size: { band: 0.74 } } }] }
+  const view = { id: "net", title: base.title, spec, span: "full" as const }
+  const dashboard = { ...base, renderer: "dashboard@1" as const, filters: [], metrics: [], views: [view] }
+  await expect(publish(project.path, base.title, { ...base, renderer: "chart@1", spec: malformed }))
+    .rejects.toThrow("Invalid Vega-Lite spec/layer/0/mark/size: must be number")
+  await expect(publish(project.path, base.title, {
+    ...dashboard, views: [view, { ...view, id: "credits", spec: malformed }],
+  })).rejects.toThrow("Invalid Vega-Lite views[1].spec/layer/0/mark/size: must be number")
+  for (const payload of [{ ...base, renderer: "chart@1" as const, spec }, dashboard]) {
+    const record = await publish(project.path, base.title, payload)
+    expect(await read(project.path, record.sessionID, record.id)).toEqual({ status: 200, cache: "no-store", body: { ...record, payload } })
+  }
+}, 30_000)
+
 test("artifact reads enforce the exact Project and producing Session with explicit not-found responses", async () => {
   await using owner = await memoryProject("interactive-artifact-owner")
   await using foreign = await memoryProject("interactive-artifact-foreign")

@@ -3,6 +3,8 @@ import { renderCapabilityBoundGuidance } from "../../src/prompt/capability-guida
 import {
   CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS,
   CHAT_INTERACTIVE_ARTIFACT_GUIDANCE,
+  CHART_ARTIFACT_BAR_SPACING_GUIDANCE,
+  CHART_ARTIFACT_THEME_GUIDANCE,
   CHART_ARTIFACT_TIME_GUIDANCE,
   CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
@@ -25,6 +27,8 @@ describe("interactive artifact prompt guidance", () => {
     const initDesc = (await PublishInteractiveArtifactTool.init()).description
     const aiDesc = createPublishInteractiveArtifactAiTool().description
     for (const clause of [
+      CHART_ARTIFACT_BAR_SPACING_GUIDANCE,
+      CHART_ARTIFACT_THEME_GUIDANCE,
       CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
       CHART_ARTIFACT_TIME_GUIDANCE,
       DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
