@@ -11,7 +11,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { OriginalFileDownload } from "./OriginalFileDownload"
 
-type AttachmentFilename = (url: string) => string | undefined
+type AttachmentFilename = (url: string, label: string) => string | undefined
 export const MarkdownAttachmentFilename = createContext<AttachmentFilename>()
 
 export interface MarkdownImageReader {
@@ -70,7 +70,7 @@ function markdownFragment(html: string, documentImages: boolean, filename?: Atta
     delete anchor.dataset.apiResourceFilename
     if (!resource) continue
     if (resource.downloadFilename === undefined) {
-      const name = filename?.(resource.url)
+      const name = filename?.(resource.url, anchor.textContent ?? "")
       if (name) anchor.dataset.apiResourceFilename = name
       continue
     }
@@ -93,7 +93,7 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
   const attachmentName = createMemo(() => {
     if (!visible()) return
     const attachment = parseAttachmentResourceUrl(props.path)
-    if (attachment) return attachment.downloadFilename ?? filename?.(attachment.url)
+    if (attachment) return attachment.downloadFilename ?? filename?.(attachment.url, props.alt)
   })
   const [image, { refetch }] = createResource<DocumentImageContent, DocumentImageSource, HTMLButtonElement>(
     () => {

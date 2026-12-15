@@ -793,7 +793,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
     return t("chat.turn_process.worked")
   }
   return (
-    <MarkdownAttachmentFilename.Provider value={(url) => cardAttachmentFilename(displayParts(), url)}>
+    <MarkdownAttachmentFilename.Provider value={(url, label) => cardAttachmentFilename(displayParts(), url, label)}>
       <Show when={turnFold().foldable}>
         <section
           class="turn-process"

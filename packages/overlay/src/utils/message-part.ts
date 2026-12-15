@@ -28,19 +28,25 @@ export function toolAttachments(part: any): any[] {
       : []
 }
 
-/** URLs identify bytes. Only an unambiguous occurrence in this card supplies a name. */
-export function cardAttachmentFilename(parts: readonly any[], url: string): string | undefined {
+/** A Markdown label can select a known name for these bytes, never supply a new one. */
+export function cardAttachmentFilename(parts: readonly any[], url: string, label: string): string | undefined {
   let name: string | undefined
+  let ambiguous = false
   for (const part of parts) {
     const files = part.type === "file" ? [part] : part.type === "tool" ? toolAttachments(part) : undefined
     if (!files) continue
     for (const file of files) {
       if (file?.url !== url) continue
-      if (typeof file.filename !== "string" || !file.filename || (name && name !== file.filename)) return undefined
+      if (typeof file.filename !== "string" || !file.filename) {
+        ambiguous = true
+        continue
+      }
+      if (file.filename === label) return file.filename
+      if (name && name !== file.filename) ambiguous = true
       name = file.filename
     }
   }
-  return name
+  return ambiguous ? undefined : name
 }
 
 export function isProtocolControlMessagePart(part: any): boolean {

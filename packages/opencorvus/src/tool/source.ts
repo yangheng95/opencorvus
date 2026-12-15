@@ -46,11 +46,16 @@ export function fileSource(input: {
   const rangeIdentity = input.range
     ? `${input.range.startLine}:${input.range.endLine}${input.range.startColumn === undefined ? "" : `:${input.range.startColumn}`}`
     : ""
+  const title = input.title?.trim() ? input.title : path.basename(absolutePath)
+  // Attachment paths identify bytes shared by uploads with distinct names.
+  const identity = input.origin === "attachment"
+    ? JSON.stringify([absolutePath, rangeIdentity, input.symbol ?? "", title])
+    : `${absolutePath}\0${rangeIdentity}\0${input.symbol ?? ""}`
   return {
     type: "source-file",
-    sourceId: semanticSourceId("source-file", `${absolutePath}\0${rangeIdentity}\0${input.symbol ?? ""}`),
+    sourceId: semanticSourceId("source-file", identity),
     path: absolutePath,
-    title: input.title?.trim() ? input.title : path.basename(absolutePath),
+    title,
     ...(input.snippet !== undefined ? { snippet: input.snippet } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.range ? { range: input.range } : {}),
