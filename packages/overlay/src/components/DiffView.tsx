@@ -8,10 +8,14 @@ import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
 import { localeTag, t, tc } from "../utils/i18n"
 import { downloadBlob } from "../services/file-download"
+import { openAttachmentPreview } from "../services/attachment-preview"
+import type { StoredAttachmentReference } from "../services/attachment-reference"
+import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { compareLineEndings, splitComparisonLines } from "../utils/text-comparison"
 import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
+import { storedFilePresentation } from "./FilePart"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import type { CodeEditorNavigation } from "./ui/CodeEditor"
@@ -70,7 +74,7 @@ export interface FileChange {
   beforeObject?: { oid: string; bytes: number } | null
   afterObject?: { oid: string; bytes: number } | null
   /** Exact immutable bytes recorded by a single attachment-backed creation. */
-  afterAttachment?: { url: string; name: string }
+  afterAttachment?: StoredAttachmentReference
 }
 
 interface DiffLine {
@@ -234,15 +238,7 @@ export function DiffView(props: DiffViewProps) {
       when={text()}
       fallback={
         <Show when={recordedFile()} fallback={<div class="diff-empty"><p class="empty-hint">{emptyMessage()}</p></div>}>
-          {(file) => (
-            <section class="diff-recorded-file" aria-label={t("diff.recorded_file_title")}>
-              <strong>{t("diff.recorded_file_title")}</strong>
-              <span class="diff-recorded-file__name">{file().name}</span>
-              <p class="empty-hint">{t("diff.recorded_file_detail")}</p>
-              <OriginalFileDownload url={file().url} name={file().name}
-                displayLabel={`${file().name} · ${t("diff.recorded_file_title")}`} />
-            </section>
-          )}
+          {(file) => <RecordedFileVersion file={file()} />}
         </Show>
       }
     >
@@ -253,6 +249,31 @@ export function DiffView(props: DiffViewProps) {
         </div>
       )}
     </Show>
+  )
+}
+
+function RecordedFileVersion(props: { file: StoredAttachmentReference }) {
+  const label = () => `${props.file.filename} · ${t("diff.recorded_file_title")}`
+  const previewable = () => props.file.mime && isStoredAttachmentUrl(props.file.url) &&
+    storedFilePresentation({ type: "file", ...props.file }) !== "download"
+  return (
+    <section class="diff-recorded-file" aria-label={t("diff.recorded_file_title")}>
+      <strong>{t("diff.recorded_file_title")}</strong>
+      <span class="diff-recorded-file__name">{props.file.filename}</span>
+      <p class="empty-hint">{t("diff.recorded_file_detail")}</p>
+      <div class="diff-recorded-file__actions">
+        <Show when={previewable()}>
+          <Button type="button" variant="outline" tone="accent" size="sm"
+            aria-label={`${t("diff.preview_recorded_file")} · ${props.file.filename}`}
+            onClick={(event) => openAttachmentPreview({
+              url: props.file.url, reference: props.file, label: label(), trigger: event.currentTarget,
+            })}>
+            {t("diff.preview_recorded_file")}
+          </Button>
+        </Show>
+        <OriginalFileDownload url={props.file.url} name={props.file.filename} displayLabel={label()} />
+      </div>
+    </section>
   )
 }
 

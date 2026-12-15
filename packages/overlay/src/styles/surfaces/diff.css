@@ -231,3 +231,11 @@
 .diff-recorded-file > .empty-hint {
   margin: 0;
 }
+
+.diff-recorded-file__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--ui-gap-sm);
+  max-width: 100%;
+}

@@ -303,6 +303,20 @@ const attachmentState = {
   },
 }
 
+test("an image creation retains the recorded media and the destination name independently of the source name", () => {
+  const image = {
+    ...attachmentSource,
+    url: `/attachment/prj_recorded/${attachmentSource.sha}.jpg`,
+    filename: "全景,宽.jpg",
+    mime: "image/jpeg",
+  }
+  const [change] = toolFileChangesFromState({
+    ...attachmentState,
+    metadata: { ...attachmentState.metadata, filepath: `${directory}/gallery/补交 样.jpg`, source: image },
+  }, directory, receipt)
+  expect(change.afterAttachment).toEqual({ ...image, filename: "补交 样.jpg" })
+})
+
 test("a completed attachment creation projects its exact recorded source and destination filename", async () => {
   globalThis.fetch = Object.assign(async () => Response.json({ ...part, tool: "write", state: attachmentState }), originalFetch)
   const result = await readRecordedToolComparison({ ...receipt, fileIndex: 0 })
@@ -312,7 +326,7 @@ test("a completed attachment creation projects its exact recorded source and des
     isText: false,
     additions: null,
     deletions: null,
-    afterAttachment: { url: attachmentSource.url, name: "issue-register-updated.xlsx" },
+    afterAttachment: { ...attachmentSource, filename: "issue-register-updated.xlsx", mime: "" },
     evidence: { kind: "complete", receipts: [{ ...receipt, fileIndex: 0 }] },
   })
 })
@@ -358,7 +372,7 @@ test("a bounded binary observation resolves the exact integrity-bound creation s
   expect(result).toMatchObject({
     file: "deliverables/issue-register-updated.xlsx",
     isText: false,
-    afterAttachment: { url: attachmentSource.url, name: "issue-register-updated.xlsx" },
+    afterAttachment: { ...attachmentSource, filename: "issue-register-updated.xlsx", mime: "" },
     evidence: { kind: "complete" },
   })
   expect(requests).toEqual(["/session/ses_original/message/msg_original/part/prt_original"])

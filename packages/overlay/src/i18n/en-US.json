@@ -1787,6 +1787,7 @@
   "diff.incomplete.unknown_resource": "The saved content references are incomplete. A reliable preview is unavailable.",
   "diff.non_text": "This file is not a text diff.",
   "diff.recorded_file_title": "File version at creation",
+  "diff.preview_recorded_file": "Preview this version",
   "diff.recorded_file_detail": "The contents saved by this creation. Later edits or moves do not change this version.",
   "diff.non_text_short": "Non-text",
   "diff.empty_unchanged": "No text differences in this recorded comparison.",

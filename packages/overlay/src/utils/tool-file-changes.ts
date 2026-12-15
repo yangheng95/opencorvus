@@ -81,7 +81,10 @@ export function toolFileChangesFromState(state: unknown, base: string, context?:
         deletions: null,
         afterAttachment: {
           url: meta.source.url,
-          name: createdAttachment.filePath.split(/[\\/]/).pop()!,
+          sha: meta.source.sha,
+          size: meta.source.size,
+          mime: text(meta.source.mime) ?? "",
+          filename: createdAttachment.filePath.split(/[\\/]/).pop()!,
         },
         evidence: { kind: "complete", receipts: receipt(0) },
       },

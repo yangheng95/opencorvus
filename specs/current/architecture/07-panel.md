@@ -1769,7 +1769,11 @@ same. Unknown read failures keep their operation-specific summary.
 The action is labelled as reading the current file, independently of historical edits.
 An attachment-backed create-only Write retains its exact immutable source as a
 read-only FileChange reference. The shared diff renderer labels it as the file
-version at creation and uses the existing authorized original-file download.
+version at creation. It retains the recorded media type, immutable resource
+identity, byte count and creation destination filename. An explicit preview
+opens that resource through the shared attachment viewer for supported
+media. The original-file download remains available independently, including
+when the record lacks a media type. Listing changes never preloads the bytes.
 Bounded binary observations resolve through the same canonical Part reader and
 observation-identity checks as text comparisons. Current disk contents never
 populate this reference; incomplete combined intervals expose only their separate
