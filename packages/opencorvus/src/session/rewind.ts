@@ -112,58 +112,24 @@ async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly s
 }
 
 async function applyRewindPlan(plan: SessionRewindPlan): Promise<{ applied: boolean; skippedFiles: string[] }> {
-  let applied = false
-  const skippedFiles: string[] = []
-  const activeInstance = ProjectInstanceContext.tryUse()
-  const worktree = activeInstance?.worktree ?? process.cwd()
-  const gitCoveredFiles = new Set<string>()
-  if (plan.patches.length > 0) {
-    const gitAbsPaths = [
-      ...new Set(
-        plan.patches.flatMap((patch) =>
-          patch.files.map((file) => (path.isAbsolute(file) ? path.resolve(file) : path.resolve(worktree, file))),
-        ),
-      ),
-    ]
-    const revertGit = async () => {
+  const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
+  const paths = [...new Set(plan.patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
+  const covered = new Set(paths.flatMap(file => normalizedPathKeys(file, worktree)))
+  const checkpoints = plan.checkpoints
+    .map(record => ({
+      ...record,
+      files: record.files.filter(file => !normalizedPathKeys(file.filePath, worktree).some(key => covered.has(key))),
+    }))
+    .filter(record => record.files.length > 0)
+  const snapshot = paths.length ? {
+    paths,
+    apply: async () => {
       await Snapshot.revert(plan.patches)
-      await refreshRevertedFileTimes(plan.sessionID, gitAbsPaths)
-    }
-    if (activeInstance && gitAbsPaths.length > 0) {
-      await FileTime.withLocks(gitAbsPaths, revertGit)
-    } else {
-      await revertGit()
-    }
-    for (const patch of plan.patches) {
-      for (const file of patch.files) {
-        for (const key of normalizedPathKeys(file, worktree)) {
-          gitCoveredFiles.add(key)
-        }
-      }
-    }
-    applied = true
-  }
-  if (plan.checkpoints.length > 0) {
-    // Only replay incremental FileCheckpoints for files not already reverted by Git Snapshot.Patch,
-    // preventing a later edit checkpoint from overwriting an earlier bash mutation reverted by Git.
-    const uncoveredCheckpoints =
-      gitCoveredFiles.size === 0
-        ? plan.checkpoints
-        : plan.checkpoints
-            .map((record) => ({
-              ...record,
-              files: record.files.filter(
-                (file) => !normalizedPathKeys(file.filePath, worktree).some((key) => gitCoveredFiles.has(key)),
-              ),
-            }))
-            .filter((record) => record.files.length > 0)
-    if (uncoveredCheckpoints.length > 0) {
-      const reverted = await FileCheckpoints.revert(plan.sessionID, uncoveredCheckpoints)
-      skippedFiles.push(...reverted.skippedFiles)
-      applied ||= reverted.revertedFiles.length > 0
-    }
-  }
-  return { applied, skippedFiles: [...new Set(skippedFiles)].sort() }
+      await refreshRevertedFileTimes(plan.sessionID, paths)
+    },
+  } : undefined
+  const { revertedFiles, skippedFiles } = await FileCheckpoints.revert(plan.sessionID, checkpoints, snapshot)
+  return { applied: paths.length > 0 || revertedFiles.length > 0, skippedFiles }
 }
 
 async function rewindFiles(

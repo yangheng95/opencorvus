@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
+import { Global } from "../src/global"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { Sandbox } from "../src/sandbox"
@@ -201,6 +202,15 @@ describe("Round 32 sandbox and session rewind hardening", () => {
           })
           await Session.updateMessage({ ...msg2, time: { created: 200, completed: 210 } })
 
+          const [checkpoint] = await FileCheckpoints.list(session.id)
+          const original = checkpoint!.files.find(file => file.filePath === ignoredFile)!
+          const blob = path.join(Global.Path.data, "checkpoints", session.id, "blobs", original.beforeHash!)
+          await writeFile(blob, "damaged")
+          await expect(SessionRewind.rewindFiles(session.id, msg1.id))
+            .rejects.toMatchObject({ name: "FileCheckpointIntegrityError" })
+          expect(await readFile(notesFile, "utf8")).toBe("v3-edit-mutation\n")
+          expect(await readFile(ignoredFile, "utf8")).toBe("ignored-v2\n")
+          await writeFile(blob, "ignored-v1\n")
           const applied = await SessionRewind.rewindFiles(session.id, msg1.id)
           expect(applied.applied).toBe(true)
           // Git Snapshot.revert restored v1-git-baseline and FileCheckpoints must NOT overwrite it with v2-bash-mutation.

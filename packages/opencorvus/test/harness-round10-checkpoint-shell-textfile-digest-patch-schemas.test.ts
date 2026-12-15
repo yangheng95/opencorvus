@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { PassThrough } from "node:stream"
 import { Instance } from "@/project/instance"
+import { Global } from "@/global"
 import { Session } from "@/session"
 import { SessionRewind } from "@/session/rewind"
 import { Identifier } from "@/id/id"
@@ -242,6 +243,70 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
           filesReverted: true, skippedFiles: [created, edited, interrupted],
         })
         expect(await fs.readFile(deleted!, "utf8")).toBe("before")
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 30_000)
+
+  test("checkpoint manifests retain malformed evidence and reject records from another session", async () => {
+    await using project = await memoryProject("checkpoint-manifest")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Manifest" })
+      const target = path.join(Global.Path.data, "checkpoints", sessionID, "manifest.json")
+      const save = () => FileCheckpoints.record({
+        sessionID, messageID: Identifier.ascending("message"), tool: "write",
+        files: [{ filePath: path.join(project.path, "journal"), existedBefore: false, afterBytes: Buffer.from("new") }],
+      })
+      try {
+        const record = (await save())!
+        const correct = await fs.readFile(target, "utf8")
+        const foreign = { ...record, sessionID: Identifier.ascending("session") }
+        const invalid = { ...record, files: [{ ...record.files[0]!, afterHash: "truncated" }] }
+        const integrityError = { name: "FileCheckpointIntegrityError" }
+        for (const contents of ["{", "{}", JSON.stringify([foreign]), JSON.stringify([invalid])]) {
+          await fs.writeFile(target, contents)
+          await expect(FileCheckpoints.list(sessionID)).rejects.toMatchObject(integrityError)
+          await expect(save()).rejects.toMatchObject(integrityError)
+          expect(await fs.readFile(target, "utf8")).toBe(contents)
+        }
+        await expect(FileCheckpoints.revert(sessionID, [foreign])).rejects.toMatchObject(integrityError)
+        await fs.writeFile(target, correct)
+        const next = await save()
+        expect(await FileCheckpoints.list(sessionID)).toEqual([record, next])
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 30_000)
+
+  test("reverting a damaged backup preserves both targets until verified bytes are republished", async () => {
+    await using project = await memoryProject("checkpoint-damaged")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Backup repair" })
+      const files = ["a", "b"].map(name => ({
+        filePath: path.join(project.path, name + ".txt"), existedBefore: true,
+        beforeBytes: Buffer.from(name + "0"), afterBytes: Buffer.from(name + "1"),
+      }))
+      const save = () => FileCheckpoints.record({ sessionID, messageID: Identifier.ascending("message"), tool: "edit", files })
+      const bodies = () => Promise.all(files.map(file => fs.readFile(file.filePath, "utf8")))
+      try {
+        for (const file of files) {
+          await fs.writeFile(file.filePath, file.afterBytes)
+          FileTime.read(sessionID, file.filePath, file.afterBytes)
+        }
+        const saved = (await save())!
+        const blob = path.join(Global.Path.data, "checkpoints", sessionID, "blobs", saved.files[1]!.beforeHash!)
+        await fs.writeFile(blob, "xx")
+        await expect(FileCheckpoints.revert(sessionID, [saved])).rejects.toMatchObject({ name: "FileCheckpointIntegrityError" })
+        expect(await bodies()).toEqual(["a1", "b1"])
+        for (const file of files) FileTime.assert(sessionID, file.filePath, file.afterBytes)
+        await save()
+        expect(await fs.readFile(blob, "utf8")).toBe("b0")
+        expect(await FileCheckpoints.revert(sessionID, [saved])).toEqual({
+          revertedFiles: files.map(file => file.filePath), skippedFiles: [],
+        })
+        expect(await bodies()).toEqual(["a0", "b0"])
       } finally {
         await FileCheckpoints.clearSession(sessionID)
       }

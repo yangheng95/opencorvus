@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
-import { lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
+import { lstat, mkdir, open, readdir, readFile, rm, unlink } from "node:fs/promises"
 import path from "node:path"
+import z from "zod"
+import { contentRevision } from "@/file/content-revision"
 import { Global } from "@/global"
 import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
@@ -9,7 +11,7 @@ import { Lock } from "@/util/lock"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
-const CHECKPOINT_BLOB_HASH_RE = /^[a-f0-9]{64}$/
+const blobHash = z.string().regex(/^[a-f0-9]{64}$/, "Invalid checkpoint blob hash")
 
 async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>): Promise<T> {
   const key = Filesystem.normalizeForCompare(sessionCheckpointRoot(sessionID))
@@ -17,20 +19,38 @@ async function withSessionWriteLock<T>(sessionID: string, fn: () => Promise<T>):
   return await fn()
 }
 
-interface FileCheckpointEntry {
-  filePath: string
-  existedBefore: boolean
-  beforeHash?: string
-  afterHash?: string
+const checkpointEntry = z.object({
+  filePath: z.string().refine(file => path.isAbsolute(file) && !file.includes("\0")),
+  existedBefore: z.boolean(),
+  beforeHash: blobHash.optional(),
+  afterHash: blobHash.optional(),
+}).strict().refine(file => file.existedBefore || file.beforeHash === undefined)
+
+const checkpointManifest = z.array(z.object({
+  id: z.string().min(1),
+  sessionID: z.string().min(1),
+  messageID: z.string().min(1),
+  tool: z.string().min(1),
+  createdAt: z.number().int().nonnegative(),
+  files: z.array(checkpointEntry).min(1),
+}).strict())
+
+type FileCheckpointEntry = z.infer<typeof checkpointEntry>
+export type FileCheckpointRecord = z.infer<typeof checkpointManifest>[number]
+
+class FileCheckpointIntegrityError extends Error {
+  override readonly name = "FileCheckpointIntegrityError"
 }
 
-export interface FileCheckpointRecord {
-  id: string
-  sessionID: string
-  messageID: string
-  tool: string
-  createdAt: number
-  files: FileCheckpointEntry[]
+function validatedRecords(sessionID: string, input: unknown) {
+  const parsed = checkpointManifest.safeParse(input)
+  if (!parsed.success) {
+    throw new FileCheckpointIntegrityError(`Invalid checkpoint manifest for ${sessionID}: ${parsed.error.issues[0]?.message}`)
+  }
+  if (parsed.data.some(record => record.sessionID !== sessionID)) {
+    throw new FileCheckpointIntegrityError(`Checkpoint manifest does not belong to session ${sessionID}`)
+  }
+  return parsed.data
 }
 
 function sessionCheckpointRoot(sessionID: string): string {
@@ -50,9 +70,6 @@ function sessionCheckpointRoot(sessionID: string): string {
 }
 
 function blobPath(sessionID: string, hash: string): string {
-  if (!CHECKPOINT_BLOB_HASH_RE.test(hash)) {
-    throw new Error(`Invalid checkpoint blob hash: ${JSON.stringify(hash)}`)
-  }
   return path.join(sessionCheckpointRoot(sessionID), "blobs", hash)
 }
 
@@ -64,42 +81,31 @@ function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
 
+/** Undefined is absence. Null marks an entry that is not an eligible regular file. */
+async function smallRegularFile(file: string) {
+  const stat = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+  if (!stat) return undefined
+  if (!stat.isFile() || stat.size > MAX_SINGLE_FILE_BYTES) return null
+  return readFile(file)
+}
+
 async function storeBlob(sessionID: string, bytes: Uint8Array): Promise<string | undefined> {
   if (bytes.byteLength > MAX_SINGLE_FILE_BYTES) return undefined
   const hash = sha256(bytes)
   const target = blobPath(sessionID, hash)
-  await mkdir(path.dirname(target), { recursive: true })
-  await writeFile(target, bytes, { flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
-    if (err.code !== "EEXIST") throw err
-  })
+  const existing = await smallRegularFile(target)
+  if (!existing?.equals(bytes)) await Filesystem.writeAtomic(target, bytes)
   return hash
 }
 
 async function readManifest(sessionID: string): Promise<FileCheckpointRecord[]> {
-  const target = manifestPath(sessionID)
   try {
-    const raw = await readFile(target, "utf8")
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? (parsed as FileCheckpointRecord[]) : []
+    return validatedRecords(sessionID, await Filesystem.readJson<unknown>(manifestPath(sessionID)))
   } catch (error) {
-    const code =
-      error && typeof error === "object" && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
-    if (code === "ENOENT" || error instanceof SyntaxError) {
-      return []
-    }
-    throw error
-  }
-}
-
-async function writeManifest(sessionID: string, records: FileCheckpointRecord[]): Promise<void> {
-  const root = sessionCheckpointRoot(sessionID)
-  await mkdir(root, { recursive: true })
-  const temp = path.join(root, `manifest.${randomUUID()}.tmp`)
-  try {
-    await writeFile(temp, JSON.stringify(records), "utf8")
-    await Filesystem.renameAfterTransientContention(temp, manifestPath(sessionID))
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+    if (error instanceof SyntaxError) throw new FileCheckpointIntegrityError(`Invalid checkpoint manifest for ${sessionID}`)
     throw error
   }
 }
@@ -134,6 +140,7 @@ async function recordFileCheckpoint(input: {
 }): Promise<FileCheckpointRecord | undefined> {
   if (!input.sessionID || !input.messageID || input.files.length === 0) return undefined
   return withSessionWriteLock(input.sessionID, async () => {
+    const existing = await readManifest(input.sessionID)
     const entries: FileCheckpointEntry[] = []
     for (const file of input.files) {
       const absPath = path.resolve(file.filePath)
@@ -155,11 +162,10 @@ async function recordFileCheckpoint(input: {
       createdAt: Date.now(),
       files: entries,
     }
-    const existing = await readManifest(input.sessionID)
-    existing.push(record)
+    existing.push(...validatedRecords(input.sessionID, [record]))
     const pruned = existing.length > MAX_CHECKPOINTS_PER_SESSION
     const bounded = pruned ? existing.slice(existing.length - MAX_CHECKPOINTS_PER_SESSION) : existing
-    await writeManifest(input.sessionID, bounded)
+    await Filesystem.writeAtomic(manifestPath(input.sessionID), JSON.stringify(bounded))
     if (pruned) {
       await pruneUnreferencedBlobs(input.sessionID, bounded)
     }
@@ -181,32 +187,30 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-async function writeFileAtomic(filePath: string, bytes: Uint8Array): Promise<void> {
-  const dir = path.dirname(filePath)
-  await mkdir(dir, { recursive: true })
-  const temp = path.join(dir, `.oc-revert-${randomUUID()}.tmp`)
-  try {
-    await writeFile(temp, bytes)
-    await Filesystem.renameAfterTransientContention(temp, filePath)
-  } catch (error) {
-    await unlink(temp).catch(() => undefined)
-    throw error
-  }
+async function currentHash(filePath: string) {
+  const bytes = await smallRegularFile(filePath)
+  return bytes && sha256(bytes)
+}
+
+type PreparedChange = {
+  filePath: string
+  after?: string
+  replace?: { temp: string; key: string; revision: string }
 }
 
 async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
+  snapshot?: { paths: string[]; apply: () => Promise<void> },
 ): Promise<{ revertedFiles: string[]; skippedFiles: string[] }> {
   sessionCheckpointRoot(sessionID)
   const changes = new Map<string, { first: FileCheckpointEntry; after?: string; continuous: boolean }>()
   // Stable ordering preserves manifest order within a millisecond, including moves in a single patch.
-  for (const record of records.toSorted((left, right) => left.createdAt - right.createdAt)) {
+  for (const record of validatedRecords(sessionID, records).sort((left, right) => left.createdAt - right.createdAt)) {
     for (const file of record.files) {
-      const key = Filesystem.normalizeForCompare(path.resolve(file.filePath))
+      const key = Filesystem.normalizeForCompare(file.filePath)
       const prior = changes.get(key)
       if (!prior) {
-        if (file.beforeHash) blobPath(sessionID, file.beforeHash)
         changes.set(key, { first: file, after: file.afterHash, continuous: true })
         continue
       }
@@ -216,43 +220,73 @@ async function revertCheckpoints(
   }
 
   const hasInstance = Boolean(ProjectInstanceContext.tryUse())
-  const revert = () => withSessionWriteLock(sessionID, async () => {
+  const revert = async () => {
     const revertedFiles: string[] = []
     const skippedFiles: string[] = []
-    for (const { first, after, continuous } of changes.values()) {
-      const filePath = path.resolve(first.filePath)
-      if (!continuous || (first.existedBefore && !first.beforeHash)) {
-        skippedFiles.push(filePath)
-        continue
+    const prepared: PreparedChange[] = []
+    try {
+      // Stage verified bytes one file at a time before changing any Git or checkpoint target.
+      for (const { first, after, continuous } of changes.values()) {
+        const filePath = path.resolve(first.filePath)
+        if (!continuous || (first.existedBefore && !first.beforeHash)) {
+          skippedFiles.push(filePath)
+          continue
+        }
+        const current = await currentHash(filePath)
+        if (current === first.beforeHash) continue
+        if (current !== after) {
+          skippedFiles.push(filePath)
+          continue
+        }
+        const change: PreparedChange = { filePath, after }
+        prepared.push(change)
+        if (first.beforeHash) {
+          const bytes = await smallRegularFile(blobPath(sessionID, first.beforeHash))
+          if (!bytes || sha256(bytes) !== first.beforeHash) {
+            throw new FileCheckpointIntegrityError(`Missing or damaged checkpoint blob: ${first.beforeHash}`)
+          }
+          const dir = path.dirname(filePath)
+          const temp = path.join(dir, `.oc-revert-${randomUUID()}.tmp`)
+          await mkdir(dir, { recursive: true })
+          const key = FileTime.revisionKey(filePath)
+          const handle = await open(temp, "wx")
+          try {
+            change.replace = { temp, key, revision: contentRevision(key, bytes) }
+            await handle.writeFile(bytes)
+          } finally {
+            await handle.close()
+          }
+        }
       }
-      const stat = await lstat(filePath).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error
-      })
-      if (stat && (!stat.isFile() || stat.size > MAX_SINGLE_FILE_BYTES)) {
-        skippedFiles.push(filePath)
-        continue
+      await snapshot?.apply()
+      for (const change of prepared) {
+        const { filePath, after, replace } = change
+        if ((await currentHash(filePath)) !== after) {
+          skippedFiles.push(filePath)
+          continue
+        }
+        if (replace) {
+          await Filesystem.renameAfterTransientContention(replace.temp, filePath)
+          delete change.replace
+          if (hasInstance) FileTime.recordRevision(sessionID, replace.key, replace.revision)
+        } else {
+          await unlink(filePath)
+          if (hasInstance) FileTime.forget(sessionID, filePath)
+        }
+        revertedFiles.push(filePath)
       }
-      const current = stat && sha256(await readFile(filePath))
-      if (current === first.beforeHash) continue
-      if (current !== after) {
-        skippedFiles.push(filePath)
-        continue
+      return { revertedFiles: revertedFiles.sort(), skippedFiles: skippedFiles.sort() }
+    } finally {
+      for (const { replace } of prepared) {
+        if (replace) await unlink(replace.temp).catch(() => undefined)
       }
-      if (first.beforeHash) {
-        const bytes = await readFile(blobPath(sessionID, first.beforeHash))
-        if (sha256(bytes) !== first.beforeHash) throw new Error(`Checkpoint blob does not match its content address: ${first.beforeHash}`)
-        await writeFileAtomic(filePath, bytes)
-        if (hasInstance) FileTime.read(sessionID, filePath, bytes)
-      } else {
-        await unlink(filePath)
-        if (hasInstance) FileTime.forget(sessionID, filePath)
-      }
-      revertedFiles.push(filePath)
     }
-    return { revertedFiles: revertedFiles.sort(), skippedFiles: skippedFiles.sort() }
-  })
+  }
+
   // All writers take file locks before registering the session checkpoint.
-  return hasInstance ? FileTime.withLocks([...changes.keys()], revert) : revert()
+  const apply = () => changes.size ? withSessionWriteLock(sessionID, revert) : revert()
+  const targets = [...changes.keys(), ...(snapshot?.paths ?? [])]
+  return hasInstance ? FileTime.withLocks(targets, apply) : apply()
 }
 
 async function clearSessionCheckpoints(sessionID: string): Promise<void> {
