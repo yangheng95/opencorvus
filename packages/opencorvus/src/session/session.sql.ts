@@ -445,6 +445,7 @@ export const SessionPromptOwnerTable = sqliteTable(
     time_acquired: integer().notNull(),
     inbox_wake_seq: integer().notNull().default(0),
     inbox_closing: integer({ mode: "boolean" }).notNull().default(false),
+    active_input_message_id: text(),
   },
   (table) => [index("session_prompt_owner_project_idx").on(table.project_id)],
 )

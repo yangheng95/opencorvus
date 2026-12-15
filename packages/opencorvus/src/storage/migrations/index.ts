@@ -1,4 +1,4 @@
-import { INBOX_CLOSING_DDL, INBOX_WAKE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, OCV2_BASELINE_DDL } from "../ddl"
+import { INBOX_CLOSING_DDL, INBOX_WAKE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, OCV2_BASELINE_DDL, PROMPT_ACTIVE_INPUT_DDL } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
 
 /**
@@ -12,4 +12,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 2, name: "Index task activation messages", sql: MESSAGE_ACTIVATION_INDEX_DDL },
   { version: 3, name: "Scope inbox wake requests to the current prompt owner", sql: INBOX_WAKE_DDL },
   { version: 4, name: "Distinguish inbox wakes accepted during prompt release", sql: INBOX_CLOSING_DDL },
+  { version: 5, name: "Bind the executing input to its physical prompt generation", sql: PROMPT_ACTIVE_INPUT_DDL },
 ]

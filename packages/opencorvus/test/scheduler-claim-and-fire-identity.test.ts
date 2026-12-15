@@ -39,6 +39,7 @@ import {
 } from "@/mission/execution-closure"
 import { ensureMissionSession } from "@/mission/session"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { MessageTable } from "@/session/session.sql"
 
@@ -619,6 +620,42 @@ describe("scheduler immutable definition and fire identity", () => {
       }
     } })
   }, 15_000)
+
+  test("a preparing input reserves the recurring Session until the same prompt enters standby", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Preparing the next step" })
+      const input = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        role: "user",
+        sessionID: session.id,
+        author: "user",
+        time: { created: Date.now() },
+        agent: "assistant",
+        model: { providerID: "test", modelID: "test" },
+      })
+      const automation = await AutomationService.create({
+        name: "preparing input",
+        target: { scope: "session", sessionId: session.id },
+        recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+        prompt: "wait until standby",
+      })
+      const owner = SessionPromptState.start(session.id, project.path)!
+      try {
+        SessionPromptState.beginExecutionOccurrence(session.id, input.id, owner)
+        SessionStatus.markContinuingPromptGeneration(session.id, owner)
+        await expect(AutomationService.runNow(automation.id)).rejects.toBeInstanceOf(AutomationRunningConflictError)
+        await SessionPromptState.enterStandby(session.id, owner)
+        expect(AutomationService.TestHooks.claim(automation.id, "after-preparation", Date.now(), true)).toMatchObject({
+          id: automation.id,
+          lease_owner: "after-preparation",
+          pending_fire_id: expect.stringMatching(/^atm_/),
+        })
+      } finally {
+        await SessionPromptState.release(session.id)
+      }
+    } })
+  }, 60_000)
 
   test("a live standby Prompt owner without an unfinished assistant allows one manual claim", async () => {
     await using project = await memoryProject()

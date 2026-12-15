@@ -612,15 +612,17 @@ test("inbox stays steerable between assistant steps and parks at standby", async
       const owner = SessionPromptState.start(sessionID, project.path)
       if (!owner) throw new Error("Expected a local prompt owner")
       try {
-        SessionStatus.beginExecutionOccurrence(sessionID, user.id, owner)
+        SessionPromptState.beginExecutionOccurrence(sessionID, user.id, owner)
         await SessionStatus.set(sessionID, { type: "streaming" }, { promptGenerationOwner: owner })
+        expect(SessionPromptOwner.activeExecution(sessionID)?.inputMessageID).toBe(user.id)
         const parts = [{ type: "text" as const, text: "Also report returns" }]
         const queued = SessionInbox.enqueue({ sessionID, parts, lane: "next_turn" })
         expect(queued.view).toMatchObject({ parked: false, capabilities: { steer: true } })
         expect(SessionInbox.enqueue({ sessionID: other.id, parts, lane: "next_turn" }).view.parked).toBe(true)
         const sent = SessionInboxRunner.sendNow({ sessionID, directory: project.path, itemID: queued.item.id })
         expect(sent).toMatchObject({ mode: "steered", view: { nextStep: [{ id: queued.item.id }] } })
-        await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, owner)
+        await SessionPromptState.enterStandby(sessionID, owner)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ active_input_message_id: null, inbox_closing: false })
         expect(SessionInbox.view(sessionID)).toMatchObject({ parked: true, capabilities: { resume: true } })
       } finally {
         await SessionPromptState.finish(sessionID, owner, project.path)

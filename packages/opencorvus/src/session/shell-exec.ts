@@ -509,7 +509,7 @@ export namespace SessionShell {
     const executionAbort = AbortSignal.any([abort, leaseAbort.signal])
     try {
       return await (async () => {
-        SessionStatus.beginExecutionOccurrence(input.sessionID, msg.parentID, abort)
+        SessionPromptState.beginExecutionOccurrence(input.sessionID, msg.parentID, abort)
         ensureTaskMessageProtocolBridge()
         await SessionStatus.set(input.sessionID, { type: "streaming" }, {
           promptGenerationOwner: abort,

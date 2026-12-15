@@ -647,6 +647,7 @@ describe("explicit Project identity convergence", () => {
       time_acquired: now,
       inbox_wake_seq: 0,
       inbox_closing: false,
+      active_input_message_id: null,
     }
     Database.use((db) => {
       db.insert(SessionTable).values(session).run()

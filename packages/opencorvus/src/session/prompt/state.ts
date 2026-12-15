@@ -380,6 +380,21 @@ export namespace SessionPromptState {
     }
   }
 
+  export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner: AbortSignal) {
+    owner.throwIfAborted()
+    const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
+    if (!match || match.terminating) throw new SessionPromptLoopFinishedError(sessionID)
+    SessionStatus.beginExecutionOccurrence(sessionID, inputMessageID, owner)
+    SessionPromptOwner.setExecutionInput(match.durableOwner, inputMessageID)
+  }
+
+  export function enterStandby(sessionID: string, owner: AbortSignal) {
+    const match = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
+    if (match && !match.terminating && !owner.aborted) SessionPromptOwner.setExecutionInput(match.durableOwner, null)
+    SessionStatus.clearContinuingPromptGeneration(sessionID, owner)
+    return SessionStatus.set(sessionID, { type: "idle" }, { promptGenerationOwner: owner })
+  }
+
   export function bindMessageOwner(sessionID: string, messageID: string, owner: AbortSignal): void {
     const active = existingStateEntryByAbort(sessionID, owner)?.promptState[sessionID]
     if (!active) throw new Error(`Session ${sessionID} cannot bind message ${messageID} to an inactive prompt owner`)

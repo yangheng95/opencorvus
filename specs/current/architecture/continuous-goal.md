@@ -137,8 +137,9 @@ inapplicable inputs permit another continuation. A matching immutable dispositio
 proves either state. The same snapshot evaluates all remaining inputs with the
 Task reducer, including failures and inputs still awaiting their disposition.
 Session ownership and usage include the entire scope. Continuation checks
-traverse that same tree, then inspect sessions with a prompt owner and an
-unfinished assistant, or with inbox events. Only the existing live-owner check
+traverse that same tree, then inspect sessions with a prompt owner holding an
+executing input or an unfinished assistant step, or with inbox events.
+Only the existing live-owner check
 and queue reducer decide whether execution or queued input is pending. When a
 Chat or Mission reply settles after the current Goal revision while an in-memory
 BackgroundProcessRegistry process is running or a PersistentShellRegistry worker

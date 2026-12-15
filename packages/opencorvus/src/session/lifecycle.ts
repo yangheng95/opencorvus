@@ -40,8 +40,8 @@ export type SessionActivityStatus = "active" | "idle" | "terminal"
  */
 export function resolveSessionActivityStatus(sessionID: string): SessionActivityStatus {
   const lifecycle = resolveSessionLifecycle(sessionID)
-  // The local status retains between-step activity. On another server the
-  // inbox verifies the physical prompt owner and its unfinished assistant.
+  // A peer observes the current input on its exact live prompt generation,
+  // including the interval between two assistant rows.
   if (SessionStatus.isActive(sessionID) || SessionInbox.isSessionActive(sessionID)) return "active"
   return lifecycle.type === "terminal" ? "terminal" : "idle"
 }

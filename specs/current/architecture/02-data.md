@@ -872,9 +872,14 @@ process handle 经零时长 `WaitForSingleObject` 返回 `WAIT_TIMEOUT`，才可
 FILETIME 内容未定义，不能作为存活或死亡判据。否则 peer Prompt 会永久等待已经退出但 kernel object 尚未释放的 owner。
 
 跨进程调度准入不能读取进程内 `SessionStatus` 作为共享 busy 权威。一个 Session 的当前
-共享执行事实是同一数据库快照中 `session_prompt_owner` 的精确进程 occurrence 仍为
-`exact_live` 或 `unknown_live`，且该 Session 存在 `time.completed` 为空的 assistant Message；
-standby owner 没有 unfinished assistant，已证实 `dead_or_reused` 的 owner 也不阻止接管。
+共享执行事实要求同一数据库快照中 `session_prompt_owner` 的精确进程 occurrence 仍为
+`exact_live` 或 `unknown_live`，并且有正在执行的输入或尚未完成的助手步骤。OCV2 第 5 版
+在该行增加可空的 `active_input_message_id`，仅在当前执行者选定并验证实际用户输入后写入。
+该输入占用本轮准备、工具续步和重试间隙。切换输入时替换为新编号，进入待命或关闭时清空，
+释放和死亡接管时随原代次删除。旧代次不能改写新代次。迁移保留原归属与队列，初值为空。
+这项占用不消费待投递消息，也不制造助手步骤。尚未完成的助手步骤由 `time.completed` 为空
+的真实助手消息证明，仍须单独恢复和收尾。跨端取消使用当前轮次的输入身份。同一代次待命
+且没有未完成步骤时可接收新一轮，已证实 `dead_or_reused` 的执行者不阻止接管。
 Recurring Session Automation 在 claim 已发布的 scheduled Fire 前，必须在同一个 immediate writer transaction
 内重验该组合事实与 exact Fire/definition/delivery frontier。busy 时只获取绑定原 due occurrence 的
 短 `automation` admission-delay lease，不创建 Fire、attempt、run 或 receipt；lease 到期后

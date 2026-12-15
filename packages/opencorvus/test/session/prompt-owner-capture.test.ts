@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
+import { goalScopeSessionIDs, resolveGoalOwner } from "../../src/continuous-goal/store"
 import { acquireControlLease, currentControlLease } from "../../src/engine/control-lease"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
@@ -8,6 +9,7 @@ import { SessionControl } from "../../src/session/control"
 import { SessionPrompt } from "../../src/session/prompt"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionPromptState } from "../../src/session/prompt/state"
+import { SessionStatus } from "../../src/session/status"
 import { SessionPromptOwnerTable } from "../../src/session/session.sql"
 import { Database, eq } from "../../src/storage/db"
 import { resetDatabase } from "../fixture/db"
@@ -63,6 +65,84 @@ test("prompt owner capture maps concurrent async Session starts to their exact t
     await Instance.disposeAll()
   }
 }, 30_000)
+
+test("one prompt generation keeps its exact input across steps, standby, handoff and replacement", async () => {
+  await using project = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Cross-process activity" })
+      const sessionID = session.id
+      const goal = resolveGoalOwner({ kind: "chat", id: sessionID })
+      const input = () => Session.updateMessage({
+        id: Identifier.ascending("message"),
+        role: "user",
+        sessionID,
+        author: "user",
+        time: { created: Date.now() },
+        agent: "assistant",
+        model: { providerID: "test", modelID: "test" },
+      })
+      const first = await input()
+      const owner = SessionPromptState.start(sessionID, project.path)!
+      const original = SessionPromptOwner.current(sessionID)!
+      try {
+        SessionPromptState.beginExecutionOccurrence(sessionID, first.id, owner)
+        SessionStatus.markContinuingPromptGeneration(sessionID, owner)
+        expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
+          authority: { generation: original.generation },
+          observation: "exact_live",
+          inputMessageID: first.id,
+        })
+        expect(goalScopeSessionIDs(goal, "execution")).toEqual([sessionID])
+        const assistant = await Session.beginAssistantReply({
+          id: Identifier.ascending("message"),
+          sessionID,
+          role: "assistant",
+          author: "assistant",
+          parentID: first.id,
+          acceptedInputMessageIDs: [first.id],
+          agent: "assistant",
+          modelID: "test",
+          providerID: "test",
+          path: { cwd: project.path, root: project.path },
+          cost: 0,
+          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+          time: { created: Date.now() },
+        })
+        expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
+          assistantMessageID: assistant.id, inputMessageID: first.id,
+        })
+        assistant.finish = "tool-calls"
+        assistant.time.completed = Date.now()
+        await Session.updateMessage(assistant)
+        expect(SessionPromptOwner.activeExecution(sessionID)?.inputMessageID).toBe(first.id)
+        const second = await input()
+        expect(SessionPromptOwner.activeExecution(sessionID)?.inputMessageID).toBe(first.id)
+        SessionPromptState.beginExecutionOccurrence(sessionID, second.id, owner)
+        expect(SessionPromptOwner.activeExecution(sessionID)?.inputMessageID).toBe(second.id)
+        await SessionPromptState.enterStandby(sessionID, owner)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({
+          generation: original.generation, active_input_message_id: null, inbox_closing: false,
+        })
+        SessionPromptState.beginExecutionOccurrence(sessionID, second.id, owner)
+        expect(SessionPromptOwner.activeExecution(sessionID)?.inputMessageID).toBe(second.id)
+        SessionPromptState.beginTermination(sessionID, owner)
+        expect(SessionPromptOwner.current(sessionID)).toMatchObject({ active_input_message_id: null, inbox_closing: true })
+        await SessionPromptState.release(sessionID)
+        const successor = SessionPromptState.start(sessionID, project.path)!
+        SessionPromptState.beginExecutionOccurrence(sessionID, second.id, successor)
+        expect(() => SessionPromptOwner.setExecutionInput(original, null)).toThrow(SessionPromptOwner.GenerationLostError)
+        expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
+          authority: { generation: SessionPromptState.localOwnerGeneration(sessionID, project.path) },
+          inputMessageID: second.id,
+        })
+      } finally {
+        await SessionPromptState.release(sessionID)
+      }
+    },
+  })
+}, 60_000)
 
 test("physical takeover frees only the dead generation's own Session compaction work", async () => {
   await using project = await tmpdir({ git: true })
@@ -137,6 +217,7 @@ test("prompt owner acquisition reobserves a changed exact authority before decid
         ...first,
         inbox_wake_seq: 0,
         inbox_closing: false,
+        active_input_message_id: null,
         generation: Identifier.ascending("call"),
         owner_process_instance_id: `current-${processOwner.processInstanceID}`,
         owner_occurrence_id: Identifier.ascending("call"),

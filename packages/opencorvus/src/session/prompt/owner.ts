@@ -2,7 +2,7 @@ import { releaseControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineControlActivationLeaseTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
-import { Database, and, desc, eq, exists, gt, inArray, sql, type SQL } from "@/storage/db"
+import { Database, and, desc, eq, exists, gt, inArray, isNotNull, or, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
 import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
@@ -185,8 +185,8 @@ export namespace SessionPromptOwner {
     return Database.use((db) => currentInTransaction(db, sessionID))
   }
 
-  // The same partial index defines live work and the work a successor must
-  // settle. A later input can already be durable when ownership changes.
+  // A successor must still settle unfinished steps even after their owner
+  // has died. These rows do not cover the gaps between model requests.
   function unfinishedAssistants(db: Database.TxOrDb, sessionID: string | SQL) {
     return db
       .select({
@@ -206,11 +206,11 @@ export namespace SessionPromptOwner {
 
   /** Necessary storage facts only. activeExecution still verifies the physical owner. */
   export function executionCandidate(db: Database.TxOrDb, sessionID: SQL) {
-    return and(
-      exists(db.select({ id: SessionPromptOwnerTable.session_id }).from(SessionPromptOwnerTable)
-        .where(eq(SessionPromptOwnerTable.session_id, sessionID))),
-      exists(unfinishedAssistants(db, sessionID)),
-    )
+    const owner = SessionPromptOwnerTable
+    return exists(db.select({ id: owner.session_id }).from(owner).where(and(
+      eq(owner.session_id, sessionID),
+      or(isNotNull(owner.active_input_message_id), exists(unfinishedAssistants(db, sessionID))),
+    )))
   }
 
   export function unfinishedAssistantMessageIDs(sessionID: string): string[] {
@@ -218,10 +218,9 @@ export namespace SessionPromptOwner {
   }
 
   /**
-   * Read the shared physical fact that one exact Session is currently inside
-   * an unfinished assistant execution owned by a live (or conservatively
-   * unobservable) process occurrence. A standby Prompt owner has no unfinished
-   * assistant and therefore is not an active execution.
+   * The input occupies the generation across preparation, retries and tool
+   * continuations. An unfinished assistant is also physical work in its own
+   * right. Neither a standby generation nor a dead process owns a live turn.
    */
   export function activeExecutionForObservedOwnerInTransaction(
     db: Database.TxOrDb,
@@ -233,7 +232,7 @@ export namespace SessionPromptOwner {
         stable: true
         active?: {
           authority: Authority
-          assistantMessageID: string
+          assistantMessageID?: string
           inputMessageID: string | null
           observation: "exact_live" | "unknown_live"
         }
@@ -242,7 +241,8 @@ export namespace SessionPromptOwner {
     if (!sameAuthority(authority, observed?.authority)) return { stable: false }
     if (!authority || !observed || observed.observation === "dead_or_reused") return { stable: true }
     const assistant = unfinishedAssistants(db, sessionID).get()
-    if (!assistant) return { stable: true }
+    const input = authority.active_input_message_id
+    if (!input && !assistant) return { stable: true }
     const observation = activeExecutionObservationForTest
       ? activeExecutionObservationForTest(authority)
       : observed.observation
@@ -251,8 +251,8 @@ export namespace SessionPromptOwner {
       stable: true,
       active: {
         authority,
-        assistantMessageID: assistant.id,
-        inputMessageID: assistant.inputMessageID,
+        ...(assistant && (!input || assistant.inputMessageID === input) ? { assistantMessageID: assistant.id } : {}),
+        inputMessageID: input ?? assistant?.inputMessageID ?? null,
         observation,
       },
     }
@@ -261,7 +261,7 @@ export namespace SessionPromptOwner {
   export function activeExecution(sessionID: string) {
     while (true) {
       const observed = observeCurrent(sessionID)
-      const result = Database.use((db) => activeExecutionForObservedOwnerInTransaction(db, sessionID, observed))
+      const result = Database.transaction((db) => activeExecutionForObservedOwnerInTransaction(db, sessionID, observed))
       if (result.stable) return result.active
     }
   }
@@ -388,6 +388,7 @@ export namespace SessionPromptOwner {
           owner_process_instance_id: owner.processInstanceID,
           owner_occurrence_id: owner.occurrenceID,
           time_acquired: Date.now(),
+          active_input_message_id: null,
           inbox_closing: false,
           inbox_wake_seq: input.inboxWake?.() ?? 0,
         }
@@ -399,10 +400,27 @@ export namespace SessionPromptOwner {
     }
   }
 
+  /** A current input belongs to this process generation, never to a later
+   * owner of the same Session. Changing it does not acknowledge delivery. */
+  export function setExecutionInput(authority: Authority, inputMessageID: string | null) {
+    const table = SessionPromptOwnerTable
+    const sessionID = authority.session_id
+    Database.immediateTransaction((db) => {
+      const current = currentInTransaction(db, sessionID)
+      if (!current || !sameAuthority(current, authority) || !ownedByProcess(current, currentRuntimeProcessOccurrence()) ||
+        current.inbox_closing) {
+        throw new GenerationLostError(sessionID)
+      }
+      if (current.active_input_message_id === inputMessageID) return
+      db.update(table).set({ active_input_message_id: inputMessageID })
+        .where(and(eq(table.session_id, sessionID), eq(table.generation, authority.generation))).run()
+    })
+  }
+
   /** Stop owns all earlier wake requests, including one at the same revision as a later resume. */
   export function beginInboxClose(sessionID: string, generation: string) {
     const table = SessionPromptOwnerTable
-    Database.immediateTransaction((db) => db.update(table).set({ inbox_closing: true, inbox_wake_seq: 0 })
+    Database.immediateTransaction((db) => db.update(table).set({ inbox_closing: true, inbox_wake_seq: 0, active_input_message_id: null })
       .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run())
   }
 

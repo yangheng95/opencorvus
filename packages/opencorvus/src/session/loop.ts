@@ -617,8 +617,7 @@ export namespace SessionLoop {
       observedRuntimeContract: input.observedRuntimeContract,
       wakeAt: input.wakeAt,
     })
-    SessionStatus.clearContinuingPromptGeneration(input.sessionID, input.abort)
-    await SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
+    await SessionPromptState.enterStandby(input.sessionID, input.abort)
     SessionRuntimeContractStore.settleConsumedWake(input.sessionID)
     await standbyObserverForTest?.(input.sessionID)
     return { waitForWake }
@@ -1927,7 +1926,7 @@ export namespace SessionLoop {
                   await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
                   abort.throwIfAborted()
                 }
-                SessionStatus.beginExecutionOccurrence(sessionID, lastUser.id, abort)
+                SessionPromptState.beginExecutionOccurrence(sessionID, lastUser.id, abort)
                 // Keep process-local activity continuous while preparing the turn
                 // without writing a durable execution lifecycle event before
                 // Session.beginAssistantReplyWithCommit clears pendingDelivery.

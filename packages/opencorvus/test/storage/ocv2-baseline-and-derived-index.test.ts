@@ -90,7 +90,7 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     expect(Database.Identity()).toBe(newIdentity)
   })
 
-  test.each([1, 2, 3])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
+  test.each([1, 2, 3, 4])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
     await resetDatabase()
     const dbPath = Database.Path()
     fs.mkdirSync(path.dirname(dbPath), { recursive: true })
@@ -119,7 +119,8 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
         INSERT INTO session_inbox_event(id,session_id,seq,kind,payload,time_created)
           VALUES('event','s',1,'enqueued','{"itemID":"item","lane":"next_turn"}',4);
       `)
-      if (from === 3) baseline.run("UPDATE session_prompt_owner SET inbox_wake_seq = 1")
+      if (from >= 3) baseline.run("UPDATE session_prompt_owner SET inbox_wake_seq = 1")
+      if (from === 4) baseline.run("UPDATE session_prompt_owner SET inbox_closing = 1")
       baseline.run(
         "INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES(47, 'reply', 's', 3, 4, ?)",
         [content],
@@ -153,8 +154,13 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
       const retained = [{ generation: "generation-1", seq: 1, text: "still parked" }]
       expect(queryAllFinalized(original, queue)).toEqual(retained)
       expect(Database.allFinalized(queue)).toEqual(retained)
-      expect(Database.allFinalized("SELECT generation, inbox_wake_seq, inbox_closing FROM session_prompt_owner"))
-        .toEqual([{ generation: "generation-1", inbox_wake_seq: from === 3 ? 1 : 0, inbox_closing: 0 }])
+      expect(Database.allFinalized("SELECT generation, inbox_wake_seq, inbox_closing, active_input_message_id FROM session_prompt_owner"))
+        .toEqual([{
+          generation: "generation-1",
+          inbox_wake_seq: from >= 3 ? 1 : 0,
+          inbox_closing: from === 4 ? 1 : 0,
+          active_input_message_id: null,
+        }])
       expect(queryAllFinalized(original, "SELECT instance_id FROM database_authority WHERE key='primary'")).toEqual([
         { instance_id: identity },
       ])

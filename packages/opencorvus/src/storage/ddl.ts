@@ -4819,7 +4819,7 @@ BEGIN SELECT RAISE(ABORT, 'session_event: deleted Session rejects new events'); 
 `
 
 const promptOwner = ApplicationSchema.SessionPromptOwnerTable
-const incrementalColumns = new Set<Column>([promptOwner.inbox_wake_seq, promptOwner.inbox_closing])
+const incrementalColumns = new Set<Column>([promptOwner.inbox_wake_seq, promptOwner.inbox_closing, promptOwner.active_input_message_id])
 
 export const OCV2_BASELINE_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
 
@@ -4832,4 +4832,8 @@ export const INBOX_WAKE_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${r
 
 export const INBOX_CLOSING_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.inbox_closing)};`
 
-export const SCHEMA_DDL = [OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL].join("\n\n")
+export const PROMPT_ACTIVE_INPUT_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.active_input_message_id)};`
+
+export const SCHEMA_DDL = [
+  OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
+].join("\n\n")
