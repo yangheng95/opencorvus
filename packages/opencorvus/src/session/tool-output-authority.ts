@@ -9,6 +9,24 @@ export function toolOutputRecoveryHint(file: string) {
   return `The tool output was truncated. Full output saved to: ${file}\nUse Read with offset/limit to view the required sections.`
 }
 
+// Generic text previews can contain fragments of JSON. Only a complete
+// producer receipt identifies observed children or an embedded output path.
+export function readSubagentReport(output: string) {
+  try {
+    const receipt = JSON.parse(output)
+    if (receipt?.kind !== "subagent_list" && receipt?.kind !== "wait_pending" && receipt?.kind !== "wait_settled") return
+    if (!Array.isArray(receipt.subagents)) return
+    return receipt as {
+      kind: "subagent_list" | "wait_pending" | "wait_settled"
+      subagents: { sessionID?: unknown; status?: unknown }[]
+      truncated?: unknown
+      full_output_path?: unknown
+    }
+  } catch {
+    return
+  }
+}
+
 export function materializedToolOutputPath(part: {
   id: string
   state: Pick<CompletedToolPart["state"], "metadata">

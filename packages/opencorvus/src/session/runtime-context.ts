@@ -11,6 +11,7 @@ import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { normalizeToolInput } from "./tool-input-norm"
+import { readSubagentReport } from "./tool-output-authority"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
 import { EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY, isHostRuntimeContextPart } from "./runtime-context-part"
 
@@ -843,15 +844,9 @@ export namespace SessionRuntimeContext {
             continue
           }
           if (request.action !== "list" && request.action !== "wait") continue
-          if (meta.truncated === true) continue
-          let receipt: { kind?: unknown; subagents?: unknown }
-          try {
-            receipt = JSON.parse(part.state.output)
-          } catch {
-            continue
-          }
+          const receipt = readSubagentReport(part.state.output)
           if (receipt?.kind !== (request.action === "list" ? "subagent_list" : "wait_pending")) continue
-          if (!Array.isArray(receipt.subagents)) continue
+          if (meta.truncated === true && receipt.truncated !== true) continue
           // A retained observation can outlive the launch. Lists are bounded,
           // so only the children named by this receipt change state.
           for (const run of receipt.subagents) {

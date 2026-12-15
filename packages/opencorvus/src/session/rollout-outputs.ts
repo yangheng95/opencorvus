@@ -9,7 +9,7 @@ import { Filesystem } from "@/util/filesystem"
 import { Glob } from "@/util/glob"
 import type { RolloutHydrationMessage } from "./event-log"
 import { invalidRollout } from "./rollout-resources"
-import { materializedToolOutputPath, toolOutputRecoveryHint } from "./tool-output-authority"
+import { materializedToolOutputPath, readSubagentReport, toolOutputRecoveryHint } from "./tool-output-authority"
 
 export const RolloutOutputs = z.array(z.object({
   path: z.string().min(1),
@@ -131,17 +131,25 @@ export async function prepareRolloutOutputs(
 export function rebindRolloutOutput(
   data: { output: string; metadata: Record<string, unknown> },
   paths: ReadonlyMap<string, string>,
+  tool: string,
 ) {
   const previous = data.metadata.outputPath
   if (typeof previous !== "string") return data
   const outputPath = paths.get(previous)
   if (!outputPath) invalidRollout("Missing tool output binding")
-  // Only the producer's whole hint paragraph is a locator. The source
-  // platform, not the importing host, determines path spelling equivalence.
+  // Rebind only producer locators that match the original metadata. Compare
+  // paths using the source platform's spelling even on a different host.
   const windows = path.win32.isAbsolute(previous) && !path.posix.isAbsolute(previous)
   const same = (text: string) => windows ? text.replaceAll("\\", "/").toLowerCase() : text
-  const hint = toolOutputRecoveryHint(previous)
   let output = data.output
+  const receipt = tool === "delegate_agent" ? readSubagentReport(output) : undefined
+  if (receipt?.truncated === true && receipt.kind !== "subagent_list") {
+    if (typeof receipt.full_output_path !== "string" || same(receipt.full_output_path) !== same(previous)) {
+      invalidRollout("Subagent result path does not match the tool output binding")
+    }
+    return { metadata: { ...data.metadata, outputPath }, output: JSON.stringify({ ...receipt, full_output_path: outputPath }) }
+  }
+  const hint = toolOutputRecoveryHint(previous)
   const first = output.indexOf("\n\n")
   for (const offset of [first + 2, output.length - hint.length]) {
     if (offset < 2 || !output.startsWith("\n\n", offset - 2)) continue

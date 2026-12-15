@@ -16,6 +16,7 @@ import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
+import { SessionEventLog } from "@/session/event-log"
 import { SessionInbox } from "@/session/inbox"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
@@ -24,6 +25,7 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
+import { RunScriptTool } from "@/tool/run-script"
 import { awaitWithAbort } from "@/util/abort"
 import { hostGit } from "@/util/git"
 import { copyFixtureGit, runFixtureGit } from "../fixture/fixture"
@@ -39,6 +41,7 @@ function startControlledStreamingServer(
   handler: (body: Record<string, unknown>, step: number) => {
     toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }>
     text?: string
+    wait?: Promise<void>
   },
 ) {
   let step = 0
@@ -48,6 +51,7 @@ function startControlledStreamingServer(
     step += 1
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>
     const plan = handler(body, step)
+    if (plan.wait) await plan.wait
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache",
@@ -230,29 +234,39 @@ test("a reopened parent can list long reviews in one model turn and collect each
   const directory = project.path
   const target = { providerID: "local-p1", modelID: "coder" }
   const reviews = ["train", "hotel"].map(topic => `${topic} verified. `.repeat(1900).trim())
-  let delivered = ""
+  const children: { sessionID: string; finalMessageID: string }[] = []
+  const batch = { action: "wait" as const, session_ids: [] as string[] }
+  const delivered: string[] = []
+  const third = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
   const stream = startControlledStreamingServer((body, step) => {
     if (step <= reviews.length) return { text: reviews[step - 1] }
     if (step === 3) return { toolCalls: [{ id: "reviews", name: "delegate_agent", args: { action: "list" } }] }
+    if (step === 6) {
+      third.resolve()
+      return { text: "Third review.", wait: release.promise }
+    }
+    if (step === 7) return { toolCalls: [{ id: "partial", name: "delegate_agent", args: { ...batch, wait_ms: 0 } }] }
     const messages = body.messages as { role: string; content: string }[]
-    delivered = messages.findLast(message => message.role === "tool")?.content ?? ""
+    delivered.push(messages.findLast(message => message.role === "tool")?.content ?? "")
+    if (step === 4) return { toolCalls: [{ id: "collect", name: "delegate_agent", args: batch }] }
     return { text: "Reviews located." }
   })
   try {
     await writeProviderConfig(directory, await stream.listen())
-    const { parentID, children } = await Instance.provide({ directory, fn: async () => {
+    const parentID = await Instance.provide({ directory, fn: async () => {
       const { id: parentID } = await Session.create({ kind: "assistant", title: "Review collection" })
       const model = await Provider.getModel(target.providerID, target.modelID)
       const delegate = await DelegateAgentTool.init()
-      const children: { sessionID: string; finalMessageID: string }[] = []
       for (const instruction of ["Review the train ticket.", "Review the hotel bill."]) {
         const ctx = makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
         const receipt = await delegate.execute({ instruction }, ctx)
         const result = JSON.parse(receipt.output)
         expect(result.handoff).toBe(reviews[children.length])
         children.push({ sessionID: result.session_id, finalMessageID: result.final_message_id })
+        batch.session_ids.push(result.session_id)
       }
-      return { parentID, children }
+      return parentID
     } })
     await Instance.disposeAll()
     await Instance.provide({ directory, fn: async () => {
@@ -264,23 +278,77 @@ test("a reopened parent can list long reviews in one model turn and collect each
       const call = messages.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "reviews")
       if (call?.type !== "tool" || call.state.status !== "completed") throw new Error("Expected a completed list")
       const expected = [...children].reverse().map(child => ({ ...child, status: "completed" }))
-      for (const output of [call.state.output, delivered]) {
+      for (const output of [call.state.output, delivered[0]!]) {
         expect(JSON.parse(output)).toMatchObject({ kind: "subagent_list", count: 2, subagents: expected })
+      }
+      const summary = children.map(child => ({ ...child, status: "completed" }))
+      const preview = { kind: "wait_settled", all_settled: true, timed_out: false, truncated: true, subagents: summary }
+      expect(JSON.parse(delivered[1]!)).toMatchObject(preview)
+      const restored = await Session.create({ kind: "assistant", title: "Reopened reviews" })
+      const archive = await SessionEventLog.exportJsonl(parentID)
+      const mismatched = JSON.stringify({ ...preview, full_output_path: "unrelated-report.txt" })
+      await expect(SessionEventLog.importJsonl(restored.id, archive.replace(JSON.stringify(delivered[1]), JSON.stringify(mismatched))))
+        .rejects.toMatchObject({
+          name: "SessionRolloutImportError",
+          data: { code: "invalid_bundle", message: "Subagent result path does not match the tool output binding" },
+        })
+      await SessionEventLog.importJsonl(restored.id, archive)
+      for (const sessionID of [parentID, restored.id]) {
+        const history = await Session.messages({ sessionID })
+        const wait = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "collect")
+        if (wait?.type !== "tool" || wait.state.status !== "completed") throw new Error("Expected a completed batch wait")
+        const result = JSON.parse(wait.state.output)
+        expect(result).toEqual({ ...preview, full_output_path: wait.state.metadata.outputPath })
+        const full = JSON.parse(await readFile(result.full_output_path, "utf8"))
+        expect(full.subagents.map((child: { handoff: string }) => child.handoff)).toEqual(reviews)
       }
       const model = await Provider.getModel(target.providerID, target.modelID)
       const delegate = await DelegateAgentTool.init()
+      const context = () => makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
+      const restricted = await delegate.execute(batch, { ...context(), executionSurface: Tool.executionSurface(["delegate_agent"], []) })
+      expect(JSON.parse(restricted.output)).toEqual({ ...preview, full_output_path: null })
+      const script = await RunScriptTool.init()
+      const raw = await script.execute({
+        code: `const report = await tools.delegate_agent(${JSON.stringify(batch)})
+          return JSON.parse(report.output).subagents.map(run => [run.handoff.length, run.handoff.slice(-15)])`,
+      }, context())
+      expect(JSON.parse(raw.output.slice("Result:\n".length))).toEqual(reviews.map(value => [value.length, value.slice(-15)]))
       for (const [index, child] of children.entries()) {
-        const ctx = makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
-        const receipt = await delegate.execute({ action: "wait", session_id: child.sessionID }, ctx)
+        const receipt = await delegate.execute({ action: "wait", session_id: child.sessionID }, context())
         expect(JSON.parse(receipt.output)).toEqual({
           kind: "terminal_success", session_id: child.sessionID, final_message_id: child.finalMessageID, handoff: reviews[index],
         })
       }
+      const started = await delegate.execute({ instruction: "Check another review.", background: true }, context())
+      const session_id = JSON.parse(started.output).session_id as string
+      batch.session_ids.push(session_id)
+      try {
+        await awaitWithAbort(third.promise, AbortSignal.timeout(30_000))
+        await SessionPrompt.prompt({
+          sessionID: parentID, agent: "coding", author: "user", model: target,
+          parts: [{ type: "text", text: "Check all three reviews now." }],
+        })
+        expect(JSON.parse(delivered[2]!)).toMatchObject({
+          kind: "wait_pending", all_settled: false, timed_out: true, truncated: true,
+          subagents: [...summary, { sessionID: session_id, status: "running" }],
+        })
+      } finally {
+        await delegate.execute({ action: "cancel", session_id }, context())
+        release.resolve()
+      }
+      const partial = (await Session.messages({ sessionID: parentID })).find(turn =>
+        turn.parts.some(part => part.type === "tool" && part.callID === "partial"))
+      const update = SessionRuntimeContext.ephemeralHandlesUpdate({
+        messages: [partial!], liveProcesses: [], liveShells: [],
+        resolveSubagents: ids => SubagentRuntime.listManagedRuns(parentID, ids),
+      })
+      expect(JSON.parse(update!.snapshot).lostSubagents).toEqual([session_id])
     } })
   } finally {
+    release.resolve()
     await stream.close()
   }
-}, 120_000)
+}, 180_000)
 
 function controlledReview() {
   const provider = startControlledStreamingProvider({ promptDeltas: [{ content: "Receipt reviewed." }] })

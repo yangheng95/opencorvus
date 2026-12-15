@@ -573,7 +573,7 @@ function prepareRolloutMessages(
         if (data.outcome === "completed") {
           if (data.output === undefined) invalidRollout("Missing completed tool output")
           const bindings = copiedToolResultBindings(req.data.tool, data, info, msgIdMap, resources.urls)
-          data = { ...data, ...bindings, ...rebindRolloutOutput({ output: data.output, metadata: bindings.metadata }, outputPaths) }
+          data = { ...data, ...bindings, ...rebindRolloutOutput({ output: data.output, metadata: bindings.metadata }, outputPaths, req.data.tool) }
         }
         request.outcome = { ...req.outcome, id: partIdMap.get(req.outcome.id)!, data }
       }

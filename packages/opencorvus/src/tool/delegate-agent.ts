@@ -33,6 +33,7 @@ import {
 import z from "zod"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { Tool } from "./tool"
+import { Truncate } from "./truncation"
 
 const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
 const DEFAULT_SUBAGENT_WAIT_MS = 30_000
@@ -45,7 +46,7 @@ const DelegateAgentParameters = z
     action: z
       .enum(["spawn", "resume", "wait", "cancel", "discard", "apply", "list"])
       .optional()
-      .describe("Default 'spawn'. Use 'list' for status and 'wait' for handoffs or error details."),
+      .describe("Default 'spawn'. Use 'list' for status and 'wait' for results. For large batches read full_output_path or wait by individual session_id."),
     instruction: z
       .string()
       .trim()
@@ -383,7 +384,7 @@ async function settleManagedSubagentRun(input: {
   }
 }
 
-export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
+export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, async init => ({
   description:
     "Manage session-local child agents (`spawn`|`resume`|`wait`|`cancel`|`apply`|`discard`|`list`). Supports `read_only`, `isolation:'worktree'`, `fork_context`, `background`, `model`; `apply` merges isolated worktree edits cleanly, `cancel` keeps worktree, `discard` deletes it.",
   parameters: DelegateAgentParameters,
@@ -448,19 +449,33 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           }
         }
       }
+      const header = {
+        kind: waited.allSettled ? "wait_settled" : "wait_pending",
+        all_settled: waited.allSettled,
+        timed_out: waited.timedOut,
+      }
+      const output = JSON.stringify({
+        ...header,
+        subagents: waited.snapshots.map(snap => {
+          const worktree = waited.worktrees[snap.sessionID]
+          return worktree ? { ...snap, worktree } : snap
+        }),
+      })
+      const title = waited.allSettled
+        ? `Subagents settled (${waited.snapshots.length})`
+        : `Subagents running (${waited.snapshots.filter(s => s.status === "running").length}/${waited.snapshots.length})`
+      const metadata: DelegateAgentMetadata = { parentSessionID: parent.id, agent: ctx.agent, allSettled: waited.allSettled, timedOut: waited.timedOut }
+      if (init?.resultConsumer === "script" || waited.snapshots.length === 1) return { title, metadata, output }
+      const preview = await Truncate.output(output, { sessionID: parent.id, executionAuthority }, ctx.executionSurface)
+      if (!preview.truncated) return { title, metadata: { ...metadata, truncated: false }, output }
       return {
-        title: waited.allSettled
-          ? `Subagents settled (${waited.snapshots.length})`
-          : `Subagents running (${waited.snapshots.filter((s) => s.status === "running").length}/${waited.snapshots.length})`,
-        metadata: { parentSessionID: parent.id, agent: ctx.agent, allSettled: waited.allSettled, timedOut: waited.timedOut },
+        title,
+        metadata: { ...metadata, truncated: true, ...(preview.outputPath && { outputPath: preview.outputPath }) },
         output: JSON.stringify({
-          kind: waited.allSettled ? "wait_settled" : "wait_pending",
-          all_settled: waited.allSettled,
-          timed_out: waited.timedOut,
-          subagents: waited.snapshots.map((snap) => {
-            const wt = waited.worktrees[snap.sessionID]
-            return wt ? { ...snap, worktree: wt } : snap
-          }),
+          ...header,
+          truncated: true,
+          full_output_path: preview.outputPath ?? null,
+          subagents: waited.snapshots.map(({ sessionID, status, finalMessageID }) => ({ sessionID, status, finalMessageID })),
         }),
       }
     }
@@ -682,4 +697,4 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       publishMetadata: (payload) => ctx.metadata(payload),
     })
   },
-})
+}))
