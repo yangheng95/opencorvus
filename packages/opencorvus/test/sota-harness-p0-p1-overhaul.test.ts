@@ -114,7 +114,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
     ]
 
     for (const model of strictModels) {
-      const transformed = await ProviderTransform.message(toolTailMsgs, model, {})
+      const transformed = await ProviderTransform.message(toolTailMsgs, model)
       expect(transformed.map((m) => m.role)).toEqual(["system", "system", "user", "assistant", "tool"])
       expect(transformed[0]?.content).toBe("IMMUTABLE_SYSTEM_0")
       expect(transformed[1]?.content).toBe("MAX_STEPS_REMINDER")
@@ -129,7 +129,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
       { role: "system", content: "LIVE_DELTA_1" },
       { role: "user", content: [{ type: "text", text: "First prompt" }] },
     ]
-    const transformedUser = await ProviderTransform.message(arrayUserMsgs, strictModels[0]!, {})
+    const transformedUser = await ProviderTransform.message(arrayUserMsgs, strictModels[0]!)
     expect(transformedUser.map((m) => m.role)).toEqual(["system", "system", "user"])
     expect(transformedUser[1]?.content).toBe("LIVE_DELTA_1")
     expect(transformedUser[2]?.content).toEqual([{ type: "text", text: "First prompt" }])

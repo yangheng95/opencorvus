@@ -124,7 +124,7 @@ for (const format of ["registry-esm", "published-commonjs"] as const) {
                       })
                       .languageModel(model.api.id)
               const result = streamText({
-                model: ProviderLLM.wrapModel(language, model, {}),
+                model: ProviderLLM.wrapModel(language, model),
                 timeoutMs: false,
                 prompt: "Measure the declared local protocol input",
                 ...("callUsage" in scenario

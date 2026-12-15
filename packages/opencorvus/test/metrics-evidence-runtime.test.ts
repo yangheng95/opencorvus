@@ -119,8 +119,8 @@ describe("Metric scorer exact evidence runtime", () => {
         calls.push({ name: "getLanguage", input: { model: inputModel, options } })
         return language
       }) as MetricJudgeRuntimeDependencies["getLanguage"],
-      wrapModel: ((inputLanguage, inputModel, options) => {
-        calls.push({ name: "wrapModel", input: { language: inputLanguage, model: inputModel, options } })
+      wrapModel: ((inputLanguage, inputModel) => {
+        calls.push({ name: "wrapModel", input: { language: inputLanguage, model: inputModel } })
         return language
       }) as MetricJudgeRuntimeDependencies["wrapModel"],
       streamText: ((input: Record<string, unknown>) => {
@@ -152,7 +152,7 @@ describe("Metric scorer exact evidence runtime", () => {
       { name: "getLanguage", input: { model, options: { config } } },
       { name: "getProvider", input: { providerID: "exact-provider", options: { config } } },
       { name: "getAuth", input: "exact-provider" },
-      { name: "wrapModel", input: { language, model, options: { store: false } } },
+      { name: "wrapModel", input: { language, model } },
     ])
     expect(streamInput).toMatchObject({
       model: language,

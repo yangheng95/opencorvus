@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import type { ModelMessage } from "ai"
 import type { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 
@@ -81,14 +82,26 @@ describe("Provider Tool-call request policy", () => {
     const target = model({ providerID: "team-east_cloud.local", id: "reasoner", npm: "@ai-sdk/openai-compatible" })
     const signature = { thoughtSignature: "saved-signature" }
     const stored = { "team-east_cloud": signature }
-    const [projected] = await ProviderTransform.message([{
-      role: "assistant",
-      content: [{ type: "tool-call", toolName: "read", toolCallId: "call-1", input: { filePath: "a" }, providerOptions: stored }],
-    }], target, {})
+    const history: ModelMessage[] = [
+      { role: "system", content: "Use the project sources." },
+      { role: "user", content: [{ type: "text", text: "Read a" }] },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", toolName: "read", toolCallId: "call-1", input: { filePath: "a" }, providerOptions: stored }],
+      },
+      {
+        role: "tool",
+        content: [{ type: "tool-result", toolName: "read", toolCallId: "call-1", output: { type: "text", value: "contents" } }],
+      },
+    ]
+    const projected = await ProviderTransform.message(history, target)
     expect(ProviderTransform.providerOptions(target, { reasoningEffort: "low" })).toEqual({
       teamEastCloud: { reasoningEffort: "low" },
     })
-    expect(projected).toMatchObject({ content: [{ providerOptions: { teamEastCloud: signature } }] })
+    expect(projected[2]).toMatchObject({ content: [{ providerOptions: { teamEastCloud: signature } }] })
     expect(stored).toEqual({ "team-east_cloud": signature })
+    expect(projected.filter((message, index) => message === history[index]).map((message) => message.role))
+      .toEqual(["system", "user", "tool"])
+    expect(await ProviderTransform.message(projected, target)).toBe(projected)
   })
 })

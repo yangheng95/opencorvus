@@ -123,7 +123,7 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
       helper.options,
     ),
   })
-  const language = ProviderLLM.wrapModel(baseLanguage, model, prompt.options)
+  const language = ProviderLLM.wrapModel(baseLanguage, model)
   const messages = [{ role: "user" as const, content: context }]
   try {
     const external = input.signal ?? new AbortController().signal

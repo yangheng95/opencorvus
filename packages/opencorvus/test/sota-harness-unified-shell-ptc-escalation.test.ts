@@ -176,7 +176,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
 
     for (const type of ["json", "error-json"] as const) {
       const input = buildMessages({ type, value: { progress: 6 } })
-      const transformed = await ProviderTransform.message(input, deepseekModel, {})
+      const transformed = await ProviderTransform.message(input, deepseekModel)
       expect(transformed.map((message) => message.role)).toEqual(["system", "system", "user", "assistant", "tool"])
       expect(transformed[1]?.content).toBe(volatileBody)
       expect(transformed.at(-1)?.content).toMatchObject([

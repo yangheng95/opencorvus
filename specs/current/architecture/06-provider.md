@@ -291,21 +291,19 @@ SDK 根据其自身配置解析端点。项目和全局目录使用同一可选�
 ## 调用链路
 
 ```
-Agent.run()                                     agent 发起 LLM 调用
-  │
-  └→ ProviderLLM.stream({ model, system, ... })  统一 LLM 入口 (provider/llm.ts)
-       ├→ Provider.getLanguage(model)             Layer 1-4: 解析 + SDK + Auth + LanguageModel
-       ├→ ProviderTransform.options(model)        Layer 5: 参数适配 (reasoning, caching, store)
-       ├→ ProviderTransform.providerOptions()     Layer 5: SDK namespace 封装
-       ├→ ProviderTransform.maxOutputTokens()     Layer 5: 输出 token 限制
-       ├→ ProviderLLM.wrapModel() + message()     Layer 5: 消息格式修复 middleware
-       └→ streamText({ wrappedModel, ... })       Vercel AI SDK 统一调用
-  │
-  └→ Error Normalization                          Layer 6: 错误分类 + 超时
+会话模型步 → LLM.prepare / LLM.stream (session/llm.ts)
+  ├→ Provider.getLanguage(model)             解析服务、认证与模型
+  ├→ ProviderTransform.instructionOptions   投影指令与模型选项
+  ├→ ProviderTransform.providerOptions      封装实际请求的服务商选项
+  └→ streamText (llm/api.ts)                共享流式请求与用量记录
+       └→ ProviderLLM.wrapModel(language, model)
+            ├→ ProviderTransform.message    消息、工具结果与媒体投影
+            └→ wrapStream                   校验工具选择并规范本地工具归属
 ```
 
-**session/llm.ts** 复用 `ProviderLLM.wrapModel()` + `baseHeaders()`，叠加 session 特有逻辑
-（plugin / trace / permission / inactivity）。
+会话层负责插件、追踪、权限、输出上限、超时和错误归类。提交主题、指标评判和连通性检查也通过
+`ProviderLLM.wrapModel` 和 `llm/api.ts` 发起流式请求。调用方直接在请求上提供模型选项。
+通用消息投影只复制发生修改的消息和部件，按目标模型执行文件校验和服务商规范化。
 
 生产调用通过 `ProviderTransform.instructionOptions` 投影受信行为指令：普通请求使用 AI SDK 的
 `instructions`，OpenAI OAuth（开放授权）使用既有 Provider 顶层指令合同。`messages` 承载原用户、

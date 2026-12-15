@@ -182,7 +182,6 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         { role: "user", content: "Turn 2 follow-up" },
       ],
       proxyClaudeModel,
-      {},
     )
 
     expect(out.map((m) => m.role)).toEqual(["system", "system", "user", "assistant", "user"])

@@ -152,7 +152,6 @@ describe("Harness Round 18: Auth Stat Cache, Grep Abort/Single-Pass Redaction, F
         },
       ],
       textOnlyModel,
-      {},
     )
     const userMsg = transformed[0]!
     expect(Array.isArray(userMsg.content)).toBe(true)
@@ -169,7 +168,6 @@ describe("Harness Round 18: Auth Stat Cache, Grep Abort/Single-Pass Redaction, F
           },
         ],
         textOnlyModel,
-        {},
       ),
     ).rejects.toThrow("ProviderTransform image input")
   })

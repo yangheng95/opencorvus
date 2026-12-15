@@ -102,6 +102,7 @@ describe("SOTA Harness Alignment Contracts", () => {
                       {
                         type: "tool-call",
                         toolCallId: "call_kv_1",
+                        providerExecuted: true,
                         toolName: "read",
                         input: JSON.stringify({ filePath: samplePath }),
                       },
@@ -140,14 +141,24 @@ describe("SOTA Harness Alignment Contracts", () => {
         )
 
         const session = await Session.create({ kind: "assistant", title: "Wave 1 KV Prefix Stability" })
+        // The execution deadline starts after the real Git project and session exist.
+        const signal = AbortSignal.timeout(30_000)
         const reply = await SessionPrompt.prompt({
           sessionID: session.id,
           agent: "coding",
           author: "user",
           model: ref,
           parts: [{ type: "text", text: "Read note.txt and summarize." }],
+        }, { signal })
+        signal.throwIfAborted()
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        const history = await Session.messages({ sessionID: session.id })
+        const read = history.flatMap((message) => message.parts)
+          .find((part) => part.type === "tool" && part.callID === "call_kv_1")
+        expect(read).toMatchObject({
+          tool: "read",
+          state: { status: "completed", output: expect.stringContaining("sota-kv-note") },
         })
-        expect(reply.info.role).toBe("assistant")
         expect(capturedPrompts).toHaveLength(2)
 
         // Step 1: Single static system[0] (zero volatile system[1] blocks!) + native parallel read-only policy
@@ -166,7 +177,7 @@ describe("SOTA Harness Alignment Contracts", () => {
         expect(capturedPrompts[1]!.toolChoice).toEqual({ type: "none" })
       },
     })
-  }, 30_000)
+  }, 90_000)
 
   test("final synthesis settles disallowed tool responses as protocol errors and accepts the next input", async () => {
     await using project = await memoryProject("synthesis-tool-choice")
@@ -186,6 +197,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           { type: "text-delta", id: "answer", delta },
           { type: "text-end", id: "answer" },
         ]
+        const signal = AbortSignal.timeout(60_000)
         const ask = async (text: string, chunks: LanguageModelV3StreamPart[], finish: "tool-calls" | "stop") => {
           using _langSpy = spyOn(Provider, "getLanguage").mockResolvedValue(
             new MockLanguageModelV3({
@@ -210,7 +222,7 @@ describe("SOTA Harness Alignment Contracts", () => {
             author: "user",
             model,
             parts: [{ type: "text", text }],
-          })
+          }, { signal })
         }
         const violations: LanguageModelV3StreamPart[][] = [
           [{ type: "tool-call", toolCallId: "call_read", toolName: "read", input: JSON.stringify({ filePath }) }],
@@ -229,11 +241,12 @@ describe("SOTA Harness Alignment Contracts", () => {
           }
         }
         const final = await ask("Continue with the available context.", textParts("Recovered"), "stop")
+        signal.throwIfAborted()
         expect(final.info).toMatchObject({ finish: "stop" })
         expect(final.parts.find((part) => part.type === "text")).toMatchObject({ text: "Recovered" })
       },
     })
-  }, 60_000)
+  }, 90_000)
 
   test("Wave 1: Pre-admission predictive compaction gate schedules compaction before admitting any phantom assistant message row", async () => {
     await using project = await memoryProject("sota-wave1-pre-admission-compact")

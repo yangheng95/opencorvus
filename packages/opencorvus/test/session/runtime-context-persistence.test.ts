@@ -229,7 +229,6 @@ describe("Persisted append-only runtime context", () => {
         const step1Wire = await ProviderTransform.message(
           [{ role: "system", content: system0 }, ...step1Messages],
           deepseekModel,
-          {},
         )
 
         const a2ID = Identifier.ascending("message")
@@ -268,7 +267,6 @@ describe("Persisted append-only runtime context", () => {
         const step2Wire = await ProviderTransform.message(
           [{ role: "system", content: system0 }, ...step2Messages],
           deepseekModel,
-          {},
         )
 
         // Every single wire entry from Step 1 is 100% byte-identical in Step 2 (pure append-only KV prefix).

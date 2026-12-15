@@ -52,7 +52,7 @@ describe("shared streamed-call usage ledger", () => {
           },
         })
         const result = streamText({
-          model: ProviderLLM.wrapModel(language, model, {}),
+          model: ProviderLLM.wrapModel(language, model),
           usagePurpose: "metric-judge",
           prompt: "park this stream",
           abortSignal: controller.signal,
@@ -104,7 +104,7 @@ describe("shared streamed-call usage ledger", () => {
           },
         })
         const result = streamText({
-          model: ProviderLLM.wrapModel(language, model, {}),
+          model: ProviderLLM.wrapModel(language, model),
           usagePurpose: "metric-judge",
           prompt: "measure this",
           timeoutMs: false,

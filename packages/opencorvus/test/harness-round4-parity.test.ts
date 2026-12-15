@@ -419,7 +419,6 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
         { role: "user", content: "Inspect repository" },
       ],
       model,
-      {},
     )
     expect(cachedMsgs.map((m) => m.role)).toEqual(["system", "user", "system"])
     expect((cachedMsgs[0]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({

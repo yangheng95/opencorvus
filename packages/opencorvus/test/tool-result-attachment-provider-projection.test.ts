@@ -77,7 +77,7 @@ describe("tool-result attachment provider projection", () => {
         await expect(Message.toolResultToModelOutput({ attachments: [item] }, openAIModel)).rejects.toThrow(reason)
         await expect(ProviderTransform.message([{ role: "user", content: [
           { type: "file", data: item.url, mediaType: item.mime },
-        ] }], openAIModel, {})).rejects.toThrow(reason)
+        ] }], openAIModel)).rejects.toThrow(reason)
       }
       await verifyError({ ...part, url: foreign.url }, "attachment belongs to project")
       await verifyError({ ...part, mime: "image/jpeg" }, "attachment MIME does not match canonical metadata")
@@ -91,7 +91,7 @@ describe("tool-result attachment provider projection", () => {
       await AttachmentStore.write(projectID, red, file.mime, file.filename)
       const [projected] = await ProviderTransform.message([{ role: "user", content: [
         { type: "file", data: stored.url, mediaType: stored.mime },
-      ] }], openAIModel, {})
+      ] }], openAIModel)
       expect(projected?.content).toEqual([{ type: "file", data: red.toString("base64"), mediaType: file.mime }])
     } })
   })
@@ -137,7 +137,7 @@ describe("tool-result attachment provider projection", () => {
         { type: "file", mediaType: "image/jpeg", data: attachments[3]!.url, filename: "map.jpg" },
         { type: "file", mediaType: "image/png", data: attachments[2]!.url, filename: "label.png" },
         { type: "file", mediaType: "image/png", data: orange.toString("base64"), filename: "east.png" },
-      ] }], openAIModel, {})
+      ] }], openAIModel)
       expect(inline?.content).toEqual([
         { type: "file", mediaType: "image/png", data: blue.toString("base64"), filename: "map.jpg" },
         { type: "text", text: expect.stringMatching(/Image unavailable.*label\.png/) },
@@ -151,7 +151,7 @@ describe("tool-result attachment provider projection", () => {
     const rows = await ProviderTransform.message([{ role: "user", content: [
       { type: "file", mediaType: "image/png", data: `data:image/png;base64,${broken}`, filename: "damaged.png" },
       { type: "text", text: "Continue with the remaining evidence" },
-    ] }], openAIModel, {})
+    ] }], openAIModel)
     expect(rows[0]?.content).toEqual([
       { type: "text", text: expect.stringMatching(/Image unavailable.*damaged\.png/) },
       { type: "text", text: "Continue with the remaining evidence" },
@@ -364,7 +364,7 @@ describe("tool-result attachment provider projection", () => {
     ["VIDEO/MP4; codecs=avc1", "declared.mp4", "video"],
   ])("projects unsupported %s input as the explicit capability error", async (mediaType, filename, modality) => {
     const model = { ...openAIModel, capabilities: { ...openAIModel.capabilities, input: { text: true, image: false, pdf: false, audio: false, video: false } } }
-    const output = await ProviderTransform.message([{ role: "user", content: [{ type: "file", mediaType, data: Buffer.from([1]), filename }] }], model, {})
+    const output = await ProviderTransform.message([{ role: "user", content: [{ type: "file", mediaType, data: Buffer.from([1]), filename }] }], model)
     expect(output).toEqual([{ role: "user", content: [{ type: "text", text: `ERROR: Cannot read "${filename}" (this model does not support ${modality} input). Inform the user.` }] }])
   })
 

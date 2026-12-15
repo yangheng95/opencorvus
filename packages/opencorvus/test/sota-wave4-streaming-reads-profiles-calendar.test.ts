@@ -564,7 +564,6 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         const deepseekWire = await ProviderTransform.message(
           [{ role: "system", content: system2[0]! }, ...projected],
           deepseekModel,
-          {},
         )
         expect(deepseekWire[0]?.content).toBe(system1[0])
         const day2WireTexts = Array.isArray(deepseekWire[2]?.content)
@@ -760,9 +759,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       expect(deepseekFull.toolNames).toEqual(
         [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort(),
       )
-      expect(deepseekFull.system0).toContain(
-        "Additional authorized specialist and extension tools are deferred out of active definitions",
-      )
+      expect(deepseekFull.system0).toContain("Use capability_search for missing specialists and extensions.")
 
       const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner", "cli-minimal")
       expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])

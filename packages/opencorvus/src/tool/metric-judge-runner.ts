@@ -122,7 +122,7 @@ export function createMetricJudgeRunnerWithDependencies(
         model.options,
       ),
     })
-    const language = dependencies.wrapModel(baseLanguage, model, prompt.options)
+    const language = dependencies.wrapModel(baseLanguage, model)
     const activity = withStreamActivity({
       idleMs: runtime.inactivity_timeout_ms,
       label: `metric-judge:${request.spec.id}`,

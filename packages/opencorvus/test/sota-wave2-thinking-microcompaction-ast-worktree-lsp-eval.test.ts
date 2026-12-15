@@ -234,7 +234,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           { role: "user" as const, content: "Check file" },
           ...followUpPair,
         ]
-        const dsNormalized = await ProviderTransform.message(plainAndToolHistory, deepseekModel, {})
+        const dsNormalized = await ProviderTransform.message(plainAndToolHistory, deepseekModel)
         // Plain text assistant turn has no bogus empty reasoning_content injected
         expect((dsNormalized[1] as any).providerOptions?.openaiCompatible?.reasoning_content).toBeUndefined()
         // Tool-calling assistant turn carries exact reasoning_content and strips reasoning part from content array
@@ -245,7 +245,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
           false,
         )
 
-        const kimiNormalized = await ProviderTransform.message(plainAndToolHistory, kimiThinkingModel, {})
+        const kimiNormalized = await ProviderTransform.message(plainAndToolHistory, kimiThinkingModel)
         expect((kimiNormalized[3] as any).providerOptions?.openaiCompatible?.reasoning_content).toBe(
           "Let me inspect src/index.ts first.",
         )

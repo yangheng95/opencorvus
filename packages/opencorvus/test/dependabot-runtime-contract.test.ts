@@ -108,7 +108,7 @@ test.each([
                 }).languageModel(modelID)
               : await Provider.getLanguage(model, { config })
           const result = streamText({
-            model: ProviderLLM.wrapModel(language, model, {}),
+            model: ProviderLLM.wrapModel(language, model),
             timeoutMs: false,
             instructions: "Preserve this instruction",
             messages: [

@@ -56,18 +56,18 @@ for (const is_error of [false, true]) {
     expect(output).toEqual({
       type: is_error ? "error-text" : "text", value: "same opaque receipt", providerOptions: metadata(is_error),
     })
-    const encoded = await ProviderTransform.message(messages(output), model, {})
+    const encoded = await ProviderTransform.message(messages(output), model)
     expect(result(encoded)).toEqual({
       type: is_error ? "error-text" : "text", value: `MCP isError=${is_error}\n\nsame opaque receipt`, providerOptions: undefined,
     })
-    expect(await ProviderTransform.message(encoded, model, {})).toEqual(encoded)
+    expect(await ProviderTransform.message(encoded, model)).toEqual(encoded)
     expect(RequestBudget.estimate({ messages: messages(output) }).totalTokensEst)
       .toBeGreaterThanOrEqual(RequestBudget.estimate({ messages: encoded }).totalTokensEst)
   })
 
   test(`an empty MCP isError=${is_error} result still carries its explicit outcome`, async () => {
     const output = await Message.toolResultToModelOutput({ output: "", metadata: metadata(is_error) }, model)
-    expect(result(await ProviderTransform.message(messages(output), model, {}))).toEqual({
+    expect(result(await ProviderTransform.message(messages(output), model))).toEqual({
       type: is_error ? "error-text" : "text", value: `MCP isError=${is_error}`, providerOptions: undefined,
     })
   })
@@ -92,7 +92,7 @@ for (const is_error of [false, true]) {
             sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") }),
         }, model)
         const projected = ToolContextPruning.project(output, policy, version)
-        const encoded = await ProviderTransform.message(messages(projected.output), model, {})
+        const encoded = await ProviderTransform.message(messages(projected.output), model)
         const actual = result(encoded)
         if (actual.type !== "content") throw Error("Expected the original typed rich content")
         const reference = materialized.attachments[0]!
@@ -107,7 +107,7 @@ for (const is_error of [false, true]) {
           .toEqual(Buffer.from([31, 97, 183]))
         expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime: reference.mime })).bytes)
           .toEqual(png)
-        expect(await ProviderTransform.message(encoded, model, {})).toEqual(encoded)
+        expect(await ProviderTransform.message(encoded, model)).toEqual(encoded)
         expect(RequestBudget.estimate({ messages: messages(projected.output) }).totalTokensEst)
           .toBeGreaterThanOrEqual(RequestBudget.estimate({ messages: encoded }).totalTokensEst)
       } })
@@ -175,7 +175,7 @@ for (const is_error of [false, true]) {
         value: marker,
         providerOptions: metadata(is_error),
       })
-      expect(result(await ProviderTransform.message(messages(prunedOutput), model, {}))).toEqual({
+      expect(result(await ProviderTransform.message(messages(prunedOutput), model))).toEqual({
         type: is_error ? "error-text" : "text",
         value: `MCP isError=${is_error}\n\n${marker}`,
         providerOptions: undefined,
@@ -189,7 +189,7 @@ for (const is_error of [false, true]) {
 for (const type of ["json", "error-json"] as const) {
   test(`final ${type} framing preserves the complete structured value`, async () => {
     const output: ToolResultOutput = { type, value: { receipt: "opaque", rows: [1, 2] }, providerOptions: metadata(true) }
-    expect(result(await ProviderTransform.message(messages(output), model, {}))).toEqual({
+    expect(result(await ProviderTransform.message(messages(output), model))).toEqual({
       type, value: { ...metadata(true), output: { receipt: "opaque", rows: [1, 2] } }, providerOptions: undefined,
     })
   })
@@ -197,7 +197,7 @@ for (const type of ["json", "error-json"] as const) {
 
 test("final denied framing preserves the real denial reason", async () => {
   const output: ToolResultOutput = { type: "execution-denied", reason: "Original denied operation", providerOptions: metadata(true) }
-  expect(result(await ProviderTransform.message(messages(output), model, {}))).toEqual({
+  expect(result(await ProviderTransform.message(messages(output), model))).toEqual({
     type: "execution-denied", reason: "MCP isError=true\n\nOriginal denied operation", providerOptions: undefined,
   })
 })

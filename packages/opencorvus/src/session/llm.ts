@@ -486,7 +486,7 @@ export namespace LLM {
           maxRetries: input.retries ?? 0,
           stopWhen: input.stopWhen,
           messages: requestMessages,
-          model: ProviderLLM.wrapModel(language, input.model, options),
+          model: ProviderLLM.wrapModel(language, input.model),
           telemetry: telemetryConfig({
             enabled: cfg.experimental?.openTelemetry,
             username: cfg.username,

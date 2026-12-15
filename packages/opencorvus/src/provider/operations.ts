@@ -245,7 +245,7 @@ export async function testProviderConnection(
   let output = ""
   try {
     const model = await scopedModel(providerID, selectedModelID, scope, config)
-    const language = ProviderLLM.wrapModel(await scopedLanguage(model, scope, config), model, {})
+    const language = ProviderLLM.wrapModel(await scopedLanguage(model, scope, config), model)
     const auth = await Auth.get(providerID)
     const isCodexOauth = providerID === "openai" && auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth)
     const stream = streamText({

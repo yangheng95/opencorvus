@@ -267,15 +267,6 @@ export namespace ProviderTransform {
     return undefined
   }
 
-  /**
-   * Apply vendor-specific message normalization. Implementation lives in
-   * provider/vendor-messages.ts — see that file for the per-vendor rules
-   * and the pre-vs-terminal staging model.
-   */
-  function normalizeMessages(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
-    return normalizeVendorMessages(msgs, model)
-  }
-
   /** Minimal static top-level instructions required by the Codex OAuth Responses endpoint.
    *  The Codex Responses backend does not prefix-cache top-level `instructions`; keeping it
    *  minimal and placing the real frozen system prompt in `input[0]` (`role: "developer"`)
@@ -393,11 +384,31 @@ export namespace ProviderTransform {
     return imageStr.slice(5, end) || undefined
   }
 
-  function unsupportedParts(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
-    return msgs.map((msg) => {
+  // Most historical parts already have their final wire shape.
+  function mapChanged<T>(items: T[], project: (item: T) => T): T[] {
+    let result = items
+    for (let i = 0; i < items.length; i++) {
+      const next = project(items[i])
+      if (next === items[i]) continue
+      if (result === items) result = items.slice()
+      result[i] = next
+    }
+    return result
+  }
+
+  function projectParts(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
+    return mapChanged(msgs, (msg) => {
+      if (msg.role === "tool") {
+        const content = mapChanged(msg.content, (part) => {
+          if (part.type !== "tool-result") return part
+          const output = encodeMcpToolResultMetadata(part.output)
+          return output === part.output ? part : { ...part, output }
+        })
+        return content === msg.content ? msg : { ...msg, content }
+      }
       if (msg.role !== "user" || !Array.isArray(msg.content)) return msg
 
-      const filtered = msg.content.map((part) => {
+      const content = mapChanged(msg.content, (part) => {
         if (part.type !== "file" && part.type !== "image") return part
 
         let imageStr: string | undefined
@@ -430,7 +441,7 @@ export namespace ProviderTransform {
         }
       })
 
-      return { ...msg, content: filtered }
+      return content === msg.content ? msg : { ...msg, content }
     })
   }
 
@@ -486,13 +497,12 @@ export namespace ProviderTransform {
   }
 
   async function inlineLocalAttachments(msgs: ModelMessage[]): Promise<ModelMessage[]> {
-    const out: ModelMessage[] = []
-    for (const msg of msgs) {
+    let out = msgs
+    for (const [index, msg] of msgs.entries()) {
       if (
         !Array.isArray(msg.content) ||
         !msg.content.some((part) => part && typeof part === "object" && (part as { type?: unknown }).type === "file")
       ) {
-        out.push(msg)
         continue
       }
       const resolved = await Promise.all(
@@ -514,7 +524,9 @@ export namespace ProviderTransform {
         content.push(next.part)
         if (next.note) content.push({ type: "text", text: next.note })
       }
-      out.push(changed ? ({ ...msg, content } as ModelMessage) : msg)
+      if (!changed) continue
+      if (out === msgs) out = msgs.slice()
+      out[index] = { ...msg, content } as ModelMessage
     }
     return out
   }
@@ -559,19 +571,10 @@ export namespace ProviderTransform {
     }
   }
 
-  export async function message(msgs: ModelMessage[], model: ProviderModel, _options: Record<string, unknown>) {
-    // Encode a real producer fact in the same tool result after payload pruning.
-    // Consuming the carrier makes repeated request transforms deterministic.
-    msgs = msgs.map((msg) => msg.role !== "tool" ? msg : {
-      ...msg,
-      content: msg.content.map((part) => part.type !== "tool-result" ? part : {
-        ...part,
-        output: encodeMcpToolResultMetadata(part.output),
-      }),
-    })
-    msgs = unsupportedParts(msgs, model)
+  export async function message(msgs: ModelMessage[], model: ProviderModel) {
+    msgs = projectParts(msgs, model)
     msgs = await inlineLocalAttachments(msgs)
-    msgs = normalizeMessages(msgs, model)
+    msgs = normalizeVendorMessages(msgs, model)
     msgs = relocateVolatileSystemToTail(msgs, model)
     if (
       (model.providerID === "anthropic" ||
@@ -588,21 +591,19 @@ export namespace ProviderTransform {
     // Project original provider metadata without mutating the stored receipt.
     const { source, key } = optionKeys(model)
     if (key !== source && model.api.npm !== "@ai-sdk/azure") {
-      const remap = (opts: Record<string, any> | undefined) => {
-        if (!opts || !Object.hasOwn(opts, source)) return opts
+      const remap = <T extends object>(item: T): T => {
+        if (!("providerOptions" in item)) return item
+        const opts = item.providerOptions as ModelMessage["providerOptions"]
+        if (!opts || !Object.hasOwn(opts, source)) return item
         const { [source]: value, ...rest } = opts
-        return { ...rest, [key]: value }
+        return { ...item, providerOptions: { ...rest, [key]: value } }
       }
 
-      msgs = msgs.map((msg) => {
-        if (!Array.isArray(msg.content)) return { ...msg, providerOptions: remap(msg.providerOptions) }
-        return {
-          ...msg,
-          providerOptions: remap(msg.providerOptions),
-          content: msg.content.map((part) =>
-            "providerOptions" in part ? { ...part, providerOptions: remap(part.providerOptions) } : part,
-          ),
-        } as typeof msg
+      msgs = mapChanged(msgs, (msg) => {
+        const next = remap(msg)
+        if (!Array.isArray(msg.content)) return next
+        const content = mapChanged<Exclude<ModelMessage["content"], string>[number]>(msg.content, remap)
+        return content === msg.content ? next : { ...next, content } as ModelMessage
       })
     }
 

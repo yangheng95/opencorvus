@@ -154,7 +154,7 @@ describe("global KV prompt cache prefix architecture", () => {
       },
     ]
 
-    const transformed = await ProviderTransform.message(afterToolMsgs, model, {})
+    const transformed = await ProviderTransform.message(afterToolMsgs, model)
     expect(transformed.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool", "system"])
     expect(transformed[0]?.content).toBe("STATIC_CORE")
     expect(transformed[transformed.length - 1]?.content).toBe("<session-state>step=2</session-state>")
@@ -200,14 +200,14 @@ describe("global KV prompt cache prefix architecture", () => {
     })
 
     // Trailing system supported -> relocated after conversation tail
-    expect((await ProviderTransform.message(baseMsgs, azure, {})).map((m) => m.role)).toEqual([
+    expect((await ProviderTransform.message(baseMsgs, azure)).map((m) => m.role)).toEqual([
       "system",
       "user",
       "assistant",
       "user",
       "system",
     ])
-    const anthropicOut = await ProviderTransform.message(baseMsgs, anthropicDirect, {})
+    const anthropicOut = await ProviderTransform.message(baseMsgs, anthropicDirect)
     expect(anthropicOut.map((m) => m.role)).toEqual(["system", "user", "assistant", "user", "system"])
     expect((anthropicOut[0]?.providerOptions as any)?.anthropic?.cacheControl).toEqual({
       type: "ephemeral",
@@ -219,7 +219,7 @@ describe("global KV prompt cache prefix architecture", () => {
     expect((anthropicOut[4]?.providerOptions as any)?.anthropic?.cacheControl).toBeUndefined()
 
     for (const strictModel of [anthropicProxy, bedrock, google, deepseek]) {
-      const transformed = await ProviderTransform.message(baseMsgs, strictModel, {})
+      const transformed = await ProviderTransform.message(baseMsgs, strictModel)
       expect(transformed.map(({ role, content }) => ({ role, content }))).toEqual(baseMsgs)
     }
 
@@ -230,7 +230,7 @@ describe("global KV prompt cache prefix architecture", () => {
       { role: "user", content: "Turn 1" },
       { role: "assistant", content: "Prefill" },
     ]
-    expect((await ProviderTransform.message(trailingAssistant, azure, {})).map((m) => m.role)).toEqual([
+    expect((await ProviderTransform.message(trailingAssistant, azure)).map((m) => m.role)).toEqual([
       "system",
       "system",
       "user",
@@ -493,7 +493,7 @@ describe("global KV prompt cache prefix architecture", () => {
             content: [{ type: "tool-result", toolCallId: "c1", toolName: "read", output: { type: "text", value: "ok" } }],
           },
         ]
-        const transformed = await ProviderTransform.message(msgs, model, {})
+        const transformed = await ProviderTransform.message(msgs, model)
         expect(transformed.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool"])
 
         expect((await SessionLoop.TestHooks.projectMemoryContext(emptyInput)).text).toBe("")
@@ -590,12 +590,12 @@ describe("global KV prompt cache prefix architecture", () => {
           { role: "user", content: "Plan and execute" },
           { role: "assistant", content: "Updated plan." },
         ]
-        expect((await ProviderTransform.message(msgs, model, {})).map((m) => m.role)).toEqual([
+        expect((await ProviderTransform.message(msgs, model)).map((m) => m.role)).toEqual([
           "system",
           "user",
           "assistant",
         ])
-        expect((await ProviderTransform.message(msgs, deepseek, {})).map((m) => m.role)).toEqual([
+        expect((await ProviderTransform.message(msgs, deepseek)).map((m) => m.role)).toEqual([
           "system",
           "user",
           "assistant",
