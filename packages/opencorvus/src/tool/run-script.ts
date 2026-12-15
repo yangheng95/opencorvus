@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
 import { Worker } from "node:worker_threads"
+import { workerURL } from "@/runtime/compiled-binary"
 import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
@@ -345,7 +346,7 @@ export const RunScriptTool = Tool.define("run_script", {
       if (wait <= 0) publishProgress()
       else pendingProgress = setTimeout(publishProgress, wait)
     }
-    const worker = new Worker(new URL("./run-script-worker.ts", import.meta.url), {
+    const worker = new Worker(workerURL("script"), {
       workerData: {
         code: params.code,
         deadlineAt: Date.now() + timeoutMs,

@@ -69,6 +69,14 @@ Windows reads both Git paths in one
 `rev-parse` invocation and validates its two-line result; its directory names
 exclude line-control characters. POSIX reads each scalar independently and removes
 only Git's own final LF so path whitespace and embedded newlines remain intact.
+Windows asynchronous executable discovery performs the ordered filesystem probes
+in a reusable worker. Each request carries the calling environment's current
+`PATH` and `PATHEXT`. Concurrent requests retain independent results, and file
+locations are rediscovered on every request. Each lookup resolves candidates
+against the host working directory at submission, including while the worker
+is starting. An idle worker does not keep the host alive. Worker loss rejects
+its outstanding lookups. Process launch and settlement remain the responsibility
+of the existing supervisor.
 All admitted reads settle before an error returns. Unavailable or failed Git commands or invalid
 path output return `ProjectGitDiscoveryError` (HTTP 400), rather than guessed
 directory metadata. Process execution failures retain their original cause.

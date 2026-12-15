@@ -2,6 +2,7 @@ import { createRequire } from "node:module"
 import path from "node:path"
 import { nodeBinaryPackageName, nodeExecutableName } from "@opencorvus-ai/util/node-runtime"
 import { projectIndexExecutableName } from "../src/runtime/project-index"
+import { workerModules } from "../src/runtime/compiled-binary"
 
 export type BuildFlavor = "cli" | "overlay-server"
 
@@ -30,7 +31,10 @@ export function artifactPackageBaseName(pkgName: string, flavor: BuildFlavor): s
 }
 
 export function artifactEntrypoints(flavor: BuildFlavor): string[] {
-  return [flavor === "overlay-server" ? "./src/overlay-launcher.ts" : "./src/launcher.ts", "./src/tool/run-script-worker.ts"]
+  return [
+    flavor === "overlay-server" ? "./src/overlay-launcher.ts" : "./src/launcher.ts",
+    ...Object.values(workerModules).map(module => `./src/${module}.ts`),
+  ]
 }
 
 export function artifactExternalModules(): string[] {

@@ -37,13 +37,13 @@ test("artifact builds project one shared compiled execution identity", async () 
   }
 })
 
-test("standalone build owns one launcher entrypoint with its inspector child path bundled by import", () => {
+test("both standalone launchers embed the script and executable lookup workers", () => {
   expect({
     cli: artifactEntrypoints("cli"),
     overlay: artifactEntrypoints("overlay-server"),
   }).toEqual({
-    cli: ["./src/launcher.ts", "./src/tool/run-script-worker.ts"],
-    overlay: ["./src/overlay-launcher.ts", "./src/tool/run-script-worker.ts"],
+    cli: ["./src/launcher.ts", "./src/tool/run-script-worker.ts", "./src/util/which-worker.ts"],
+    overlay: ["./src/overlay-launcher.ts", "./src/tool/run-script-worker.ts", "./src/util/which-worker.ts"],
   })
 })
 
