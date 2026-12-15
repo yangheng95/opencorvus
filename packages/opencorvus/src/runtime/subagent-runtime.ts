@@ -1014,16 +1014,20 @@ export namespace SubagentRuntime {
     return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
   }
 
-  export async function waitManagedRuns(input: {
-    readonly parentSessionID: string
-    readonly sessionIDs: readonly string[]
-    readonly waitMs?: number
-    readonly signal?: AbortSignal
-  }): Promise<{
+  export async function waitManagedRuns(
+    input: {
+      readonly parentSessionID: string
+      readonly sessionIDs: readonly string[]
+      readonly waitMs?: number
+      readonly signal?: AbortSignal
+    },
+    collect?: (snapshots: readonly ManagedSubagentRunSnapshot[]) => Promise<void>,
+  ): Promise<{
     readonly snapshots: ManagedSubagentRunSnapshot[]
     readonly allSettled: boolean
     readonly timedOut: boolean
   }> {
+    input.signal?.throwIfAborted()
     const uniqueIDs = new Set(input.sessionIDs)
     const waitInputs = new Map<string, string>()
     const runs = resolveManagedRuns(input.parentSessionID, uniqueIDs, { waitInputs })
@@ -1032,13 +1036,20 @@ export namespace SubagentRuntime {
       if (!run) throw new Error(`Managed subagent '${id}' was not found under parent session ${input.parentSessionID}`)
       return "handle" in run ? { kind: "live" as const, entry: run } : { kind: "persisted" as const, snapshot: run }
     })
-    const active = resolved
-      .filter((item): item is { kind: "live"; entry: ManagedSubagentEntry } => item.kind === "live")
-      .map((item) => item.entry)
-      .filter((entry) => entry.status === "running")
+    const active = resolved.flatMap(item => item.kind === "live" && item.entry.status === "running" ? [item.entry] : [])
     const remote = resolved.flatMap(item => item.kind === "persisted" && item.snapshot.status === "running" ? [item] : [])
+    // A waiter owns its notification until the caller has actually collected
+    // the result. A failed inspection must release the original wake.
+    for (const entry of active) entry.activeWaiters++
+    using waiters = {
+      [Symbol.dispose]() {
+        for (const entry of active) {
+          entry.activeWaiters--
+          publishUnclaimedSettlement(entry)
+        }
+      },
+    }
     const waitMs = Math.max(0, Math.min(input.waitMs ?? 30_000, 120_000))
-    if (active.length || remote.length) input.signal?.throwIfAborted()
     if (waitMs && (active.length || remote.length)) {
       const deadline = abortAfterAny(waitMs, ...(input.signal ? [input.signal] : []))
       const observer = remote.length ? SessionWakeHub.createSignalWaiter({
@@ -1064,7 +1075,6 @@ export namespace SubagentRuntime {
         if (!observer) return
         while (!deadline.signal.aborted && !refresh()) await observer.waitNext()
       }
-      for (const entry of active) entry.activeWaiters++
       try {
         await awaitWithAbort(Promise.all([followPeer(), ...active.map(entry => entry.settledPromise)]), deadline.signal)
       } catch (error) {
@@ -1074,18 +1084,15 @@ export namespace SubagentRuntime {
       } finally {
         observer?.dispose()
         deadline.clearTimeout()
-        for (const entry of active) {
-          entry.activeWaiters--
-          publishUnclaimedSettlement(entry)
-        }
       }
     }
-    for (const item of resolved) {
-      if (item.kind === "live" && item.entry.status !== "running") {
-        item.entry.consumedByParent = true
-      }
-    }
+    input.signal?.throwIfAborted()
     const snapshots = resolved.map((item) => (item.kind === "live" ? toManagedSnapshot(item.entry) : item.snapshot))
+    if (collect) await collect(snapshots)
+    // A running child may have finished during collection of a sibling.
+    for (const [index, item] of resolved.entries()) {
+      if (item.kind === "live" && snapshots[index]!.status !== "running") item.entry.consumedByParent = true
+    }
     const allSettled = snapshots.every((item) => item.status !== "running")
     return { snapshots, allSettled, timedOut: !allSettled }
   }

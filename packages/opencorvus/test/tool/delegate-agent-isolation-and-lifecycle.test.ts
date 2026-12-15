@@ -542,7 +542,15 @@ test("cancelling concurrent batch waits delivers the completed child's original 
         delegate.execute({ action: "wait", session_id: hotel, session_ids: [train], wait_ms: 0 }, context()),
         port.submit({ type: "subagent", action: "wait", sessionID: hotel, sessionIDs: [train], waitMs: 0 }),
       ])
+      const stoppedWaiting = new Error("Withdraw the collection before reading the handoff")
+      const signal = AbortSignal.abort(stoppedWaiting)
+      const withdrawn = await Promise.allSettled([
+        delegate.execute({ action: "wait", session_id: train }, { ...context(), abort: signal }),
+        port.submit({ type: "subagent", action: "wait", sessionID: train }, { signal }),
+      ])
       const pending = SessionInbox.state(parentID)
+      expect(withdrawn.map(result => result.status === "rejected" ? result.reason : result.value))
+        .toEqual([stoppedWaiting, stoppedWaiting])
       expect({
         tool: tool.status === "rejected" ? tool.reason.message : JSON.parse(tool.value.output),
         protocol: protocol.status === "rejected" ? protocol.reason.issues : protocol.value.detail,
@@ -569,6 +577,31 @@ test("cancelling concurrent batch waits delivers the completed child's original 
         ],
       })
       expect([afterClaim.revision, SessionInbox.state(parentID).revision]).toEqual([pending.revision + 1, pending.revision + 1])
+
+      // A sibling can finish after a partial poll while the caller is still
+      // collecting the older result. Only the returned terminal was collected.
+      const meal = await launch("Check the meal receipt.")
+      const request = await review.request(3)
+      const limit = AbortSignal.timeout(30_000)
+      const partial = await SubagentRuntime.waitManagedRuns({
+        parentSessionID: parentID, sessionIDs: [train, meal], waitMs: 0,
+      }, async () => {
+        request.release()
+        while (SubagentRuntime.getManagedRun(parentID, meal)?.status === "running") {
+          limit.throwIfAborted()
+          await Bun.sleep(20)
+        }
+      })
+      expect(partial.snapshots).toMatchObject([
+        { sessionID: train, status: "completed" }, { sessionID: meal, status: "running" },
+      ])
+      const result = SubagentRuntime.getManagedRun(parentID, meal)!
+      while (!SessionInbox.state(parentID).nextTurn.length && !limit.aborted) await Bun.sleep(15)
+      expect(SessionInbox.state(parentID).nextTurn).toMatchObject([{
+        requestID: `subagent-settled:${meal}:${result.finalMessageID}`, textPreview: expect.stringContaining(result.handoff!),
+      }])
+      const collectedMeal = await delegate.execute({ action: "wait", session_id: meal }, context())
+      expect(JSON.parse(collectedMeal.output)).toMatchObject({ session_id: meal, handoff: result.handoff })
     } finally {
       for (const child of review.provider.promptRequests().slice(1)) child.release()
       parentRequest.release()
@@ -576,6 +609,70 @@ test("cancelling concurrent batch waits delivers the completed child's original 
     }
   } })
 }, 120_000)
+
+test("a failed worktree inspection returns the completed background handoff to its parent", async () => {
+  await using project = await memoryProject("wait-inspection")
+  const directory = project.path
+  const entering = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const stream = startControlledStreamingServer(() => {
+    entering.resolve()
+    return { text: "The draft is ready.", wait: release.promise }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    await writeFile(path.join(directory, "draft.txt"), "Original")
+    await runFixtureGit(directory, ["add", "draft.txt"])
+    await runFixtureGit(directory, ["commit", "-m", "Record the draft"])
+    await Instance.provide({ directory, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant", title: "Inspect a revision" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const origin = await SessionPrompt.prompt({
+        sessionID: parentID, agent: "coding", author: "user", noReply: true,
+        model: { providerID: model.providerID, modelID: model.id }, parts: [{ type: "text", text: "Review the draft." }],
+      })
+      const context = () => ({ ...makeDelegateCtx(parentID, directory, model, Identifier.ascending("call")), messageID: origin.info.id })
+      const delegate = await DelegateAgentTool.init()
+      const owner = SessionPromptState.start(parentID, directory)
+      if (!owner) throw new Error("Expected an active parent")
+      try {
+        const started = await delegate.execute({ instruction: "Review draft.txt", isolation: "worktree", background: true }, context())
+        const { session_id, worktree_path } = JSON.parse(started.output)
+        await awaitWithAbort(entering.promise, AbortSignal.timeout(60_000))
+        await writeFile(path.join(worktree_path, "draft.txt"), "Reviewed")
+        await runFixtureGit(worktree_path, ["config", "--local", "diff.external", "git unavailable-diff-driver"])
+        const waiting = SessionHarnessDriver.open(parentID).submit({
+          type: "subagent", action: "wait", sessionID: session_id, waitMs: 60_000,
+        })
+        release.resolve()
+        await expect(waiting).rejects.toThrow("Cannot read worktree diff:")
+        const finished = SubagentRuntime.getManagedRun(parentID, session_id)!
+        expect(finished).toMatchObject({ status: "completed", handoff: "The draft is ready." })
+        const limit = AbortSignal.timeout(30_000)
+        while (!SessionInbox.state(parentID).nextTurn.length && !limit.aborted) await Bun.sleep(25)
+        const pending = SessionInbox.state(parentID)
+        expect(pending.nextTurn).toMatchObject([{
+          requestID: `subagent-settled:${session_id}:${finished.finalMessageID}`,
+          textPreview: expect.stringContaining(finished.handoff!),
+        }])
+        await runFixtureGit(worktree_path, ["config", "--local", "--unset", "diff.external"])
+        const receipt = await delegate.execute({ action: "wait", session_id }, context())
+        expect(JSON.parse(receipt.output)).toMatchObject({
+          kind: "terminal_success", final_message_id: finished.finalMessageID, handoff: finished.handoff,
+          worktree: { changed_files: ["draft.txt"] },
+        })
+        expect(SessionInbox.state(parentID).revision).toBe(pending.revision + 1)
+        await delegate.execute({ action: "discard", session_id }, context())
+      } finally {
+        release.resolve()
+        await SessionPromptState.finish(parentID, owner, directory)
+      }
+    } })
+  } finally {
+    release.resolve()
+    await stream.close()
+  }
+}, 240_000)
 
 test.each([
   ["tool", "wait"], ["tool", "cancel"], ["tool", "discard"], ["protocol", "cancel"], ["protocol", "discard"], ["tool", "apply"],

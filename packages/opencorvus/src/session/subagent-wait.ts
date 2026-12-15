@@ -6,13 +6,15 @@ import { assertOwnedChildSession, inspectSubagentWorktree, type SubagentWorktree
 export async function waitManagedSubagents(input: Parameters<typeof SubagentRuntime.waitManagedRuns>[0]) {
   const sessionIDs = [...new Set(input.sessionIDs)]
   const children = await Promise.all(sessionIDs.map(id => assertOwnedChildSession(input.parentSessionID, id)))
-  const waited = await SubagentRuntime.waitManagedRuns({ ...input, sessionIDs })
   const worktrees: Record<string, SubagentWorktreeSummary> = {}
-  await Promise.all(waited.snapshots.map(async (run, index) => {
-    if (run.status === "running") return
-    const summary = await inspectSubagentWorktree(children[index]!.delegation)
-    if (summary) worktrees[run.sessionID] = summary
-  }))
-  BackgroundWakeup.retireCollectedSubagentWakes(input.parentSessionID, waited.snapshots)
+  const waited = await SubagentRuntime.waitManagedRuns({ ...input, sessionIDs }, async snapshots => {
+    await Promise.all(snapshots.map(async (run, index) => {
+      if (run.status === "running") return
+      const summary = await inspectSubagentWorktree(children[index]!.delegation)
+      if (summary) worktrees[run.sessionID] = summary
+    }))
+    input.signal?.throwIfAborted()
+    BackgroundWakeup.retireCollectedSubagentWakes(input.parentSessionID, snapshots)
+  })
   return { ...waited, worktrees }
 }
