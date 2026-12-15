@@ -342,3 +342,37 @@ windowsTest(
   },
   60_000,
 )
+
+windowsTest(
+  "WSL shell executes oversized (>32KB) heredoc command with independent UTF-8 stdin",
+  async () => {
+    await using project = await memoryProject()
+    const payload =
+      Array.from({ length: 480 }, (_, index) => `wsl-${String(index).padStart(4, "0")}-${"z".repeat(72)}`).join("\n") +
+      `\n${literal}`
+    const command = [
+      "cat > wsl-out.txt <<'OPENCORVUS_WSL_EOF'",
+      payload,
+      "OPENCORVUS_WSL_EOF",
+      "cat",
+    ].join("\n")
+    expect(command.length).toBeGreaterThan(35_000)
+    const handle = await ProcessSupervisor.spawnHostShell({
+      shell: systemBash,
+      command,
+      stdin: "pipe",
+      cwd: project.path,
+      env: sanitizeShellEnvironment(process.env),
+      terminateChildrenOnRootExit: true,
+      owner: "wsl-oversized-shell-contract",
+    })
+    const result = await collect(handle, literal)
+    expect({ exit: result.exit, stdout: result.stdout.toString("utf8"), settled: result.settled }).toEqual({
+      exit: 0,
+      stdout: literal,
+      settled: true,
+    })
+    expect(await fs.readFile(path.join(project.path, "wsl-out.txt"), "utf8")).toBe(`${payload}\n`)
+  },
+  60_000,
+)

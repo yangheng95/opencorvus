@@ -371,3 +371,145 @@ windowsTest(
   },
   60_000,
 )
+
+for (const task of [false, true])
+  for (const gated of [false, true]) {
+    windowsTest(
+      `real ${task ? "Task" : "host"} ${gated ? "gated" : "direct"} shell executes oversized (>32KB) heredoc command cleanly`,
+      async () => {
+        await using project = await memoryProject()
+        await Instance.provide({
+          directory: project.path,
+          fn: async () => {
+            const identity = task ? await nativeTask(project.path) : undefined
+            const payload =
+              Array.from({ length: 520 }, (_, index) => `line-${String(index).padStart(4, "0")}: ${"数据payload_".repeat(6)}`).join(
+                "\n",
+              ) + `\n${literal}`
+            const command = [
+              ...(gated ? ["cat admission.txt"] : []),
+              "mkdir -p out",
+              "cat > out/manuscript.txt <<'OPENCORVUS_EOF'",
+              payload,
+              "OPENCORVUS_EOF",
+              "printf 'written:%s\\n' \"$(wc -c < out/manuscript.txt | tr -d ' ')\"",
+            ].join("\n")
+            expect(command.length).toBeGreaterThan(35_000)
+            const options = {
+              shell: Shell.acceptable(),
+              command,
+              env: { ...process.env, PYTHONUTF8: "1" },
+              terminateChildrenOnRootExit: true,
+              owner: "oversized-shell-heredoc-contract",
+            }
+            const admit = async () => {
+              await fs.writeFile(path.join(project.path, "admission.txt"), "admitted\n")
+            }
+            const handle = identity
+              ? gated
+                ? await ProcessSupervisor.spawnTaskShellGated(identity, options, admit)
+                : await ProcessSupervisor.spawnTaskShell(identity, options)
+              : gated
+                ? await ProcessSupervisor.spawnHostShellGated({ ...options, cwd: project.path }, admit)
+                : await ProcessSupervisor.spawnHostShell({ ...options, cwd: project.path })
+            const result = await collect(handle)
+            const expectedBytes = Buffer.byteLength(`${payload}\n`, "utf8")
+            expect(result).toEqual({
+              exit: 0,
+              stdout: `${gated ? "admitted\n" : ""}written:${expectedBytes}\n`,
+              stderr: "",
+              settled: true,
+            })
+            expect(await fs.readFile(path.join(project.path, "out/manuscript.txt"), "utf8")).toBe(`${payload}\n`)
+          },
+        })
+      },
+      60_000,
+    )
+  }
+
+windowsTest(
+  "oversized (>32KB) shell command preserves independent UTF-8 stdin and nonzero exit code",
+  async () => {
+    await using project = await memoryProject()
+    const padding = Array.from({ length: 450 }, (_, index) => `# comment-${index}-${"x".repeat(80)}`).join("\n")
+    const command = `${padding}\npython -c 'import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())'\nexit 7`
+    expect(command.length).toBeGreaterThan(35_000)
+    const handle = await ProcessSupervisor.spawnHostShell({
+      shell: Shell.acceptable(),
+      cwd: project.path,
+      stdin: "pipe",
+      command,
+      terminateChildrenOnRootExit: true,
+      owner: "oversized-shell-stdin-contract",
+    })
+    expect(await collect(handle, literal)).toEqual({
+      exit: 7,
+      stdout: literal,
+      stderr: "",
+      settled: true,
+    })
+  },
+  60_000,
+)
+
+for (const sandboxProfile of [undefined, "low_integrity_read_only"] as const) {
+  windowsTest(
+    `oversized (>32KB) PowerShell command executes exact UTF-8 output (${sandboxProfile ?? "unsandboxed"})`,
+    async () => {
+      await using project = await memoryProject()
+      const padding = Array.from({ length: 450 }, (_, index) => `# pwsh-${index}-${"y".repeat(80)}`).join("\n")
+      const expected = "中文PowerShell输出-OK"
+      const command = `${padding}\n[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n[Console]::Write('${expected}')`
+      expect(command.length).toBeGreaterThan(35_000)
+      const handle = await ProcessSupervisor.spawnHostShell({
+        shell: path.join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+        cwd: project.path,
+        command,
+        terminateChildrenOnRootExit: true,
+        ...(sandboxProfile ? { windowsSandboxProfile: sandboxProfile } : {}),
+        owner: "oversized-powershell-contract",
+      })
+      expect(await collect(handle)).toEqual({
+        exit: 0,
+        stdout: expected,
+        stderr: "",
+        settled: true,
+      })
+    },
+    60_000,
+  )
+}
+
+windowsTest(
+  "oversized (>32KB) cmd.exe multiline script executes cleanly",
+  async () => {
+    await using project = await memoryProject()
+    const padding = Array.from({ length: 450 }, (_, index) => `rem line-${index}-${"z".repeat(80)}`).join("\n")
+    const command = `${padding}\necho cmd-oversized-ok`
+    expect(command.length).toBeGreaterThan(35_000)
+    const handle = await ProcessSupervisor.spawnHostShell({
+      shell: path.join(process.env.SystemRoot!, "System32/cmd.exe"),
+      cwd: project.path,
+      command,
+      terminateChildrenOnRootExit: true,
+      owner: "oversized-cmd-contract",
+    })
+    expect(await collect(handle)).toEqual({
+      exit: 0,
+      stdout: "cmd-oversized-ok\r\n",
+      stderr: "",
+      settled: true,
+    })
+  },
+  60_000,
+)
+
+test("summarizeCommandForDiagnostic preserves short commands and compacts long multiline commands", () => {
+  expect(ProcessSupervisor.summarizeCommandForDiagnostic("echo hello")).toBe("echo hello")
+  const huge = `mkdir -p artifacts\ncat > out.txt <<'EOF'\n${"a".repeat(35_000)}\nEOF`
+  const summary = ProcessSupervisor.summarizeCommandForDiagnostic(huge)
+  expect(summary.startsWith("mkdir -p artifacts cat > out.txt <<'EOF' aaaa")).toBe(true)
+  expect(summary.endsWith(`... (${huge.length} chars)`)).toBe(true)
+  expect(summary.length).toBeLessThan(260)
+})

@@ -1547,6 +1547,22 @@ process.stdin.resume()
     return childHandle(proc, opts)
   }
 
+  const DIAGNOSTIC_COMMAND_PREVIEW_CHARS = 200
+
+  export function summarizeCommandForDiagnostic(command: string): string {
+    const normalized = command.replace(/\s+/g, " ").trim()
+    if (normalized.length <= DIAGNOSTIC_COMMAND_PREVIEW_CHARS && !/[\r\n]/.test(command)) {
+      return command
+    }
+    let end = Math.min(normalized.length, DIAGNOSTIC_COMMAND_PREVIEW_CHARS)
+    if (end > 0 && end < normalized.length) {
+      const code = normalized.charCodeAt(end - 1)
+      if (code >= 0xd800 && code <= 0xdbff) end--
+    }
+    const preview = normalized.slice(0, end)
+    return end < normalized.length ? `${preview}... (${command.length} chars)` : `${preview} (${command.length} chars)`
+  }
+
   async function spawnUnixShell(opts: SpawnOptions): Promise<Handle> {
     const proc = spawn(opts.command, {
       shell: opts.shell,
@@ -1555,7 +1571,7 @@ process.stdin.resume()
       stdio: [opts.stdin ?? "ignore", "pipe", "pipe"],
       detached: true,
     })
-    return await initializedChildHandle(proc, `Shell process '${opts.command}'`, {
+    return await initializedChildHandle(proc, `Shell process '${summarizeCommandForDiagnostic(opts.command)}'`, {
       cleanupProcessGroup: true,
       terminateChildrenOnRootExit: opts.terminateChildrenOnRootExit,
       gracefulTerminationMs: opts.gracefulTerminationMs,
@@ -2528,14 +2544,15 @@ process.stdin.resume()
     if (finalMarker) return finalMarker.target_pid
     const detail = input.startupDetails()
     const suffix = detail ? `\n${detail}` : ""
+    const commandLabel = summarizeCommandForDiagnostic(input.command)
     if (exitObserved) {
       if (exitError) {
         throw new Error(
-          `Windows process supervisor failed before publishing readiness for command '${input.command}' (${startupIdentity}): ${errorMessage(exitError)}${suffix}`,
+          `Windows process supervisor failed before publishing readiness for command '${commandLabel}' (${startupIdentity}): ${errorMessage(exitError)}${suffix}`,
         )
       }
       throw new Error(
-        `Windows process supervisor exited before publishing readiness for command '${input.command}' (exit=${exitCode}; ${startupIdentity})${suffix}`,
+        `Windows process supervisor exited before publishing readiness for command '${commandLabel}' (exit=${exitCode}; ${startupIdentity})${suffix}`,
       )
     }
     throw new Error(`Windows process supervisor readiness ended without a terminal fact (${startupIdentity})${suffix}`)

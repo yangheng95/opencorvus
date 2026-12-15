@@ -740,10 +740,129 @@ mod windows_helper {
         }
     }
 
+    /// Windows `CreateProcessW` / `CreateProcessAsUserW` rejects `lpCommandLine`
+    /// longer than 32,767 UTF-16 code units (including the terminating NUL) with
+    /// `win32=206` (`ERROR_FILENAME_EXCED_RANGE`).
+    const WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16: usize = 32_767;
+
+    fn exceeds_windows_command_line_limit(command_line: &str) -> bool {
+        wide_null(command_line).len() > WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16
+    }
+
+    fn write_shell_script(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+        use std::io::Write;
+        let mut file = fs::File::create(path)
+            .map_err(|error| format!("create shell command script failed: {error}"))?;
+        file.write_all(bytes)
+            .map_err(|error| format!("write shell command script failed: {error}"))?;
+        file.sync_all()
+            .map_err(|error| format!("flush shell command script failed: {error}"))?;
+        Ok(())
+    }
+
+    fn materialize_shell_script_args(
+        shell: &str,
+        command: &str,
+        ready_file: &str,
+    ) -> Result<Vec<String>, String> {
+        let request_dir = std::path::Path::new(ready_file)
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .ok_or_else(|| {
+                "Windows shell request directory is unavailable for oversized command".to_string()
+            })?;
+        let name = PathBuf::from(shell)
+            .file_stem()
+            .and_then(|v| v.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        match name.as_str() {
+            "powershell" | "pwsh" => {
+                let script_path = request_dir.join("shell-command.ps1");
+                // Windows PowerShell 5.1 defaults to the system ANSI code page
+                // when reading `.ps1` files without a UTF-8 BOM; both 5.1 and
+                // pwsh 7+ read exact UTF-8 when the BOM is present.
+                let mut bytes = Vec::with_capacity(command.len() + 3);
+                if !command.starts_with('\u{FEFF}') {
+                    bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+                }
+                bytes.extend_from_slice(command.as_bytes());
+                write_shell_script(&script_path, &bytes)?;
+                Ok(vec![
+                    "-NoProfile".into(),
+                    "-ExecutionPolicy".into(),
+                    "Bypass".into(),
+                    "-File".into(),
+                    script_path.to_string_lossy().into_owned(),
+                ])
+            }
+            "cmd" => {
+                let script_path = request_dir.join("shell-command.cmd");
+                let normalized = command.replace("\r\n", "\n").replace('\n', "\r\n");
+                let mut content = String::with_capacity(13 + normalized.len());
+                content.push_str("@echo off\r\n");
+                content.push_str(&normalized);
+                if !content.ends_with("\r\n") {
+                    content.push_str("\r\n");
+                }
+                write_shell_script(&script_path, content.as_bytes())?;
+                Ok(vec![
+                    "/d".into(),
+                    "/s".into(),
+                    "/c".into(),
+                    "call".into(),
+                    script_path.to_string_lossy().into_owned(),
+                ])
+            }
+            _ if uses_wsl_arguments(shell) => {
+                let script_path = request_dir.join("shell-command.sh");
+                write_shell_script(&script_path, command.as_bytes())?;
+                let script = script_path.to_string_lossy().into_owned();
+                let quoted_path = quote_target_argument(&script, true);
+                let loader = format!(
+                    "script=$(wslpath -u {quoted_path}) && exec \"${{BASH:-/bin/bash}}\" -- \"$script\""
+                );
+                Ok(vec!["-c".into(), loader])
+            }
+            _ => {
+                let script_path = request_dir.join("shell-command.sh");
+                write_shell_script(&script_path, command.as_bytes())?;
+                Ok(vec!["--".into(), script_path.to_string_lossy().into_owned()])
+            }
+        }
+    }
+
+    fn build_shell_launch(
+        shell: &str,
+        args: &[String],
+        literal_posix: bool,
+        start_gate_runtime: Option<&ShellStartGateRuntime>,
+    ) -> (String, String, bool) {
+        let target_line = target_command_line(shell, args, literal_posix);
+        if let Some(runtime) = start_gate_runtime {
+            // The existing gate keeps its process identity and start
+            // admission. Native argv encoding has this single owner.
+            let plan = serde_json::json!({
+                "executable": shell,
+                "argv0": quote_arg(shell),
+                "args": args.iter().map(|arg| quote_target_argument(arg, literal_posix)).collect::<Vec<_>>(),
+                "windowsVerbatimArguments": true,
+            });
+            let runtime_args = vec!["-e".into(), runtime.script.clone(), plan.to_string()];
+            let wrapper_line = target_command_line(&runtime.executable, &runtime_args, false);
+            let exceeds = exceeds_windows_command_line_limit(&target_line)
+                || exceeds_windows_command_line_limit(&wrapper_line);
+            (runtime.executable.clone(), wrapper_line, exceeds)
+        } else {
+            let exceeds = exceeds_windows_command_line_limit(&target_line);
+            (shell.to_string(), target_line, exceeds)
+        }
+    }
+
     fn launch_shell_request(
         request: ShellRequest,
         start_gate_runtime: Option<ShellStartGateRuntime>,
-    ) -> LaunchRequest {
+    ) -> Result<LaunchRequest, String> {
         let ShellRequest {
             command,
             terminate_children_on_root_exit,
@@ -761,23 +880,21 @@ mod windows_helper {
         } = request;
         let args = shell_args(&shell, &command);
         let literal_posix = prepare_literal_arguments(&shell);
-        let (application, command_line) = if let Some(runtime) = start_gate_runtime {
-            // The existing gate keeps its process identity and start
-            // admission. Native argv encoding has this single owner.
-            let plan = serde_json::json!({
-                "executable": shell,
-                "argv0": quote_arg(&shell),
-                "args": args.iter().map(|arg| quote_target_argument(arg, literal_posix)).collect::<Vec<_>>(),
-                "windowsVerbatimArguments": true,
-            });
-            let runtime_args = vec!["-e".into(), runtime.script, plan.to_string()];
-            let command_line = target_command_line(&runtime.executable, &runtime_args, false);
-            (runtime.executable, command_line)
+        let (application, command_line, exceeds) =
+            build_shell_launch(&shell, &args, literal_posix, start_gate_runtime.as_ref());
+        let (application, command_line) = if exceeds {
+            let script_args = materialize_shell_script_args(&shell, &command, &ready_file)?;
+            let (script_app, script_line, _) = build_shell_launch(
+                &shell,
+                &script_args,
+                literal_posix,
+                start_gate_runtime.as_ref(),
+            );
+            (script_app, script_line)
         } else {
-            let command_line = target_command_line(&shell, &args, literal_posix);
-            (shell, command_line)
+            (application, command_line)
         };
-        LaunchRequest {
+        Ok(LaunchRequest {
             application,
             terminate_children_on_root_exit,
             sandbox_profile,
@@ -792,10 +909,10 @@ mod windows_helper {
             owner_process_instance_id,
             runtime_occurrence_id,
             detached: false,
-        }
+        })
     }
 
-    fn launch_request(request: Request) -> LaunchRequest {
+    fn launch_request(request: Request) -> Result<LaunchRequest, String> {
         match request {
             Request::Shell(request) => launch_shell_request(request, None),
             Request::GatedShell { request, start_gate_runtime } => {
@@ -819,7 +936,7 @@ mod windows_helper {
             } => {
                 let literal_posix = prepare_literal_arguments(&executable);
                 let command_line = target_command_line(&executable, &args, literal_posix);
-                LaunchRequest {
+                Ok(LaunchRequest {
                     application: executable,
                     terminate_children_on_root_exit,
                     sandbox_profile,
@@ -834,7 +951,7 @@ mod windows_helper {
                     owner_process_instance_id,
                     runtime_occurrence_id,
                     detached,
-                }
+                })
             }
         }
     }
@@ -993,8 +1110,45 @@ mod windows_helper {
         Ok((owner, target, helper_instance_id))
     }
 
+    fn pre_target_identity(request: &Request) -> (String, String, String) {
+        match request {
+            Request::Shell(request) | Request::GatedShell { request, .. } => (
+                request.launch_failed_file.clone(),
+                request.request_id.clone(),
+                request.runtime_occurrence_id.clone(),
+            ),
+            Request::Command {
+                launch_failed_file,
+                request_id,
+                runtime_occurrence_id,
+                ..
+            } => (
+                launch_failed_file.clone(),
+                request_id.clone(),
+                runtime_occurrence_id.clone(),
+            ),
+        }
+    }
+
     fn run_request(request: Request) -> Result<u32, String> {
-        let request = launch_request(request);
+        let (launch_failed_file, request_id, runtime_occurrence_id) = pre_target_identity(&request);
+        let request = match launch_request(request) {
+            Ok(request) => request,
+            Err(primary) => {
+                if !launch_failed_file.is_empty() && !runtime_occurrence_id.is_empty() {
+                    if let Err(marker) = publish_pre_target_settlement_marker_fields(
+                        &launch_failed_file,
+                        &request_id,
+                        &runtime_occurrence_id,
+                    ) {
+                        return Err(format!(
+                            "{primary}; publish pre-target active-process-zero marker failed: {marker}"
+                        ));
+                    }
+                }
+                return Err(primary);
+            }
+        };
         if request.runtime_occurrence_id.is_empty() || request.owner_process_instance_id.is_empty()
         {
             return Err("runtime owner occurrence identity is missing".into());
@@ -1209,15 +1363,27 @@ mod windows_helper {
     }
 
     fn publish_pre_target_settlement_marker(request: &LaunchRequest) -> Result<(), String> {
+        publish_pre_target_settlement_marker_fields(
+            &request.launch_failed_file,
+            &request.request_id,
+            &request.runtime_occurrence_id,
+        )
+    }
+
+    fn publish_pre_target_settlement_marker_fields(
+        launch_failed_file: &str,
+        request_id: &str,
+        runtime_occurrence_id: &str,
+    ) -> Result<(), String> {
         let helper_pid = unsafe { GetCurrentProcessId() };
-        let temporary_file = format!("{}.{}.tmp", request.launch_failed_file, helper_pid);
+        let temporary_file = format!("{}.{}.tmp", launch_failed_file, helper_pid);
         let marker = PreTargetSettlementMarker {
             protocol: 1,
-            request_id: &request.request_id,
+            request_id,
             helper_pid,
             stage: "target_not_created",
             active_processes: 0,
-            runtime_occurrence_id: &request.runtime_occurrence_id,
+            runtime_occurrence_id,
         };
         let mut file = fs::File::create(&temporary_file)
             .map_err(|error| format!("create pre-target settlement marker failed: {error}"))?;
@@ -1234,7 +1400,7 @@ mod windows_helper {
             ));
         }
         drop(file);
-        if let Err(error) = fs::rename(&temporary_file, &request.launch_failed_file) {
+        if let Err(error) = fs::rename(&temporary_file, launch_failed_file) {
             let _ = fs::remove_file(&temporary_file);
             return Err(format!(
                 "publish pre-target settlement marker failed: {error}"
@@ -1752,6 +1918,99 @@ mod windows_helper {
                 restricted_exit, 0,
                 "RestrictedToken child must run cleanly inside UI-restricted Job"
             );
+        }
+
+        #[test]
+        fn oversized_shell_commands_materialize_request_scoped_scripts_within_create_process_limit() {
+            let temporary =
+                fs::canonicalize(env::temp_dir()).expect("resolve owned test temporary root");
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("current time")
+                .as_nanos();
+            let dir = temporary.join(format!("opencorvus-oversized-shell-{}-{nonce}", unsafe {
+                GetCurrentProcessId()
+            }));
+            fs::create_dir(&dir).expect("create owned request dir");
+            let ready_file = dir.join("ready.json").to_string_lossy().into_owned();
+            let oversized = format!("echo start\n# {}\necho done\n", "a".repeat(36_000));
+            let base_request = |shell: &str, command: String| ShellRequest {
+                command,
+                terminate_children_on_root_exit: true,
+                sandbox_profile: None,
+                shell: shell.to_string(),
+                cwd: None,
+                cancel_file: dir.join("cancel").to_string_lossy().into_owned(),
+                ready_file: ready_file.clone(),
+                launch_failed_file: dir.join("launch-failed.json").to_string_lossy().into_owned(),
+                settled_file: dir.join("settled.json").to_string_lossy().into_owned(),
+                request_id: "oversized-shell-test".into(),
+                owner_pid: unsafe { GetCurrentProcessId() },
+                owner_process_instance_id: "native-test-owner".into(),
+                runtime_occurrence_id: "native-test-occurrence".into(),
+            };
+
+            let outcome = (|| -> Result<(), String> {
+                let bash = launch_shell_request(
+                    base_request(r"C:\Program Files\Git\bin\bash.exe", oversized.clone()),
+                    None,
+                )?;
+                assert!(
+                    wide_null(&bash.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+                    "materialized bash command_line must fit CreateProcessW"
+                );
+                assert_eq!(
+                    fs::read_to_string(dir.join("shell-command.sh")).map_err(|e| e.to_string())?,
+                    oversized
+                );
+
+                let gated = launch_shell_request(
+                    base_request(r"C:\Program Files\Git\bin\bash.exe", oversized.clone()),
+                    Some(ShellStartGateRuntime {
+                        executable: r"C:\bun\bun.exe".into(),
+                        script: "process.exit(0)".into(),
+                    }),
+                )?;
+                assert!(
+                    wide_null(&gated.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+                    "materialized gated shell command_line must fit CreateProcessW"
+                );
+
+                let pwsh_body = format!("Write-Output '中文'\n# {}\n", "p".repeat(36_000));
+                let pwsh = launch_shell_request(
+                    base_request(
+                        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+                        pwsh_body.clone(),
+                    ),
+                    None,
+                )?;
+                assert!(
+                    wide_null(&pwsh.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+                    "materialized PowerShell command_line must fit CreateProcessW"
+                );
+                let ps1_bytes = fs::read(dir.join("shell-command.ps1")).map_err(|e| e.to_string())?;
+                assert_eq!(&ps1_bytes[..3], &[0xEF, 0xBB, 0xBF], "PowerShell script must include UTF-8 BOM");
+                assert_eq!(std::str::from_utf8(&ps1_bytes[3..]).map_err(|e| e.to_string())?, pwsh_body);
+
+                let cmd_body = format!("echo one\nrem {}\necho two", "c".repeat(36_000));
+                let cmd = launch_shell_request(
+                    base_request(r"C:\Windows\System32\cmd.exe", cmd_body),
+                    None,
+                )?;
+                assert!(
+                    wide_null(&cmd.command_line).len() <= WINDOWS_CREATE_PROCESS_COMMAND_LINE_MAX_UTF16,
+                    "materialized cmd command_line must fit CreateProcessW"
+                );
+                assert!(
+                    fs::read_to_string(dir.join("shell-command.cmd"))
+                        .map_err(|e| e.to_string())?
+                        .starts_with("@echo off\r\n")
+                );
+                Ok(())
+            })();
+
+            let _ = fs::remove_dir_all(&dir);
+            outcome.expect("oversized shell materialization contract");
         }
     }
 

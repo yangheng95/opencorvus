@@ -129,9 +129,22 @@
 10. **Bug #10（提示词与技能面一致性）：`design-taste-frontend/SKILL.md` 无条件指示模型加载 `web-artifacts-builder`，导致未挂载该技能的 `research-studio-writer` 触发技能调用失败**
     - **现象**：`self-paper` 阶段 1 中 `research-studio-writer`（仅挂载 `design-taste-frontend` 与 `analysis-report-quality`）加载 `design-taste-frontend` 后按其正文指令调用 `skill({ name: "web-artifacts-builder" })`，触发 `Skill "web-artifacts-builder" not found or not allowed`。
     - **根因**：`packages/opencorvus/src/skill/builtin/design-taste-frontend/SKILL.md:72` 未限定仅在 `web-artifacts-builder` 位于当前 `<available_skills>` 时加载。
-    - **修复**：更新 `design-taste-frontend/SKILL.md` 并通过 `generate-builtin-skill-payload.ts` 同步生成 `packages/opencorvus/src/skill/builtin-payload.ts`。
+    - **修复**：更新 `design-taste-frontend/SKILL.md` 并通过 `generate-builtin-skill-payload.ts` 同步生成 `packages/opencorvus/src/skill/builtin-payload.ts`（已提交 `fc654efec`）。
+11. **Bug #11（高影响 / Windows 超长 Shell 命令启动失败与上下文污染）：Windows 进程监管器在命令超过 `CreateProcessW` 32,767 UTF-16 字符上限时直接报 `win32=206`（`ERROR_FILENAME_EXCED_RANGE`），且 `waitForReadyMarker` 将 34 KB 原始命令全文回显进错误信息**
+    - **现象**：`self-paper` 阶段 1 中 `research-studio-writer` 执行 34,319 字符的 `bash` heredoc 写稿命令时失败：`Windows process supervisor exited before publishing readiness for command '<34,319 字符全文>' (exit=125) ... CreateProcessW failed for C:\Program Files\Git\bin\bash.exe (win32=206)`，不仅阻断超长 heredoc 执行，还将约 10K token 的失败原文回灌进模型上下文。
+    - **根因**：
+      1. `packages/opencorvus/native/process-supervisor/src/main.rs` 的 `launch_shell_request` 始终将 `command` 内联拼接进 `CreateProcessW` / `CreateProcessAsUserW` 命令行（直连 Shell 与 `GatedShell` JSON 计划均受 32,767 UTF-16 上限约束）；
+      2. `packages/opencorvus/src/shell/process-supervisor.ts` 的 `waitForReadyMarker`（及 Unix `spawnUnixShell` 标签）直接内插未截断的完整 `command`。
+    - **修复**：
+      - `packages/opencorvus/native/process-supervisor/src/main.rs`：保持短/常规命令 100% 走原有内联 argv 协议（零行为变化）；仅当直连或 `GatedShell` 命令行超过 `32,767` UTF-16 上限时，在当前请求专属 `requestDir`（随监管器退出/清理/孤儿回收自动递归删除）内落盘临时脚本并自动适配各 Shell 协议——MSYS Git Bash / POSIX 用 `-- shell-command.sh`，WSL 用 `wslpath -u` + `exec`，PowerShell / `pwsh` 写 UTF-8 BOM `shell-command.ps1` 并用 `-NoProfile -ExecutionPolicy Bypass -File`（兼容 `LowIntegrityReadOnly` 低完整性沙箱与 `Restricted` 策略），`cmd.exe` 写 `@echo off` CRLF `shell-command.cmd` 并用 `/d /s /c call`；同时确保脚本落盘失败也发布 `launch-failed.json` 物理结算凭据；
+      - `packages/opencorvus/src/shell/process-supervisor.ts`：新增 `summarizeCommandForDiagnostic()`，保持短单行命令原样输出，将超长/多行命令压缩为 ≤200 字符单行预览加 `(${len} chars)` 长度标注；
+      - **验证**：Rust 单测 **8/8**、`test/windows-shell-source.test.ts` **29/29**（覆盖 host/Task × direct/gated >35 KB Git Bash heredoc、独立 UTF-8 `stdin` + 非零退出码、PowerShell 常规与 `low_integrity_read_only` 沙箱、cmd.exe 与诊断截断）、`test/windows-wsl-shell-source.test.ts` **20/20**（真实 WSL >35 KB heredoc + `stdin`）、`test/process-supervisor-control-plane.test.ts` **17/17**、`check:module-topology` 与 `typecheck` 全绿通过。
 
-### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中）
-- **实时进展**：4 路并行模块已整合到 `master` 并通过构建与首轮测试；`test-engineer` 抓出 `Striker` 近战攻击缺陷并已交由原模块所有者修复；首轮可见 Chrome `visual-qa`（`ses_hO3DpZcofbEz2Fn1tnOg`，60 轮、96.6% KV Cache、0 压缩）已完成 10 组真实交互抓图并检出视觉阻塞项，正在驱动下一轮修复收口。累计遥测 15 会话 / 501 轮 / **KV Cache 94.9%**（旧官网基线 87.2%）、**0 消息报错**、**0 压缩**。
+### Wave 2：旗舰案例 1 — `obsidian-bastion`（按用户指令于修复全部 8 项缺陷后提前收停）
+- **阶段结论**：停止前已推进至 **52/52 独立 Bun 单测（770 断言）**、可见 Chrome `visual-reviewer` 实测通过 Frostfire 冰/岩浆与 Citadel 核心修复及 3 星 Siege Driller Phase 2 / Overdrive 实玩（8,620 分）、**KV Cache 95.4%**（对比旧官网基线 87.2% 提升 +8.2 pp）、**0 压缩**，并实证跨午夜 Bug #7/#8 修复后任务在线无损续跑。按用户要求停止并进入 Wave 3。
+
+### Wave 3：旗舰案例 2 — `self-paper`（Stage 1 运行中）
+- **隔离环境**：最新 `HEAD` + 重建 Overlay，隔离 `OPENCORVUS_HOME`（`127.0.0.1:14992`），从冻结基线 `5c5dcfa` 克隆干净工作区，使用完全一致的 `PAPER_BRIEF.md`、`./sources/` 与 `openai/gpt-6.2-sol`；
+- **Stage 1（`tsk_g00Vdr1Kh100MxuJbsKf` · `research-studio`）实时进展**：`research-studio-analyst`（39 轮、96.2% KV Cache、0 报错）与 `research-studio-fact-checker`（20 轮、92.5% KV Cache、0 报错，审校 41 条主张并驱动修正 2 项于提交 `a3e59d1`）均已收敛；`research-studio-writer` 已生成全部 5 张矢量图与 TeX Live 2025 PDF，并通过原生 `browser_preview` / `browser_preview_capture` 零报错自检报告，累计 **125 轮 / 17.58M input tok / KV Cache 96.2% / 0 压缩 / 0 消息报错**（期间暴露并已修复 Bug #9、#10、#11）。
 
 
