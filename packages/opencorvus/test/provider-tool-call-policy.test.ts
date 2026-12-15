@@ -73,7 +73,22 @@ describe("Provider Tool-call request policy", () => {
     )
 
     expect(ProviderTransform.providerOptions(kimi, options)).toEqual({
-      "alibaba-cn": { enable_thinking: false },
+      alibabaCn: { enable_thinking: false },
     })
+  })
+
+  test("the compatible request and stored tool signature share the adapter's option key", async () => {
+    const target = model({ providerID: "team-east_cloud.local", id: "reasoner", npm: "@ai-sdk/openai-compatible" })
+    const signature = { thoughtSignature: "saved-signature" }
+    const stored = { "team-east_cloud": signature }
+    const [projected] = await ProviderTransform.message([{
+      role: "assistant",
+      content: [{ type: "tool-call", toolName: "read", toolCallId: "call-1", input: { filePath: "a" }, providerOptions: stored }],
+    }], target, {})
+    expect(ProviderTransform.providerOptions(target, { reasoningEffort: "low" })).toEqual({
+      teamEastCloud: { reasoningEffort: "low" },
+    })
+    expect(projected).toMatchObject({ content: [{ providerOptions: { teamEastCloud: signature } }] })
+    expect(stored).toEqual({ "team-east_cloud": signature })
   })
 })

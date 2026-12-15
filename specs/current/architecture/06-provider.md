@@ -331,6 +331,9 @@ Zod 开放 record 的 provider projection 必须保留可接受非空 JSON map �
 单个 Provider step 内的 Tool calls，不得串行化不同 Session、Task、Agent、Project 或 scheduler
 delivery，也不得通过兼容输入、Host 重试或 prompt 顺序指令另建协议。`@ai-sdk/openai-compatible`
 不暴露 parallel-call request option，不能伪装为已约束；其他 Provider 保留其显式配置的并行策略。
+该适配器的请求选项与工具签名使用同一个键。取服务名第一个点之前的部分，去掉首尾空白，
+将连字符或下划线紧接的英文小写字母转成大写并去掉对应分隔符。消息和工具部件在发送时
+映射原始服务元数据，保留存储的签名值和服务身份。
 
 ## Provider 物理容量
 

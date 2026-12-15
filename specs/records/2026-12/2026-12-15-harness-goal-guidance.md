@@ -56,3 +56,12 @@
 - 限定标题素材为首条真实人类消息的原始模型投影，保留身份、附件、语言、模型、取消、重试、计量及条件写回。命名复用 boundTitleLine，保留流式名称本身的首行语义，不把模型生成的标题当引用语法再解释。侧栏和 Mission 的本地命名、子会话跳过、用户自定义标题、目标创建和真实历史均不改动。执行目标有自己的自动命名，正常会话创建目标后已改名，是否有目标段污染实际标题请求尚未证实。暂不扩大到其他辅助角色。无持久结构、模块权限、调度或界面改动。使用隔离会话、真实控制与人类消息、受控流式响应、超长 Unicode 边界、原始历史与标题读回、重试及改名回归验证。
 - 红测 `bun test --timeout 90000 ./test/session/opening-intent-title.test.ts -t 'the title stream receives'`。实际请求的三个 user 内容依次为英语命名指令、Controller context 和中文用户正文。第 97 码元位于第二个 🙂 的中间，数据库读回末尾为 🐮..。检查 Message.toModelProjection 还发现空消息会被跳过。移除合成用户指令后，空投影无需发起标题请求。标题活动旧测试模拟投影总为空，与实际输入不符，改用有正文的真实投影。
 - 复测仅发送一条真人原文，末尾在首个表情前完整截断，读回 76 个汉字和三个点，三条历史记录逐项保持。opening-intent-title、title-activity 聚焦 7 项 16 断言通过，含原有标题活动重试、用户改名和取消。文档与架构索引通过。包类型检查报告并行改动的 snapshot/index.ts 中空数组推断为 never[]，需在其修正后重跑。未将并行会话比较纳入标题改动。新发现为具有连字符的兼容服务实际请求报告 providerOptions 命名弃用，下一轮调查签名重放和工具参数的一致性。
+
+## 第五轮 Recall 与计划，兼容服务的参数和工具签名
+
+- 延续原目标，第四轮 8897ff166。来自 title 流式回归的真实警告点名 local-title 的 providerOptions，应改为 localTitle。同类警告也见第一轮重复调用回归。在上游追上前一批提交后重新同步并检查了整组交付。并行快照生产者已补充类型，正在通过原检查复核。保留并行的模型图片准备和快照改动，无委托。
+- 已读 06-provider、签名续传与工具策略记录，实际安装的 @ai-sdk/openai-compatible 3.0.68、Vercel [选项键计算](https://github.com/vercel/ai/blob/main/packages/openai-compatible/src/utils/to-camel-case.ts)和[流式聊天实现](https://github.com/vercel/ai/blob/main/packages/openai-compatible/src/chat/openai-compatible-chat-language-model.ts)。全仓查 ProviderTransform.providerOptions、sdkKey、usesDotSplitOptions、providerOptionsName、thoughtSignature、callProviderMetadata、providerID、兼容构造器、模型服务请求、中间件、版本控制提交消息与评判工具入口、回执落库与再投影及相应测试。当前库没有公开导出内部名称函数。
+- 兼容适配器取配置名第一个点之前的部分，去掉两端空白，将连字符或下划线后的英文小写转大写并去掉分隔符。请求键同时决定模型工具签名的输出和重放键。现有请求只按点号截取。两个宣称需要按点切分的原生适配器早有固定键，分支无效。历史调用的元数据来自服务自身，原始签名按接收时的键保存。只改新请求会使同一模型重放历史调用时漏传签名。
+- 计划把兼容服务的原名和当前传输键在一处确定，请求及消息/部件投影共用。只在传输边界映射保留的原始元数据，不双写、不改模型身份、用户配置、历史或数据库格式。固定命名空间、Azure、Gateway 及自带 Copilot 适配器维持原合同。验证含点、连字符和下划线的名字，工具所需的思考开关、受控服务返回签名后实际下一次请求、已落库工具部件、历史映射和原始对象。无界面、凭据、调度或发布变化。
+- 修改前真实搜索调用已能转交签名，但存储键为 local-reveal，直接策略输出 alibaba-cn 和 team-east_cloud。修复后策略返回 alibabaCn、teamEastCloud，落盘工具签名采用 localReveal，下一次请求中的 extra_content.google.thought_signature 保留同一值，历史原始键也能重投影。验证 provider-tool-call-policy、llm/provider-instructions、opening-intent-title、controlled-streaming-provider 等 10 项 22 断言通过。两项超过各自时限，按原时限分进程再跑，sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval 的 SQLite 签名投影 27.66 秒通过，sota-harness-p0-p1-overhaul 的真实延迟工具回放 31.58 秒通过，合计 15 断言。文档和架构索引检查通过。
+- 并行快照数组类型补齐后，重跑包内 bun run typecheck 通过，覆盖第四和第五轮修改。复审发现长驻执行循环跨待命复用初始会话，后续输入可能重复生成标题，下一轮沿持久会话与唤醒入口核实。

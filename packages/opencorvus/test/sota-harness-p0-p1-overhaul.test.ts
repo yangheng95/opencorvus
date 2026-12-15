@@ -138,9 +138,10 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
   test("a deferred tool joins the next streaming request with the routine system prefix intact", async () => {
     await using project = await memoryProject("reveal-system-prefix")
     const model = { providerID: "local-reveal", modelID: "session-prompt-owner-model" }
+    const thoughtSignature = "controlled-search-signature"
     const provider = startControlledStreamingProvider({
       autoRelease: true,
-      firstPromptToolCall: { name: "capability_search", arguments: { queries: ["browser_observe"] } },
+      firstPromptToolCall: { name: "capability_search", arguments: { queries: ["browser_observe"] }, thoughtSignature },
     })
     try {
       await configurePermissionProject(project.path, model, provider.apiURL)
@@ -156,11 +157,12 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
           const body = request.body as {
             stream: boolean
             tools: { function: { name: string } }[]
-            messages: { role: string; content: string }[]
+            messages: { role: string; content: string; tool_calls?: unknown[] }[]
           }
           expect(body.stream).toBe(true)
           return {
             system: body.messages.filter(item => item.role === "system").map(item => item.content),
+            calls: body.messages.flatMap(item => item.tool_calls ?? []),
             tools: body.tools.map(item => item.function.name),
           }
         })
@@ -170,9 +172,12 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         expect(before!.tools).toContain("capability_search")
         expect(after!.tools).toEqual([...before!.tools, "browser_observe"])
         expect(after!.system[0]).toBe(before!.system[0])
+        expect(after!.calls).toMatchObject([{
+          function: { name: "capability_search" }, extra_content: { google: { thought_signature: thoughtSignature } },
+        }])
         const history = await Session.messages({ sessionID: session.id })
         expect(history.flatMap(msg => msg.parts).filter(part => part.type === "tool")).toMatchObject([
-          { tool: "capability_search", state: { status: "completed" } },
+          { tool: "capability_search", state: { status: "completed" }, metadata: { localReveal: { thoughtSignature } } },
         ])
       } })
     } finally {

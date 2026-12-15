@@ -251,6 +251,16 @@ export namespace ProviderTransform {
     return undefined
   }
 
+  // The compatible adapter prefixes its model class with the provider name.
+  // The selected option key also owns signatures on streamed tool calls.
+  function optionKeys(model: ProviderModel) {
+    if (model.api.npm === "@ai-sdk/openai-compatible") {
+      const source = model.providerID.split(".", 1)[0]!.trim()
+      return { source, key: source.replace(/[_-]([a-z])/g, (_, letter: string) => letter.toUpperCase()) }
+    }
+    return { source: model.providerID, key: sdkKey(model.api.npm) ?? model.providerID }
+  }
+
   /** A completed summary helper is an intermediate handoff in the consuming conversation. */
   export function compactionContinuationMetadata(model: ProviderModel) {
     if (sdkKey(model.api.npm) === "openai") return providerOptions(model, { phase: "commentary" })
@@ -575,16 +585,13 @@ export namespace ProviderTransform {
       msgs = applyCaching(msgs, model)
     }
 
-    // Remap providerOptions keys from stored providerID to expected SDK key
-    const key = sdkKey(model.api.npm)
-    if (key && key !== model.providerID && model.api.npm !== "@ai-sdk/azure") {
+    // Project original provider metadata without mutating the stored receipt.
+    const { source, key } = optionKeys(model)
+    if (key !== source && model.api.npm !== "@ai-sdk/azure") {
       const remap = (opts: Record<string, any> | undefined) => {
-        if (!opts) return opts
-        if (!(model.providerID in opts)) return opts
-        const result = { ...opts }
-        result[key] = result[model.providerID]
-        delete result[model.providerID]
-        return result
+        if (!opts || !Object.hasOwn(opts, source)) return opts
+        const { [source]: value, ...rest } = opts
+        return { ...rest, [key]: value }
       }
 
       msgs = msgs.map((msg) => {
@@ -1209,15 +1216,7 @@ export namespace ProviderTransform {
       return result
     }
 
-    // Some Artificial Intelligence Software Development Kit providers derive
-    // providerOptionsName by splitting the configured provider name on ".".
-    // Mirror that only for packages known to use this convention; other
-    // providers use fixed names or their exact provider id.
-    const usesDotSplitOptions =
-      model.api.npm === "@ai-sdk/openai-compatible" ||
-      model.api.npm === "@ai-sdk/openai" ||
-      model.api.npm === "@ai-sdk/anthropic"
-    const key = sdkKey(model.api.npm) ?? (usesDotSplitOptions ? model.providerID.split(".")[0] : model.providerID)
+    const { key } = optionKeys(model)
     if (model.api.npm === "@ai-sdk/azure") {
       return { [key]: options, azure: options }
     }

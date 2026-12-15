@@ -126,7 +126,7 @@ export function startControlledStreamingProvider(options?: {
   autoRelease?: boolean
   failPromptFrom?: number
   memoryModelID?: string
-  firstPromptToolCall?: { id?: string; name: string; arguments: Record<string, unknown> }
+  firstPromptToolCall?: { id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string }
   promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
 }) {
   const requests: ControlledProviderRequest[] = []
@@ -171,6 +171,7 @@ export function startControlledStreamingProvider(options?: {
         ? [{ tool_calls: [{
             index: 0, id: toolCall.id ?? "call_controlled_recovery_next", type: "function",
             function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) },
+            ...(toolCall.thoughtSignature && { extra_content: { google: { thought_signature: toolCall.thoughtSignature } } }),
           }] }]
         : kind === "prompt" && options?.promptDeltas ? options.promptDeltas : [{ content }]
       const finish = toolCall ? "tool_calls" : "stop"
