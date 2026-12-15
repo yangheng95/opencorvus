@@ -13,6 +13,7 @@ import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
@@ -209,6 +210,106 @@ test.each([false, true])("competing resumes commit the accepted child input and 
       }, context())).rejects.toBeInstanceOf(Provider.InvalidModelReferenceError)
       const next = await delegate.execute({ action: "resume", session_id, instruction: "Finish the review." }, context())
       expect(JSON.parse(next.output)).toMatchObject({ kind: "terminal_success", session_id, handoff: "Checked request 3." })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
+
+test("a reopened queue finishes its older pending request across a tool step after a newer answer", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const earlier = Identifier.ascending("message")
+  const later = Identifier.ascending("message")
+  const stream = startControlledStreamingServer((_, step) => step === 1
+    ? { toolCalls: [{ id: "read_receipt", name: "read", args: { filePath: path.join(directory, "receipt.txt") } }] }
+    : { text: "Earlier receipt reviewed." })
+  try {
+    await writeFile(path.join(directory, "receipt.txt"), "Invoice 204 approved.")
+    await writeProviderConfig(directory, await stream.listen())
+    const { sessionID, answered } = await Instance.provide({ directory, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Interrupted queue" })
+      const now = Date.now()
+      for (const id of [earlier, later]) {
+        await Session.persistMessage({
+          info: {
+            id, sessionID, role: "user", author: "user", agent: "coding", model,
+            time: { created: id === earlier ? now - 4 : now - 3 }, ...(id === earlier ? { pendingDelivery: true } : {}),
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID: id, type: "text",
+            text: id === earlier ? "Review receipt.txt." : "Confirm the date." }],
+        })
+      }
+      const answered = Identifier.ascending("message")
+      await Session.persistMessage({
+        info: {
+          id: answered, sessionID, role: "assistant", author: "coding", agent: "coding",
+          parentID: later, acceptedInputMessageIDs: [later], ...model, finish: "stop",
+          time: { created: now - 2, completed: now - 1 }, path: { cwd: directory, root: directory },
+          cost: 0, tokens: { total: 9, input: 5, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [{ id: Identifier.ascending("part"), sessionID, messageID: answered, type: "text", text: "Date confirmed." }],
+      })
+      return { sessionID, answered }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: earlier })
+      const history = await Session.messages({ sessionID })
+      expect(history.slice(3).map(({ info }) => info.role === "assistant" && [info.parentID, info.acceptedInputMessageIDs, info.finish]))
+        .toEqual([[earlier, [earlier], "tool-calls"], [earlier, [earlier], "stop"]])
+      expect(history[3]?.parts.find((part) => part.type === "tool")).toMatchObject({
+        tool: "read", state: { status: "completed", output: expect.stringContaining("Invoice 204 approved.") },
+      })
+      expect(SubagentRuntime.extractTextHandoff(reply)).toBe("Earlier receipt reviewed.")
+      expect((await completedReplyToUserMessage(sessionID, later, false))?.info.id).toBe(answered)
+      expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
+
+test("a pending source input stays in its own queue across a fork and joins the next local turn", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const calls: string[][] = []
+  const stream = startControlledStreamingServer((body, step) => {
+    const messages = body.messages as { role: string; content: string }[]
+    calls.push(messages.filter((message) => message.role === "user").map((message) => message.content))
+    return { text: step === 1 ? "Child result." : "Parent result." }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    await Instance.provide({ directory, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Source queue" })
+      const pendingID = Identifier.ascending("message")
+      const source = "Pending in source."
+      await Session.persistMessage({
+        info: {
+          id: pendingID, sessionID: parent.id, role: "user", author: "user", agent: "coding",
+          time: { created: Date.now() }, model, pendingDelivery: true,
+        },
+        parts: [{ id: Identifier.ascending("part"), sessionID: parent.id, messageID: pendingID, type: "text", text: source }],
+      })
+      const child = await Session.fork({ sessionID: parent.id, purpose: "subagent" })
+      const queues = () => [parent, child].map(({ id }) => MessageStore.pendingInputCount(id))
+      expect(queues()).toEqual([1, 0])
+      const prompt = (sessionID: string, messageID: string, text: string) => SessionPrompt.prompt({
+        sessionID, messageID, agent: "coding", author: "user", model, parts: [{ type: "text", text }],
+      })
+      const childID = Identifier.ascending("message")
+      const local = await prompt(child.id, childID, "Audit in fork.")
+      expect(local.info).toMatchObject({ parentID: childID, acceptedInputMessageIDs: [childID], finish: "stop" })
+      expect(queues()).toEqual([1, 0])
+      const followUpID = Identifier.ascending("message")
+      const result = await prompt(parent.id, followUpID, "Finish inventory.")
+      expect(result.info).toMatchObject({ parentID: followUpID, acceptedInputMessageIDs: [pendingID, followUpID], finish: "stop" })
+      expect((await completedReplyToUserMessage(parent.id, pendingID, false))?.info.id).toBe(result.info.id)
+      expect(queues()).toEqual([0, 0])
+      expect(calls).toEqual([[source, "Audit in fork."], [source, "Finish inventory."]])
     } })
   } finally {
     await stream.close()

@@ -6,7 +6,7 @@ import type { Provider } from "@/provider/provider"
 import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
-import { isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/session/completed-reply"
+import { isSettledReplyToUserMessage } from "@/session/completed-reply"
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import {
   alreadyCompactedPromptBudgetError,
@@ -73,27 +73,50 @@ const log = Log.create({ service: "runtime.agent-loop" })
 // Turn message state, delivery partitioning & prompt projection helpers
 // -----------------------------------------------------------------------------
 
-export function collectLoopState(msgs: Message.WithParts[]) {
+export function collectLoopState(msgs: Message.WithParts[], deliver: readonly Message.WithParts[] = []) {
   let lastUser: Message.User | undefined
-  let lastAssistant: Message.Assistant | undefined
+  let lastUserIndex = -1
+  let lastAssistant: Message.WithParts | undefined
   let lastFinished: Message.Assistant | undefined
   let lastFinishedRequestTokens: Message.Assistant["tokens"] | undefined
   for (let i = msgs.length - 1; i >= 0; i--) {
     const msg = msgs[i]
-    if (!lastUser && msg.info.role === "user") lastUser = msg.info as Message.User
-    if (!lastAssistant && msg.info.role === "assistant") lastAssistant = msg.info as Message.Assistant
+    if (!lastUser && msg.info.role === "user") {
+      lastUser = msg.info
+      lastUserIndex = i
+    }
+    if (!lastAssistant && msg.info.role === "assistant") lastAssistant = msg
     if (!lastFinished && msg.info.role === "assistant" && msg.info.finish) {
-      lastFinished = msg.info as Message.Assistant
+      lastFinished = msg.info
       lastFinishedRequestTokens = lastRequestTokenUsage(msg)
     }
     if (lastUser && lastFinished) break
   }
   if (!lastUser) throw new Error("No user message found in stream. This should never happen.")
+  // After a restart an earlier queued input may still need delivery even though
+  // the newer user has a receipt. Keep the transcript in its original order.
+  const queued = deliver.at(-1)?.info
+  if (lastAssistant?.info.role === "assistant" && !lastAssistant.info.summary) {
+    const latestID = lastUser.id
+    const parentID = lastAssistant.info.parentID
+    if (queued?.role === "user" && isSettledReplyToUserMessage(lastAssistant, latestID)) {
+      lastUser = queued
+    } else if (parentID !== latestID && !lastUser.pendingDelivery && lastUserIndex < msgs.length - 1) {
+      // Admission cleared the queue marker. Resume the actual tool step or
+      // settle the finished reply instead of answering the newer input twice.
+      for (let index = lastUserIndex + 1; index < msgs.length; index++) {
+        if (!isSettledReplyToUserMessage(msgs[index]!, latestID)) continue
+        const parent = msgs.findLast((message) => message.info.id === parentID)?.info
+        if (parent?.role === "user") lastUser = parent
+        break
+      }
+    }
+  }
   return { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens }
 }
 
 export function isPendingDeliveryUserMessage(message: Message.WithParts): boolean {
-  return message.info.role === "user" && message.info.pendingDelivery === true
+  return message.info.role === "user" && message.info.pendingDelivery === true && message.info.copySources === undefined
 }
 
 export function partitionPendingDelivery(
@@ -101,21 +124,25 @@ export function partitionPendingDelivery(
   attachedTargets: ReadonlySet<string>,
   acceptedInputMessageIDs?: readonly string[],
 ): { visible: Message.WithParts[]; deliver: Message.WithParts[] } {
-  const pending = msgs.filter(isPendingDeliveryUserMessage)
-  if (pending.length === 0) return { visible: msgs, deliver: [] }
-  // A resumed turn can still own its inputs after its original caller
-  // disconnected. Only the next turn may consume arrivals queued during it.
-  const inFlight = acceptedInputMessageIDs?.length
-    ? new Set([...attachedTargets, ...acceptedInputMessageIDs])
-    : attachedTargets
-  const answeringDeliveredTarget = msgs.some(
-    (message) =>
-      message.info.role === "user" && !isPendingDeliveryUserMessage(message) && inFlight.has(message.info.id),
-  )
-  if (answeringDeliveredTarget) {
-    return { visible: msgs.filter((message) => !isPendingDeliveryUserMessage(message)), deliver: [] }
+  const deliver: Message.WithParts[] = []
+  let visible: Message.WithParts[] | undefined
+  // A previously accepted step owns a fixed input batch. A fresh caller can
+  // accept earlier queued work, while arrivals after that caller must wait.
+  let defer = Boolean(acceptedInputMessageIDs?.length)
+  for (let index = 0; index < msgs.length; index++) {
+    const message = msgs[index]!
+    if (isPendingDeliveryUserMessage(message)) {
+      if (defer && !acceptedInputMessageIDs?.includes(message.info.id)) {
+        visible ??= msgs.slice(0, index)
+        continue
+      }
+      deliver.push(message)
+    } else if (message.info.role === "user" && attachedTargets.has(message.info.id)) {
+      defer = true
+    }
+    visible?.push(message)
   }
-  return { visible: msgs, deliver: pending }
+  return { visible: visible ?? msgs, deliver }
 }
 
 export function failedAcceptedInputBatch(
@@ -157,6 +184,7 @@ export function currentUnacceptedInputBatch(
     .filter(
       (message, index): message is Message.WithParts & { info: Message.User } =>
         message.info.role === "user" &&
+        message.info.copySources === undefined &&
         (index > newestAssistantIndex || deliveredIDs.has(message.info.id)) &&
         (message.info.id === lastUser.id || !alreadySettled?.(message.info)),
     )
@@ -166,6 +194,7 @@ export function currentUnacceptedInputBatch(
   const previous = msgs[newestAssistantIndex]
   if (
     previous?.info.role === "assistant" &&
+    previous.info.copySources === undefined &&
     previous.info.finish === "tool-calls" &&
     !previous.info.summary &&
     !previous.info.error &&
@@ -175,12 +204,6 @@ export function currentUnacceptedInputBatch(
     return [...new Set([...Message.acceptedInputMessageIDs(previous.info), ...ids])]
   }
   return ids.length > 0 ? ids : [lastUser.id]
-}
-
-export function shouldEnterStandby(input: { lastUser: Message.User; lastAssistant: Message.Assistant | undefined }) {
-  return !!(
-    input.lastAssistant && isCompletedReplyToUserMessage({ info: input.lastAssistant, parts: [] }, input.lastUser.id)
-  )
 }
 
 export type PromptFinalMessageSelection =

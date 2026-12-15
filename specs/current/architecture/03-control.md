@@ -659,4 +659,5 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - 同进程恢复同一子会话时，在异步解析和权限写入之前取得该会话的启动预留，登记运行或准备失败后按令牌释放。既有待命循环可接收下一轮。正在执行、重试、连续交接、关闭、结算、已被预留或另有存活进程持有的会话不能同时启动托管续跑。其他子会话仍可并行。
 - 会话内委派在重开后按本轮输入的时间和受理关系查询最终回复。列表、单项、等待和取消共用同一读取，批量等待在一个读事务中取齐缺失的运行和正文。普通工具步骤和压缩摘要不能交接。未结算或中断归为 aborted，模型硬错误和空白交接归为 error，完成项保留真实回复编号和正文。实时与重开共用 `runtime/run-error` 的错误分类。
 - 分叉子会话只从自身写入的输入恢复委派。带 `copySources` 的历史可供阅读，空来源数组也表示副本。分叉已提交、首条本地输入尚未写入时，等待返回中断，后续可以按既有子会话编号续跑。
+- 复制上下文保留原文和来源，直接交付责任留在源会话。复制输入不计入目标队列，也不随目标会话的新请求受理。真实待交付输入早于新请求时可随本轮受理，执行中到达的输入留待下一轮，压缩前选定的输入在正式受理前保持可见。若重开时较新输入已有答复，较早的待交付输入按自己的编号执行，后续步骤沿用该回复归属，消息时间线保持原序。
 - **声明式 `AgentProfileRegistry`**：将固定角色（`AgentRoleID`，含声明式 `routineCoreTools` -> `toolSet.routineCore`）、13 种 Worker 运行时模板（`RuntimeTemplateID`）与会话内委派子代理（`delegated-default` / `delegated-read-only`）收敛为单一深度冻结且经 Zod 校验的声明式档案（工具集、默认常驻工具集、默认开关、只读权限边界、工作树策略 `inherit | isolated-task-worktree | explicit` 与运行时契约），由 `capability/routine-tools.ts` 与 `delegate_agent` 等宿主直接消费。

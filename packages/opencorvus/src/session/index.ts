@@ -747,7 +747,9 @@ export namespace Session {
                 }
               : {}),
           } as Message.Info
-          if (clonedInfo.role === "assistant") {
+          if (clonedInfo.role === "user") {
+            delete clonedInfo.pendingDelivery
+          } else if (clonedInfo.role === "assistant") {
             clonedInfo = AssistantDiagnostics.rebind(clonedInfo, AssistantDiagnostics.identity(clonedInfo))
           }
           const clonedParts = msg.parts.map((part) => {

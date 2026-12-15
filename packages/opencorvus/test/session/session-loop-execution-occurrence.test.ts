@@ -26,7 +26,7 @@ import { ProjectGitLock } from "../../src/worktree/git-lock"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { resetDatabase } from "../fixture/db"
 import { tmpdir } from "../fixture/fixture"
-import { memoryProject } from "../fixture/memory"
+import { memoryDirectory, memoryProject } from "../fixture/memory"
 
 const model = { providerID: "test", modelID: "session-loop-occurrence" }
 
@@ -505,7 +505,7 @@ test("Session standby wakes from a later durable Message whose deterministic ID 
 test.each(["tool-calls", "stop"] as const)(
   "a correction at %s settles the original caller and the new input",
   async (finish) => {
-    await using project = await memoryProject("steer-settlement")
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {

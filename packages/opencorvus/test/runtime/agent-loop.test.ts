@@ -457,6 +457,35 @@ describe("AgentLoop business-agnostic microkernel", () => {
     expect(recordedErrorName).toBe("ToolSchemaBudgetError")
   })
 
+  test("an earlier queued input joins a fresh target while later arrivals wait for the next turn", () => {
+    const queued = userMessage("msg_a", "already queued", { pendingDelivery: true })
+    const target = userMessage("msg_b", "current")
+    const later = userMessage("msg_c", "arrived during execution", { pendingDelivery: true })
+    const history = [queued, target, later]
+    const attached = new Set([target.info.id])
+    const fresh = partitionPendingDelivery(history, attached)
+    const running = partitionPendingDelivery(history, attached, [target.info.id])
+    const prepared = partitionPendingDelivery(history, attached, [queued.info.id, target.info.id])
+    expect({
+      visible: fresh.visible.map((msg) => msg.info.id),
+      batch: currentUnacceptedInputBatch(fresh.visible, target.info as Message.User, fresh.deliver),
+      running: running.visible.map((msg) => msg.info.id),
+      afterCompaction: prepared.visible.map((msg) => msg.info.id),
+    }).toEqual({
+      visible: ["msg_a", "msg_b"], batch: ["msg_a", "msg_b"], running: ["msg_b"], afterCompaction: ["msg_a", "msg_b"],
+    })
+  })
+
+  test("copied pending history stays visible alongside the actual local input", () => {
+    const copy = userMessage("msg_copy", "source", { copySources: [], pendingDelivery: true })
+    const local = userMessage("msg_local", "follow up")
+    const { visible, deliver } = partitionPendingDelivery([copy, local], new Set([local.info.id]))
+    expect({
+      visible: visible.map((msg) => msg.info.id),
+      batch: currentUnacceptedInputBatch(visible, local.info as Message.User, deliver),
+    }).toEqual({ visible: ["msg_copy", "msg_local"], batch: ["msg_local"] })
+  })
+
   test("partitionPendingDelivery, currentUnacceptedInputBatch, and predictiveCompactionDecision preserve pure contracts", () => {
     const u1 = userMessage("msg_u1", "first")
     const u2 = userMessage("msg_u2", "queued", { pendingDelivery: true })

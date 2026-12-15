@@ -406,7 +406,7 @@ export namespace MessageStore {
     return pendingInputCount(sessionID) > 0
   }
 
-  /** Count of persisted user messages still carrying the `pendingDelivery` write-barrier flag. */
+  /** Count only inputs this session can actually deliver. Fork history belongs to its source. */
   export function pendingInputCount(sessionID: string): number {
     return Database.use(
       (db) =>
@@ -418,6 +418,7 @@ export namespace MessageStore {
               eq(MessageTable.session_id, sessionID),
               sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
               sql`json_extract(${MessageTable.data}, '$.pendingDelivery') = 1`,
+              sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
             ),
           )
           .get()?.count ?? 0,

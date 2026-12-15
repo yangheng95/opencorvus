@@ -100,7 +100,12 @@ import {
 } from "./permission-continuation"
 import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/scheduler/session-delay-admission"
-import { advancedFailedReplyID, completedReplyToUserMessage, isSettledReplyToUserMessage } from "./completed-reply"
+import {
+  advancedFailedReplyID,
+  completedReplyToUserMessage,
+  isCompletedReplyToUserMessage,
+  isSettledReplyToUserMessage,
+} from "./completed-reply"
 import { SessionRuntimeContext } from "./runtime-context"
 import {
   AgentLoop,
@@ -123,7 +128,6 @@ import {
   providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
   readStructuredOutputEnforcement,
   selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
-  shouldEnterStandby,
   STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
   structuredOutputEnforcementAttempt,
   structuredOutputMaxRetries,
@@ -1796,33 +1800,28 @@ export namespace SessionLoop {
                   }
                   if (!hasUser) return { kind: "break", result: { type: "stop", finalized: false } }
                 }
-                const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
+                const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } =
+                  collectLoopState(msgs, deliver)
                 assertOrchestratorWakeInputBinding({
                   sessionID,
                   runRuntimeContractTurn,
                   runtimeContract: currentRuntimeContract,
                   lastUserID: lastUser.id,
                 })
-                const lastAssistantWithParts = lastAssistant
-                  ? msgs.find((message) => message.info.id === lastAssistant.id)
-                  : undefined
-                const lastUserAlreadySettled =
-                  lastAssistantWithParts !== undefined &&
-                  isSettledReplyToUserMessage(lastAssistantWithParts, lastUser.id)
                 if (
-                  lastUserAlreadySettled &&
+                  lastAssistant &&
                   input.retry_failed_reply !== true &&
-                  !Message.acceptedInputMessageIDs(lastAssistantWithParts.info).some((id) => attachedTargets.has(id)) &&
                   !runRuntimeContractTurn &&
                   controls.length === 0 &&
+                  isSettledReplyToUserMessage(lastAssistant, lastUser.id) &&
+                  !Message.acceptedInputMessageIDs(lastAssistant.info).some((id) => attachedTargets.has(id)) &&
                   hasPendingConversationInbox(session)
                 ) {
                   SessionStatus.markContinuingPromptGeneration(sessionID, abort)
                   if (
                     currentStep > 0 &&
-                    lastAssistantWithParts &&
-                    ((await evaluateStructuredOutputContract(lastAssistantWithParts, lastUser)) ||
-                      (await evaluateTurnStopHook(lastAssistantWithParts, lastUser)))
+                    ((await evaluateStructuredOutputContract(lastAssistant, lastUser)) ||
+                      (await evaluateTurnStopHook(lastAssistant, lastUser)))
                   ) {
                     acceptedInputMessageIDs = undefined
                     surfaceCache.clear()
@@ -1849,15 +1848,13 @@ export namespace SessionLoop {
                 if (
                   !runRuntimeContractTurn &&
                   controls.length === 0 &&
-                  shouldEnterStandby({ lastUser, lastAssistant })
+                  lastAssistant &&
+                  isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
                 ) {
-                  if (!lastAssistant) return { kind: "break", result: { type: "stop", finalized: false } }
-                  const lastResult = msgs.find((m) => m.info.id === lastAssistant.id)
                   if (
-                    lastResult &&
                     currentStep > 0 &&
-                    ((await evaluateStructuredOutputContract(lastResult, lastUser)) ||
-                      (await evaluateTurnStopHook(lastResult, lastUser)))
+                    ((await evaluateStructuredOutputContract(lastAssistant, lastUser)) ||
+                      (await evaluateTurnStopHook(lastAssistant, lastUser)))
                   ) {
                     acceptedInputMessageIDs = undefined
                     surfaceCache.clear()
@@ -1873,9 +1870,7 @@ export namespace SessionLoop {
                       await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
                     }
                   }
-                  if (lastResult) {
-                    flushCallbacks(sessionID, lastResult, directory, "reply")
-                  }
+                  flushCallbacks(sessionID, lastAssistant, directory, "reply")
                   if (hasQueuedFollowUp) {
                     if (MessageStore.hasPendingInput(sessionID)) {
                       acceptedInputMessageIDs = undefined
@@ -1901,7 +1896,7 @@ export namespace SessionLoop {
                   const { waitForWake } = await beginStandby({
                     sessionID,
                     abort,
-                    afterOrderKey: timelineMessageOrderKey({ info: lastAssistant }),
+                    afterOrderKey: timelineMessageOrderKey(lastAssistant),
                   })
                   return { kind: "break", result: { type: "standby", waitForWake } }
                 }
