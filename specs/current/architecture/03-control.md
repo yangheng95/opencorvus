@@ -140,7 +140,11 @@ for its captured input Message through the existing settled publication owner.
 That input comes from its actual control/scheduler Message or the occurrence
 bound to its captured Prompt owner. Later Session inputs keep their own facts;
 ordinary Provider failures retain terminal/error and the first-terminal latch
-keeps its existing authority.
+keeps its existing authority. On loop failure the Prompt owner waits for the
+terminal publication before release. A failed subscriber leaves the original
+execution error available for the existing project re-entry attempt. Physical
+release clears only that owner's remaining streaming or retry observation,
+including a late publication rollback. It emits no synthetic idle event.
 The physical finally retains its exact owner's original CancellationReceipt
 before joining cleanup. That receipt's admitted input controls cancellation
 publication: a previously idle/terminal input or another input keeps its

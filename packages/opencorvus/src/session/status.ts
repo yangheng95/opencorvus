@@ -169,6 +169,7 @@ export namespace SessionStatus {
   }
 
   function isEvictableSettledSession(sessionID: string): boolean {
+    if (!executionOccurrences[sessionID] && !finishedPromptGenerationOwners[sessionID]) return false
     if (promptGenerationOwners[sessionID]) return false
     if (continuingPromptOwners[sessionID]) return false
     if (activityMonitors[sessionID]) return false
@@ -335,11 +336,22 @@ export namespace SessionStatus {
     return set(sessionID, { type: "idle" }, { promptGenerationOwner: owner, inputMessageID: occurrence.inputMessageID })
   }
 
+  function clearReleasedActivity(sessionID: string) {
+    const current = executionOccurrences[sessionID]
+    if (!current?.owner || current.owner !== finishedPromptGenerationOwners[sessionID]) return
+    if (!current.status || !isExecuting(current.status)) return
+    // Failed delivery can restore an earlier streaming/retry observation.
+    // Physical release ends liveness without inventing a lifecycle event.
+    delete current.status
+    notifySettlementWaiters(sessionID)
+  }
+
   export function finishPromptGeneration(sessionID: string, owner: AbortSignal): void {
     if (continuingPromptOwners[sessionID] === owner) delete continuingPromptOwners[sessionID]
     if (promptGenerationOwners[sessionID] !== owner) return
     delete promptGenerationOwners[sessionID]
     finishedPromptGenerationOwners[sessionID] = owner
+    clearReleasedActivity(sessionID)
     touchSettledSession(sessionID)
   }
 
@@ -352,6 +364,7 @@ export namespace SessionStatus {
     return () => {
       if (activityMonitors[sessionID] === monitor) {
         delete activityMonitors[sessionID]
+        touchSettledSession(sessionID)
       }
     }
   }
@@ -515,13 +528,20 @@ export namespace SessionStatus {
       touchSettledSession(sessionID)
       return { status: restored }
     }
-    const restoreAfterPublicationFailure = () => {
-      if (executionOccurrences[sessionID]?.status !== parsedStatus) return
-      if (previous) executionOccurrences[sessionID] = previous
-      else delete executionOccurrences[sessionID]
-    }
     const publication = { status: parsedStatus, taskID: options?.taskID, completion: Promise.resolve() }
     publications[key] = publication
+    const finishPublication = (failed: boolean) => {
+      if (publications[key] === publication) delete publications[key]
+      if (failed && executionOccurrences[sessionID]?.status === parsedStatus) {
+        if (previous) {
+          executionOccurrences[sessionID] = previous
+          clearReleasedActivity(sessionID)
+        } else delete executionOccurrences[sessionID]
+      }
+      // Release may have happened while a subscriber held the last publication.
+      // Recheck the actual generation, including after a rollback.
+      touchSettledSession(sessionID)
+    }
     try {
       // The Bus waits for its subscribers. Only those callbacks can confirm
       // this publication without waiting for it, even across nested awaits.
@@ -538,17 +558,15 @@ export namespace SessionStatus {
             status: parsedStatus,
           })
         }),
-      ).then(() => {
-        if (publications[key] === publication) delete publications[key]
-        if (!isExecuting(parsedStatus)) touchSettledSession(sessionID)
-      }).catch((error) => {
-        if (publications[key] === publication) delete publications[key]
-        restoreAfterPublicationFailure()
-        throw error
-      })
+      ).then(
+        () => finishPublication(false),
+        (error) => {
+          finishPublication(true)
+          throw error
+        },
+      )
     } catch (error) {
-      if (publications[key] === publication) delete publications[key]
-      restoreAfterPublicationFailure()
+      finishPublication(true)
       throw error
     }
     void publication.completion.catch(() => undefined)

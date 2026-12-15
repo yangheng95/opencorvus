@@ -1785,29 +1785,16 @@ export namespace SessionLoop {
       current.callbacks = []
     }
 
+    let terminalPublished = false
+    let failureStatus: Extract<SessionStatus.Info, { type: "terminal" }> | undefined
     const publishTerminal = async (error: unknown) => {
       if (isExecutionCancellationError(error) || isExecutionCancellationError(abort.reason)) return true
-      if (!abort.aborted) {
-        SessionStatus.set(
-          sessionID,
-          {
-            type: "terminal",
-            reason: "error",
-            error: error instanceof Error ? error.message : String(error),
-          },
-          { promptGenerationOwner: abort },
-        )
-      } else if (SessionStatus.get(sessionID).type !== "terminal") {
-        SessionStatus.set(
-          sessionID,
-          {
-            type: "terminal",
-            reason: "aborted",
-            error: error instanceof Error ? error.message : String(error),
-          },
-          { promptGenerationOwner: abort },
-        )
+      failureStatus ??= {
+        type: "terminal",
+        reason: abort.aborted ? "aborted" : "error",
+        error: error instanceof Error ? error.message : String(error),
       }
+      await SessionStatus.set(sessionID, failureStatus, { promptGenerationOwner: abort })
       return true
     }
 
@@ -2292,7 +2279,16 @@ export namespace SessionLoop {
                   owner: abort,
                   error,
                 })
-                await publishTerminal(error)
+                try {
+                  terminalPublished = await publishTerminal(error)
+                } catch (publicationError) {
+                  // Re-enter with the original execution error. A subscriber's
+                  // failure must not become the next terminal's cause.
+                  log.warn("retrying session terminal publication during settlement", {
+                    sessionID,
+                    error: publicationError instanceof Error ? publicationError.message : String(publicationError),
+                  })
+                }
               } finally {
                 rejectCallbacks(error)
               }
@@ -2314,11 +2310,15 @@ export namespace SessionLoop {
       } catch (e) {
         SessionPromptState.beginTermination(sessionID, abort, directory)
         SessionRuntimeContractStore.failConsumedWake(sessionID, e)
-        const executionCancelled = isExecutionCancellationError(e) || isExecutionCancellationError(abort.reason)
-        let terminalPublished = executionCancelled || SessionStatus.get(sessionID).type === "terminal"
-        if (!terminalPublished) {
+        if (!terminalPublished && !isExecutionCancellationError(e) && !isExecutionCancellationError(abort.reason)) {
           try {
-            terminalPublished = (await lifecycle.reenter({ directory, fn: () => publishTerminal(e) })) === true
+            if (!(await lifecycle.reenter({ directory, fn: () => publishTerminal(e) }))) {
+              log.error("session prompt terminal status could not re-enter released instance", {
+                sessionID,
+                directory,
+                error: e instanceof Error ? e.message : String(e),
+              })
+            }
           } catch (publicationError) {
             SessionRuntimeContractStore.failConsumedWake(sessionID, publicationError)
             log.error("session prompt terminal status publication failed during loop settlement", {
@@ -2330,13 +2330,6 @@ export namespace SessionLoop {
           }
         }
         rejectCallbacks(e)
-        if (terminalPublished !== true) {
-          log.error("session prompt terminal status could not re-enter released instance", {
-            sessionID,
-            directory,
-            error: e instanceof Error ? e.message : String(e),
-          })
-        }
       } finally {
         const s = state(directory)[sessionID]
         try {

@@ -1,5 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Bus } from "../../src/bus"
+import { ensureTaskMessageProtocolBridge } from "../../src/orchestrator/protocol/message-bridge"
+import { ProtocolStore } from "../../src/protocol/store"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
@@ -18,6 +21,7 @@ import { ToolRegistry } from "../../src/tool/registry"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { timelineMessageOrderKey } from "../../src/timeline/order"
+import { withStreamActivity } from "../../src/util/stream-activity"
 import { ProjectGitLock } from "../../src/worktree/git-lock"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { resetDatabase } from "../fixture/db"
@@ -97,6 +101,114 @@ async function retryInput() {
   return { sessionID, input }
 }
 
+for (const transient of [true, false]) {
+  test(`a ${transient ? "transient" : "persistent"} terminal delivery failure settles before releasing the prompt owner`, async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider()
+    const ref = { providerID: "loop-terminal", modelID: "session-prompt-owner-model" }
+    const release = setInterval(() => {
+      for (const request of provider.promptRequests()) request.release()
+    }, 25)
+    try {
+      await configurePermissionProject(project.path, ref, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          ensureTaskMessageProtocolBridge()
+          const session = await Session.create({ kind: "assistant", title: "Terminal delivery" })
+          const sessionID = session.id
+          const failure = new Error("Interrupted settlement")
+          const terminal = { type: "terminal", reason: "error", error: failure.message } as const
+          const delivered: SessionStatus.Info[] = []
+          const order: string[] = []
+          const started = Promise.withResolvers<void>()
+          let firstID: string | undefined
+          let owner: AbortSignal | undefined
+          const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
+            if (properties.sessionID !== sessionID) return
+            if (properties.status.type === "streaming") {
+              owner = SessionPrompt.promptOwner(sessionID)
+              firstID = properties.inputMessageID
+              started.resolve()
+            }
+            if (properties.status.type === "idle") throw failure
+            if (properties.status.type !== "terminal") return
+            await Bun.sleep(10)
+            delivered.push(properties.status)
+            if (owner && SessionPrompt.promptOwner(sessionID) === owner) order.push("owned")
+            if (!transient || delivered.length === 1) throw new Error("Subscriber failed")
+          })
+          try {
+            const reply = SessionPrompt.prompt({
+              sessionID, author: "user", agent: "chat", model: ref,
+              parts: [{ type: "text", text: "Verify the delivery boundary." }],
+            })
+            await Promise.race([started.promise, reply])
+            const finish = SessionPrompt.waitForFinish(sessionID, project.path).then(() => order.push("finished"))
+            await Promise.all([reply, finish])
+            expect(order).toEqual(["owned", "owned", "finished"])
+            expect(delivered).toEqual([terminal, terminal])
+            expect(SessionStatus.get(sessionID)).toEqual(transient ? terminal : { type: "idle" })
+            expect(ProtocolStore.latestSessionOccurrenceEvent(sessionID, SessionStatus.Event.Status.type, firstID!)?.payload)
+              .toMatchObject({ inputMessageID: firstID, status: terminal })
+            expect(provider.promptRequests().map((request) => request.body)).toMatchObject([{ model: ref.modelID, stream: true }])
+          } finally {
+            unsubscribe()
+            await SessionPromptState.release(sessionID, project.path)
+          }
+        },
+      })
+    } finally {
+      clearInterval(release)
+      provider.server.stop(true)
+    }
+  }, 120_000)
+}
+
+test("late delivery rechecks retention when the owner released during dispatch", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      SessionStatus.pruneSettledSessions(0)
+      for (const mode of ["retry", "terminal-failure", "late-monitor"]) {
+        const failed = mode === "terminal-failure"
+        const { sessionID, input } = await retryInput()
+        const owner = SessionPromptState.start(sessionID, project.path)!
+        SessionStatus.beginExecutionOccurrence(sessionID, input.id, owner)
+        await SessionStatus.set(sessionID, { type: "streaming" }, { promptGenerationOwner: owner })
+        const release = Promise.withResolvers<void>()
+        const monitor = mode === "late-monitor" ? withStreamActivity({ idleMs: 60_000, label: mode }) : undefined
+        const unregister = monitor && SessionStatus.registerActivityMonitor(sessionID, monitor)
+        const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
+          if (properties.sessionID !== sessionID) return
+          await release.promise
+          if (failed) throw new Error("Late interruption")
+        })
+        try {
+          const next = failed
+            ? { type: "terminal", reason: "error" } as const
+            : { type: "retry", attempt: 1, message: "retry", next: Date.now() + 100 } as const
+          const pending = SessionStatus.set(sessionID, next, { promptGenerationOwner: owner })
+          await SessionPromptState.finish(sessionID, owner, project.path)
+          release.resolve()
+          if (failed) await expect(pending).rejects.toThrow("Late interruption")
+          else await pending
+          expect(SessionStatus.get(sessionID)).toEqual({ type: "idle" })
+          unregister?.()
+          expect(SessionStatus.pruneSettledSessions(0)).toBe(1)
+        } finally {
+          unregister?.()
+          monitor?.dispose()
+          release.resolve()
+          unsubscribe()
+          await SessionPromptState.release(sessionID, project.path)
+        }
+      }
+    },
+  })
+}, 60_000)
+
 test("late publication failure belongs to the generation that issued it", async () => {
   await using project = await memoryProject("late-status-publication")
   await Instance.provide({
@@ -121,7 +233,10 @@ test("late publication failure belongs to the generation that issued it", async 
         const late = publish(first).catch((error) => error)
         await entered.promise
         unsubscribe()
+        const settled = SessionStatus.waitForExecutionSettlement({ sessionID, inputMessageID: input.id, owner: first })
         await SessionPromptState.finish(sessionID, first, project.path)
+        await settled
+        expect(SessionStatus.getExecution(sessionID, input.id)).toEqual({ type: "idle" })
         const next = SessionPromptState.start(sessionID, project.path)!
         await publish(next)
         release.resolve()
