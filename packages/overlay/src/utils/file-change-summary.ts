@@ -120,6 +120,7 @@ function normalRelation(
     return "non_normal_step"
   if (!equalBatch(first, last)) return "changed_input_batch"
   let priorCompletion: number | undefined
+  let interveningTool = false
   for (const fact of timeline.slice(a, b + 1)) {
     if (
       fact.role !== "assistant" ||
@@ -138,10 +139,6 @@ function normalRelation(
     if (fact.toolParts.length !== 1) return "ambiguous_tool_step"
     const tool = fact.toolParts[0]
     if (
-      tool.tool !== "edit" && tool.tool !== "apply_patch" && tool.tool !== "read" &&
-      !(startsWithCreation && fact.id === left.messageID && tool.tool === "write")
-    ) return "non_normal_step"
-    if (
       tool.status !== "completed" ||
       typeof tool.start !== "number" ||
       typeof tool.end !== "number" ||
@@ -156,9 +153,17 @@ function normalRelation(
     const endpointPart = fact.id === left.messageID ? left : fact.id === right.messageID ? right : undefined
     if (endpointPart && (tool.start !== endpointPart.state?.time?.start || tool.end !== endpointPart.state?.time?.end))
       return "non_normal_step"
+    if (
+      tool.tool !== "edit" && tool.tool !== "apply_patch" && tool.tool !== "read" &&
+      !(startsWithCreation && fact.id === left.messageID && tool.tool === "write")
+    ) {
+      if (endpointPart || !text(tool.tool)) return "non_normal_step"
+      // Keep checking the rest of the interval before describing it as ordered.
+      interveningTool = true
+    }
     priorCompletion = fact.completed
   }
-  return undefined
+  return interveningTool ? "intervening_tool" : undefined
 }
 export function reduceToolFileChangeGroups(
   inputs: readonly FileChangeInput[],

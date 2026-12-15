@@ -42,6 +42,7 @@ export type FileChangeIncompleteReason =
   | "missing_message_facts"
   | "ambiguous_tool_step"
   | "non_normal_step"
+  | "intervening_tool"
   | "changed_input_batch"
   | "endpoint_discontinuity"
   | "unsupported_lifecycle"

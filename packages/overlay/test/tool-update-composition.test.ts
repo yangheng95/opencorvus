@@ -246,6 +246,44 @@ test("creation and multiple updates retain their complete interval across a norm
     .toEqual([first.partID, middle.partID, last.partID])
 })
 
+for (const tool of ["bash", "run_script"]) {
+  test(`a completed ${tool} between edits preserves each receipt and explains separate comparisons`, () => {
+    const first = step(1, "apply_patch", "", "draft\n", { creation: true })
+    const command = step(2, "edit", "", "").fact
+    const read = step(3, "edit", "", "").fact
+    const last = step(4, "apply_patch", "draft\n", "final\n")
+    const facts = [
+      first.fact,
+      { ...command, toolParts: [{ ...command.toolParts![0], tool }] },
+      { ...read, toolParts: [{ ...read.toolParts![0], tool: "read" }] },
+      last.fact,
+    ]
+    const [group] = reduceToolFileChangeGroups([last.input, first.input], facts, directory)
+    expect(group.changes[0]).toMatchObject({
+      status: "added",
+      evidence: {
+        kind: "incomplete",
+        reason: "intervening_tool",
+        receipts: [{ partID: first.partID }, { partID: last.partID }],
+      },
+    })
+  })
+}
+
+test("an intervening command retains a later step's specific ordering error", () => {
+  const first = step(1, "edit", "a\n", "b\n")
+  const command = step(2, "edit", "", "").fact
+  const last = step(3, "edit", "b\n", "c\n")
+  const tool = last.fact.toolParts![0]
+  const facts = [
+    first.fact,
+    { ...command, toolParts: [{ ...command.toolParts![0], tool: "bash" }] },
+    { ...last.fact, toolParts: [tool, { ...tool, id: "other-tool", tool: "read" }] },
+  ]
+  const [group] = reduceToolFileChangeGroups([first.input, last.input], facts, directory)
+  expect(group.changes[0].evidence).toMatchObject({ kind: "incomplete", reason: "ambiguous_tool_step" })
+})
+
 test("a created file edited to empty retains a complete zero-line creation", () => {
   const first = step(1, "write", "", "temporary\n", { creation: true })
   const last = step(2, "edit", "temporary\n", "")

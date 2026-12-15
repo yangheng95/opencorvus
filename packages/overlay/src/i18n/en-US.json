@@ -1780,6 +1780,7 @@
   "diff.incomplete.ambiguous_tool_step": "These operations share a step without a verified order. Inspect their individual tool results.",
   "diff.incomplete.non_normal_step": "The execution did not provide a complete sequence for combining these edits. Inspect their individual tool results.",
   "diff.incomplete.changed_input_batch": "These edits belong to separate requests. Inspect their individual tool results.",
+  "diff.incomplete.intervening_tool": "Another tool ran between edits. Its effect on this file is unknown, so review each edit separately.",
   "diff.incomplete.endpoint_discontinuity": "The recorded edits do not form a continuous before-and-after comparison.",
   "diff.incomplete.unsupported_lifecycle": "These creation, deletion, move, or unverified operations do not form a continuous creation or update comparison. Inspect their individual tool results.",
   "diff.incomplete.conflicting_receipt": "The recorded results disagree for this change. Inspect the original tool results.",
@@ -1934,6 +1935,7 @@
   "files.none_loaded": "No file changes in the loaded messages.",
   "files.review_to_load": "Open to load",
   "files.separate_requests": "Separate requests",
+  "files.intervening_tool": "Another tool ran",
   "files.individual_edit_count": {
     "one": "{{count}} edit",
     "other": "{{count}} edits"

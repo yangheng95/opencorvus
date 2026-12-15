@@ -1643,7 +1643,10 @@ Session/actor, exact endpoint lineage and completed normal step controls with
 unique completed Tool membership. Message placement and clocks do not establish
 mutation causality. Missing/deferred/control/error/changed-batch or unsupported
 lifecycle evidence remains explicitly incomplete; a single actual completed Tool
-comparison remains separately inspectable. The individual-edit view presents the
+comparison remains separately inspectable. A completed intervening tool outside
+the supported comparison sequence has its own explanation when the full interval
+otherwise passes step validation. Its execution alone proves neither a file
+change nor continuity. The individual-edit view presents the
 aggregate's original localized incomplete reason before its reading guidance;
 opening complete individual comparisons does not erase that aggregate reason.
 The conversation file summary carries that same evidence into each file row,

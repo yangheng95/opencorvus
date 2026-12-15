@@ -34,6 +34,7 @@ function fileRowDetail(row: ArtifactFileRow, compact = false): string {
   const reason = row.evidence.reason
   if (reason === "deferred") return `${source} · ${t(compact ? "files.review_to_load" : "diff.deferred_changes")}`
   if (compact && reason === "changed_input_batch") return `${source} · ${t("files.separate_requests")}`
+  if (compact && reason === "intervening_tool") return `${source} · ${t("files.intervening_tool")}`
   return `${source} · ${t(`diff.incomplete.${reason}`)}`
 }
 
