@@ -16,16 +16,21 @@ afterEach(resetMemoryDatabase)
 test("post-compaction shell delivery follows live and persisted observations across a project reopen", async () => {
   await using project = await memoryDirectory()
   const model = { providerID: "local-shell-restore", modelID: "session-prompt-owner-model" }
+  const open = { id: "open", name: "bash", arguments: {
+    command: "echo ready", description: "Open the developer shell", shell_id: "dev",
+  } }
+  const calls = [open]
   const provider = startControlledStreamingProvider({
     autoRelease: true,
-    promptToolCalls: [{ id: "open", name: "bash", arguments: {
-      command: "echo ready", description: "Open the developer shell", shell_id: "dev",
-    } }],
+    promptToolCalls: calls,
     promptDeltas: [{ content: "The developer guide uses shell_id=example and process_id=bg_sample as examples." }],
   })
-  const submit = (id: string, text: string) => SessionHarnessDriver.open(id).submit({
-    type: "user_turn", text, agent: "coding", model, wait: true,
-  })
+  const submit = async (id: string, text: string) => {
+    const index = provider.promptRequests().length
+    await SessionHarnessDriver.open(id).submit({ type: "user_turn", text, agent: "coding", model, wait: true })
+    return provider.promptRequests()[index]!.body as { messages: { role: string; content: unknown }[] }
+  }
+  const requests: Awaited<ReturnType<typeof submit>>[] = []
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
     const id = await Instance.provide({ directory: project.path, fn: async () => {
@@ -38,12 +43,18 @@ test("post-compaction shell delivery follows live and persisted observations acr
       })
       if (fold.status !== "completed") throw new Error(`Compaction result: ${fold.status}`)
       expect(PersistentShellRegistry.list(sessionID).map(shell => shell.shellID)).toEqual(["dev"])
-      await submit(sessionID, "Continue the developer guide")
+      requests.push(await submit(sessionID, "Continue the developer guide"))
       return sessionID
     } })
     await Instance.disposeAll()
     await Instance.provide({ directory: project.path, fn: async () => {
-      await submit(id, "Which sessions are still usable?")
+      calls[provider.promptRequests().length] = { ...open, id: "reopen" }
+      requests.push(await submit(id, "Start a new shell under the same name"))
+      expect(PersistentShellRegistry.list(id).map(shell => shell.shellID)).toEqual(["dev"])
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      requests.push(await submit(id, "Which sessions are still usable?"))
       const updates = (await Session.messages({ sessionID: id })).flatMap(message =>
         message.parts.flatMap(part => {
           if (part.type !== "text") return []
@@ -54,10 +65,11 @@ test("post-compaction shell delivery follows live and persisted observations acr
       expect(updates.map(update => update.snapshot)).toMatchObject([
         { lostProcesses: [], lostShells: [], unmentionedLiveShells: ["dev"] },
         { lostProcesses: [], lostShells: ["dev"], unmentionedLiveShells: [] },
+        { lostProcesses: [], lostShells: ["dev"], unmentionedLiveShells: [] },
       ])
-      const requests = provider.promptRequests().slice(-2)
       for (const [index, update] of updates.entries()) {
-        expect(JSON.stringify(requests[index]!.body)).toContain(JSON.stringify(update.text).slice(1, -1))
+        const latest = requests[index]!.messages.findLast(message => message.role === "user")
+        expect(JSON.stringify(latest?.content)).toContain(JSON.stringify(update.text).slice(1, -1))
       }
     } })
   } finally {

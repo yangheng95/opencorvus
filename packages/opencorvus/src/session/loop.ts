@@ -992,21 +992,13 @@ export namespace SessionLoop {
                   liveSubagents,
                 })
                 if (handlesUpdate) {
-                  const alreadyAttached = lastUserWithParts.parts.some(
-                    (part) =>
-                      part.type === "text" &&
-                      SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata) === handlesUpdate.snapshot,
+                  pendingRuntimeContextParts.push(
+                    SessionRuntimeContext.buildEphemeralHandlesContextPart({
+                      sessionID: stepInput.sessionID,
+                      messageID: stepInput.lastUser.id,
+                      ...handlesUpdate,
+                    }),
                   )
-                  if (!alreadyAttached) {
-                    pendingRuntimeContextParts.push(
-                      SessionRuntimeContext.buildEphemeralHandlesContextPart({
-                        sessionID: stepInput.sessionID,
-                        messageID: stepInput.lastUser.id,
-                        snapshot: handlesUpdate.snapshot,
-                        text: handlesUpdate.text,
-                      }),
-                    )
-                  }
                 }
               }
               const turnMessages =

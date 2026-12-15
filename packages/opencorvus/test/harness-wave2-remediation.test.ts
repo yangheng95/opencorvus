@@ -617,7 +617,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     expect(coldRestartNotice!.text).toContain("bg_cold_lost")
     expect(coldRestartNotice!.text).toContain("shell:devshell")
 
-    // Once that exact snapshot part is attached to history, a subsequent turn produces undefined (zero duplicate churn).
+    // An earlier delivery retires those losses even when a different live handle needs attention.
     const nextUserID = Identifier.ascending("message")
     const withDeliveredPart = [
       ...historyWithPriorHandles,
@@ -633,13 +633,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         ],
       },
     ]
-    const deduplicated = SessionRuntimeContext.ephemeralHandlesUpdate({
-      messages: withDeliveredPart as any,
-      liveProcesses: [],
-      liveShells: [],
-      liveSubagents: [],
-    })
-    expect(deduplicated).toBeUndefined()
 
     // Simulate post-compaction summary that omitted an active live background process ID.
     const summaryID = Identifier.ascending("message")
@@ -667,12 +660,16 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       },
     ]
     const postCompactionNotice = SessionRuntimeContext.ephemeralHandlesUpdate({
-      messages: postCompactionMessages,
+      messages: [...withDeliveredPart, ...postCompactionMessages],
       liveProcesses: [{ id: "bg_still_alive", status: "running", command: "cargo test" }],
       liveShells: [],
       liveSubagents: [],
     })
-    expect(postCompactionNotice).toBeDefined()
+    expect(JSON.parse(postCompactionNotice!.snapshot)).toMatchObject({
+      lostProcesses: [],
+      lostShells: [],
+      unmentionedLiveProcesses: ["bg_still_alive"],
+    })
     expect(postCompactionNotice!.text).toContain("process_id=bg_still_alive")
   })
 

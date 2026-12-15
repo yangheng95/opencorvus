@@ -744,7 +744,6 @@ export namespace SessionRuntimeContext {
     const expectedProcesses = new Set<string>()
     const expectedShells = new Set<string>()
     const expectedRunningSubagents = new Set<string>()
-    let previousSnapshot: string | undefined
     let hasCompactionSummary = false
 
     for (const msg of input.messages) {
@@ -773,14 +772,19 @@ export namespace SessionRuntimeContext {
           } catch {
             continue
           }
-          previousSnapshot = snapshot
-          for (const [ids, target] of [
-            [observed?.unmentionedLiveProcesses, expectedProcesses],
-            [observed?.unmentionedLiveShells, expectedShells],
-            [observed?.unmentionedLiveSubagents, expectedRunningSubagents],
+          // Consume each reported loss at its position in the conversation.
+          // A later launch can reuse the same name and needs its own notice.
+          for (const [lost, live, target] of [
+            [observed?.lostProcesses, observed?.unmentionedLiveProcesses, expectedProcesses],
+            [observed?.lostShells, observed?.unmentionedLiveShells, expectedShells],
+            [observed?.lostSubagents, observed?.unmentionedLiveSubagents, expectedRunningSubagents],
           ] as const) {
-            if (!Array.isArray(ids)) continue
-            for (const id of ids) if (typeof id === "string") target.add(id)
+            if (Array.isArray(lost)) {
+              for (const id of lost) if (typeof id === "string") target.delete(id)
+            }
+            if (Array.isArray(live)) {
+              for (const id of live) if (typeof id === "string") target.add(id)
+            }
           }
           continue
         }
@@ -909,7 +913,6 @@ export namespace SessionRuntimeContext {
       unmentionedLiveShells: unmentionedLiveShells.map((s) => s.shellID).sort(),
       unmentionedLiveSubagents: unmentionedLiveSubagents.map((s) => s.sessionID).sort(),
     })
-    if (snapshot === previousSnapshot) return undefined
 
     const lines: string[] = ["<ephemeral_handles_update>"]
     if (lostProcesses.length > 0 || lostShells.length > 0 || lostSubagents.length > 0) {
