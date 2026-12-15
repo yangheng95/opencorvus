@@ -10,6 +10,7 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
+import { normalizeToolInput } from "./tool-input-norm"
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
 import { EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY, isHostRuntimeContextPart } from "./runtime-context-part"
 
@@ -825,46 +826,37 @@ export namespace SessionRuntimeContext {
             else if (snapshot.status === "exited" || snapshot.status === "stopped") expectedProcesses.delete(snapshot.id)
           }
         } else if (part.tool === "delegate_agent") {
-          const rawIn = (part.state.input ?? {}) as Record<string, unknown>
-          const action = typeof rawIn.action === "string" ? rawIn.action : "spawn"
-          const childID = typeof meta.childSessionID === "string" ? meta.childSessionID : undefined
-          if ((action === "spawn" || action === "resume") && meta.background === true && childID) {
-            expectedRunningSubagents.add(childID)
-          } else if (action === "cancel" || action === "discard" || action === "apply") {
-            if (childID) expectedRunningSubagents.delete(childID)
-            if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
-          } else if (action === "wait") {
-            if (meta.allSettled === true) {
-              if (childID) expectedRunningSubagents.delete(childID)
-              if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
-              if (Array.isArray(rawIn.session_ids)) {
-                for (const id of rawIn.session_ids) {
-                  if (typeof id === "string") expectedRunningSubagents.delete(id)
-                }
-              }
-            } else if (childID && meta.timedOut !== true) {
-              expectedRunningSubagents.delete(childID)
-            }
-            if (typeof part.state.output === "string" && part.state.output.startsWith("{")) {
-              try {
-                const parsed = JSON.parse(part.state.output) as {
-                  kind?: unknown
-                  session_id?: unknown
-                  subagents?: Array<{ sessionID?: unknown; status?: unknown }>
-                }
-                if (parsed.kind === "terminal_success" && typeof parsed.session_id === "string") {
-                  expectedRunningSubagents.delete(parsed.session_id)
-                }
-                if (Array.isArray(parsed.subagents)) {
-                  for (const snap of parsed.subagents) {
-                    if (typeof snap?.sessionID === "string" && snap.status !== "running") {
-                      expectedRunningSubagents.delete(snap.sessionID)
-                    }
-                  }
-                }
-              } catch {
-                // Non-JSON output preserves metadata-driven reconciliation.
-              }
+          // Only background launches return a live single-child receipt.
+          if (typeof meta.childSessionID === "string") {
+            if (meta.background === true) expectedRunningSubagents.add(meta.childSessionID)
+            else expectedRunningSubagents.delete(meta.childSessionID)
+            continue
+          }
+          const parsed = normalizeToolInput(part.state.input)
+          if (!parsed.ok) continue
+          const request = parsed.value
+          if (request.action === "wait" && meta.allSettled === true) {
+            const ids = Array.isArray(request.session_ids) ? request.session_ids : [request.session_id]
+            for (const id of ids) if (typeof id === "string") expectedRunningSubagents.delete(id)
+            continue
+          }
+          if (request.action !== "list" && request.action !== "wait") continue
+          if (meta.truncated === true) continue
+          let receipt: { kind?: unknown; subagents?: unknown }
+          try {
+            receipt = JSON.parse(part.state.output)
+          } catch {
+            continue
+          }
+          if (receipt?.kind !== (request.action === "list" ? "subagent_list" : "wait_pending")) continue
+          if (!Array.isArray(receipt.subagents)) continue
+          // A retained observation can outlive the launch. Lists are bounded,
+          // so only the children named by this receipt change state.
+          for (const run of receipt.subagents) {
+            if (typeof run?.sessionID !== "string") continue
+            if (run.status === "running") expectedRunningSubagents.add(run.sessionID)
+            else if (run.status === "completed" || run.status === "error" || run.status === "aborted") {
+              expectedRunningSubagents.delete(run.sessionID)
             }
           }
         }

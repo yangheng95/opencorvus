@@ -722,6 +722,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           spawnPart("call_sub_2", "ses_waited_single", 1013),
           spawnPart("call_sub_3", "ses_waited_partial", 1015),
           spawnPart("call_sub_4", "ses_interrupted_on_restart", 1017),
+          spawnPart("call_sub_5", "ses_cancelled_in_list", 1019),
           {
             id: Identifier.ascending("part"),
             sessionID,
@@ -765,6 +766,20 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
               title: "Subagents running (1/2)",
               metadata: { parentSessionID: sessionID, agent: "chat", allSettled: false, timedOut: true },
               time: { start: 1026, end: 1035 },
+            },
+          },
+          {
+            ...spawnPart("call_list", "ses_cancelled_in_list", 1036),
+            state: {
+              status: "completed",
+              input: { action: "list" },
+              output: JSON.stringify({
+                kind: "subagent_list", count: 1,
+                subagents: [{ sessionID: "ses_cancelled_in_list", agent: "chat", status: "aborted" }],
+              }),
+              title: "Subagents (1)",
+              metadata: { parentSessionID: sessionID, agent: "chat", count: 1 },
+              time: { start: 1036, end: 1037 },
             },
           },
         ],

@@ -251,20 +251,26 @@ test("older live and settled children keep their exact status beyond the recent 
         parts: [{ id: Identifier.ascending("part"), sessionID: parentID, messageID: inputID, type: "text", text: "Review both receipts." }],
       })
       const parts: Message.ToolPart[] = []
-      const launch = async (instruction: string) => {
+      const record = async (input: Parameters<typeof delegate.execute>[0]) => {
         const callID = Identifier.ascending("call")
-        const input = { instruction, background: true }
         const receipt = await delegate.execute(input, { ...makeDelegateCtx(parentID, directory, model, callID), messageID })
         parts.push({
           id: Identifier.ascending("part"), sessionID: parentID, messageID, callID, type: "tool", tool: "delegate_agent",
           state: { status: "completed", input, output: receipt.output, title: receipt.title, metadata: receipt.metadata, time: { start, end: Date.now() } },
         })
-        return JSON.parse(receipt.output).session_id as string
+        return JSON.parse(receipt.output)
       }
-      const running = await launch("Review the train ticket.")
+      const running: string = (await record({ instruction: "Review the train ticket.", background: true })).session_id
       const activeRequest = await request(0)
-      const cancelled = await launch("Review the hotel bill.")
+      const cancelled: string = (await record({ instruction: "Review the hotel bill.", background: true })).session_id
       await request(1)
+      const listed = await record({ action: "list" })
+      const pending = await record({ action: "wait", session_ids: [running, cancelled], wait_ms: 0 })
+      expect([listed.kind, pending.kind]).toEqual(["subagent_list", "wait_pending"])
+      for (const receipt of [listed, pending]) {
+        expect(receipt.subagents.map((run: { sessionID: string; status: string }) => [run.sessionID, run.status]).sort())
+          .toEqual([[running, "running"], [cancelled, "running"]].sort())
+      }
       await Session.persistMessage({
         info: {
           id: messageID, sessionID: parentID, role: "assistant", author: "coding", agent: "coding",
@@ -308,11 +314,16 @@ test("older live and settled children keep their exact status beyond the recent 
       const observed = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running, cancelled] })
       expect(observed.snapshots.map((run) => run.status)).toEqual(["completed", "aborted"])
       const history = await Session.messages({ sessionID: parentID })
-      const update = SessionRuntimeContext.ephemeralHandlesUpdate({
-        messages: history.slice(0, 2), liveProcesses: [], liveShells: [],
-        resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(parentID, ids),
-      })
-      expect(JSON.parse(update!.snapshot).lostSubagents).toEqual([cancelled])
+      const lostFrom = (action: "spawn" | "list" | "wait") => {
+        const turn = history[1]!
+        const parts = turn.parts.filter((p) => p.type === "tool" && ((p.state.input as { action?: string }).action ?? "spawn") === action)
+        const update = SessionRuntimeContext.ephemeralHandlesUpdate({
+          messages: [{ ...turn, parts }], liveProcesses: [], liveShells: [],
+          resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(parentID, ids),
+        })
+        return update && JSON.parse(update.snapshot).lostSubagents
+      }
+      expect([lostFrom("spawn"), lostFrom("list"), lostFrom("wait")]).toEqual([[cancelled], [cancelled], [cancelled]])
     } })
   } finally {
     for (const pending of provider.requests) pending.release()
