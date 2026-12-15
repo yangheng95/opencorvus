@@ -438,8 +438,9 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
             handle.append(`line-${i}\n`)
             handle.markExited(0)
           }
-          expect(BackgroundProcessRegistry.find("ses_r10_bg_0", "bg_r10_0")).toBeUndefined()
-          expect(BackgroundProcessRegistry.find(`ses_r10_bg_${total - 1}`, `bg_r10_${total - 1}`)).toBeDefined()
+          const kept = Array.from({ length: total }, (_, i) => BackgroundProcessRegistry.list(`ses_r10_bg_${i}`))
+            .flat().map(item => item.id)
+          expect(kept).toEqual(Array.from({ length: BackgroundProcessRegistry.MAX_TOTAL_ENTRIES }, (_, i) => `bg_r10_${i + 12}`))
 
           // 2. Chunked ring buffer handles >512 KiB multi-chunk UTF-8 + emoji without splitting surrogate pairs.
           const sessionID = "ses_r10_ring"
@@ -469,9 +470,8 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
           expect(page1!.snapshot.retainedBytes).toBeGreaterThan(500_000)
           expect(page1!.snapshot.droppedBytes).toBeGreaterThan(80_000)
           expect(page1!.snapshot.outputBytes).toBe(chunkCount * Buffer.byteLength(chunk, "utf8"))
-          // Ensure page boundary did not leave a lone high surrogate at end of output.
-          const lastCode = page1!.output.charCodeAt(page1!.output.length - 1)
-          expect(lastCode >= 0xd800 && lastCode <= 0xdbff).toBe(false)
+          expect(page1!.output).toBe("A".repeat(4094))
+          expect(page1!.nextCursor).toBe((chunkCount - 128) * 4096 + 4094)
 
           const tail = await BackgroundProcessRegistry.stop({
             sessionID,

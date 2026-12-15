@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer"
 import { StringDecoder } from "node:string_decoder"
 import { decodeUtf8Prefix, splitsSurrogatePair } from "@/util/utf8"
+import { MAX_RETAINED_SHELL_OUTPUT_CHARS } from "./process-output"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import {
   LIVE_OUTPUT_PREVIEW_BYTES,
@@ -8,8 +9,6 @@ import {
   OUTPUT_TRUNCATION_MARKER,
   liveOutputPreview,
 } from "@/tool/live-metadata-sink"
-
-export const MAX_RETAINED_SHELL_OUTPUT_CHARS = 512 * 1024
 
 const MAX_METADATA_LENGTH = 30_000
 export const SHELL_LIVE_PROGRESS_MIN_BYTES = 64 * 1_024

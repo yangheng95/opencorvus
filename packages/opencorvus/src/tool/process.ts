@@ -3,6 +3,7 @@ import z from "zod"
 import { Tool } from "./tool"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { PROCESS_WAIT_MAX_MS } from "@/shell/timeout"
+import { MAX_PROCESS_PAGE_CHARS, MIN_PROCESS_PAGE_CHARS } from "@/shell/process-output"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
 import { PersistentShellRegistry, type PersistentShellSnapshot } from "@/shell/persistent-shell"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -30,7 +31,7 @@ function livePollProgress(sessionID: string, args: unknown): string | undefined 
     if (entry) {
       if (entry.status !== "running") return
       // Include the absolute cursor even when the retained ring is full.
-      return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.retainedChars])
+      return JSON.stringify([entry.id, entry.startedAt, entry.output.end])
     }
     const shellEntry = PersistentShellRegistry.find(sessionID, processID)
     if (shellEntry?.busy) {
@@ -69,6 +70,7 @@ interface ProcessToolMetadata {
 }
 
 const waitMs = z.coerce.number().int().min(0).max(PROCESS_WAIT_MAX_MS).optional()
+const maxChars = z.coerce.number().int().min(MIN_PROCESS_PAGE_CHARS).max(MAX_PROCESS_PAGE_CHARS).optional()
 const followOutput =
   'Use action="output" with the process_id you want to follow. Pass the last next_cursor as cursor. ' +
   `At the end of the stream, wait_ms waits up to ${PROCESS_WAIT_MAX_MS} ms for new output.`
@@ -84,7 +86,7 @@ const ProcessParams = z.discriminatedUnion("action", [
       action: z.literal("output"),
       process_id: z.union([z.string().min(1), z.number().int().positive()]),
       cursor: z.coerce.number().int().nonnegative().optional(),
-      max_chars: z.coerce.number().int().min(256).max(65_536).optional(),
+      max_chars: maxChars,
       wait_ms: waitMs.describe(`Wait at the end of output (prefer 15000-${PROCESS_WAIT_MAX_MS} ms)`),
     })
     .strict(),
@@ -95,7 +97,7 @@ const ProcessParams = z.discriminatedUnion("action", [
       input: z.string().describe("UTF-8 stdin (include '\\n')"),
       eof: z.boolean().optional(),
       wait_ms: waitMs,
-      max_chars: z.coerce.number().int().min(256).max(65_536).optional(),
+      max_chars: maxChars,
     })
     .strict(),
   z

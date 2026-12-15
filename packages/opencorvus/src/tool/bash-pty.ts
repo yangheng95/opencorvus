@@ -5,10 +5,10 @@ import { Instance } from "@/project/instance"
 import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
+import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BASH_BACKGROUND_READINESS_MAX_MS, DEFAULT_BASH_BACKGROUND_LEASE_MS } from "@/shell/timeout"
-import { splitsSurrogatePair } from "@/util/utf8"
+import { ProcessOutput } from "@/shell/process-output"
 import type { Tool } from "./tool"
 import {
   createToolExecutionDeadline,
@@ -79,7 +79,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       : undefined
 
   let ptyBackgroundHandle: ReturnType<typeof BackgroundProcessRegistry.register> | undefined
-  let ptyPreHandoffOutput = ""
+  const processOutput = background || canYieldToBackground || outputObserver ? new ProcessOutput() : undefined
   let handedOffToBackground = false
   let ptyExited = false
   let ptyExitCode: number | null = null
@@ -91,22 +91,10 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   })
 
   const appendPty = (chunkText: string) => {
-    if (handedOffToBackground) {
-      ptyBackgroundHandle?.append(chunkText)
-      return
-    }
-    const text = liveOutput.append("stdout", Buffer.from(chunkText, "utf8"))
-    if (ptyBackgroundHandle) {
-      ptyBackgroundHandle.append(text)
-    } else if (canYieldToBackground || outputObserver) {
-      ptyPreHandoffOutput += text
-      if (ptyPreHandoffOutput.length > MAX_RETAINED_SHELL_OUTPUT_CHARS) {
-        let overflow = ptyPreHandoffOutput.length - MAX_RETAINED_SHELL_OUTPUT_CHARS
-        if (splitsSurrogatePair(ptyPreHandoffOutput, overflow)) overflow++
-        ptyPreHandoffOutput = ptyPreHandoffOutput.slice(overflow)
-      }
-    }
-    outputObserver?.({ stream: "stdout", chunk: text, output: ptyPreHandoffOutput })
+    const text = handedOffToBackground ? chunkText : liveOutput.append("stdout", Buffer.from(chunkText, "utf8"))
+    processOutput?.append(text)
+    if (handedOffToBackground) return
+    outputObserver?.({ stream: "stdout", chunk: text, output: processOutput!.text() })
     const metadata = liveOutput.takeProgress(description)
     if (metadata) ctx.metadata({ metadata })
   }
@@ -162,6 +150,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   const attachPtyToBackgroundRegistry = (targetID: string) => {
     const registration = BackgroundProcessRegistry.register({
       id: targetID,
+      output: processOutput,
       sessionID: ctx.sessionID,
       pid: ptyInfo.pid ?? null,
       command,
@@ -194,10 +183,6 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       },
     })
     ptyBackgroundHandle = registration
-    if (ptyPreHandoffOutput) {
-      registration.append(ptyPreHandoffOutput)
-      ptyPreHandoffOutput = ""
-    }
     const backgroundLease = leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
     let leaseTimer: ReturnType<typeof setTimeout> | undefined
     void ptyExitedPromise.then((code) => {
@@ -249,7 +234,6 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     const capturedBytes = liveOutput.outputBytes
     if (!ptyExited) {
       handedOffToBackground = true
-      ptyPreHandoffOutput = ""
       liveOutput.detach()
     }
     const metaLines = ptyExited
@@ -341,7 +325,6 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       const capturedResult = liveOutput.result
       const capturedBytes = liveOutput.outputBytes
       handedOffToBackground = true
-      ptyPreHandoffOutput = ""
       liveOutput.detach()
       const formatted = shellResultOutput(capturedResult, null, yieldMeta)
       return {

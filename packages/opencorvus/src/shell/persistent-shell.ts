@@ -5,7 +5,8 @@ import { StringDecoder } from "node:string_decoder"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { BASH_BACKGROUND_READINESS_MAX_MS, PROCESS_WAIT_MAX_MS } from "./timeout"
-import type { BackgroundProcessSnapshot } from "./background-registry"
+import type { BackgroundProcessReadResult, BackgroundProcessSnapshot } from "./background-registry"
+import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ProcessOutput, type ProcessReadOptions } from "./process-output"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
 import { FifoPermitPool } from "@/util/queue"
@@ -16,9 +17,7 @@ const log = Log.create({ service: "persistent-shell" })
 
 const MAX_SHELLS_PER_SESSION = 8
 const MAX_TOTAL_SHELLS = 32
-const MAX_RETAINED_STREAM_CHARS = 512 * 1024
-const MAX_READ_CHARS = 64 * 1024
-const STREAM_TRIM_HIGH_WATER = MAX_RETAINED_STREAM_CHARS + 128 * 1024
+const STREAM_TRIM_HIGH_WATER = MAX_RETAINED_SHELL_OUTPUT_CHARS + 128 * 1024
 const DEFAULT_IDLE_LEASE_MS = 60 * 60 * 1_000
 const STANDALONE_STATE_KEY = "__standalone_persistent_shell_registry__"
 
@@ -66,14 +65,6 @@ export interface PersistentShellExecuteResult {
   readonly nextCursor: number
 }
 
-export interface PersistentShellReadResult {
-  readonly snapshot: BackgroundProcessSnapshot
-  readonly output: string
-  readonly nextCursor: number
-  readonly hasMore: boolean
-  readonly truncated: boolean
-}
-
 export interface PersistentShellSpawnInput {
   readonly shell: string
   readonly cwd: string
@@ -117,13 +108,7 @@ interface ManagedPersistentShell {
   closed: boolean
   lastExitCode: number | null
   lastCommand: string
-  chunks: Array<{ text: string; byteLength: number }>
-  headIndex: number
-  retainedChars: number
-  retainedBytes: number
-  bufferStartCursor: number
-  droppedBytes: number
-  waiters: Set<() => void>
+  readonly output: ProcessOutput
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
   disposing?: Promise<void>
@@ -279,116 +264,6 @@ function shellKey(sessionID: string, shellID: string): string {
   return `${sessionID}\0${shellID}`
 }
 
-function notifyShellWaiters(entry: ManagedPersistentShell): void {
-  if (entry.waiters.size === 0) return
-  const pending = [...entry.waiters]
-  entry.waiters.clear()
-  for (const resolve of pending) resolve()
-}
-
-function charCodeAtShellRing(entry: ManagedPersistentShell, offset: number): number {
-  if (offset < 0 || offset >= entry.retainedChars) return Number.NaN
-  let pos = 0
-  for (let i = entry.headIndex; i < entry.chunks.length; i++) {
-    const text = entry.chunks[i]!.text
-    const next = pos + text.length
-    if (offset < next) return text.charCodeAt(offset - pos)
-    pos = next
-  }
-  return Number.NaN
-}
-
-function splitsSurrogatePairAtShellRing(entry: ManagedPersistentShell, offset: number): boolean {
-  if (offset <= 0 || offset >= entry.retainedChars) return false
-  const prev = charCodeAtShellRing(entry, offset - 1)
-  const curr = charCodeAtShellRing(entry, offset)
-  return prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff
-}
-
-function sliceShellRingBuffer(entry: ManagedPersistentShell, start: number, end: number): string {
-  const clampedStart = Math.max(0, Math.min(start, entry.retainedChars))
-  const clampedEnd = Math.max(clampedStart, Math.min(end, entry.retainedChars))
-  if (clampedStart >= clampedEnd) return ""
-  const parts: string[] = []
-  let pos = 0
-  for (let i = entry.headIndex; i < entry.chunks.length && pos < clampedEnd; i++) {
-    const text = entry.chunks[i]!.text
-    const next = pos + text.length
-    if (next > clampedStart) {
-      const localStart = Math.max(0, clampedStart - pos)
-      const localEnd = Math.min(text.length, clampedEnd - pos)
-      parts.push(localStart === 0 && localEnd === text.length ? text : text.slice(localStart, localEnd))
-    }
-    pos = next
-  }
-  return parts.length === 1 ? parts[0]! : parts.join("")
-}
-
-function appendShellRingBuffer(entry: ManagedPersistentShell, text: string): void {
-  if (!text) return
-  const addedBytes = Buffer.byteLength(text, "utf8")
-  entry.chunks.push({ text, byteLength: addedBytes })
-  entry.retainedChars += text.length
-  entry.retainedBytes += addedBytes
-  if (entry.retainedChars > MAX_RETAINED_STREAM_CHARS) {
-    let overflow = entry.retainedChars - MAX_RETAINED_STREAM_CHARS
-    while (overflow > 0 && entry.headIndex < entry.chunks.length) {
-      const head = entry.chunks[entry.headIndex]!
-      if (head.text.length <= overflow) {
-        overflow -= head.text.length
-        entry.retainedChars -= head.text.length
-        entry.retainedBytes = Math.max(0, entry.retainedBytes - head.byteLength)
-        entry.droppedBytes += head.byteLength
-        entry.bufferStartCursor += head.text.length
-        entry.headIndex += 1
-        continue
-      }
-      let cut = overflow
-      if (splitsSurrogatePair(head.text, cut)) cut += 1
-      if (cut >= head.text.length) {
-        entry.retainedChars -= head.text.length
-        entry.retainedBytes = Math.max(0, entry.retainedBytes - head.byteLength)
-        entry.droppedBytes += head.byteLength
-        entry.bufferStartCursor += head.text.length
-        entry.headIndex += 1
-        break
-      }
-      const droppedBytesDelta = Buffer.byteLength(head.text.slice(0, cut), "utf8")
-      head.text = head.text.slice(cut)
-      head.byteLength = Math.max(0, head.byteLength - droppedBytesDelta)
-      entry.retainedChars -= cut
-      entry.retainedBytes = Math.max(0, entry.retainedBytes - droppedBytesDelta)
-      entry.droppedBytes += droppedBytesDelta
-      entry.bufferStartCursor += cut
-      break
-    }
-    if (entry.headIndex < entry.chunks.length) {
-      const nextHead = entry.chunks[entry.headIndex]!
-      if (nextHead.text.length > 0) {
-        const firstCode = nextHead.text.charCodeAt(0)
-        if (firstCode >= 0xdc00 && firstCode <= 0xdfff) {
-          const orphanBytes = Buffer.byteLength(nextHead.text[0]!, "utf8")
-          if (nextHead.text.length === 1) {
-            entry.headIndex += 1
-          } else {
-            nextHead.text = nextHead.text.slice(1)
-            nextHead.byteLength = Math.max(0, nextHead.byteLength - orphanBytes)
-          }
-          entry.retainedChars -= 1
-          entry.retainedBytes = Math.max(0, entry.retainedBytes - orphanBytes)
-          entry.droppedBytes += orphanBytes
-          entry.bufferStartCursor += 1
-        }
-      }
-    }
-    if (entry.headIndex >= 64 && entry.headIndex * 2 >= entry.chunks.length) {
-      entry.chunks = entry.chunks.slice(entry.headIndex)
-      entry.headIndex = 0
-    }
-  }
-  notifyShellWaiters(entry)
-}
-
 function toShellProcessSnapshot(entry: ManagedPersistentShell): BackgroundProcessSnapshot {
   return {
     id: `shell:${entry.shellID}`,
@@ -402,9 +277,9 @@ function toShellProcessSnapshot(entry: ManagedPersistentShell): BackgroundProces
     exitCode: entry.busy ? null : entry.lastExitCode,
     startedAt: entry.createdAt,
     endedAt: entry.busy ? null : entry.lastUsedAt,
-    outputBytes: entry.droppedBytes + entry.retainedBytes,
-    retainedBytes: entry.retainedBytes,
-    droppedBytes: entry.droppedBytes,
+    outputBytes: entry.output.outputBytes,
+    retainedBytes: entry.output.retainedBytes,
+    droppedBytes: entry.output.droppedBytes,
     canAcceptInput: !entry.closed && !entry.busy,
   }
 }
@@ -420,7 +295,7 @@ async function destroyShellEntry(
   if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
   if (entry.disposing) return entry.disposing
   entry.closed = true
-  notifyShellWaiters(entry)
+  entry.output.notify()
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
     entry.idleTimer = undefined
@@ -637,13 +512,7 @@ async function startPersistentShell(
     closed: false,
     lastExitCode: null,
     lastCommand: "",
-    chunks: [],
-    headIndex: 0,
-    retainedChars: 0,
-    retainedBytes: 0,
-    bufferStartCursor: 0,
-    droppedBytes: 0,
-    waiters: new Set(),
+    output: new ProcessOutput(),
   }
 
   const stdoutDecoder = new StringDecoder("utf8")
@@ -752,7 +621,7 @@ function startFrameOnEntry(
 
   const emitCleanDelta = (stream: "stdout" | "stderr", delta: string) => {
     if (!delta) return
-    appendShellRingBuffer(entry, delta)
+    entry.output.append(delta)
     activeOutputObserver?.(stream, delta)
   }
 
@@ -779,8 +648,8 @@ function startFrameOnEntry(
     body: string,
     droppedBytes: number,
   ): { body: string; droppedBytes: number } => {
-    if (body.length <= MAX_RETAINED_STREAM_CHARS) return { body, droppedBytes }
-    let overflow = body.length - MAX_RETAINED_STREAM_CHARS
+    if (body.length <= MAX_RETAINED_SHELL_OUTPUT_CHARS) return { body, droppedBytes }
+    let overflow = body.length - MAX_RETAINED_SHELL_OUTPUT_CHARS
     if (splitsSurrogatePair(body, overflow)) overflow++
     return {
       body: body.slice(overflow),
@@ -789,9 +658,9 @@ function startFrameOnEntry(
   }
 
   const trimBoundedBuffer = (stream: "stdout" | "stderr", force = false) => {
-    const threshold = force ? MAX_RETAINED_STREAM_CHARS : STREAM_TRIM_HIGH_WATER
+    const threshold = force ? MAX_RETAINED_SHELL_OUTPUT_CHARS : STREAM_TRIM_HIGH_WATER
     if (stream === "stdout" && !stdoutDone && stdoutBuf.length > threshold) {
-      let overflow = stdoutBuf.length - MAX_RETAINED_STREAM_CHARS
+      let overflow = stdoutBuf.length - MAX_RETAINED_SHELL_OUTPUT_CHARS
       if (splitsSurrogatePair(stdoutBuf, overflow)) overflow++
       stdoutDroppedBytes += Buffer.byteLength(stdoutBuf.slice(0, overflow), "utf8")
       stdoutBuf = stdoutBuf.slice(overflow)
@@ -799,7 +668,7 @@ function startFrameOnEntry(
       if (stdoutEmittedCursor < stdoutBufStart) stdoutEmittedCursor = stdoutBufStart
       if (stdoutScanCursor < stdoutBufStart) stdoutScanCursor = stdoutBufStart
     } else if (stream === "stderr" && !stderrDone && stderrBuf.length > threshold) {
-      let overflow = stderrBuf.length - MAX_RETAINED_STREAM_CHARS
+      let overflow = stderrBuf.length - MAX_RETAINED_SHELL_OUTPUT_CHARS
       if (splitsSurrogatePair(stderrBuf, overflow)) overflow++
       stderrDroppedBytes += Buffer.byteLength(stderrBuf.slice(0, overflow), "utf8")
       stderrBuf = stderrBuf.slice(overflow)
@@ -848,7 +717,7 @@ function startFrameOnEntry(
         ...worker,
         yielded: wasYield,
         backgrounded: true,
-        nextCursor: entry.bufferStartCursor + entry.retainedChars,
+        nextCursor: entry.output.end,
       })
     }
 
@@ -872,15 +741,11 @@ function startFrameOnEntry(
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
           }
-          const activeWaiters = entry.waiters.size
-          notifyShellWaiters(entry)
+          const activeWaiters = entry.output.activeWaiters
+          entry.output.notify()
           if (callerReturned) {
             if (!stop && input.onBackgroundSettled) {
-              const tailStart = Math.max(0, entry.retainedChars - 1600)
-              const adjustedStart = splitsSurrogatePairAtShellRing(entry, tailStart)
-                ? Math.max(0, tailStart - 1)
-                : tailStart
-              const outputTail = sliceShellRingBuffer(entry, adjustedStart, entry.retainedChars)
+              const outputTail = entry.output.notificationTail()
               const settledEvent: PersistentShellBackgroundSettledEvent = {
                 sessionID: entry.sessionID,
                 shellID: entry.shellID,
@@ -917,7 +782,7 @@ function startFrameOnEntry(
             stopped: stop,
             yielded: false,
             backgrounded: false,
-            nextCursor: entry.bufferStartCursor + entry.retainedChars,
+            nextCursor: entry.output.end,
           })
         } finally {
           resolveFrameDone()
@@ -1162,65 +1027,26 @@ function shellSnapshot(entry: ManagedPersistentShell): PersistentShellSnapshot {
     lastUsedAt: entry.lastUsedAt,
     commandCount: entry.commandCount,
     busy: entry.busy,
-    outputBytes: entry.droppedBytes + entry.retainedBytes,
-    bufferStartCursor: entry.bufferStartCursor,
-    retainedChars: entry.retainedChars,
+    outputBytes: entry.output.outputBytes,
+    bufferStartCursor: entry.output.start,
+    retainedChars: entry.output.end - entry.output.start,
     lastExitCode: entry.lastExitCode,
   }
 }
 
-async function readOutput(input: {
+async function readOutput(input: ProcessReadOptions & {
   sessionID: string
   shellID: string | number
-  cursor?: number
-  maxChars?: number
-  waitMs?: number
-  abort?: AbortSignal
-}): Promise<PersistentShellReadResult | undefined> {
+}): Promise<BackgroundProcessReadResult | undefined> {
   const entry = findEntry(input.sessionID, input.shellID, true)
-  if (!entry) return undefined
-  const requestedCursor = Math.max(0, input.cursor ?? 0)
-  const end = entry.bufferStartCursor + entry.retainedChars
-  if (requestedCursor > end) {
-    throw new RangeError(
-      `Persistent shell 'shell:${entry.shellID}' cursor ${requestedCursor} exceeds current output end ${end} (retained range ${entry.bufferStartCursor}–${end}).`,
-    )
-  }
-  const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, PROCESS_WAIT_MAX_MS))
-  if (waitMs > 0 && entry.busy && requestedCursor === end && !input.abort?.aborted) {
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer)
-        entry.waiters.delete(done)
-        input.abort?.removeEventListener("abort", done)
-        resolve()
-      }
-      const timer = setTimeout(done, waitMs)
-      timer.unref?.()
-      entry.waiters.add(done)
-      input.abort?.addEventListener("abort", done, { once: true })
-    })
-  }
-  return outputPage(entry, requestedCursor, input.maxChars)
+  if (!entry) return
+  const wait = entry.output.waitAtEnd(`Persistent shell 'shell:${entry.shellID}'`, entry.busy, input)
+  if (wait) await wait
+  return outputPage(entry, input.cursor ?? 0, input.maxChars)
 }
 
-function outputPage(entry: ManagedPersistentShell, requestedCursor: number, limit?: number): PersistentShellReadResult {
-  const effectiveStart = Math.max(requestedCursor, entry.bufferStartCursor)
-  const truncated = requestedCursor < entry.bufferStartCursor
-  let sliceStart = Math.max(0, effectiveStart - entry.bufferStartCursor)
-  if (splitsSurrogatePairAtShellRing(entry, sliceStart)) sliceStart--
-  const maxChars = Math.max(256, Math.min(limit ?? MAX_READ_CHARS, MAX_READ_CHARS))
-  let sliceEnd = Math.min(entry.retainedChars, sliceStart + maxChars)
-  if (splitsSurrogatePairAtShellRing(entry, sliceEnd)) sliceEnd--
-  const output = sliceShellRingBuffer(entry, sliceStart, sliceEnd)
-  const nextCursor = entry.bufferStartCursor + sliceStart + output.length
-  return {
-    snapshot: toShellProcessSnapshot(entry),
-    output,
-    nextCursor,
-    hasMore: nextCursor < entry.bufferStartCursor + entry.retainedChars,
-    truncated,
-  }
+function outputPage(entry: ManagedPersistentShell, cursor: number, limit?: number): BackgroundProcessReadResult {
+  return { snapshot: toShellProcessSnapshot(entry), ...entry.output.page(cursor, limit) }
 }
 
 async function writeInput(input: {
@@ -1231,7 +1057,7 @@ async function writeInput(input: {
   waitMs?: number
   maxChars?: number
   abort?: AbortSignal
-}): Promise<PersistentShellReadResult | undefined> {
+}): Promise<BackgroundProcessReadResult | undefined> {
   const entry = findEntry(input.sessionID, input.shellID)
   if (!entry) return undefined
   if (entry.busy) {
@@ -1240,12 +1066,12 @@ async function writeInput(input: {
     )
   }
   const s = registryState()
-  return new Promise<PersistentShellReadResult>((resolve, reject) => {
+  return new Promise<BackgroundProcessReadResult>((resolve, reject) => {
     void serializeKeyOperation(s, entry, async (abort) => {
       if (entry.closed) {
         throw new Error(`Persistent shell 'shell:${entry.shellID}' closed before input admission.`)
       }
-      const cursor = entry.bufferStartCursor + entry.retainedChars
+      const cursor = entry.output.end
       if (input.eof && input.data.trim().length === 0) {
         await destroyShellEntry(s, entry, "eof requested via process input")
         resolve(outputPage(entry, cursor, input.maxChars))

@@ -32,8 +32,8 @@ import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
-import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
-import { splitsSurrogatePair } from "@/util/utf8"
+import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
+import { ProcessOutput } from "@/shell/process-output"
 import {
   assertToolExecutionDurations,
   createToolExecutionDeadline,
@@ -736,7 +736,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         throw error
       })
 
-      let preHandoffOutput = ""
       let handedOffToBackground = false
       const liveOutput = new ShellOutputAccumulator()
       ctx.metadata({ metadata: liveOutput.metadata(params.description) })
@@ -746,30 +745,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           ? (ctx.extra.bashOutputObserver as BashOutputObserver)
           : undefined
 
-      let backgroundHandle: ReturnType<typeof BackgroundProcessRegistry.register> | undefined
+      const processOutput = params.background || canYieldToBackground || outputObserver ? new ProcessOutput() : undefined
       let backgroundProcessID: string | undefined
-      const appendBoundedPreHandoff = (text: string) => {
-        if (!text) return
-        preHandoffOutput += text
-        if (preHandoffOutput.length > MAX_RETAINED_SHELL_OUTPUT_CHARS) {
-          let overflow = preHandoffOutput.length - MAX_RETAINED_SHELL_OUTPUT_CHARS
-          if (splitsSurrogatePair(preHandoffOutput, overflow)) overflow++
-          preHandoffOutput = preHandoffOutput.slice(overflow)
-        }
-      }
       const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
         const text = liveOutput.append(stream, chunk)
-        if (handedOffToBackground) {
-          backgroundHandle?.append(text)
-          return
-        }
-        if (backgroundHandle) {
-          backgroundHandle.append(text)
-          if (outputObserver) appendBoundedPreHandoff(text)
-        } else if (canYieldToBackground || outputObserver) {
-          appendBoundedPreHandoff(text)
-        }
-        outputObserver?.({ stream, chunk: text, output: preHandoffOutput })
+        processOutput?.append(text)
+        if (handedOffToBackground) return
+        outputObserver?.({ stream, chunk: text, output: processOutput!.text() })
         const metadata = liveOutput.takeProgress(params.description)
         if (metadata) ctx.metadata({ metadata })
       }
@@ -864,6 +846,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       const attachManagedBackgroundLifecycle = (targetID: string) => {
         const registration = BackgroundProcessRegistry.register({
           id: targetID,
+          output: processOutput,
           sessionID: ctx.sessionID,
           pid: supervisor.pid ?? null,
           command: params.command,
@@ -883,11 +866,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             })
           },
         })
-        backgroundHandle = registration
-        if (preHandoffOutput) {
-          backgroundHandle.append(preHandoffOutput)
-          preHandoffOutput = ""
-        }
         const backgroundLease =
           params.leaseTimeout ??
           (params.background && ctx.extra?.bashDisableDefaultLease === true ? null : DEFAULT_BASH_BACKGROUND_LEASE_MS)
@@ -1016,7 +994,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         const capturedBytes = liveOutput.outputBytes
         if (!exited) {
           handedOffToBackground = true
-          preHandoffOutput = ""
           liveOutput.detach()
         }
         const finalOutput = shellResultOutput(capturedResult, exited ? exitCode : null, resultMetadata)
@@ -1100,7 +1077,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           const capturedResult = liveOutput.result
           const capturedBytes = liveOutput.outputBytes
           handedOffToBackground = true
-          preHandoffOutput = ""
           liveOutput.detach()
           const finalOutput = shellResultOutput(capturedResult, null, yieldMetadata)
           return {

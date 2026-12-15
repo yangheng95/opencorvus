@@ -370,6 +370,54 @@ async function withProcessProvider(
   }
 }
 
+test.each([false, true])("a large output window keeps absolute progress across handoff (tty=%s)", async tty => {
+  await using project = await memoryDirectory()
+  await fs.writeFile(path.join(project.path, "large.cjs"), [
+    "const fs = require('node:fs')",
+    "process.stdout.write('head'.repeat(4096) + '🙂' + 'z'.repeat(524287))",
+    "const poll = setInterval(() => {",
+    "  if (fs.existsSync('release.flag')) { clearInterval(poll); process.stdout.write('AFTER') }",
+    "}, 50)",
+  ].join("\n"))
+  await withProcessProvider(project.path, async (_provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const chunks: string[] = []
+      const started = await (await BashTool.init()).execute({
+        command: command("large.cjs"), description: "Yield after output exceeds the window", tty, yield_time_ms: 6_000,
+      }, { ...ctx, extra: { bashOutputObserver: ({ chunk }: { chunk: string }) => chunks.push(chunk) } })
+      const process_id = started.metadata.process_id!
+      const transcript = chunks.join("")
+      const tool = await ProcessTool.init()
+      try {
+        const total = Buffer.byteLength(transcript)
+        expect(started.metadata).toMatchObject({ yielded: true, background: true, tty, output_bytes: total })
+        expect(transcript.length).toBeGreaterThan(524_288)
+        const end = transcript.length
+        const window = transcript.slice(-524_288).replace(/^[\uDC00-\uDFFF]/, "")
+        const retainedBytes = Buffer.byteLength(window)
+        calls.push({ id: "page", name: "process", arguments: { action: "output", process_id, max_chars: 256 } })
+        await SessionHarnessDriver.open(ctx.sessionID).submit({
+          type: "user_turn", text: "Read the first retained page.", agent: "coding", model: processModel, wait: true,
+        })
+        const history = await Session.messages({ sessionID: ctx.sessionID })
+        const page = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "page")
+        expect(page).toMatchObject({ state: { status: "completed", metadata: {
+          truncated: true, hasMore: true, nextCursor: end - window.length + 256,
+          snapshot: { outputBytes: total, retainedBytes, droppedBytes: total - retainedBytes },
+        }, output: expect.stringContaining(window.slice(0, 256)) } })
+        await fs.writeFile(path.join(project.path, "release.flag"), "go")
+        const tail = await tool.execute({ action: "output", process_id, cursor: end, wait_ms: 10_000 }, ctx)
+        expect(tail.output).toContain("AFTER")
+        expect(tail.metadata.nextCursor).toBeGreaterThan(end)
+      } finally {
+        await tool.execute({ action: "stop", process_id }, ctx)
+      }
+    } })
+  })
+}, 90_000)
+
 test("live persistent output keeps complete characters in both streams and the persisted process page", async () => {
   await using project = await memoryDirectory()
   const streams = { stdout: "🙂".repeat(1024), stderr: "🪶".repeat(1024) + "!" }
@@ -631,6 +679,35 @@ test("an explicit background stop and its concurrent observers retain the stoppe
     }
   } })
 }, 30000)
+
+test("exit counts the readers still waiting on the same output after one withdraws", async () => {
+  const sessionID = "ses_output_waiters"
+  const id = "bg_output_waiters"
+  const settled = Promise.withResolvers<unknown>()
+  const job = BackgroundProcessRegistry.register({
+    sessionID, id, pid: null, command: "report", description: "Report output", cwd: process.cwd(),
+    stop: async () => 0, onExited: (_, detail) => settled.resolve(detail),
+  })
+  try {
+    const text = "🙂" + "a".repeat(1599)
+    job.append(text)
+    const read = (abort?: AbortSignal) => BackgroundProcessRegistry.readOutput({
+      sessionID, processID: id, cursor: text.length, waitMs: 15_000, abort,
+    })
+    const controller = new AbortController()
+    const first = read(controller.signal)
+    const remaining = [read(), read()]
+    controller.abort()
+    expect(await first).toMatchObject({ nextCursor: text.length, snapshot: { status: "running" } })
+    job.markExited(7)
+    for (const page of await Promise.all(remaining)) {
+      expect(page).toMatchObject({ nextCursor: text.length, snapshot: { status: "exited", exitCode: 7 } })
+    }
+    expect(await settled.promise).toEqual({ consumedByReader: true, activeWaiters: 2, outputTail: text })
+  } finally {
+    await BackgroundProcessRegistry.disposeSession(sessionID)
+  }
+})
 
 test("numeric identifiers follow the current registration within a session and exact IDs retain history", async () => {
   const sessionID = "ses_process_reuse"
