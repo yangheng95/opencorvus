@@ -62,9 +62,11 @@ export function sleepAbortable(ms: number, ...signals: AbortSignal[]): Promise<v
 /** Stop awaiting an operation as soon as its physical owner is fenced. The
  * operation must also observe the same signal before each durable side effect;
  * this helper only controls the caller's wait authority. */
-export function awaitWithAbort<T>(operation: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
+export function awaitWithAbort<T>(operation: PromiseLike<T>, owner?: AbortSignal): Promise<T> {
   const pending = Promise.resolve(operation)
-  if (!signal) return pending
+  if (!owner) return pending
+  // Another consumer can stop propagation of the owner's abort event.
+  const signal = AbortSignal.any([owner])
   const wait = Promise.withResolvers<T>()
   const abort = () => wait.reject(signal.reason)
   if (signal.aborted) abort()

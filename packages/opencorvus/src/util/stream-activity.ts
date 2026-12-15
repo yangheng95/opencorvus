@@ -156,6 +156,7 @@ interface SettlementTrackedReadableStreamOptions<T> {
 export function settlementTrackedReadableStream<T>(
   options: SettlementTrackedReadableStreamOptions<T>,
 ): ReadableStream<T> {
+  const signal = options.signal && AbortSignal.any([options.signal])
   const reader = options.source.getReader()
   let controller: ReadableStreamDefaultController<T> | undefined
   let settlementStarted = false
@@ -169,7 +170,7 @@ export function settlementTrackedReadableStream<T>(
   const beginSettlement = () => {
     if (settlementStarted) return false
     settlementStarted = true
-    options.signal?.removeEventListener("abort", onAbort)
+    signal?.removeEventListener("abort", onAbort)
     return true
   }
   const finishSettlement = (settlement: ReadableStreamActivitySettlement, error?: ReadableStreamErrorFacts) => {
@@ -178,8 +179,8 @@ export function settlementTrackedReadableStream<T>(
     options.onSettlement(settlement, error)
   }
   const onAbort = () => {
-    if (!beginSettlement()) return
-    const reason = options.signal?.reason ?? new DOMException("stream owner aborted", "AbortError")
+    if (!signal || !beginSettlement()) return
+    const reason = signal.reason
     try {
       controller?.error(reason)
     } catch {
@@ -194,8 +195,8 @@ export function settlementTrackedReadableStream<T>(
   return new ReadableStream<T>({
     start(streamController) {
       controller = streamController
-      if (options.signal?.aborted) onAbort()
-      else options.signal?.addEventListener("abort", onAbort, { once: true })
+      if (signal?.aborted) onAbort()
+      else signal?.addEventListener("abort", onAbort, { once: true })
     },
     async pull(streamController) {
       let origin: ReadableStreamErrorFacts["origin"] = "read"
@@ -272,7 +273,8 @@ function yieldToEventLoop(): Promise<void> {
 
 /** Keep a parked provider read or close interruptible. An ordinary close
  * joins upstream cleanup, while cancellation retains the owner's reason. */
-export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
+export async function* abortableIterable<T>(source: AsyncIterable<T>, owner: AbortSignal): AsyncGenerator<T> {
+  const signal = AbortSignal.any([owner])
   signal.throwIfAborted()
   const iter = source[Symbol.asyncIterator]()
   let chunksSinceEventLoopYield = 0
@@ -443,14 +445,11 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
     )
   }
 
-  const onExternalAbort = () => {
+  const clearTimers = () => {
     clear()
     clearPause()
   }
-  if (options.signal) {
-    if (options.signal.aborted) onExternalAbort()
-    else options.signal.addEventListener("abort", onExternalAbort, { once: true })
-  }
+  if (!combined.aborted) combined.addEventListener("abort", clearTimers, { once: true })
 
   schedule()
 
@@ -526,19 +525,15 @@ export function withStreamActivity(options: StreamActivityOptions): StreamActivi
       }
     },
     abort(reason?: unknown) {
-      if (disposed) return
-      clear()
-      clearPause()
-      if (manual.signal.aborted) return
+      if (disposed || combined.aborted) return
       manual.abort(reason ?? new DOMException(`stream aborted (${label})`, "AbortError"))
     },
     dispose() {
       if (disposed) return
       disposed = true
-      options.signal?.removeEventListener("abort", onExternalAbort)
+      combined.removeEventListener("abort", clearTimers)
       holds.clear()
-      clear()
-      clearPause()
+      clearTimers()
     },
   }
 }

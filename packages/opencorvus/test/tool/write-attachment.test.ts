@@ -398,6 +398,7 @@ test("queued file tools return the cancellation reason while the previous writer
         await fs.writeFile(filePath, "Current file\n")
         FileTime.read(ctx.sessionID, filePath, Buffer.from("Current file\n"))
         const controller = new AbortController()
+        controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
         const call = { ...ctx, abort: controller.signal, executionSurface: Tool.executionSurface(["write", "edit", "apply_patch"], []) }
         const { pending, early } = await FileTime.withLock(filePath, async () => {
           const { locks } = FileTime.state()

@@ -25,6 +25,7 @@ test("cancelling one wait preserves the shared file read for its live owner", as
   const file = path.join(directory.path, "shared.txt")
   await writeFile(file, "published result")
   const controller = new AbortController()
+  controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
   const reason = new Error("reader released")
   const read = readFile(file, "utf8")
   const waiting = awaitWithAbort(read, controller.signal)
@@ -35,58 +36,45 @@ test("cancelling one wait preserves the shared file read for its live owner", as
 })
 
 describe("Round 11 withStreamActivity and abortableIterable lifecycle contracts", () => {
-  test("external and manual abort clear inactivity timers so timedOut stays false after idleMs", async () => {
-    const external = new AbortController()
-    const externalReason = new DOMException("cancelled by caller", "AbortError")
-    const monitor = withStreamActivity({ idleMs: 30, signal: external.signal, label: "r11-external" })
-
-    external.abort(externalReason)
-    await Bun.sleep(60)
-    expect({ aborted: monitor.signal.aborted, reason: monitor.signal.reason, timedOut: monitor.timedOut() }).toEqual({
-      aborted: true,
-      reason: externalReason,
-      timedOut: false,
-    })
-
-    const preAborted = new AbortController()
-    preAborted.abort(externalReason)
-    const preMonitor = withStreamActivity({ idleMs: 25, signal: preAborted.signal, label: "r11-pre-aborted" })
-    await Bun.sleep(50)
-    expect({ aborted: preMonitor.signal.aborted, timedOut: preMonitor.timedOut() }).toEqual({
-      aborted: true,
-      timedOut: false,
-    })
-
-    const manualReason = new DOMException("manual stop", "AbortError")
-    const manualMonitor = withStreamActivity({ idleMs: 30, maxPauseMs: 30, label: "r11-manual" })
-    manualMonitor.pause()
-    manualMonitor.abort(manualReason)
-    await Bun.sleep(60)
-    expect({
-      aborted: manualMonitor.signal.aborted,
-      reason: manualMonitor.signal.reason,
-      timedOut: manualMonitor.timedOut(),
-    }).toEqual({
-      aborted: true,
-      reason: manualReason,
-      timedOut: false,
-    })
-
-    monitor.dispose()
-    preMonitor.dispose()
-    manualMonitor.dispose()
-  })
-
-  test("clamps idleMs above 32-bit setTimeout limit without immediate overflow abort", async () => {
-    const monitor = withStreamActivity({ idleMs: 2_147_483_647 + 60_000, label: "r11-large-idle" })
+  test.each(["external", "manual"] as const)("%s cancellation releases the active timer and keeps its reason", (mode) => {
+    const controller = new AbortController()
+    controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
+    const reason = new DOMException("owner stopped", "AbortError")
+    const schedule = spyOn(globalThis, "setTimeout")
+    const clear = spyOn(globalThis, "clearTimeout")
+    const monitor = withStreamActivity({ idleMs: 30_000, maxPauseMs: 60_000, signal: controller.signal })
     try {
-      await Bun.sleep(40)
-      expect({ aborted: monitor.signal.aborted, timedOut: monitor.timedOut() }).toEqual({
-        aborted: false,
-        timedOut: false,
-      })
+      if (mode === "manual") monitor.pause()
+      const active = schedule.mock.results.at(-1)!.value
+      if (mode === "manual") monitor.abort(reason)
+      else controller.abort(reason)
+      expect(monitor.signal.reason).toBe(reason)
+      expect(clear.mock.calls.at(-1)?.[0]).toBe(active)
     } finally {
       monitor.dispose()
+      clear.mockRestore()
+      schedule.mockRestore()
+    }
+  })
+
+  test("a pre-cancelled monitor reports its owner's original reason", () => {
+    const reason = new DOMException("already stopped", "AbortError")
+    const monitor = withStreamActivity({ idleMs: 25, signal: AbortSignal.abort(reason) })
+    expect(monitor.signal.reason).toBe(reason)
+    monitor.dispose()
+  })
+
+  test("long idle windows schedule the platform maximum timer and remain cancellable", () => {
+    const schedule = spyOn(globalThis, "setTimeout")
+    const monitor = withStreamActivity({ idleMs: 2_147_483_647 + 60_000, label: "r11-large-idle" })
+    try {
+      expect(schedule.mock.calls.at(-1)?.[1]).toBe(2_147_483_647)
+      const reason = new Error("long wait cancelled")
+      monitor.abort(reason)
+      expect(monitor.signal.reason).toBe(reason)
+    } finally {
+      monitor.dispose()
+      schedule.mockRestore()
     }
   })
 

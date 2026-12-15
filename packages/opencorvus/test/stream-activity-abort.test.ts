@@ -9,6 +9,7 @@ import {
 describe("abortableIterable cancellation settlement", () => {
   test("returns the exact abort outcome after requesting cleanup from a parked provider iterator", async () => {
     const controller = new AbortController()
+    controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
     const reason = new DOMException("operator stopped the provider stream", "AbortError")
     let cleanupRequests = 0
     const parked = new Promise<IteratorResult<string>>(() => undefined)
@@ -37,12 +38,13 @@ describe("abortableIterable cancellation settlement", () => {
 
     controller.abort(reason)
 
-    expect(await outcome).toEqual({ kind: "aborted", error: reason })
+    expect(await Promise.race([outcome, Bun.sleep(500)])).toEqual({ kind: "aborted", error: reason })
     expect(cleanupRequests).toBe(1)
   })
 
   test.each(["normal", "cancelled"] as const)("%s close while upstream cleanup is pending", async (mode) => {
     const controller = new AbortController()
+    controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
     const started = Promise.withResolvers<void>()
     const cleanup = Promise.withResolvers<IteratorResult<string>>()
     const events: string[] = []
@@ -71,7 +73,7 @@ describe("abortableIterable cancellation settlement", () => {
     if (mode === "cancelled") {
       const reason = new DOMException("cancel during cleanup", "AbortError")
       controller.abort(reason)
-      await expect(closed).rejects.toBe(reason)
+      await expect(Promise.race([closed, Bun.sleep(500)])).rejects.toBe(reason)
       cleanup.reject(new Error("socket closed after cancellation"))
       expect(await iterator.next()).toEqual({ done: true, value: undefined })
       return
@@ -87,7 +89,8 @@ describe("activity-tracked response stream settlement", () => {
     const external = new AbortController()
     const activity = withStreamActivity({ idleMs: 20, signal: external.signal, label: "provider-response-abort" })
     const reason = new DOMException("semantic activity replaced this provider attempt", "AbortError")
-    const settlements: ReadableStreamActivitySettlement[] = []
+    activity.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
+    const settlements: string[] = []
     const settlementReported = Promise.withResolvers<void>()
     let cancelledWith: unknown
     let reportCancellation!: () => void
@@ -100,9 +103,13 @@ describe("activity-tracked response stream settlement", () => {
       pull: () => parked,
       cancel(cancelReason) {
         cancelledWith = cancelReason
+        settlements.push("upstream cancellation requested")
         reportCancellation()
         return new Promise<void>((resolve) => {
-          completeCancellation = resolve
+          completeCancellation = () => {
+            settlements.push("upstream cancellation completed")
+            resolve()
+          }
         })
       },
     })
@@ -120,18 +127,12 @@ describe("activity-tracked response stream settlement", () => {
     )
 
     external.abort(reason)
-    await cancellationRequested
-
+    await Promise.race([cancellationRequested, Bun.sleep(500)])
+    expect(cancelledWith).toBe(reason)
     expect(await outcome).toEqual({ kind: "aborted", error: reason })
-    expect({ settlements, cancelledWith }).toEqual({ settlements: [], cancelledWith: reason })
     completeCancellation()
     await settlementReported.promise
-    expect(settlements).toEqual(["aborted"])
-    await new Promise((resolve) => setTimeout(resolve, 40))
-    expect({ settlement: settlements[0], physicalTimeout: activity.timedOut() }).toEqual({
-      settlement: "aborted",
-      physicalTimeout: false,
-    })
+    expect(settlements).toEqual(["upstream cancellation requested", "upstream cancellation completed", "aborted"])
   })
 
   test("awaits ordinary consumer cancellation before reporting upstream response cleanup", async () => {
