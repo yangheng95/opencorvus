@@ -342,6 +342,17 @@
 | **会话 / 压缩 / KV Cache** | `11` 个会话 / `565` 助手轮 / **`compactions = 5`（平稳跨越 5 次上下文压缩）** / `99.61M` 总词元（**KV Cache 命中率 `94.77%`**） | `7` 个会话 / `585` 助手轮 / `compactions = 1` / `68.16M` 总词元（**KV Cache 命中率 `98.57%`–`98.79%`**） |
 | **可见桌面 GUI（`1440×900`）双臂核查** | **首次秒开完整渲染 Arm A 长程 Mission 主会话（`snap-arm-a-8s.png`）**：清晰显示 `Work · Mission · Full access · openai/gpt-6.2-sol`、`Running` 徽标、首组 `41,000` 步 `82,000` 次目标求值汇报及 `Active · 16 turns 72 steps · Loaded 7.8M tok · Cache hit 87% · ~177K` 状态栏 | 完整渲染第 3 组独立终审通过与第 4 组跨重启仅重放 `177` 步精准续训汇报（`snap-bug6-verified-arm-b.png`），底部 `Active · 163 turns 495 steps · Cache hit 98% · ~167K` |
 
+#### T+480m（满 8.0 小时 · 24 小时实验 1/3 里程碑）巡检（2026-12-16 01:25 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储健康** | `127.0.0.1:15124`（`PID 24072`）常驻集大小（Resident Set Size，RSS）`868.29 MB`（私有提交 `1,487.37 MB`）；SQLite `219.04 MB`（WAL 连续 6.5 小时恒定 `33.59 MB`）；GPU `41%` / 显存 `3,698 MiB`（余 `28,493 MiB`） / `46°C` / `131.34 W` | 同左 |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`，执行专家 `ses_hCdPEtoqvGjZM8S4L8d2` 从 `restart.pt` 零步数损耗续跑第 2 组二阶 L-BFGS 并新增第 `22` 个已发布快照） | `active`（`turnsAccepted = 159`，`last_message_age_sec = 3.1 s`，3 分钟有界监督持续运行） |
+| **会话与轮次数** | `11` 个会话 / `573` 助手轮 / `748` 成功工具调用（热重启后零新增错误） | `7` 个会话 / `598` 助手轮 / `756` 成功工具调用（热重启后零新增错误） |
+| **累计词元与第 8 小时 KV Cache** | **`101.05M` 总词元（突破 1 亿词元）**，跨越 `5` 次上下文压缩保持 **`94.68%` KV Cache 命中率** | `70.36M` 总词元，`1` 次上下文压缩保持 **`98.60%` KV Cache 命中率** |
+| **科研工程实质进展** | 第 1 组 `41,000` 步完训；**第 2 组 `convection-lbfgs-s345-lrnone` 无损跨重启推进至 `12,870 / 41,000` 步（`31.4%`）**（`published_snapshots_count = 22`） | 前 **3 组 `41,000` 步（`123,000` 步总接受更新）全部完训并通过独立审计**；**第 4 组 `reaction-adam-s345-lr1e-03` 14 分钟内疾速推进至 `20,992 / 41,000` 步（`51.2%`）**（`track_a_npz_count = 8`，`web/index.html` 已就位） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 16 秒内完成双臂自动切换与完整渲染抓拍（`snap-t480m-arm-a.png`）：`Work · Mission · openai/gpt-6.2-sol` 秒开无卡顿 | `snap-t480m-arm-b.png` 清晰显示第 4 组实时步数审验与 `167 turns 505 steps · Loaded 9.1M tok` 状态条 |
+
 
 
 
