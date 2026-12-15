@@ -258,14 +258,16 @@ describe("Harness Logic Coherence and Subtraction", () => {
     await fs.mkdir(subdir, { recursive: true })
     const subdirAgentsPath = path.join(subdir, "AGENTS.md")
     const targetFilePath = path.join(subdir, "notes.txt")
-    await fs.writeFile(subdirAgentsPath, "SUBDIR_SENTINEL_RULE: Always check feature-a invariants.\n")
+    const guidePath = path.join(subdir, "guide.md")
+    await fs.writeFile(subdirAgentsPath, "# Feature A\nSUBDIR_SENTINEL_RULE: Always check feature-a invariants.\n@guide.md\n")
+    await fs.writeFile(guidePath, "Verify the input totals before reporting.\n")
     await fs.writeFile(targetFilePath, "feature-a payload line 1\n")
 
     const provider = startControlledStreamingProvider({
       firstPromptToolCall: {
         id: "constructor",
         name: "read",
-        arguments: { filePath: targetFilePath },
+        arguments: { files: [{ filePath: subdirAgentsPath, limit: 1 }, targetFilePath] },
       },
     })
 
@@ -338,6 +340,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           expect(result?.tool_call_id).toBe("constructor")
           expect(result?.content).toContain("feature-a payload line 1")
           expect(result?.content).toContain("SUBDIR_SENTINEL_RULE")
+          expect(result?.content).toContain("Verify the input totals before reporting.")
 
           expect(collectedEvents.length).toBeGreaterThanOrEqual(2)
           for (let i = 1; i < collectedEvents.length; i += 1) {
@@ -351,8 +354,10 @@ describe("Harness Logic Coherence and Subtraction", () => {
           const finalSnap = await port.snapshot()
           expect(finalSnap.busy).toBe(false)
           const messages = await Session.messages({ sessionID: session.id })
-          expect(messages.flatMap(m => m.parts).filter(p => p.type === "tool")).toMatchObject([
-            { callID: "constructor", tool: "read", state: { status: "completed" } },
+          const tools = messages.flatMap(m => m.parts).filter(p => p.type === "tool")
+          expect(tools).toMatchObject([
+            { callID: "constructor", tool: "read", state: { status: "completed", output: result?.content,
+              metadata: { loaded: [subdirAgentsPath, guidePath], instructionStart: expect.any(Number) } } },
           ])
           const assistantText = messages
             .filter((m) => m.info.role === "assistant")

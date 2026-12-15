@@ -278,9 +278,8 @@ export namespace InstructionPrompt {
     return tool === "read" || tool === "run_script"
   }
 
-  export async function deliver(ctx: ReadContext, tool: string, files: readonly string[], page: string) {
-    // A script can summarize even the instruction file itself.
-    const instructions = await resolve(ctx, files, tool === "read")
+  export async function deliver(ctx: ReadContext, files: readonly string[], page: string) {
+    const instructions = await resolve(ctx, files)
     if (!instructions.length) return { output: page, metadata: { loaded: [] as string[] } }
     const rules = redactInlinePayloads(instructions.map((item) => item.content).join("\n\n"))
     return {
@@ -309,16 +308,13 @@ export namespace InstructionPrompt {
     return findNamedFile(dir)
   }
 
-  export async function resolve(ctx: ReadContext, files: string | readonly string[], showingFiles = true) {
+  export async function resolve(ctx: ReadContext, files: string | readonly string[]) {
     const root = path.resolve(Instance.directory)
     const rootKey = Filesystem.normalizeForCompare(root)
     const candidateDirs = new Set<string>()
-    const visited = new Set<string>()
     for (const file of typeof files === "string" ? [files] : files) {
-      const target = path.resolve(file)
-      if (showingFiles) visited.add(Filesystem.normalizeForCompare(target))
       const dirs: string[] = []
-      let current = path.dirname(target)
+      let current = path.dirname(path.resolve(file))
       while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
         dirs.push(current)
         const parent = path.dirname(current)
@@ -333,7 +329,8 @@ export namespace InstructionPrompt {
     // Input materialization can precede the first system request. Never start a
     // remote instruction load from a file read or infer what the model saw.
     const system = await sessions.get(ctx.sessionID)
-    for (const key of system?.files ?? []) visited.add(key)
+    // Reading a page of a rule file does not deliver its full instructions or imports.
+    const visited = new Set(system?.files)
     for (const file of loaded(ctx.messages)) visited.add(Filesystem.normalizeForCompare(file))
     for (const key of claims.get(messageID) ?? []) visited.add(key)
     const results: Instruction[] = []

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 观察结果与指令交付复核](2026-12-15-harness-observation-and-context.md)
+
 - [超长程（>24 小时）双臂对照实证研究：`Mission + Continuous Goal` vs `Chat + Continuous Goal`](2026-12-15-ultra-long-horizon-24h-pinn-ab-study.md)
 
 - [官网六项案例独立复跑与对照](2026-12-15-website-six-cases.md)

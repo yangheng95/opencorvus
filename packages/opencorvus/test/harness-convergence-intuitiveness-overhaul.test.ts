@@ -296,7 +296,8 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         }
         const input = mode === "script"
           ? { code: 'await tools.read({filePath:"script/source.ts"}); return "summary ".repeat(2400)' }
-          : mode === "batch" ? { files: [filePath] } : { filePath, asAttachment: mode === "attachment" }
+          : mode === "batch" ? { files: [filePath, { filePath: path.join(dir, "AGENTS.md"), limit: 1 }] }
+          : { filePath, asAttachment: mode === "attachment" }
         const result = "code" in input
           ? await (await RunScriptTool.init()).execute(input, context)
           : await reader.execute(input, context)

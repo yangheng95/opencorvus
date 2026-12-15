@@ -284,7 +284,7 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         await InstructionPrompt.sessionSystem(session.id)
         const context = { sessionID: session.id, messageID: Identifier.ascending("message"), messages: [] }
         const results = await Promise.all(folders.map((dir) =>
-          InstructionPrompt.deliver(context, "read", [path.join(dir, "item.txt")], "body"),
+          InstructionPrompt.deliver(context, [path.join(dir, "item.txt")], "body"),
         ))
         expect(results.flatMap((item) => item.metadata.loaded).sort()).toEqual(
           [shared, ...folders.map((dir) => path.join(dir, "AGENTS.md"))].sort(),

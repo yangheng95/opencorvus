@@ -172,7 +172,7 @@ export namespace Tool {
           }
           if (!result.observedFiles || !InstructionPrompt.carriesFileInstructions(id)) return result
           const { observedFiles, ...page } = result
-          const delivered = await InstructionPrompt.deliver(ctx, id, observedFiles, page.output)
+          const delivered = await InstructionPrompt.deliver(ctx, observedFiles, page.output)
           return { ...page, output: delivered.output, metadata: { ...page.metadata, ...delivered.metadata } }
         }
         return {
