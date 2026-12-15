@@ -739,7 +739,7 @@ export namespace SessionRuntimeContext {
     messages: readonly Message.WithParts[]
     liveProcesses: readonly LiveEphemeralProcessSummary[]
     liveShells: readonly LiveEphemeralShellSummary[]
-    liveSubagents: readonly LiveEphemeralSubagentSummary[]
+    resolveSubagents: (referenced: ReadonlySet<string>) => readonly LiveEphemeralSubagentSummary[]
   }): { snapshot: string; text: string } | undefined {
     const expectedProcesses = new Set<string>()
     const expectedShells = new Set<string>()
@@ -873,7 +873,10 @@ export namespace SessionRuntimeContext {
 
     const liveProcessIDs = new Set(input.liveProcesses.map((p) => p.id))
     const liveShellIDs = new Set(input.liveShells.map((s) => s.shellID))
-    const liveSubagentByID = new Map(input.liveSubagents.map((s) => [s.sessionID, s]))
+    const subagents = hasCompactionSummary || expectedRunningSubagents.size
+      ? input.resolveSubagents(expectedRunningSubagents)
+      : []
+    const liveSubagentByID = new Map(subagents.map((s) => [s.sessionID, s]))
 
     const lostProcesses = [...expectedProcesses].filter((id) => !liveProcessIDs.has(id)).sort()
     const lostShells = [...expectedShells].filter((id) => !liveShellIDs.has(id)).sort()
@@ -891,7 +894,7 @@ export namespace SessionRuntimeContext {
       ? input.liveShells.filter((shell) => !expectedShells.has(shell.shellID))
       : []
     const unmentionedLiveSubagents = hasCompactionSummary
-      ? input.liveSubagents.filter((sub) => sub.status === "running" && !expectedRunningSubagents.has(sub.sessionID))
+      ? subagents.filter((sub) => sub.status === "running" && !expectedRunningSubagents.has(sub.sessionID))
       : []
 
     if (

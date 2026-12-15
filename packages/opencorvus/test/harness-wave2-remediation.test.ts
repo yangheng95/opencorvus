@@ -611,7 +611,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       messages: historyWithPriorHandles,
       liveProcesses: [],
       liveShells: [],
-      liveSubagents: [],
+      resolveSubagents: () => [],
     })
     expect(coldRestartNotice).toBeDefined()
     expect(coldRestartNotice!.text).toContain("bg_cold_lost")
@@ -663,7 +663,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       messages: [...withDeliveredPart, ...postCompactionMessages],
       liveProcesses: [{ id: "bg_still_alive", status: "running", command: "cargo test" }],
       liveShells: [],
-      liveSubagents: [],
+      resolveSubagents: () => [],
     })
     expect(JSON.parse(postCompactionNotice!.snapshot)).toMatchObject({
       lostProcesses: [],
@@ -775,7 +775,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       messages,
       liveProcesses: [],
       liveShells: [],
-      liveSubagents: [
+      resolveSubagents: () => [
         { sessionID: "ses_completed_pending_inbox", agent: "chat", status: "completed" },
         { sessionID: "ses_interrupted_on_restart", agent: "chat", status: "aborted" },
       ],

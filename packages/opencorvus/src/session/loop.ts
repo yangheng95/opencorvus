@@ -979,17 +979,11 @@ export namespace SessionLoop {
                     prepareContext("skills_catalog", snapshot, text)
                   }
                 }
-                let liveSubagents: ReturnType<typeof SubagentRuntime.listManagedRuns> = []
-                try {
-                  liveSubagents = SubagentRuntime.listManagedRuns(stepInput.sessionID)
-                } catch {
-                  liveSubagents = []
-                }
                 const handlesUpdate = SessionRuntimeContext.ephemeralHandlesUpdate({
                   messages: stepInput.msgs,
                   liveProcesses: BackgroundProcessRegistry.list(stepInput.sessionID),
                   liveShells: PersistentShellRegistry.list(stepInput.sessionID),
-                  liveSubagents,
+                  resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(stepInput.sessionID, ids),
                 })
                 if (handlesUpdate) {
                   pendingRuntimeContextParts.push(

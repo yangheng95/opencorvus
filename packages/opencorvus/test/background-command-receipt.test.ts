@@ -161,7 +161,7 @@ test("reopened process lists recover active jobs and shells after their launch m
       const notices = [window("running", "idle"), lists.slice(0, 1), lists, window("before", "stop")].map(messages => {
         const notice = SessionRuntimeContext.ephemeralHandlesUpdate({
           messages, liveProcesses: BackgroundProcessRegistry.list(sessionID),
-          liveShells: PersistentShellRegistry.list(sessionID), liveSubagents: [],
+          liveShells: PersistentShellRegistry.list(sessionID), resolveSubagents: () => [],
         })
         return notice && JSON.parse(notice.snapshot)
       })

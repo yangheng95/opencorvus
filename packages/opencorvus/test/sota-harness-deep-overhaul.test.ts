@@ -477,7 +477,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           parts: [...syntheticHead[0]!.parts, background("settled", 0), background("handoff", null)],
         }]
         const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
-          messages: selectedHead, liveProcesses: [], liveShells: [], liveSubagents: [],
+          messages: selectedHead, liveProcesses: [], liveShells: [], resolveSubagents: () => [],
         })
         const runtimeXml = await SessionCompaction.TestHooks.runtimeContext({
           sessionMemory: null,

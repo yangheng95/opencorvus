@@ -20,11 +20,13 @@ import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptState } from "@/session/prompt/state"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { awaitWithAbort } from "@/util/abort"
 import { hostGit } from "@/util/git"
 import { copyFixtureGit, runFixtureGit } from "../fixture/fixture"
+import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -221,6 +223,102 @@ test.each([false, true])("competing resumes commit the accepted child input and 
     await stream.close()
   }
 }, 90_000)
+
+test("older live and settled children keep their exact status beyond the recent history window", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const provider = startControlledStreamingProvider({ promptDeltas: [{ content: "Receipt reviewed." }] })
+  async function request(index: number) {
+    const signal = AbortSignal.timeout(30_000)
+    while (!provider.promptRequests()[index]) {
+      signal.throwIfAborted()
+      await Bun.sleep(10)
+    }
+    return provider.promptRequests()[index]!
+  }
+  try {
+    await writeProviderConfig(directory, provider.server.port!)
+    const { parentID, running, cancelled } = await Instance.provide({ directory, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant", title: "Audit owner" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const target = { providerID: model.providerID, modelID: model.id }
+      const delegate = await DelegateAgentTool.init()
+      const inputID = Identifier.ascending("message")
+      const messageID = Identifier.ascending("message")
+      const start = Date.now()
+      await Session.persistMessage({
+        info: { id: inputID, sessionID: parentID, role: "user", author: "user", agent: "coding", model: target, time: { created: start } },
+        parts: [{ id: Identifier.ascending("part"), sessionID: parentID, messageID: inputID, type: "text", text: "Review both receipts." }],
+      })
+      const parts: Message.ToolPart[] = []
+      const launch = async (instruction: string) => {
+        const callID = Identifier.ascending("call")
+        const input = { instruction, background: true }
+        const receipt = await delegate.execute(input, { ...makeDelegateCtx(parentID, directory, model, callID), messageID })
+        parts.push({
+          id: Identifier.ascending("part"), sessionID: parentID, messageID, callID, type: "tool", tool: "delegate_agent",
+          state: { status: "completed", input, output: receipt.output, title: receipt.title, metadata: receipt.metadata, time: { start, end: Date.now() } },
+        })
+        return JSON.parse(receipt.output).session_id as string
+      }
+      const running = await launch("Review the train ticket.")
+      const activeRequest = await request(0)
+      const cancelled = await launch("Review the hotel bill.")
+      await request(1)
+      await Session.persistMessage({
+        info: {
+          id: messageID, sessionID: parentID, role: "assistant", author: "coding", agent: "coding",
+          parentID: inputID, acceptedInputMessageIDs: [inputID], ...target, finish: "stop",
+          time: { created: start, completed: Date.now() }, path: { cwd: directory, root: directory },
+          cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts,
+      })
+      const stopped = await SubagentRuntime.cancelManagedRun({ parentSessionID: parentID, sessionID: cancelled })
+      expect(stopped.status).toBe("aborted")
+      for (let i = 0; i < 32; i++) {
+        await Session.createNext({
+          kind: "assistant", parentID, directory, title: `Later child ${i}`,
+          metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+        })
+      }
+      const active = SubagentRuntime.listManagedRuns(parentID).filter((run) => run.status === "running")
+      const followUp = SessionPrompt.prompt({
+        sessionID: parentID, agent: "coding", author: "user", model: target,
+        parts: [{ type: "text", text: "Check review status." }],
+      })
+      const sent = await request(2)
+      sent.release()
+      await followUp
+      const latest = (await Session.messages({ sessionID: parentID })).findLast((m) => m.info.role === "user")!
+      const notice = latest.parts.find((p) => p.type === "text" && SessionRuntimeContext.readEphemeralHandlesSnapshot(p.metadata))
+      if (notice?.type !== "text") throw new Error("Expected the interrupted review receipt")
+      const waiting = SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running], waitMs: 30_000 })
+      activeRequest.release()
+      expect((await waiting).snapshots[0]).toMatchObject({ status: "completed", handoff: "Receipt reviewed." })
+      expect({
+        running: active.map((run) => run.sessionID),
+        interrupted: JSON.parse(SessionRuntimeContext.readEphemeralHandlesSnapshot(notice.metadata)!).lostSubagents,
+      }).toEqual({ running: [running], interrupted: [cancelled] })
+      expect(JSON.stringify(sent.body)).toContain(JSON.stringify(notice.text).slice(1, -1))
+      return { parentID, running, cancelled }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const observed = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running, cancelled] })
+      expect(observed.snapshots.map((run) => run.status)).toEqual(["completed", "aborted"])
+      const history = await Session.messages({ sessionID: parentID })
+      const update = SessionRuntimeContext.ephemeralHandlesUpdate({
+        messages: history.slice(0, 2), liveProcesses: [], liveShells: [],
+        resolveSubagents: (ids) => SubagentRuntime.listManagedRuns(parentID, ids),
+      })
+      expect(JSON.parse(update!.snapshot).lostSubagents).toEqual([cancelled])
+    } })
+  } finally {
+    for (const pending of provider.requests) pending.release()
+    provider.server.stop(true)
+  }
+}, 120_000)
 
 test("queued compaction and an invalid control each settle their own waiter during a real tool turn", async () => {
   await using project = await memoryDirectory()

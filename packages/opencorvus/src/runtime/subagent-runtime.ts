@@ -613,19 +613,20 @@ export namespace SubagentRuntime {
     }
   }
 
+  type RunOrder = Pick<ManagedSubagentRunSnapshot, "status" | "startedAt">
+  function compareManagedRuns(left: RunOrder, right: RunOrder) {
+    return Number(right.status === "running") - Number(left.status === "running") || right.startedAt - left.startedAt
+  }
+
   function pruneSettledManagedRuns(store: ManagedSubagentStore, parentSessionID: string): void {
     const ids = store.byParentID.get(parentSessionID)
     if (!ids || ids.size <= MAX_MANAGED_RUNS_PER_PARENT) return
     const entries = [...ids]
       .map((id) => store.bySessionID.get(id))
       .filter((item): item is ManagedSubagentEntry => Boolean(item))
-      .sort((left, right) => {
-        const leftActive = left.status === "running" ? 1 : 0
-        const rightActive = right.status === "running" ? 1 : 0
-        return leftActive - rightActive || left.startedAt - right.startedAt
-      })
+      .sort(compareManagedRuns)
     while (ids.size > MAX_MANAGED_RUNS_PER_PARENT && entries.length > 0) {
-      const candidate = entries.shift()!
+      const candidate = entries.pop()!
       if (candidate.status === "running") break
       ids.delete(candidate.sessionID)
       store.bySessionID.delete(candidate.sessionID)
@@ -927,26 +928,29 @@ export namespace SubagentRuntime {
     return readPersistedManagedRuns(parentSessionID, [sessionID])[0]
   }
 
-  export function listManagedRuns(parentSessionID: string): ManagedSubagentRunSnapshot[] {
+  /** Keep every live handle. For context reconciliation, resolve only the
+   * referenced history, including exact IDs beyond the recent list. */
+  export function listManagedRuns(
+    parentSessionID: string,
+    referenced?: ReadonlySet<string>,
+  ): ManagedSubagentRunSnapshot[] {
     const store = managedSubagentStore()
     const merged = new Map<string, ManagedSubagentRunSnapshot>()
-    const ids = store.byParentID.get(parentSessionID)
-    if (ids) {
-      for (const id of ids) {
-        const entry = store.bySessionID.get(id)
-        if (entry && entry.parentSessionID === parentSessionID) {
-          merged.set(entry.sessionID, toManagedSnapshot(entry))
-        }
-      }
+    for (const id of store.byParentID.get(parentSessionID) ?? []) {
+      const entry = store.bySessionID.get(id)
+      if (entry?.parentSessionID !== parentSessionID) continue
+      if (referenced && entry.status !== "running" && !referenced.has(id)) continue
+      merged.set(id, toManagedSnapshot(entry))
     }
-    for (const persisted of readPersistedManagedRuns(parentSessionID)) {
+    const missing = referenced && [...referenced].filter((id) => !merged.has(id))
+    for (const persisted of readPersistedManagedRuns(parentSessionID, missing)) {
       if (!merged.has(persisted.sessionID)) {
         merged.set(persisted.sessionID, persisted)
       }
     }
-    return [...merged.values()]
-      .sort((left, right) => right.startedAt - left.startedAt)
-      .slice(0, MAX_MANAGED_RUNS_PER_PARENT)
+    const ordered = [...merged.values()].sort(compareManagedRuns)
+    if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
+    return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
   }
 
   export async function waitManagedRuns(input: {

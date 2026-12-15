@@ -189,7 +189,7 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           const messages = await Session.messages({ sessionID: id })
           const exit = messages.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "closed")
           const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
-            messages, liveProcesses: [], liveShells: PersistentShellRegistry.list(id), liveSubagents: [],
+            messages, liveProcesses: [], liveShells: PersistentShellRegistry.list(id), resolveSubagents: () => [],
           })
           expect({
             lost: recovery && JSON.parse(recovery.snapshot).lostShells,
