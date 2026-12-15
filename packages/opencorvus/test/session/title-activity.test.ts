@@ -4,7 +4,7 @@ import * as AgentModel from "@/agent/model"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { EffectiveConfig } from "@/config/effective"
 import { LLM } from "@/session/llm"
-import { Message } from "@/session/message"
+import type { Message } from "@/session/message"
 import { Session } from "@/session"
 import { ensureTitle } from "@/session/prompt/title"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
@@ -36,7 +36,10 @@ function titleFixture() {
         model: { providerID: "test", modelID: "title-model" },
         time: { created: 1 },
       },
-      parts: [],
+      parts: [{
+        type: "text", id: "title-part", sessionID: session.id, messageID: "message-title-user",
+        text: "Review the weekly report",
+      }],
     },
   ] as Message.WithParts[]
   const model = { providerID: "test", id: "title-model" } as never
@@ -44,7 +47,6 @@ function titleFixture() {
   track(spyOn(EffectiveConfig, "effective").mockResolvedValue({} as never))
   track(spyOn(HelperAgentRegistry, "get").mockResolvedValue({ name: "title", options: {} } as never))
   track(spyOn(AgentModel, "resolveAgentModel").mockResolvedValue(model))
-  track(spyOn(Message, "toModelMessages").mockResolvedValue([]))
   return { session, history }
 }
 

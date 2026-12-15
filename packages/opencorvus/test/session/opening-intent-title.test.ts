@@ -9,10 +9,12 @@ import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
+import { ensureTitle } from "@/session/prompt/title"
 import type { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterEach(resetMemoryDatabase)
 
@@ -213,6 +215,38 @@ test("the first human input supplies the title after host inputs and multiple ac
     },
   })
 })
+
+test("the title stream receives the first human request and stores a Unicode-safe opening title", async () => {
+  await using project = await memoryProject("title-stream-original")
+  const prefix = "甲".repeat(76)
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptDeltas: [{ content: prefix + "🙂" + "乙".repeat(18) + "🙂核对进度\n下一行" }],
+  })
+  try {
+    const model = { providerID: "local-title", modelID: "session-prompt-owner-model" }
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant" })
+      const text = "核对本周的订单总额"
+      await message(session.id, "goal-controller", "Controller context")
+      await message(session.id, "user", text)
+      await message(session.id, "user", "后续问题")
+      const history = await Session.messages({ sessionID: session.id })
+      await ensureTitle({ session, history, abort: AbortSignal.timeout(60_000) })
+      const requests = provider.promptRequests().map(({ body }) => body)
+      expect(requests).toMatchObject([{ stream: true, model: model.modelID }])
+      const { messages } = requests[0] as { messages: { role: string; content: string }[] }
+      expect({
+        users: messages.filter(item => item.role === "user").map(item => item.content),
+        title: (await Session.get(session.id)).title,
+      }).toEqual({ users: [text], title: prefix + "..." })
+      expect(await Session.messages({ sessionID: session.id })).toEqual(history)
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 90_000)
 
 test("a late automatic title returns the current operator choice through the canonical setter", async () => {
   await using project = await memoryProject("opening-title-cas")

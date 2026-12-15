@@ -7,6 +7,7 @@ import { resolveAgentModel } from "@/agent/model"
 import { Log } from "../../util/log"
 import { EffectiveConfig } from "@/config/effective"
 import { collectLLMText } from "@/llm/activity"
+import { boundTitleLine } from "@/title/derive"
 
 const log = Log.create({ service: "session.prompt" })
 
@@ -14,23 +15,15 @@ export async function ensureTitle(input: { session: Session.Info; history: Messa
   if (input.session.parentID) return
   if (!Session.isDefaultTitle(input.session.title)) return
 
-  const firstRealUserIdx = input.history.findIndex((m) => m.info.role === "user" && m.info.author === "user")
-  if (firstRealUserIdx === -1) return
-
-  // Gather all messages up to and including the first real user message for context.
-  const contextMessages = input.history.slice(0, firstRealUserIdx + 1)
-  const firstRealUser = contextMessages[firstRealUserIdx]
+  const first = input.history.find((m) => m.info.role === "user" && m.info.author === "user")
+  if (first?.info.role !== "user") return
+  const user = first.info
 
   const config = await EffectiveConfig.effective({ sessionID: input.session.id })
   const agent = await HelperAgentRegistry.get("title", { config })
   const model = await resolveAgentModel("title", { sessionID: input.session.id })
-  const messages = [
-    {
-      role: "user" as const,
-      content: "Generate a title for this conversation:\n",
-    },
-    ...(await Message.toModelMessages(contextMessages, model)),
-  ]
+  const messages = await Message.toModelMessages([first], model)
+  if (messages.length === 0) return
   const text = await collectLLMText({
     context: { sessionID: input.session.id, provider: model.providerID, model: model.id },
     external: input.abort,
@@ -39,7 +32,7 @@ export async function ensureTitle(input: { session: Session.Info; history: Messa
         activity: { id: run.id, attempt: run.attempt },
         agentID: agent.name,
         agent: sessionRuntimeFromNativeAgent(agent),
-        user: firstRealUser.info as Message.User,
+        user,
         system: [],
         small: true,
         tools: {},
@@ -58,7 +51,6 @@ export async function ensureTitle(input: { session: Session.Info; history: Messa
       .find((line) => line.length > 0)
     if (!cleaned) return
 
-    const title = cleaned.length > 100 ? cleaned.substring(0, 97) + "..." : cleaned
-    return Session.setTitle({ sessionID: input.session.id, title, expectedTitle: input.session.title })
+    return Session.setTitle({ sessionID: input.session.id, title: boundTitleLine(cleaned), expectedTitle: input.session.title })
   }
 }
