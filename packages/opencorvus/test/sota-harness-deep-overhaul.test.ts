@@ -14,6 +14,7 @@ import { Instance } from "@/project/instance"
 import { createHarnessEventStream, type HarnessEvent } from "@/runtime/harness-protocol"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import type { Message } from "@/session/message"
@@ -25,7 +26,7 @@ import { ProcessTool } from "@/tool/process"
 import { ToolRegistry } from "@/tool/registry"
 import { RunScriptTool } from "@/tool/run-script"
 import { Tool } from "@/tool/tool"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -317,7 +318,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
   }, 30_000)
 
   test("Pillar 3: SessionCompaction extracts deterministic execution ledger and folds multi-chunk histories in bounded parallel batches", async () => {
-    await using project = await memoryProject("sota-pillar3-compaction-v2")
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -465,11 +466,31 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           { id: "bg_dev_server", pid: 51515, tty: true, command: "bun run dev" },
         ])
 
+        const background = (command: string, exit: number | null) => {
+          const part = attempt("bash", { command, background: true })
+          if (part.state.status !== "completed") throw new Error("Expected a command receipt")
+          part.state.metadata = { process_id: "bg_" + command, background: true, exit }
+          return part
+        }
+        const selectedHead = [{
+          info: syntheticHead[0]!.info,
+          parts: [...syntheticHead[0]!.parts, background("settled", 0), background("handoff", null)],
+        }]
+        const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
+          messages: selectedHead, liveProcesses: [], liveShells: [], liveSubagents: [],
+        })
         const runtimeXml = await SessionCompaction.TestHooks.runtimeContext({
           sessionMemory: null,
           config: await Config.get(),
           sessionID: session.id,
-          selectedHead: syntheticHead,
+          selectedHead,
+        })
+        expect({
+          lost: recovery && JSON.parse(recovery.snapshot).lostProcesses,
+          outcomes: runtimeXml.split("\n").filter(line => line.includes("background=true")),
+        }).toEqual({
+          lost: ["bg_handoff"],
+          outcomes: ["- [exit=0, background=true] settled", "- [exit=unreported, background=true] handoff"],
         })
         expect(runtimeXml).toContain("<deterministic-execution-ledger>")
         expect(runtimeXml).toContain("src/alpha.ts")

@@ -875,7 +875,7 @@ export namespace SessionCompaction {
     readonly filesMutated: readonly string[]
     readonly recentCommands: ReadonlyArray<{
       command: string
-      exit: number | null | "error"
+      exit: number | null | "error" | "refused"
       shellID?: string
       background?: boolean
       tty?: boolean
@@ -969,13 +969,18 @@ export namespace SessionCompaction {
             readCounts.set(file, reads + 1)
           }
         } else if (part.tool === "bash") {
-          const meta = state.status === "completed" ? state.metadata : undefined
+          const command = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
+          if (state.status === "error" || state.metadata.refused === true) {
+            commands.push({ command, exit: state.status === "error" ? "error" : "refused" })
+            continue
+          }
+          const meta = state.metadata
           commands.push({
-            command: typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : "",
-            exit: state.status === "error" ? "error" : typeof meta?.exit === "number" ? meta.exit : null,
-            ...(typeof meta?.shell_id === "string" && meta.shell_id ? { shellID: meta.shell_id } : {}),
-            ...(meta?.background === true ? { background: true } : {}),
-            ...(meta?.tty === true ? { tty: true } : {}),
+            command,
+            exit: typeof meta.exit === "number" ? meta.exit : null,
+            ...(typeof meta.shell_id === "string" && meta.shell_id ? { shellID: meta.shell_id } : {}),
+            ...(meta.background === true ? { background: true } : {}),
+            ...(meta.tty === true ? { tty: true } : {}),
           })
         }
       }
@@ -1050,7 +1055,7 @@ export namespace SessionCompaction {
         "Recent shell commands & outcomes:",
         ...ledger.recentCommands.map((cmd) => {
           const tags = [
-            `exit=${cmd.exit ?? "running"}`,
+            cmd.exit === "refused" ? "refused" : `exit=${cmd.exit ?? "unreported"}`,
             ...(cmd.shellID ? [`shell_id=${cmd.shellID}`] : []),
             ...(cmd.background ? ["background=true"] : []),
             ...(cmd.tty ? ["tty=true"] : []),

@@ -783,6 +783,8 @@ export namespace SessionRuntimeContext {
         const rawIn = (part.state.input ?? {}) as Record<string, unknown>
 
         if (part.tool === "bash") {
+          // Refusals echo the requested options without touching a shell.
+          if (meta.refused === true) continue
           const shellID = typeof meta.shell_id === "string" && meta.shell_id.trim() ? meta.shell_id.trim() : undefined
           const processID =
             typeof meta.process_id === "string" && meta.process_id.trim() ? meta.process_id.trim() : undefined
@@ -792,7 +794,7 @@ export namespace SessionRuntimeContext {
             } else {
               expectedShells.add(shellID)
             }
-          } else if (meta.background === true && processID) {
+          } else if (meta.background === true && processID && typeof meta.exit !== "number") {
             if (processID.startsWith("shell:")) {
               const sid = processID.slice("shell:".length).trim()
               if (sid) expectedShells.add(sid)

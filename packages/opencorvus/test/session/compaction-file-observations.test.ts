@@ -6,31 +6,38 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-test.each(["mixed read", "script write", "script failure", "repeated write"] as const)(
-  "compaction hands off observed file results after a %s", async mode => {
-    await using project = await memoryProject()
+test.each(["mixed read", "script write", "script failure", "repeated write", "refused command"] as const)(
+  "compaction hands off observed tool results after a %s", async mode => {
+    await using project = await memoryDirectory()
     const model = { providerID: "local-observations", modelID: "session-prompt-owner-model" }
     const source = path.join(project.path, "source.txt")
     const saved = path.join(project.path, "saved.txt")
     await fs.writeFile(source, "first\nsecond\n")
     const names = ["saved.txt", ...Array.from({ length: 40 }, (_, i) => `note-${i}.txt`)]
     const patch = ["*** Begin Patch", ...names.map(name => `*** Add File: ${name}\n+draft`), "*** End Patch"].join("\n")
-    const request = mode === "mixed read"
-      ? { name: "read", arguments: { files: ["missing.txt", { filePath: "source.txt", limit: 1 }] } }
-      : { name: "run_script", arguments: {
-          allow_mutations: true,
-          code: `${mode === "repeated write" ? `await tools.apply_patch({patchText:${JSON.stringify(patch)}})` : ""}
-            await tools.write({filePath:"saved.txt",content:"recorded"})
-            ${mode === "script failure" ? 'throw new Error("next operation failed")' : "return 7"}`,
-        } }
+    const command = "pkill -0 -x oc_probe_unused"
+    const request = mode === "refused command"
+      ? { name: "bash", arguments: { command, description: "Probe an unused name", shell_id: "requested" } }
+      : mode === "mixed read"
+        ? { name: "read", arguments: { files: ["missing.txt", { filePath: "source.txt", limit: 1 }] } }
+        : { name: "run_script", arguments: {
+            allow_mutations: true,
+            code: `${mode === "repeated write" ? `await tools.apply_patch({patchText:${JSON.stringify(patch)}})` : ""}
+              await tools.write({filePath:"saved.txt",content:"recorded"})
+              ${mode === "script failure" ? 'throw new Error("next operation failed")' : "return 7"}`,
+          } }
     const provider = startControlledStreamingProvider({
       autoRelease: true,
       promptToolCalls: [
+        ...(mode === "refused command" ? [{ id: "started", name: "bash", arguments: {
+          command: "echo retained", description: "Open a persistent shell", shell_id: "retained",
+        } }] : []),
         { id: "inspect", ...request },
         ...(mode === "script failure" ? [{ id: "independent", name: "run_script", arguments: { code: "return 17" } }] : []),
       ],
@@ -49,7 +56,9 @@ test.each(["mixed read", "script write", "script failure", "repeated write"] as 
         const history = await Session.messages({ sessionID })
         const user = history.find(message => message.info.role === "user")!
         const call = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "inspect")
-        if (mode === "mixed read") {
+        if (mode === "refused command") {
+          expect(call).toMatchObject({ state: { status: "completed", metadata: { refused: true, exit: null } } })
+        } else if (mode === "mixed read") {
           expect(call).toMatchObject({ state: { status: "completed", metadata: { missingIndexes: [0] } } })
         } else if (mode === "repeated write") {
           if (call?.type === "tool" && call.state.status === "error") throw new Error(call.state.failure.message)
@@ -75,7 +84,20 @@ test.each(["mixed read", "script write", "script failure", "repeated write"] as 
         const last = provider.promptRequests().at(-1)!.body as { messages: { content: string }[] }
         const prompt = last.messages.map(message => message.content).join("\n")
         const ledger = SessionCompaction.extractDeterministicExecutionLedger({ sessionID, selectedHead: history })
-        if (mode === "mixed read") {
+        if (mode === "refused command") {
+          const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
+            messages: history, liveProcesses: [], liveShells: [], liveSubagents: [],
+          })
+          expect({
+            commands: ledger.recentCommands,
+            lostShells: recovery && JSON.parse(recovery.snapshot).lostShells,
+            receipt: prompt.split("\n").find(line => line.startsWith("- [") && line.endsWith(command)),
+          }).toEqual({
+            commands: [{ command: "echo retained", exit: 0, shellID: "retained" }, { command, exit: "refused" }],
+            lostShells: ["retained"],
+            receipt: `- [refused] ${command}`,
+          })
+        } else if (mode === "mixed read") {
           expect(ledger.filesRead).toEqual([{ path: "source.txt", reads: 1 }])
           expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- source.txt")
         } else if (mode === "repeated write") {
