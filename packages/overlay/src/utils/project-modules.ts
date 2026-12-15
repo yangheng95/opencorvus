@@ -2,6 +2,38 @@ import { projectWebResource } from "./server-path"
 import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 export type ModuleEntry = { src: string } | { source: string }
+export type ProjectScript = { source: string; sourceType: "script" | "module" }
+
+/** An image assigned through the DOM resolves from the page, even in an
+ * external script. Index possible names only. The page chooses what to load. */
+export async function projectScriptImages(scripts: ProjectScript[], document: { directory: string; path: string }) {
+  const entries = new Map<string, { path: string; fragment: string }>()
+  if (!scripts.length) return []
+  const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
+  function collect(value: unknown) {
+    if (typeof value !== "string") return
+    const name = value.trim().replace(/^(?:\.\/)+/, "")
+    if (entries.has(name) || !/[.%]/.test(name)) return
+    try {
+      const image = projectWebResource(name, document)
+      if (image && IMAGE_EXTENSIONS.has(normalizedExtension(image.path))) entries.set(name, image)
+    } catch {
+      // A string in a script need not be a valid project reference.
+    }
+  }
+  for (const { source, sourceType } of scripts) {
+    try {
+      simple(parse(source, { ecmaVersion: "latest", sourceType }), {
+        Literal(node) { collect(node.value) },
+        TemplateLiteral(node) { if (!node.expressions.length) collect(node.quasis[0]!.value.cooked) },
+      })
+    } catch (cause) {
+      // Leave script syntax and execution to the browser.
+      if (!(cause instanceof SyntaxError || cause instanceof RangeError)) throw cause
+    }
+  }
+  return [...entries.keys()].sort().map(name => ({ name, ...entries.get(name)! }))
+}
 
 /** Link one document's module graph. The host reads source, only the browser executes it. */
 export async function projectModules(

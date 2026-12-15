@@ -1,6 +1,21 @@
 import { expect, test } from "bun:test"
 import { parse } from "es-module-lexer/js"
-import { projectModules } from "../src/utils/project-modules"
+import { projectModules, projectScriptImages } from "../src/utils/project-modules"
+
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script image names resolve against the document in %s", async directory => {
+  const scripts = [
+    { sourceType: "script", source: "const records = ['图%20A.JPG', './图%20A.JPG', '../plan.svg?v=1#东', 'https://example.org/a.jpg']" },
+    { sourceType: "module", source: "export const detail = `../plan.svg?v=1#西`, icon = '\\u56fe.png', variable = `item-${id}.jpg`" },
+    { sourceType: "script", source: "const other = ['../../outside.png', 'x%2fy.png', 'report.txt']; // 'sample.jpg'" },
+  ] as const
+  const images = await projectScriptImages([...scripts], { directory, path: "gallery/index.html" })
+  expect(images).toEqual([
+    { name: "../plan.svg?v=1#东", path: "plan.svg", fragment: "#%E4%B8%9C" },
+    { name: "../plan.svg?v=1#西", path: "plan.svg", fragment: "#%E8%A5%BF" },
+    { name: "图%20A.JPG", path: "gallery/图 A.JPG", fragment: "" },
+    { name: "图.png", path: "gallery/图.png", fragment: "" },
+  ])
+})
 
 function dependencies(source: string) {
   return parse(source)[0].map(item => item.specifier)

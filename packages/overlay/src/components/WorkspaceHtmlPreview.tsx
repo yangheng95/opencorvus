@@ -31,10 +31,14 @@ export function WorkspaceHtmlPreview(props: {
   let displayed: ProjectMarkup | undefined
   let revision = 0
   let channel: MessagePort | undefined
+  let requestImage: ((index: number) => void) | undefined
+  let reportMissing: (() => void) | undefined
+  const requested = new Map<number, { value: string; error?: ProjectAssetError } | undefined>()
 
   function replaceDocument(page?: ProjectMarkup) {
     channel?.close()
     channel = undefined
+    requested.clear()
     displayed = page
     revision++
     setDocument(page && previewDocument(page, revision))
@@ -43,6 +47,8 @@ export function WorkspaceHtmlPreview(props: {
   function present(page: ProjectMarkup) {
     const previous = displayed
     if (previous && previous.literals.length === page.literals.length &&
+        previous.imageNames?.length === page.imageNames?.length &&
+        (!previous.imageNames || previous.imageNames.every((name, i) => name === page.imageNames?.[i])) &&
         previous.literals.every((text, i) => text === page.literals[i])) {
       const changes = page.resources.flatMap(({ value }, i) => {
         const old = previous.resources[i]!.value
@@ -61,13 +67,23 @@ export function WorkspaceHtmlPreview(props: {
   const connect = (event: MessageEvent) => {
     if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
         event.data?.type !== PROJECT_RESOURCE_PORT || event.data.revision !== revision ||
-        !displayed?.resources.length || channel || event.ports.length !== 1) return
+        !(displayed?.resources.length || displayed?.imageNames?.length) || channel || event.ports.length !== 1) return
     const port = event.ports[0]!
     channel = port
     port.onmessage = ({ data }) => {
-      if (channel !== port || data !== "retired") return
-      port.close()
-      channel = undefined
+      if (channel !== port) return
+      if (data === "retired") {
+        port.close()
+        channel = undefined
+        requested.clear()
+      } else if (Number.isSafeInteger(data?.release)) {
+        const entry = requested.get(data.release)
+        requested.delete(data.release)
+        if (entry?.error) reportMissing?.()
+      } else if (Number.isSafeInteger(data) && displayed?.imageNames?.[data] && !requested.has(data)) {
+        requested.set(data, undefined)
+        requestImage?.(data)
+      }
     }
   }
   window.addEventListener("message", connect)
@@ -84,6 +100,8 @@ export function WorkspaceHtmlPreview(props: {
     const controller = new AbortController()
     const { signal } = controller
     onCleanup(() => {
+      requestImage = undefined
+      reportMissing = undefined
       controller.abort()
       paths.clear()
     })
@@ -123,14 +141,36 @@ export function WorkspaceHtmlPreview(props: {
       if (!current()) return
       pages = result.pages
       if (pages.length) window.addEventListener("message", navigate)
-      if (result.missing.size) {
-        const errors = [...result.missing.values()]
+      present(result.markup)
+      reportMissing = () => {
+        const missing = new Map(result.missing)
+        for (const image of requested.values()) {
+          if (image?.error) missing.set(image.error.path, image.error)
+        }
+        if (!missing.size) return setFailure(undefined)
+        const errors = [...missing.values()]
         setFailure({
-          names: [...result.missing.keys()],
+          names: [...missing.keys()],
           cause: errors.length === 1 ? errors[0]!.cause : new AggregateError(errors),
         })
       }
-      present(result.markup)
+      reportMissing()
+      const load = result.loadImage
+      if (load) {
+        requestImage = index => {
+          const port = channel
+          if (!port || !current()) return
+          void load(index).then(image => {
+            if (!current() || port !== channel || !requested.has(index)) return
+            const previous = requested.get(index)
+            requested.set(index, image)
+            if (previous?.value !== image.value) port.postMessage({ image: index, value: image.value })
+            if (previous?.error || image.error) reportMissing?.()
+          })
+        }
+        // A disk check or retry keeps the running page and its selection.
+        for (const index of requested.keys()) requestImage(index)
+      }
     }, cause => {
       if (!current()) return
       replaceDocument()

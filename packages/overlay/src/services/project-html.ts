@@ -3,7 +3,7 @@ import { escapeAttribute } from "entities"
 import { html as markupNames, parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
 import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
-import { projectModules, type ModuleEntry } from "../utils/project-modules"
+import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
@@ -23,7 +23,11 @@ type Replacement = { start: number; end: number; value: Promise<string>; field?:
 
 // Keep script text and the module graph in the literals. Only declarative
 // resources can be updated in place without restarting the document.
-export type ProjectMarkup = { literals: string[]; resources: { field: ResourceField; value: string }[] }
+export type ProjectMarkup = {
+  literals: string[]
+  resources: { field: ResourceField; value: string }[]
+  imageNames?: string[]
+}
 
 export class ProjectAssetError extends Error {
   constructor(readonly path: string, cause: unknown) {
@@ -35,8 +39,8 @@ export const PROJECT_PAGE_LINK = "opencorvus-project-page"
 export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 
 export function previewDocument(page: ProjectMarkup, revision: number) {
-  const { literals, resources } = page
-  if (!resources.length) return literals[0]!
+  const { literals, resources, imageNames = [] } = page
+  if (!resources.length && !imageNames.length) return literals[0]!
   const markup = literals.map((text, index) => {
     const slot = resources[index]
     if (!slot) return text
@@ -83,7 +87,76 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       const { port1, port2 } = new MessageChannel()
+      const images = ${JSON.stringify(imageNames).replaceAll("<", "\\u003c")}
+      const indices = new Map(images.map((name, i) => [name, i]))
+      const bindings = new WeakMap()
+      const values = new Map()
+      // Check only the indices that lost an image in this mutation batch.
+      // The same file may still be shown by another card or an open dialog.
+      const released = new Set()
+      function release(img) {
+        const binding = bindings.get(img)
+        if (binding) released.add(binding.index)
+      }
+      function select(img) {
+        if (!img.isConnected) return
+        const src = img.getAttribute("src")
+        const binding = bindings.get(img)
+        let index
+        if (binding && src === binding.src) index = binding.index
+        else {
+          release(img)
+          bindings.delete(img)
+          if (!src) return
+          let name = src.trim()
+          while (name.startsWith("./")) name = name.slice(2)
+          index = indices.get(name)
+          if (index === undefined) return
+        }
+        if (!values.has(index)) {
+          values.set(index, null)
+          port1.postMessage(index)
+        }
+        const value = values.get(index)
+        if (src === value) return
+        bindings.set(img, { index, src: value })
+        if (value === null) img.removeAttribute("src")
+        else img.setAttribute("src", value)
+      }
+      let observer
+      if (images.length) {
+        function visit(nodes, callback) {
+          for (const child of nodes) {
+            if (child.localName === "img") callback(child)
+            else if (child.nodeType === 1) child.querySelectorAll("img").forEach(callback)
+          }
+        }
+        observer = new MutationObserver(records => {
+          for (const record of records) {
+            if (record.type === "attributes" && record.target.localName === "img") select(record.target)
+            visit(record.removedNodes, release)
+            visit(record.addedNodes, select)
+          }
+          if (!released.size) return
+          for (const img of document.images) released.delete(bindings.get(img)?.index)
+          for (const index of released) {
+            if (values.delete(index)) port1.postMessage({ release: index })
+          }
+          released.clear()
+        })
+        observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] })
+        for (const img of document.images) select(img)
+      }
       port1.onmessage = ({ data }) => {
+        if (!Array.isArray(data)) {
+          if (!values.has(data.image)) return
+          values.set(data.image, data.value)
+          for (const img of document.images) {
+            // A late reply can refresh only a binding the page still owns.
+            if (bindings.get(img)?.index === data.image) select(img)
+          }
+          return
+        }
         const slots = resourceSlots()
         for (const [index, previous, value] of data) {
           // Removing a card is a local edit, not a navigation of the frame.
@@ -108,6 +181,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       addEventListener("pagehide", () => {
+        observer?.disconnect()
         port1.postMessage("retired")
         port1.close()
       }, { once: true })
@@ -170,6 +244,7 @@ export async function projectHtml(input: {
 }) {
   const { html, directory } = input
   const reads = new Map<string, Promise<FileContent>>()
+  const sources: ProjectScript[] = []
   const pages: string[] = []
   const missing = new Map<string, ProjectAssetError>()
   function read(path: string) {
@@ -193,14 +268,20 @@ export async function projectHtml(input: {
     return UNAVAILABLE_IMAGE
   }
 
-  async function imageUrl({ path, fragment }: { path: string; fragment: string }) {
+  async function imageContent({ path, fragment }: { path: string; fragment: string }) {
     try {
       const file = await read(path)
       if (file.encoding !== "base64" || !file.mimeType?.startsWith("image/")) throw new TypeError("Unsupported preview resource")
-      return "data:" + file.mimeType + ";base64," + file.content + fragment
+      return { value: "data:" + file.mimeType + ";base64," + file.content + fragment }
     } catch (cause) {
-      return missingImage(path, cause)
+      return { value: UNAVAILABLE_IMAGE, error: new ProjectAssetError(path, cause) }
     }
+  }
+
+  async function imageUrl(image: { path: string; fragment: string }) {
+    const { value, error } = await imageContent(image)
+    if (error) missing.set(image.path, error)
+    return value
   }
 
   function resource(reference: string, kind: AssetKind, owner: string, imports: string[] = []): Promise<string> | undefined {
@@ -216,7 +297,10 @@ export async function projectHtml(input: {
     const { path } = resolved
     if (imports.includes(path)) return Promise.reject(new ProjectAssetError(path, new Error("Circular stylesheet import")))
     if (kind === "script") {
-      return script(path).then(source => textUrl("javascript", source), cause => { throw new ProjectAssetError(path, cause) })
+      return script(path).then(source => {
+        sources.push({ source, sourceType: "script" })
+        return textUrl("javascript", source)
+      }, cause => { throw new ProjectAssetError(path, cause) })
     }
     if (kind === "style" && !/\.css$/i.test(path)) {
       return Promise.reject(new ProjectAssetError(path, new TypeError("Expected a static web resource")))
@@ -327,8 +411,13 @@ export async function projectHtml(input: {
         break
       }
       case "script": {
-        if (attr("type")?.trim().toLowerCase() !== "module") {
+        const type = attr("type")?.trim().toLowerCase()
+        if (type !== "module") {
+          if (type && !/^(?:text|application)\/(?:java|ecma)script$/.test(type)) break
           link("src", "script")
+          if (attr("src") === undefined && location.startTag && location.endTag) {
+            sources.push({ source: html.slice(location.startTag.endOffset, location.endTag.startOffset), sourceType: "script" })
+          }
           break
         }
         // The shared import map must execute outside inert template content.
@@ -369,7 +458,11 @@ export async function projectHtml(input: {
   if (scripts.length) {
     const graph = projectModules(scripts.map(s => s.entry), { directory, path: owner }, script)
     const first = scripts[0]!.tag
-    spans.push({ start: first, end: first, value: graph.then(async ({ modules, images, failures }) => {
+    spans.push({ start: first, end: first, value: graph.then(async ({ roots, modules, images, failures }) => {
+      for (const [i, source] of roots.entries()) {
+        if (source && "source" in scripts[i]!.entry) sources.push({ source, sourceType: "module" })
+      }
+      for (const source of modules.values()) sources.push({ source, sourceType: "module" })
       for (const [path, cause] of failures) missing.set(path, new ProjectAssetError(path, cause))
       if (!modules.size && !images.size) return ""
       // Distinct URLs keep byte-identical files from sharing one module instance.
@@ -394,5 +487,8 @@ export async function projectHtml(input: {
   }
   const markup = await replaceSpans(html, spans)
   if (pages.length) markup.literals[markup.resources.length] += pageNavigation()
-  return { markup, pages, missing }
+  const images = await projectScriptImages(sources, { directory, path: owner })
+  if (images.length) markup.imageNames = images.map(image => image.name)
+  const loadImage = images.length ? (index: number) => imageContent(images[index]!) : undefined
+  return { markup, pages, missing, loadImage }
 }

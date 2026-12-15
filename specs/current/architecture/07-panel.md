@@ -1995,6 +1995,17 @@ across repeated references and keep distinct image fragments. A missing
 image still yields a valid URL and a localized diagnostic. Computed paths,
 locally bound URL constructors, non-image resources and computed imports
 remain outside this static resolver.
+For an image selected by a running script, the page base determines the
+meaning of a relative `img.src`, including assignments by external scripts.
+Index complete relative image names from string literals and templates
+without substitutions in local scripts and modules. Allow leading `./`
+on either side. Only a matching image in the document requests bytes over
+its private resource channel by index. The parent owns the project paths,
+reader and diagnostics. A changed or removed image cannot be overwritten
+by a late response. Release a dynamic image and its diagnostic when its
+last binding leaves the document. Recheck active dependencies on disk
+updates and retry without restarting the script. This does not expose a general file
+reader, intercept network requests or resolve arbitrary constructed paths.
 The reader shares each file read within one render, tracks those paths for
 disk checks and cancels outstanding reads when replaced. Failed reads name
 the resource and expose a localized retry. Missing images allow the remaining
