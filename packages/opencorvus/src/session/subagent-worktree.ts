@@ -860,67 +860,29 @@ export async function applyManagedSubagent(input: {
   }
 
   const settledStatus: ManagedSubagentRunSnapshot["status"] = activeRun?.status ?? "completed"
-  if (ops.length === 0) {
-    const shouldCleanup = input.cleanup !== false
-    if (shouldCleanup) {
-      await removeSubagentWorktree(baseWorktree, worktreeDir)
-      await Session.mergeMetadata({
-        sessionID: child.id,
-        patch: {
-          delegation: {
-            ...delegation,
-            worktreeState: "applied" satisfies SubagentWorktreeState,
-            appliedAt: Date.now(),
-          },
-        },
-      })
-    }
-    return {
-      kind: "applied",
-      applied: true,
-      session_id: child.id,
-      status: settledStatus,
-      applied_files: [],
-      deleted_files: [],
-      conflicts: [],
-      worktree_cleaned_up: shouldCleanup,
-      worktree_path: shouldCleanup ? null : worktreeDir,
-    }
-  }
-
-  const changedRelPaths = ops.map((op) => op.relPath)
-  const { paths: parentChangedFromBaseHead } = await worktreePaths(baseWorktree, baseHead, changedRelPaths)
-
+  const compareToHead = ops.filter((op) => !Object.hasOwn(parentBaselineDigests, op.relPath)).map((op) => op.relPath)
   let checkpointWarning: string | undefined
   const appliedFiles: string[] = []
   const deletedFiles: string[] = []
   const conflicts = await FileTime.withLocks(
     ops.map((op) => op.targetAbs),
     async () => {
+      // The writer ahead of us can change a clean path while we wait for its lock.
+      const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
       for (const op of ops) {
-        const parentCurrentDigest = await computeWorktreeFileDigest(op.targetAbs)
-        if (parentCurrentDigest === op.worktreeDigest) continue
-        if (Object.prototype.hasOwnProperty.call(parentBaselineDigests, op.relPath)) {
-          const expectedParentDigest = parentBaselineDigests[op.relPath]!
-          if (parentCurrentDigest !== expectedParentDigest) {
-            detectedConflicts.push({
-              path: op.relPath,
-              reason:
-                parentCurrentDigest === "<deleted>"
-                  ? "File was concurrently deleted in parent workspace after subagent spawn"
-                  : "File was concurrently modified in parent workspace after subagent spawn",
-            })
-          }
-        } else if (parentChangedFromBaseHead.has(op.relPath)) {
-          detectedConflicts.push({
-            path: op.relPath,
-            reason:
-              parentCurrentDigest === "<deleted>"
-                ? "File was concurrently deleted in parent workspace after subagent spawn"
-                : "File was concurrently created or modified in parent workspace after subagent spawn",
-          })
-        }
+        const current = await computeWorktreeFileDigest(op.targetAbs)
+        if (current === op.worktreeDigest) continue
+        const known = Object.hasOwn(parentBaselineDigests, op.relPath)
+        if (known ? current === parentBaselineDigests[op.relPath] : !changed?.has(op.relPath)) continue
+        detectedConflicts.push({
+          path: op.relPath,
+          reason: current === "<deleted>"
+            ? "File was concurrently deleted in parent workspace after subagent spawn"
+            : known
+              ? "File was concurrently modified in parent workspace after subagent spawn"
+              : "File was concurrently created or modified in parent workspace after subagent spawn",
+        })
       }
       if (detectedConflicts.length > 0) {
         return detectedConflicts
@@ -966,7 +928,7 @@ export async function applyManagedSubagent(input: {
         }
       }
 
-      if (input.messageID) {
+      if (input.messageID && ops.length) {
         checkpointWarning = await FileCheckpoints.recordCommitted({
           sessionID: input.parentSessionID,
           messageID: input.messageID,
@@ -1005,7 +967,7 @@ export async function applyManagedSubagent(input: {
         },
       },
     })
-  } else {
+  } else if (ops.length) {
     const applied = Object.fromEntries(ops.map((op) => [op.relPath, op.worktreeDigest]))
     await Session.mergeMetadata({
       sessionID: child.id,

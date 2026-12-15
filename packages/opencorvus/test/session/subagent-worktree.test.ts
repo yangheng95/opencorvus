@@ -1,6 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { FileTime } from "@/file/time"
+import { Identifier } from "@/id/id"
+import { PermissionAuthority } from "@/permission/authority"
+import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import {
@@ -10,6 +14,7 @@ import {
   readSessionDelegationMetadata,
   removeSubagentWorktree,
 } from "@/session/subagent-worktree"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { hostGit } from "@/util/git"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -18,6 +23,19 @@ afterEach(resetMemoryDatabase)
 async function git(cwd: string, ...args: string[]) {
   const result = await hostGit(["--literal-pathspecs", ...args], { cwd })
   if (result.exitCode) throw new Error(result.stderr.toString())
+}
+
+async function createOwners(wt: Awaited<ReturnType<typeof createSubagentWorktree>>) {
+  const parent = await Session.create({ kind: "assistant", title: "Owner" })
+  const child = await Session.create({
+    kind: "assistant", parentID: parent.id, directory: wt.worktreeDir, title: "Editor",
+    metadata: { delegation: {
+      kind: "session-local", worktreeIsolation: true, worktreeState: "active",
+      worktreeDirectory: wt.worktreeDir, baseWorktree: wt.baseWorktree, baseHead: wt.baseHead,
+      worktreeBaselineDigests: wt.baselineDigests, worktreeParentBaselineDigests: wt.parentBaselineDigests,
+    } },
+  })
+  return { parentSessionID: parent.id, sessionID: child.id }
 }
 
 test("committed renames keep both literal paths across inspection, retained apply and subsequent edits", async () => {
@@ -35,22 +53,13 @@ test("committed renames keep both literal paths across inspection, retained appl
   const cwd = wt.worktreeDir
   try {
     const owner = await Instance.provide({ directory, fn: async () => {
-      const parent = await Session.create({ kind: "assistant", title: "Owner" })
-      const child = await Session.create({
-        kind: "assistant", parentID: parent.id, directory: cwd, title: "Editor",
-        metadata: { delegation: {
-          kind: "session-local", worktreeIsolation: true, worktreeState: "active",
-          worktreeDirectory: cwd, baseWorktree: wt.baseWorktree, baseHead: wt.baseHead,
-          worktreeBaselineDigests: wt.baselineDigests, worktreeParentBaselineDigests: wt.parentBaselineDigests,
-        } },
-      })
+      const ids = await createOwners(wt)
       await git(cwd, "mv", original, renamed)
       await git(cwd, "add", "notes.txt")
       await git(cwd, "commit", "-m", "Rename the draft")
-      const before = await inspectSubagentWorktree(readSessionDelegationMetadata(child))
+      const before = await inspectSubagentWorktree(readSessionDelegationMetadata(await Session.get(ids.sessionID)))
       expect(before?.changed_files).toEqual([original, renamed].sort())
       expect(before?.diff_preview).toContain("First draft")
-      const ids = { parentSessionID: parent.id, sessionID: child.id }
       const first = await applyManagedSubagent({ ...ids, cleanup: false })
       expect(first).toMatchObject({ kind: "applied", applied_files: [renamed], deleted_files: [original] })
       expect(await fs.readFile(path.join(project.path, renamed), "utf8")).toBe("First draft")
@@ -62,6 +71,7 @@ test("committed renames keep both literal paths across inspection, retained appl
       const inspect = async () => inspectSubagentWorktree(readSessionDelegationMetadata(await Session.get(owner.sessionID)))
       const apply = () => applyManagedSubagent({ ...owner, cleanup: false })
       expect((await inspect())?.changed_files).toEqual([])
+      expect(await apply()).toMatchObject({ kind: "applied", applied_files: [], deleted_files: [], worktree_path: cwd })
       await fs.writeFile(path.join(cwd, renamed), "Second draft\n")
       const revision = await inspect()
       expect(revision?.changed_files).toEqual([renamed])
@@ -76,4 +86,97 @@ test("committed renames keep both literal paths across inspection, retained appl
   } finally {
     await removeSubagentWorktree(directory, cwd)
   }
+}, 120_000)
+
+test("P1-2: subagent worktree syncs parent edits and protects a mixed batch until its conflict is resolved", async () => {
+  await using project = await memoryProject("worktree-apply")
+  const root = project.path
+  const tracked = path.join(root, "tracked.txt")
+  const obsolete = path.join(root, "obsolete.txt")
+  const dependency = path.join("node_modules", "demo-pkg", "index.js")
+  await fs.writeFile(path.join(root, ".gitignore"), "node_modules/\n")
+  await fs.writeFile(tracked, "v1")
+  await fs.writeFile(obsolete, "Original")
+  await git(root, "add", ".")
+  await git(root, "commit", "-m", "Seed tracked files")
+  await fs.writeFile(tracked, "Parent edits")
+  await fs.writeFile(path.join(root, "draft.ts"), "export const draft = 1")
+  await fs.mkdir(path.dirname(path.join(root, dependency)), { recursive: true })
+  await fs.writeFile(path.join(root, dependency), "module.exports = 42")
+
+  await Instance.provide({ directory: root, fn: async () => {
+    const wt = await createSubagentWorktree(root)
+    const cwd = wt.worktreeDir
+    try {
+      const owner = await createOwners(wt)
+      const tool = { providerKind: "builtin", providerID: "delegate_agent", toolName: "delegate_agent" } as const
+      const desc = await permissionDescriptor({ ...tool, args: { action: "apply", session_id: owner.sessionID } })
+      expect(desc?.effectClass).toBe("write_local")
+      expect(PermissionAuthority.isWorkspaceAutoAdmitted({
+        ...tool, mode: "workspace_auto", effectClass: desc!.effectClass, scope: desc!.scope,
+      })).toBe(true)
+      expect(await fs.readFile(path.join(cwd, "tracked.txt"), "utf8")).toBe("Parent edits")
+      expect(await fs.readFile(path.join(cwd, "draft.ts"), "utf8")).toBe("export const draft = 1")
+      expect(await fs.readFile(path.join(cwd, dependency), "utf8")).toBe("module.exports = 42")
+      const initial = await inspectSubagentWorktree(readSessionDelegationMetadata(await Session.get(owner.sessionID)))
+      expect(initial).toMatchObject({ state: "active", changed_files: [] })
+      await fs.writeFile(path.join(cwd, "tracked.txt"), "Child edits")
+      await fs.writeFile(path.join(cwd, "added.ts"), "export const added = true")
+      await fs.rm(path.join(cwd, "obsolete.txt"))
+      await fs.writeFile(tracked, "Later parent edits")
+      expect(await applyManagedSubagent(owner)).toMatchObject({
+        kind: "apply_conflict", conflicts: [{ path: "tracked.txt" }], worktree_path: cwd,
+      })
+      expect(await fs.readFile(tracked, "utf8")).toBe("Later parent edits")
+      expect(await fs.readFile(obsolete, "utf8")).toBe("Original")
+      await expect(fs.stat(path.join(root, "added.ts"))).rejects.toMatchObject({ code: "ENOENT" })
+
+      await fs.writeFile(tracked, "Parent edits")
+      expect(await applyManagedSubagent({ ...owner, messageID: Identifier.ascending("message") })).toMatchObject({
+        kind: "applied", applied_files: ["added.ts", "tracked.txt"], deleted_files: ["obsolete.txt"], worktree_cleaned_up: true,
+      })
+      expect(await fs.readFile(tracked, "utf8")).toBe("Child edits")
+      expect(await fs.readFile(path.join(root, "added.ts"), "utf8")).toBe("export const added = true")
+      await expect(fs.stat(obsolete)).rejects.toMatchObject({ code: "ENOENT" })
+      expect(await fs.readFile(path.join(root, dependency), "utf8")).toBe("module.exports = 42")
+      FileTime.assert(owner.parentSessionID, tracked, Buffer.from("Child edits"))
+      expect(await FileCheckpoints.list(owner.parentSessionID)).toHaveLength(1)
+    } finally {
+      if (await fs.stat(cwd).catch(() => undefined)) await removeSubagentWorktree(root, cwd)
+    }
+  } })
+}, 120_000)
+
+test("queued apply detects a parent writer that creates the destination before handing over its lock", async () => {
+  await using project = await memoryProject("worktree-apply-lock")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const wt = await createSubagentWorktree(project.path)
+    try {
+      const owner = await createOwners(wt)
+      const file = "draft.txt"
+      const target = path.join(project.path, file)
+      await fs.writeFile(path.join(wt.worktreeDir, file), "Child draft")
+      const { outcome } = await FileTime.withLock(target, async () => {
+        const key = FileTime.revisionKey(target)
+        const { locks } = FileTime.state()
+        const held = locks.get(key)
+        const outcome = applyManagedSubagent({ ...owner, cleanup: false })
+        const deadline = AbortSignal.timeout(45_000)
+        while (locks.get(key) === held) {
+          deadline.throwIfAborted()
+          await Bun.sleep(10)
+        }
+        await fs.writeFile(target, "Owner draft")
+        return { outcome }
+      })
+      const receipt = await outcome
+      expect({ receipt, parent: await fs.readFile(target, "utf8") }).toMatchObject({
+        receipt: { kind: "apply_conflict", conflicts: [{ path: file }] },
+        parent: "Owner draft",
+      })
+      expect(await fs.readFile(path.join(wt.worktreeDir, file), "utf8")).toBe("Child draft")
+    } finally {
+      await removeSubagentWorktree(project.path, wt.worktreeDir)
+    }
+  } })
 }, 120_000)

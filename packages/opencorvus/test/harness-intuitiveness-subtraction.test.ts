@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import fsSync from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -22,8 +21,6 @@ import { Config } from "@/config/config"
 import { FileWriteConflictError } from "@/file/content-revision"
 import { FileTime } from "@/file/time"
 import { Identifier } from "@/id/id"
-import { permissionDescriptor } from "@/permission/invocation"
-import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
@@ -31,14 +28,7 @@ import { SessionEventLog } from "@/session/event-log"
 import { Message } from "@/session/message"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
-import {
-  applyManagedSubagent,
-  createSubagentWorktree,
-  inspectSubagentWorktree,
-  removeSubagentWorktree,
-} from "@/session/subagent-worktree"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
-import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { BashTool } from "@/tool/bash"
 import { EditTool } from "@/tool/edit"
@@ -49,7 +39,6 @@ import { RunScriptTool } from "@/tool/run-script"
 import { Tool } from "@/tool/tool"
 import { BUILTIN_TOOL_MANIFEST } from "@/tool/tool-manifest"
 import { WriteTool } from "@/tool/write"
-import { hostGit } from "@/util/git"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { platformToolRef } from "./fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -518,129 +507,11 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
     ).toThrow(Sandbox.SandboxUnavailableError)
   })
 
-  test("P1-2: subagent worktree syncs dirty parent state, shares node_modules junction safely, applies edits with conflict protection, and hydrates JSONL rollouts into playable Session.messages", async () => {
-    await using project = await memoryProject("p1-2-worktree-apply-and-rollout")
-    await fs.writeFile(path.join(project.path, ".gitignore"), "node_modules/\n", "utf8")
-    await fs.writeFile(path.join(project.path, "tracked.txt"), "v1-committed\n", "utf8")
-    await fs.writeFile(path.join(project.path, "obsolete.txt"), "to-be-deleted\n", "utf8")
-    expect((await hostGit(["init"], { cwd: project.path })).exitCode).toBe(0)
-    expect((await hostGit(["add", "."], { cwd: project.path })).exitCode).toBe(0)
-    expect(
-      (
-        await hostGit(["-c", "user.name=Test", "-c", "user.email=test@opencorvus.local", "commit", "-m", "init"], {
-          cwd: project.path,
-        })
-      ).exitCode,
-    ).toBe(0)
-
-    // Uncommitted parent modifications + untracked file + local node_modules dependency directory.
-    await fs.writeFile(path.join(project.path, "tracked.txt"), "v2-parent-dirty\n", "utf8")
-    await fs.writeFile(path.join(project.path, "draft.ts"), "export const draft = 1\n", "utf8")
-    await fs.mkdir(path.join(project.path, "node_modules", "demo-pkg"), { recursive: true })
-    await fs.writeFile(path.join(project.path, "node_modules", "demo-pkg", "index.js"), "module.exports = 42\n", "utf8")
-
+  test("P1-2: JSONL rollouts hydrate the original user turn and its completed tool result", async () => {
+    await using project = await memoryProject("p1-2-rollout")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        await Config.update({ permission_mode: "full_access" })
-        // 1. Permission classification for `delegate_agent(action: "apply")` is `write_local` and workspace_auto-admitted.
-        const applyDesc = await permissionDescriptor({
-          providerKind: "builtin",
-          providerID: "delegate_agent",
-          toolName: "delegate_agent",
-          args: { action: "apply", session_id: "ses_child" },
-        })
-        expect(applyDesc?.effectClass).toBe("write_local")
-        expect(
-          PermissionAuthority.isWorkspaceAutoAdmitted({
-            mode: "workspace_auto",
-            providerKind: "builtin",
-            toolName: "delegate_agent",
-            effectClass: "write_local",
-            scope: applyDesc!.scope,
-          }),
-        ).toBe(true)
-
-        // 2. Create isolated worktree and verify parent dirty edits + untracked file + node_modules junction exist immediately, with zero false-positive changed_files.
-        const wt = await createSubagentWorktree(project.path)
-        try {
-          expect(await fs.readFile(path.join(wt.worktreeDir, "tracked.txt"), "utf8")).toBe("v2-parent-dirty\n")
-          expect(await fs.readFile(path.join(wt.worktreeDir, "draft.ts"), "utf8")).toBe("export const draft = 1\n")
-          expect(await fs.readFile(path.join(wt.worktreeDir, "node_modules", "demo-pkg", "index.js"), "utf8")).toBe(
-            "module.exports = 42\n",
-          )
-
-          const parentSession = await Session.create({ kind: "assistant", title: "Parent" })
-          const childMeta = {
-            delegation: {
-              kind: "session-local",
-              worktreeIsolation: true,
-              worktreeDirectory: wt.worktreeDir,
-              baseWorktree: wt.baseWorktree,
-              baseHead: wt.baseHead,
-              worktreeBaselineDigests: wt.baselineDigests,
-              worktreeParentBaselineDigests: wt.parentBaselineDigests,
-              worktreeState: "active",
-            },
-          }
-          const childSession = await Session.create({
-            kind: "assistant",
-            parentID: parentSession.id,
-            title: "Worktree Child",
-            metadata: childMeta,
-          })
-
-          const cleanInspect = await inspectSubagentWorktree(childMeta.delegation)
-          expect(cleanInspect?.changed_files).toEqual([])
-
-          // Subagent edits `tracked.txt` (from v2 -> v3), adds `added.ts`, and deletes `obsolete.txt`.
-          await fs.writeFile(path.join(wt.worktreeDir, "tracked.txt"), "v3-subagent-edit\n", "utf8")
-          await fs.writeFile(path.join(wt.worktreeDir, "added.ts"), "export const added = true\n", "utf8")
-          await fs.rm(path.join(wt.worktreeDir, "obsolete.txt"))
-
-          // Simulate concurrent conflicting edit in parent on `tracked.txt` -> zero-write conflict receipt!
-          await fs.writeFile(path.join(project.path, "tracked.txt"), "v2-parent-concurrent-conflict\n", "utf8")
-          const conflictReceipt = await applyManagedSubagent({
-            parentSessionID: parentSession.id,
-            sessionID: childSession.id,
-          })
-          expect(conflictReceipt.kind).toBe("apply_conflict")
-          expect(conflictReceipt.applied).toBe(false)
-          expect(conflictReceipt.conflicts.map((c) => c.path)).toEqual(["tracked.txt"])
-          expect(fsSync.existsSync(path.join(project.path, "added.ts"))).toBe(false)
-          expect(fsSync.existsSync(path.join(project.path, "obsolete.txt"))).toBe(true)
-
-          // Restore parent `tracked.txt` to spawn baseline (`v2-parent-dirty`) -> atomic apply succeeds & cleans up worktree without touching parent `node_modules`!
-          await fs.writeFile(path.join(project.path, "tracked.txt"), "v2-parent-dirty\n", "utf8")
-          const parentMsgID = Identifier.ascending("message")
-          const appliedReceipt = await applyManagedSubagent({
-            parentSessionID: parentSession.id,
-            sessionID: childSession.id,
-            messageID: parentMsgID,
-          })
-          expect(appliedReceipt).toMatchObject({
-            kind: "applied",
-            applied: true,
-            applied_files: ["added.ts", "tracked.txt"],
-            deleted_files: ["obsolete.txt"],
-            worktree_cleaned_up: true,
-          })
-          expect(await fs.readFile(path.join(project.path, "tracked.txt"), "utf8")).toBe("v3-subagent-edit\n")
-          expect(await fs.readFile(path.join(project.path, "added.ts"), "utf8")).toBe("export const added = true\n")
-          expect(fsSync.existsSync(path.join(project.path, "obsolete.txt"))).toBe(false)
-          expect(await fs.readFile(path.join(project.path, "node_modules", "demo-pkg", "index.js"), "utf8")).toBe(
-            "module.exports = 42\n",
-          )
-          expect(FileTime.get(parentSession.id, path.join(project.path, "tracked.txt"))).toBeDefined()
-          const checkpoints = await FileCheckpoints.list(parentSession.id)
-          expect(checkpoints.length).toBe(1)
-        } finally {
-          if (fsSync.existsSync(wt.worktreeDir)) {
-            await removeSubagentWorktree(wt.baseWorktree, wt.worktreeDir)
-          }
-        }
-
-        // 3. Self-contained JSONL Rollout export -> import hydrates complete playable `Session.messages`.
         const sourceSession = await Session.create({ kind: "assistant", title: "Rollout Source" })
         const uMsg = await Session.updateMessage({
           id: Identifier.ascending("message"),
@@ -748,10 +619,7 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
           expect(hydratedMessages[1]!.info.finish).toBe("stop")
         }
         const hydratedTool = hydratedMessages[1]!.parts.find((p): p is Message.ToolPart => p.type === "tool")
-        expect(hydratedTool).toBeDefined()
-        if (hydratedTool && hydratedTool.state.status === "completed") {
-          expect(hydratedTool.state.output).toBe("1: v3-subagent-edit")
-        }
+        expect(hydratedTool?.state).toMatchObject({ status: "completed", output: "1: v3-subagent-edit" })
       },
     })
   }, 45_000)
