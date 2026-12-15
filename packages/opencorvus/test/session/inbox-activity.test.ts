@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import { Database, eq } from "@/storage/db"
+import { ProviderUsageEventTable } from "@/usage/usage.sql"
 import { SessionInboxEventTable, SessionInboxItemTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
@@ -144,7 +145,7 @@ async function withInboxModel(
   run: (model: SessionInbox.ModelSelection, provider: ReturnType<typeof startControlledStreamingProvider>) => Promise<void>,
 ) {
   await using project = await memoryProject()
-  const provider = startControlledStreamingProvider()
+  const provider = startControlledStreamingProvider({ autoRelease: true })
   const model = { providerID: "inbox-claim-test", modelID: "controlled-chat" }
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
@@ -156,42 +157,43 @@ async function withInboxModel(
 
 test("following a waking steer covers startup and standby through the final assistant event", async () => {
   await withInboxModel(async (model, provider) => {
-    const session = await Session.create({ kind: "assistant", title: "Follow accepted work" })
+    const session = await Session.create({ kind: "assistant" })
     const port = SessionHarnessDriver.open(session.id)
-    const release = setInterval(() => {
-      for (const request of provider.promptRequests()) request.release()
-    }, 25)
-    try {
-      for (const text of ["first input", "after standby"]) {
-        const before = await port.snapshot()
-        await port.submit({ type: "steer", lane: "next_turn", wakeup: true, model, text })
-        const snapshot = await port.snapshot()
-        const live = await Array.fromAsync(port.events({
-          afterSeq: before.latestSeq, follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(30_000),
-        }))
-        await SessionInboxRunner.waitForDrainForTest(session.id)
-        const replay = await Array.fromAsync(port.events({ afterSeq: before.latestSeq }))
-        expect(snapshot).toMatchObject({ busy: true, pendingInboxCount: 1 })
-        expect(live.at(-1)?.kind).toBe("assistant_turn")
-        expect(live).toEqual(replay)
-        expect(await port.snapshot()).toMatchObject({ busy: false, latestSeq: live.at(-1)!.seq, pendingInboxCount: 0 })
-      }
-      const parked = await port.submit({ type: "steer", text: "on request", lane: "next_turn", wakeup: false, model })
-      expect(parked.detail).toMatchObject({ view: { parked: true } })
-      const standby = await port.snapshot()
-      expect(standby).toMatchObject({ pendingInboxCount: 1, busy: false })
-      expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
-      const resumed = SessionInboxRunner.resumeParked({ sessionID: session.id, directory: session.directory })
-      expect(resumed).toMatchObject({ resumed: true, view: { nextTurn: [{ textPreview: "on request" }] } })
-      const events = await Array.fromAsync(port.events({
-        afterSeq: standby.latestSeq, follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(30_000),
+    for (const text of ["first input", "after standby"]) {
+      const before = await port.snapshot()
+      await port.submit({ type: "steer", lane: "next_turn", wakeup: true, model, text })
+      const snapshot = await port.snapshot()
+      const live = await Array.fromAsync(port.events({
+        afterSeq: before.latestSeq, follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(30_000),
       }))
-      expect(events.at(-1)?.kind).toBe("assistant_turn")
-      expect(provider.promptRequests()).toHaveLength(3)
-      expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
-    } finally {
-      clearInterval(release)
+      await SessionInboxRunner.waitForDrainForTest(session.id)
+      const replay = await Array.fromAsync(port.events({ afterSeq: before.latestSeq }))
+      expect(snapshot).toMatchObject({ busy: true, pendingInboxCount: 1 })
+      expect(live.at(-1)?.kind).toBe("assistant_turn")
+      expect(live).toEqual(replay)
+      expect(await port.snapshot()).toMatchObject({ busy: false, latestSeq: live.at(-1)!.seq, pendingInboxCount: 0 })
     }
+    const parked = await port.submit({ type: "steer", text: "on request", lane: "next_turn", wakeup: false, model })
+    expect(parked.detail).toMatchObject({ view: { parked: true } })
+    const standby = await port.snapshot()
+    expect(standby).toMatchObject({ pendingInboxCount: 1, busy: false })
+    expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
+    const resumed = SessionInboxRunner.resumeParked({ sessionID: session.id, directory: session.directory })
+    expect(resumed).toMatchObject({ resumed: true, view: { nextTurn: [{ textPreview: "on request" }] } })
+    const events = await Array.fromAsync(port.events({
+      afterSeq: standby.latestSeq, follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(30_000),
+    }))
+    expect(events.at(-1)?.kind).toBe("assistant_turn")
+    expect((await Session.get(session.id)).title).toBe("provider reply 1")
+    const calls = Database.use(db => db.select({ agent: ProviderUsageEventTable.agent_id })
+      .from(ProviderUsageEventTable).where(eq(ProviderUsageEventTable.session_id, session.id))
+      .orderBy(ProviderUsageEventTable.occurred_at, ProviderUsageEventTable.id).all())
+    const history = await Session.messages({ sessionID: session.id })
+    const replies = history.flatMap(({ info }) => info.role === "assistant" ? [info.agent] : [])
+    expect(replies).toHaveLength(3)
+    expect(calls.map(call => call.agent)).toEqual(["title", ...replies])
+    expect(provider.promptRequests()).toHaveLength(4)
+    expect(SessionPromptOwner.current(session.id)).toMatchObject({ inbox_wake_seq: 0 })
   })
 }, 90_000)
 
@@ -229,35 +231,28 @@ test("a competing drain hands off to the exact local owner and a fresh owner tak
 
 test("withdrawing a wake during project startup leaves a passive replacement parked until resume", async () => {
   await withInboxModel(async (model, provider) => {
-    const release = setInterval(() => {
-      for (const request of provider.promptRequests()) request.release()
-    }, 25)
-    try {
-      for (const action of ["clear", "remove", "background"] as const) {
-        const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: action })
-        const enqueue = (requestID: string, wakeup: boolean) => SessionInboxRunner.enqueueAndWake({
-          sessionID, directory, requestID, model, wakeup, lane: "next_turn",
-          parts: [{ type: "text", text: requestID }],
-        })
-        const old = enqueue("job:old", true)
-        if (action === "clear") SessionInbox.clear({ sessionID })
-        if (action === "remove") SessionInbox.remove({ sessionID, itemID: old.item.id })
-        if (action === "background") SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "job:" })
-        const replacement = enqueue("later", false)
-        await SessionInboxRunner.waitForDrainForTest(sessionID)
-        expect(SessionInbox.view(sessionID)).toMatchObject({
-          parked: true, revision: replacement.view.revision, nextTurn: [{ id: replacement.item.id }],
-        })
-        expect(SessionInboxRunner.resumeParked({ sessionID, directory }).resumed).toBe(true)
-        await SessionInboxRunner.waitForDrainForTest(sessionID)
-        const history = await Session.messages({ sessionID })
-        expect(history.flatMap(({ info }) => info.role === "user" ? [info.extra?.sessionInboxItemID] : []))
-          .toEqual([replacement.item.id])
-      }
-      expect(provider.promptRequests()).toHaveLength(3)
-    } finally {
-      clearInterval(release)
+    for (const action of ["clear", "remove", "background"] as const) {
+      const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: action })
+      const enqueue = (requestID: string, wakeup: boolean) => SessionInboxRunner.enqueueAndWake({
+        sessionID, directory, requestID, model, wakeup, lane: "next_turn",
+        parts: [{ type: "text", text: requestID }],
+      })
+      const old = enqueue("job:old", true)
+      if (action === "clear") SessionInbox.clear({ sessionID })
+      if (action === "remove") SessionInbox.remove({ sessionID, itemID: old.item.id })
+      if (action === "background") SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "job:" })
+      const replacement = enqueue("later", false)
+      await SessionInboxRunner.waitForDrainForTest(sessionID)
+      expect(SessionInbox.view(sessionID)).toMatchObject({
+        parked: true, revision: replacement.view.revision, nextTurn: [{ id: replacement.item.id }],
+      })
+      expect(SessionInboxRunner.resumeParked({ sessionID, directory }).resumed).toBe(true)
+      await SessionInboxRunner.waitForDrainForTest(sessionID)
+      const history = await Session.messages({ sessionID })
+      expect(history.flatMap(({ info }) => info.role === "user" ? [info.extra?.sessionInboxItemID] : []))
+        .toEqual([replacement.item.id])
     }
+    expect(provider.promptRequests()).toHaveLength(3)
   })
 }, 90_000)
 
@@ -265,28 +260,21 @@ test("interrupt covers accepted queue work before ownership and isolates later s
   await withInboxModel(async (model, provider) => {
     const parked = await Session.create({ kind: "assistant", title: "Early stop" })
     const port = SessionHarnessDriver.open(parked.id)
-    const release = setInterval(() => {
-      for (const request of provider.promptRequests()) request.release()
-    }, 25)
     const submit = (text: string, wakeup = true) =>
       port.submit({ type: "steer", text, wakeup, model, lane: "next_turn" })
-    try {
-      await submit("first")
-      await submit("second")
-      expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
-      expect(SessionInbox.view(parked.id)).toMatchObject({
-        parked: true, nextTurn: [{ textPreview: "first" }, { textPreview: "second" }],
-      })
-      const fresh = await submit("later")
-      expect(fresh.detail?.position).toBe(2)
-      await SessionInboxRunner.waitForDrainForTest(parked.id)
-      const history = await Session.messages({ sessionID: parked.id })
-      expect(history.filter((message) => message.info.role === "user").map((user) =>
-        user.parts.find((part) => part.type === "text")?.text)).toEqual(["first", "second", "later"])
-      expect(provider.promptRequests()).toHaveLength(3)
-    } finally {
-      clearInterval(release)
-    }
+    await submit("first")
+    await submit("second")
+    expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
+    expect(SessionInbox.view(parked.id)).toMatchObject({
+      parked: true, nextTurn: [{ textPreview: "first" }, { textPreview: "second" }],
+    })
+    const fresh = await submit("later")
+    expect(fresh.detail?.position).toBe(2)
+    await SessionInboxRunner.waitForDrainForTest(parked.id)
+    const history = await Session.messages({ sessionID: parked.id })
+    expect(history.filter((message) => message.info.role === "user").map((user) =>
+      user.parts.find((part) => part.type === "text")?.text)).toEqual(["first", "second", "later"])
+    expect(provider.promptRequests()).toHaveLength(3)
   })
 }, 90_000)
 
@@ -313,28 +301,21 @@ test("an early stop preserves direct history and the next queued input owns the 
   await withInboxModel(async (model, provider) => {
     const session = await Session.create({ kind: "assistant", title: "Interrupt direct input" })
     const port = SessionHarnessDriver.open(session.id)
-    const release = setInterval(() => {
-      for (const request of provider.promptRequests()) request.release()
-    }, 25)
-    try {
-      const sent = await port.submit({ type: "user_turn", text: "canonical", model, agent: "chat", wait: false })
-      expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
-      expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 0 })
-      expect((await Session.messages({ sessionID: session.id })).map((message) => message.info.id))
-        .toEqual([sent.detail?.messageID])
+    const sent = await port.submit({ type: "user_turn", text: "canonical", model, agent: "chat", wait: false })
+    expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
+    expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 0 })
+    expect((await Session.messages({ sessionID: session.id })).map((message) => message.info.id))
+      .toEqual([sent.detail?.messageID])
 
-      const queued = await port.submit({ type: "steer", lane: "next_turn", text: "new input", wakeup: true, model })
-      await SessionInboxRunner.waitForDrainForTest(session.id)
-      const history = await Session.messages({ sessionID: session.id })
-      expect(history.map((row) => row.info.role)).toEqual(["user", "user", "assistant"])
-      expect(history[1]!.info).toMatchObject({ extra: { sessionInboxItemID: queued.detail?.itemID } })
-      expect(history[2]!.info).toMatchObject({
-        parentID: history[1]!.info.id, acceptedInputMessageIDs: [sent.detail?.messageID, history[1]!.info.id], finish: "stop",
-      })
-      expect(provider.promptRequests()).toHaveLength(1)
-    } finally {
-      clearInterval(release)
-    }
+    const queued = await port.submit({ type: "steer", lane: "next_turn", text: "new input", wakeup: true, model })
+    await SessionInboxRunner.waitForDrainForTest(session.id)
+    const history = await Session.messages({ sessionID: session.id })
+    expect(history.map((row) => row.info.role)).toEqual(["user", "user", "assistant"])
+    expect(history[1]!.info).toMatchObject({ extra: { sessionInboxItemID: queued.detail?.itemID } })
+    expect(history[2]!.info).toMatchObject({
+      parentID: history[1]!.info.id, acceptedInputMessageIDs: [sent.detail?.messageID, history[1]!.info.id], finish: "stop",
+    })
+    expect(provider.promptRequests()).toHaveLength(1)
   })
 }, 60_000)
 
@@ -430,32 +411,25 @@ test("interrupt clears the in-flight batch and preserves a new input received wh
 
 test("a closing generation hands off committed steering and same-revision resume in queue order", async () => {
   await withInboxModel(async (model, provider) => {
-    const release = setInterval(() => {
-      for (const request of provider.promptRequests()) request.release()
-    }, 25)
-    try {
-      for (const mode of ["steer", "resume"] as const) {
-        const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: mode })
-        const owner = SessionPromptState.start(sessionID, directory)!
-        const submit = (requestID: string, lane: SessionInbox.Lane) => SessionInbox.enqueue({
-          sessionID, model, requestID, lane, parts: [{ type: "text", text: requestID }],
-        })
-        submit("earlier", "next_turn")
-        SessionPromptState.beginTermination(sessionID, owner, directory)
-        // The committing process has no access to the driver's in-memory state.
-        if (mode === "steer") expect(submit("after", "next_step").item.lane).toBe("next_turn")
-        else expect(SessionInbox.requestResume(sessionID).view.revision).toBe(1)
-        SessionPromptState.beginTermination(sessionID, owner, directory)
-        await SessionPromptState.finish(sessionID, owner, directory)
-        await SessionInboxRunner.waitForDrainForTest(sessionID)
-        const history = await Session.messages({ sessionID })
-        expect(history.flatMap(({ info }) => info.role === "user" ? [info.extra?.sessionInboxRequestID] : []))
-          .toEqual(mode === "steer" ? ["earlier", "after"] : ["earlier"])
-      }
-      expect(provider.promptRequests()).toHaveLength(3)
-    } finally {
-      clearInterval(release)
+    for (const mode of ["steer", "resume"] as const) {
+      const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: mode })
+      const owner = SessionPromptState.start(sessionID, directory)!
+      const submit = (requestID: string, lane: SessionInbox.Lane) => SessionInbox.enqueue({
+        sessionID, model, requestID, lane, parts: [{ type: "text", text: requestID }],
+      })
+      submit("earlier", "next_turn")
+      SessionPromptState.beginTermination(sessionID, owner, directory)
+      // The committing process has no access to the driver's in-memory state.
+      if (mode === "steer") expect(submit("after", "next_step").item.lane).toBe("next_turn")
+      else expect(SessionInbox.requestResume(sessionID).view.revision).toBe(1)
+      SessionPromptState.beginTermination(sessionID, owner, directory)
+      await SessionPromptState.finish(sessionID, owner, directory)
+      await SessionInboxRunner.waitForDrainForTest(sessionID)
+      const history = await Session.messages({ sessionID })
+      expect(history.flatMap(({ info }) => info.role === "user" ? [info.extra?.sessionInboxRequestID] : []))
+        .toEqual(mode === "steer" ? ["earlier", "after"] : ["earlier"])
     }
+    expect(provider.promptRequests()).toHaveLength(3)
   })
 }, 90_000)
 

@@ -23,6 +23,7 @@ afterEach(() => {
 function titleFixture() {
   const session = {
     id: "session-title-activity",
+    projectID: "project-title-activity",
     title: "New session - 2026-08-25T00:00:00.000Z",
   } as Session.Info
   const history = [
@@ -44,6 +45,7 @@ function titleFixture() {
   ] as Message.WithParts[]
   const model = { providerID: "test", id: "title-model" } as never
 
+  track(spyOn(Session, "getInProject").mockResolvedValue(session))
   track(spyOn(EffectiveConfig, "effective").mockResolvedValue({} as never))
   track(spyOn(HelperAgentRegistry, "get").mockResolvedValue({ name: "title", options: {} } as never))
   track(spyOn(AgentModel, "resolveAgentModel").mockResolvedValue(model))

@@ -65,3 +65,11 @@
 - 计划把兼容服务的原名和当前传输键在一处确定，请求及消息/部件投影共用。只在传输边界映射保留的原始元数据，不双写、不改模型身份、用户配置、历史或数据库格式。固定命名空间、Azure、Gateway 及自带 Copilot 适配器维持原合同。验证含点、连字符和下划线的名字，工具所需的思考开关、受控服务返回签名后实际下一次请求、已落库工具部件、历史映射和原始对象。无界面、凭据、调度或发布变化。
 - 修改前真实搜索调用已能转交签名，但存储键为 local-reveal，直接策略输出 alibaba-cn 和 team-east_cloud。修复后策略返回 alibabaCn、teamEastCloud，落盘工具签名采用 localReveal，下一次请求中的 extra_content.google.thought_signature 保留同一值，历史原始键也能重投影。验证 provider-tool-call-policy、llm/provider-instructions、opening-intent-title、controlled-streaming-provider 等 10 项 22 断言通过。两项超过各自时限，按原时限分进程再跑，sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval 的 SQLite 签名投影 27.66 秒通过，sota-harness-p0-p1-overhaul 的真实延迟工具回放 31.58 秒通过，合计 15 断言。文档和架构索引检查通过。
 - 并行快照数组类型补齐后，重跑包内 bun run typecheck 通过，覆盖第四和第五轮修改。复审发现长驻执行循环跨待命复用初始会话，后续输入可能重复生成标题，下一轮沿持久会话与唤醒入口核实。
+
+## 第六轮 Recall 与计划，待命唤醒后的自动标题
+
+- 按原目标继续。前四轮已核实在上游，8d9760f09 已合并上游、检查待推送提交并启动推送。复读 02-data 条件命名、03-control 执行轮次和待命、continuous-goal、先前标题与输入回归记录。全仓查 SessionLoop、SessionPrompt、SessionHarnessDriver、SessionInboxRunner、SessionWake、inbox-admission、titleEnsuredForOccurrenceID、ensureTitle、Session.getInProject 和给标题赋值的所有路径。保留并行的模型图像与工具改动，无委托。
+- SessionLoop 的初始 session 会在等待唤醒和输入切换后继续使用，只有处理器准备时重新加载当前会话。标题助手在此之前执行。一次活动内用 lastUser.id 防止重复准备，另一次活动或第二条输入会重新尝试。标题条件写入能防止覆盖，不能防止发出浪费的模型请求。普通入口、命令行、控制、服务路由、Task 编排、Mission、委派和收件箱都进入共用循环。子会话通过父身份跳过，侧栏及 Mission 本地命名使用独立默认标题，已完成、失败与取消均由已有会话事实和执行清理负责。重启进入新循环会重读会话。尚未认定有重复调度，验证须区分助手的额外请求和用户输入重复处理。
+- 计划沿原有端口用例对默认命名会话依次发首次输入、待命后输入、显式恢复的停放输入，观察完整模型请求、最终标题、每个输入、事件回放和队列。若重现，以数据库当前标题判断是否仍需请求，保留同消息内去重、重试与写回条件，避免新的缓存或流程控制。并核对同一隔离服务中重复的应答轮询，能用现有受控服务直接应答时删除。验证正常、重试、取消、重启、多项目和多条输入的真实结果。无数据结构、用户交互、权限与发布变更。
+- 两次修改生产代码前的端口回归均失败。三条用户输入后有三个终态助手，持久用量行的 agent_id 依次为 title、coding、title、coding、title、coding，和本地服务六次请求一致。存储标题一直是第一次的 provider reply 1。复审表明标题调用在压缩和执行许可检查之前，直接挪到模型步骤会改变压缩前的命名语义和权限读取时点。仅对有真人输入且原本是默认标题的根会话，调用前用原项目和会话身份复核读取时的标题，写回事务条件继续独立处理生成期间的变更。已有测试五处每 25 毫秒循环释放所有请求，统一用 autoRelease 后保留队列语义和手动控制服务的独立回归。
+- 真实回归现为一次标题和三次助手请求，用量账本、三条终态助手、首个标题和各轮事件回放一致。session/inbox-activity、session/title-activity、session/opening-intent-title 的五个应答场景及标题测试 11 项 59 断言通过。另测竞争接管、准备时切换归属、外部队列替换、待命与终态重试、跨项目并行成功和失败，7 项 32 断言通过。未更改执行调度。包类型、文档和架构索引通过。下一轮核对压缩读取同一份工具历史的物理投影次数。

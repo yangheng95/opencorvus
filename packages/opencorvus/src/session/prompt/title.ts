@@ -19,6 +19,11 @@ export async function ensureTitle(input: { session: Session.Info; history: Messa
   if (first?.info.role !== "user") return
   const user = first.info
 
+  // A standby loop can still hold the default title from its first turn.
+  // Recheck before spending a request. The write also checks for edits during the stream.
+  const current = await Session.getInProject({ sessionID: input.session.id, projectID: input.session.projectID })
+  if (current.title !== input.session.title) return
+
   const config = await EffectiveConfig.effective({ sessionID: input.session.id })
   const agent = await HelperAgentRegistry.get("title", { config })
   const model = await resolveAgentModel("title", { sessionID: input.session.id })
