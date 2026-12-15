@@ -5,6 +5,7 @@ export interface InstanceLifecycleCapabilities {
   registerHealthCheck(label: string, check: () => void): void
   runAsActivity<R>(fn: () => Promise<R>): Promise<R>
   runOutside<R>(fn: () => R): R
+  runStateInitializer<S>(init: () => S): S
 }
 
 const storage = Context.create<InstanceLifecycleCapabilities>("instance-lifecycle")
@@ -13,8 +14,15 @@ export const InstanceLifecycleContext = {
   use(): InstanceLifecycleCapabilities {
     return storage.use()
   },
+  tryUse(): InstanceLifecycleCapabilities | undefined {
+    return storage.tryUse()
+  },
 }
 
 export function provideInstanceLifecycleContext<R>(capabilities: InstanceLifecycleCapabilities, fn: () => R): R {
   return storage.provide(capabilities, fn)
+}
+
+export function withoutInstanceLifecycleContext<R>(fn: () => R): R {
+  return storage.without(fn)
 }

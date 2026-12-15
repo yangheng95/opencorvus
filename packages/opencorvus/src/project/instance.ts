@@ -20,7 +20,10 @@ import {
 import { createInstanceState } from "./instance-state"
 import { SchedulerTaskOwner } from "../scheduler/task-owner"
 import { lifecycleError } from "./lifecycle-error"
-import { provideInstanceLifecycleContext } from "./instance-lifecycle-context"
+import {
+  provideInstanceLifecycleContext,
+  withoutInstanceLifecycleContext,
+} from "./instance-lifecycle-context"
 import { conversationCapabilityInitPreflight } from "@/conversation/capability-transaction"
 import { Flag } from "@/flag/flag"
 import { waitForRuntimeSettlementIdle } from "@/runtime/execution-settlement"
@@ -589,6 +592,8 @@ function tryClaimIdleEntryTurn(entry: CacheEntry): TurnRelease | undefined {
   }
 }
 
+const INITIAL_LEASE_TAIL = Promise.resolve()
+
 function createLease(key: string, entry: CacheEntry, serving: boolean): Lease {
   let signalClosed!: () => void
   const closedSignal = new Promise<void>((resolve) => {
@@ -599,8 +604,8 @@ function createLease(key: string, entry: CacheEntry, serving: boolean): Lease {
     entry,
     serving,
     parkedForTeardown: false,
-    preparationTail: Promise.resolve(),
-    lifecycleTail: Promise.resolve(),
+    preparationTail: INITIAL_LEASE_TAIL,
+    lifecycleTail: INITIAL_LEASE_TAIL,
     activities: new Set(),
     closedSignal,
     signalClosed,
@@ -761,6 +766,59 @@ function leaseAuthority(lease: Lease, options: { allowRollback: boolean }): Inst
   }
 }
 
+function closeFinishedSyncStateLease(lease: Lease): void {
+  if (lease.activities.size === 0 && lease.lifecycleTail === INITIAL_LEASE_TAIL) {
+    abandonLease(lease)
+    return
+  }
+  void closeLease(lease)
+}
+
+function runInstanceStateInitializer<S>(
+  callerLease: Lease,
+  ctx: Context,
+  options: { allowRollback: boolean },
+  init: () => S,
+): S {
+  leaseAuthority(callerLease, options).assertActive()
+  const stateLease = createLease(callerLease.key, callerLease.entry, false)
+  let asyncSettling = false
+  try {
+    const initialized = lifecycleContext.without(() =>
+      activityContext.without(() =>
+        entryTurnContext.without(() =>
+          leaseContext.provide(stateLease, () => provideLeaseContext(stateLease, ctx, init, options)),
+        ),
+      ),
+    )
+    let then: PromiseLike<unknown>["then"] | undefined
+    if (
+      initialized !== null &&
+      (typeof initialized === "object" || typeof initialized === "function") &&
+      typeof (initialized as unknown as PromiseLike<unknown>).then === "function"
+    ) {
+      then = (initialized as unknown as PromiseLike<unknown>).then
+    }
+    if (!then) return initialized
+    const assimilate = then as (
+      this: unknown,
+      onfulfilled: (value: unknown) => unknown,
+      onrejected: (reason: unknown) => unknown,
+    ) => unknown
+    const settled = new Promise<unknown>((resolve, reject) => assimilate.call(initialized, resolve, reject))
+    asyncSettling = true
+    const release = () => {
+      void closeLease(stateLease)
+    }
+    void settled.then(release, release)
+    return settled as S
+  } finally {
+    if (!asyncSettling) {
+      closeFinishedSyncStateLease(stateLease)
+    }
+  }
+}
+
 function provideLeaseContext<R>(
   lease: Lease,
   ctx: Context,
@@ -773,6 +831,7 @@ function provideLeaseContext<R>(
       registerHealthCheck: registerInstanceHealthCheck,
       runAsActivity: runAsInstanceActivity,
       runOutside: runOutsideInstanceContext,
+      runStateInitializer: <S>(init: () => S) => runInstanceStateInitializer(lease, ctx, options, init),
     },
     () => provideProjectInstanceContext(ctx, leaseAuthority(lease, options), fn),
   )
@@ -1227,7 +1286,9 @@ export function runOutsideInstanceContext<R>(fn: () => R): R {
   return identityRetentionContext.without(() =>
     leaseContext.without(() =>
       lifecycleContext.without(() =>
-        activityContext.without(() => entryTurnContext.without(() => withoutProjectInstanceContext(fn))),
+        activityContext.without(() =>
+          entryTurnContext.without(() => withoutInstanceLifecycleContext(() => withoutProjectInstanceContext(fn))),
+        ),
       ),
     ),
   )

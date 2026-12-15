@@ -188,7 +188,19 @@
   2. `Chat` 与 `Mission` 持续目标在 `packages/opencorvus/src/continuous-goal/controller.ts` 中：`goalContinuationFrontier` 仅放行 `info?.finish === "stop" && !info.error`；而 `planGoalReconciliation` 中的 `settledRecoveryReplyExistsInTransaction` 仅豁免进程停机中断 `ProcessExecutionInterruptedError`，把所有 `APIError`（即使 `error.data.isRetryable === true`！）一律视作不可恢复业务错误终结，导致持续目标既不自动延迟续跑、也不转入 `blocked`，永久僵死在 `active` 假活态。在 >24 小时的真实互联网长程运行中，任何一次 >75 秒的宽带/代理/网关抖动都会 100% 杀死单会话持续目标。
 - **根因修复**：
   - `packages/opencorvus/src/continuous-goal/controller.ts`：区分确定性不可重试失败（`isRetryable: false`，如配额耗尽、非法请求或认证错误，继续立即停机防死循环）与瞬态可重试 `APIError`（`finish === "error" && error.name === "APIError" && error.data.isRetryable === true`）；对后者引入有界指数退避自愈窗口（基础 `30,000 ms` 起翻倍至上限 `300,000 ms`，单目标修订最多连续自愈 `MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES = 8` 轮，可自主跨越 >36 分钟的完整断网黑障；一旦任一轮恢复正常或用户显式 `resume` 修订即重置计数）；
-  - `specs/current/architecture/continuous-goal.md` 与 `packages/opencorvus/test/continuous-goal.test.ts`：同步架构契约并补充聚焦正向契约测试验证瞬态 `isRetryable: true` `APIError` 的退避自愈、确定性 `isRetryable: false` 错误的立即收敛、连续 8 轮封顶保护与显式 `resume` 计数重置。
+  - `specs/current/architecture/continuous-goal.md` 与 `packages/opencorvus/test/continuous-goal.test.ts`：同步架构契约并补充聚焦正向契约测试验证瞬态 `isRetryable: true` `APIError` 的退避自愈、确定性 `isRetryable: false` 错误的立即收敛、连续 8 轮封顶保护与显式 `resume` 计数重置（已提交 `eb08acf5f`；并在 T+152m 热重启现场实测验证 Arm B 无需任何人工唤醒即自动从 `msg_g0VdroXPC007AER3qiAS` 自愈续跑，且词元消耗速率由前 30 分钟 `29.67M` 骤降至后 19 分钟 `0.89M`，降幅达 `96%+`）。
+
+#### Bug #5（高影响 / 热重启并发初始化租约传染与运行中子任务恢复失活）：异步 `createInstanceState` 捕获首个短生命周期调用方租约引发 `closed instance cache lease`，且 `Mission` 运行中子任务在启动恢复瞬态失败后缺乏任务运行时自愈
+
+- **可观察现象**：在 T+152m（`19:57:23 +08:00`）常驻可见桌面界面（`1440×900`）保持连接状态下热重启隔离服务（`task-861`）时，监听端口绑定后立即输出：
+  `[serve] runtime project recovery failed directory=D:\oc-24h-ab-20261215\arm-a-mission: Cannot access instance context through a closed instance cache lease: d:\oc-24h-ab-20261215\arm-a-mission`（`attempted=1 initialized=0 mission_attempted=0`）。此后 Arm B 由 `continuous-goal.reconcile` 在 1 秒后正常初始化并自动自愈续跑，而 Arm A（`arm-a-mission`，其 `Mission` 刚在重启前创建完 M2 子任务 `tsk_g00Vds4BOJ00Ofz9EzCw` `Run Registered Track A Study`）却停滞了 `1,388` 秒，直至收到首个 `"runtime"` 级路由请求触发 `InstanceBootstrap` 后立即恢复全速执行（`sessions = 9`，`last_message_age_sec = 9.9 s`）。
+- **横向共享机制审计（覆盖全部 40+ `createInstanceState` 单例、`Instance` 缓存收敛/销毁、`serve` 启动恢复及 `Task`/`Mission`/`Chat` 持续目标自愈）**：
+  1. **租约传染根因（`instance-state.ts` + `state.ts` + `instance.ts`）**：`createInstanceState(init, dispose, label)` 缓存的是归属于整个项目 `CacheEntry` 生命周期的共享单例（包含 `Config.stateSource`、`Plugin.state`、`Plugin.initialization`、`Skill.state`、`SkillManager.installedInventoryState`、`MissionSkillCatalog.state`、`ProviderAuth.projectState`、`MCP.stateSource` 等 15+ 个异步初始化器）。但旧实现直接在首个触发缓存未命中的调用方 `AsyncLocalStorage` 上下文中执行 `init()`——既未在调用方租约上登记活动（`activities`），也未为该实例状态分配独立的实例级租约。一旦首个调用方的短生命周期租约在异步 `init()` 完成全部 `await` 步骤前提前关闭（如 `Promise.all` 兄弟分支先失败、`AbortSignal` / 超时提前退出、或前端切换重连期短身份请求先行结束），`init()` 后续恢复执行访问 `Instance.directory` / `Instance.worktree` / `Instance.project` 或嵌套 `createInstanceState` 时即触发 `leaseAuthority.assertActive()` 抛出 `Cannot access instance context through a closed instance cache lease`，并将该异常传染给共同等待同一 `State` Promise 的 `recoverStartedTaskExecutions()`！此外，首个调用方租约提前释放后 `entry.activeLeases.size` 归零，空闲实例收敛 `Instance.converge` 甚至可能在该异步状态尚未完成初始化时将整个 `CacheEntry` 误判为空闲并驱逐；
+  2. **双向假定导致的运行时失活根因（`continuous-goal/controller.ts` + `task-root-ingress-delivery.ts`）**：启动后单次 `recoverStartedTaskExecutions()` 若遭遇瞬态失败（或项目数超过 `OPENCORVUS_PROJECT_RUNTIME_CACHE_LIMIT = 4` 后空闲收敛释放了正处于长周期等待的项目实例），界面轮询路由均为 `projectRouteContextKind === "identity"`（仅调用 `Instance.provideProjectIdentity`，不运行 `InstanceBootstrap`）；与此同时，`continuous-goal.reconcile` 在只读身份扫描阶段发现 `Mission` 存在 `activity_status === "running"` 的子任务 `tsk_g00Vds4BOJ00Ofz9EzCw`（或活跃 `Task` 目标尚在运行/等待），假定 `TaskControlDriver` 正在驱动该子任务而返回 `candidates = []`，跳过 `runWithInitializedIndependentProject`，形成“持续目标等待子任务完成、子任务等待项目运行时初始化”的死锁。
+- **根因修复方案**：
+  1. `packages/opencorvus/src/project/instance-lifecycle-context.ts`、`packages/opencorvus/src/project/instance-state.ts`、`packages/opencorvus/src/project/instance.ts`：在 `InstanceLifecycleCapabilities` 上新增 `runStateInitializer`，在验证调用方当前租约有效后，为每次 `createInstanceState` 初始化分配独立的非服务态（`serving = false`，不阻塞 `drainOtherServing` 拆卸，但保留在 `entry.activeLeases` 中阻止空闲收敛误驱逐并与进程/项目排空对齐）实例级状态初始化租约，剥离调用方的瞬态 `leaseContext` / `lifecycleContext` / `activityContext` / `entryTurnContext`；同步无活动状态零微任务开销即时闭合，异步 Promise 状态在落定后自动闭合租约；
+  2. `packages/opencorvus/src/engine/task-root-ingress-delivery.ts`、`packages/opencorvus/src/continuous-goal/controller.ts`、`specs/current/architecture/continuous-goal.md`：导出只读查询 `hasActiveTaskControlRuntime(directory)`；当 `reconcileProjectGoals` 观测到活跃 `task` 目标（`activity_status === "running"` 或存在待触发 `task_wait`）或含 `activity_status === "running"` 子任务的活跃 `mission` 目标所在目录尚未激活 `Task` 控制面运行时（`!hasActiveTaskControlRuntime(directory)`）时，即使 `candidates` 为空也主动通过 `runWithInitializedIndependentProject` 自愈拉起项目运行时（并将模型不可用错误一致映射至目标阻塞态）；
+  3. 编写聚焦正向测试覆盖：① 首个短生命周期身份租约提前退出后，并发/后续调用方共享异步 `createInstanceState` 仍完整读取 `Instance` 上下文并成功收敛，且异步初始化在途期间 `Instance.converge` 保留该实例；② 冷态/未初始化 `Task` 控制面下持有运行中子任务的活跃 `Mission` 持续目标自动通过 `continuous-goal.reconcile` 拉起 `InstanceBootstrap` 与 `Task` 控制面。
 
 ### 5.3 周期巡检遥测与阶段对比记录
 
@@ -234,6 +246,38 @@
 | **会话与轮次数** | `6` 个会话 / `232` 助手轮 / `300` 成功工具调用（`4` 失败） | `7` 个会话 / `410` 助手轮 / `429` 成功工具调用（`6` 失败） |
 | **累计词元与 KV Cache** | `46.63M` 总词元（**KV Cache 命中率 `96.10%`**，`compactions = 0`） | `49.13M` 总词元（**KV Cache 命中率 `98.71%`**，`compactions = 1`） |
 | **科研工程实质进展** | **`results/crash_recovery_receipt.json` 已生成落盘**，测试文件增至 `6` 个，独立审验专家 `ses_hhaeNQspVYh94UxOGjTF` 正实跑无缓存 `pytest -v -p no:cacheprovider` 完成 M1 终审闭环 | `convection-adam-s345-lr1e-04` 完整 `41,000` 步已落盘（真实 GPU 耗时 `3,340.5 s` ≈ `55.7` 分钟）；第 2 组纯二阶拟牛顿配置 `convection-lbfgs-s345-lrnone` 已实跑 `2,760.7 s`（`9,779` 步接受更新、`19,887` 次强 Wolfe 闭包求值、`29,666` 次梯度求值） |
+
+#### T+240m（满 4 小时）巡检（2026-12-15 21:29 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常（已在 T+152m 安全窗口平滑热重启加载 Bug #1–#4 修复）；SQLite `163.43 MB`（WAL `33.59 MB`）；GPU **`79%`** / 显存 `5,504 MiB`（剩余 `26,687 MiB`） / `44°C` / `133.17 W` | 同左（双臂各自 1 个 CUDA 双精度训练进程在 `32 GiB` 显存内稳定并行） |
+| **Bug #3 / #4 / #5 真实生产实效** | 暴露并定位热重启启动恢复租约传染与运行中子任务运行时失活（**Bug #5**）；触发项目运行时初始化后立即无缝续跑 M2 子任务 `tsk_g00Vds4BOJ00Ofz9EzCw`（`Run Registered Track A Study`），当前 `last_message_age_sec = 9.9 s` | **现场 100% 实证 Bug #3 与 Bug #4 修复生效**：热重启后**零人工唤醒**即自动从 T+85m 的 `ECONNRESET` 终态错误消息自愈续跑；在后台 CUDA 训练进程运行期间，自动监督周期精准稳定在约 **3 分钟/轮**（如界面可见 `21:24:47` → `21:28:33`），最近 90 分钟仅消耗 `4.04M` 词元（对比修复前 30 分钟消耗 `29.67M`，**冗余轮询词元浪费下降 `>95%`**） |
+| **会话与轮次数** | `11` 个会话 / `377` 助手轮 / `502` 成功工具调用（`5` 失败） | `7` 个会话 / `468` 助手轮 / `528` 成功工具调用（`7` 失败） |
+| **累计词元与 KV Cache** | `71.04M` 总词元（未缓存输入 `2.80M` / 缓存命中 `68.09M` / **KV Cache 命中率 `96.05%`**，`compactions = 0`） | `53.17M` 总词元（未缓存输入 `0.72M` / 缓存命中 `52.30M` / **KV Cache 命中率 `98.64%`**，`compactions = 1`，压缩后活跃窗口仅 `~89.3K`） |
+| **科研工程实质进展** | M1 全部 41 项无缓存 `pytest` 数学单测与跨独立 PID 崩溃恢复审验全部闭环（`src/*.py = 9`、`tests/*.py = 7`）；正式进入 M2 `Run Registered Track A Study`，**已产出首个 Track A `.npz` 检查点与轨迹（`track_a_npz_count = 1`、`track_a_trace_count = 1`）** | Track A 第 1 组 `convection-adam-s345-lr1e-04` 已完成独立数值审计；第 2 组纯二阶 `convection-lbfgs-s345-lrnone` 已推进至 **`31,591 / 41,000` 步接受更新（`77.1%`）**（`track_a_npz_count = 3`）；同时利用等待 GPU 的监督间隙**提前并行构建出 `web/index.html` 交互工作台骨架（`web_index = true`）** |
+| **可见桌面 GUI 复核与新发现候选缺陷（Candidate Bug #6）** | 左侧项目树清晰显示 `Run Registered ...` 旋转推进与 `Verify CUDA Tra...` 已完成蓝点，底部 `Today 124M tok · Cache hit 97%`；**同时实测抓获候选平台性能缺陷 Bug #6**：切换至 Arm A Mission 会话时，`GET /session/ses_h0pGtk9W5JlpEHroP1L0/conversation`（响应体仅 `446 KB`）耗时高达 **`~37.6 s`**（而 Arm B `621 KB` 的 Chat 会话仅 `< 1 s`），导致界面长时间停留 `Loading conversation` 并阻塞同线程后续切换请求，待 Bug #5 提交后立即专项剖析根治 | `1440×900` 可见窗口清晰呈现 `Goal controller` 3 分钟有界监督卡片、实时 L-BFGS 步数汇报与底部 `Active · 115 turns 374 steps · Cache hit 98% · ~89.3K` 状态栏 |
+
+#### T+270m（4.5 小时）巡检（2026-12-15 21:54 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `171.75 MB`（WAL `33.59 MB` 稳定收敛）；GPU `54%` / 显存 `5,529 MiB`（剩余 `26,662 MiB`） / `43°C` / `133.24 W` | 同左 |
+| **持续目标与运行态** | `active`（`turnsAccepted = 2`，`last_message_age_sec = 31.4 s`；子任务 `tsk_g00Vds4BOJ00Ofz9EzCw` 内专家会话 `ses_h0nSRx01jWfymJNwaX7t` 活跃执行 `artifact_read` / `read_agent_message` / `bash`） | `active`（`turnsAccepted = 115`，25 分钟内精准触发 7 次 3 分钟有界监督续轮，仅耗 `1.13M` 词元，`last_message_age_sec = 3.9 s`） |
+| **会话与轮次数** | `11` 个会话 / `423` 助手轮 / `557` 成功工具调用（`5` 失败，零新增错误） | `7` 个会话 / `481` 助手轮 / `552` 成功工具调用（`7` 失败，零新增错误） |
+| **累计词元与 KV Cache** | `79.44M` 总词元（**KV Cache 命中率升至 `96.33%`**，`compactions = 0`） | `54.30M` 总词元（**KV Cache 命中率升至 `98.65%`**，`compactions = 1`） |
+| **科研工程实质进展** | 持续推进 M2 `Run Registered Track A Study` 全矩阵 CUDA 训练与跨专家产物协同（`track_a_npz_count = 1`） | 第 2 组 41,000 步强 Wolfe L-BFGS 配置进入尾声冲刺（`track_a_npz_count = 3`，`web/index.html` 已就位） |
+
+#### T+300m（满 5 小时）巡检（2026-12-15 22:28 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `181.62 MB`（WAL `33.59 MB`）；GPU `45%` / 显存 `5,723 MiB`（剩余 `26,468 MiB`） / `45°C` / `149.60 W` | 同左 |
+| **持续目标与跨压缩稳定性** | `active`（`last_message_age_sec = 3.9 s`）；**首次平稳跨越 `2` 次上下文摘要压缩（`compactions = 2`）且零错误**，主协调器与 M2 子任务编排器正通过 `panel_query_task_artifacts` / `artifact_select` / `scheduler_message` 高频交换阶段产物 | `active`（`turnsAccepted = 119`，33 分钟内仅增 `4` 轮有界监督、仅耗 `1.55M` 词元，`compactions = 1`） |
+| **会话与轮次数** | `11` 个会话 / `468` 助手轮 / `608` 成功工具调用（`5` 失败，零新增错误） | `7` 个会话 / `495` 助手轮 / `578` 成功工具调用（`7` 失败，零新增错误） |
+| **累计词元与 KV Cache** | `86.34M` 总词元（**跨 2 次压缩 KV Cache 命中率达 `95.64%`**） | `55.85M` 总词元（**KV Cache 命中率高达 `98.67%`**，界面实显 `Cache hit 99% · ~107K`） |
+| **科研工程实质进展** | M2 子任务 `Run Registered Track A Study` 已触发阶段结算回传（左侧目录树显示蓝点并触发主 Mission 协调器审查） | **第 2 组 41,000 步强 Wolfe L-BFGS（`convection-lbfgs-s345-lrnone`）全部完成并通过独立 NumPy 审计（最大偏差 `6.11e-16 < 1e-10`）**！`track_a_npz_count` 增至 `5`、`track_a_trace_count` 增至 `3`；第 3 组 `convection-hybrid-s345-lr1e-04` 已推进过 `4,158` 步并核实与独立 Adam 前缀逐位恒等且零虚报共享算力 |
+| **平台缺陷实证复现（Bug #6 确认）** | 单独请求 `GET /session/ses_h0pGtk9W5JlpEHroP1L0/conversation?directory=...arm-a-mission` 稳定超过 `60 s` 超时（此前日志亦记录 `138.4 s` / `37.5 s`），确认 **Bug #6** 为真实高严重度 Mission 会话水合阻塞缺陷，紧接 Bug #5 提交推送后立即根治 | `GET /session/ses_hk8561Ghcv5RbyHWSr3h/conversation` 全程稳定在 `216–759 ms`（可见桌面窗口完整渲染最新 `22:24` 审计结论） |
 
 
 

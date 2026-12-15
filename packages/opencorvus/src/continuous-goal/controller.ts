@@ -16,8 +16,11 @@ import {
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-owner"
 import { isTaskStopping } from "@/engine/task-stop-fence"
-import { pendingInteractionCounts, listAllMissionTasks } from "@/engine/store"
-import { taskRootIngressContinuationFrontier } from "@/engine/task-root-ingress-delivery"
+import { findTask, pendingInteractionCounts, listAllMissionTasks } from "@/engine/store"
+import {
+  hasActiveTaskControlRuntime,
+  taskRootIngressContinuationFrontier,
+} from "@/engine/task-root-ingress-delivery"
 import {
   assertTaskDispatchesSettledInTransaction,
   TaskDispatchSettlementPendingError,
@@ -403,19 +406,53 @@ function goalRecoveryHints(projectID?: string) {
 
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
 
-function projectGoalExecutionPlans(owners: readonly ContinuousGoalOwner[]): GoalExecutionCandidate[] {
+function ownerRequiresActiveTaskControlRuntime(owner: GoalOwner, goal: ContinuousGoalView): boolean {
+  if (goal.status !== "active") return false
+  if (owner.kind === "task") {
+    return (
+      findTask(owner.id)?.activity_status === "running" ||
+      listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length > 0
+    )
+  }
+  if (owner.kind === "mission") {
+    return listAllMissionTasks({
+      projectID: owner.projectID,
+      missionID: owner.missionID!,
+      sessionID: owner.sessionID,
+    }).some((task) => task.activity_status === "running")
+  }
+  return false
+}
+
+function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
+  candidates: GoalExecutionCandidate[]
+  uninitializedTaskRuntimeOwners: GoalExecutionCandidate[]
+} {
   const candidates: GoalExecutionCandidate[] = []
+  const uninitializedTaskRuntimeOwners: GoalExecutionCandidate[] = []
   for (const candidate of owners) {
     try {
       const owner = resolveGoalOwner(candidate)
       const state = readGoalExecutionState(owner)
-      if (state && planGoalReconciliation(owner, state).request) candidates.push({ owner, goal: state.goal })
+      if (!state) continue
+      if (planGoalReconciliation(owner, state).request) {
+        candidates.push({ owner, goal: state.goal })
+      } else if (
+        ownerRequiresActiveTaskControlRuntime(owner, state.goal) &&
+        !hasActiveTaskControlRuntime(owner.directory)
+      ) {
+        uninitializedTaskRuntimeOwners.push({ owner, goal: state.goal })
+      }
     } catch (error) {
       if (!ContinuousGoalError.isInstance(error as Error))
         log.error("goal reconciliation failed", { owner: candidate, error: String(error) })
     }
   }
-  return candidates
+  return { candidates, uninitializedTaskRuntimeOwners }
+}
+
+function projectGoalExecutionPlans(owners: readonly ContinuousGoalOwner[]): GoalExecutionCandidate[] {
+  return projectGoalExecutionScan(owners).candidates
 }
 
 /** Exact owner hints from the same plan used at execution; no queue or stored plan. */
@@ -425,8 +462,11 @@ export async function projectGoalExecutionCandidates(): Promise<ContinuousGoalOw
 }
 
 async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOwner[], signal: AbortSignal) {
-  const candidates = await runWithIndependentProjectIdentity({ directory, fn: () => projectGoalExecutionPlans(owners) })
-  if (candidates.length === 0) return
+  const { candidates, uninitializedTaskRuntimeOwners } = await runWithIndependentProjectIdentity({
+    directory,
+    fn: () => projectGoalExecutionScan(owners),
+  })
+  if (candidates.length === 0 && uninitializedTaskRuntimeOwners.length === 0) return
   signal.throwIfAborted()
   try {
     await runWithInitializedIndependentProject({
@@ -447,8 +487,9 @@ async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOw
     signal.throwIfAborted()
     const reason = modelBlockReason(error)
     if (!reason) throw error
+    const blockTargets = [...candidates, ...uninitializedTaskRuntimeOwners]
     await runWithIndependentProjectIdentity({ directory, fn: () => {
-      for (const { owner, goal } of candidates) {
+      for (const { owner, goal } of blockTargets) {
         try {
           recordModelBlock(owner, goal, reason, error)
         } catch (conflict) {

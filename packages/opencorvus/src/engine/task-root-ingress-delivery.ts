@@ -2449,6 +2449,10 @@ export function snapshotTaskControlReconciliationDirectories(): string[] {
   return [...activeProjectDirectories]
 }
 
+export function hasActiveTaskControlRuntime(directory: string): boolean {
+  return activeProjectDirectories.has(Filesystem.resolve(directory))
+}
+
 export async function reconcileTaskControlAfterRuntimeRollback(directories: readonly string[]): Promise<void> {
   const failures: unknown[] = []
   for (const directory of directories) {

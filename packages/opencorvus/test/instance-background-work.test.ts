@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { Instance, InstanceProcessAdmissionClosedError, runInstanceBackgroundWork } from "@/project/instance"
+import { createInstanceState } from "@/project/instance-state"
 import { projectControlReentry } from "@/project/independent-project-owner"
 import { Scheduler } from "@/scheduler"
 import { DatabaseEffectAdmissionClosedError } from "@/storage/db"
@@ -359,4 +360,83 @@ describe("instance background work", () => {
     await Instance.disposeAll()
     expect(completions).toBe(1)
   }, 30_000)
+
+  test("async createInstanceState retains an independent instance lease when the initiating caller lease closes early", async () => {
+    await using olderIdle = await memoryProject("state-lease-older-idle")
+    await using project = await memoryProject("state-lease-target")
+    const entered = Promise.withResolvers<void>()
+    const resumeAfterCallerClosed = Promise.withResolvers<void>()
+
+    const nestedLeafState = createInstanceState(
+      () => ({ directory: Instance.directory, projectID: Instance.project.id }),
+      undefined,
+      "test-nested-leaf-state",
+    )
+    const asyncSharedState = createInstanceState(
+      async () => {
+        entered.resolve()
+        await resumeAfterCallerClosed.promise
+        const nested = nestedLeafState()
+        const identityProjectID = await Instance.provideProjectIdentity({
+          directory: Instance.directory,
+          fn: () => Instance.project.id,
+        })
+        return {
+          directory: Instance.directory,
+          worktree: Instance.worktree,
+          projectID: Instance.project.id,
+          nestedProjectID: nested.projectID,
+          identityProjectID,
+        }
+      },
+      undefined,
+      "test-async-shared-state",
+    )
+
+    const idleProjectID = await Instance.provideProjectIdentity({
+      directory: olderIdle.path,
+      fn: () => Instance.project.id,
+    })
+    expect(idleProjectID).toMatch(/\w+/)
+
+    let inFlightPromise!: Promise<{
+      directory: string
+      worktree: string
+      projectID: string
+      nestedProjectID: string
+      identityProjectID: string
+    }>
+
+    // Short-lived identity caller triggers cache miss and exits immediately, closing its own lease.
+    const expectedProjectID = await Instance.provideProjectIdentity({
+      directory: project.path,
+      fn: async () => {
+        inFlightPromise = asyncSharedState()
+        await entered.promise
+        return Instance.project.id
+      },
+    })
+
+    // While asyncSharedState is still settling, cache convergence must treat `project` as active (non-idle).
+    const convergence = await Instance.converge({ maximumRetained: 1 })
+    expect(convergence.active).toBeGreaterThanOrEqual(1)
+    expect(convergence.disposed).toEqual([olderIdle.path])
+
+    // Joining from a fresh runtime lease while releasing the async initializer succeeds with valid Instance context.
+    const secondCaller = Instance.provide({
+      directory: project.path,
+      fn: () => asyncSharedState(),
+    })
+    resumeAfterCallerClosed.resolve()
+
+    const [firstResult, secondResult] = await Promise.all([inFlightPromise, secondCaller])
+    expect(firstResult).toEqual({
+      directory: project.path,
+      worktree: project.path,
+      projectID: expectedProjectID,
+      nestedProjectID: expectedProjectID,
+      identityProjectID: expectedProjectID,
+    })
+    expect(secondResult).toEqual(firstResult)
+  }, 180_000)
 })

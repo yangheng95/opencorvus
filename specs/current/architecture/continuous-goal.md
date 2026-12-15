@@ -154,7 +154,9 @@ directory. It checks those owners under independent Project identity, using the
 same read-only reconciliation plan as delivery. Each plan reads goal and latest
 continuation from the same event sequence. It releases that identity
 lease before initializing runtime capabilities, and initializes only directories with
-an actionable new or previously accepted continuation. Budget-limited goals still
+an actionable new or previously accepted continuation, or whose active Task goal or
+active Mission goal with a running child Task currently lacks an initialized Task-control
+runtime. Budget-limited goals still
 qualify for recovery of unanswered accepted input. Chat and Mission goal wakes use the
 scheduler's reply boundary. A typed process interruption leaves the accepted Message
 actionable across repeated restarts. The acquiring owner checks that it is still the latest

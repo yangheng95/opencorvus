@@ -17,7 +17,10 @@ import { taskRootIngressID } from "@/engine/task-root-ingress-identity"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { ProtocolStore } from "@/protocol/store"
-import { persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-ingress-delivery"
+import {
+  hasActiveTaskControlRuntime,
+  persistTaskRootMessageIngressInTransaction,
+} from "@/engine/task-root-ingress-delivery"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
 import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { Identifier } from "@/id/id"
@@ -48,12 +51,14 @@ import {
   admitGoalContinuation,
   BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS,
   goalContinuationFrontier,
+  initializeContinuousGoals,
   MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES,
   projectGoalExecutionCandidates,
   reconcileContinuousGoal,
   TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS,
   transientApiErrorGoalBackoffMs,
 } from "@/continuous-goal/controller"
+import { Scheduler } from "@/scheduler"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { serverErrorResponse } from "@/server/error-handler"
 import { ContinuousGoalTools } from "@/tool/continuous-goal"
@@ -1454,4 +1459,61 @@ describe("durable continuous goal contracts", () => {
       },
     })
   })
+
+  test("continuous-goal reconciler automatically initializes an inactive Task-control runtime when an active Mission goal has a running child Task", async () => {
+    await using project = await memoryProject("goal-mission-task-runtime-heal")
+
+    const fixture = await Instance.provideProjectIdentity({
+      directory: project.path,
+      fn: async () => {
+        const { owner, session, missionID } = await missionOwner()
+        const goal = createContinuousGoal(
+          owner,
+          { requestID: "create-mission-heal", objective: "Complete all Mission child Tasks across restarts" },
+          "user",
+        )
+        const childTask = await taskOwner({ id: session.id, missionID })
+        Database.immediateTransaction((db) =>
+          acceptTaskRootIngressInTransaction(db, {
+            taskID: childTask.owner.id,
+            executionEpoch: 1,
+            source: "inline",
+            sourceID: "pending-child-work",
+            inlinePayload: { note: "Run Registered Track A Study" },
+            semanticTurnLimit: 2,
+            activationLimit: 2,
+            now: Date.now(),
+          }),
+        )
+        expect(await projectGoalExecutionCandidates()).toEqual([])
+        return { owner, goal, childTaskID: childTask.owner.id }
+      },
+    })
+
+    await Instance.disposeAll()
+    expect(hasActiveTaskControlRuntime(project.path)).toBe(false)
+
+    initializeContinuousGoals()
+    try {
+      const deadline = Date.now() + 90_000
+      while (!hasActiveTaskControlRuntime(project.path)) {
+        if (Date.now() > deadline) {
+          throw new Error(`Task-control runtime did not self-initialize for ${project.path}`)
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      expect(hasActiveTaskControlRuntime(project.path)).toBe(true)
+      const currentGoal = await Instance.provideProjectIdentity({
+        directory: project.path,
+        fn: () => readContinuousGoal(fixture.owner),
+      })
+      expect(currentGoal).toMatchObject({
+        id: fixture.goal.id,
+        status: "active",
+      })
+    } finally {
+      await Scheduler.disposeGlobal()
+      await Instance.disposeAll()
+    }
+  }, 180_000)
 })
