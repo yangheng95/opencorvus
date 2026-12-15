@@ -2,8 +2,6 @@ import { conversationAuthority } from "./fixture/conversation-authority"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
-import { tool, type Tool as AITool } from "ai"
-import z from "zod"
 import { Config } from "@/config/config"
 import { DeclarativeHooks } from "@/hooks"
 import { Identifier } from "@/id/id"
@@ -166,7 +164,7 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
     })
   }, 30_000)
 
-  test("Pillar 2: ToolDispatcher materializes inline attachments once, ToolTurnExecutionCoordinator honors declarative allowMultipleSameCommand, and LLM.resolveTools enforces wildcard switches", async () => {
+  test("Pillar 2: ToolDispatcher materializes inline attachments once and ToolTurnExecutionCoordinator honors declarative allowMultipleSameCommand", async () => {
     await using project = await memoryProject("tool-dispatcher-and-coordinator")
     await Instance.provide({
       directory: project.path,
@@ -269,27 +267,6 @@ describe("Harness Convergence & Subtraction Refactor Contracts", () => {
           }),
         ).rejects.toBeInstanceOf(ToolTurnExecutionConflictError)
 
-        // LLM.resolveTools honors wildcard `"*": false` switches and preserves insertion order
-        const makeDummyTool = (name: string): AITool =>
-          tool({
-            description: name,
-            inputSchema: z.object({}),
-          })
-        const toolTable: Record<string, AITool> = {
-          read: makeDummyTool("read"),
-          glob: makeDummyTool("glob"),
-          bash: makeDummyTool("bash"),
-          write: makeDummyTool("write"),
-        }
-        const filtered = await LLM.resolveTools({
-          tools: toolTable,
-          agent: { permission: [{ permission: "edit", pattern: "*", action: "deny" }] } as never,
-          user: {
-            tools: { "*": false, read: true, write: true },
-          } as Message.User,
-        })
-        // Wildcard `"*": false` blocks `glob` & `bash`; `edit` deny covers `write` via CapabilityRules -> only `read` survives
-        expect(Object.keys(filtered)).toEqual(["read"])
       },
     })
   }, 30_000)

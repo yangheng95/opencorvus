@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { tool } from "ai"
 import sharp from "sharp"
+import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -41,13 +43,14 @@ async function registerAuditPolicy() {
   })
 }
 
-async function persistUser(sessionID: string, text: string) {
+async function persistUser(sessionID: string, text: string, tools?: Message.User["tools"]) {
   const info = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID,
     role: "user",
     author: "user",
     agent: "chat",
+    tools,
     model: target,
     time: { created: Date.now() },
   })
@@ -195,8 +198,9 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
-  test.each(["transcript", "prefix"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
+  test.each(["transcript", "prefix", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
+    const withPrefix = mode !== "transcript"
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
     const firstReply = "Detailed staging log. ".repeat(1_500)
     const server = Bun.serve({
@@ -216,7 +220,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             ...(finish ? { usage: { prompt_tokens: 232_000, completion_tokens: 25, total_tokens: 232_025 } } : {}),
           })}\n\n`
         return new Response(
-          event({ role: "assistant", content: mode === "prefix" && requests.length === 1 ? firstReply : summaryText }, null) +
+          event({ role: "assistant", content: withPrefix && requests.length === 1 ? firstReply : summaryText }, null) +
             event({}, "stop") + "data: [DONE]\n\n",
           { headers: { "content-type": "text/event-stream" } },
         )
@@ -253,7 +257,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const session = await Session.create({ kind: "assistant", title: "Single-step streaming compaction" })
           const model = await Provider.getModel(target.providerID, target.modelID)
           const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
-          if (mode === "prefix") {
+          if (withPrefix) {
             const stream = await LLM.stream({
               sessionID: session.id,
               user: anchor.info,
@@ -262,12 +266,16 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               model,
               system: ["Keep audit evidence."],
               messages: await Message.toModelMessages([{ info: anchor.info, parts: [anchor.part] }], model),
-              tools: {},
+              tools: {
+                read: tool({ description: "Read audit evidence.", inputSchema: z.object({ filePath: z.string() }) }),
+              },
               abort: AbortSignal.timeout(20_000),
             })
             expect(await stream.text).toBe(firstReply)
             SystemPrompt.clearSession(session.id)
             expect(SystemPrompt.activePrefix(session.id)?.system0).toBe(requests[0].messages[0].content)
+            expect(requests[0].tools.map((item: any) => item.function.name)).toEqual(["read"])
+            expect(Object.keys(SystemPrompt.activePrefix(session.id)!.tools)).toEqual(["read"])
           }
           await persistAssistant(session.id, anchor.info.id, project.path, firstReply)
           const correctionText = "User correction: switch target to eu-west and keep permissions strictly read-only."
@@ -284,7 +292,16 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             }))
           }
           await persistAssistant(session.id, correction.info.id, project.path, "Expanded audit rows. ".repeat(1_500))
-          const latest = await persistUser(session.id, "Proceed with the remaining audit checks.")
+          const latest = await persistUser(session.id, "Proceed with the remaining audit checks.",
+            mode === "switch" ? { read: false } : undefined)
+          if (mode === "switch") {
+            expect((await Session.messages({ sessionID: session.id })).at(-1)?.info).toMatchObject({ tools: { read: false } })
+          }
+          if (mode === "permission") {
+            const permission = [{ permission: "read", pattern: "*", action: "deny" as const }]
+            await Session.setPermission({ sessionID: session.id, permission })
+            expect((await Session.get(session.id)).permission).toEqual(permission)
+          }
           await Session.updatePart({
             id: Identifier.ascending("part"), messageID: latest.info.id, sessionID: session.id,
             type: "file", filename: "evidence.png", mime: "image/png", url: urls[0]!,
@@ -312,11 +329,20 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           })
 
           expect(outcome).toBe("continue")
-          expect(requests).toHaveLength(mode === "prefix" ? 2 : 1)
+          expect(requests).toHaveLength(withPrefix ? 2 : 1)
           const summary = requests.at(-1)
           expect(summary).toMatchObject({ stream: true, model: target.modelID })
-          expect(summary.messages[0].content.match(/Audit policy revision \d+\./g)).toEqual(["Audit policy revision 1."])
+          const revision = mode === "switch" || mode === "permission" ? 2 : 1
+          expect({
+            revisions: summary.messages[0].content.match(/Audit policy revision \d+\./g),
+            tools: summary.tools?.map((item: any) => item.function.name) ?? [],
+          }).toEqual({
+            revisions: [`Audit policy revision ${revision}.`],
+            tools: mode === "prefix" ? ["read"] : [],
+          })
           if (mode === "prefix") {
+            expect(summary.tools).toEqual(requests[0].tools)
+            expect(summary.tool_choice).toBe("none")
             const messages = summary.messages
             expect(messages.slice(0, 2)).toMatchObject([
               requests[0].messages[0],
@@ -326,6 +352,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               { type: "text", text: "Proceed with the remaining audit checks." },
               { type: "image_url", image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } },
             ])
+          } else {
+            expect(JSON.stringify(summary.messages)).toContain("<compaction-projection>")
           }
           expect(reads.mock.calls.map(([input]) => input.url)).toEqual([urls[0]!])
           expect(SessionControl.get(control.id)?.status).toBe("consumed")

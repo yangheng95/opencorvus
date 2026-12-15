@@ -11,6 +11,9 @@ import { Token } from "../util/token"
 import { Log } from "../util/log"
 import { SessionProcessor } from "./processor"
 import { LLM } from "./llm"
+import type { SystemPrompt } from "./system"
+import { CapabilityRules } from "@/capability/rules"
+import { visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { collectLLMText } from "@/llm/activity"
 import { fn } from "@/util/fn"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -29,7 +32,7 @@ import { InstructionPrompt } from "./instruction"
 import { SessionMemory } from "@/memory/session-memory"
 import { Snapshot } from "@/snapshot"
 import { Patch } from "@/patch"
-import { isStepCount, type ModelMessage, type Tool as AITool } from "ai"
+import { isStepCount, type ModelMessage } from "ai"
 import { TodoStore } from "./todo-store"
 import { SessionControl } from "./control"
 import { createHash } from "node:crypto"
@@ -1267,11 +1270,16 @@ export namespace SessionCompaction {
     return { anchor_id: checkpoint.anchor_id, head: messages.slice(messages.indexOf(summary)) }
   }
 
-  export interface CompactionPrefixContext {
-    readonly providerID: string
-    readonly modelID: string
-    readonly system0: string
-    readonly tools: Record<string, AITool>
+  function prefixToolsAllowed(
+    prefix: SystemPrompt.ActivePrefixSnapshot,
+    agent: LLM.StreamInput["agent"],
+    user: Message.User,
+    session: Session.Info,
+  ) {
+    const toolIDs = Object.keys(prefix.tools)
+    // Replaying a declaration requires both the current session and the helper to admit it.
+    if (CapabilityRules.disabled(toolIDs, session.permission).size) return false
+    return visibleExecutionToolIDs({ toolIDs, permission: agent.permission ?? [], switches: user.tools }).length === toolIDs.length
   }
 
   export async function process(input: {
@@ -1286,9 +1294,9 @@ export namespace SessionCompaction {
       providerID: string
       modelID: string
     }
-    prefixContext?: CompactionPrefixContext
+    prefixContext?: SystemPrompt.ActivePrefixSnapshot
   }) {
-    await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
+    const session = await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
     // Keep durable chronology for retained users. Checkpoint projection and
     // the latest memory document both consume the same rows newest first.
     const sourceHistory = await Session.messages({ sessionID: input.sessionID })
@@ -1500,7 +1508,8 @@ export namespace SessionCompaction {
       prefixContext.providerID === model.providerID &&
       prefixContext.modelID === model.id &&
       prefixContext.system0.trim().length > 0 &&
-      selected.head.length > 0
+      selected.head.length > 0 &&
+      prefixToolsAllowed(prefixContext, runtimeAgent, userMessage, session)
     ) {
       const anchorMessages =
         dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
@@ -1626,6 +1635,7 @@ export namespace SessionCompaction {
       sessionID: input.sessionID,
       ...request,
       systemPrecomposed: true,
+      toolsPreResolved: true,
       model,
       stopWhen: isStepCount(1),
     })

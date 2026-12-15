@@ -43,7 +43,6 @@ import { SessionProcessor } from "./processor"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
-import { applyToolExecutionPolicy, toolSwitchAllows as executionToolSwitchAllows } from "@/tool/execution-surface"
 import { MemoryInjection } from "@/memory/injection"
 import type { Database } from "@/storage/db"
 import { resolveSessionMessageIdentity } from "./message-identity"
@@ -2400,17 +2399,6 @@ export namespace SessionLoop {
     request: PermissionAuthority.Request,
   ): Promise<PermissionContinuationOutcome> {
     return runPermissionContinuation(request)
-  }
-
-  export function applyToolSwitches(
-    tools: Record<string, AITool>,
-    switches: Record<string, boolean> | undefined,
-  ): void {
-    applyToolExecutionPolicy({ tools, permission: [], switches })
-  }
-
-  export function toolSwitchAllows(name: string, switches: Record<string, boolean> | undefined): boolean {
-    return executionToolSwitchAllows(name, switches)
   }
 
   export const TestHooks = {

@@ -86,7 +86,7 @@ afterEach(async () => {
 })
 
 describe("harness parity defects remediation", () => {
-  test("1. LLM.resolveTools preserves exact monotonic-append tool order without alphabetical reshuffling", async () => {
+  test("1. LLM.resolveTools preserves declaration order across tool switches and permission rules", () => {
     const inputTools: Record<string, AITool> = {
       capability_search: makeDummyTool("capability_search"),
       read: makeDummyTool("read"),
@@ -96,15 +96,23 @@ describe("harness parity defects remediation", () => {
     }
     const agent = { name: "coding", permission: [], options: {} } as any
 
-    const resolvedAll = await LLM.resolveTools({ tools: inputTools, agent })
+    const resolvedAll = LLM.resolveTools({ tools: inputTools, agent })
+    expect(resolvedAll).toBe(inputTools)
     expect(Object.keys(resolvedAll)).toEqual(["capability_search", "read", "write", "mono_zeta", "mono_alpha"])
 
-    const resolvedFiltered = await LLM.resolveTools({
+    const resolvedFiltered = LLM.resolveTools({
       tools: inputTools,
       agent,
       user: { tools: { write: false } } as any,
     })
     expect(Object.keys(resolvedFiltered)).toEqual(["capability_search", "read", "mono_zeta", "mono_alpha"])
+
+    const restricted = LLM.resolveTools({
+      tools: inputTools,
+      agent: { ...agent, permission: [{ permission: "edit", pattern: "*", action: "deny" }] },
+      user: { tools: { "*": false, read: true, write: true } } as Message.User,
+    })
+    expect(Object.keys(restricted)).toEqual(["read"])
   })
 
   test("2. InstructionPrompt.sessionSystem freezes local AGENTS.md and remote instruction URLs per session and refreshes on clearSession/compaction", async () => {

@@ -143,6 +143,8 @@ LLM.stream 请求 compaction_trigger，将真实返回的 native context 写入�
 
 - `LLM.prepareSystem` 在计价前完成系统装配与 `experimental.chat.system.transform`。普通请求的每次尝试独立准备。标有 `systemPrecomposed` 的系统段已经完成变换。同前缀压缩复用已发送并保存的首段，转录压缩把本次准备的系统段用于分块、合并与最终摘要。压缩上下文钩子和每次物理请求的参数与请求头仍分别执行。
 
+- 前缀快照仅记录曾经发出的定义。复用前先以当前会话权限、压缩角色权限和本次用户消息的工具开关核对全部声明。只有原表完整可见，才把同一份工具表和首段一起计价与发送。权限收窄时使用独立转录预算与摘要指令，继续遵守工具调用限制。
+
 ### Final route budget authority
 
 每次真实流式请求只有一个 final resolved route/model record。它同时绑定 Provider ID、请求模型

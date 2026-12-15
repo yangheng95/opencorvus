@@ -27,8 +27,7 @@ import { Plugin, type ChatParamsOutput } from "@/plugin"
 import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt, type ComposeSystemPromptInput } from "./prompt-assembler"
 import { SystemPrompt } from "./system"
 import { Flag } from "@/flag/flag"
-import { CapabilityRules } from "@/capability/rules"
-import { toolSwitchAllows } from "@/tool/execution-surface"
+import { visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { Auth } from "@/auth"
 import { AgentTrace } from "@/trace"
 import { fingerprintPromptComposition, toolPayloadTexts } from "@/session/prompt-composition"
@@ -220,7 +219,7 @@ export namespace LLM {
       Auth.get(input.model.providerID),
     ])
 
-    const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
+    const tools = input.toolsPreResolved ? input.tools : resolveTools(input)
     const toolKeys = Object.keys(tools)
     const activeToolCount = toolKeys.length
     const { system, headerChanged } = input.systemPrecomposed
@@ -492,14 +491,10 @@ export namespace LLM {
     }
   }
 
-  export async function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
-    // Preserve exact caller insertion order ([...deterministicBaseTools, ...monotonicRevealedTools])
-    // so dynamic capability_search reveals remain strictly append-only for KV Cache prefix stability.
-    const entries = Object.entries(input.tools).filter(
-      ([tool]) =>
-        toolSwitchAllows(tool, input.user?.tools) &&
-        CapabilityRules.evaluate(tool, "*", input.agent.permission).action !== "deny",
-    )
-    return Object.fromEntries(entries)
+  export function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
+    const toolIDs = Object.keys(input.tools)
+    const visible = visibleExecutionToolIDs({ toolIDs, permission: input.agent.permission ?? [], switches: input.user?.tools })
+    if (visible.length === toolIDs.length) return input.tools
+    return Object.fromEntries(visible.map((id) => [id, input.tools[id]]))
   }
 }
