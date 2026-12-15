@@ -4,7 +4,7 @@ import { readdir } from "fs/promises"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
 import { redactInlinePayloads } from "../util/inline-base64"
-import { abortAfterAny } from "../util/abort"
+import { abortAfter } from "../util/abort"
 import { disposeHttpResponseBody, readHttpResponseBody } from "../util/http-response-body"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
 import { Sandbox } from "../sandbox"
@@ -195,13 +195,12 @@ export namespace InstructionPrompt {
     }
   }
 
-  async function fetchRemoteInstruction(url: string, config: Config.Info): Promise<string> {
+  async function fetchRemoteInstruction(url: string, config: Config.Info, signal: AbortSignal): Promise<string> {
     const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
       config: config.sandbox,
       securityPreset: config.security_preset,
     })
     const proxyUrl = resolveNetworkProxy(config, "webResearch")
-    const { signal, clearTimeout } = abortAfterAny(REMOTE_INSTRUCTION_TIMEOUT_MS)
     try {
       const { owner } = await Sandbox.fetchWithRedirectGuard({
         policy: sandboxPolicy,
@@ -236,8 +235,6 @@ export namespace InstructionPrompt {
           cause: error,
         },
       )
-    } finally {
-      clearTimeout()
     }
   }
 
@@ -254,10 +251,22 @@ export namespace InstructionPrompt {
       await renderInstructionFile(source, files, rendered)
       if (rendered.length) ordered.push(rendered.map((item) => item.content).join("\n"))
     }
-    const sections = await Promise.all(ordered.map((item) =>
-      typeof item === "string" ? item : fetchRemoteInstruction(item.url, config),
-    ))
-    return { sections: sections.filter(Boolean), files }
+    if (ordered.every((item) => typeof item === "string")) return { sections: ordered, files }
+
+    const batch = abortAfter(REMOTE_INSTRUCTION_TIMEOUT_MS)
+    const requests = ordered.map((item) =>
+      typeof item === "string" ? item : fetchRemoteInstruction(item.url, config, batch.signal),
+    )
+    try {
+      const sections = await Promise.all(requests)
+      return { sections: sections.filter(Boolean), files }
+    } catch (error) {
+      batch.controller.abort(error)
+      await Promise.allSettled(requests)
+      throw error
+    } finally {
+      batch.clearTimeout()
+    }
   }
 
   /** Freeze the actual rendered sources with the session prefix until its checkpoint. */

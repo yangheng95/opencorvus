@@ -28,7 +28,8 @@ import { conversationAuthority } from "./fixture/conversation-authority"
 import { Tool } from "@/tool/tool"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { withTimeout } from "@/util/await-with-timeout"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -91,6 +92,50 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         },
       })
     } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  test("a failed instruction batch closes its active response before a clean session retry", async () => {
+    await using project = await memoryDirectory()
+    const streaming = Promise.withResolvers<void>()
+    const closed = Promise.withResolvers<void>()
+    let retry = false
+    const server = http.createServer((req, res) => {
+      if (retry) {
+        res.end("fresh " + req.url)
+        return
+      }
+      if (req.url === "/stream") {
+        res.once("close", () => closed.resolve())
+        res.write("incomplete rule")
+        streaming.resolve()
+        return
+      }
+      void streaming.promise.then(() => {
+        res.writeHead(503)
+        res.end()
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const base = "http://127.0.0.1:" + (server.address() as AddressInfo).port
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({ instructions: [base + "/stream", base + "/rules"] })
+          const session = await Session.create({ kind: "assistant", title: "Interrupted instruction batch" })
+          await expect(InstructionPrompt.sessionSystem(session.id)).rejects.toThrow("/rules returned HTTP 503")
+          await withTimeout(closed.promise, 2_000, "Close sibling instruction response")
+          retry = true
+          expect(await InstructionPrompt.sessionSystem(session.id)).toEqual([
+            `Instructions from: ${base}/stream\nfresh /stream`,
+            `Instructions from: ${base}/rules\nfresh /rules`,
+          ])
+        },
+      })
+    } finally {
+      server.closeAllConnections()
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
   })

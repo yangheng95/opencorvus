@@ -8,7 +8,7 @@
  * @param ms Timeout in milliseconds
  * @returns Object with controller, signal, and clearTimeout function
  */
-function abortAfter(ms: number) {
+export function abortAfter(ms: number) {
   const controller = new AbortController()
   const id = setTimeout(controller.abort.bind(controller), ms)
   return {
