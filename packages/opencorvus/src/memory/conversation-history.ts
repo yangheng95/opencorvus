@@ -1,5 +1,6 @@
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import path from "node:path"
+import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
 import {
   MessageTable,
   PartTable,
@@ -38,7 +39,19 @@ export namespace ConversationHistory {
   const MAX_READ_MAX_CHARS = 4000
   const PART_SEPARATOR = "\n\n"
 
-  export type AttachmentRef = { partID: string; url: string; filename?: string; tool?: string }
+  export type AttachmentRef = {
+    partID: string
+    url: string
+    filename?: string
+    tool?: string
+    role?: "before" | "after" | "original" | "region"
+    fileIndex?: number
+    filePath?: string
+    bytes?: number
+  }
+
+  type AttachmentScope = { projectID: string; directory: string }
+  type Observation = Pick<AttachmentRef, "role" | "fileIndex" | "filePath" | "bytes">
 
   export type ContextMessage = {
     messageID: string
@@ -293,11 +306,40 @@ export namespace ConversationHistory {
     )
   }
 
+  // A write records immutable endpoints, not result attachments. A read may
+  // have a separate crop or only a snapshot. Keep large text diffs and script
+  // output out of the history query and retain the script's original indices.
+  function recordedFiles() {
+    const data = ToolPartOutcomeTable.data
+    return sql<string | null>`CASE WHEN json_extract(${data}, '$.outcome') = 'completed'
+      THEN CASE json_extract(${ToolPartRequestTable.data}, '$.tool')
+        WHEN 'write' THEN CASE WHEN json_type(${data}, '$.metadata.source') = 'object'
+          THEN json_array(json_extract(${data}, '$.metadata')) END
+        WHEN 'run_script' THEN (
+          SELECT json_group_array(CASE WHEN f.type = 'object' THEN
+            CASE WHEN json_type(f.value, '$.source') = 'object' THEN json(f.value) END
+          END ORDER BY f.key) FROM json_each(${data}, '$.metadata.files') AS f
+        )
+        WHEN 'read' THEN coalesce(json_extract(${data}, '$.metadata.snapshots'),
+          CASE WHEN json_type(${data}, '$.metadata.source') = 'object' THEN json_array(json_object(
+            'index', 0, 'source', json_extract(${data}, '$.metadata.source'),
+            'imageRegion', json_extract(${data}, '$.metadata.imageRegion')
+          )) END)
+      END END`
+  }
+
+  function historicalDestination(directory: string, filepath: string) {
+    const paths = directory.startsWith("/") && !directory.startsWith("//") ? path.posix : path.win32
+    const relative = paths.relative(directory, filepath)
+    if (!relative || paths.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + paths.sep)) return
+    return truncateUtf16Safe(sanitizeMemoryText(relative.split(paths.sep).join("/")), MAX_METADATA_PREVIEW_CHARS).text
+  }
+
   function projectVisibleMessage(
     db: Database.TxOrDb,
     row: { id: string; time_created: number; data: MessageDataLike },
     previewChars?: number,
-    attachmentProjectID?: string,
+    scope?: AttachmentScope,
     attachmentOffset = 0,
   ): ContextMessage {
     const role = typeof row.data.role === "string" ? row.data.role : "unknown"
@@ -312,14 +354,15 @@ export namespace ConversationHistory {
     const textSegments: string[] = []
     const attachments: string[] = []
     const refs: AttachmentRef[] = []
-    function reference(file: PartDataLike, partID: string, tool?: string) {
-      if (!attachmentProjectID || typeof file.url !== "string") return
-      if (attachmentNameFromUrl(file.url)?.projectID !== attachmentProjectID) return
+    function reference(file: PartDataLike, partID: string, tool?: string, observation?: Observation) {
+      if (!scope || typeof file.url !== "string") return
+      if (attachmentNameFromUrl(file.url)?.projectID !== scope.projectID) return
       const filename = typeof file.filename === "string" ? sanitizeMemoryText(file.filename.trim()) : ""
       refs.push({
         partID, url: file.url,
         ...(filename ? { filename: truncateUtf16Safe(filename, MAX_METADATA_PREVIEW_CHARS).text } : {}),
         ...(tool ? { tool: truncateUtf16Safe(sanitizeMemoryText(tool), MAX_METADATA_PREVIEW_CHARS).text } : {}),
+        ...observation,
       })
     }
     for (const part of parts) {
@@ -346,9 +389,10 @@ export namespace ConversationHistory {
         .select({
           id: ToolPartRequestTable.id,
           tool: sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`,
-          files: attachmentProjectID
+          files: scope
             ? sql<string | null>`json_extract(${ToolPartOutcomeTable.data}, '$.attachments')`
             : sql<null>`null`,
+          recorded: scope ? recordedFiles() : sql<null>`null`,
         })
         .from(ToolPartRequestTable)
         .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
@@ -356,9 +400,38 @@ export namespace ConversationHistory {
         .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
         .all()
       for (const request of toolRows) {
-        if (request.files) {
-          for (const file of JSON.parse(request.files) as PartDataLike[]) reference(file, request.id, request.tool)
+        if (!scope) continue
+        const files: PartDataLike[] = request.files ? JSON.parse(request.files) : []
+        const rows = request.recorded ? JSON.parse(request.recorded) : undefined
+        const matched = new Map<number, Observation>()
+        const extra: { file: PartDataLike; observation: Observation }[] = []
+        if (Array.isArray(rows)) for (const [index, row] of rows.entries()) {
+          if (!row || typeof row !== "object") continue
+          if (request.tool === "read") {
+            const fileIndex = row.index
+            const source = recordedAttachmentEndpoint(row.source)
+            if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || source?.projectID !== scope.projectID) continue
+            const detail = recordedAttachmentEndpoint(row.imageRegion?.detail)
+            const returned = detail ?? source
+            // The same original can be requested full-size and cropped, or
+            // twice under two names. Consume each result position only once.
+            const at = files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
+            if (at >= 0) matched.set(at, { role: detail ? "region" : "original", fileIndex, bytes: returned.bytes })
+            if (detail || at < 0) extra.push({ file: source, observation: { role: "original", fileIndex, bytes: source.bytes } })
+          } else {
+            const change = conversationAttachmentWriteChange(row)
+            if (!change) continue
+            const filePath = historicalDestination(scope.directory, change.filePath)
+            for (const role of ["before", "after"] as const) {
+              const file = recordedAttachmentEndpoint(role === "before" ? row.previousSource : row.source)
+              if (file?.projectID === scope.projectID) {
+                extra.push({ file, observation: { role, fileIndex: index, filePath, bytes: file.bytes } })
+              }
+            }
+          }
         }
+        files.forEach((file, i) => reference(file, request.id, request.tool, matched.get(i)))
+        for (const { file, observation } of extra) reference(file, request.id, request.tool, observation)
       }
       const uniqueTools = [
         ...new Set(toolRows.map((item) => item.tool).filter((name): name is string => Boolean(name))),
@@ -396,7 +469,7 @@ export namespace ConversationHistory {
       before: number
       after: number
       maxChars: number
-      attachmentProjectID?: string
+      scope?: AttachmentScope
     },
   ): SearchResultItem["context"] {
     const visibleFilter = visibleConversationMessageCondition()
@@ -436,9 +509,9 @@ export namespace ConversationHistory {
     const before = olderRows
       .slice(0, input.before)
       .reverse()
-      .map((row) => projectVisibleMessage(db, row, input.maxChars, input.attachmentProjectID))
+      .map((row) => projectVisibleMessage(db, row, input.maxChars, input.scope))
     const after = newerRows.slice(0, input.after)
-      .map((row) => projectVisibleMessage(db, row, input.maxChars, input.attachmentProjectID))
+      .map((row) => projectVisibleMessage(db, row, input.maxChars, input.scope))
 
     return { before, after, hasOlder, hasNewer }
   }
@@ -732,6 +805,7 @@ export namespace ConversationHistory {
           target: { id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data },
           session: {
             id: SessionTable.id,
+            directory: SessionTable.directory,
             title: SessionTable.title,
             kind: SessionTable.kind,
             time_archived: SessionTable.time_archived,
@@ -754,6 +828,7 @@ export namespace ConversationHistory {
         .get()
       if (!sourceRow) return null
       const { session, target } = sourceRow
+      const scope = { projectID: input.projectId, directory: session.directory }
 
       const surrounding = loadSurroundingMessages(db, {
         sessionID: session.id,
@@ -761,7 +836,7 @@ export namespace ConversationHistory {
         before,
         after,
         maxChars: maxCharsPerMessage,
-        attachmentProjectID: input.projectId,
+        scope,
       })
 
       const title = truncateUtf16Safe(safeSessionTitle(session.title), MAX_METADATA_PREVIEW_CHARS)
@@ -792,7 +867,7 @@ export namespace ConversationHistory {
         messages,
       })
 
-      const source = projectVisibleMessage(db, target, undefined, input.projectId, attachmentOffset)
+      const source = projectVisibleMessage(db, target, undefined, scope, attachmentOffset)
       let targetMessage = targetPage(source, offset, maxCharsPerMessage)
       let byteBudgetTruncated = title.truncated
       // `false` is one serialized byte longer than `true`; reserve the largest final flags.

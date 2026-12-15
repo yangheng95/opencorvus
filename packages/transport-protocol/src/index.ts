@@ -1059,14 +1059,18 @@ export type ConversationToolFileChange = {
   status?: "added" | "deleted" | "modified"
 } & ({ isText?: true; additions: number; deletions: number } | { isText: boolean; additions: null; deletions: null })
 
-function attachmentWriteEndpoint(value: unknown) {
+/** Validate a recorded snapshot identity. Reading the bytes still requires the project attachment store. */
+export function recordedAttachmentEndpoint(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return
   const source = value as Record<string, unknown>
   if (typeof source.url !== "string" || typeof source.sha !== "string" ||
       !Number.isSafeInteger(source.size) || Number(source.size) < 0 ||
       ATTACHMENT_WRITE_URL_PATTERN.exec(source.url)?.[1] !== source.sha) return
   const location = attachmentNameFromUrl(source.url)
-  if (location) return { projectID: location.projectID, bytes: source.size }
+  if (location) return {
+    projectID: location.projectID, bytes: Number(source.size), url: source.url,
+    filename: typeof source.filename === "string" ? source.filename : undefined,
+  }
 }
 
 /** An attachment replacement binds both recorded versions to the same project. */
@@ -1074,10 +1078,10 @@ export function conversationAttachmentWriteChange(value: unknown): ConversationT
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   const metadata = value as Record<string, unknown>
   if (typeof metadata.filepath !== "string" || !metadata.filepath.trim()) return
-  const after = attachmentWriteEndpoint(metadata.source)
+  const after = recordedAttachmentEndpoint(metadata.source)
   if (!after || after.bytes !== metadata.bytes) return
   if (metadata.exists === true) {
-    if (attachmentWriteEndpoint(metadata.previousSource)?.projectID !== after.projectID) return
+    if (recordedAttachmentEndpoint(metadata.previousSource)?.projectID !== after.projectID) return
   } else if (metadata.exists !== false || metadata.previousSource !== undefined) return
   return {
     fileIndex: 0, filePath: metadata.filepath, status: metadata.exists ? "modified" : "added",

@@ -824,9 +824,20 @@ the source record within its Project. Each read checks the current Project.
 Editing a source can change the text a reader sees later.
 
 Context messages also expose `attachmentRefs` for project-local file Parts and
-completed Tool result attachments, in Part order followed by request and result
-array order. Each reference identifies its file or Tool request Part, canonical
-URL, optional display filename and originating Tool when applicable. A reference
+completed Tool results. File Parts precede Tool requests. Each request retains
+the returned media order, then any additional recorded originals. Each reference
+identifies its file or Tool request Part, canonical URL, optional display filename
+and originating Tool when applicable. A snapshot can add its byte count and
+zero-based `fileIndex`. A read pairs a returned `region` with the `original`
+at the same input index, including repeated reads of one image. An explicit
+snapshot or Office read can identify its original without a returned media Part.
+Attachment writes use the same verified receipt shape as Review. Creations
+contribute the `after` reference. Replacements contribute `before` then `after`.
+Script writes retain their original comparison index, including intervening text
+edits. The optional `filePath` is a bounded, redacted destination label relative
+to the source session directory. Pair versions by Part and index, never by name.
+The result comes from the recorded observation, independent of the current file,
+script output and conversation text. A reference
 identifies the historical resource. The normal attachment reader resolves its
 current availability. Search remains a lightweight text and label projection.
 The response byte limit applies to whole references. Follow a message's

@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
 import { Database, eq, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
@@ -10,6 +12,10 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MemoryTool } from "@/tool/memory"
+import { ReadTool } from "@/tool/read"
+import { WriteTool } from "@/tool/write"
+import { RunScriptTool } from "@/tool/run-script"
+import { CapabilityRules } from "@/capability/rules"
 import { Tool } from "@/tool/tool"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -83,6 +89,7 @@ async function persistAssistantTurn(input: {
   summary?: boolean
   author?: string
   toolNames?: string[]
+  toolMetadata?: Record<string, unknown>
   toolFiles?: Array<Pick<Message.FilePart, "filename" | "mime" | "url">>
   attachments?: string[]
 }) {
@@ -123,7 +130,7 @@ async function persistAssistantTurn(input: {
           ...file, type: "file" as const, id: Identifier.ascending("part"), messageID, sessionID: input.sessionID,
         })),
         title: toolName,
-        metadata: {},
+        metadata: input.toolMetadata ?? {},
         time: { start: input.created, end: input.completed ?? input.created + 1 },
       },
     })),
@@ -418,6 +425,89 @@ test("history_context binds original project files and same-name tool results to
     },
   })
 })
+
+test("history retains each native replacement and script write at its original file index after a reversal", async () => {
+  await using project = await memoryProject("history-write-originals")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const source = await Session.create({ kind: "assistant", title: "Proof" })
+    const reader = await Session.create({ kind: "assistant", title: "Reader" })
+    const user = await persistUserTurn({ sessionID: source.id, text: "Change the plate", created: 500 })
+    const ctx: Tool.Context = {
+      ...toolContext(source.id, projectID),
+      executionAuthority: { kind: "conversation", sessionID: source.id, projectID, directory: project.path },
+      executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+    }
+    const save = async (tool: string, toolMetadata: Record<string, unknown>, created: number) =>
+      persistAssistantTurn({ sessionID: source.id, parentID: user.messageID, text: "", created, toolNames: [tool], toolMetadata })
+    const a = await AttachmentStore.write(projectID, Buffer.from([1, 0, 2]), "application/octet-stream", "same.bin")
+    const b = await AttachmentStore.write(projectID, Buffer.from([2, 0, 1, 3]), "application/octet-stream", "same.bin")
+    const filePath = "proof/印版.bin"
+    const write = await WriteTool.init()
+    const creation = await write.execute({ filePath, attachmentUrl: a.url }, ctx)
+    await save("write", creation.metadata, 501)
+    const edit = await write.execute({ filePath, expectedAttachmentUrl: a.url, attachmentUrl: b.url }, ctx)
+    const messageID = await save("write", edit.metadata, 502)
+    const script = await (await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `await tools.write({filePath:"readme.txt", content:"Reverted"})
+        await tools.write(${JSON.stringify({ filePath, expectedAttachmentUrl: b.url, attachmentUrl: a.url })})
+        return 2`,
+    }, ctx)
+    const revert = await save("run_script", script.metadata, 503)
+    const history = await MemoryTool.init()
+    const result = await history.execute({ action: "history_context", messageID, before: 1, after: 1 }, toolContext(reader.id, projectID))
+    const page: ConversationHistory.ContextResponse = JSON.parse(result.output)
+    expect(page.messages.map(message => message.attachmentRefs)).toMatchObject([
+      [{ tool: "write", fileIndex: 0, filePath, role: "after", url: a.url, bytes: 3 }],
+      [{ fileIndex: 0, filePath, role: "before", url: a.url }, { fileIndex: 0, filePath, role: "after", url: b.url, bytes: 4 }],
+      [{ tool: "run_script", fileIndex: 1, filePath, role: "before", url: b.url },
+        { tool: "run_script", fileIndex: 1, filePath, role: "after", url: a.url }],
+    ])
+    const next = ConversationHistory.readContext({ projectId: projectID, messageID: revert, attachmentOffset: 1 })
+    expect(next?.messages).toMatchObject([{ attachmentRefCount: 2, attachmentOffset: 1, attachmentRefs: [{ role: "after", url: a.url }] }])
+    expect(await fs.readFile(path.join(project.path, filePath))).toEqual(Buffer.from([1, 0, 2]))
+    const original = await AttachmentStore.readVerifiedReference({ projectID, url: page.messages[1]!.attachmentRefs![1]!.url })
+    expect(original.bytes).toEqual(Buffer.from([2, 0, 1, 3]))
+  } })
+}, 30_000)
+
+test("history associates a crop with its original and preserves the input index across a missing batch item", async () => {
+  await using project = await memoryProject("history-image-slots")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const session = await Session.create({ kind: "assistant", title: "Detail" })
+    const user = await persistUserTurn({ sessionID: session.id, text: "See detail", created: 500 })
+    const ctx: Tool.Context = {
+      ...toolContext(session.id, projectID),
+      executionAuthority: { kind: "conversation", sessionID: session.id, projectID, directory: project.path },
+      executionSurface: Tool.executionSurface(["read"], []),
+    }
+    const filePath = "panel.png"
+    await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(project.path, filePath))
+    const read = await ReadTool.init()
+    const region = { filePath, imageRegion: { x1: 0, y1: 500, x2: 1000, y2: 1000 } }
+    const full = await read.execute({ filePath, asAttachment: true }, ctx)
+    const single = await read.execute(region, ctx)
+    const batch = await read.execute({ files: [filePath, "missing.txt", region] }, ctx)
+    const turns = []
+    for (const result of [full, single, batch]) {
+      turns.push(await persistAssistantTurn({
+        sessionID: session.id, parentID: user.messageID, text: "", created: 501 + turns.length,
+        toolNames: ["read"], toolMetadata: result.metadata, toolFiles: result.attachments,
+      }))
+    }
+    const url = batch.attachments![0]!.url
+    const detailUrl = batch.attachments![1]!.url
+    const page = ConversationHistory.readContext({ projectId: projectID, messageID: turns[0]!, before: 0, after: 2 })
+    expect(page?.messages.map(message => message.attachmentRefs)).toMatchObject([
+      [{ role: "original", fileIndex: 0, url }],
+      [{ role: "region", fileIndex: 0, url: detailUrl }, { role: "original", fileIndex: 0, url }],
+      [{ role: "original", fileIndex: 0, url }, { role: "region", fileIndex: 2, url: detailUrl },
+        { role: "original", fileIndex: 2, url }],
+    ])
+  } })
+}, 30_000)
 
 test("a long tool attachment list pages whole references independently of the text position", async () => {
   await using project = await memoryProject("history-attachment-pages")
