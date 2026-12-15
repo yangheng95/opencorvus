@@ -4,11 +4,14 @@ import path from "node:path"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
+import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionRuntimeContext } from "@/session/runtime-context"
-import { Session } from "@/session"
+import { Message, Session } from "@/session"
+import { ToolPartProgressTable } from "@/session/session.sql"
+import { Database } from "@/storage/db"
 import { SessionProcessor } from "@/session/processor"
 import { detectPersistentShellFlavor, PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -209,6 +212,12 @@ test.each(["session", "registry"] as const)("retiring a %s settles a physical co
   } })
 })
 
+function waitForReleaseCommand(shell: string) {
+  return detectPersistentShellFlavor(shell) === "powershell"
+    ? "while (!(Test-Path -LiteralPath release.flag)) { Start-Sleep -Milliseconds 50 }"
+    : "while [ ! -f release.flag ]; do sleep 0.05; done"
+}
+
 test("cancelling a queued shell input preserves its predecessor and the same worker for retry", async () => {
   await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -234,9 +243,7 @@ test("cancelling a queued shell input preserves its predecessor and the same wor
     const cancelled = { ...ctx, abort: cancel.signal }
     await expect(proc.execute({ action: "stop", process_id: "shell:" + shellID }, cancelled)).rejects.toBe(reason)
     await expect(bash.execute({ ...run("echo cancelled"), reset_shell: true }, cancelled)).rejects.toBe(reason)
-    const hold = detectPersistentShellFlavor(worker!.shell) === "powershell"
-      ? "while (!(Test-Path -LiteralPath release.flag)) { Start-Sleep -Milliseconds 50 }"
-      : "while [ ! -f release.flag ]; do sleep 0.05; done"
+    const hold = waitForReleaseCommand(worker!.shell)
     const yielded = await bash.execute({ ...run(hold), yield_time_ms: 100, timeout: 30_000 }, ctx)
     expect(yielded.metadata).toMatchObject({ background: true, process_id: "shell:" + shellID })
     try {
@@ -308,14 +315,121 @@ test("persistent input keeps each queued command and the last page on the origin
   } })
 })
 
+test.each([
+  ["timer", "after exceeding timeout 3000 ms"],
+  ["caller", "Command cancelled by caller"],
+  ["retirement", "Command cancelled because the persistent shell session closed"],
+] as const)("a running persistent command keeps its first stop cause on %s", async (cause, message) => {
+  await using project = await memoryDirectory()
+  await fs.writeFile(path.join(project.path, "hold.cjs"),
+    "process.stdout.write('ENTERED' + '.'.repeat(1024)); setInterval(() => {}, 1000)")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const controller = new AbortController()
+    const bash = await BashTool.init()
+    const shell_id = "cause"
+    await bash.execute({ shell_id, command: "echo ready", description: "Warm up worker" }, ctx)
+    let retiring: Promise<void> | undefined
+    const result = await bash.execute({
+      shell_id, command: command("hold.cjs"), description: "Observe first stop cause", timeout: cause === "timer" ? 3000 : 15_000,
+    }, {
+      ...ctx, abort: controller.signal, extra: {
+        bashOutputObserver({ output }: { output: string }) {
+          if (!output.includes("ENTERED") || cause === "timer" || controller.signal.aborted) return
+          if (cause === "retirement") retiring = PersistentShellRegistry.disposeSession(ctx.sessionID)
+          controller.abort(new DOMException("Caller cancelled", "TimeoutError"))
+        },
+      },
+    })
+    await retiring
+    expect(result.metadata).toMatchObject({ shell_id, exit: null, stoppedPersistentShellID: shell_id })
+    expect(result.output).toContain("ENTERED")
+    expect(result.output).toContain(message)
+  } })
+}, 45_000)
+
+const processModel = { providerID: "local-process", modelID: "session-prompt-owner-model" }
+
+type ProcessCall = { id: string; name: string; arguments: Record<string, unknown> }
+
+async function withProcessProvider(
+  directory: string,
+  run: (provider: ReturnType<typeof startControlledStreamingProvider>, calls: ProcessCall[]) => Promise<void>,
+) {
+  const calls: ProcessCall[] = []
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(directory, processModel, provider.apiURL)
+    await run(provider, calls)
+  } finally {
+    await provider.server.stop(true)
+  }
+}
+
+test("a queued persistent command reports the published deadline to the next model step", async () => {
+  await using project = await memoryDirectory()
+  const shell_id = "deadline"
+  await withProcessProvider(project.path, async (provider, calls) => {
+    calls.push(
+      { id: "queued", name: "bash", arguments: {
+        command: command("observe.cjs"), description: "Observe deadline after queue admission", shell_id, timeout: 5_000,
+      } },
+      { id: "retry", name: "bash", arguments: { command: "echo restarted", description: "Retry", shell_id } },
+    )
+    await fs.writeFile(path.join(project.path, "observe.cjs"),
+      "require('node:fs').writeFileSync('entered.flag', 'started'); setInterval(() => {}, 1000)")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const hold = waitForReleaseCommand(Shell.preferred())
+      const first = await (await BashTool.init()).execute({
+        command: hold, description: "Hold the same shell until the next tool has a deadline", shell_id, yield_time_ms: 100,
+      }, ctx)
+      expect(first.metadata).toMatchObject({ background: true, process_id: "shell:" + shell_id })
+      let release: Promise<void> | undefined
+      const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, event => {
+        const part = event.properties.part
+        if (part.type === "tool" && part.callID === "queued" && part.state.status === "running" &&
+            part.state.metadata?.execution_deadline) {
+          release ??= Bun.sleep(1500).then(() => fs.writeFile(path.join(project.path, "release.flag"), "release"))
+        }
+      })
+      try {
+        await SessionHarnessDriver.open(ctx.sessionID).submit({
+          type: "user_turn", text: "Run the command on the busy shell and retry after timeout.", agent: "coding", model: processModel, wait: true,
+        })
+      } finally {
+        unsubscribe()
+        await release
+      }
+      const tools = (await Session.messages({ sessionID: ctx.sessionID }))
+        .flatMap(message => message.parts.filter(part => part.type === "tool"))
+      const queued = tools.find(part => part.callID === "queued")!
+      const progress = Database.use(db => db.select().from(ToolPartProgressTable).all())
+      const deadline = progress.find(row => row.request_part_id === queued.id && row.metadata?.execution_deadline)
+      expect(deadline?.metadata?.execution_deadline).toMatchObject({
+        deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
+      })
+      expect(await fs.readFile(path.join(project.path, "entered.flag"), "utf8")).toBe("started")
+      expect(tools.find(part => part.callID === "retry")?.state).toMatchObject({
+        status: "completed", metadata: { exit: 0, shell_id }, output: expect.stringContaining("restarted"),
+      })
+      expect(queued.state).toMatchObject({
+        status: "completed", metadata: { stoppedPersistentShellID: shell_id, exit: null },
+        output: expect.stringContaining("execution deadline expired during persistent shell command"),
+      })
+      const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+      expect(next.messages.findLast(message => message.role === "tool")?.content).toContain(
+        "execution deadline expired during persistent shell command",
+      )
+    } })
+  })
+}, 90_000)
+
 test("a skipped live list delivers usable output polling instructions to the next model step", async () => {
   await using project = await memoryDirectory()
   await writeRunning(project.path)
-  const model = { providerID: "local-process", modelID: "session-prompt-owner-model" }
-  const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = []
-  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
-  try {
-    await configurePermissionProject(project.path, model, provider.apiURL)
+  await withProcessProvider(project.path, async (provider, calls) => {
     await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const ctx = await context()
@@ -336,7 +450,7 @@ test("a skipped live list delivers usable output polling instructions to the nex
         { id: "stop", name: "process", arguments: { action: "stop", process_id } },
       )
       await SessionHarnessDriver.open(ctx.sessionID).submit({
-        type: "user_turn", text: "Observe the active job, read its output and stop it.", agent: "coding", model, wait: true,
+        type: "user_turn", text: "Observe the active job, read its output and stop it.", agent: "coding", model: processModel, wait: true,
       })
       const history = await Session.messages({ sessionID: ctx.sessionID })
       const tools = history.flatMap(message => message.parts.filter(part => part.type === "tool"))
@@ -356,19 +470,13 @@ test("a skipped live list delivers usable output polling instructions to the nex
       expect(warning.failure.message).toContain('action="output" with the process_id')
       expect(warning.failure.message).toContain("next_cursor as cursor")
     } })
-  } finally {
-    await provider.server.stop(true)
-  }
+  })
 }, 120_000)
 
 test("reopened process lists recover active jobs and shells after their launch messages leave the window", async () => {
   await using project = await memoryDirectory()
   await writeRunning(project.path)
-  const model = { providerID: "local-process", modelID: "session-prompt-owner-model" }
-  const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = []
-  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
-  try {
-    await configurePermissionProject(project.path, model, provider.apiURL)
+  await withProcessProvider(project.path, async (_provider, calls) => {
     const { sessionID, job } = await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const ctx = await context()
@@ -409,7 +517,7 @@ test("reopened process lists recover active jobs and shells after their launch m
         { id: "after", name: "process", arguments: { action: "list" } },
       )
       await SessionHarnessDriver.open(ctx.sessionID).submit({
-        type: "user_turn", text: "Report the job before and after stopping it", agent: "coding", model, wait: true,
+        type: "user_turn", text: "Report the job before and after stopping it", agent: "coding", model: processModel, wait: true,
       })
       return { sessionID: ctx.sessionID, job }
     } })
@@ -438,9 +546,7 @@ test("reopened process lists recover active jobs and shells after their launch m
       const stopped = { lostProcesses: [], lostShells: ["idle"] }
       expect(notices).toMatchObject([active, active, stopped, stopped])
     } })
-  } finally {
-    await provider.server.stop(true)
-  }
+  })
 })
 
 test("an explicit background stop and its concurrent observers retain the stopped receipt", async () => {

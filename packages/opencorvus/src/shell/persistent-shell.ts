@@ -51,15 +51,15 @@ export interface PersistentShellBackgroundSettledEvent {
   readonly outputTail: string
 }
 
+type FrameStop = { kind: "timeout" | "exit" } | { kind: "abort"; reason: unknown }
+
 export interface PersistentShellExecuteResult {
   readonly stdout: string
   readonly stderr: string
   readonly exitCode: number | null
   readonly cwd: string
-  readonly timedOut: boolean
-  readonly aborted: boolean
   readonly shellID: string
-  readonly shellExited: boolean
+  readonly stopped?: FrameStop
   readonly yielded?: boolean
   readonly backgrounded?: boolean
   readonly nextCursor?: number
@@ -746,9 +746,6 @@ function startFrameOnEntry(
   let cleanStderr = ""
   let parsedExitCode: number | null = null
   let parsedPwd = entry.cwd
-  let timedOut = false
-  let aborted = false
-  let shellExited = false
   let activeOutputObserver = input.onOutput
 
   const emitCleanDelta = (stream: "stdout" | "stderr", delta: string) => {
@@ -855,17 +852,14 @@ function startFrameOnEntry(
         stderr: snapshotEmittedStream("stderr"),
         exitCode: null,
         cwd: entry.cwd,
-        timedOut: false,
-        aborted: false,
         shellID: entry.shellID,
-        shellExited: false,
         yielded: wasYield,
         backgrounded: true,
         nextCursor: entry.bufferStartCursor + entry.retainedChars,
       })
     }
 
-    const finalize = (outcome: { destroyReason?: string; error?: unknown }) => {
+    const finalize = (stop?: FrameStop | { kind: "error"; error: unknown }) => {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
@@ -879,8 +873,8 @@ function startFrameOnEntry(
 
       const finish = async () => {
         try {
-          if (outcome.destroyReason || input.eof) {
-            await destroyShellEntry(s, entry, outcome.destroyReason ?? "eof requested via process input", true)
+          if (stop || input.eof) {
+            await destroyShellEntry(s, entry, stop?.kind ?? "eof requested via process input", true)
           } else if (!entry.closed) {
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
@@ -888,7 +882,7 @@ function startFrameOnEntry(
           const activeWaiters = entry.waiters.size
           notifyShellWaiters(entry)
           if (callerReturned) {
-            if (!outcome.destroyReason && !aborted && !timedOut && input.onBackgroundSettled) {
+            if (!stop && input.onBackgroundSettled) {
               const tailStart = Math.max(0, entry.retainedChars - 1600)
               const adjustedStart = splitsSurrogatePairAtShellRing(entry, tailStart)
                 ? Math.max(0, tailStart - 1)
@@ -915,8 +909,8 @@ function startFrameOnEntry(
             return
           }
           callerReturned = true
-          if (outcome.error) {
-            reject(outcome.error)
+          if (stop?.kind === "error") {
+            reject(stop.error)
             return
           }
           if (!stdoutDone) trimBoundedBuffer("stdout", true)
@@ -926,10 +920,8 @@ function startFrameOnEntry(
             stderr: stderrDone ? cleanStderr : formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr"),
             exitCode: parsedExitCode,
             cwd: parsedPwd,
-            timedOut,
-            aborted,
             shellID: entry.shellID,
-            shellExited,
+            stopped: stop,
             yielded: false,
             backgrounded: false,
             nextCursor: entry.bufferStartCursor + entry.retainedChars,
@@ -997,14 +989,12 @@ function startFrameOnEntry(
         }
       }
       if (stdoutDone && stderrDone) {
-        finalize({})
+        finalize()
       }
     }
 
-    const onAbort = () => {
-      aborted = true
-      finalize({ destroyReason: "command aborted" })
-    }
+    // Capture the first signal before cleanup can trigger another cancellation.
+    const onAbort = () => finalize({ kind: "abort", reason: input.abort.reason })
 
     entry.activeFrame = {
       token,
@@ -1021,7 +1011,6 @@ function startFrameOnEntry(
         trimBoundedBuffer("stderr")
       },
       onProcessExit(code) {
-        shellExited = true
         if (!stdoutDone) {
           const endCursor = stdoutBufStart + stdoutBuf.length
           if (endCursor > stdoutEmittedCursor) {
@@ -1041,20 +1030,16 @@ function startFrameOnEntry(
           cleanStderr = formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr")
         }
         parsedExitCode ??= code
-        finalize({ destroyReason: "shell exited during command" })
+        finalize({ kind: "exit" })
       },
       onProcessError(error) {
-        shellExited = true
-        finalize({ destroyReason: "shell process error", error })
+        finalize({ kind: "error", error })
       },
     }
 
     input.abort.addEventListener("abort", onAbort, { once: true })
 
-    timer = setTimeout(() => {
-      timedOut = true
-      finalize({ destroyReason: `timeout ${input.timeoutMs}ms` })
-    }, input.timeoutMs)
+    timer = setTimeout(() => finalize({ kind: "timeout" }), input.timeoutMs)
     timer.unref?.()
 
     if (input.background === true) {
@@ -1069,8 +1054,7 @@ function startFrameOnEntry(
 
     entry.supervisor.stdin!.write(wirePayload, "utf8", (err) => {
       if (err && !settled) {
-        shellExited = true
-        finalize({ destroyReason: "stdin write failed", error: err })
+        finalize({ kind: "error", error: err })
       }
     })
   })

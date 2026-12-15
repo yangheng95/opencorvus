@@ -673,21 +673,26 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             }
           }
           liveOutput.end()
-          if (!res.timedOut && !res.aborted && res.cwd) {
+          const stop = res.stopped
+          if ((!stop || stop.kind === "exit") && res.cwd) {
             await scope.checkDirectory(res.cwd)
           }
           const resultMetadata: string[] = [`persistent shell_id: ${shellID}`, `persistent shell cwd: ${res.cwd}`]
           if (sandboxPolicyDrifted) {
             resultMetadata.push(`persistent shell '${shellID}' reset due to sandbox policy change`)
           }
-          if (res.shellExited) {
+          if (stop?.kind === "exit") {
             resultMetadata.push(`persistent shell '${shellID}' exited and will recreate cleanly on next call`)
-          }
-          if (res.timedOut) {
+          } else if (stop?.kind === "timeout") {
             resultMetadata.push(`bash tool terminated persistent shell '${shellID}' after exceeding timeout ${timeout} ms`)
-          }
-          if (res.aborted) {
-            resultMetadata.push("User aborted the command")
+          } else if (stop?.kind === "abort") {
+            if (stop.reason === persistentDeadline.timeoutReason) {
+              resultMetadata.push("Tool execution deadline expired during persistent shell command (includes queue and startup time)")
+            } else if (ctx.abort.aborted && stop.reason === ctx.abort.reason) {
+              resultMetadata.push("Command cancelled by caller")
+            } else {
+              resultMetadata.push("Command cancelled because the persistent shell session closed")
+            }
           }
           const formattedOutput = shellResultOutput(
             res.stdout || res.stderr ? JSON.stringify({ stdout: res.stdout, stderr: res.stderr }, null, 2) : "",
@@ -708,7 +713,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               yielded: false,
               tty: false,
               shell_id: shellID as string | null,
-              ...(res.shellExited || res.timedOut || res.aborted ? { stoppedPersistentShellID: shellID } : {}),
+              ...(stop ? { stoppedPersistentShellID: shellID } : {}),
               description: params.description,
             },
             output: formattedOutput,
