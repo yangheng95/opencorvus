@@ -7,7 +7,7 @@ import { Identifier } from "@/id/id"
 import { LspManager } from "@/lsp/manager"
 import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
-import { SubagentRuntime, type SubagentRunHandle, type SubagentRunOutcome } from "@/runtime/subagent-runtime"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import {
   createToolExecutionBatchMonitor,
   executeCollectedToolCalls,
@@ -38,7 +38,8 @@ import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncation"
 import { hostGit } from "@/util/git"
 import { conversationAuthority } from "./fixture/conversation-authority"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 async function makeToolCtx(
   sessionID: string,
@@ -98,12 +99,17 @@ afterEach(async () => {
 
 describe("Wave 2 Harness Remediation Positive Contracts", () => {
   test("Wave2-P0-1: background subagents and background processes enqueue reactive SessionInbox wake items and retire them on synchronous consumption", async () => {
-    await using proj = await memoryProject("wave2-p0-1-reactive-wake")
+    await using proj = await memoryDirectory()
+    const model = { providerID: "local-wake", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true, promptDeltas: [{ content: "Completed deep audit of 12 modules." }],
+    })
+    using server = provider.server
+    await configurePermissionProject(proj.path, model, provider.apiURL)
     await Instance.provide({
       directory: proj.path,
       fn: async () => {
         const parent = await Session.create({ kind: "assistant", title: "Reactive Parent" })
-        const child = await Session.create({ kind: "assistant", parentID: parent.id, title: "Background Worker" })
         const { assistantID } = await seedPersistedOriginMessages(parent.id)
 
         // Hold local + durable prompt owner via SessionPromptState so enqueueAndWake stages into next_turn without background network LLM calls.
@@ -112,17 +118,20 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         if (!owner) throw new Error("expected acquired SessionPromptState owner")
 
         try {
-          const deferred = Promise.withResolvers<SubagentRunOutcome>()
-          const handle: SubagentRunHandle = {
-            session: child,
-            completion: deferred.promise,
-            cancel: async () => {},
-          }
+          const handle = await SubagentRuntime.spawn({
+            title: "Background Worker", parentID: parent.id, parentSessionID: parent.id, directory: proj.path,
+            model, agent: "coding", promptText: "Audit the modules.",
+            metadata: { delegation: { kind: "session-local", parentAgent: "coding", readOnly: true } },
+            fallbackCancellation: {
+              actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Parent stopped",
+            },
+          })
+          const child = handle.session
           SubagentRuntime.registerManagedRun({
             parentSessionID: parent.id,
             handle,
             agent: "coding",
-            model: { providerID: "test-provider", modelID: "test-model" },
+            model,
             readOnly: true,
             onSettled: (snapshot, isConsumed) => {
               BackgroundWakeup.notifySubagentSettled({
@@ -145,11 +154,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             return SessionInbox.state(parent.id)
           }
 
-          deferred.resolve({
-            session: child,
-            finalMessageID: Identifier.ascending("message"),
-            handoff: "Completed deep audit of 12 modules.",
-          })
+          expect((await handle.completion).inputMessageID).toBe(handle.inputMessageID)
           const afterSubagent = await waitForInboxNextTurn(1)
           expect(afterSubagent.nextTurn.length).toBe(1)
           expect(afterSubagent.nextTurn[0]?.sourceKind).toBe("subagent")

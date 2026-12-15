@@ -306,6 +306,7 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
           controller,
           handle: {
             session: slowChild,
+            inputMessageID: Identifier.ascending("message"),
             completion: lateCompletion,
             cancel: async () => undefined,
           },

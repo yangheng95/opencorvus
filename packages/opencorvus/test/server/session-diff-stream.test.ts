@@ -90,7 +90,7 @@ async function publishFromPeer(directory: string, sessionID: string, messageID: 
   expect(code, diagnostic).toBe(0)
 }
 
-test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wake on %s", async (action) => {
+test.each(["complete", "interrupt", "resume"] as const)("a peer reply settles the exact wake on %s", async (action) => {
   await using project = await memoryDirectory()
   const provider = startControlledStreamingProvider()
   const model = { providerID: "local-peer-wake", modelID: "session-prompt-owner-model" }
@@ -102,6 +102,27 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
         kind: "assistant", title: "Peer wake", parentID: parentSessionID,
         metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
       })
+      if (action === "resume") {
+        const handle = await SubagentRuntime.resume({
+          sessionID, parentSessionID, agent: "coding", model, promptText: "Prepare the first report.",
+          fallbackCancellation: {
+            actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Parent stopped",
+          },
+        })
+        SubagentRuntime.registerManagedRun({ parentSessionID, handle, agent: "coding", model })
+        const ready = AbortSignal.timeout(45_000)
+        while (!provider.promptRequests().length) {
+          ready.throwIfAborted()
+          await Bun.sleep(20)
+        }
+        provider.promptRequests()[0]!.release()
+        const first = await SubagentRuntime.awaitResult(handle)
+        await SessionPromptState.release(sessionID, project.path)
+        expect(SubagentRuntime.getManagedRun(parentSessionID, sessionID)).toMatchObject({
+          status: "completed", finalMessageID: first.finalMessageID, handoff: "provider reply 1",
+        })
+      }
+      const previous = provider.promptRequests().length
       const message = await SessionPrompt.prompt({
         sessionID, model, agent: "coding", author: "user", noReply: true,
         parts: [{ type: "text", text: "Report the observed result." }],
@@ -111,7 +132,7 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
       const diagnostic = new Response(peer.stderr).text()
       const startup = AbortSignal.timeout(90_000)
       try {
-        while (!provider.promptRequests().length) {
+        while (provider.promptRequests().length === previous) {
           if (peer.exitCode !== null) throw new Error(await diagnostic)
           startup.throwIfAborted()
           await Bun.sleep(25)
@@ -136,6 +157,16 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
         stop.abort(new Error("Stop observing the child"))
         await expect(abandoned).rejects.toBe(stop.signal.reason)
         const childResult = SubagentRuntime.waitManagedRuns({ ...target, waitMs: 60_000 })
+        if (action === "resume") {
+          provider.promptRequests()[previous]!.release()
+          const settled = await childResult
+          expect(settled).toMatchObject({
+            allSettled: true, timedOut: false, snapshots: [{ sessionID, status: "completed", handoff: "provider reply 2" }],
+          })
+          expect(SubagentRuntime.getManagedRun(parentSessionID, sessionID)).toEqual(settled.snapshots[0])
+          expect(SubagentRuntime.listManagedRuns(parentSessionID)).toEqual(settled.snapshots)
+          return
+        }
         async function observe(signal?: AbortSignal, retryFailedReply = false) {
           const admitted = Promise.withResolvers<number | undefined>()
           const receipt = SessionWake.resumePersistedWakeWithReceipt({

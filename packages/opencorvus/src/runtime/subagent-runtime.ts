@@ -2,6 +2,7 @@ import { alias } from "drizzle-orm/sqlite-core"
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
+import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
@@ -91,6 +92,7 @@ export interface SubagentTurnOutcome {
 
 export interface SubagentRunHandle {
   readonly session: Session.Info
+  readonly inputMessageID: string
   readonly completion: Promise<SubagentTurnOutcome>
   cancel(fallback?: Partial<SubagentCancellationFallback>): Promise<void>
 }
@@ -394,6 +396,7 @@ export namespace SubagentRuntime {
 
   async function executeTurnOnSession(
     session: Session.Info,
+    messageID: string,
     input: SubagentTurnExecutionInput,
     cancelOrigin: () => ExecutionCancellationOrigin,
   ): Promise<SubagentTurnOutcome> {
@@ -422,6 +425,7 @@ export namespace SubagentRuntime {
       const runPrompt = () =>
         SessionPrompt.prompt({
           sessionID: session.id,
+          messageID,
           model: { providerID: input.model.providerID, modelID: input.model.modelID },
           agent: input.agent,
           author: input.author ?? input.agent,
@@ -526,9 +530,11 @@ export namespace SubagentRuntime {
       targetSessionID: session.id,
       fallback: input.fallbackCancellation,
     })
-    const completion = executeTurnOnSession(session, input, cancelOrigin)
+    const inputMessageID = Identifier.ascending("message")
+    const completion = executeTurnOnSession(session, inputMessageID, input, cancelOrigin)
     return {
       session,
+      inputMessageID,
       completion,
       cancel: async (override) => {
         const origin = override
@@ -809,7 +815,11 @@ export namespace SubagentRuntime {
   function readPersistedManagedRuns(
     parentSessionID: string,
     targetSessionIDs?: readonly string[],
-    options: { includeRunning?: boolean; waitInputs?: Map<string, string> } = {},
+    options: {
+      includeRunning?: boolean
+      waitInputs?: Map<string, string>
+      local?: ReadonlyMap<string, ManagedSubagentEntry>
+    } = {},
   ): ManagedSubagentRunSnapshot[] {
     if (!options.includeRunning && targetSessionIDs?.length === 0) return []
     const activeProjectID = ProjectInstanceContext.use().project.id
@@ -836,6 +846,7 @@ export namespace SubagentRuntime {
     // input it first observed even after that owner becomes idle or advances.
     const inputs = options.waitInputs ?? new Map<string, string>()
     for (const { id } of candidates) {
+      if (options.local?.get(id)?.status === "running") continue
       const execution = SessionPromptOwner.activeExecution(id)
       if (!execution) continue
       const inputID = execution.inputMessageID
@@ -858,6 +869,7 @@ export namespace SubagentRuntime {
           metadata: SessionTable.metadata,
           updatedAt: SessionTable.time_updated,
           startedAt,
+          inputID: delegatedInput.id,
           input: delegatedInput.data,
           replyID: delegatedReply.id,
           reply: delegatedReply.data,
@@ -887,6 +899,10 @@ export namespace SubagentRuntime {
         .orderBy(...(running ? [desc(running)] : []), desc(startedAt), desc(SessionTable.id))
         .limit(selected?.length ?? MAX_MANAGED_RUNS_PER_PARENT + active.size)
         .all()
+        .filter(row => {
+          const local = options.local?.get(row.id)
+          return !local || (local.status !== "running" && row.inputID && row.inputID !== local.handle.inputMessageID)
+        })
 
       const replyIDs = rows.flatMap((row) => row.replyID ? [row.replyID] : [])
       const chunks = new Map<string, string[]>()
@@ -946,12 +962,33 @@ export namespace SubagentRuntime {
     })
   }
 
-  export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {
-    const entry = managedSubagentStore().bySessionID.get(sessionID)
-    if (entry && entry.parentSessionID === parentSessionID) {
-      return toManagedSnapshot(entry)
+  function resolveManagedRuns(
+    parentSessionID: string,
+    targets: ReadonlySet<string> | undefined,
+    options: { includeRunning?: boolean; waitInputs?: Map<string, string> } = {},
+  ) {
+    const store = managedSubagentStore()
+    const local = new Map<string, ManagedSubagentEntry>()
+    const candidates = options.includeRunning ? store.byParentID.get(parentSessionID) : targets
+    for (const id of candidates ?? []) {
+      const entry = store.bySessionID.get(id)
+      if (entry?.parentSessionID !== parentSessionID) continue
+      if (targets && entry.status !== "running" && !targets.has(id)) continue
+      local.set(id, entry)
     }
-    return readPersistedManagedRuns(parentSessionID, [sessionID])[0]
+    const check = targets && [...targets].filter(id => local.get(id)?.status !== "running")
+    const runs = new Map<string, ManagedSubagentEntry | ManagedSubagentRunSnapshot>(local)
+    for (const run of readPersistedManagedRuns(parentSessionID, check, { ...options, local })) runs.set(run.sessionID, run)
+    return runs
+  }
+
+  function snapshotOf(run: ManagedSubagentEntry | ManagedSubagentRunSnapshot) {
+    return "handle" in run ? toManagedSnapshot(run) : run
+  }
+
+  export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {
+    const run = resolveManagedRuns(parentSessionID, new Set([sessionID])).get(sessionID)
+    return run && snapshotOf(run)
   }
 
   /** Keep every live handle. For context reconciliation, resolve only the
@@ -960,20 +997,8 @@ export namespace SubagentRuntime {
     parentSessionID: string,
     referenced?: ReadonlySet<string>,
   ): ManagedSubagentRunSnapshot[] {
-    const store = managedSubagentStore()
-    const merged = new Map<string, ManagedSubagentRunSnapshot>()
-    for (const id of store.byParentID.get(parentSessionID) ?? []) {
-      const entry = store.bySessionID.get(id)
-      if (entry?.parentSessionID !== parentSessionID) continue
-      if (referenced && entry.status !== "running" && !referenced.has(id)) continue
-      merged.set(id, toManagedSnapshot(entry))
-    }
-    const missing = referenced && [...referenced].filter((id) => !merged.has(id))
-    for (const persisted of readPersistedManagedRuns(parentSessionID, missing, { includeRunning: true })) {
-      const local = merged.get(persisted.sessionID)
-      if (!local || (persisted.status === "running" && local.status !== "running")) merged.set(persisted.sessionID, persisted)
-    }
-    const ordered = [...merged.values()].sort(compareManagedRuns)
+    const runs = resolveManagedRuns(parentSessionID, referenced, { includeRunning: true })
+    const ordered = Array.from(runs.values(), snapshotOf).sort(compareManagedRuns)
     if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
     return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
   }
@@ -988,24 +1013,13 @@ export namespace SubagentRuntime {
     readonly allSettled: boolean
     readonly timedOut: boolean
   }> {
-    const store = managedSubagentStore()
-    const uniqueIDs = [...new Set(input.sessionIDs)]
-    const missing = uniqueIDs.filter((id) => store.bySessionID.get(id)?.parentSessionID !== input.parentSessionID)
+    const uniqueIDs = new Set(input.sessionIDs)
     const waitInputs = new Map<string, string>()
-    const recover = (ids: string[]) => new Map(
-      readPersistedManagedRuns(input.parentSessionID, ids, { waitInputs }).map(run => [run.sessionID, run]),
-    )
-    const recovered = recover(missing)
-    const resolved = uniqueIDs.map((id) => {
-      const entry = store.bySessionID.get(id)
-      if (entry && entry.parentSessionID === input.parentSessionID) {
-        return { kind: "live" as const, entry }
-      }
-      const persisted = recovered.get(id)
-      if (persisted) {
-        return { kind: "persisted" as const, snapshot: persisted }
-      }
-      throw new Error(`Managed subagent '${id}' was not found under parent session ${input.parentSessionID}`)
+    const runs = resolveManagedRuns(input.parentSessionID, uniqueIDs, { waitInputs })
+    const resolved = Array.from(uniqueIDs, id => {
+      const run = runs.get(id)
+      if (!run) throw new Error(`Managed subagent '${id}' was not found under parent session ${input.parentSessionID}`)
+      return "handle" in run ? { kind: "live" as const, entry: run } : { kind: "persisted" as const, snapshot: run }
     })
     const active = resolved
       .filter((item): item is { kind: "live"; entry: ManagedSubagentEntry } => item.kind === "live")
@@ -1024,7 +1038,7 @@ export namespace SubagentRuntime {
       const refresh = () => {
         const ids = remote.filter(item => item.snapshot.status === "running").map(item => item.snapshot.sessionID)
         if (!ids.length) return true
-        const latest = recover(ids)
+        const latest = new Map(readPersistedManagedRuns(input.parentSessionID, ids, { waitInputs }).map(run => [run.sessionID, run]))
         let complete = true
         for (const item of remote) {
           if (item.snapshot.status !== "running") continue
@@ -1078,13 +1092,11 @@ export namespace SubagentRuntime {
     readonly sessionID: string
     readonly reason?: string
   }): Promise<ManagedSubagentRunSnapshot> {
-    const store = managedSubagentStore()
-    const entry = store.bySessionID.get(input.sessionID)
-    if (!entry || entry.parentSessionID !== input.parentSessionID) {
-      const persisted = readPersistedManagedRuns(input.parentSessionID, [input.sessionID])[0]
-      if (persisted?.status === "running") throw new Session.BusyError(input.sessionID)
-      if (persisted) return persisted
-      throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
+    const entry = resolveManagedRuns(input.parentSessionID, new Set([input.sessionID])).get(input.sessionID)
+    if (!entry) throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
+    if (!("handle" in entry)) {
+      if (entry.status === "running") throw new Session.BusyError(input.sessionID)
+      return entry
     }
     if (entry.status === "running") {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
