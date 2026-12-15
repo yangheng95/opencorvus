@@ -201,6 +201,13 @@ function notifyWake(sessionID: string): void {
   for (const wake of [...waiters]) wake()
 }
 
+export class SessionRuntimeContractBusyError extends Error {
+  constructor(readonly sessionID: string, message: string) {
+    super(message)
+    this.name = "SessionRuntimeContractBusyError"
+  }
+}
+
 export namespace SessionRuntimeContractStore {
   export function set(
     sessionID: string,
@@ -209,7 +216,7 @@ export namespace SessionRuntimeContractStore {
   ): SessionRuntimeContract {
     const ownerOperations = runtimeContractOwnerOperations(sessionID)
     if (ownerOperations.length > 0) {
-      throw new Error(`SessionRuntimeContract cannot change during ${ownerOperations.join(", ")} for ${sessionID}`)
+      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot change during ${ownerOperations.join(", ")} for ${sessionID}`)
     }
     if (
       Object.hasOwn(contract as object, "tools") ||
@@ -345,15 +352,16 @@ export namespace SessionRuntimeContractStore {
     const current = contracts.get(sessionID)
     const currentWake = installedWake(sessionID)
     if (currentWake?.phase === "staged" || currentWake?.phase === "armed") {
-      throw new Error(`SessionRuntimeContract cannot replace staged or pending Orchestrator wake for ${sessionID}`)
+      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot replace staged or pending Orchestrator wake for ${sessionID}`)
     }
     if (currentWake?.phase === "consumed") {
-      throw new Error(`SessionRuntimeContract cannot replace unsettled Orchestrator Turn for ${sessionID}`)
+      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot replace unsettled Orchestrator Turn for ${sessionID}`)
     }
     const snapshot = snapshotRuntimeContract(contract, packageRevision)
     const currentResources = current?.resources
     if (currentResources?.mcp && currentResources.mcp !== snapshot.resources?.mcp) {
-      throw new Error(
+      throw new SessionRuntimeContractBusyError(
+        sessionID,
         `SessionRuntimeContract cannot replace owned MCP resources for ${sessionID}; dispose the installed contract first`,
       )
     }
@@ -564,10 +572,12 @@ export namespace SessionRuntimeContractStore {
     return contracts.get(sessionID)
   }
 
-  export function clear(sessionID: string): SessionRuntimeContract["resources"] | undefined {
+  export function clear(expected: SessionRuntimeContract): SessionRuntimeContract["resources"] | undefined {
+    const { sessionID } = expected.identity
+    if (contracts.get(sessionID) !== expected) return
     const ownerOperations = runtimeContractOwnerOperations(sessionID)
     if (ownerOperations.length > 0) {
-      throw new Error(`SessionRuntimeContract cannot clear during ${ownerOperations.join(", ")} for ${sessionID}`)
+      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot clear during ${ownerOperations.join(", ")} for ${sessionID}`)
     }
     return removeContract(sessionID)
   }

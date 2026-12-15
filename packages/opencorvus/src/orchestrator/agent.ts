@@ -59,6 +59,7 @@ import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error
 import { Session } from "@/session"
 import { SessionContext } from "@/session/context"
 import { SessionPrompt } from "@/session/prompt"
+import { SessionRuntimeContractBusyError, SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { SessionPromptLoopFinishedError, SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { publishSessionStatus, publishSettledSessionTerminalStatus } from "@/session/status-publication"
@@ -457,7 +458,7 @@ export namespace Orchestrator {
     let wakeStartMessageID: string | undefined
     let promptInFlight = false
     let schedulerMcpOwner: MCP.ScopedConnectionOwner | undefined
-    let schedulerMcpOwnerTransferred = false
+    let installedRuntimeContract: SessionRuntimeContract | undefined
     try {
       if (!task.session_id) {
         log.error("orchestrator: no session_id on task", { taskID })
@@ -656,6 +657,7 @@ export namespace Orchestrator {
         projectionHash: schedulerCapability.projectionHash,
       })
 
+      const promptBoundaryMessageID = await latestSessionMessageID(agentSession.id)
       // Abort hooks translate external interrupts to SessionPrompt.cancel on
       // the orchestrator session via the shared SubagentRuntime cancellation
       // seam. Only Task/Mission/Project/Process-wide destructive cancellation
@@ -709,12 +711,10 @@ export namespace Orchestrator {
           authority: SessionPrompt,
         })
       }
-      const promptBoundaryMessageID = await latestSessionMessageID(agentSession.id)
-      let installedRuntimeContract: SessionPrompt.SessionRuntimeContract | undefined
       let runtimeWakeArmed = false
       let promptInvocationStarted = false
       try {
-        installedRuntimeContract = SessionPrompt.setSessionRuntimeContract(
+        const runtimeContract = SessionRuntimeContractStore.set(
           agentSession.id,
           {
             identity: {
@@ -764,14 +764,11 @@ export namespace Orchestrator {
           },
           { armWake: !currentVisibleInputMessageID },
         )
-        if (!installedRuntimeContract) {
-          throw new Error(`Orchestrator Session ${agentSession.id} runtime contract was not installed`)
-        }
-        const runtimeContract = installedRuntimeContract
+        installedRuntimeContract = runtimeContract
         if (commitParticipantDelivery && !currentControlMessage) {
           commitParticipantDelivery(() =>
             Database.effect(() => {
-              SessionPrompt.armSessionRuntimeContractWake(agentSession.id, runtimeContract)
+              SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
               runtimeWakeArmed = true
             }),
           )
@@ -814,7 +811,7 @@ export namespace Orchestrator {
                 preflightBundle: () => assertOrchestratorControlIdentityUnoccupied(currentControlMessage),
                 beforeVisibilityEffects: () =>
                   Database.effect(() => {
-                    SessionPrompt.armSessionRuntimeContractWake(agentSession.id, runtimeContract)
+                    SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
                     runtimeWakeArmed = true
                   }),
               },
@@ -822,7 +819,6 @@ export namespace Orchestrator {
           ])
           assertExactOrchestratorControlMessage(published[1]!, currentControlMessage)
         }
-        schedulerMcpOwnerTransferred = true
         promptInFlight = true
         if (currentControlMessage && !materializeCreatorBeforeTypedControl) {
           const materialized = await materializeOrReuseCurrentOrchestratorControlMessage({
@@ -832,7 +828,7 @@ export namespace Orchestrator {
             commitParticipantDelivery,
             beforeVisibilityEffects: () =>
               Database.effect(() => {
-                SessionPrompt.armSessionRuntimeContractWake(agentSession.id, runtimeContract)
+                SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
                 runtimeWakeArmed = true
               }),
           })
@@ -844,7 +840,7 @@ export namespace Orchestrator {
                   `${agentSession.id}; latest user Message is ${latestUserMessageID ?? "<none>"}`,
               )
             }
-            SessionPrompt.armSessionRuntimeContractWake(agentSession.id, runtimeContract)
+            SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
             runtimeWakeArmed = true
           }
         } else if (currentSchedulerInputMessageID) {
@@ -863,7 +859,7 @@ export namespace Orchestrator {
             )
           }
           if (!runtimeWakeArmed) {
-            SessionPrompt.armSessionRuntimeContractWake(agentSession.id, runtimeContract)
+            SessionRuntimeContractStore.armPendingWake(agentSession.id, runtimeContract)
             runtimeWakeArmed = true
           }
         }
@@ -923,7 +919,7 @@ export namespace Orchestrator {
                         ...(currentVisibleInputMessageID ? { reply_to_message_id: currentVisibleInputMessageID } : {}),
                       })) as Message.WithParts)
                   if (runtimeContract.runOnce) {
-                    await SessionPrompt.waitForSessionRuntimeContractWakeSettlement(agentSession.id, runtimeContract)
+                    await SessionRuntimeContractStore.waitForWakeConsumed(agentSession.id, runtimeContract)
                   }
                   return result
                 },
@@ -956,7 +952,7 @@ export namespace Orchestrator {
         if (promptInFlight) {
           if (installedRuntimeContract?.runOnce && runtimeWakeArmed && SessionPrompt.hasGeneration(agentSession.id)) {
             try {
-              await SessionPrompt.waitForSessionRuntimeContractWakeSettlement(agentSession.id, installedRuntimeContract)
+              await SessionRuntimeContractStore.waitForWakeConsumed(agentSession.id, installedRuntimeContract)
             } catch {
               await SessionPrompt.waitForFinish(agentSession.id, agentSession.directory)
             }
@@ -964,10 +960,12 @@ export namespace Orchestrator {
             await SessionPrompt.waitForFinish(agentSession.id, agentSession.directory)
           }
         }
-        const resources = SessionPrompt.clearSessionRuntimeContract(agentSession.id)
-        await resources?.mcp.close()
         errorUnsub()
         abortBridge.dispose()
+        if (installedRuntimeContract) {
+          const resources = SessionRuntimeContractStore.clear(installedRuntimeContract)
+          await resources?.mcp.close()
+        }
       }
 
       const assistantInfo = finalMessage?.info as Message.Assistant | undefined
@@ -1050,8 +1048,9 @@ export namespace Orchestrator {
       }
       return finalMessage?.info.id
     } catch (error) {
-      // SessionLoop persists its own assistant parts; no explicit flush
-      // equivalent for the post-phase-3 the pre-migration runtime hooks path.
+      // A competing delivery never acquired this turn. Its rejection cannot
+      // terminalize the active participant or the Task that still owns it.
+      if (!installedRuntimeContract && error instanceof SessionRuntimeContractBusyError) throw error
       //
       // Three distinct catch paths share this handler:
       //  (1) Scheduler startup failure before this wake materializes a
@@ -1199,7 +1198,7 @@ export namespace Orchestrator {
         }
       }
     } finally {
-      if (schedulerMcpOwner && !schedulerMcpOwnerTransferred) await schedulerMcpOwner.close()
+      if (!installedRuntimeContract) await schedulerMcpOwner?.close()
     }
   }
 }

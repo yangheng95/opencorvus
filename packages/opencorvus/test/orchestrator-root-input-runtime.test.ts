@@ -9,7 +9,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageTable } from "@/session/session.sql"
-import { SessionRuntimeContractStore } from "@/session/runtime-contract"
+import { SessionRuntimeContractBusyError, SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { controlledMemoryReply, controlledProviderRequestKind } from "./fixture/controlled-streaming-provider"
@@ -103,17 +103,15 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
             },
           },
         })
+        let repeatIngress!: () => ReturnType<typeof Orchestrator.processTask>
         using runner = Ingress.replaceTaskIngressRunner({
-          runner: async (input) => ({
-            finalMessageID: await Orchestrator.processTask(
-              input.taskID,
-              input.event,
-              input.signal,
-              input.wakeID,
-              input.activationID,
-              input.predecessorID,
-            ),
-          }),
+          runner: async (input) => {
+            const invoke = (signal?: AbortSignal) => Orchestrator.processTask(
+              input.taskID, input.event, signal, input.wakeID, input.activationID, input.predecessorID,
+            )
+            repeatIngress = () => invoke(new AbortController().signal)
+            return { finalMessageID: await invoke(input.signal) }
+          },
         })
         const taskID = await EngineService.createTask(
           {
@@ -171,6 +169,16 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           }).toEqual({ sessionID: task.sessionID, body: "Use the current budget of 1200." })
           release.resolve()
           await heldPrompt.promise
+          const activeSessionID = Database.use((db) =>
+            db.select({ sessionID: MessageTable.session_id }).from(MessageTable)
+              .where(eq(MessageTable.id, accepted!.user_message.info.id)).get(),
+          )!.sessionID
+          const active = SessionRuntimeContractStore.get(activeSessionID)!
+          expect(() => SessionRuntimeContractStore.clear(active)).toThrow(SessionRuntimeContractBusyError)
+          await expect(repeatIngress()).rejects.toBeInstanceOf(SessionRuntimeContractBusyError)
+          expect(SessionRuntimeContractStore.get(activeSessionID)).toBe(active)
+          expect(SessionRuntimeContractStore.hasPendingWake(activeSessionID)).toBe(true)
+          expect(active.resources.mcp.catalogSnapshot()).toMatchObject({ owner_id: active.resources.mcp.id })
           next = await EngineService.handleTaskMessage(taskID, {
             text: "Use the revised delivery date.",
             source: "api",

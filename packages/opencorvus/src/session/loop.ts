@@ -201,39 +201,8 @@ export namespace SessionLoop {
   export type SessionRuntimeContractIdentity = RuntimeContractIdentity
   export type SessionRuntimeContract = RuntimeContract
 
-  export function setSessionRuntimeContract(
-    sessionID: string,
-    contract: SessionRuntimeContract | undefined,
-    options: { armWake?: boolean } = {},
-  ): SessionRuntimeContract | undefined {
-    if (!contract) {
-      SessionRuntimeContractStore.clear(sessionID)
-      return
-    }
-    return SessionRuntimeContractStore.set(sessionID, contract, options)
-  }
-
-  export function armSessionRuntimeContractWake(sessionID: string, expected: SessionRuntimeContract): void {
-    SessionRuntimeContractStore.armPendingWake(sessionID, expected)
-  }
-
-  export function waitForSessionRuntimeContractWakeSettlement(
-    sessionID: string,
-    expected: SessionRuntimeContract,
-  ): Promise<void> {
-    return SessionRuntimeContractStore.waitForWakeConsumed(sessionID, expected)
-  }
-
   export function getSessionRuntimeContract(sessionID: string): SessionRuntimeContract | undefined {
     return SessionRuntimeContractStore.get(sessionID)
-  }
-
-  export function clearSessionRuntimeContract(sessionID: string): SessionRuntimeContract["resources"] | undefined {
-    return SessionRuntimeContractStore.clear(sessionID)
-  }
-
-  export async function disposeSessionRuntimeContract(sessionID: string): Promise<void> {
-    await SessionRuntimeContractStore.dispose(sessionID)
   }
 
   function shouldRunRuntimeContractTurn(sessionID: string): boolean {
@@ -2184,7 +2153,8 @@ export namespace SessionLoop {
                   openAssistant,
                   currentConfig,
                 })
-                return processTurn({
+                // Keep the contract claim through streaming and tool execution.
+                return await processTurn({
                   step: stepInput.step,
                   toolLoop,
                   sessionID,
