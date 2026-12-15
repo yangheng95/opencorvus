@@ -115,6 +115,51 @@ async function writeRunning(directory: string) {
     "process.stdout.write('BACKGROUND_READY\\n'); setInterval(() => {}, 1000);\n")
 }
 
+test("cancelling a queued shell input preserves its predecessor and the same worker for retry", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const shellID = "admission"
+    const bash = await BashTool.init()
+    const proc = await ProcessTool.init()
+    const run = (command: string) => ({ command, description: "Check queue admission", shell_id: shellID })
+    await bash.execute(run("echo ready"), ctx)
+    const [worker] = PersistentShellRegistry.list(ctx.sessionID)
+    const delay = detectPersistentShellFlavor(worker!.shell) === "powershell" ? "Start-Sleep -Milliseconds 500" : "sleep 0.5"
+    const target = { sessionID: ctx.sessionID, shellID }
+    const first = PersistentShellRegistry.writeInput({ ...target, data: delay + "; echo retained", waitMs: 10_000 })
+    const cancel = new AbortController()
+    const reason = new Error("Input withdrawn before admission")
+    const queued = PersistentShellRegistry.writeInput({ ...target, data: "", eof: true, abort: cancel.signal })
+    cancel.abort(reason)
+    const observed = await queued.catch(error => error)
+    const during = PersistentShellRegistry.find(ctx.sessionID, shellID)
+    expect((await first)?.output.trim()).toBe("retained")
+    expect(observed).toBe(reason)
+    expect(during).toMatchObject({ pid: worker!.pid, busy: true })
+    const cancelled = { ...ctx, abort: cancel.signal }
+    await expect(proc.execute({ action: "stop", process_id: "shell:" + shellID }, cancelled)).rejects.toBe(reason)
+    await expect(bash.execute({ ...run("echo cancelled"), reset_shell: true }, cancelled)).rejects.toBe(reason)
+    const hold = detectPersistentShellFlavor(worker!.shell) === "powershell"
+      ? "while (!(Test-Path -LiteralPath release.flag)) { Start-Sleep -Milliseconds 50 }"
+      : "while [ ! -f release.flag ]; do sleep 0.05; done"
+    const yielded = await bash.execute({ ...run(hold), yield_time_ms: 100, timeout: 30_000 }, ctx)
+    expect(yielded.metadata).toMatchObject({ background: true, process_id: "shell:" + shellID })
+    try {
+      const expired = await bash.execute({ ...run("echo expired"), timeout: 100 }, ctx).catch(error => error)
+      expect(expired).toMatchObject({ name: "TimeoutError" })
+      expect(PersistentShellRegistry.find(ctx.sessionID, shellID)).toMatchObject({ pid: worker!.pid, busy: true })
+    } finally {
+      await fs.writeFile(path.join(project.path, "release.flag"), "release")
+    }
+    const retry = await bash.execute(run("echo retried"), ctx)
+    expect(retry.output).toContain("retried")
+    expect(PersistentShellRegistry.find(ctx.sessionID, shellID)).toMatchObject({
+      pid: worker!.pid, commandCount: 4, lastExitCode: 0,
+    })
+  } })
+})
+
 test("persistent input keeps each queued command and the last page on the original shell", async () => {
   await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {

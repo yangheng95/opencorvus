@@ -132,6 +132,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     }
   },
   async execute(params, ctx) {
+    ctx.abort.throwIfAborted()
     if (params.action === "list") {
       const items = BackgroundProcessRegistry.list(ctx.sessionID)
       const shells = PersistentShellRegistry.list(ctx.sessionID)
@@ -209,7 +210,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     }
 
     if (!background) {
-      const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id)
+      const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id, ctx.abort)
       if (!shellID) {
         if (shell === undefined) throw missing()
         throw new Error(`Persistent shell '${shell || params.process_id}' was not found in session ${ctx.sessionID}.`)

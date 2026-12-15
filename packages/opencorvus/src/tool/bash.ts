@@ -272,6 +272,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       rows: z.coerce.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
     }),
     async execute(params, ctx) {
+      ctx.abort.throwIfAborted()
       const scope = await writeScope(ctx)
       const effectiveConfig = scope.config
       const invocationDirectory = Instance.directory
@@ -564,7 +565,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             timeoutMs: timeout,
             yieldTimeMs: params.yield_time_ms,
             background: params.background,
-            abort: ctx.abort,
+            abort: persistentDeadline.signal,
             onOutput: (stream, chunkText) => {
               const buf = Buffer.from(chunkText, "utf8")
               const text = liveOutput.append(stream, buf)

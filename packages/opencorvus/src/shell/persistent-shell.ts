@@ -8,6 +8,7 @@ import { BASH_BACKGROUND_READINESS_MAX_MS } from "./timeout"
 import type { BackgroundProcessSnapshot } from "./background-registry"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
+import { FifoPermitPool } from "@/util/queue"
 import { splitsSurrogatePair } from "@/util/utf8"
 import { ProcessSupervisor } from "./process-supervisor"
 
@@ -130,7 +131,7 @@ interface ManagedPersistentShell {
 interface PersistentShellRegistryState {
   byKey: Map<string, ManagedPersistentShell>
   bySession: Map<string, Set<string>>
-  keyQueues: Map<string, Promise<void>>
+  keyQueues: Map<string, FifoPermitPool>
 }
 
 function currentScopeKey(): string {
@@ -457,7 +458,7 @@ async function disposeAllInState(s: PersistentShellRegistryState, reason: string
   const entries = [...s.byKey.values()]
   s.byKey.clear()
   s.bySession.clear()
-  // Keep in-flight `keyQueues` chains intact so concurrent callers finish serializing
+  // Keep in-flight permits intact so concurrent callers finish serializing
   // and self-clean via `.finally()` instead of racing past an active cold start.
   await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, reason)))
 }
@@ -475,24 +476,23 @@ const registryState = State.create<PersistentShellRegistryState>(
   "persistent-shell-registry",
 )
 
-function serializeKeyOperation<T>(
+async function serializeKeyOperation<T>(
   s: PersistentShellRegistryState,
   key: string,
   operation: () => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const prev = s.keyQueues.get(key) ?? Promise.resolve()
-  const run = prev.then(operation, operation)
-  const settled = run.then(
-    () => undefined,
-    () => undefined,
-  )
-  s.keyQueues.set(key, settled)
-  void settled.finally(() => {
-    if (s.keyQueues.get(key) === settled) {
-      s.keyQueues.delete(key)
-    }
-  })
-  return run
+  const queue = s.keyQueues.get(key) ?? new FifoPermitPool(1)
+  s.keyQueues.set(key, queue)
+  try {
+    return await queue.run(() => {
+      signal?.throwIfAborted()
+      return operation()
+    }, signal)
+  } finally {
+    const { active, pending } = queue.snapshot
+    if (!active && !pending && s.keyQueues.get(key) === queue) s.keyQueues.delete(key)
+  }
 }
 
 function armIdleLease(s: PersistentShellRegistryState, entry: ManagedPersistentShell, leaseMs = DEFAULT_IDLE_LEASE_MS) {
@@ -521,12 +521,15 @@ async function ensurePersistentShell(
   sessionID: string,
   shellID: string,
   spawnInput: PersistentShellSpawnInput,
+  signal: AbortSignal,
 ): Promise<ManagedPersistentShell> {
+  signal.throwIfAborted()
   const key = shellKey(sessionID, shellID)
   const existing = s.byKey.get(key)
   if (existing && !existing.closed) return existing
   if (existing) await destroyShellEntry(s, existing, "replaced closed shell")
 
+  signal.throwIfAborted()
   let sessionKeys = s.bySession.get(sessionID)
   if (sessionKeys && sessionKeys.size >= MAX_SHELLS_PER_SESSION) {
     const idleCandidate = [...sessionKeys]
@@ -541,6 +544,7 @@ async function ensurePersistentShell(
     await destroyShellEntry(s, idleCandidate, "session shell cap eviction")
   }
 
+  signal.throwIfAborted()
   if (s.byKey.size >= MAX_TOTAL_SHELLS) {
     const globalIdleCandidate = [...s.byKey.values()]
       .filter((item) => !item.busy)
@@ -553,6 +557,7 @@ async function ensurePersistentShell(
     await destroyShellEntry(s, globalIdleCandidate, "global shell cap eviction")
   }
 
+  signal.throwIfAborted()
   const flavor = detectPersistentShellFlavor(spawnInput.shell)
   const rawWorker =
     flavor === "powershell" ? buildPersistentPowerShellWorkerScript() : buildPersistentPosixWorkerScript()
@@ -648,6 +653,7 @@ function startFrameOnEntry(
     onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
   },
 ): { immediate: Promise<PersistentShellExecuteResult>; frameDone: Promise<void> } {
+  input.abort.throwIfAborted()
   if (entry.closed || !entry.supervisor.stdin || !entry.supervisor.stdin.writable) {
     const fail = destroyShellEntry(s, entry, "stale control pipe").then(() => {
       throw new Error(`Persistent shell '${entry.shellID}' closed before command admission`)
@@ -999,10 +1005,6 @@ function startFrameOnEntry(
       },
     }
 
-    if (input.abort.aborted) {
-      onAbort()
-      return
-    }
     input.abort.addEventListener("abort", onAbort, { once: true })
 
     timer = setTimeout(() => {
@@ -1046,6 +1048,7 @@ async function execute(input: {
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
   onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
 }): Promise<PersistentShellExecuteResult> {
+  input.abort.throwIfAborted()
   if (!isPersistentShellSupported(input.spawnInput.shell)) {
     throw new Error(
       `Persistent shell sessions (shell_id='${input.shellID}') require a POSIX shell (bash/zsh/sh) or PowerShell (pwsh/powershell), but current shell is '${input.spawnInput.shell}'.`,
@@ -1065,7 +1068,6 @@ async function execute(input: {
   // while allowing `yieldTimeMs` / `background` callers to return early without releasing
   // the per-shell frame queue until `frameDone` settles.
   return await new Promise<PersistentShellExecuteResult>((resolve, reject) => {
-    let started = false
     void serializeKeyOperation(s, key, async () => {
       const existing = s.byKey.get(key)
       const policyDrifted = Boolean(
@@ -1077,7 +1079,10 @@ async function execute(input: {
       if (existing && (input.reset || policyDrifted)) {
         await destroyShellEntry(s, existing, input.reset ? "explicit reset_shell" : "sandbox policy changed")
       }
-      const activeEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
+      const activeEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput, input.abort)
+      if (input.abort.aborted && activeEntry !== existing) {
+        await destroyShellEntry(s, activeEntry, "cancelled during shell startup")
+      }
       const frame = startFrameOnEntry(s, activeEntry, {
         command: input.command,
         explicitWorkdir: input.explicitWorkdir,
@@ -1088,12 +1093,9 @@ async function execute(input: {
         onOutput: input.onOutput,
         onBackgroundSettled: input.onBackgroundSettled,
       })
-      started = true
       frame.immediate.then(resolve, reject)
       await frame.frameDone
-    }).catch((err) => {
-      if (!started) reject(err)
-    })
+    }, input.abort).catch(reject)
   })
 }
 
@@ -1264,18 +1266,19 @@ async function writeInput(input: {
       } finally {
         await frame.frameDone
       }
-    }).catch(reject)
+    }, input.abort).catch(reject)
   })
 }
 
-async function stop(sessionID: string, identifier: string | number): Promise<string | undefined> {
+async function stop(sessionID: string, identifier: string | number, signal?: AbortSignal): Promise<string | undefined> {
+  signal?.throwIfAborted()
   const entry = findEntry(sessionID, identifier)
   if (!entry) return
   const s = registryState()
   // A queued reset can replace this name. Only stop the worker we resolved.
   const close = () => destroyShellEntry(s, entry, "process tool stop")
   if (entry.busy) await close()
-  else await serializeKeyOperation(s, entry.key, close)
+  else await serializeKeyOperation(s, entry.key, close, signal)
   return entry.shellID
 }
 
