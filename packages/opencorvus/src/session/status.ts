@@ -136,6 +136,7 @@ export namespace SessionStatus {
     inputMessageID: string
     owner?: AbortSignal
     orderKey?: string
+    precedingTerminalID?: string | null
     status?: Info
     taskID?: string
   }
@@ -145,9 +146,19 @@ export namespace SessionStatus {
   const finishedPromptGenerationOwners: Record<string, AbortSignal> = {}
   const continuingPromptOwners: Record<string, AbortSignal> = {}
   const publications: Record<string, { status: Info; taskID?: string; completion: Promise<void> }> = {}
-  const dispatchChain = Context.create<readonly Info[]>("session-status-dispatch")
+  const dispatchChain = Context.create<{ statuses: readonly Info[]; initial?: ExecutionOccurrence }>("session-status-dispatch")
   const settlementWaiters = new Map<string, Set<() => void>>()
   const settledSessionOrder = new Set<string>()
+
+  /** Cancellation can be a fresh owner's first event. Pin the predecessor
+   * seen under the writer, including an empty slot. If another subscriber
+   * fails, the restored occurrence can distinguish its own commit on retry. */
+  export function isPrecedingGenerationTerminal(eventID: string | undefined): boolean {
+    const initial = dispatchChain.tryUse()?.initial
+    if (!initial) return false
+    if (initial.precedingTerminalID === undefined) initial.precedingTerminalID = eventID ?? null
+    return initial.precedingTerminalID === eventID
+  }
 
   function hasActivePublication(sessionID: string): boolean {
     const prefix = `${sessionID}:`
@@ -400,69 +411,91 @@ export namespace SessionStatus {
     }
   }
 
-  export function set(
+  type PublishOptions = {
+    promptGenerationOwner?: AbortSignal
+    taskID?: string
+    inputMessageID?: string
+  }
+  type Terminal = Extract<Info, { type: "terminal" }>
+
+  export function set(sessionID: string, status: Info, options?: PublishOptions): Promise<void> {
+    return publish(sessionID, status, options)?.completion ?? Promise.resolve()
+  }
+
+  /** A fenced settlement belongs to the exact input even if another prompt
+   * has since taken the Session. Keep its receipt across that handoff. */
+  export async function settle(
+    sessionID: string,
+    status: Terminal,
+    options: { inputMessageID: string; taskID?: string },
+    readTerminal: () => Terminal | undefined,
+  ): Promise<Terminal> {
+    const receipt = publish(sessionID, status, options, readTerminal)
+    if (receipt?.status.type !== "terminal") {
+      throw new Error(`settled Session ${sessionID} did not acquire a terminal lifecycle fact`)
+    }
+    await receipt.completion
+    return receipt.status
+  }
+
+  function publish(
     sessionID: string,
     status: Info,
-    options?: {
-      promptGenerationOwner?: AbortSignal
-      taskID?: string
-      inputMessageID?: string
-      /**
-       * The caller settled this occurrence against its durable facts — its
-       * user Message and Task ledger — not against the live prompt. The
-       * prompt-owner gate exists to stop a stale writer from clobbering the
-       * live owner's status; a validated settlement is not a stale writer,
-       * and silently dropping it would leave the durable occurrence without
-       * its terminal publication.
-       */
-      settledOccurrence?: boolean
-    },
-  ): Promise<void> {
+    options?: PublishOptions,
+    readTerminal?: () => Terminal | undefined,
+  ): { status: Info; completion?: Promise<void> } | undefined {
     const promptOwner = promptGenerationOwners[sessionID]
     if (
-      !options?.settledOccurrence &&
+      !readTerminal &&
       ((promptOwner && options?.promptGenerationOwner !== promptOwner) ||
         (!promptOwner &&
           options?.promptGenerationOwner &&
           options.promptGenerationOwner !== finishedPromptGenerationOwners[sessionID]))
     ) {
-      return Promise.resolve()
+      return
     }
     const parsedStatus = Info.parse(status)
-    if (
-      !options?.settledOccurrence &&
-      isExecuting(parsedStatus) &&
-      options?.promptGenerationOwner?.aborted
-    ) {
-      return Promise.resolve()
-    }
+    if (!readTerminal && isExecuting(parsedStatus) && options?.promptGenerationOwner?.aborted) return
     const inputMessageID = options?.inputMessageID ?? executionOccurrences[sessionID]?.inputMessageID
     if (!inputMessageID) {
       if (parsedStatus.type === "idle") delete activityMonitors[sessionID]
-      return Promise.resolve()
+      return
     }
     const previous = executionOccurrences[sessionID]
     const occurrence = previous?.inputMessageID === inputMessageID ? previous : undefined
     const orderKey = occurrence?.orderKey ?? verifyExecutionInput(sessionID, inputMessageID)
-    if (orderKey === undefined) return Promise.resolve()
+    if (orderKey === undefined) return
     const key = occurrenceKey(sessionID, inputMessageID)
     const active = publications[key]
     // Use the exact parsed object, not the input ID: a successor can retry
     // the same input while the old owner's subscribers are still running.
     const known = occurrence ?? active
-    const ancestors = dispatchChain.tryUse() ?? []
+    const ancestors = dispatchChain.tryUse()?.statuses ?? []
     const pending = active && active.status === known?.status && !ancestors.includes(active.status)
       ? active.completion
       : undefined
-    if (occurrence?.status?.type === "terminal") {
-      if (!pending) return Promise.resolve()
-      if (sameSessionStatus(occurrence.status, parsedStatus)) return pending
-      return pending.catch(() => set(sessionID, parsedStatus, options))
+    if (known?.status?.type === "terminal" && (occurrence || readTerminal)) {
+      if (readTerminal && options?.taskID && known.taskID && options.taskID !== known.taskID) {
+        throw new Error(`settled Session ${sessionID} belongs to task ${known.taskID}, not ${options.taskID}`)
+      }
+      // A peer can finish a later generation after this process settled.
+      // While still in dispatch, even a committed event is not an acknowledgement.
+      if (readTerminal && occurrence && active?.status !== known.status) {
+        const latest = readTerminal()
+        if (latest) occurrence.status = latest
+      }
+      const completion = !readTerminal && pending && !sameSessionStatus(known.status, parsedStatus)
+        ? pending.catch(() => set(sessionID, parsedStatus, options))
+        : pending
+      return { status: known.status, completion }
     }
     if (known?.status && known.taskID === options?.taskID && sameSessionStatus(known.status, parsedStatus)) {
-      return pending ?? Promise.resolve()
+      return { status: known.status, completion: pending }
     }
 
+    // A local publication must finish before its durable receipt can satisfy
+    // a caller: another subscriber may still reject the publication.
+    const restored = readTerminal?.()
     // Historical settlement publishes its own fact without replacing a live occurrence.
     if (!previous || occurrence) {
       executionOccurrences[sessionID] = {
@@ -470,13 +503,17 @@ export namespace SessionStatus {
         owner: occurrence ? occurrence.owner : options?.promptGenerationOwner,
         orderKey,
         taskID: options?.taskID,
-        status: parsedStatus,
+        status: restored ?? parsedStatus,
       }
       if (parsedStatus.type === "idle") delete activityMonitors[sessionID]
       else {
         if (isExecuting(parsedStatus)) settledSessionOrder.delete(sessionID)
         delete continuingPromptOwners[sessionID]
       }
+    }
+    if (restored) {
+      touchSettledSession(sessionID)
+      return { status: restored }
     }
     const restoreAfterPublicationFailure = () => {
       if (executionOccurrences[sessionID]?.status !== parsedStatus) return
@@ -489,7 +526,10 @@ export namespace SessionStatus {
       // The Bus waits for its subscribers. Only those callbacks can confirm
       // this publication without waiting for it, even across nested awaits.
       publication.completion = runAsInstanceActivity(() =>
-        dispatchChain.provide([...ancestors, parsedStatus], async () => {
+        dispatchChain.provide({
+          statuses: [...ancestors, parsedStatus],
+          initial: !readTerminal && occurrence?.owner && !occurrence.status ? occurrence : undefined,
+        }, async () => {
           await Bus.publish(Event.Status, {
             sessionID,
             inputMessageID,
@@ -512,7 +552,7 @@ export namespace SessionStatus {
       throw error
     }
     void publication.completion.catch(() => undefined)
-    return publication.completion
+    return publication
   }
 
   function verifyExecutionInput(sessionID: string, inputMessageID: string) {

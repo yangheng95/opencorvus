@@ -579,24 +579,12 @@ export namespace ProtocolStore {
     return row ? eventView(row) : undefined
   }
 
-  export async function appendEvent(input: EventInput) {
-    const now = input.emitted_at ?? Date.now()
-    const insert = (seq: number) => {
-      const event = insertProtocolEvent(input, seq, now)
-      Database.effect(() => publishEventSideEffects(input, event))
-      return event
-    }
-
+  export async function appendEvent(input: EventInput, existing?: () => ProtocolEventView | undefined) {
+    const emitted_at = input.emitted_at ?? Date.now()
     return withKeyedLock(eventLocks, eventKey(input), async () =>
-      // Reserve the cross-process writer before reading the next sequence.
-      // The keyed lock only orders callers inside this process.
-      Database.immediateTransaction(() => {
-        const sequence =
-          typeof input.seq === "number" && input.seq > 0
-            ? reserveExplicitAggregateSequence(input.aggregate, input.aggregate_id, input.seq)
-            : nextAggregateSequence(input.aggregate, input.aggregate_id)
-        return insert(sequence)
-      }),
+      // Resolve any prior receipt under the same cross-process writer that
+      // reserves the sequence. Replays consume neither a sequence nor effects.
+      Database.immediateTransaction(() => existing?.() ?? appendEventInTransaction({ ...input, emitted_at })),
     )
   }
 

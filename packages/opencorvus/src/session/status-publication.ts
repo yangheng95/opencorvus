@@ -1,6 +1,7 @@
 import {
   awaitTaskMessageProtocolBridgeIdle,
   ensureTaskMessageProtocolBridge,
+  readSessionTerminalReceipt,
   provideTaskMessageProtocolBridgeProjectDeletionAdmission,
 } from "@/orchestrator/protocol/message-bridge"
 import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
@@ -61,38 +62,21 @@ export async function publishSessionStatus(
  * facts have settled: the Task ledger or the fenced standalone shell result.
  * This is the restart-safe complement to publishSessionStatus; process-local
  * state can be empty while durable history still ends in streaming/retry.
- * Preserve the process latch's first terminal fact when one exists; otherwise
- * make the requested terminal fact the latch owner.
+ * Join an in-flight publication or restore its committed receipt. Only a
+ * missing terminal travels through the normal Bus and protocol bridge.
  */
 async function persistSettledSessionTerminalStatus(
   input: SettledSessionTerminalStatusInput,
 ): Promise<Extract<SessionStatus.Info, { type: "terminal" }>> {
   input.signal?.throwIfAborted()
-  const currentOccurrence = SessionStatus.executionOccurrence(input.session.id)
-  if (!currentOccurrence) {
-    SessionStatus.beginExecutionOccurrence(input.session.id, input.inputMessageID)
-  }
-  const isCurrentOccurrence =
-    SessionStatus.executionOccurrence(input.session.id)?.inputMessageID === input.inputMessageID
-  // One publication owner for both settlement paths: `SessionStatus.set`
-  // publishes the lifecycle fact on the Bus, and the protocol bridge
-  // subscriber persists it — exactly how a live prompt's own terminal
-  // travels. Suppressing the publication here and persisting directly was
-  // the split that left every Bus subscriber, including an attached public
-  // client, without the settled path's terminal receipt.
   ensureTaskMessageProtocolBridge()
-  await SessionStatus.set(input.session.id, input.status, {
-    taskID: input.taskID,
-    inputMessageID: input.inputMessageID,
-    settledOccurrence: true,
-  })
+  const terminal = await SessionStatus.settle(
+    input.session.id,
+    input.status,
+    { taskID: input.taskID, inputMessageID: input.inputMessageID },
+    () => readSessionTerminalReceipt(input.session.id, input.inputMessageID, input.taskID)?.status,
+  )
   input.signal?.throwIfAborted()
-  const terminal = isCurrentOccurrence
-    ? SessionStatus.getExecution(input.session.id, input.inputMessageID)
-    : input.status
-  if (terminal.type !== "terminal") {
-    throw new Error(`settled Session ${input.session.id} did not acquire a terminal lifecycle fact`)
-  }
   await awaitWithAbort(awaitTaskMessageProtocolBridgeIdle(), input.signal)
   input.signal?.throwIfAborted()
   return terminal

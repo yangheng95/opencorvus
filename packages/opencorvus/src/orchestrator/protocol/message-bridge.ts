@@ -4,7 +4,7 @@ import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { isDeepStrictEqual } from "node:util"
 import { Instance, runOutsideInstanceContext, type ProjectDeletionAdmission } from "@/project/instance"
 import { runWithProjectDeletionIdentity } from "@/project/independent-project-owner"
-import { ProtocolStore } from "@/protocol/store"
+import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import {
   originSourceFromMessageExtra,
   overlayMeta,
@@ -597,7 +597,7 @@ async function appendBridgeEvent(
     orderKey?: string
     payload: Record<string, unknown>
   },
-  options?: { required?: boolean },
+  options?: { required?: boolean; existing?: () => ProtocolEventView | undefined },
 ) {
   const now = Date.now()
   try {
@@ -618,7 +618,7 @@ async function appendBridgeEvent(
       emitted_at: now,
       order_key: input.orderKey,
       payload: durableBridgePayload(input.payload),
-    })
+    }, options?.existing)
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err)
     log.warn("bridge: session event persist failed", { type: input.type, error: detail })
@@ -748,6 +748,7 @@ function bridgeDiagnosticPropertiesForType(
  */
 async function persistSessionLifecycle(type: string, properties: Record<string, unknown>) {
   let event!: Parameters<typeof appendBridgeEvent>[0]
+  let existing: (() => ProtocolEventView | undefined) | undefined
   try {
     const sessionID = sessionFromProperties(properties)
     if (!sessionID) return
@@ -765,6 +766,17 @@ async function persistSessionLifecycle(type: string, properties: Record<string, 
     const taskID = explicitTaskID ?? lineageTaskID
     const orderKey = executionLifecycleOrderKey(sessionID, inputMessageID)
     const enriched = enrichLifecycleProperties(properties, sessionID, { orderKey })
+    const status = SessionStatus.Info.parse(properties.status)
+    if (status.type === "terminal") {
+      existing = () => {
+        const prior = readSessionTerminalReceipt(sessionID, inputMessageID, taskID)
+        if (SessionStatus.isPrecedingGenerationTerminal(prior?.event.id) || !prior) return
+        if (!SessionStatus.sameSessionStatus(prior.status, status)) {
+          throw new Error(`conflicting terminal for Session ${sessionID} at event ${prior.event.id}`)
+        }
+        return prior.event
+      }
+    }
     event = {
       type,
       aggregate: taskID ? "task" : "session",
@@ -779,7 +791,17 @@ async function persistSessionLifecycle(type: string, properties: Record<string, 
     log.warn("bridge: session lifecycle preparation failed", { type, error })
     throw err
   }
-  await appendBridgeEvent(event, { required: true })
+  await appendBridgeEvent(event, { required: true, existing })
+}
+
+export function readSessionTerminalReceipt(sessionID: string, inputMessageID: string, taskID?: string) {
+  const event = ProtocolStore.latestSessionOccurrenceEvent(sessionID, SessionStatus.Event.Status.type, inputMessageID)
+  if (!event) return
+  if (taskID && event.taskID !== taskID) {
+    throw new Error(`session lifecycle ${sessionID} explicit task ${taskID} conflicts with event ${event.id}`)
+  }
+  const status = SessionStatus.Info.parse(event.payload?.status)
+  if (status.type === "terminal") return { event, status }
 }
 
 async function persistPublishedSessionLifecycle(type: string, properties: Record<string, unknown>) {
