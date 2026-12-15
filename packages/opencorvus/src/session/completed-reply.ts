@@ -1,8 +1,25 @@
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
-import { toolResultControl } from "./tool-result-control"
-import { sql, type SQL } from "drizzle-orm"
-import { TOOL_RESULT_CONTROL_METADATA_KEY } from "./tool-result-control"
+import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-result-control"
+import { MessageTable } from "./session.sql"
+import { Database, and, desc, eq, sql, type SQL } from "@/storage/db"
+import { alias } from "drizzle-orm/sqlite-core"
+import { timelineOrderKey } from "@/timeline/order"
+
+function completedAssistantForInput(input: { data: SQL; userMessageID: SQL }): SQL {
+  return sql`(
+    json_extract(${input.data},'$.role')='assistant'
+    AND (
+      (json_type(${input.data},'$.acceptedInputMessageIDs') IS NULL AND json_extract(${input.data},'$.parentID')=${input.userMessageID})
+      OR (json_type(${input.data},'$.acceptedInputMessageIDs')='array' AND EXISTS (
+        SELECT 1 FROM json_each(${input.data},'$.acceptedInputMessageIDs') AS reply_input
+        WHERE reply_input.type='text' AND reply_input.value=${input.userMessageID}
+      ))
+    )
+    AND json_extract(${input.data},'$.time.completed') IS NOT NULL
+    AND coalesce(json_extract(${input.data},'$.summary'),0)<>1
+  )`
+}
 
 /** Storage projection of this module's reply boundary. Scheduler readers use
  * the same final-step, accepted-input and typed-control semantics as the loop.
@@ -28,18 +45,9 @@ export function completedReplyPredicateSql(input: {
       )
   )`
   return sql`(
-    json_extract(${input.data},'$.role')='assistant'
-    AND (
-      (json_type(${input.data},'$.acceptedInputMessageIDs') IS NULL AND json_extract(${input.data},'$.parentID')=${input.userMessageID})
-      OR (json_type(${input.data},'$.acceptedInputMessageIDs')='array' AND EXISTS (
-        SELECT 1 FROM json_each(${input.data},'$.acceptedInputMessageIDs') AS reply_input
-        WHERE reply_input.type='text' AND reply_input.value=${input.userMessageID}
-      ))
-    )
-    AND json_extract(${input.data},'$.time.completed') IS NOT NULL
+    ${completedAssistantForInput(input)}
     AND json_type(${input.data},'$.finish')='text' AND length(json_extract(${input.data},'$.finish'))>0
     AND (json_extract(${input.data},'$.finish')<>'tool-calls' OR ${committedControl})
-    AND coalesce(json_extract(${input.data},'$.summary'),0)<>1
     ${input.includeFailedReply ? sql`` : sql`AND json_extract(${input.data},'$.finish')<>'error' AND json_type(${input.data},'$.error') IS NULL`}
   )`
 }
@@ -95,19 +103,51 @@ export function isCompletedReplyToUserMessage(
   )
 }
 
+const replyInput = alias(MessageTable, "reply_input_message")
+
+/** Bound the search to this input's later history, using the same order as MessageStore.stream. */
+function latestReplyPosition(db: Database.TxOrDb, sessionID: string, userMessageID: string, predicate: SQL) {
+  return db
+    .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+    .from(MessageTable)
+    .innerJoin(replyInput, eq(replyInput.session_id, MessageTable.session_id))
+    .where(and(
+      eq(replyInput.id, userMessageID),
+      eq(replyInput.session_id, sessionID),
+      sql`json_extract(${replyInput.data}, '$.role') = 'user'`,
+      sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${replyInput.time_created}, ${replyInput.id})`,
+      predicate,
+    ))
+    .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+    .limit(1)
+    .get()
+}
+
 export async function completedReplyToUserMessage(
   sessionID: string,
   userMessageID: string,
   includeFailedReply: boolean,
 ): Promise<Message.WithParts | undefined> {
-  for await (const message of MessageStore.stream(sessionID)) {
-    if (
-      isCompletedReplyToUserMessage(message, userMessageID) ||
-      (includeFailedReply && isSettledReplyToUserMessage(message, userMessageID))
-    ) {
-      return message
-    }
-    if (message.info.id === userMessageID) return undefined
-  }
-  return undefined
+  return Database.transaction((db) => {
+    const reply = latestReplyPosition(db, sessionID, userMessageID, completedReplyPredicateSql({
+      data: sql`${MessageTable.data}`,
+      messageID: sql`${MessageTable.id}`,
+      userMessageID: sql`${replyInput.id}`,
+      includeFailedReply,
+    }))
+    if (reply) return MessageStore.getInTransaction(db, { sessionID, messageID: reply.id })
+  })
+}
+
+export function advancedFailedReplyID(sessionID: string, userMessageID: string): string | undefined {
+  return Database.transaction((db) => {
+    const data = sql`${MessageTable.data}`
+    const failed = latestReplyPosition(db, sessionID, userMessageID, sql`
+      ${completedAssistantForInput({ data, userMessageID: sql`${replyInput.id}` })}
+      AND (json_extract(${data}, '$.finish') = 'error' OR json_type(${data}, '$.error') IS NOT NULL)
+    `)
+    if (!failed) return
+    const position = timelineOrderKey({ domain: "message", time: failed.timeCreated, id: failed.id })
+    if (MessageStore.hasUserMessageAfter(sessionID, position)) return failed.id
+  })
 }

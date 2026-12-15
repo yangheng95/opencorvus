@@ -486,7 +486,7 @@ async function executePublicSessionExecution(input: {
  * recovery any process can perform.
  */
 async function convergePromptTurn(sessionID: string, messageID: string): Promise<Message.WithParts> {
-  const completed = await completedAssistantReplyForUserMessage(sessionID, messageID)
+  const completed = await completedReplyToUserMessage(sessionID, messageID, false)
   if (completed) return completed
   const session = await Session.get(sessionID)
   try {
@@ -561,26 +561,6 @@ async function convergeShellExecution(sessionID: string, messageID: string): Pro
     messageID,
     message: `Message ${messageID} is bound to a shell execution that never started; mint a new message identity to run it`,
   })
-}
-
-async function completedAssistantReplyForUserMessage(
-  sessionID: string,
-  messageID: string,
-): Promise<Message.WithParts | undefined> {
-  for await (const candidate of MessageStore.stream(sessionID)) {
-    if (
-      candidate.info.role === "assistant" &&
-      Message.acceptsInputMessage(candidate.info, messageID) &&
-      candidate.info.time.completed !== undefined &&
-      Boolean(candidate.info.finish) &&
-      candidate.info.finish !== "error" &&
-      candidate.info.finish !== "tool-calls" &&
-      candidate.info.error === undefined &&
-      candidate.info.summary !== true
-    ) {
-      return candidate
-    }
-  }
 }
 
 async function executePublicSessionPrompt(

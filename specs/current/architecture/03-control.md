@@ -429,7 +429,9 @@ Control按原Session/user Message与规范完成reply恢复，再复用原buildR
 未知旧effect保持可审阅历史；`GET /channel/message/:platform/:requestID`可用只读projectID
 读取已删除Project原件，正文按4096原字节分页，因果source列表最多32条，409只附首有界页。
 
-Scheduler的回复完成判定复用`session/completed-reply`的同一公共存储投影：受理集合来自
+公开提示与命令的同身份重试、会话主循环与 Scheduler 共用 `session/completed-reply` 的存储判定。
+重放在同一读事务内按会话定位原用户输入，只加载时间与编号顺序在其后的最新匹配回复。
+已失败输入的重试使用同一受理关系，按最后一次失败后是否已有更新用户消息判定冲突。受理集合来自
 `acceptedInputMessageIDs`（历史缺省为parent），普通tool-calls只是步骤完成；只有真实
 completed Tool outcome携带规范park/handoff control才是该类步骤的最终回复。summary、
 缺finish及失败回复不能当成功。持久单项读取、Project discovery与unanswered分页共同

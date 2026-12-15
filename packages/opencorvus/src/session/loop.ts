@@ -102,7 +102,7 @@ import {
 } from "./permission-continuation"
 import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/scheduler/session-delay-admission"
-import { completedReplyToUserMessage, isSettledReplyToUserMessage } from "./completed-reply"
+import { advancedFailedReplyID, completedReplyToUserMessage, isSettledReplyToUserMessage } from "./completed-reply"
 import { SessionRuntimeContext } from "./runtime-context"
 import {
   AgentLoop,
@@ -453,28 +453,6 @@ export namespace SessionLoop {
   export const terminalizeRecoveredIncompleteAssistant = terminalizeRecoveredIncompleteAssistantImpl
   export const createStructuredOutputTool = createStructuredOutputToolImpl
 
-  async function advancedFailedReplyForAttachedInput(
-    sessionID: string,
-    messageID: string,
-  ): Promise<(Message.WithParts & { info: Message.Assistant }) | undefined> {
-    const newerMessages: Message.WithParts[] = []
-    for await (const candidate of MessageStore.stream(sessionID)) {
-      if (
-        candidate.info.role === "assistant" &&
-        Message.acceptsInputMessage(candidate.info, messageID) &&
-        candidate.info.time.completed !== undefined &&
-        candidate.info.summary !== true &&
-        (candidate.info.finish === "error" || candidate.info.error !== undefined)
-      ) {
-        if (!newerMessages.some((message) => message.info.role === "user")) {
-          return
-        }
-        return candidate as Message.WithParts & { info: Message.Assistant }
-      }
-      newerMessages.push(candidate)
-    }
-  }
-
   async function waitForPeerPromptOwner(input: {
     sessionID: string
     resultMode: "reply" | "summary"
@@ -509,12 +487,12 @@ export namespace SessionLoop {
               if (!input.retryFailedReply) {
                 throw new SessionPromptReplyError(input.sessionID, settled.info.id, settled.info.error)
               }
-              const advanced = await advancedFailedReplyForAttachedInput(input.sessionID, input.replyToMessageID)
+              const advanced = advancedFailedReplyID(input.sessionID, input.replyToMessageID)
               if (advanced) {
                 throw new FailedReplyReplayAdvancedError({
                   sessionID: input.sessionID,
                   messageID: input.replyToMessageID,
-                  failedAssistantMessageID: advanced.info.id,
+                  failedAssistantMessageID: advanced,
                 })
               }
             } else {
@@ -1470,12 +1448,12 @@ export namespace SessionLoop {
           }
         }
         if (input.retry_failed_reply === true) {
-          const advancedFailure = await advancedFailedReplyForAttachedInput(sessionID, input.reply_to_message_id)
+          const advancedFailure = advancedFailedReplyID(sessionID, input.reply_to_message_id)
           if (advancedFailure) {
             const replayError = new FailedReplyReplayAdvancedError({
               sessionID,
               messageID: input.reply_to_message_id,
-              failedAssistantMessageID: advancedFailure.info.id,
+              failedAssistantMessageID: advancedFailure,
             })
             SessionPromptState.rejectAttachedCallbacks(
               sessionID,

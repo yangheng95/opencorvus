@@ -58,6 +58,7 @@ import { Provider } from "../src/provider/provider"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { MessageStore } from "../src/session/message-store"
+import { completedReplyToUserMessage } from "../src/session/completed-reply"
 import type { Message } from "../src/session/message"
 import { LLM } from "../src/session/llm"
 import { SessionProcessor } from "../src/session/processor"
@@ -859,6 +860,7 @@ describe("single Tool-result turn-control protocol", () => {
             model,
           })
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+          expect(await completedReplyToUserMessage(session.id, user.id, false)).toEqual(persisted)
           expect({
             disposition,
             finish: persisted.info.role === "assistant" ? persisted.info.finish : undefined,
