@@ -2509,6 +2509,16 @@ export namespace Session {
     }
   }
 
+  /** Explicit mutation refusal. Keep the detailed reason in host diagnostics only. */
+  export class ImmutableContentError extends HostProcessingFaultError {
+    constructor(
+      message: string,
+      readonly code: "immutable_part" | "immutable_message" | "immutable_tool_request" | "immutable_tool_outcome" = "immutable_part",
+    ) {
+      super(message)
+    }
+  }
+
   export const removeMessage = fn(
     z.object({
       sessionID: Identifier.schema("session"),
@@ -2568,14 +2578,14 @@ export namespace Session {
           )
           .returning({ id: PartTable.id, data: PartTable.data })
           .get()
-        const removedTool = removed
-          ? undefined
-          : db.delete(ToolPartRequestTable).where(and(
-              eq(ToolPartRequestTable.id, input.partID),
-              eq(ToolPartRequestTable.message_id, input.messageID),
-            )).returning({ id: ToolPartRequestTable.id }).get()
-        if (!removed && !removedTool) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
-        const partType = removed ? String((removed.data as { type?: unknown }).type || "") : "tool"
+        if (!removed) {
+          const tool = db.select({ id: ToolPartRequestTable.id }).from(ToolPartRequestTable)
+            .where(and(eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, input.messageID)))
+            .get()
+          if (tool) throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
+          throw new NotFoundError({ message: `Part not found: ${input.partID}` })
+        }
+        const partType = String((removed.data as { type?: unknown }).type || "")
         if (!partType) throw new HostProcessingFaultError(`Removed Part ${input.partID} is missing its persisted type`)
         Bus.publishOwnedInTransaction(Message.Event.PartRemoved, {
           sessionID: input.sessionID,
@@ -2606,7 +2616,7 @@ export namespace Session {
         .where(eq(ToolPartRequestTable.id, input.partID))
         .get()
       if (toolRequest) {
-        throw new Error(`Tool request Part ${input.partID} is immutable; append its exact outcome fact instead`)
+        throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
       }
       const existing = db.select().from(PartTable).where(eq(PartTable.id, input.partID)).get()
       if (!existing) return undefined
@@ -2623,11 +2633,11 @@ export namespace Session {
       const current = existing.data as { type?: string }
       const next = input.data as { type?: string }
       if (!(["text", "reasoning"].includes(current.type ?? "") && current.type === next.type)) {
-        throw new Error(`Non-streaming Part ${input.partID} is immutable`)
+        throw new ImmutableContentError(`Non-streaming Part ${input.partID} is immutable`)
       }
       const parentData = message.data as { role?: string; time?: { completed?: number } } | undefined
       if (parentData?.role === "assistant" && parentData.time?.completed !== undefined) {
-        throw new Error(`Part ${input.partID} is immutable after assistant completion`)
+        throw new ImmutableContentError(`Part ${input.partID} is immutable after assistant completion`)
       }
       assertTaskRootAssistantActivationFenceInTransaction(db, {
         assistantMessageID: existing.message_id,
@@ -2832,9 +2842,9 @@ export namespace Session {
         const request = options.copiedTool?.request ?? toolRequestData(part)
         const parent = message.data as { role?: string; time?: { completed?: number } }
         if (!existingToolRequest && parent.role === "assistant" && parent.time?.completed !== undefined) {
-          throw new HostProcessingFaultError(`Tool request Part ${id} cannot be appended after assistant completion`)
+          throw new ImmutableContentError(`Tool request Part ${id} cannot be appended after assistant completion`)
         }
-        if (existingPart) throw new HostProcessingFaultError(`Tool request Part identity ${id} is occupied by a non-Tool fact`)
+        if (existingPart) throw new ImmutableContentError(`Tool request Part identity ${id} is occupied by a non-Tool fact`)
         if (!existingToolRequest) {
           assertTaskRootAssistantActivationFenceInTransaction(db, {
             assistantMessageID: messageID,
@@ -2844,8 +2854,9 @@ export namespace Session {
         if (existingToolRequest) {
           const reconciled = reconcileToolRequestFact(existingToolRequest.data, request)
           if (reconciled.kind === "conflict") {
-            throw new HostProcessingFaultError(
+            throw new ImmutableContentError(
               `Tool request Part ${id} conflicts with its immutable request fact — ${reconciled.description}`,
+              "immutable_tool_request",
             )
           }
         } else {
@@ -2916,7 +2927,7 @@ export namespace Session {
             .where(eq(ToolPartOutcomeTable.request_part_id, id)).get()
           if (existingOutcome) {
             if (existingOutcome.id !== outcomeID || !equivalentToolOutcome(existingOutcome.data, outcome)) {
-              throw new HostProcessingFaultError(`Tool outcome Part ${outcomeID} conflicts with its immutable receipt`)
+              throw new ImmutableContentError(`Tool outcome Part ${outcomeID} conflicts with its immutable receipt`, "immutable_tool_outcome")
             }
           } else {
             db.insert(ToolPartOutcomeTable).values({
@@ -2967,7 +2978,7 @@ export namespace Session {
         if (wrotePart && publishAfterCommit) publishPartUpdated()
         return
       }
-      if (existingToolRequest) throw new HostProcessingFaultError(`Part identity ${id} is occupied by an immutable Tool request fact`)
+      if (existingToolRequest) throw new ImmutableContentError(`Part identity ${id} is occupied by an immutable Tool request fact`, "immutable_tool_request")
       const parentData = message.data as { role?: string }
       if (parentData.role === "user") assertTaskRootMessageMutable(db, messageID)
       const canonicalOrderKey = timelinePartOrderKey({ id, timeCreated: existingPart?.timeCreated ?? time })
@@ -2984,13 +2995,13 @@ export namespace Session {
           part.type === "compaction" &&
           existingPart === undefined
         if (!isCheckpointAppend && !acceptedToolResult) {
-          throw new HostProcessingFaultError(`Part ${id} is immutable after assistant completion`)
+          throw new ImmutableContentError(`Part ${id} is immutable after assistant completion`)
         }
       }
       if (existingPart) {
         const current = existingPart.data as { type?: string }
         if (!(["text", "reasoning"].includes(current.type ?? "") && current.type === part.type)) {
-          throw new HostProcessingFaultError(`Non-streaming Part ${id} is immutable`)
+          throw new ImmutableContentError(`Non-streaming Part ${id} is immutable`)
         }
       }
       if (!acceptedToolResult) {
@@ -3406,6 +3417,6 @@ export { SessionStatus } from "./status"
 
   function assertTaskRootMessageMutable(db: Database.TxOrDb, messageID: string): void {
     if (taskRootMessageIsImmutable(db, messageID)) {
-      throw new Error(`Task-root causal Message ${messageID} is immutable`)
+      throw new Session.ImmutableContentError(`Task-root causal Message ${messageID} is immutable`, "immutable_message")
     }
   }

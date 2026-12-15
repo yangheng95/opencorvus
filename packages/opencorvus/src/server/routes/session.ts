@@ -1,4 +1,4 @@
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { streamGlobalSSE, streamProjectSSE } from "../sse"
@@ -122,6 +122,19 @@ import {
 } from "@/conversation/transport"
 
 const log = Log.create({ service: "server" })
+
+function mutationError(c: Context, error: unknown) {
+  if (!(error instanceof Session.ImmutableContentError)) throw error
+  const message = {
+    immutable_message: "This message is part of the execution history and cannot be changed.",
+    immutable_part: "This message part cannot be changed.",
+    immutable_tool_request: "A recorded tool request cannot be changed or deleted separately.",
+    immutable_tool_outcome: "A recorded tool result cannot be changed.",
+  }[error.code]
+  const path = [error.code === "immutable_message" ? "messageID" : "partID"]
+  return c.json(badRequestBody(message, [{ code: error.code, path, message }]), 400)
+}
+
 const MissionSessionAuthorityConflict = namedErrorResponse(
   "Mission execution and lifecycle are owned by the canonical Mission API",
   "MissionSessionAuthorityError",
@@ -2310,8 +2323,7 @@ export const SessionRoutes = lazy(() =>
           projectID: PersistedProjectContext.currentProject().id,
         })
         SessionPrompt.assertNoOwnedPrompt(params.sessionID)
-        await Session.removeMessage({ sessionID: params.sessionID, messageID: params.messageID })
-        return c.json(true)
+        return Session.removeMessage(params).then(() => c.json(true), (error) => mutationError(c, error))
       },
     )
     .delete(
@@ -2341,12 +2353,7 @@ export const SessionRoutes = lazy(() =>
           sessionID: params.sessionID,
           projectID: PersistedProjectContext.currentProject().id,
         })
-        await Session.removePart({
-          sessionID: params.sessionID,
-          messageID: params.messageID,
-          partID: params.partID,
-        })
-        return c.json(true)
+        return Session.removePart(params).then(() => c.json(true), (error) => mutationError(c, error))
       },
     )
     .patch(
@@ -2374,14 +2381,14 @@ export const SessionRoutes = lazy(() =>
       async (c) => {
         const params = c.req.valid("param")
         const body = c.req.valid("json")
-        if (body.id !== params.partID || body.messageID !== params.messageID || body.sessionID !== params.sessionID) {
-          throw new Error(
-            `Part mismatch: body.id='${body.id}' vs partID='${params.partID}', body.messageID='${body.messageID}' vs messageID='${params.messageID}', body.sessionID='${body.sessionID}' vs sessionID='${params.sessionID}'`,
-          )
+        const identity = { id: params.partID, messageID: params.messageID, sessionID: params.sessionID }
+        for (const key of ["id", "messageID", "sessionID"] as const) {
+          if (body[key] === identity[key]) continue
+          const message = `Message part ${key} must match the request path.`
+          return c.json(badRequestBody(message, [{ code: "part_identity_mismatch", path: [key], message }]), 400)
         }
         await assertActiveProjectSession(params.sessionID)
-        const part = await Session.updatePart(body)
-        return c.json(part)
+        return Session.updatePart(body).then((part) => c.json(part), (error) => mutationError(c, error))
       },
     )
     // === prompt (sync / async) / command / shell ===

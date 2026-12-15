@@ -3,6 +3,7 @@ import { Identifier } from "@/id/id"
 import { enrichMessageEventProperties, projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { Server } from "@/server/server"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { ToolPartOutcomeTable, ToolPartProgressTable, ToolPartRequestTable } from "@/session/session.sql"
@@ -124,6 +125,33 @@ describe("Tool effect fact storage", () => {
             text: "late",
           }),
         ).rejects.toThrow("is immutable after assistant completion")
+
+        if (completed.type !== "tool") throw new Error("Expected the recorded tool result")
+        const request = (id: string, body?: unknown, messageID = assistant.id) => Server.App().request(
+          `/session/${session.id}/message/${messageID}/part/${id}`,
+          {
+            headers: { "content-type": "application/json", "x-opencorvus-directory": project.path },
+            method: body ? "PATCH" : "DELETE",
+            body: body ? JSON.stringify(body) : undefined,
+          },
+        )
+        const rejected = async (id: string, body: unknown, code: string, field = "partID", messageID = assistant.id) => {
+          const response = await request(id, body, messageID)
+          expect(response.status).toBe(400)
+          expect(await response.json()).toMatchObject({ success: false, error: [{ code, path: [field] }] })
+        }
+        await rejected(partID, undefined, "immutable_tool_request")
+        await rejected(partID, { ...completed, tool: "write" }, "immutable_tool_request")
+        await rejected(partID, { ...completed, state: { ...completed.state, output: "changed" } }, "immutable_tool_outcome")
+        await rejected(streamedText.id, { ...streamedText, text: "changed" }, "immutable_part")
+        await rejected(streamedText.id, { ...streamedText, id: partID }, "part_identity_mismatch", "id")
+        await rejected(userText.id, undefined, "immutable_message", "messageID", user.id)
+        const replay = await request(partID, completed)
+        expect(replay.status).toBe(200)
+        expect(await replay.json()).toMatchObject({ id: partID, state: { status: "completed", output: "contents" } })
+        const missing = await request(Identifier.ascending("part"))
+        expect(missing.status).toBe(404)
+        expect(await missing.json()).toMatchObject({ name: "NotFoundError" })
 
         const facts = Database.use((db) => ({
           requests: db.select().from(ToolPartRequestTable).all(),
