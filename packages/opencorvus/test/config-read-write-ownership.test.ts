@@ -4,10 +4,11 @@ import path from "node:path"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Process } from "@/util/process"
 import { parse } from "jsonc-parser"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const schema = "https://opencorvus.ai/config.json"
 const baseline = { $schema: schema, prompt_profile: { active: "base" }, permission_mode: "ask" }
@@ -100,6 +101,60 @@ for (const [scope, representation] of [
       }
     }, 60000)
 }
+
+test("a global hook uses the current environment value from the same authored configuration", async () => {
+  await using project = await memoryDirectory()
+  const variable = "OPENCORVUS_TEST_PUBLIC_HOOK_NAME"
+  const previous = process.env[variable]
+  const command = `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { command: 'echo {env:${variable}}' } }))"`
+  const authored = JSON.stringify({ ...baseline, hooks: { PreToolUse: [{ matcher: "bash", command }] } })
+  try {
+    process.env[variable] = "first"
+    await fs.writeFile(globalFile, authored)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const run = (callID: string) => Plugin.trigger(
+        "tool.execute.before",
+        { sessionID: "ses_config", tool: "bash", callID },
+        { args: { command: "echo original" } },
+      )
+      expect((await run("before")).args).toEqual({ command: "echo first" })
+      process.env[variable] = "later"
+      expect((await run("after")).args).toEqual({ command: "echo later" })
+      expect(await fs.readFile(globalFile, "utf8")).toBe(authored)
+    } })
+  } finally {
+    await fs.writeFile(globalFile, JSON.stringify(baseline))
+    if (previous === undefined) delete process.env[variable]
+    else process.env[variable] = previous
+  }
+})
+
+test("a dependent file participates in snapshot publication, reuse and recovery", async () => {
+  await using project = await memoryDirectory()
+  const file = ConfigPaths.projectFile(project.path)
+  const name = path.join(project.path, "public-name.txt")
+  const authored = JSON.stringify({ username: "{file:../public-name.txt}" })
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(name, "initial")
+  await fs.writeFile(file, authored)
+  Config.TestHooks.afterSourceSnapshotParsed = async input => {
+    if (path.resolve(input.path) !== file) return
+    Config.TestHooks.afterSourceSnapshotParsed = undefined
+    await fs.writeFile(name, "updated")
+  }
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    const first = (await Config.get()).username
+    await fs.writeFile(name, "changed")
+    const current = (await Config.get()).username
+    const declared = (await Config.getProject()).username
+    expect({ first, current, declared }).toEqual({ first: "updated", current: "changed", declared: "changed" })
+    await fs.unlink(name)
+    await expect(Config.get()).rejects.toMatchObject({ name: "ConfigInvalidError", data: { path: file } })
+    await fs.writeFile(name, "literal {file:../public-name.txt}")
+    expect((await Config.get()).username).toBe("literal {file:../public-name.txt}")
+    expect(await fs.readFile(file, "utf8")).toBe(authored)
+  } })
+})
 
 test("ordinary reads retain the complete authored schema-less source", async () => {
   await using project = await memoryProject()

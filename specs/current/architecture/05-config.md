@@ -253,6 +253,9 @@ Session overlay 的 nested null 是删除当前覆盖的标记。preview 先将�
 Project 和 global JSONC 文件是唯一配置事实；不存在 revision sidecar、影子配置、第二事件协议或
 路由专用 refresh。每个缓存 generation 记录它实际解析的全部 canonical 文件 UTF-8 文本的
 SHA-256（Secure Hash Algorithm 256-bit，256 位安全散列算法）；缺失文件使用独立的缺失态 digest。
+原文引用环境变量或文件时，代次还在内存中记录实际解析的展开文本摘要。发布和复用前先核对原文，
+原文一致时再按原来源重做替换并核对展开结果。引用变化后，下次读取重新加载配置。
+文件内容只展开一次，保存时保留原文中的引用，诊断不输出展开结果或摘要。
 parser 必须消费生成该 digest 的同一份 snapshot；完成层级合并后重新读取完整 source revision 集合，
 只有集合未变化时该 generation 才可发布，否则从头读取，禁止把两个物理 generation 拼成一个配置。
 显式 writer 在 canonical-file owner 内一次性写入最终 `$schema` 与配置正文，读取路径不得再把已提交的

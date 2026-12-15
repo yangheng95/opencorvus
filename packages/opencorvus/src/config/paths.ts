@@ -119,7 +119,7 @@ export namespace ConfigPaths {
   /** Read a config file, returning undefined for missing files and throwing JsonError for other failures. */
   export async function readFile(filepath: string) {
     return Filesystem.readText(filepath).catch((err: NodeJS.ErrnoException) => {
-      if (err.code === "ENOENT") return
+      if (err.code === "ENOENT") return undefined
       throw new JsonError({ path: filepath }, { cause: err })
     })
   }
@@ -135,7 +135,7 @@ export namespace ConfigPaths {
   }
 
   /** Apply {env:VAR} and {file:path} substitutions to config text. */
-  async function substitute(text: string, input: ParseSource, missing: "error" | "empty" = "error") {
+  export async function substitute(text: string, input: ParseSource, missing: "error" | "empty" = "error") {
     // audit-2026-04-29 W2-V23 — pre-fix the `{env:VAR}` branch
     // ignored the `missing` parameter completely: an UNSET env var
     // ALWAYS substituted to "" regardless of whether the caller
@@ -148,7 +148,9 @@ export namespace ConfigPaths {
     // to "" is the operator saying "deliberately empty", which
     // we honour. UNSET in "error" mode throws naming the variable.
     const sourceLabel = source(input)
+    let referenced = false
     text = text.replace(/\{env:([^}]+)\}/g, (_, varName: string) => {
+      referenced = true
       const value = process.env[varName]
       if (value !== undefined) return value
       if (missing === "error") {
@@ -158,7 +160,7 @@ export namespace ConfigPaths {
     })
 
     const fileMatches = Array.from(text.matchAll(/\{file:[^}]+\}/g))
-    if (!fileMatches.length) return text
+    if (!fileMatches.length) return { text, referenced }
 
     const configDir = dir(input)
     const configSource = source(input)
@@ -178,6 +180,7 @@ export namespace ConfigPaths {
         continue
       }
 
+      referenced = true
       let filePath = token.replace(/^\{file:/, "").replace(/\}$/, "")
       if (filePath.startsWith("~/")) {
         filePath = path.join(os.homedir(), filePath.slice(2))
@@ -207,14 +210,15 @@ export namespace ConfigPaths {
     }
 
     out += text.slice(cursor)
-    return out
+    return { text: out, referenced }
   }
 
   /** Substitute and parse JSONC text, throwing JsonError on syntax errors. */
   export async function parseText(text: string, input: ParseSource, missing: "error" | "empty" = "error") {
-    const configSource = source(input)
-    text = await substitute(text, input, missing)
+    return parseExpanded((await substitute(text, input, missing)).text, source(input))
+  }
 
+  export function parseExpanded(text: string, configSource: string) {
     const errors: JsoncParseError[] = []
     const data = parseJsonc(text, errors, { allowTrailingComma: true })
     if (errors.length) {

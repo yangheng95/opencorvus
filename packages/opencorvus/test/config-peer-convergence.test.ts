@@ -662,17 +662,18 @@ describe.serial("cross-process Config convergence", () => {
     const stderr = new Response(worker.stderr).text()
 
     try {
-      await within("global-only peer settlement event", disposed)
-      const exitCode = await within("global-only peer writer exit", worker.exited)
+      // Listen from launch, but give the peer its own startup and write budget.
+      const exitCode = await within("global-only peer writer exit", worker.exited, 40_000)
       if (exitCode !== 0) throw new Error(`Global-only peer writer exited ${exitCode}: ${await stderr}`)
+      const receipt = JSON.parse((await stdout).trim())
+      expect(receipt).toEqual({ username: "global-only-after" })
+      await within("global-only peer settlement event", disposed)
       expect({
         exitCode,
-        stdout: JSON.parse((await stdout).trim()),
         username: (await Config.getGlobal()).username,
         loadedProjectStates: Config.state.inspectAll().length,
       }).toEqual({
         exitCode: 0,
-        stdout: { username: "global-only-after" },
         username: "global-only-after",
         loadedProjectStates: 0,
       })

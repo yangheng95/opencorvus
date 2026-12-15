@@ -276,6 +276,7 @@ export namespace Config {
   type SourceRevision = Readonly<{
     path: string
     digest: string
+    expandedDigest?: string
   }>
 
   type SourceSnapshot = Readonly<{
@@ -346,28 +347,30 @@ export namespace Config {
   async function readSourceSnapshot(filepath: string): Promise<SourceSnapshot> {
     const canonical = Filesystem.resolve(filepath)
     const text = await readFile(canonical)
+    return { revision: { path: canonical, digest: sourceDigest(text) }, text }
+  }
+
+  async function loadSourceSnapshot({ text, revision }: SourceSnapshot, options?: ConfigLoadOptions) {
+    if (!text?.trim()) return { config: {}, revision }
+    const expanded = await ConfigPaths.substitute(text, revision.path)
+    const data = ConfigPaths.parseExpanded(expanded.text, revision.path)
+    const config = await loadParsed(data, { path: revision.path }, options)
     return {
-      revision: {
-        path: canonical,
-        digest: sourceDigest(text ?? undefined),
-      },
-      text: text ?? undefined,
+      config,
+      revision: expanded.referenced ? { ...revision, expandedDigest: sourceDigest(expanded.text) } : revision,
     }
   }
 
-  async function readSourceRevision(filepath: string): Promise<SourceRevision> {
-    return (await readSourceSnapshot(filepath)).revision
-  }
-
-  async function loadSourceSnapshot(snapshot: SourceSnapshot, options?: ConfigLoadOptions): Promise<Source> {
-    const text = snapshot.text
-    if (!text || text.trim().length === 0) return {}
-    return load(text, { path: snapshot.revision.path }, options)
-  }
-
   async function sourceRevisionsAreCurrent(revisions: readonly SourceRevision[]): Promise<boolean> {
-    const current = await Promise.all(revisions.map((revision) => readSourceRevision(revision.path)))
-    return current.every((revision, index) => revision.digest === revisions[index]?.digest)
+    const current = await Promise.all(revisions.map(async (expected) => {
+      const { text, revision } = await readSourceSnapshot(expected.path)
+      if (revision.digest !== expected.digest) return false
+      if (expected.expandedDigest === undefined) return true
+      if (text === undefined) return false
+      const expanded = await ConfigPaths.substitute(text, expected.path)
+      return sourceDigest(expanded.text) === expected.expandedDigest
+    }))
+    return current.every(Boolean)
   }
 
   async function loadStateOnce(options: LoadStateOptions = {}) {
@@ -396,16 +399,16 @@ export namespace Config {
         return parseSourceLayer(options.projectFileOverride.config, filepath, fileOptions?.base)
       }
       const snapshot = await readSourceSnapshot(filepath)
-      sourceRevisions.set(snapshot.revision.path, snapshot.revision)
       await TestHooks.afterSourceSnapshotRead?.({ path: snapshot.revision.path })
-      const config = await loadSourceSnapshot(snapshot, fileOptions)
+      const { config, revision } = await loadSourceSnapshot(snapshot, fileOptions)
+      sourceRevisions.set(revision.path, revision)
       await TestHooks.afterSourceSnapshotParsed?.({ path: snapshot.revision.path })
       return config
     }
 
     if (canonicalProjectFile) {
-      const projectRevision = await readSourceRevision(canonicalProjectFile)
-      sourceRevisions.set(projectRevision.path, projectRevision)
+      const { revision } = await readSourceSnapshot(canonicalProjectFile)
+      sourceRevisions.set(revision.path, revision)
     }
 
     // Config loading order (low -> high precedence): https://opencorvus.ai/docs/config#precedence-order
@@ -451,7 +454,8 @@ export namespace Config {
     }
 
     // Global user config overrides remote config.
-    result = mergeConfigConcatArrays(result, await loadGlobalConfig({ ...loadOptions, base: result }, loadStateFile))
+    const globalFile = await assertGlobalConfigFile()
+    result = mergeConfigConcatArrays(result, await loadStateFile(globalFile, { ...loadOptions, base: result }))
 
     // Custom config path overrides global config.
     if (Flag.OPENCORVUS_CONFIG) {
@@ -2060,12 +2064,8 @@ export namespace Config {
     return declared
   }
 
-  async function loadGlobalConfig(
-    options?: ConfigLoadOptions,
-    loader: (filepath: string, options?: ConfigLoadOptions) => Promise<Source> = loadFile,
-  ) {
-    const canonical = await ConfigPaths.assertCanonicalDirectory(Global.Path.config, ["config.json"])
-    return loader(canonical, options)
+  function assertGlobalConfigFile() {
+    return ConfigPaths.assertCanonicalDirectory(Global.Path.config, ["config.json"])
   }
 
   let globalState: Promise<{ config: Info; revision: SourceRevision }> | undefined
@@ -2074,13 +2074,14 @@ export namespace Config {
   let pendingGlobalSettlementEvent = false
 
   async function loadStableGlobalState(): Promise<{ config: Info; revision: SourceRevision }> {
-    const filepath = await ConfigPaths.assertCanonicalDirectory(Global.Path.config, ["config.json"])
+    const filepath = await assertGlobalConfigFile()
     while (true) {
       const snapshot = await readSourceSnapshot(filepath)
       // File layers stay sparse; published global configuration is effective Info,
       // including schema defaults when the canonical file is absent or blank.
-      const config = parseEffectiveConfig(await loadSourceSnapshot(snapshot), filepath)
-      if (await sourceRevisionsAreCurrent([snapshot.revision])) return { config, revision: snapshot.revision }
+      const { config: layer, revision } = await loadSourceSnapshot(snapshot)
+      const config = parseEffectiveConfig(layer, filepath)
+      if (await sourceRevisionsAreCurrent([revision])) return { config, revision }
     }
   }
 
@@ -2108,23 +2109,16 @@ export namespace Config {
 
   export const { readFile } = ConfigPaths
 
-  async function loadFile(filepath: string, options?: ConfigLoadOptions): Promise<Source> {
-    log.info("loading", { path: filepath })
-    const text = await readFile(filepath)
-    if (!text || text.trim().length === 0) return {}
-    return load(text, { path: filepath }, options)
+  async function load(text: string, options: { dir: string; source: string }, loadOptions?: ConfigLoadOptions) {
+    return loadParsed(await ConfigPaths.parseText(text, options), options, loadOptions)
   }
 
-  async function load(
-    text: string,
-    options: { path: string } | { dir: string; source: string },
+  async function loadParsed(
+    data: unknown,
+    options: { path: string } | { source: string },
     loadOptions?: ConfigLoadOptions,
   ) {
     const source = "path" in options ? options.path : options.source
-    const data = await ConfigPaths.parseText(
-      text,
-      "path" in options ? options.path : { source: options.source, dir: options.dir },
-    )
 
     const legacyCaps = migrateLegacyConversationCapabilitiesConfig(data)
     assertProjectOwnedConfigSource(legacyCaps.config, source, loadOptions)
@@ -2601,13 +2595,8 @@ export namespace Config {
   }
 
   async function resolveGlobalCandidate(globalConfig: Source) {
-    const target = globalConfigFile()
-    const source = await loadGlobalConfig({ persistMigrations: false }, (filepath, options) =>
-      Filesystem.resolve(filepath) === Filesystem.resolve(target)
-        ? Promise.resolve(parseSourceLayer(globalConfig, target))
-        : loadFile(filepath, options),
-    )
-    return parseEffectiveConfig(source, target)
+    const target = await assertGlobalConfigFile()
+    return parseEffectiveConfig(parseSourceLayer(globalConfig, target), target)
   }
 
   export function projectConfigDirectory() {
@@ -3221,17 +3210,17 @@ export namespace Config {
   }
 
   async function writeGlobalMutation(patch: unknown | ((existing: Source) => unknown | Promise<unknown>), literalField?: "mcp") {
-    await ConfigPaths.assertCanonicalDirectory(Global.Path.config, ["config.json"])
+    const target = await assertGlobalConfigFile()
     return SkillReadDiagnostics.phase("config.global.write", () =>
       withConfigMutationAuthority(async () => {
-        const written = await writeConfigFile(globalConfigFile(), patch, {
+        const written = await writeConfigFile(target, patch, {
           literalField,
           resolve: resolveGlobalCandidate,
           async commit(merged, persist) {
             await commitGlobalCandidate(merged, persist)
           },
         })
-        return parseEffectiveConfig(written, globalConfigFile())
+        return parseEffectiveConfig(written, target)
       }),
     )
   }
