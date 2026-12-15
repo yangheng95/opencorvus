@@ -41,7 +41,7 @@ test("public shutdown retires pending permission and a later operator reply retu
     withTimeout(operation, Math.max(1, (closing ? originalDeadline : closeBy) - Date.now()), label)
   await using project = await within(memoryProject(), "Owned public Project setup")
   const source = path.join(path.dirname(project.path), `public-retirement-${Identifier.ascending("part")}.csv`)
-  const provider = startControlledStreamingProvider({ firstPromptToolCall: { name: "read", arguments: { filePath: source } } })
+  const provider = startControlledStreamingProvider({ promptToolCalls: [{ name: "read", arguments: { filePath: source } }] })
   const model = { providerID: "public-retirement-contract", modelID: "session-prompt-owner-model" }
   facts.providerCreated = true
   facts.providerClosed = false

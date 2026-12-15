@@ -474,7 +474,7 @@ test("public TCP Session Prompt streams an actual read, accepts public approval 
   const file = path.join(path.dirname(project.path), `public-permission-${Identifier.ascending("part")}.csv`)
   await fs.writeFile(file, "item,quantity\nMaple,3\nIris,4\n")
   const provider = startControlledStreamingProvider({
-    firstPromptToolCall: { name: "read", arguments: { filePath: file } },
+    promptToolCalls: [{ name: "read", arguments: { filePath: file } }],
   })
   const release = setInterval(() => {
     for (const request of provider.requests) request.release()

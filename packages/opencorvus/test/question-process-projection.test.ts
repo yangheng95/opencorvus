@@ -16,7 +16,7 @@ test("ordinary Question process recovery projects the complete current replyable
   await fs.mkdir(runtime)
   await fs.mkdir(evidence)
   const provider = startControlledStreamingProvider({
-    firstPromptToolCall: {
+    promptToolCalls: [{
       name: "question",
       arguments: {
         questions: [
@@ -28,10 +28,10 @@ test("ordinary Question process recovery projects the complete current replyable
           },
         ],
       },
-    },
+    }],
   })
   const controlProvider = startControlledStreamingProvider({
-    firstPromptToolCall: {
+    promptToolCalls: [{
       name: "question",
       arguments: {
         questions: [
@@ -43,7 +43,7 @@ test("ordinary Question process recovery projects the complete current replyable
           },
         ],
       },
-    },
+    }],
   })
   const providers = [provider, controlProvider]
   const release = setInterval(() => {

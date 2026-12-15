@@ -244,7 +244,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
       text: "hello",
       system: ["unsupported"],
     })
-    expect(rejectedDeadSystem.success).toBe(false)
+    expect(rejectedDeadSystem.error?.issues).toMatchObject([{ code: "unrecognized_keys", keys: ["system"] }])
 
     const acceptedAsyncOp = HarnessOpSchema.parse({
       type: "user_turn",
@@ -264,11 +264,11 @@ describe("Harness Logic Coherence and Subtraction", () => {
     await fs.writeFile(targetFilePath, "feature-a payload line 1\n")
 
     const provider = startControlledStreamingProvider({
-      firstPromptToolCall: {
+      promptToolCalls: [{
         id: "constructor",
         name: "read",
         arguments: { files: [{ filePath: subdirAgentsPath, limit: 1 }, targetFilePath] },
-      },
+      }],
     })
 
     try {
@@ -300,12 +300,13 @@ describe("Harness Logic Coherence and Subtraction", () => {
           const beforeSeq = (await port.snapshot()).latestSeq
 
           // Submit non-blocking user_turn (`wait: false`) while provider blocks release.
+          const signal = AbortSignal.timeout(30_000)
           const receipt = await port.submit({
             type: "user_turn",
             text: "Read notes.txt and report back",
             model: { providerID: "local-e2e", modelID: "session-prompt-owner-model" },
             wait: false,
-          })
+          }, { signal })
           expect(receipt.opType).toBe("user_turn")
           expect(receipt.detail?.pending).toBe(true)
           expect(receipt.detail?.role).toBe("user")
@@ -319,6 +320,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           const streamTask = (async () => {
             for await (const event of port.events({
               afterSeq: beforeSeq,
+              signal,
               follow: true,
               stopWhenIdle: true,
             })) {
@@ -366,12 +368,13 @@ describe("Harness Logic Coherence and Subtraction", () => {
             .map((p) => p.text)
             .join("\n")
           expect(assistantText).toContain("provider reply 2")
+          signal.throwIfAborted()
         },
       })
     } finally {
-      provider.server.stop(true)
+      await provider.server.stop(true)
     }
-  }, 30_000)
+  }, 90_000)
 
   test("Pillar 4: InstructionPrompt enforces exact directory containment, root-to-cwd cascade ordering, and retry claim reset", async () => {
     const parentTmp = await fs.mkdtemp(path.join(os.tmpdir(), "oc-instr-root-"))

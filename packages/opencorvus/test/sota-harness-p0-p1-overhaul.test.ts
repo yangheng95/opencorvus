@@ -141,7 +141,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
     const thoughtSignature = "controlled-search-signature"
     const provider = startControlledStreamingProvider({
       autoRelease: true,
-      firstPromptToolCall: { name: "capability_search", arguments: { queries: ["browser_observe"] }, thoughtSignature },
+      promptToolCalls: [{ name: "capability_search", arguments: { queries: ["browser_observe"] }, thoughtSignature }],
     })
     try {
       await configurePermissionProject(project.path, model, provider.apiURL)

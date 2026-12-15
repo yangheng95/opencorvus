@@ -42,6 +42,8 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { sliceUtf16 } from "@/util/utf8"
 import { LruCache } from "@/util/lru-cache"
+import { canonicalWireSha256 } from "@/util/canonical-digest"
+import { toolFailureModelText } from "./tool-failure-cause"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -896,21 +898,21 @@ export namespace SessionCompaction {
     }>
   }
 
-  function extractToolPrimaryTarget(toolName: string, rec: Record<string, unknown>): string {
+  function failureLabel(part: Message.ToolPart, rec: Record<string, unknown>): string {
     if (typeof rec.filePath === "string" && rec.filePath) return rec.filePath
     if (typeof rec.path === "string" && rec.path) return rec.path
-    if (toolName === "apply_patch" && typeof rec.patchText === "string") {
+    if (part.tool === "apply_patch" && typeof rec.patchText === "string") {
       try {
-        return Patch.parsePatch(rec.patchText).hunks[0]?.path ?? toolName
+        return Patch.parsePatch(rec.patchText).hunks[0]?.path ?? part.callID
       } catch {
-        return toolName
+        return part.callID
       }
     }
     if (typeof rec.command === "string" && rec.command) return sliceUtf16(rec.command.trim(), 0, 120)
     if (typeof rec.pattern === "string" && rec.pattern) return rec.pattern
     if (typeof rec.url === "string" && rec.url) return rec.url
-    if (typeof rec.action === "string" && rec.action) return `${toolName}:${rec.action}`
-    return toolName
+    if (typeof rec.action === "string" && rec.action) return rec.action
+    return part.callID
   }
 
   export function extractDeterministicExecutionLedger(input: {
@@ -944,13 +946,13 @@ export namespace SessionCompaction {
         }
 
         if (state.status === "error" || unresolvedByKey.size) {
-          const target = extractToolPrimaryTarget(part.tool, toolInput)
-          const key = `${part.tool}\0${target}`
-          if (state.status === "completed") unresolvedByKey.delete(key)
-          else unresolvedByKey.set(key, {
+          // Labels are lossy. Only an identical invocation can supersede a failed attempt.
+          const key = canonicalWireSha256("compaction-tool-call", [part.tool, state.input])
+          unresolvedByKey.delete(key)
+          if (state.status === "error") unresolvedByKey.set(key, {
             tool: part.tool,
-            target,
-            detail: sliceUtf16(JSON.stringify(state.failure), 0, 240),
+            target: failureLabel(part, toolInput),
+            detail: sliceUtf16(toolFailureModelText(part.tool, state), 0, 240),
           })
         }
 
@@ -1059,7 +1061,7 @@ export namespace SessionCompaction {
     }
     if (ledger.unresolvedErrors.length > 0) {
       sections.push(
-        "Unresolved tool failures in compacted range:",
+        "Tool failures with no later completed call using the same arguments in this range:",
         ...ledger.unresolvedErrors.map((err) => `- ${err.tool} (${err.target}): ${err.detail}`),
       )
     }

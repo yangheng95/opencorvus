@@ -427,6 +427,37 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         expect(recent.filesRead).toEqual([
           ...names.slice(2).map(path => ({ path, reads: 1 })), { path: names[0], reads: 2 },
         ])
+
+        const attempt = (tool: string, input: unknown, error?: string): Message.ToolPart => {
+          const id = Identifier.ascending("part")
+          return {
+            ...first, id, callID: id, tool,
+            state: error ? {
+              status: "error", input, time: first.state.time,
+              failure: {
+                kind: "tool_execution", name: "Error", message: error,
+                originSite: "session.processor.tool-error", classification: "tool-execution",
+              },
+            } : { ...first.state, input },
+          }
+        }
+        const failures = (...parts: Message.ToolPart[]) => SessionCompaction.extractDeterministicExecutionLedger({
+          sessionID: session.id, selectedHead: [{ info: syntheticHead[0]!.info, parts }],
+        }).unresolvedErrors.map(error => error.detail)
+        const prefix = "bun test " + "a".repeat(120)
+        expect(failures(
+          attempt("bash", { command: prefix + "1" }, "first command"),
+          attempt("bash", { command: prefix + "2" }),
+          attempt("read", { files: ["a", "b"] }, "first batch"),
+          attempt("read", { files: ["b", "a"] }),
+          attempt("read", { files: [{ filePath: "c", limit: 1 }] }, "retry"),
+          attempt("read", { files: [{ limit: 1, filePath: "c" }] }),
+        )).toEqual([expect.stringContaining("first command"), expect.stringContaining("first batch")])
+        const attempts = Array.from({ length: 11 }, (_, i) => attempt("extension", i, `failure [${i}]`))
+        expect(failures(...attempts, attempt("extension", 0, "latest attempt"))).toEqual([
+          ...attempts.slice(2).map((_, i) => expect.stringContaining(`failure [${i + 2}]`)),
+          expect.stringContaining("latest attempt"),
+        ])
         expect(ledger.recentCommands).toEqual([
           { command: "bun test test/alpha.test.ts", exit: 0, shellID: "default" },
         ])

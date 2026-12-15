@@ -63,9 +63,9 @@ for (const scenario of ["live-same-project", "live-two-projects", "dead-unexpire
     let providerB: ReturnType<typeof startControlledStreamingProvider> | undefined
     try {
       assertSetupAdmission()
-      providerA = startControlledStreamingProvider({ firstPromptToolCall: { name: "webfetch", arguments: { url: resourceA, format: "text" } } })
+      providerA = startControlledStreamingProvider({ promptToolCalls: [{ name: "webfetch", arguments: { url: resourceA, format: "text" } }] })
       assertSetupAdmission()
-      providerB = startControlledStreamingProvider({ firstPromptToolCall: { name: "webfetch", arguments: { url: resourceB, format: "text" } } })
+      providerB = startControlledStreamingProvider({ promptToolCalls: [{ name: "webfetch", arguments: { url: resourceB, format: "text" } }] })
       assertSetupAdmission()
     } catch (error) {
       await providerA?.server.stop(true)

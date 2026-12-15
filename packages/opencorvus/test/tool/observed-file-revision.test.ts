@@ -114,7 +114,7 @@ async function readTurn(
   const name = "code" in input ? "run_script" : "read"
   const provider = startControlledStreamingProvider({
     autoRelease: true,
-    firstPromptToolCall: { id: "read-source", name, arguments: input },
+    promptToolCalls: [{ id: "read-source", name, arguments: input }],
   })
   try {
     await configurePermissionProject(directory, model, provider.apiURL)

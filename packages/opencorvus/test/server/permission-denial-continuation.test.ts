@@ -49,7 +49,7 @@ async function withPublicScope(
         project,
         file,
         provider: startControlledStreamingProvider({
-          firstPromptToolCall: { name: "read", arguments: { filePath: file } },
+          promptToolCalls: [{ name: "read", arguments: { filePath: file } }],
         }),
         model: { providerID: `denial-contract-${index}`, modelID: "session-prompt-owner-model" },
         headers: { "content-type": "application/json", "x-opencorvus-directory": project.path },

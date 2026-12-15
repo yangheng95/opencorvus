@@ -133,10 +133,10 @@ for (const abandonedProvider of [false, true]) {
     await using project = await memoryProject()
     await withSource(async (_scope, filePath) => {
       const provider = startControlledStreamingProvider({
-        firstPromptToolCall: {
+        promptToolCalls: [{
           name: "read",
           arguments: { filePath, offset: 1, limit: 1 },
-        },
+        }],
       })
       const release = setInterval(() => {
         for (const request of provider.requests) request.release()

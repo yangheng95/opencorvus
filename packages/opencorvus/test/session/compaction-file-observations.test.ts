@@ -29,7 +29,11 @@ test.each(["mixed read", "script write", "script failure", "repeated write"] as 
             ${mode === "script failure" ? 'throw new Error("next operation failed")' : "return 7"}`,
         } }
     const provider = startControlledStreamingProvider({
-      autoRelease: true, firstPromptToolCall: { id: "inspect", ...request },
+      autoRelease: true,
+      promptToolCalls: [
+        { id: "inspect", ...request },
+        ...(mode === "script failure" ? [{ id: "independent", name: "run_script", arguments: { code: "return 17" } }] : []),
+      ],
     })
     try {
       await configurePermissionProject(project.path, model, provider.apiURL)
@@ -81,7 +85,13 @@ test.each(["mixed read", "script write", "script failure", "repeated write"] as 
         } else {
           expect(ledger.filesMutated).toEqual([saved])
           expect(prompt).toContain(`Files modified or written:\n- ${saved}`)
-          if (mode === "script failure") expect(ledger.unresolvedErrors[0]?.detail).toContain("next operation failed")
+          if (mode === "script failure") {
+            const calls = history.flatMap(message => message.parts)
+              .flatMap(part => part.type === "tool" ? [[part.tool, part.callID, part.state.status]] : [])
+            expect(calls).toEqual([["run_script", "inspect", "error"], ["run_script", "independent", "completed"]])
+            expect(ledger.unresolvedErrors[0]?.detail).toContain("next operation failed")
+            expect(prompt).toContain(`- run_script (inspect): ${ledger.unresolvedErrors[0]!.detail}`)
+          }
         }
       } })
     } finally {
