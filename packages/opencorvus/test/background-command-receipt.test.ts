@@ -4,9 +4,13 @@ import path from "node:path"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
+import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Session } from "@/session"
 import { SessionProcessor } from "@/session/processor"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
@@ -15,7 +19,8 @@ import { ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { persistEstablishedTask } from "./fixture/engine-task"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
@@ -109,6 +114,65 @@ async function writeRunning(directory: string) {
   await fs.writeFile(path.join(directory, "running.cjs"),
     "process.stdout.write('BACKGROUND_READY\\n'); setInterval(() => {}, 1000);\n")
 }
+
+test("reopened process lists recover active jobs and shells after their launch messages leave the window", async () => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  const model = { providerID: "local-process", modelID: "session-prompt-owner-model" }
+  const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = []
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    const { sessionID, job } = await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const bash = await BashTool.init()
+      await bash.execute({ command: "echo ready", description: "Keep an idle shell", shell_id: "idle" }, ctx)
+      const started = await bash.execute({
+        command: command("running.cjs"), description: "Run during the first listing", background: true,
+      }, ctx)
+      const job = started.metadata.process_id!
+      calls.push(
+        { id: "running", name: "process", arguments: { action: "output", process_id: job } },
+        { id: "idle", name: "process", arguments: { action: "output", process_id: "shell:idle" } },
+        { id: "before", name: "process", arguments: { action: "list" } },
+        { id: "stop", name: "process", arguments: { action: "stop", process_id: job } },
+        { id: "after", name: "process", arguments: { action: "list" } },
+      )
+      await SessionHarnessDriver.open(ctx.sessionID).submit({
+        type: "user_turn", text: "Report the job before and after stopping it", agent: "coding", model, wait: true,
+      })
+      return { sessionID: ctx.sessionID, job }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const history = await Session.messages({ sessionID })
+      const window = (...ids: string[]) => history.filter(message => message.parts.some(part =>
+        part.type === "tool" && part.tool === "process" && ids.includes(part.callID),
+      ))
+      const lists = window("before", "after")
+      expect(lists.map(message => message.parts.find(part => part.type === "tool"))).toMatchObject(
+        ["running", "stopped"].map(status => ({
+          state: { status: "completed", metadata: {
+            processes: [{ id: job, status }], persistentShells: [{ shellID: "idle" }],
+          } },
+        })),
+      )
+      const notices = [window("running", "idle"), lists.slice(0, 1), lists, window("before", "stop")].map(messages => {
+        const notice = SessionRuntimeContext.ephemeralHandlesUpdate({
+          messages, liveProcesses: BackgroundProcessRegistry.list(sessionID),
+          liveShells: PersistentShellRegistry.list(sessionID), liveSubagents: [],
+        })
+        return notice && JSON.parse(notice.snapshot)
+      })
+      const active = { lostProcesses: [job], lostShells: ["idle"] }
+      const stopped = { lostProcesses: [], lostShells: ["idle"] }
+      expect(notices).toMatchObject([active, active, stopped, stopped])
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+})
 
 test("an explicit background stop and its concurrent observers retain the stopped receipt", async () => {
   await using project = await memoryProject()

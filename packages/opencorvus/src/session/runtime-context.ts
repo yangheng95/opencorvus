@@ -793,11 +793,26 @@ export namespace SessionRuntimeContext {
             else if (meta.background === true && processID && typeof meta.exit !== "number") {
               expectedProcesses.add(processID)
             }
+          } else if (Array.isArray(meta.processes) && Array.isArray(meta.persistentShells)) {
+            // A complete session listing can outlive the launches that preceded it.
+            expectedProcesses.clear()
+            expectedShells.clear()
+            for (const process of meta.processes) {
+              if (process?.status === "running" && typeof process.id === "string") expectedProcesses.add(process.id)
+            }
+            for (const shell of meta.persistentShells) {
+              if (typeof shell?.shellID === "string") expectedShells.add(shell.shellID)
+            }
           } else {
             const snapshot = meta.snapshot as { id?: unknown; status?: unknown } | undefined
-            if (typeof snapshot?.id === "string" && (snapshot.status === "exited" || snapshot.status === "stopped")) {
-              expectedProcesses.delete(snapshot.id)
-            }
+            if (typeof snapshot?.id !== "string") continue
+            if (snapshot.id.startsWith("shell:")) {
+              // An exited command leaves its persistent shell idle.
+              const id = snapshot.id.slice("shell:".length)
+              if (snapshot.status === "stopped") expectedShells.delete(id)
+              else if (snapshot.status === "running" || snapshot.status === "exited") expectedShells.add(id)
+            } else if (snapshot.status === "running") expectedProcesses.add(snapshot.id)
+            else if (snapshot.status === "exited" || snapshot.status === "stopped") expectedProcesses.delete(snapshot.id)
           }
         } else if (part.tool === "delegate_agent") {
           const rawIn = (part.state.input ?? {}) as Record<string, unknown>
