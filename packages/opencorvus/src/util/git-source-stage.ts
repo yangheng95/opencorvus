@@ -3,7 +3,7 @@ import path from "node:path"
 import { Global } from "@/global"
 import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { hostGit, type GitOptions, type GitResult } from "./git"
-import { gitSourcePaths, gitSourceIndexEntries } from "./git-source-paths"
+import { gitSourceSnapshot } from "./git-source-paths"
 import { Filesystem } from "./filesystem"
 import {
   installGitIndexLock,
@@ -68,14 +68,11 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
     const run = gitSourceRunner(options, preparedIndex)
     if (predecessor) await fs.writeFile(preparedIndex, predecessor)
     else await checkedSourceGit(run, ["read-tree", "--empty"])
-    const source = await gitSourcePaths(options.cwd, run)
-    const gitlinks = new Set(
-      (await gitSourceIndexEntries(run)).filter((entry) => entry.mode === "160000").map((entry) => entry.pathname),
-    )
+    const { tracked, untracked, paths, gitlinks, trackedSet } = await gitSourceSnapshot(options.cwd, run)
     const ordinary: string[] = []
     const directoryReplacements: string[] = []
     const links: { pathname: string; bytes: Buffer; device: bigint; inode: bigint }[] = []
-    for (const pathname of source.paths) {
+    for (const pathname of paths) {
       const entry = await fs
         .lstat(path.join(options.cwd, pathname), { bigint: true })
         .catch((error: NodeJS.ErrnoException) => {
@@ -101,7 +98,7 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
         !gitlinks.has(pathname) &&
         !Filesystem.isGitRepo(path.join(options.cwd, pathname))
       ) {
-        if (source.tracked.includes(pathname)) directoryReplacements.push(pathname)
+        if (trackedSet.has(pathname)) directoryReplacements.push(pathname)
         else throw new Error(`Git source enumeration returned an ordinary directory: ${pathname}`)
       } else ordinary.push(pathname)
     }
@@ -111,13 +108,12 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
         ["update-index", "--force-remove", "-z", "--stdin"],
         gitSourceInput(Buffer.from(directoryReplacements.map((pathname) => pathname + "\0").join(""))),
       )
-    const tracked = new Set(source.tracked)
     // Existing index entries retain their authority when a parent later becomes
     // ignored. Git's update operation stages those entries without treating the
     // literal pathspec as a request to add ignored new content.
     for (const [mode, paths] of [
-      ["--update", ordinary.filter((pathname) => tracked.has(pathname))],
-      ["--all", ordinary.filter((pathname) => !tracked.has(pathname))],
+      ["--update", ordinary.filter((pathname) => trackedSet.has(pathname))],
+      ["--all", ordinary.filter((pathname) => !trackedSet.has(pathname))],
     ] as const) {
       if (paths.length)
         await checkedSourceGit(
@@ -154,7 +150,7 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
     lock = await prepareGitIndexLock({ indexPath, predecessor, preparedIndex, label: options.cwd })
     await installGitIndexLock(lock, indexPath)
     lock = undefined
-    return source
+    return { tracked, untracked, paths }
   } finally {
     if (lock) await removeOwnedGitIndexLock(lock)
     await removeManagedDirectoryTree(temporary)

@@ -155,7 +155,7 @@ async function included(run: Runner, candidates: string[], root: string) {
 }
 
 /** One physical entry enumeration, with the caller's index and Git ignore rules. */
-export async function gitSourceIndexEntries(run: Runner) {
+async function gitSourceIndexEntries(run: Runner) {
   const result = await checked(run, ["ls-files", "--stage", "-z", "--", "."])
   return records(result, "Git index entries").map((record) => {
     const separator = record.indexOf("\t")
@@ -243,7 +243,7 @@ export async function gitSourceSnapshot(
     pending = [...new Set((await included(run, candidates, root)).map(relativePath))]
   }
   const others = [...untracked].sort()
-  return { tracked, untracked: others, paths: [...new Set([...tracked, ...others])].sort(), indexed }
+  return { tracked, untracked: others, paths: [...new Set([...tracked, ...others])].sort(), indexed, trackedSet, gitlinks }
 }
 
 export async function gitSourcePaths(

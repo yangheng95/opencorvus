@@ -29,6 +29,8 @@ test("gitSourceSnapshot returns indexed entries reusable by gitSourceLinkDiffs",
   await git(project.path, ["commit", "-m", "track file"])
   await fs.writeFile(path.join(project.path, "fresh.txt"), "untracked\n")
 
+  const target = await git(project.path, ["rev-parse", ":tracked.txt"])
+  await git(project.path, ["update-index", "--add", "--cacheinfo", `120000,${target},removed-link`])
   const source = await gitSourceSnapshot(project.path)
   expect(source.tracked).toContain("tracked.txt")
   expect(source.untracked).toContain("fresh.txt")
@@ -38,9 +40,11 @@ test("gitSourceSnapshot returns indexed entries reusable by gitSourceLinkDiffs",
     mode: "100644",
   })
 
+  await git(project.path, ["update-index", "--force-remove", "--", "removed-link"])
   const links = await gitSourceLinkDiffs({ cwd: project.path, timeoutProfile: "fast" }, "index", undefined, { source })
-  expect(links).toBeInstanceOf(Map)
-  expect(links.size).toBe(0)
+  expect(links.get("removed-link")).toMatchObject({
+    changed: true, status: "deleted", code: "D", stat: { additions: 0, deletions: 1, binary: false },
+  })
 }, 30_000)
 
 test("Vcs.info resolves committed, modified, untracked, and unborn-HEAD states and honors AbortSignal", async () => {

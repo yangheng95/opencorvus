@@ -283,7 +283,16 @@ test("native nested repositories and uninitialized gitlinks retain their parent 
   await stageGitSourceEntries({ cwd: project.path })
   await fs.mkdir(path.join(project.path, "uninitialized"))
   await git(project.path, ["update-index", "--add", "--cacheinfo", `160000,${commit},uninitialized`])
-  await stageGitSourceEntries({ cwd: project.path })
+  const reads: string[] = []
+  const source = await stageGitSourceEntries({
+    cwd: project.path,
+    run(args, options) {
+      if (args[0] === "ls-files") reads.push(args[1]!)
+      return hostGit(args, options)
+    },
+  })
+  expect(reads.sort()).toEqual(["--others", "--stage"])
+  expect(source.tracked).toContain("uninitialized")
   expect((await git(project.path, ["ls-files", "--stage", "-z", "--", "child", "uninitialized"])).text()).toBe(
     `160000 ${commit} 0\tchild\0` + `160000 ${commit} 0\tuninitialized\0`,
   )

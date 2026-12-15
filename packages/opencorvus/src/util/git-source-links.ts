@@ -2,7 +2,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { isUtf8 } from "node:buffer"
 import { formatPatch, structuredPatch } from "diff"
-import { gitSourceSnapshot, gitSourceIndexEntries } from "./git-source-paths"
+import { gitSourceSnapshot } from "./git-source-paths"
 import { checkedSourceGit, gitSourceRunner, gitSourceEntryArgs, type GitSourceOptions } from "./git-source-stage"
 
 export type GitSourceLinkDiff = {
@@ -22,26 +22,19 @@ function nulRecords(bytes: Buffer) {
 /** Compare link entry bytes against the actual index or ref, never the target tree. */
 export async function gitSourceLinkDiffs(
   options: GitSourceOptions,
-  ref: string = "index",
+  ref: string,
   context = 2_147_483_647,
-  precomputed?: {
+  { source, filterPaths }: {
     source: Awaited<ReturnType<typeof gitSourceSnapshot>>
     filterPaths?: ReadonlySet<string>
   },
 ) {
-  if (precomputed?.filterPaths && precomputed.filterPaths.size === 0) {
+  if (filterPaths?.size === 0) {
     return new Map<string, GitSourceLinkDiff>()
   }
   const run = gitSourceRunner(options)
-  const [source, indexed, projected] = await Promise.all([
-    precomputed ? Promise.resolve(precomputed.source) : gitSourceSnapshot(options.cwd, run),
-    ref === "index"
-      ? precomputed
-        ? Promise.resolve(precomputed.source.indexed)
-        : gitSourceIndexEntries(run)
-      : Promise.resolve([]),
-    ref === "index" ? Promise.resolve(undefined) : checkedSourceGit(run, ["ls-tree", "-r", "-z", ref, "--", "."]),
-  ])
+  const indexed = ref === "index" ? source.indexed : []
+  const projected = ref === "index" ? undefined : await checkedSourceGit(run, ["ls-tree", "-r", "-z", ref, "--", "."])
   const entries = new Map<string, { mode: string; object: string }>()
   const conflicts = new Set<string>()
   for (const entry of indexed) {
@@ -65,9 +58,7 @@ export async function gitSourceLinkDiffs(
       ...[...entries].filter(([, entry]) => entry.mode === "120000").map(([pathname]) => pathname),
     ]),
   ]
-  const candidates = precomputed?.filterPaths
-    ? allCandidates.filter((pathname) => precomputed.filterPaths!.has(pathname))
-    : allCandidates
+  const candidates = filterPaths ? allCandidates.filter((pathname) => filterPaths.has(pathname)) : allCandidates
   const result = new Map<string, GitSourceLinkDiff>()
   const LSTAT_CONCURRENCY = 32
   for (let start = 0; start < candidates.length; start += LSTAT_CONCURRENCY) {
