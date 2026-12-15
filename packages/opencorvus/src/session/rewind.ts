@@ -45,10 +45,13 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   }
 
   const after = messages.slice(targetIndex + 1)
-  const afterMessageIDs = new Set(after.map((msg) => msg.info.id))
+  const afterMessageIDs = new Set<string>()
   const patches: Snapshot.StepPatch[] = []
   const affectedFiles = new Set<string>()
   for (const msg of after) {
+    // A copied transcript retains its evidence, not the source's file ownership.
+    if (msg.info.copySources !== undefined) continue
+    afterMessageIDs.add(msg.info.id)
     let end: string | undefined
     for (const part of msg.parts) {
       if (part.type === "step-start") end = undefined

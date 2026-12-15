@@ -2062,12 +2062,19 @@ export const SessionRoutes = lazy(() =>
       "/:sessionID/diff",
       describeRoute({
         summary: "Get message diff",
-        description: "Get the file changes (diff) that resulted from a specific user message in the session.",
+        description: "Read the saved session comparison. With messageID, compare recorded steps for that input or assistant message, excluding inherited execution history.",
         operationId: "session.diff",
         responses: {
           200: {
             description: "Successfully retrieved diff",
             content: { "application/json": { schema: resolver(Snapshot.FileDiff.array()) } },
+          },
+          404: namedErrorResponse("Session or message not found", "NotFoundError"),
+          500: {
+            description: "Recorded snapshot comparison failed",
+            content: {
+              "application/json": { schema: resolver(z.union([Snapshot.SnapshotIntegrityError.Schema, NamedError.Unknown.Schema])) },
+            },
           },
         },
       }),

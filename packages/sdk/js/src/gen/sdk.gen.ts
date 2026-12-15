@@ -518,6 +518,7 @@ import type {
   SessionDeleteMessageErrors,
   SessionDeleteMessageResponses,
   SessionDeleteResponses,
+  SessionDiffErrors,
   SessionDiffResponses,
   SessionEventsResponse,
   SessionEventsResponses,
@@ -13404,7 +13405,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Get message diff
    *
-   * Get the file changes (diff) that resulted from a specific user message in the session.
+   * Read the saved session comparison. With messageID, compare recorded steps for that input or assistant message, excluding inherited execution history.
    */
   public diff<ThrowOnError extends boolean = false>(
     parameters: {
@@ -13426,7 +13427,7 @@ export class Session4 extends HeyApiClient {
         },
       ],
     )
-    return (options?.client ?? this.client).get<SessionDiffResponses, unknown, ThrowOnError>({
+    return (options?.client ?? this.client).get<SessionDiffResponses, SessionDiffErrors, ThrowOnError>({
       url: "/session/{sessionID}/diff",
       ...options,
       ...params,

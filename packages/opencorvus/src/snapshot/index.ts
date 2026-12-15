@@ -304,133 +304,87 @@ export namespace Snapshot {
   export type FileDiff = _FileDiffType
   export async function diffFull(from: string, to: string): Promise<SavedSnapshotFileDiff[]> {
     const git = gitdir()
-    await ensureGitDir(git)
-    const result: SavedSnapshotFileDiff[] = []
-    const status = new Map<string, "added" | "deleted" | "modified">()
-
-    const statuses = await gitText(
+    const project = currentProject()
+    // The raw records carry both object identities and modes. Comparing saved
+    // trees needs neither a working index nor a separate tree walk per side.
+    const output = await gitText(
       runGit(
         [
-          "-c",
-          `core.autocrlf=${coreAutocrlf}`,
-          "-c",
-          `core.safecrlf=${coreSafecrlf}`,
-          "-c",
-          `core.symlinks=${coreSymlinks}`,
-          "-c",
-          "core.quotepath=false",
-          "--git-dir",
-          git,
-          "--work-tree",
-          currentProject().worktree,
-          "diff",
-          "--no-ext-diff",
-          "--name-status",
-          "-z",
-          "--no-renames",
-          from,
-          to,
-          "--",
-          ".",
+          "-c", "diff.relative=false", "--git-dir", git, "--work-tree", project.worktree,
+          "diff", "--no-ext-diff", "--no-renames", "--no-abbrev", "--raw", "--numstat", "-z",
+          from, to, "--", ".",
         ],
-        { cwd: currentProject().directory, timeoutProfile: "default" },
+        { cwd: project.directory, timeoutProfile: "default" },
       ),
-      "diffFull name-status",
+      "snapshot comparison",
     )
-
-    const statusFields = statuses.split("\0")
-    for (let index = 0; index + 1 < statusFields.length; index += 2) {
-      const code = statusFields[index]?.[0]
-      const file = statusFields[index + 1]
-      if (!file) continue
-      if (code === "A") status.set(file, "added")
-      if (code === "D") status.set(file, "deleted")
-      if (code === "M" || code === "T") status.set(file, "modified")
-    }
-
-    const numstat = await gitText(
-      runGit(
-        [
-          "-c",
-          `core.autocrlf=${coreAutocrlf}`,
-          "-c",
-          `core.safecrlf=${coreSafecrlf}`,
-          "-c",
-          `core.symlinks=${coreSymlinks}`,
-          "-c",
-          "core.quotepath=false",
-          "--git-dir",
-          git,
-          "--work-tree",
-          currentProject().worktree,
-          "diff",
-          "--no-ext-diff",
-          "--no-renames",
-          "--numstat",
-          "-z",
-          from,
-          to,
-          "--",
-          ".",
-        ],
-        { cwd: currentProject().directory, timeoutProfile: "default" },
-      ),
-      "diffFull numstat",
-    )
-    const textFiles: string[] = []
-    const rows: Array<{ additions: string; deletions: string; file: string; isBinaryFile: boolean }> = []
-    for (const entry of numstat.split("\0")) {
-      const firstTab = entry.indexOf("\t")
-      const secondTab = entry.indexOf("\t", firstTab + 1)
-      if (firstTab < 1 || secondTab <= firstTab + 1 || secondTab === entry.length - 1) continue
-      const additions = entry.slice(0, firstTab)
-      const deletions = entry.slice(firstTab + 1, secondTab)
-      const file = entry.slice(secondTab + 1)
-      const isBinaryFile = additions === "-" && deletions === "-"
-      rows.push({ additions, deletions, file, isBinaryFile })
-      if (!isBinaryFile) textFiles.push(file)
-    }
-
-    const [fromObjects, toObjects] = await Promise.all([
-      treeObjects(git, from, textFiles),
-      treeObjects(git, to, textFiles),
-    ])
+    const invalid = () => new SnapshotIntegrityError({
+      message: "Git returned inconsistent paths, objects or line counts for the saved trees.",
+      operation: "snapshot comparison",
+      cwd: project.directory,
+      worktree: project.worktree,
+      gitDir: git,
+    })
+    // With renames disabled, Git emits one header/path pair per change,
+    // followed by one numstat record per change in the same diff queue.
+    const fields = output.split("\0")
+    if (fields.pop() !== "" || fields.length % 3 !== 0) throw invalid()
+    const count = fields.length / 3
     const objectIDs = new Set<string>()
-    for (const row of rows) {
-      if (row.isBinaryFile) continue
-      const beforeObject = fromObjects.get(row.file)
-      const afterObject = toObjects.get(row.file)
-      if (beforeObject) objectIDs.add(beforeObject.id)
-      if (afterObject) objectIDs.add(afterObject.id)
+    const rows: Array<{
+      file: string
+      before?: TreeEntry
+      after?: TreeEntry
+      status: "added" | "deleted" | "modified"
+      additions: number
+      deletions: number
+      binary: boolean
+    }> = []
+    for (let i = 0; i < count; i++) {
+      const header = fields[2 * i]!
+      const file = fields[2 * i + 1]!
+      const stat = fields[2 * count + i]!
+      const [left, right, beforeID, afterID, code] = header.slice(1).split(" ")
+      const firstTab = stat.indexOf("\t")
+      const secondTab = stat.indexOf("\t", firstTab + 1)
+      if (
+        !header.startsWith(":") || !left || !right || !beforeID || !afterID || !file ||
+        firstTab < 1 || secondTab <= firstTab + 1 || stat.slice(secondTab + 1) !== file
+      ) throw invalid()
+      const status = code === "A" ? "added" : code === "D" ? "deleted" : code === "M" || code === "T" ? "modified" : undefined
+      if (!status) throw invalid()
+      const binary = stat.startsWith("-\t-\t")
+      const additions = binary ? 0 : Number(stat.slice(0, firstTab))
+      const deletions = binary ? 0 : Number(stat.slice(firstTab + 1, secondTab))
+      if (!Number.isSafeInteger(additions) || additions < 0 || !Number.isSafeInteger(deletions) || deletions < 0) {
+        throw invalid()
+      }
+      const before = !binary && left !== "000000" && left !== "160000" ? { id: beforeID, mode: left } : undefined
+      const after = !binary && right !== "000000" && right !== "160000" ? { id: afterID, mode: right } : undefined
+      if (before) objectIDs.add(before.id)
+      if (after) objectIDs.add(after.id)
+      rows.push({ file, before, after, status, additions, deletions, binary })
     }
-    const objectText = await catFileBatch(git, [...objectIDs])
 
-    for (const row of rows) {
-      const beforeObject = fromObjects.get(row.file)
-      const afterObject = toObjects.get(row.file)
-      const before = beforeObject && objectText.get(beforeObject.id)
-      const after = afterObject && objectText.get(afterObject.id)
-      const beforeText = before?.isText && beforeObject?.mode.startsWith("100")
-      const afterText = after?.isText && afterObject?.mode.startsWith("100")
-      const physicalStatus = status.get(row.file)
-      const verifiedSides =
-        (physicalStatus === "added" && !beforeObject && afterText) ||
-        (physicalStatus === "deleted" && beforeText && !afterObject) ||
-        (physicalStatus === "modified" && beforeText && afterText)
-      const added = row.isBinaryFile ? 0 : Number(row.additions)
-      const deleted = row.isBinaryFile ? 0 : Number(row.deletions)
-      const verifiedCounts = Number.isSafeInteger(added) && added >= 0 && Number.isSafeInteger(deleted) && deleted >= 0
-      result.push({
+    const objects = await catFileBatch(git, [...objectIDs])
+    return rows.map<SavedSnapshotFileDiff>((row) => {
+      const before = row.before && objects.get(row.before.id)
+      const after = row.after && objects.get(row.after.id)
+      const beforeText = before?.isText && row.before?.mode.startsWith("100")
+      const afterText = after?.isText && row.after?.mode.startsWith("100")
+      const verified = (row.status === "added" && !row.before && afterText) ||
+        (row.status === "deleted" && beforeText && !row.after) ||
+        (row.status === "modified" && beforeText && afterText)
+      return {
         file: row.file,
         before: before?.text ?? "",
         after: after?.text ?? "",
-        additions: Number.isFinite(added) ? added : 0,
-        deletions: Number.isFinite(deleted) ? deleted : 0,
-        status: physicalStatus ?? "modified",
-        comparisonKind: row.isBinaryFile ? "binary" : verifiedSides && verifiedCounts ? "text" : "unknown",
-      })
-    }
-    return result
+        additions: row.additions,
+        deletions: row.deletions,
+        status: row.status,
+        comparisonKind: row.binary ? "binary" : verified ? "text" : "unknown",
+      }
+    })
   }
 
   function gitdir() {

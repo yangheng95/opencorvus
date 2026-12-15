@@ -112196,7 +112196,7 @@
     },
     "/session/{sessionID}/diff": {
       "get": {
-        "description": "Get the file changes (diff) that resulted from a specific user message in the session.",
+        "description": "Read the saved session comparison. With messageID, compare recorded steps for that input or assistant message, excluding inherited execution history.",
         "operationId": "session.diff",
         "parameters": [
           {
@@ -112240,6 +112240,50 @@
               }
             },
             "description": "Successfully retrieved diff"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "name": {
+                      "const": "NotFoundError",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Session or message not found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SnapshotIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnknownError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Recorded snapshot comparison failed"
           }
         },
         "summary": "Get message diff",

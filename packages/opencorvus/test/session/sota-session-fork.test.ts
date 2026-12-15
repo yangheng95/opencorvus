@@ -22,6 +22,7 @@ import { SESSION_FORKED_CONTROL_KIND } from "../../src/session/fork-lineage"
 import type { Message } from "../../src/session/message"
 import { SessionObservationMicroCompactor } from "../../src/session/observation-micro-compaction"
 import { SessionRewind } from "../../src/session/rewind"
+import { SessionSummary } from "../../src/session/summary"
 import { SessionRuntimeContext } from "../../src/session/runtime-context"
 import { SessionTable } from "../../src/session/session.sql"
 import { TodoStore } from "../../src/session/todo-store"
@@ -144,6 +145,95 @@ function makeAssistantMessage(
 }
 
 describe("SOTA Session Fork contracts", () => {
+  test("copied snapshots remain visible while rewind and comparison use the child's own changes", async () => {
+    await using project = await memoryProject("snapshot-ownership")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "Original" })
+      const shared = path.join(project.path, "shared.txt")
+      const own = path.join(project.path, "own.txt")
+      const first = makeUserMessage(source.id, "original input", 100)
+      const response = makeAssistantMessage(source.id, first.info.id, "", { created: 200 })
+      await Session.persistMessage(first)
+      await writeFile(shared, "initial")
+      const before = await Snapshot.trackRequired()
+      await writeFile(shared, "source")
+      const [finish, patch] = await snapshotStep(source.id, response.info.id, before)
+      await Session.persistMessage({ info: response.info, parts: [finish, patch] })
+      const original = await Session.messages({ sessionID: source.id })
+
+      const { id: sessionID } = await Session.fork({ sessionID: source.id })
+      const history = await Session.messages({ sessionID })
+      expect(history[1]!.info.copySources).toEqual([])
+      expect(history[1]!.parts.map(part => part.type)).toEqual(["step-finish", "patch"])
+      const input = { sessionID, targetMessageID: history[0]!.info.id, applyFiles: true }
+      const local = makeUserMessage(sessionID, "continue", 300)
+      const answer = makeAssistantMessage(sessionID, local.info.id, "changed", { created: 400 })
+      await Session.persistMessage(local)
+      await writeFile(own, "mine")
+      const step = await snapshotStep(sessionID, answer.info.id, finish.snapshot!)
+      answer.parts.push(...step)
+      await Session.persistMessage(answer)
+      await writeFile(shared, "child")
+      try {
+        await FileCheckpoints.record({
+          sessionID, messageID: answer.info.id, tool: "edit",
+          files: [{ filePath: shared, existedBefore: true, beforeBytes: Buffer.from("source"), afterBytes: Buffer.from("child") }],
+        })
+        expect(await SessionRewind.rewindAndFork(input)).toMatchObject({
+          messagesAfterTarget: 3, patchCount: 1, checkpointCount: 1, filesReverted: true,
+          affectedFiles: [shared, "own.txt"].sort(),
+        })
+        expect(await readFile(shared, "utf8")).toBe("source")
+        expect(SessionSummary.snapshotRangeForSession(sessionID)).toEqual({ from: finish.snapshot, to: step[0].snapshot })
+        expect(await Session.messages({ sessionID: source.id })).toEqual(original)
+        expect(await SessionRewind.preview(source.id, first.info.id)).toMatchObject({ patchCount: 1, affectedFiles: ["shared.txt"] })
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 120_000)
+
+  test("message diff follows accepted inputs across interleaved snapshots and preserves the saved session comparison", async () => {
+    await using project = await memoryProject("snapshot-inputs")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Diff by input" })
+      const initial = await Snapshot.trackRequired()
+      const user = async (text: string, time: number) => {
+        const message = makeUserMessage(sessionID, text, time)
+        await Session.persistMessage(message)
+        return message.info.id
+      }
+      const change = async (before: string, file: string, created: number, parentID: string, acceptedInputMessageIDs?: string[]) => {
+        const reply = makeAssistantMessage(sessionID, parentID, file, { created, acceptedInputMessageIDs })
+        await writeFile(path.join(project.path, file), file)
+        const [finish, patch] = await snapshotStep(sessionID, reply.info.id, before)
+        reply.parts.push(finish, patch)
+        await Session.persistMessage(reply)
+        return { snapshot: finish.snapshot!, messageID: reply.info.id }
+      }
+      const first = await user("first input", 100)
+      const one = await change(initial, "one.txt", 200, first)
+      const middle = await user("second input", 300)
+      const two = await change(one.snapshot, "two.txt", 400, middle)
+      const correction = await user("add another file", 500)
+      const three = await change(two.snapshot, "three.txt", 600, correction, [first, correction])
+      const idle = await user("read only", 700)
+      const total = await Snapshot.diffFull(initial, three.snapshot)
+      await SessionSummary.writeDiff(sessionID, total)
+      const files = async (messageID: string) => (await SessionSummary.diff({ sessionID, messageID })).map(change => change.file)
+      expect(await files(first)).toEqual(["one.txt", "three.txt"])
+      expect(await files(middle)).toEqual(["two.txt"])
+      expect(await files(correction)).toEqual(["three.txt"])
+      expect(await files(one.messageID)).toEqual(["one.txt"])
+      expect(await files(idle)).toEqual([])
+      const other = await Session.create({ kind: "assistant", title: "Other session" })
+      const foreign = makeUserMessage(other.id, "another input")
+      await Session.persistMessage(foreign)
+      await expect(files(foreign.info.id)).rejects.toMatchObject({ name: "NotFoundError" })
+      expect(await SessionSummary.diff({ sessionID })).toEqual(total)
+    } })
+  }, 150_000)
+
   test("combined rewind preserves the workspace when the fork boundary is incomplete", async () => {
     await using project = await memoryProject("rewind-incomplete")
     await Instance.provide({ directory: project.path, fn: async () => {

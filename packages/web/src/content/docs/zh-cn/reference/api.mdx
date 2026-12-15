@@ -208,7 +208,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/context` | Inspect session context diagnostics 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.context` |
 | GET | `/session/{sessionID}/conversation` | Hydrate session conversation state 错误: `LogFileNotFoundError`, `NotFoundError`. | `session.conversation` |
 | GET | `/session/{sessionID}/conversation/history` | Page older session conversation transcript 错误: `LogFileNotFoundError`, `NotFoundError`. | `session.conversation.history` |
-| GET | `/session/{sessionID}/diff` | Get message diff | `session.diff` |
+| GET | `/session/{sessionID}/diff` | Get message diff 错误: `NotFoundError`, `SnapshotIntegrityError`, `UnknownError`. | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session 请求体: `isolation`, `messageID`, `purpose`, `settledOnly`, `throughMessageID`, `title`; 错误: `BadRequestError`, `IncompleteSessionForkError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
 | GET | `/session/{sessionID}/forks` | List session forks 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.forks` |

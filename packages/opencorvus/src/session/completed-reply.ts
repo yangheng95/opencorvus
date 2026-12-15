@@ -6,7 +6,7 @@ import { Database, and, desc, eq, sql, type SQL } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { timelineOrderKey } from "@/timeline/order"
 
-function completedAssistantForInput(input: { data: SQL; userMessageID: SQL }): SQL {
+export function assistantAcceptsInputSql(input: { data: SQL; userMessageID: SQL }): SQL {
   return sql`(
     json_extract(${input.data},'$.role')='assistant'
     AND (
@@ -16,6 +16,12 @@ function completedAssistantForInput(input: { data: SQL; userMessageID: SQL }): S
         WHERE reply_input.type='text' AND reply_input.value=${input.userMessageID}
       ))
     )
+  )`
+}
+
+function completedAssistantForInput(input: { data: SQL; userMessageID: SQL }): SQL {
+  return sql`(
+    ${assistantAcceptsInputSql(input)}
     AND json_extract(${input.data},'$.time.completed') IS NOT NULL
     AND coalesce(json_extract(${input.data},'$.summary'),0)<>1
   )`

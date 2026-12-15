@@ -888,10 +888,7 @@ export namespace SessionLoop {
               { promptGenerationOwner: stepInput.abort },
             )
             if (stepInput.step === 1) {
-              await SessionSummary.summarize({
-                sessionID: stepInput.sessionID,
-                messageID: stepInput.lastUser.id,
-              })
+              await SessionSummary.summarize({ sessionID: stepInput.sessionID })
             }
           }
 

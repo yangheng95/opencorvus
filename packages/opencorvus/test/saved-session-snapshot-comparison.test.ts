@@ -19,21 +19,32 @@ test("saved Git trees establish both sides of text and binary comparisons", asyn
       const addedText = "\uFEFFFirst line.\nSecond line.\n"
       const originalText = "Last saved line.\n"
       const modifiedText = "Previously present.\n"
+      await fs.appendFile(path.join(directory.path, ".gitattributes"), "\nforced.dat binary\n")
       await Promise.all([write("was-empty.txt", ""), write("removed.txt", originalText)])
       const before = await Snapshot.trackRequired()
       await Promise.all([
         write(textPath, addedText),
+        write("  copy [x].txt", originalText),
+        write("forced.dat", addedText),
         write("empty.txt", ""),
         write("binary.dat", Uint8Array.of(83, 0, 1, 255)),
         write("was-empty.txt", modifiedText),
         fs.unlink(path.join(directory.path, "removed.txt")),
       ])
       const after = await Snapshot.trackRequired()
+      await write(textPath, "Changed after the saved comparison.\n")
+      expect(await Snapshot.diffFull(before, before)).toEqual([])
       const changes = await Snapshot.diffFull(before, after)
 
       expect(Object.fromEntries(changes.map(({ file, ...comparison }) => [file, comparison]))).toEqual({
         [textPath]: {
           before: "", after: addedText, additions: 2, deletions: 0, status: "added", comparisonKind: "text",
+        },
+        "  copy [x].txt": {
+          before: "", after: originalText, additions: 1, deletions: 0, status: "added", comparisonKind: "text",
+        },
+        "forced.dat": {
+          before: "", after: "", additions: 0, deletions: 0, status: "added", comparisonKind: "binary",
         },
         "was-empty.txt": {
           before: "", after: modifiedText, additions: 1, deletions: 0, status: "modified", comparisonKind: "text",

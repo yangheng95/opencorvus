@@ -2366,10 +2366,7 @@ export namespace SessionProcessor {
               }
 
               if (await publishSnapshotPatch()) {
-                await SessionSummary.summarize({
-                  sessionID: input.sessionID,
-                  messageID: input.assistantMessage.parentID,
-                })
+                await SessionSummary.summarize({ sessionID: input.sessionID })
               }
               }
           } catch (e: any) {

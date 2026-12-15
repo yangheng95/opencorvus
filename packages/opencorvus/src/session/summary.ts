@@ -3,7 +3,8 @@ import z from "zod"
 import { Log } from "@/util/log"
 import { Session } from "."
 
-import { Message } from "./message"
+import { assistantAcceptsInputSql } from "./completed-reply"
+import { MessageStore } from "./message-store"
 import { Identifier } from "@/id/id"
 import { Snapshot } from "@/snapshot"
 import { SavedSnapshotFileDiff } from "@/snapshot/types"
@@ -90,63 +91,81 @@ export namespace SessionSummary {
     return { stored: true }
   }
 
-  /**
-   * Resolve the earliest `step-start`/`patch` snapshot hash and latest
-   * `step-finish` snapshot hash for a session directly from SQLite without
-   * hydrating full Message and ToolPart outputs into memory.
-   */
+  // A copy can carry the full text and patch evidence of another Session,
+  // including a copySources array with no readable Parts.
+  function snapshotRows(sessionID: string) {
+    return sql`
+      SELECT m.id AS messageID, json_extract(p.data, '$.type') AS kind,
+        CASE
+          WHEN json_extract(p.data, '$.type') = 'step-start' AND json_type(p.data, '$.snapshot') = 'text'
+            THEN NULLIF(json_extract(p.data, '$.snapshot'), '')
+          WHEN json_extract(p.data, '$.type') = 'patch' AND json_type(p.data, '$.hash') = 'text'
+            THEN NULLIF(json_extract(p.data, '$.hash'), '')
+        END AS baseline,
+        CASE WHEN json_extract(p.data, '$.type') = 'step-finish' AND json_type(p.data, '$.snapshot') = 'text'
+          THEN NULLIF(json_extract(p.data, '$.snapshot'), '')
+        END AS endpoint
+      FROM ${PartTable} p
+      JOIN ${MessageTable} m ON m.id = p.message_id
+      WHERE m.session_id = ${sessionID}
+        AND json_type(m.data, '$.copySources') IS NULL
+        AND json_extract(p.data, '$.type') IN ('step-start', 'patch', 'step-finish')
+    `
+  }
+
+  type SnapshotRow = { messageID: string; kind: string; baseline: string | null; endpoint: string | null }
+  const ascending = sql`ORDER BY m.time_created, m.id, p.time_created, p.id`
+
+  /** Only the two outer boundaries are needed for the saved session comparison. */
   export function snapshotRangeForSession(sessionID: string): { from?: string; to?: string } {
-    return Database.use((db) => {
-      const earliest = db.all<{ hash: string | null }>(sql`
-        SELECT COALESCE(
-          CASE WHEN json_extract(p.data, '$.type') = 'step-start' THEN NULLIF(json_extract(p.data, '$.snapshot'), '') END,
-          CASE WHEN json_extract(p.data, '$.type') = 'patch' THEN NULLIF(json_extract(p.data, '$.hash'), '') END
-        ) AS hash
-        FROM ${PartTable} p
-        JOIN ${MessageTable} m ON m.id = p.message_id
-        WHERE m.session_id = ${sessionID}
-          AND (
-            (json_extract(p.data, '$.type') = 'step-start' AND json_type(p.data, '$.snapshot') = 'text' AND length(json_extract(p.data, '$.snapshot')) > 0)
-            OR
-            (json_extract(p.data, '$.type') = 'patch' AND json_type(p.data, '$.hash') = 'text' AND length(json_extract(p.data, '$.hash')) > 0)
-          )
-        ORDER BY m.time_created ASC, m.id ASC, p.time_created ASC, p.id ASC
-        LIMIT 1
-      `)[0]
-      const latest = db.all<{ hash: string | null }>(sql`
-        SELECT json_extract(p.data, '$.snapshot') AS hash
-        FROM ${PartTable} p
-        JOIN ${MessageTable} m ON m.id = p.message_id
-        WHERE m.session_id = ${sessionID}
-          AND json_extract(p.data, '$.type') = 'step-finish'
-          AND json_type(p.data, '$.snapshot') = 'text'
-          AND length(json_extract(p.data, '$.snapshot')) > 0
+    const rows = snapshotRows(sessionID)
+    return Database.transaction(db => {
+      const from = db.all<SnapshotRow>(sql`${rows} AND baseline IS NOT NULL ${ascending} LIMIT 1`)[0]?.baseline
+      const to = db.all<SnapshotRow>(sql`
+        ${rows} AND endpoint IS NOT NULL
         ORDER BY m.time_created DESC, m.id DESC, p.time_created DESC, p.id DESC
         LIMIT 1
-      `)[0]
-      return {
-        ...(earliest?.hash ? { from: earliest.hash } : {}),
-        ...(latest?.hash ? { to: latest.hash } : {}),
-      }
+      `)[0]?.endpoint
+      return { ...(from && { from }), ...(to && { to }) }
     })
   }
 
-  export const summarize = fn(
-    z.object({
-      sessionID: z.string(),
-      messageID: z.string(),
-    }),
-    async (input) => {
-      await summarizeSession({ sessionID: input.sessionID })
-    },
-  )
+  async function messageDiff(sessionID: string, messageID: string) {
+    const rows = Database.transaction(db => {
+      const target = MessageStore.info({ sessionID, messageID })
+      const matches = target.role === "assistant"
+        ? sql`m.id = ${messageID}`
+        : assistantAcceptsInputSql({ data: sql`m.data`, userMessageID: sql`${messageID}` })
+      return db.all<SnapshotRow>(sql`${snapshotRows(sessionID)} AND ${matches} ${ascending}`)
+    })
 
-  async function summarizeSession(input: { sessionID: string }) {
+    // A step can persist its baseline patch after its finish. Never pair
+    // endpoints across steps, or span an intervening independent edit.
+    const ranges: { from: string; to: string }[] = []
+    let step: SnapshotRow | undefined
+    for (const row of rows) {
+      if (!step || step.messageID !== row.messageID || row.kind === "step-start") step = row
+      step.baseline ??= row.baseline
+      step.endpoint ??= row.endpoint
+      if (!step.baseline || !step.endpoint) continue
+      const prior = ranges.at(-1)
+      if (prior?.to === step.baseline) prior.to = step.endpoint
+      else ranges.push({ from: step.baseline, to: step.endpoint })
+      step = undefined
+    }
+    const changes: SavedSnapshotFileDiff[] = []
+    for (const { from, to } of ranges) {
+      for (const change of await Snapshot.diffFull(from, to)) changes.push(change)
+    }
+    return changes
+  }
+
+  export async function summarize(input: { sessionID: string }) {
     const range = snapshotRangeForSession(input.sessionID)
     const diffs =
       range.from && range.to
         ? await Snapshot.diffFull(range.from, range.to).catch((err) => {
-            log.warn("computeDiff failed; refusing to persist session summary from invalid snapshot state", {
+            log.warn("Session comparison failed for the recorded snapshots", {
               sessionID: input.sessionID,
               error: err,
             })
@@ -178,37 +197,6 @@ export namespace SessionSummary {
       sessionID: Identifier.schema("session"),
       messageID: Identifier.schema("message").optional(),
     }),
-    (input) => readDiff(input.sessionID),
+    (input) => input.messageID ? messageDiff(input.sessionID, input.messageID) : readDiff(input.sessionID),
   )
-
-  export async function computeDiff(input: { messages: Message.WithParts[] }) {
-    let from: string | undefined
-    let to: string | undefined
-
-    // scan assistant messages to find earliest from and latest to
-    // snapshot
-    for (const item of input.messages) {
-      if (!from) {
-        for (const part of item.parts) {
-          if (part.type === "step-start" && part.snapshot) {
-            from = part.snapshot
-            break
-          }
-          if (part.type === "patch" && part.hash) {
-            from = part.hash
-            break
-          }
-        }
-      }
-
-      for (const part of item.parts) {
-        if (part.type === "step-finish" && part.snapshot) {
-          to = part.snapshot
-        }
-      }
-    }
-
-    if (from && to) return Snapshot.diffFull(from, to)
-    return []
-  }
 }
