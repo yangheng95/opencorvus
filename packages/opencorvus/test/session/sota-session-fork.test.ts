@@ -26,6 +26,7 @@ import { SessionTable } from "../../src/session/session.sql"
 import { TodoStore } from "../../src/session/todo-store"
 import { ToolContextPruning } from "../../src/session/tool-context-pruning"
 import { Snapshot } from "../../src/snapshot"
+import { snapshotStep } from "../fixture/snapshot-step"
 import { Database, eq } from "../../src/storage/db"
 import { EngineService } from "../../src/task-api"
 import { Tool } from "../../src/tool/tool"
@@ -355,7 +356,6 @@ describe("SOTA Session Fork contracts", () => {
 
           const baseHash = await Snapshot.trackRequired()
           await writeFile(trackedFile, "turn-2\n", "utf8")
-          const patch2 = await Snapshot.patch(baseHash)
 
           const u2 = makeUserMessage(source.id, "Turn 2 prompt", 2_000, "msg_aaaa_client_turn2")
           await Session.persistMessage(u2)
@@ -363,14 +363,6 @@ describe("SOTA Session Fork contracts", () => {
             created: 2_100,
             completed: 2_200,
             extraParts: (messageID) => [
-              {
-                type: "patch",
-                id: Identifier.ascending("part"),
-                messageID,
-                sessionID: source.id,
-                hash: patch2.hash,
-                files: patch2.files,
-              } as Message.Part,
               {
                 type: "tool",
                 id: Identifier.ascending("part"),
@@ -394,6 +386,7 @@ describe("SOTA Session Fork contracts", () => {
               } as Message.Part,
             ],
           })
+          a2.parts.push(...(await snapshotStep(source.id, a2.info.id, baseHash)))
           await Session.persistMessage(a2)
           await TodoStore.update({
             sessionID: source.id,

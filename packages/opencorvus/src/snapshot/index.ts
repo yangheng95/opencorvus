@@ -12,6 +12,7 @@ import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { hostGit as runGit, gitProcessArgs, type GitOptions, type GitResult } from "../util/git"
 import { stageGitSourceEntries } from "../util/git-source-stage"
 import { Process } from "../util/process"
+import { hasPlainParents } from "./rewind-target"
 import {
   EMPTY_TREE_HASH as _EMPTY_TREE_HASH,
   EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT as _EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT,
@@ -184,32 +185,68 @@ export namespace Snapshot {
     await revert([p])
   }
 
-  export async function revert(patches: Patch[]) {
-    const seen = new Set<string>()
+  export type StepPatch = Patch & { after?: string }
+  type TreeEntry = { id: string; mode: string }
+  type Change = {
+    file: string
+    hash: string
+    before?: TreeEntry
+    after?: TreeEntry
+    continuous: boolean
+  }
+
+  function sameEntry(left?: TreeEntry, right?: TreeEntry) {
+    return left?.id === right?.id && left?.mode === right?.mode
+  }
+
+  export async function revert(patches: StepPatch[], mode: "exact" | "if-unchanged" = "exact") {
     const git = gitdir()
     await ensureGitDir(git)
+    const changes = new Map<string, Change>()
+    // Resolve all recorded trees before the first checkout. Only changed paths
+    // have to connect across steps, unrelated changes elsewhere are irrelevant.
     for (const item of patches.map(normalizePatchEvidence)) {
-      const relative = item.files.filter((file) => {
+      const before = await treeObjects(git, item.hash, item.files)
+      const end = mode === "if-unchanged" && item.after
+      const after = end ? await treeObjects(git, end, item.files) : undefined
+      for (const file of new Set(item.files)) {
         const key = process.platform === "win32" ? file.toLowerCase() : file
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      if (relative.length === 0) continue
-      const present = await snapshotPaths(git, item.hash, relative)
-      const checkout = relative.filter((file) => present.has(file))
-      const remove = relative.filter((file) => !present.has(file))
-
-      if (checkout.length > 0) {
-        log.info("reverting files", { count: checkout.length, hash: item.hash })
-        await checkoutSnapshotPaths(git, item.hash, checkout)
-      }
-      for (const file of remove) {
-        const target = path.join(currentProject().worktree, file)
-        log.info("file did not exist in snapshot, deleting", { file: target })
-        await removeSnapshotAbsentFile(target)
+        const first = before.get(file)
+        const last = after?.get(file)
+        const prior = changes.get(key)
+        const known = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
+        if (prior) {
+          prior.continuous &&= known && sameEntry(prior.after, first)
+          prior.after = last
+        } else {
+          changes.set(key, { file, hash: item.hash, before: first, after: last, continuous: known })
+        }
       }
     }
+
+    const revertedFiles: string[] = []
+    const skippedFiles: string[] = []
+    for (const batch of chunks([...changes.values()])) {
+      const live = mode === "if-unchanged" ? await worktreeEntries(git, batch) : undefined
+      const eligible = batch.filter(({ file, before, after, continuous }) => {
+        if (live) {
+          const current = live.get(file)
+          if (current !== null && sameEntry(current, before)) return false
+          if (!continuous || current === null || !sameEntry(current, after)) {
+            skippedFiles.push(file)
+            return false
+          }
+        }
+        return true
+      })
+      for (const [hash, group] of Map.groupBy(eligible, change => change.before ? change.hash : undefined)) {
+        const files = group.map(change => change.file)
+        if (hash) await checkoutSnapshotPaths(git, hash, files)
+        else for (const file of files) await removeSnapshotAbsentFile(path.join(currentProject().worktree, file))
+        revertedFiles.push(...files)
+      }
+    }
+    return { revertedFiles, skippedFiles }
   }
 
   export async function diff(hash: string) {
@@ -528,32 +565,65 @@ export namespace Snapshot {
     return relative.split(path.sep).join("/")
   }
 
-  async function snapshotPaths(git: string, hash: string, files: string[]) {
-    return new Set((await treeObjects(git, hash, files)).keys())
+  // Missing paths have no entry. Null denotes a path that cannot be compared
+  // safely, including a replacement link anywhere below the worktree root.
+  async function worktreeEntries(git: string, changes: Change[]) {
+    const root = currentProject().worktree
+    const entries = new Map<string, TreeEntry | null>()
+    const files: string[] = []
+    const directories = new Set<string>()
+    for (const { file } of changes) {
+      const absolute = path.join(root, file)
+      if (!(await hasPlainParents(absolute, directories))) {
+        entries.set(file, null)
+        continue
+      }
+      const stat = await fs.lstat(absolute).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error
+      })
+      if (!stat) continue
+      if (!stat.isFile()) {
+        entries.set(file, null)
+        continue
+      }
+      files.push(file)
+      entries.set(file, { id: "", mode: stat.mode & 0o100 ? "100755" : "100644" })
+    }
+    if (files.length) {
+      // Compare physical bytes, without rewriting them through a clean filter or
+      // storing the user's later edits in the snapshot repository.
+      const text = await gitText(
+        runGit(["--git-dir", git, "--work-tree", root, "hash-object", "--no-filters", "--", ...files],
+          { cwd: root, timeoutProfile: "default" }),
+        "snapshot compare worktree",
+      )
+      const ids = text.trim().split(/\r?\n/)
+      if (ids.length !== files.length) throw new Error("Incomplete snapshot worktree comparison")
+      for (const [index, file] of files.entries()) entries.get(file)!.id = ids[index]!
+    }
+    return entries
   }
 
   async function checkoutSnapshotPaths(git: string, hash: string, files: string[]) {
-    for (const chunk of chunks(files, 200)) {
-      await gitText(
-        runGit(
-          [
-            "-c",
-            `core.symlinks=${coreSymlinks}`,
-            "--literal-pathspecs",
-            "--git-dir",
-            git,
-            "--work-tree",
-            currentProject().worktree,
-            "checkout",
-            hash,
-            "--",
-            ...chunk,
-          ],
-          { cwd: currentProject().worktree, timeoutProfile: "default" },
-        ),
-        "snapshot checkout",
-      )
-    }
+    await gitText(
+      runGit(
+        [
+          "-c",
+          `core.symlinks=${coreSymlinks}`,
+          "--literal-pathspecs",
+          "--git-dir",
+          git,
+          "--work-tree",
+          currentProject().worktree,
+          "checkout",
+          hash,
+          "--",
+          ...files,
+        ],
+        { cwd: currentProject().worktree, timeoutProfile: "default" },
+      ),
+      "snapshot checkout",
+    )
   }
 
   async function removeSnapshotAbsentFile(file: string) {
@@ -566,9 +636,9 @@ export namespace Snapshot {
   }
 
   async function treeObjects(git: string, hash: string, files: string[]) {
-    const objects = new Map<string, { id: string; mode: string }>()
+    const objects = new Map<string, TreeEntry>()
     if (files.length === 0) return objects
-    for (const chunk of chunks(files, 200)) {
+    for (const chunk of chunks(files)) {
       const text = await gitText(
         runGit(
           [
@@ -674,10 +744,9 @@ export namespace Snapshot {
     }
   }
 
-  function chunks<T>(items: T[], size: number) {
-    const out: T[][] = []
-    for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
-    return out
+  function* chunks<T>(items: T[]) {
+    const size = 200
+    for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size)
   }
 
   async function add(git: string, indexFile?: string) {

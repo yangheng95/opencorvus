@@ -13,6 +13,7 @@ import { PersistentShellRegistry } from "../src/shell/persistent-shell"
 import { ProcessSupervisor } from "../src/shell/process-supervisor"
 import { Shell } from "../src/shell/shell"
 import { Snapshot } from "../src/snapshot"
+import { snapshotStep } from "./fixture/snapshot-step"
 import { writeScope } from "../src/tool/external-directory"
 import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -180,7 +181,6 @@ describe("Harness Round 3: full closure verification", () => {
         fn: async () => {
           const baseHash = await Snapshot.trackRequired()
           await writeFile(file, "v2\n", "utf8")
-          const patch = await Snapshot.patch(baseHash)
 
           const session = await Session.create({ kind: "assistant", title: "Rewind+Fork" })
           const m1 = await Session.updateMessage({
@@ -214,14 +214,8 @@ describe("Harness Round 3: full closure verification", () => {
             time: { created: 200 },
             finish: "stop",
           })
-          await Session.updatePart({
-            id: Identifier.ascending("part"),
-            sessionID: session.id,
-            messageID: m2.id,
-            type: "patch",
-            hash: patch.hash,
-            files: patch.files,
-          })
+          const step = await snapshotStep(session.id, m2.id, baseHash)
+          for (const part of step) await Session.updatePart(part)
           await Session.updateMessage({ ...m2, time: { created: 200, completed: 210 } })
 
           const result = await SessionRewind.rewindAndFork({

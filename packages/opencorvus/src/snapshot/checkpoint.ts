@@ -9,6 +9,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
+import { hasPlainParents } from "./rewind-target"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
@@ -214,6 +215,7 @@ async function checkpointsForMessages(
 }
 
 async function currentHash(filePath: string) {
+  if (!(await hasPlainParents(filePath))) return null
   const bytes = await smallRegularFile(filePath)
   return bytes && sha256(bytes)
 }
@@ -224,11 +226,13 @@ type PreparedChange = {
   replace?: { temp: string; key: string; revision: string }
 }
 
+type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
+
 async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
-  snapshot?: { paths: string[]; apply: () => Promise<void> },
-): Promise<{ revertedFiles: string[]; skippedFiles: string[] }> {
+  snapshot?: { paths: string[]; apply: () => Promise<RevertResult> },
+): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
   const changes = new Map<string, { first: FileCheckpointEntry; after?: string; continuous: boolean }>()
   // Stable ordering preserves manifest order within a millisecond, including moves in a single patch.
@@ -247,7 +251,6 @@ async function revertCheckpoints(
 
   const hasInstance = Boolean(ProjectInstanceContext.tryUse())
   const revert = async () => {
-    const revertedFiles: string[] = []
     const skippedFiles: string[] = []
     const prepared: PreparedChange[] = []
     try {
@@ -284,7 +287,9 @@ async function revertCheckpoints(
           }
         }
       }
-      await snapshot?.apply()
+      const result = await snapshot?.apply()
+      const revertedFiles = result?.revertedFiles ?? []
+      if (result) skippedFiles.push(...result.skippedFiles)
       for (const change of prepared) {
         const { filePath, after, replace } = change
         if ((await currentHash(filePath)) !== after) {

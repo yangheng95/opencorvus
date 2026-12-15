@@ -12,6 +12,7 @@ import { SessionContextDiagnostics } from "../src/session/context-diagnostics"
 import type { Message } from "../src/session/message"
 import { SessionRewind } from "../src/session/rewind"
 import { Snapshot } from "../src/snapshot"
+import { snapshotStep } from "./fixture/snapshot-step"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -271,8 +272,6 @@ describe("Harness Round 2: hardening and feature completeness", () => {
           const baseHash = await Snapshot.trackRequired()
 
           await writeFile(targetFile, "mutated-v2\n", "utf8")
-          const patch = await Snapshot.patch(baseHash)
-          expect(patch.files.length).toBeGreaterThan(0)
 
           const session = await Session.create({ kind: "assistant", title: "Rewind test" })
           const msg1 = await Session.updateMessage({
@@ -299,19 +298,14 @@ describe("Harness Round 2: hardening and feature completeness", () => {
             time: { created: 200 },
             finish: "stop",
           })
-          await Session.updatePart({
-            id: Identifier.ascending("part"),
-            sessionID: session.id,
-            messageID: msg2.id,
-            type: "patch",
-            hash: patch.hash,
-            files: patch.files,
-          })
+          const step = await snapshotStep(session.id, msg2.id, baseHash)
+          expect(step[1].files).toEqual(["notes.txt"])
+          for (const part of step) await Session.updatePart(part)
           await Session.updateMessage({ ...msg2, time: { created: 200, completed: 210 } })
 
           const plan = await SessionRewind.preview(session.id, msg1.id)
           expect(plan.patchCount).toBe(1)
-          expect(plan.affectedFiles).toEqual(patch.files.sort())
+          expect(plan.affectedFiles).toEqual(["notes.txt"])
 
           const applied = await SessionRewind.rewindFiles(session.id, msg1.id)
           expect(applied.applied).toBe(true)

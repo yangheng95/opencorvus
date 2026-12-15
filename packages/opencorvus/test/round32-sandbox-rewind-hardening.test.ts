@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Global } from "../src/global"
@@ -10,6 +10,7 @@ import { Sandbox } from "../src/sandbox"
 import { Session } from "../src/session"
 import { SessionRewind } from "../src/session/rewind"
 import { Snapshot } from "../src/snapshot"
+import { snapshotStep } from "./fixture/snapshot-step"
 import { FileCheckpoints } from "../src/snapshot/checkpoint"
 import { memoryProject } from "./fixture/memory"
 
@@ -115,6 +116,92 @@ describe("Round 32 sandbox and session rewind hardening", () => {
     } })
   }, 60_000)
 
+  test("SessionRewind restores continuous steps and reports later edits, gaps and unfinished steps", async () => {
+    await using project = await memoryProject("rewind-step-ownership")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Step ownership" })
+      const target = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user",
+        agent: "coding", model: { providerID: "test", modelID: "test" }, time: { created: 100 },
+      })
+      const messageID = Identifier.ascending("message")
+      await Session.updateMessage({
+        id: messageID, parentID: target.id, sessionID, role: "assistant", author: "coding",
+        agent: "coding", providerID: "test", modelID: "test", path: { cwd: project.path, root: project.path },
+        cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        time: { created: 200 }, finish: "stop",
+      })
+      const file = (name: string) => path.join(project.path, name)
+      const write = (name: string, text: string) => writeFile(file(name), text)
+      const save = async (before: string) => {
+        for (const part of await snapshotStep(sessionID, messageID, before)) await Session.updatePart(part)
+      }
+      for (const name of ["safe", "gap", "deleted"]) await write(name, "initial")
+      const first = await Snapshot.trackRequired()
+      for (const name of ["safe", "gap", "new"]) await write(name, "one")
+      await rm(file("deleted"))
+      await save(first)
+      await write("gap", "someone else")
+      const second = await Snapshot.trackRequired()
+      for (const name of ["safe", "gap"]) await write(name, "two")
+      await save(second)
+      await Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID, type: "step-start" })
+      await write("interrupted", "mine")
+      await Session.updatePart({
+        id: Identifier.ascending("part"), sessionID, messageID, type: "patch", hash: second, files: ["interrupted"],
+      })
+      await write("new", "later")
+      await write("deleted", "recreated")
+
+      const request = { sessionID, targetMessageID: target.id, applyFiles: true }
+      const skippedFiles = ["deleted", "gap", "interrupted", "new"]
+      expect(await SessionRewind.rewindAndFork(request)).toMatchObject({ filesReverted: true, skippedFiles })
+      expect(await SessionRewind.rewindAndFork(request)).toMatchObject({ filesReverted: false, skippedFiles })
+      expect(await Promise.all(["safe", ...skippedFiles].map(name => readFile(file(name), "utf8"))))
+        .toEqual(["initial", "recreated", "two", "mine", "later"])
+    } })
+  }, 120_000)
+
+  test("SessionRewind keeps a linked project's matching files and restores the original directory on retry", async () => {
+    await using project = await memoryProject("checkpoint-owner")
+    await using other = await memoryProject("checkpoint-neighbor")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = Identifier.ascending("session")
+      const dir = path.join(project.path, "files")
+      const original = path.join(project.path, "original")
+      const note = path.join(dir, "note")
+      const lost = path.join(dir, "sub", "removed")
+      const beforeBytes = Buffer.from("original")
+      const afterBytes = Buffer.from("same")
+      await mkdir(dir)
+      await writeFile(note, afterBytes)
+      await writeFile(path.join(other.path, "note"), afterBytes)
+      const saved = await FileCheckpoints.record({
+        sessionID, messageID: Identifier.ascending("message"), tool: "apply_patch",
+        files: [
+          { filePath: note, existedBefore: true, beforeBytes, afterBytes },
+          { filePath: lost, existedBefore: true, beforeBytes },
+        ],
+      })
+      await rename(dir, original)
+      await symlink(other.path, dir, process.platform === "win32" ? "junction" : "dir")
+      try {
+        expect(await FileCheckpoints.revert(sessionID, [saved!])).toEqual({
+          revertedFiles: [], skippedFiles: [note, lost].sort(),
+        })
+        expect(await readFile(path.join(other.path, "note"), "utf8")).toBe("same")
+      } finally {
+        await unlink(dir)
+        await rename(original, dir)
+      }
+      expect(await FileCheckpoints.revert(sessionID, [saved!])).toEqual({
+        revertedFiles: [note, lost].sort(), skippedFiles: [],
+      })
+      expect(await Promise.all([note, lost].map(file => readFile(file, "utf8")))).toEqual(["original", "original"])
+      await FileCheckpoints.clearSession(sessionID)
+    } })
+  }, 60_000)
+
   test("SessionRewind deduplicates worktree-relative Git patches against absolute FileCheckpoints when process.cwd() differs from worktree", async () => {
     const gitRepo = await mkdtemp(path.join(os.tmpdir(), "oc-r32-rewind-worktree-"))
     let sessionID: string | undefined
@@ -189,17 +276,10 @@ describe("Round 32 sandbox and session rewind hardening", () => {
             ],
           })
 
-          const patch = await Snapshot.patch(baseHash)
-          expect(patch.files).toEqual(["notes.txt"])
 
-          await Session.updatePart({
-            id: Identifier.ascending("part"),
-            sessionID: session.id,
-            messageID: msg2.id,
-            type: "patch",
-            hash: patch.hash,
-            files: patch.files,
-          })
+          const step = await snapshotStep(session.id, msg2.id, baseHash)
+          expect(step[1].files).toEqual(["notes.txt"])
+          for (const part of step) await Session.updatePart(part)
           await Session.updateMessage({ ...msg2, time: { created: 200, completed: 210 } })
 
           const [checkpoint] = await FileCheckpoints.list(session.id)
@@ -211,6 +291,16 @@ describe("Round 32 sandbox and session rewind hardening", () => {
           expect(await readFile(notesFile, "utf8")).toBe("v3-edit-mutation\n")
           expect(await readFile(ignoredFile, "utf8")).toBe("ignored-v2\n")
           await writeFile(blob, "ignored-v1\n")
+          const request = { sessionID: session.id, targetMessageID: msg1.id, applyFiles: true }
+          await writeFile(notesFile, "independent\n")
+          expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
+            affectedFiles: [ignoredFile, "notes.txt"].sort(),
+            skippedFiles: ["notes.txt"],
+            filesReverted: true,
+          })
+          expect(await readFile(notesFile, "utf8")).toBe("independent\n")
+          expect(await readFile(ignoredFile, "utf8")).toBe("ignored-v1\n")
+          await writeFile(notesFile, "v3-edit-mutation\n")
           const applied = await SessionRewind.rewindFiles(session.id, msg1.id)
           expect(applied.applied).toBe(true)
           // Git Snapshot.revert restored v1-git-baseline and FileCheckpoints must NOT overwrite it with v2-bash-mutation.

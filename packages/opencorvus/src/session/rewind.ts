@@ -29,7 +29,7 @@ interface SessionRewindPlan {
   patchCount: number
   checkpointCount: number
   affectedFiles: string[]
-  patches: Snapshot.Patch[]
+  patches: Snapshot.StepPatch[]
   checkpoints: FileCheckpointRecord[]
 }
 
@@ -49,21 +49,31 @@ function planRewindFromMessages(
 
   const after = ordered.slice(targetIndex + 1)
   const afterMessageIDs = new Set(after.map((msg) => msg.info.id))
-  const patches: Snapshot.Patch[] = []
+  const patches: Snapshot.StepPatch[] = []
   const affectedFiles = new Set<string>()
   for (const msg of after) {
+    let end: string | undefined
     for (const part of msg.parts) {
+      if (part.type === "step-start") end = undefined
+      if (part.type === "step-finish") end = part.snapshot
       if (part.type !== "patch") continue
-      patches.push({ hash: part.hash, files: [...part.files] })
+      patches.push({ hash: part.hash, files: part.files, after: end })
+      end = undefined
       for (const file of part.files) affectedFiles.add(file)
     }
   }
 
-  const matchedCheckpoints = checkpoints.filter((record) => afterMessageIDs.has(record.messageID))
-  for (const record of matchedCheckpoints) {
-    for (const file of record.files) {
-      affectedFiles.add(file.filePath)
-    }
+  const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
+  const covered = new Set([...affectedFiles].flatMap(file => normalizedPathKeys(file, worktree)))
+  const matched = checkpoints.filter(record => afterMessageIDs.has(record.messageID))
+  const uncovered = matched
+    .map(record => ({
+      ...record,
+      files: record.files.filter(file => !normalizedPathKeys(file.filePath, worktree).some(key => covered.has(key))),
+    }))
+    .filter(record => record.files.length > 0)
+  for (const record of uncovered) {
+    for (const file of record.files) affectedFiles.add(file.filePath)
   }
 
   return {
@@ -71,10 +81,10 @@ function planRewindFromMessages(
     targetMessageID,
     messagesAfterTarget: after.length,
     patchCount: patches.length,
-    checkpointCount: matchedCheckpoints.length,
+    checkpointCount: matched.length,
     affectedFiles: [...affectedFiles].sort(),
     patches,
-    checkpoints: matchedCheckpoints,
+    checkpoints: uncovered,
   }
 }
 
@@ -114,22 +124,16 @@ async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly s
 async function applyRewindPlan(plan: SessionRewindPlan): Promise<{ applied: boolean; skippedFiles: string[] }> {
   const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
   const paths = [...new Set(plan.patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
-  const covered = new Set(paths.flatMap(file => normalizedPathKeys(file, worktree)))
-  const checkpoints = plan.checkpoints
-    .map(record => ({
-      ...record,
-      files: record.files.filter(file => !normalizedPathKeys(file.filePath, worktree).some(key => covered.has(key))),
-    }))
-    .filter(record => record.files.length > 0)
   const snapshot = paths.length ? {
     paths,
     apply: async () => {
-      await Snapshot.revert(plan.patches)
-      await refreshRevertedFileTimes(plan.sessionID, paths)
+      const result = await Snapshot.revert(plan.patches, "if-unchanged")
+      await refreshRevertedFileTimes(plan.sessionID, result.revertedFiles.map(file => path.resolve(worktree, file)))
+      return result
     },
   } : undefined
-  const { revertedFiles, skippedFiles } = await FileCheckpoints.revert(plan.sessionID, checkpoints, snapshot)
-  return { applied: paths.length > 0 || revertedFiles.length > 0, skippedFiles }
+  const { revertedFiles, skippedFiles } = await FileCheckpoints.revert(plan.sessionID, plan.checkpoints, snapshot)
+  return { applied: revertedFiles.length > 0, skippedFiles }
 }
 
 async function rewindFiles(
