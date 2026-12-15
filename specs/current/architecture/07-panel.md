@@ -1999,9 +1999,17 @@ For an image selected by a running script, the page base determines the
 meaning of a relative `img.src`, including assignments by external scripts.
 Index complete relative image names from string literals and templates
 without substitutions in local scripts and modules. Allow leading `./`
-on either side. Only a matching image in the document requests bytes over
-its private resource channel by index. The parent owns the project paths,
-reader and diagnostics. A changed or removed image cannot be overwritten
+on either side. A separate directory literal with a slash can qualify a
+declared bare filename. Index directories and files separately, giving
+exact references precedence. Resolve the selected pair against the project
+only on demand. The page never enumerates project directories or generates
+the cross product of the two lists. Only a matching image in the document
+requests bytes over its private resource channel by index. The parent owns
+the project paths, reader and diagnostics. A trusted click on an original
+image link targeting a new tab can show the already loaded binding in the
+workbench image viewer. This keeps the focused document and its selection
+in place without granting the sandbox popup access.
+A changed or removed image cannot be overwritten
 by a late response. Release a dynamic image and its diagnostic when its
 last binding leaves the document. Recheck active dependencies on disk
 updates and retry without restarting the script. This does not expose a general file

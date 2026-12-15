@@ -3,7 +3,7 @@ import { escapeAttribute } from "entities"
 import { html as markupNames, parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
 import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
-import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript } from "../utils/project-modules"
+import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript, type ScriptImages } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
@@ -26,7 +26,7 @@ type Replacement = { start: number; end: number; value: Promise<string>; field?:
 export type ProjectMarkup = {
   literals: string[]
   resources: { field: ResourceField; value: string }[]
-  imageNames?: string[]
+  images?: ScriptImages
 }
 
 export class ProjectAssetError extends Error {
@@ -39,8 +39,8 @@ export const PROJECT_PAGE_LINK = "opencorvus-project-page"
 export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 
 export function previewDocument(page: ProjectMarkup, revision: number) {
-  const { literals, resources, imageNames = [] } = page
-  if (!resources.length && !imageNames.length) return literals[0]!
+  const { literals, resources, images } = page
+  if (!resources.length && !images) return literals[0]!
   const markup = literals.map((text, index) => {
     const slot = resources[index]
     if (!slot) return text
@@ -87,8 +87,20 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       const { port1, port2 } = new MessageChannel()
-      const images = ${JSON.stringify(imageNames).replaceAll("<", "\\u003c")}
-      const indices = new Map(images.map((name, i) => [name, i]))
+      const files = ${JSON.stringify(images?.names ?? []).replaceAll("<", "\\u003c")}
+      const directories = ${JSON.stringify(images?.directories ?? []).replaceAll("<", "\\u003c")}
+      const indices = new Map(files.map((name, i) => [name, i]))
+      const rows = new Map(directories.map((name, i) => [name, i + 1]))
+      function imageIndex(src) {
+        if (!src) return
+        let name = src.trim()
+        while (name.startsWith("./")) name = name.slice(2)
+        if (indices.has(name)) return indices.get(name)
+        const end = name.split(/[?#]/, 1)[0].lastIndexOf("/") + 1
+        const row = rows.get(name.slice(0, end))
+        const file = indices.get(name.slice(end))
+        if (row && file !== undefined) return row * files.length + file
+      }
       const bindings = new WeakMap()
       const values = new Map()
       // Check only the indices that lost an image in this mutation batch.
@@ -107,10 +119,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         else {
           release(img)
           bindings.delete(img)
-          if (!src) return
-          let name = src.trim()
-          while (name.startsWith("./")) name = name.slice(2)
-          index = indices.get(name)
+          index = imageIndex(src)
           if (index === undefined) return
         }
         if (!values.has(index)) {
@@ -124,7 +133,18 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         else img.setAttribute("src", value)
       }
       let observer
-      if (images.length) {
+      if (files.length) {
+        // A sandbox cannot open a new tab. Offer the same loaded original
+        // to the workbench without accepting addresses supplied by the frame.
+        document.addEventListener("click", event => {
+          const link = event.target.closest?.("a[href]")
+          if (!link || !event.isTrusted || event.defaultPrevented || link.hasAttribute("download") ||
+              link.getAttribute("target")?.toLowerCase() !== "_blank") return
+          const index = imageIndex(link.getAttribute("href"))
+          if (!values.get(index)?.startsWith("data:image/")) return
+          event.preventDefault()
+          port1.postMessage({ preview: index })
+        })
         function visit(nodes, callback) {
           for (const child of nodes) {
             if (child.localName === "img") callback(child)
@@ -487,8 +507,7 @@ export async function projectHtml(input: {
   }
   const markup = await replaceSpans(html, spans)
   if (pages.length) markup.literals[markup.resources.length] += pageNavigation()
-  const images = await projectScriptImages(sources, { directory, path: owner })
-  if (images.length) markup.imageNames = images.map(image => image.name)
-  const loadImage = images.length ? (index: number) => imageContent(images[index]!) : undefined
+  markup.images = await projectScriptImages(sources, { directory, path: owner })
+  const loadImage = markup.images ? imageContent : undefined
   return { markup, pages, missing, loadImage }
 }

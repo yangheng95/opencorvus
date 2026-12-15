@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
+import { openImagePreview } from "../services/image-preview"
 import {
   PROJECT_PAGE_LINK,
   PROJECT_RESOURCE_PORT,
@@ -46,9 +47,9 @@ export function WorkspaceHtmlPreview(props: {
 
   function present(page: ProjectMarkup) {
     const previous = displayed
+    // Script bodies and the module graph are part of the literals. Equal
+    // literals imply the same sorted file and directory indices.
     if (previous && previous.literals.length === page.literals.length &&
-        previous.imageNames?.length === page.imageNames?.length &&
-        (!previous.imageNames || previous.imageNames.every((name, i) => name === page.imageNames?.[i])) &&
         previous.literals.every((text, i) => text === page.literals[i])) {
       const changes = page.resources.flatMap(({ value }, i) => {
         const old = previous.resources[i]!.value
@@ -67,7 +68,7 @@ export function WorkspaceHtmlPreview(props: {
   const connect = (event: MessageEvent) => {
     if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
         event.data?.type !== PROJECT_RESOURCE_PORT || event.data.revision !== revision ||
-        !(displayed?.resources.length || displayed?.imageNames?.length) || channel || event.ports.length !== 1) return
+        !(displayed?.resources.length || displayed?.images) || channel || event.ports.length !== 1) return
     const port = event.ports[0]!
     channel = port
     port.onmessage = ({ data }) => {
@@ -80,7 +81,15 @@ export function WorkspaceHtmlPreview(props: {
         const entry = requested.get(data.release)
         requested.delete(data.release)
         if (entry?.error) reportMissing?.()
-      } else if (Number.isSafeInteger(data) && displayed?.imageNames?.[data] && !requested.has(data)) {
+      } else if (Number.isSafeInteger(data?.preview)) {
+        const source = selectedFileTarget()
+        const image = requested.get(data.preview)
+        const file = displayed?.images?.resolve(data.preview)
+        if (!image || image.error || !file || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
+            !isApiAuthorityCurrent(props.authority) || source?.directory !== owner?.directory || source?.path !== owner?.path) return
+        const filename = file.path.split("/").at(-1)!
+        openImagePreview({ src: image.value, alt: filename, filename, returnFocusTarget: () => channel === port ? frame ?? null : null })
+      } else if (Number.isSafeInteger(data) && !requested.has(data) && displayed?.images?.resolve(data)) {
         requested.set(data, undefined)
         requestImage?.(data)
       }
@@ -159,8 +168,9 @@ export function WorkspaceHtmlPreview(props: {
       if (load) {
         requestImage = index => {
           const port = channel
-          if (!port || !current()) return
-          void load(index).then(image => {
+          const file = displayed?.images?.resolve(index)
+          if (!port || !file || !current()) return
+          void load(file).then(image => {
             if (!current() || port !== channel || !requested.has(index)) return
             const previous = requested.get(index)
             requested.set(index, image)

@@ -9,12 +9,26 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script i
     { sourceType: "script", source: "const other = ['../../outside.png', 'x%2fy.png', 'report.txt']; // 'sample.jpg'" },
   ] as const
   const images = await projectScriptImages([...scripts], { directory, path: "gallery/index.html" })
-  expect(images).toEqual([
+  expect(images!.names.map((name, index) => ({ name, ...images!.resolve(index) }))).toEqual([
     { name: "../plan.svg?v=1#东", path: "plan.svg", fragment: "#%E4%B8%9C" },
     { name: "../plan.svg?v=1#西", path: "plan.svg", fragment: "#%E8%A5%BF" },
     { name: "图%20A.JPG", path: "gallery/图 A.JPG", fragment: "" },
     { name: "图.png", path: "gallery/图.png", fragment: "" },
   ])
+})
+
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared folders preserve same-name image identity in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: "const roots = { first: '../first', second: './second/' }" },
+    { sourceType: "module", source: "export const files = ['复核 稿.jpg', `图%20标.svg?v=1#西`]" },
+    { sourceType: "script", source: "const refs = ['../../outside/', 'https://example.com/files/', '../first/', 'a%2fb/', './second']" },
+  ], { directory, path: "gallery/index.html" })
+  expect(images!.directories).toEqual(["../first/", "second/"])
+  expect(images!.names).toEqual(["图%20标.svg?v=1#西", "复核 稿.jpg"])
+  expect(images!.resolve(1)).toEqual({ path: "gallery/复核 稿.jpg", fragment: "" })
+  expect(images!.resolve(3)).toEqual({ path: "first/复核 稿.jpg", fragment: "" })
+  expect(images!.resolve(5)).toEqual({ path: "gallery/second/复核 稿.jpg", fragment: "" })
+  expect(images!.resolve(4)).toEqual({ path: "gallery/second/图 标.svg", fragment: "#%E8%A5%BF" })
 })
 
 function dependencies(source: string) {

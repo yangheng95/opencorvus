@@ -3,20 +3,31 @@ import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 export type ModuleEntry = { src: string } | { source: string }
 export type ProjectScript = { source: string; sourceType: "script" | "module" }
+export type ScriptImages = {
+  names: string[]
+  directories: string[]
+  resolve: (index: number) => ReturnType<typeof projectWebResource>
+}
 
 /** An image assigned through the DOM resolves from the page, even in an
  * external script. Index possible names only. The page chooses what to load. */
-export async function projectScriptImages(scripts: ProjectScript[], document: { directory: string; path: string }) {
+export async function projectScriptImages(scripts: ProjectScript[], document: { directory: string; path: string }): Promise<ScriptImages | undefined> {
   const entries = new Map<string, { path: string; fragment: string }>()
-  if (!scripts.length) return []
+  const folders = new Set<string>()
+  if (!scripts.length) return
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
   function collect(value: unknown) {
     if (typeof value !== "string") return
     const name = value.trim().replace(/^(?:\.\/)+/, "")
-    if (entries.has(name) || !/[.%]/.test(name)) return
+    if (entries.has(name) || !/[.%/]/.test(value)) return
     try {
-      const image = projectWebResource(name, document)
-      if (image && IMAGE_EXTENSIONS.has(normalizedExtension(image.path))) entries.set(name, image)
+      const resource = projectWebResource(name, document)
+      if (!resource) return
+      const extension = normalizedExtension(resource.path)
+      if (!name.endsWith("/") && IMAGE_EXTENSIONS.has(extension)) entries.set(name, resource)
+      else if (value.includes("/") && !/[?#]/.test(name) && (!extension || name.endsWith("/"))) {
+        folders.add(name.endsWith("/") ? name : name + "/")
+      }
     } catch {
       // A string in a script need not be a valid project reference.
     }
@@ -32,7 +43,22 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
       if (!(cause instanceof SyntaxError || cause instanceof RangeError)) throw cause
     }
   }
-  return [...entries.keys()].sort().map(name => ({ name, ...entries.get(name)! }))
+  if (!entries.size) return
+  const names = [...entries.keys()].sort()
+  const directories = [...folders].sort()
+  // Row zero is an exact reference. Other rows pair a declared directory
+  // with one bare filename. Never expand the directory × filename product.
+  return {
+    names, directories,
+    resolve(index) {
+      if (!Number.isSafeInteger(index) || index < 0) return
+      const name = names[index % names.length]!
+      if (index < names.length) return entries.get(name)
+      const directory = directories[Math.floor(index / names.length) - 1]
+      if (!directory || name.split(/[?#]/, 1)[0]!.includes("/")) return
+      return projectWebResource(directory + name, document)
+    },
+  }
 }
 
 /** Link one document's module graph. The host reads source, only the browser executes it. */
