@@ -482,7 +482,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           })
           return
         }
-        const folded = await pending
+        const folded = (await pending)?.()
         expect(peak).toBe(3)
         expect(order.toSorted()).toEqual([1, 2, 3, 4])
         expect(order.indexOf(1)).toBeGreaterThan(0)
@@ -518,7 +518,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["plain", "files", "long anchor", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
+  test.each(["plain", "files", "long anchor", "long segments", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     const requests: any[] = []
     let segmentFinish = "stop"
     const server = Bun.serve({
@@ -534,7 +534,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const segment = serialized.match(/Chronological segment (\d+) of \d+/)
         const text = isFinalPass
           ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
-          : `Folded chunk digest #${segment![1]}: retained CHUNK_ALPHA facts.`
+          : `Folded chunk digest #${segment![1]}: ${mode === "long segments" ? "x".repeat(4_000) : "retained CHUNK_ALPHA facts."} End ${segment![1]}`
         return foldResponse(requests.length, text, isFinalPass ? "stop" : segmentFinish)
       },
     })
@@ -611,8 +611,24 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(requests.map((request) => request.messages[0].content.match(/Audit policy revision \d+\./g)))
             .toEqual(requests.map(() => ["Audit policy revision 1."]))
           const finalRequestSerialized = JSON.stringify(requests.at(-1)?.messages)
-          expect(finalRequestSerialized).toContain("<prior-compaction-chunk-summary>")
-          expect(finalRequestSerialized).toContain("Folded chunk digest #1")
+          const prior = requests.at(-1).messages[1].content as string
+          expect(prior).toStartWith("<prior-compaction-chunk-summary>\n")
+          expect(prior).toEndWith("\n</prior-compaction-chunk-summary>")
+          const ordinal = requests.slice(0, -1).map((_, i) => i + 1)
+          expect({
+            labels: prior.match(/\[Segment \d+\/\d+\]/g),
+            starts: prior.match(/Folded chunk digest #\d+/g),
+            ends: prior.match(/End \d+/g),
+          }).toEqual({
+            labels: ordinal.map(i => `[Segment ${i}/${ordinal.length}]`),
+            starts: ordinal.map(i => `Folded chunk digest #${i}`),
+            ends: ordinal.map(i => `End ${i}`),
+          })
+          if (mode === "long segments") {
+            const excerpts = [...prior.matchAll(/: (x+)\n\[omitted (\d+) chars from compaction transcript\]\n(x+) End/g)]
+            expect(excerpts.map(([, head, count, tail]) => head!.length + Number(count) + tail!.length))
+              .toEqual(ordinal.map(() => 4_000))
+          }
           expect(finalRequestSerialized).toContain("<compaction-projection>")
           expect(finalRequestSerialized).toContain("</compaction-projection>")
           if (rules.length) {

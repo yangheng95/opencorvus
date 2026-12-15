@@ -449,6 +449,22 @@ export namespace SessionCompaction {
     }
   }
 
+  type FoldedDigest = (maxChars?: number) => string
+
+  function boundedDigest(text: string, cap: number): FoldedDigest {
+    // Reprice against original edges, without retaining an unbounded segment.
+    const length = text.length
+    const edges = length > 2 * cap ? text.slice(0, cap) + text.slice(-cap) : text
+    return (limit = cap) => compactTranscriptField(edges, Math.min(limit, cap), length)
+  }
+
+  function priorDigestMessage(digest: FoldedDigest, limit?: number): ModelMessage {
+    return {
+      role: "user",
+      content: [{ type: "text", text: `<prior-compaction-chunk-summary>\n${digest(limit)}\n</prior-compaction-chunk-summary>` }],
+    }
+  }
+
   function createCompactionTranscript(
     messages: Message.WithParts[],
     prunedToolText: ReadonlyMap<string, string> = new Map(),
@@ -505,20 +521,8 @@ export namespace SessionCompaction {
       return { role: info.role, lines }
     })
 
-    const toModelMessages = (promptText: string, priorDigest?: string): ModelMessage[] => [
-      ...(priorDigest
-        ? [
-            {
-              role: "user" as const,
-              content: [
-                {
-                  type: "text" as const,
-                  text: `<prior-compaction-chunk-summary>\n${priorDigest}\n</prior-compaction-chunk-summary>`,
-                },
-              ],
-            },
-          ]
-        : []),
+    const toModelMessages = (promptText: string, priorDigest?: FoldedDigest): ModelMessage[] => [
+      ...(priorDigest ? [priorDigestMessage(priorDigest)] : []),
       ...entries.map((entry): ModelMessage => ({
         role: entry.role,
         content: [{ type: "text", text: renderSegments(entry.lines) }],
@@ -534,7 +538,7 @@ export namespace SessionCompaction {
         system: string[]
         promptText: string
         maxTokens: number
-        priorDigest?: string
+        priorDigest?: FoldedDigest
         expandFields?: boolean
       }): { messages: ModelMessage[]; totalTokens: number; fits: boolean } {
         for (const f of fields) {
@@ -633,7 +637,7 @@ export namespace SessionCompaction {
     messages: ModelMessage[],
     system: string[],
     maxTokens: number,
-    renderPrompt?: (maxChars: number) => string,
+    render: { prompt?: (maxChars: number) => string; priorDigest?: FoldedDigest } = {},
   ): ModelMessage[] {
     const price = (candidate: ModelMessage[]) => RequestBudget.estimate({ messages: candidate, system })
     const initial = price(messages)
@@ -662,15 +666,17 @@ export namespace SessionCompaction {
     const newest = body.slice(1)
     const retain = (count: number) => opening.concat(newest.slice(newest.length - count))
     const edges = retain(Math.min(1, newest.length))
-    const brief = (items: ModelMessage[]) => items.map(msg => clampMessageTextContent(msg, 128))
-    const anchors = brief(edges)
+    const resize = (items: ModelMessage[], limit: number) => items.map((msg, index) =>
+      index === 0 && render.priorDigest ? priorDigestMessage(render.priorDigest, limit) : clampMessageTextContent(msg, limit),
+    )
+    const anchors = resize(edges, 128)
     // Search no further than the full original payload. Only a generated
     // transcript can be shortened here, never the stored conversation.
     const upper = initial.messagePayloadChars
     let prompt = final
     if (!fits([...anchors, prompt])) {
-      const shorten = (n: number): ModelMessage => renderPrompt
-        ? { role: "user", content: [{ type: "text", text: renderPrompt(n) }] }
+      const shorten = (n: number): ModelMessage => render.prompt
+        ? { role: "user", content: [{ type: "text", text: render.prompt(n) }] }
         : clampMessageTextContent(final, n)
       prompt = largestFit(upper, n => [...anchors, shorten(n)])?.at(-1) ?? shorten(0)
     }
@@ -678,9 +684,9 @@ export namespace SessionCompaction {
 
     // Retain the opening (including a prior digest) and newest messages first.
     let keep = newest.length
-    while (keep > 1 && !fits([...brief(retain(keep)), prompt])) keep = Math.ceil(keep / 2)
+    while (keep > 1 && !fits([...resize(retain(keep), 128), prompt])) keep = Math.ceil(keep / 2)
     const selected = retain(keep)
-    const atSize = (n: number) => [...selected.map(msg => clampMessageTextContent(msg, n)), prompt]
+    const atSize = (n: number) => [...resize(selected, n), prompt]
     return largestFit(upper, atSize) ?? atSize(0)
   }
 
@@ -767,12 +773,12 @@ export namespace SessionCompaction {
     abort: AbortSignal
     sessionID: string
     model: Provider.Model
-  }): Promise<string | undefined> {
+  }): Promise<FoldedDigest | undefined> {
     if (input.chunks.length === 0) return undefined
     const concurrency = Math.min(COMPACTION_CHUNK_CONCURRENCY, input.chunks.length)
     const summarize = (messages: ModelMessage[], abort: AbortSignal, renderPrompt?: (n: number) => string) =>
       streamChunkFoldSummary({
-        ...input, abort, messages: clampMessagesToTokenBudget(messages, input.system, input.maxTokens, renderPrompt),
+        ...input, abort, messages: clampMessagesToTokenBudget(messages, input.system, input.maxTokens, { prompt: renderPrompt }),
       })
     const batchController = new AbortController()
     const forwardAbort = () => batchController.abort(input.abort.reason)
@@ -784,7 +790,7 @@ export namespace SessionCompaction {
         ? FOLDED_DIGEST_MAX_CHARS
         : Math.max(2_400, Math.floor((FOLDED_DIGEST_MAX_CHARS * 2) / input.chunks.length))
 
-    const digests = new Array<{ edges: string; length: number }>(input.chunks.length)
+    const digests = new Array<FoldedDigest>(input.chunks.length)
     let nextIndex = 0
     let firstError: unknown
 
@@ -803,13 +809,7 @@ export namespace SessionCompaction {
           promptText: segmentedPrompt,
           maxTokens: input.maxTokens,
         })
-        const text = await summarize(rendered.messages, batchController.signal)
-        // Keep only the edges any candidate can use. Price and label omissions
-        // against the original segment, never a previously rendered marker.
-        const edges = text.length > 2 * perSegmentMaxChars
-          ? text.slice(0, perSegmentMaxChars) + text.slice(-perSegmentMaxChars)
-          : text
-        digests[idx] = { edges, length: text.length }
+        digests[idx] = boundedDigest(await summarize(rendered.messages, batchController.signal), perSegmentMaxChars)
       }
     }
 
@@ -828,12 +828,12 @@ export namespace SessionCompaction {
       input.abort.removeEventListener("abort", forwardAbort)
     }
 
-    const renderDigests = (limit: number) => digests.map(({ edges, length }, idx) => {
-      const text = compactTranscriptField(edges, Math.min(limit, perSegmentMaxChars), length)
-      return digests.length === 1 ? text : `[Segment ${idx + 1}/${digests.length}]\n${text}`
-    }).join("\n\n")
-    const merged = renderDigests(perSegmentMaxChars)
-    if (merged.length <= FOLDED_DIGEST_MAX_CHARS * 2) return merged
+    if (digests.length === 1) return digests[0]
+    const renderDigests: FoldedDigest = limit => digests
+      .map((digest, idx) => `[Segment ${idx + 1}/${digests.length}]\n${digest(limit)}`)
+      .join("\n\n")
+    const merged = renderDigests()
+    if (merged.length <= FOLDED_DIGEST_MAX_CHARS * 2) return renderDigests
 
     const instruction = [
       "Consolidate these ordered chronological segment digests into one unified continuation digest.",
@@ -846,7 +846,7 @@ export namespace SessionCompaction {
       input.abort,
       renderMerge,
     )
-    return compactTranscriptField(result, FOLDED_DIGEST_MAX_CHARS)
+    return boundedDigest(result, FOLDED_DIGEST_MAX_CHARS)
   }
 
   function patchEvidence(messages: Message.WithParts[]) {
@@ -1578,7 +1578,7 @@ export namespace SessionCompaction {
         })
         chunkCount = chunks.length
 
-        let runningDigest: string | undefined
+        let runningDigest: FoldedDigest | undefined
         try {
           runningDigest = await foldCompactionChunksBounded({
             assistantMessageID: msg.id,
@@ -1613,10 +1613,10 @@ export namespace SessionCompaction {
           maxTokens: inputBudget,
           priorDigest: runningDigest,
         })
-        finalMessages = clampMessagesToTokenBudget(
-          finalRendered.messages, systemPrompt, inputBudget,
-          maxChars => buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars), excerptChars: maxChars }),
-        )
+        finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget, {
+          priorDigest: runningDigest,
+          prompt: maxChars => buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars), excerptChars: maxChars }),
+        })
       }
       request = { system: systemPrompt, messages: finalMessages, tools: {} }
     }
