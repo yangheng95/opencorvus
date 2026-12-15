@@ -995,7 +995,9 @@ export namespace SubagentRuntime {
           if (assistantMatchesLatestUser && latestAssistant && latestAssistantInfo) {
             finalMessageID = latestAssistant.id
             if (latestAssistantInfo.error) {
-              const isAbort = Message.AbortedError.isInstance(latestAssistantInfo.error)
+              const isAbort =
+                Message.AbortedError.isInstance(latestAssistantInfo.error) ||
+                (latestAssistantInfo.error as { name?: unknown }).name === "ProcessExecutionInterruptedError"
               status = isAbort ? "aborted" : "error"
               endedAt = latestAssistantInfo.time.completed ?? row.time_updated
               error = extractErrorText(latestAssistantInfo.error)

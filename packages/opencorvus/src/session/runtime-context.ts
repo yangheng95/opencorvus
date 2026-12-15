@@ -829,12 +829,37 @@ export namespace SessionRuntimeContext {
           } else if (action === "cancel" || action === "discard" || action === "apply") {
             if (childID) expectedRunningSubagents.delete(childID)
             if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
-          } else if (action === "wait" && meta.allSettled === true) {
-            if (childID) expectedRunningSubagents.delete(childID)
-            if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
-            if (Array.isArray(rawIn.session_ids)) {
-              for (const id of rawIn.session_ids) {
-                if (typeof id === "string") expectedRunningSubagents.delete(id)
+          } else if (action === "wait") {
+            if (meta.allSettled === true) {
+              if (childID) expectedRunningSubagents.delete(childID)
+              if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
+              if (Array.isArray(rawIn.session_ids)) {
+                for (const id of rawIn.session_ids) {
+                  if (typeof id === "string") expectedRunningSubagents.delete(id)
+                }
+              }
+            } else if (childID && meta.timedOut !== true) {
+              expectedRunningSubagents.delete(childID)
+            }
+            if (typeof part.state.output === "string" && part.state.output.startsWith("{")) {
+              try {
+                const parsed = JSON.parse(part.state.output) as {
+                  kind?: unknown
+                  session_id?: unknown
+                  subagents?: Array<{ sessionID?: unknown; status?: unknown }>
+                }
+                if (parsed.kind === "terminal_success" && typeof parsed.session_id === "string") {
+                  expectedRunningSubagents.delete(parsed.session_id)
+                }
+                if (Array.isArray(parsed.subagents)) {
+                  for (const snap of parsed.subagents) {
+                    if (typeof snap?.sessionID === "string" && snap.status !== "running") {
+                      expectedRunningSubagents.delete(snap.sessionID)
+                    }
+                  }
+                }
+              } catch {
+                // Non-JSON output preserves metadata-driven reconciliation.
               }
             }
           }
@@ -849,7 +874,10 @@ export namespace SessionRuntimeContext {
     const lostProcesses = [...expectedProcesses].filter((id) => !liveProcessByID.has(id)).sort()
     const lostShells = [...expectedShells].filter((id) => !liveShellByID.has(id)).sort()
     const lostSubagents = [...expectedRunningSubagents]
-      .filter((id) => liveSubagentByID.get(id)?.status !== "running")
+      .filter((id) => {
+        const live = liveSubagentByID.get(id)
+        return !live || live.status === "aborted"
+      })
       .sort()
 
     const unmentionedLiveProcesses: LiveEphemeralProcessSummary[] = []

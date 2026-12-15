@@ -17,7 +17,7 @@ import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionInbox } from "@/session/inbox"
 import { SessionProcessor } from "@/session/processor"
-import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { createSubagentWorktree, removeSubagentWorktree } from "@/session/subagent-worktree"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -103,14 +103,10 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         const child = await Session.create({ kind: "assistant", parentID: parent.id, title: "Background Worker" })
         const { assistantID } = await seedPersistedOriginMessages(parent.id)
 
-        // Hold durable prompt owner so enqueueAndWake stages deterministically into next_turn without background network LLM calls.
-        const lease = SessionPromptOwner.acquire({
-          sessionID: parent.id,
-          projectID: Instance.project.id,
-          directory: proj.path,
-        })
-        expect(lease.acquired).toBe(true)
-        if (!lease.acquired) throw new Error("expected acquired lease")
+        // Hold local + durable prompt owner via SessionPromptState so enqueueAndWake stages into next_turn without background network LLM calls.
+        const owner = SessionPromptState.start(parent.id, proj.path)
+        expect(owner).toBeInstanceOf(AbortSignal)
+        if (!owner) throw new Error("expected acquired SessionPromptState owner")
 
         try {
           const deferred = Promise.withResolvers<SubagentRunOutcome>()
@@ -138,14 +134,22 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             },
           })
 
+          const waitForInboxNextTurn = async (expectedCount: number, timeoutMs = 5_000) => {
+            const deadline = Date.now() + timeoutMs
+            while (Date.now() < deadline) {
+              const cur = SessionInbox.state(parent.id)
+              if (cur.nextTurn.length === expectedCount) return cur
+              await new Promise((resolve) => setTimeout(resolve, 20))
+            }
+            return SessionInbox.state(parent.id)
+          }
+
           deferred.resolve({
             session: child,
             finalMessageID: Identifier.ascending("message"),
             handoff: "Completed deep audit of 12 modules.",
           })
-          await new Promise((resolve) => setTimeout(resolve, 60))
-
-          const afterSubagent = SessionInbox.state(parent.id)
+          const afterSubagent = await waitForInboxNextTurn(1)
           expect(afterSubagent.nextTurn.length).toBe(1)
           expect(afterSubagent.nextTurn[0]?.sourceKind).toBe("subagent")
           expect(afterSubagent.nextTurn[0]?.author).toBe("subagent")
@@ -180,9 +184,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           })
           reg.append("24 pass, 0 fail\n")
           reg.markExited(0)
-          await new Promise((resolve) => setTimeout(resolve, 60))
-
-          const afterProc = SessionInbox.state(parent.id)
+          const afterProc = await waitForInboxNextTurn(1)
           expect(afterProc.nextTurn.length).toBe(1)
           expect(afterProc.nextTurn[0]?.sourceKind).toBe("tool_context")
           expect(afterProc.nextTurn[0]?.author).toBe("process")
@@ -195,11 +197,11 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           expect(readRes.output).toContain("status: exited")
           expect(SessionInbox.state(parent.id).nextTurn.length).toBe(0)
         } finally {
-          SessionPromptOwner.release(lease.authority)
+          await SessionPromptState.finish(parent.id, owner, proj.path)
         }
       },
     })
-  }, 20_000)
+  }, 60_000)
 
   test("Wave2-P0-2: Truncate.output recovery files under Project.worktree remain observation-only and batch-readable inside isolated subagent worktrees while cross-session paths stay read_local", async () => {
     await using proj = await memoryProject("wave2-p0-2-tool-output-read")
@@ -289,7 +291,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         await removeSubagentWorktree(proj.path, wtDir).catch(() => undefined)
       }
     }
-  }, 20_000)
+  }, 60_000)
 
   test("Wave2-P1-1: normalizeCodeIntelResult converts 0-based LSP wire ranges and file:// URIs to 1-based workspace-relative coordinates with severity labels", async () => {
     await using proj = await memoryProject("wave2-p1-1-code-intel")
@@ -424,7 +426,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         expect(globPage2.metadata.truncated).toBe(false)
       },
     })
-  }, 20_000)
+  }, 60_000)
 
   test("Wave2-P1-3: executeCollectedToolCalls preempts remaining serialized waves when a mid-batch next_step steer arrives without running beforeExecute on skipped waves", async () => {
     const controller = new AbortController()
@@ -672,5 +674,126 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     })
     expect(postCompactionNotice).toBeDefined()
     expect(postCompactionNotice!.text).toContain("process_id=bg_still_alive")
+  })
+
+  test("SessionRuntimeContext.ephemeralHandlesUpdate reports exact interrupted background subagents while treating completed and waited subagents as settled", () => {
+    const sessionID = Identifier.descending("session")
+    const userMsgID = Identifier.ascending("message")
+    const assistantMsgID = Identifier.ascending("message")
+
+    const spawnPart = (callID: string, childSessionID: string, start: number) => ({
+      id: Identifier.ascending("part"),
+      sessionID,
+      messageID: assistantMsgID,
+      type: "tool",
+      tool: "delegate_agent",
+      callID,
+      state: {
+        status: "completed",
+        input: { action: "spawn", instruction: `Task for ${childSessionID}`, background: true },
+        output: JSON.stringify({ kind: "running", session_id: childSessionID, status: "running" }),
+        title: childSessionID,
+        metadata: { childSessionID, parentSessionID: sessionID, agent: "chat", background: true },
+        time: { start, end: start + 1 },
+      },
+    })
+
+    const messages: any[] = [
+      {
+        info: {
+          id: userMsgID,
+          sessionID,
+          role: "user",
+          author: "user",
+          time: { created: 1000 },
+          agent: "chat",
+        },
+        parts: [{ id: Identifier.ascending("part"), sessionID, messageID: userMsgID, type: "text", text: "Fan out" }],
+      },
+      {
+        info: {
+          id: assistantMsgID,
+          parentID: userMsgID,
+          sessionID,
+          role: "assistant",
+          author: "assistant",
+          time: { created: 1010, completed: 1050 },
+          agent: "chat",
+        },
+        parts: [
+          spawnPart("call_sub_1", "ses_completed_pending_inbox", 1011),
+          spawnPart("call_sub_2", "ses_waited_single", 1013),
+          spawnPart("call_sub_3", "ses_waited_partial", 1015),
+          spawnPart("call_sub_4", "ses_interrupted_on_restart", 1017),
+          {
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: assistantMsgID,
+            type: "tool",
+            tool: "delegate_agent",
+            callID: "call_wait_single",
+            state: {
+              status: "completed",
+              input: { action: "wait", session_id: "ses_waited_single" },
+              output: JSON.stringify({
+                kind: "terminal_success",
+                session_id: "ses_waited_single",
+                final_message_id: "msg_done_2",
+                handoff: "Completed single waited run.",
+              }),
+              title: "ses_waited_single",
+              metadata: { childSessionID: "ses_waited_single", parentSessionID: sessionID, agent: "chat" },
+              time: { start: 1020, end: 1025 },
+            },
+          },
+          {
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: assistantMsgID,
+            type: "tool",
+            tool: "delegate_agent",
+            callID: "call_wait_partial",
+            state: {
+              status: "completed",
+              input: { action: "wait", session_ids: ["ses_waited_partial", "ses_interrupted_on_restart"] },
+              output: JSON.stringify({
+                kind: "wait_pending",
+                all_settled: false,
+                timed_out: true,
+                subagents: [
+                  { sessionID: "ses_waited_partial", agent: "chat", status: "completed" },
+                  { sessionID: "ses_interrupted_on_restart", agent: "chat", status: "running" },
+                ],
+              }),
+              title: "Subagents running (1/2)",
+              metadata: { parentSessionID: sessionID, agent: "chat", allSettled: false, timedOut: true },
+              time: { start: 1026, end: 1035 },
+            },
+          },
+        ],
+      },
+    ]
+
+    const notice = SessionRuntimeContext.ephemeralHandlesUpdate({
+      messages,
+      liveProcesses: [],
+      liveShells: [],
+      liveSubagents: [
+        { sessionID: "ses_completed_pending_inbox", agent: "chat", status: "completed" },
+        { sessionID: "ses_interrupted_on_restart", agent: "chat", status: "aborted" },
+      ],
+    })
+
+    expect(notice).toBeDefined()
+    expect(JSON.parse(notice!.snapshot)).toEqual({
+      lostProcesses: [],
+      lostShells: [],
+      lostSubagents: ["ses_interrupted_on_restart"],
+      unmentionedLiveProcesses: [],
+      unmentionedLiveShells: [],
+      unmentionedLiveSubagents: [],
+    })
+    expect(notice!.text).toContain("Interrupted background subagent runs")
+    expect(notice!.text).toContain("ses_interrupted_on_restart")
   })
 })

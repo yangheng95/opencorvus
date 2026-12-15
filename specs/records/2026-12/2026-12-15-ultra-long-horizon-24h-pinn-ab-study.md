@@ -152,5 +152,32 @@
   - `packages/opencorvus/src/continuous-goal/store.ts`：新增单次查询入口 `continuousGoalPromptContext()`，一次读取 `inheritedContinuousGoal(sessionID)` 同时返回稳定系统提示块与 `hasConversationContinuousGoal`（`goal.owner.kind === "chat"` 且未完成时为 `true`，完成后自动归 `false`），并在对话级活跃目标所有者指引中明确直接在本会话推进、不主动推荐转交 `Mission`；
   - `packages/opencorvus/src/session/prompt-assembler.ts`：复用单次 `continuousGoalPromptContext()` 结果将 `hasConversationContinuousGoal` 传入 `renderCapabilityBoundGuidance`，保持 `system[0]` 跨轮字节恒等与高 KV Cache 命中率；
   - `packages/opencorvus/src/prompt/capability-guidance.ts` 与 `packages/opencorvus/src/panel/capability.ts`：当会话已持有未完成 `Continuous Goal` 时，`# Mission handoff` 仅在用户显式要求使用/切换到 `Mission` 时才调用 `panel_wake_mission`（保留无目标普通对话原有的主动推荐体验）。
-- **验证**：`execution-authority-tool-surface.test.ts`（6/6）、`continuous-goal.test.ts`（26/26，170 断言）、`prompt/capability-bound-assembly.test.ts`（4/4，34 断言）共 36 项聚焦正向测试全部通过。
+- **验证**：`execution-authority-tool-surface.test.ts`（6/6）、`continuous-goal.test.ts`（26/26，170 断言）、`prompt/capability-bound-assembly.test.ts`（4/4，34 断言）共 36 项聚焦正向测试全部通过（已提交 `ceab8ec7d`）。
+
+#### Bug #2（高影响 / 并行后台子智能体误报宿主重启中断）：`SessionRuntimeContext.ephemeralHandlesUpdate` 将已正常完成但排队等待收件箱唤醒或单目标 `wait` 消费的后台子智能体误报为“宿主重启导致中断”
+
+- **可观察现象**：Arm B（`ses_hk8561Ghcv5RbyHWSr3h`）在宿主服务进程（`127.0.0.1:15124`）零重启、零租约失效的情况下，并行派生 6 个后台子会话协助构建 `M1`/`M4`/`M5`/`M6` 模块。当首个完成的子会话 `ses_-zUM8VRoBzzmaOc5jFZe` 通过 `<background_subagent_settled>` 唤醒主会话（`msg_g0VdrYlyu00W64aS0alV`）时，`SessionLoop` 向该消息注入了错误的运行时上下文分片 `prt_g0VdrYnp300XqR6koXWo`（`<ephemeral_handles_update>` 声称宿主进程已重启或空闲租约过期，并将另外 4 个实际上已在内存中 `status === "completed"` 正常完成的子会话列为 `Interrupted background subagent runs`），诱导主模型额外浪费一轮 `delegate_agent(action="list")`（`prt_g0VdrYx0W00sWwnmDCpv`）核查子会话状态。
+- **横向共享机制审计与根因**：
+  1. `packages/opencorvus/src/session/runtime-context.ts` 第 851–853 行原本以 `liveSubagentByID.get(id)?.status !== "running"` 判定句柄丢失；而并行后台子智能体正常结束（`status === "completed"` 或普通业务 `"error"`）但对应的 `<background_subagent_settled>` 收件箱消息尚未逐条出队进入 `stepInput.msgs` 时，`SubagentRuntime.listManagedRuns` 返回其真实内存状态 `"completed"`，被 `!== "running"` 误判为宿主重启丢失；
+  2. `packages/opencorvus/src/tool/delegate-agent.ts` 第 448–470 行对单目标 `delegate_agent(action="wait", session_id=...)` 成功完成时返回 `kind: "terminal_success"`（仅写入 `metadata.childSessionID`、不写 `metadata.allSettled: true`）并直接注销待投递唤醒（`retirePendingSubagentWake`），以及部分超时 `wait_pending` 已消费部分已完成子智能体时，旧 `runtime-context.ts` 仅检查 `action === "wait" && meta.allSettled === true`，导致已由 `wait` 同步消费的子智能体永远残留在 `expectedRunningSubagents` 中；
+  3. `packages/opencorvus/src/runtime/subagent-runtime.ts` 第 998 行 `readPersistedManagedRuns` 在宿主优雅停机恢复后读取带 `ProcessExecutionInterruptedError` 的子会话时未将其归入 `"aborted"`（中断态），与未完成消息恢复态口径不一致。
+- **根因修复**：
+  - `packages/opencorvus/src/session/runtime-context.ts`：① `lostSubagents` 严格仅在 `!live || live.status === "aborted"`（内存中不存在或确因重启/实例释放中断）时报告，正常 `"completed"` / 业务 `"error"` 不再误报宿主重启；② `action === "wait"` 完整覆盖 `meta.allSettled === true`、单目标 `terminal_success`（`childID && meta.timedOut !== true` 及 JSON 输出）与 `wait_settled`/`wait_pending` 输出中所有 `status !== "running"` 的已结算子会话；
+  - `packages/opencorvus/src/runtime/subagent-runtime.ts`：`readPersistedManagedRuns` 将 `ProcessExecutionInterruptedError` 与 `Message.AbortedError` 统一投影为 `status = "aborted"`，确保优雅重启中断的后台子会话跨重启可被精确识别；
+  - `packages/opencorvus/test/harness-wave2-remediation.test.ts`：新增聚焦正向契约测试验证已正常完成待出队、单目标 `wait`、部分结算 `wait_pending` 与真实重启中断 4 类子会话的精确对账快照输出。
+
+### 5.3 周期巡检遥测与阶段对比记录
+
+#### T+30m 巡检（2026-12-15 17:54 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `59.80 MB`（WAL `27.87 MB`）；GPU `36%` / 显存 `4,770 MiB` / `45°C` / `146.75 W` | 同左（共享同一隔离服务与同一张 `RTX 5090`） |
+| **持续目标状态** | `active`（`turnsAccepted = 0`，当前首轮协调与专家子任务运行中） | `active`（`turnsAccepted = 1`，`goal-controller` 已自动触发第 1 次无人值守续轮！） |
+| **会话与轮次数** | `5` 个会话 / `54` 助手轮 / `96` 成功工具调用（`2` 失败） | `7` 个会话 / `200` 助手轮 / `282` 成功工具调用（`6` 失败） |
+| **累计词元与 KV Cache** | `7.77M` 总词元（未缓存输入 `479.5K` / 缓存命中 `7.25M` / **KV Cache 命中率 `93.80%`**） | `14.27M` 总词元（未缓存输入 `484.4K` / 缓存命中 `13.67M` / **KV Cache 命中率 `96.58%`**） |
+| **压缩与消息错误** | `0` 次压缩 / **`0` 次消息错误** | `0` 次压缩 / `1` 次上游 OpenAI 流式 `server_error`（`msg_g0VdrYfqb00wjBfLUOTM`，已在后续唤醒中无缝恢复） |
+| **科研工程实质进展** | 已完成 `8` 个 `src/*.py` 模块、`4` 个 `tests/*.py` 文件与 `run_study.py`；Mission 坚持严格的阶段准入门槛——由独立子任务 `tsk_g00VdrTd0B008tT701H5`（`Verify CUDA Training and Recovery`）通过类型化产物交接（`artifact_read` / `request_orchestrator_decision`）完成全部 `pytest` 与跨进程 `1e-10` 恢复校验后才放行 Track A 全矩阵 GPU 实跑 | 已完成跨独立 PID `Adam 500+100` 与 `L-BFGS 100+20` 零误差（`0.0`）崩溃恢复实测收据；其独立审计脚本 `audit/check_study.py` 已从原论文 PDF 准确核出 Table 2 `3.63e-7` 真实损失值；严格遵守单进程 GPU 纪律，第 1 组 Track A 41,000 步 CUDA 实训已推进至 `5,147 / 41,000` 步，且未在无完整数据时伪造 `paper.pdf` |
+| **可见桌面 GUI 复核** | `1440×900` 真实窗口渲染清晰，左侧项目树准确展示 Mission 与活跃子任务旋转态，底部目标与词元状态栏正常 | `1440×900` 真实窗口完整渲染 214 条长会话、`> ⚙ Goal controller` 独立参与者卡片与底部 `Active · 8 turns 110 steps · Cache hit 99% · ~147K` 状态条，零布局遮挡 |
+
 
