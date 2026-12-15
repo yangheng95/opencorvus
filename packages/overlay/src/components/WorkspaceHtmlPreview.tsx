@@ -5,6 +5,7 @@ import { openImagePreview } from "../services/image-preview"
 import {
   PROJECT_PAGE_LINK,
   PROJECT_RESOURCE_PORT,
+  UNAVAILABLE_IMAGE,
   ProjectAssetError,
   previewDocument,
   projectHtml,
@@ -90,7 +91,13 @@ export function WorkspaceHtmlPreview(props: {
             !isApiAuthorityCurrent(props.authority) || source?.directory !== owner?.directory || source?.path !== owner?.path) return
         const filename = file.path.split("/").at(-1)!
         openImagePreview({ src: image.value, alt: filename, filename, returnFocusTarget: () => channel === port ? frame ?? null : null })
-      } else if (!requested.has(data) && displayed?.images?.resolve(data)) {
+      } else if ((typeof data === "string" || typeof data === "number") && !requested.has(data)) {
+        // A template can match syntactically yet fail path validation after
+        // decoding. Finish that image request without reading a project file.
+        if (!displayed?.images?.resolve(data)) {
+          port.postMessage({ image: data, value: UNAVAILABLE_IMAGE })
+          return
+        }
         requested.set(data, undefined)
         requestImage?.(data)
       }

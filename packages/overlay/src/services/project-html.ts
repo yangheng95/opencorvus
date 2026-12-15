@@ -8,7 +8,7 @@ import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
 // A trailing comma would be consumed as a srcset candidate separator.
-const UNAVAILABLE_IMAGE = "data:,unavailable"
+export const UNAVAILABLE_IMAGE = "data:,unavailable"
 const RESOURCE_FIELDS = {
   sheet: "style",
   href: "link[rel~=stylesheet], image",
@@ -27,6 +27,7 @@ export type ProjectMarkup = {
   literals: string[]
   resources: { field: ResourceField; value: string }[]
   images?: ScriptImages
+  scriptStart?: { literal: number; offset: number }
 }
 
 export class ProjectAssetError extends Error {
@@ -41,14 +42,9 @@ export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 export function previewDocument(page: ProjectMarkup, revision: number) {
   const { literals, resources, images } = page
   if (!resources.length && !images) return literals[0]!
-  const markup = literals.map((text, index) => {
-    const slot = resources[index]
-    if (!slot) return text
-    return text + (slot.field === "sheet" ? slot.value : escapeAttribute(slot.value))
-  }).join("")
   // The frame creates the channel. A subsequent navigation of the frame
   // cannot inherit the receiving port or read another project's resources.
-  return markup + `<script>
+  const bridge = `<script>
     (() => {
       const targets = ${JSON.stringify(RESOURCE_FIELDS)}
       const fields = ${JSON.stringify(resources.map(resource => resource.field))}
@@ -108,38 +104,80 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       const bindings = new WeakMap()
-      const values = new Map()
-      // Check only the indices that lost an image in this mutation batch.
-      // The same file may still be shown by another card or an open dialog.
-      const released = new Set()
-      function release(img) {
-        const binding = bindings.get(img)
-        if (binding) released.add(binding.index)
-      }
-      function select(img) {
-        if (!img.isConnected) return
-        const src = img.getAttribute("src")
-        const binding = bindings.get(img)
-        let index
-        if (binding && src === binding.src) index = binding.index
-        else {
-          release(img)
-          bindings.delete(img)
-          index = imageIndex(src)
-          if (index === undefined) return
-        }
-        if (!values.has(index)) {
-          values.set(index, null)
-          port1.postMessage(index)
-        }
-        const value = values.get(index)
-        if (src === value) return
-        bindings.set(img, { index, src: value })
-        if (value === null) img.removeAttribute("src")
-        else img.setAttribute("src", value)
-      }
+      const images = new Map()
       let observer
       if (files.length || templates.length) {
+        const prototype = HTMLImageElement.prototype
+        const source = Object.getOwnPropertyDescriptor(prototype, "src")
+        const decode = prototype.decode
+        // Own a detached Image only until the native loader has its bytes.
+        // Moving the last card or assigning the same source can rejoin the
+        // entry before the end of this turn.
+        function release(img, index) {
+          const entry = images.get(index)
+          if (!entry?.users.delete(img) || entry.users.size) return
+          queueMicrotask(() => {
+            if (entry.users.size || images.get(index) !== entry) return
+            images.delete(index)
+            port1.postMessage({ release: index })
+          })
+        }
+        function deliver(img, binding, value) {
+          binding.src = value
+          if (value === null) {
+            img.removeAttribute("src")
+            return
+          }
+          if (img.getAttribute("src") !== value) source.set.call(img, value)
+          binding.resume?.()
+          if (!img.isConnected) release(img, binding.index)
+        }
+        function bind(img, index) {
+          const previous = bindings.get(img)
+          if (previous) {
+            bindings.delete(img)
+            release(img, previous.index)
+            previous.resume?.()
+          }
+          if (index === undefined) return
+          let entry = images.get(index)
+          if (!entry) {
+            entry = { value: null, users: new Set() }
+            images.set(index, entry)
+            port1.postMessage(index)
+          }
+          const binding = { index }
+          bindings.set(img, binding)
+          entry.users.add(img)
+          deliver(img, binding, entry.value)
+        }
+        function select(img) {
+          if (!img.isConnected) return
+          const src = img.getAttribute("src")
+          const binding = bindings.get(img)
+          if (binding && binding.src === src) {
+            if (!images.get(binding.index)?.users.has(img)) bind(img, binding.index)
+            return
+          }
+          bind(img, imageIndex(src))
+        }
+        // This realm belongs to the sandbox. A canvas or preloader can call
+        // decode() synchronously after assigning src, without ever inserting
+        // the Image. Only indexed project sources wait for the private port.
+        Object.defineProperty(prototype, "src", { ...source, set(value) {
+          const index = typeof value === "string" ? imageIndex(value) : undefined
+          bind(this, index)
+          if (index === undefined) source.set.call(this, value)
+        } })
+        prototype.decode = function() {
+          const binding = bindings.get(this)
+          if (binding?.src !== null) return decode.call(this)
+          binding.ready ??= new Promise(resolve => { binding.resume = resolve })
+          return binding.ready.then(() => {
+            if (bindings.get(this) !== binding) throw new DOMException("Image source changed", "EncodingError")
+            return decode.call(this)
+          })
+        }
         // A sandbox cannot open a new tab. Offer the same loaded original
         // to the workbench without accepting addresses supplied by the frame.
         document.addEventListener("click", event => {
@@ -147,7 +185,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           if (!link || !event.isTrusted || event.defaultPrevented || link.hasAttribute("download") ||
               link.getAttribute("target")?.toLowerCase() !== "_blank") return
           const index = imageIndex(link.getAttribute("href"))
-          if (!values.get(index)?.startsWith("data:image/")) return
+          if (!images.get(index)?.value?.startsWith("data:image/")) return
           event.preventDefault()
           port1.postMessage({ preview: index })
         })
@@ -160,29 +198,31 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         observer = new MutationObserver(records => {
           for (const record of records) {
             if (record.type === "attributes" && record.target.localName === "img") select(record.target)
-            visit(record.removedNodes, release)
+            visit(record.removedNodes, img => {
+              const binding = bindings.get(img)
+              if (!img.isConnected && binding?.src) release(img, binding.index)
+            })
             visit(record.addedNodes, select)
           }
-          if (!released.size) return
-          for (const img of document.images) released.delete(bindings.get(img)?.index)
-          for (const index of released) {
-            if (values.delete(index)) port1.postMessage({ release: index })
-          }
-          released.clear()
         })
         observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] })
         for (const img of document.images) select(img)
+        port1.addEventListener("message", ({ data }) => {
+          const entry = images.get(data.image)
+          if (!entry) return
+          entry.value = data.value
+          for (const img of entry.users) {
+            const binding = bindings.get(img)
+            if (binding?.index === data.image && img.getAttribute("src") === binding.src) {
+              deliver(img, binding, data.value)
+            } else {
+              bind(img, undefined)
+            }
+          }
+        })
       }
       port1.onmessage = ({ data }) => {
-        if (!Array.isArray(data)) {
-          if (!values.has(data.image)) return
-          values.set(data.image, data.value)
-          for (const img of document.images) {
-            // A late reply can refresh only a binding the page still owns.
-            if (bindings.get(img)?.index === data.image) select(img)
-          }
-          return
-        }
+        if (!Array.isArray(data)) return
         const slots = resourceSlots()
         for (const [index, previous, value] of data) {
           // Removing a card is a local edit, not a navigation of the frame.
@@ -215,6 +255,16 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         ${JSON.stringify(location.origin)}, [port2])
     })()
   </script>`
+  // Install before synchronous page scripts, without moving the doctype,
+  // header metadata or any resource whose encoded length can change.
+  const start = images && page.scriptStart
+  const markup = literals.map((text, index) => {
+    if (start?.literal === index) text = text.slice(0, start.offset) + bridge + text.slice(start.offset)
+    const slot = resources[index]
+    if (!slot) return text
+    return text + (slot.field === "sheet" ? slot.value : escapeAttribute(slot.value))
+  }).join("")
+  return start ? markup : markup + bridge
 }
 
 // An opaque sandbox cannot delegate a click through the parent DOM. Send only
@@ -232,16 +282,22 @@ function pageNavigation() {
 
 // Patch just the authored URL spans. Parsing and serializing the entire document
 // would change the user's script text, whitespace and error recovery.
-async function replaceSpans(text: string, spans: Replacement[]): Promise<ProjectMarkup> {
-  if (!spans.length) return { literals: [text], resources: [] }
+async function replaceSpans(text: string, spans: Replacement[], firstScript?: number): Promise<ProjectMarkup> {
   spans.sort((a, b) => a.start - b.start)
   const values = await Promise.all(spans.map(span => span.value))
   const literals: string[] = []
   const resources: ProjectMarkup["resources"] = []
   const parts: string[] = []
   let offset = 0
+  let scriptStart: ProjectMarkup["scriptStart"]
+  function append(end: number) {
+    if (!scriptStart && firstScript !== undefined && offset <= firstScript && firstScript <= end) {
+      scriptStart = { literal: literals.length, offset: parts.join("").length + firstScript - offset }
+    }
+    parts.push(text.slice(offset, end))
+  }
   for (const [i, span] of spans.entries()) {
-    parts.push(text.slice(offset, span.start))
+    append(span.start)
     if (span.field) {
       const marker = `data-oc-project-${span.field}="${resources.length}"`
       parts.push(span.field === "sheet" ? ` ${marker}>` : `${marker} ${span.field}="`)
@@ -252,9 +308,9 @@ async function replaceSpans(text: string, spans: Replacement[]): Promise<Project
     } else parts.push(values[i]!)
     offset = span.end
   }
-  parts.push(text.slice(offset))
+  append(text.length)
   literals.push(parts.join(""))
-  return { literals, resources }
+  return { literals, resources, scriptStart }
 }
 
 function textUrl(type: string, value: string) {
@@ -384,6 +440,7 @@ export async function projectHtml(input: {
 
   const spans: Replacement[] = []
   const scripts: { entry: ModuleEntry; tag: number; start: number; end: number }[] = []
+  let firstScript: number | undefined
   for (const { node, templateStart } of elements) {
     const location = node.sourceCodeLocation
     if (!location) continue
@@ -437,6 +494,8 @@ export async function projectHtml(input: {
         break
       }
       case "script": {
+        const tag = templateStart ?? location.startOffset
+        firstScript = Math.min(firstScript ?? tag, tag)
         const type = attr("type")?.trim().toLowerCase()
         if (type !== "module") {
           if (type && !/^(?:text|application)\/(?:java|ecma)script$/.test(type)) break
@@ -447,7 +506,6 @@ export async function projectHtml(input: {
           break
         }
         // The shared import map must execute outside inert template content.
-        const tag = templateStart ?? location.startOffset
         const src = attr("src")
         const range = location.attrs?.src
         if (src && range) {
@@ -511,7 +569,7 @@ export async function projectHtml(input: {
       }) })
     }
   }
-  const markup = await replaceSpans(html, spans)
+  const markup = await replaceSpans(html, spans, firstScript)
   if (pages.length) markup.literals[markup.resources.length] += pageNavigation()
   markup.images = await projectScriptImages(sources, { directory, path: owner })
   const loadImage = markup.images ? imageContent : undefined

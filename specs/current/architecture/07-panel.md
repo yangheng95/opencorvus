@@ -2007,21 +2007,30 @@ on either side. A separate directory literal with a slash can qualify a
 declared bare filename. Index directories and files separately, giving
 exact references precedence. Resolve the selected pair against the project
 only on demand. The page never enumerates project directories or generates
-the cross product of the two lists. Only a matching image in the document
-requests bytes over its private resource channel. An exact reference or
+the cross product of the two lists. Only a matching image selected by the
+document or by a script assigning an image's `src` property requests
+bytes over the preview's private resource channel. An exact reference or
 directory pair uses its numeric index. A template literal or concatenation
 can also name a variable within a single filename. The frame supplies the
 template index and that filename fragment. The parent validates the fragment
 and reconstructs the path from the script's fixed directory, filename
 affixes and image extension. Variable directories are outside this scope.
-The parent owns
-the project paths, reader and diagnostics. A trusted click on an original
+For indexed images, install the bridge in the isolated preview before
+the first page script. A detached image used for preloading or Canvas
+drawing shares the same request as a visible copy. When `decode()` is
+called during the read, wait for that binding before delegating to the
+native decoder. A superseded read rejects the pending decode with
+`EncodingError`. A rejected template selection returns the same unusable
+image as a failed read, so native error handling can finish. Non-project
+sources retain native loading behavior.
+The parent owns the project paths, reader and diagnostics. A trusted click on an original
 image link targeting a new tab can show the already loaded binding in the
 workbench image viewer. This keeps the focused document and its selection
 in place without granting the sandbox popup access.
 A changed or removed image cannot be overwritten
-by a late response. Release a dynamic image and its diagnostic when its
-last binding leaves the document. Recheck active dependencies on disk
+by a late response. Retain a detached consumer only while it waits for
+bytes. Release the dynamic resource and its diagnostic after the last
+visible or waiting consumer leaves. Recheck active dependencies on disk
 updates and retry without restarting the script. This does not expose a general file
 reader, intercept network requests or resolve arbitrary constructed paths.
 The reader shares each file read within one render, tracks those paths for
