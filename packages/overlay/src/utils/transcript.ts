@@ -51,8 +51,7 @@ export function goalContextText(goals: any[]): string {
 }
 
 /** Localize the product label while retaining the original technical Tool name. */
-export function permissionRequestTitle(toolName: unknown): string {
-  const label = t("interaction.icon.permission")
+export function permissionRequestTitle(toolName: unknown, label = t("interaction.icon.permission")): string {
   return typeof toolName === "string" && toolName.trim() ? `${label} · ${toolName}` : label
 }
 

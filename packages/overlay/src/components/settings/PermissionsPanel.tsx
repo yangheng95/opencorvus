@@ -90,6 +90,8 @@ function eventLabel(event: PermissionLedgerEvent): string {
     return t("permissions.auto_allowed")
   if (event.event_type === "allowed_once" && event.actor_id === "workspace-auto-policy")
     return t("permissions.workspace_auto_allowed")
+  if (event.event_type === "allowed_once" && event.actor_id === "permission-rule-policy")
+    return t("permissions.rule_allowed")
   return eventLabels[event.event_type] ? t(eventLabels[event.event_type]) : event.event_type
 }
 function effectLabel(effect: string | null | undefined): string {
@@ -170,6 +172,12 @@ function operationStatus(events: PermissionLedgerEvent[]): { label: string; tone
     events.find((entry) => entry.event_type !== "requested" && entry.event_type !== "grant_decision_indexed") ??
     events.find((entry) => entry.event_type === "requested")
   if (!event) throw new Error("Permission operation has no business or requested history")
+  // Inline admission retires the continuation in the same transaction. Its
+  // source is the exact decision, not a Tool completion or an operator close.
+  if (event.event_type === "stale" && event.source_event_id) {
+    const admission = events.find((row) => row.id === event.source_event_id && row.event_type === "allowed_once")
+    if (admission) return { label: eventLabel(admission), tone: "ok" }
+  }
   return { label: eventLabel(event), tone: event.event_type === "denied" ? "bad" : "muted" }
 }
 

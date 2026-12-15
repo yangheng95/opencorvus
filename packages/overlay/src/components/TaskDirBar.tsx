@@ -444,7 +444,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   })
   const browserReadSummary = () => props.taskBrowserPreview.loading()
     ? t("common.loading")
-    : props.taskBrowserPreview.failure() ? t("browser_preview.target_read_status") : ""
+    : props.taskBrowserPreview.retryable() ? t("browser_preview.target_read_status") : ""
   const fileScopeKey = (authority: ApiAuthority, selectionEpoch: number, directory: string) =>
     `${authority.revision}:${selectionEpoch}:${directory}`
   const fileInformationScope = createMemo(() => {

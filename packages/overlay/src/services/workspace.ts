@@ -1117,20 +1117,23 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
     return true
   }
 
-  console.log("[applyDir] checking connection")
-  let unavailableCause: unknown
-  const ok = await checkConnection({
-    background: true,
-    authority,
-    onUnavailable: (_authority, cause) => {
-      unavailableCause = cause
-      return undefined
-    },
-  })
-  if (!owns()) return false
-  if (!ok) {
-    console.warn("[applyDir] connection failed, rejecting switch", unavailableCause)
-    throw new Error(t("cwd.set_failed"), unavailableCause !== undefined ? { cause: unavailableCause } : undefined)
+  // A global health probe cannot validate a project directory. Once connected,
+  // let the scoped reads below report their own failures.
+  if (!appStore.connected) {
+    let unavailableCause: unknown
+    const ok = await checkConnection({
+      background: true,
+      authority,
+      onUnavailable: (_authority, cause) => {
+        unavailableCause = cause
+        return undefined
+      },
+    })
+    if (!owns()) return false
+    if (!ok) {
+      console.warn("[applyDir] connection failed, rejecting switch", unavailableCause)
+      throw new Error(t("cwd.set_failed"), unavailableCause !== undefined ? { cause: unavailableCause } : undefined)
+    }
   }
 
   console.log("[applyDir] switching", { from: curDir, to: next, save })
@@ -1196,11 +1199,6 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   // Capture epoch before entering async phase — if another applyDirectory
   // call supersedes us while we await, our epoch will be stale.
   const epoch = settingsStore.directoryEpoch
-
-  if (epoch !== settingsStore.directoryEpoch) {
-    console.log("[applyDir] superseded after connection check, aborting")
-    return false
-  }
 
   console.log("[applyDir] reloading project scope")
   await reloadProjectScope({ ...options, authority })

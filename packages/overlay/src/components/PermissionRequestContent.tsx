@@ -3,7 +3,7 @@ import type { InteractionData } from "./InteractionCard"
 import { captureApiAuthority } from "../services/api"
 import { currentTraceDirectory } from "../services/trace-directory"
 import { t } from "../utils/i18n"
-import { permissionRequestTitle } from "../utils/transcript"
+import { interactionResponseText, permissionRequestTitle } from "../utils/transcript"
 import { Disclosure } from "./ui/Disclosure"
 import { Icon } from "./ui/Icon"
 import { PermissionOperation } from "./PermissionOperation"
@@ -11,6 +11,13 @@ import { PermissionOperation } from "./PermissionOperation"
 /** Read the original Tool input and structured scope on approval and history surfaces. */
 export function PermissionRequestContent(props: { interaction: InteractionData; compact?: boolean }) {
   const payload = () => props.interaction.payload
+  const heading = () => props.compact ? t("permission.history") : t("interaction.icon.permission")
+  const title = () => permissionRequestTitle(payload()?.toolName, heading())
+  const requestedMode = createMemo(() => {
+    const mode = payload()?.mode
+    if (mode !== "ask" && mode !== "workspace_auto" && mode !== "full_access") return
+    return t("permission.mode_at_request", { mode: t(`permissions.mode_${mode}`) })
+  })
   const effect = () => payload()?.effectClass ?? ""
   const label = createMemo(() => {
     switch (effect()) {
@@ -46,16 +53,20 @@ export function PermissionRequestContent(props: { interaction: InteractionData; 
   )
   const Heading = () => (
     <>
-      <span class="interaction-card__icon" role="img" aria-label={t("interaction.icon.permission")}>
+      <span class="interaction-card__icon" role="img" aria-label={heading()}>
         <Icon name="interaction-permission" size="medium" />
       </span>
-      <span class="permission-request__title">{permissionRequestTitle(payload()?.toolName)}</span>
+      <span class="permission-request__title">{title()}</span>
       <span class="permission-request__effect">{label()}</span>
+      <Show when={requestedMode()}>{(mode) => <span class="permission-request__label">{mode()}</span>}</Show>
     </>
   )
   const DetailsContent = () => (
     <Disclosure.Content>
-      <Show when={props.compact && historyOpen()}><Operation /></Show>
+      <Show when={props.compact && historyOpen()}>
+        <p>{interactionResponseText(props.interaction)}</p>
+        <Operation />
+      </Show>
       <pre tabIndex={0} aria-label={t("permission.exact_scope")}>
         {scope()}
       </pre>
@@ -82,7 +93,7 @@ export function PermissionRequestContent(props: { interaction: InteractionData; 
         <Disclosure.Root onOpenChange={setHistoryOpen}>
           <Disclosure.Trigger
             class="permission-request__heading"
-            aria-label={`${permissionRequestTitle(payload()?.toolName)} · ${label()} · ${t("permission.exact_scope")}`}
+            aria-label={[title(), label(), requestedMode(), t("permission.exact_scope")].filter(Boolean).join(" · ")}
           >
             <Heading />
           </Disclosure.Trigger>

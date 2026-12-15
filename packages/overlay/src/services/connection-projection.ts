@@ -71,6 +71,11 @@ export async function refreshConnectionWorkspace(authority = captureApiAuthority
     if (!owns()) return
     const sessionID = source.kind === "session" ? source.id : rootTaskSessionID()
     startSSE(source, sequence, { authority, directory })
+    const failure = boardStore.taskSelectionError
+    if (source.kind === "task" && sessionID && owns() && boardStore.board?.task?.id === source.id &&
+        failure?.taskID === source.id && failure.directory === directory) {
+      setBoardStore("taskSelectionError", null)
+    }
     if (sessionID) void projectComposerModelFromSession({ sessionID, directory, authority }, owns)
   } finally {
     if (owns()) setBoardStore("taskSwitching", false)

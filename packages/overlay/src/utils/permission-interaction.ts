@@ -60,6 +60,7 @@ export function permissionInteraction(request: unknown, directory: string): Perm
     title,
     body: summary,
     payload: {
+      mode: requiredText(value.mode, `${label} mode`),
       toolName: title,
       effectClass: requiredText(value.effectClass, `${label} effectClass`),
       scope: value.scope as Record<string, unknown>,

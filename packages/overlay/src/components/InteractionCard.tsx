@@ -49,6 +49,7 @@ export interface InteractionData {
   status: string
   sessionID?: string
   payload?: {
+    mode?: string
     toolName?: string
     effectClass?: string
     scope?: Record<string, unknown>

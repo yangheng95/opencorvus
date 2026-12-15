@@ -6,7 +6,7 @@ import {
   type BrowserPreviewViewport,
   type BrowserPreviewViewportID,
 } from "../services/browser-preview"
-import type { ScopedBrowserPreviewTarget, TaskBrowserPreviewRead } from "../services/browser-preview-target-read"
+import type { TaskBrowserPreviewRead } from "../services/browser-preview-target-read"
 import {
   browserPreviewNativeCurrentPageAvailable,
   browserPreviewNativeNavigationAvailable,
@@ -194,14 +194,14 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   const panelActive = createMemo(() => props.active())
   const currentTarget = () => props.targetRead?.target()
   const targetLoading = () => props.targetRead?.loading() ?? false
-  const targetReadFailure = () => props.targetRead?.failure()
+  const canRetryTarget = () => props.targetRead?.retryable()
   let addressInput: HTMLInputElement | undefined
   let retryFocus: { button: HTMLButtonElement; owned: boolean } | undefined
 
   async function retryTarget(button: HTMLButtonElement): Promise<void> {
     const read = props.targetRead
     const scope = read?.scope()
-    if (!read || !scope || !targetReadFailure() || targetLoading()) return
+    if (!read || !scope || !read.retryable() || targetLoading()) return
     const focus = { button, owned: document.activeElement === button }
     retryFocus = focus
     try {
@@ -412,10 +412,6 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   // expression) lets the resolved value flip between the guard check and the
   // keyed child's read, which surfaces as "Stale read from <Match>". Funnel
   // each through its own memo so the Match reads one consistent value.
-  const failedTarget = createMemo(() => {
-    const resolved = currentTarget()
-    return resolved?.status === "failed" ? resolved : undefined
-  })
   const evidenceForDisplay = createMemo(() => {
     if (nodeSelectionEnabled()) return undefined
     return renderedEvidence()
@@ -428,9 +424,8 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
   // value per flush and each <Match> only inspects that value — so a condition
   // can never flip between the guard check and the keyed child's read.
   type BrowserPreviewStageView =
-    | { kind: "target-load-failed" }
     | { kind: "target-loading" }
-    | { kind: "target-failed"; resolved: ScopedBrowserPreviewTarget }
+    | { kind: "target-failed" }
     | { kind: "evidence-loading" }
     | { kind: "evidence-load-failed"; error: BrowserPreviewLatestEvidenceResult & { status: "failed" } }
     | { kind: "native-error"; error: string }
@@ -439,10 +434,8 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
     | { kind: "unavailable" }
     | { kind: "empty" }
   const stageView = createMemo<BrowserPreviewStageView>(() => {
-    if (targetReadFailure()) return { kind: "target-load-failed" }
+    if (canRetryTarget()) return { kind: "target-failed" }
     if (targetLoading()) return { kind: "target-loading" }
-    const failed = failedTarget()
-    if (failed) return { kind: "target-failed", resolved: failed }
     if (currentLatestEvidenceLoading()) return { kind: "evidence-loading" }
     const evidenceError = currentLatestEvidenceError()
     if (evidenceError) return { kind: "evidence-load-failed", error: evidenceError }
@@ -1725,12 +1718,12 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
         <Switch
           fallback={<div class="browser-preview-new-tab" data-status="missing" data-ui="browser-preview-new-tab" />}
         >
-          <Match when={stageKind() === "target-load-failed"}>
-            <div class="browser-preview-empty browser-preview-target-read" data-status="failed" data-ui="browser-preview-target-load-failed">
+          <Match when={stageKind() === "target-failed"}>
+            <div class="browser-preview-empty browser-preview-target-read" data-status="failed" data-ui="browser-preview-target-failed">
               <Feedback
                 class="browser-preview-target-feedback"
                 tone="error"
-                details={formatErrorDetails(targetReadFailure()?.cause)}
+                details={currentTarget()?.diagnostics.join("\n") ?? formatErrorDetails(props.targetRead?.failure()?.cause)}
                 actions={
                   <Button
                     type="button"
@@ -1740,7 +1733,7 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                     aria-disabled={targetLoading() || undefined}
                     aria-busy={targetLoading() || undefined}
                     onBlur={(event) => {
-                      if (targetReadFailure() && retryFocus?.button === event.currentTarget) retryFocus.owned = false
+                      if (canRetryTarget() && retryFocus?.button === event.currentTarget) retryFocus.owned = false
                     }}
                     onClick={(event) => void retryTarget(event.currentTarget)}
                   >
@@ -1748,7 +1741,8 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
                   </Button>
                 }
               >
-                {t("browser_preview.target_read_failed")}
+                {t(currentTarget() ? "browser_preview.empty.failed" : "browser_preview.target_read_failed")}
+                <Show when={currentTarget()?.url}>{(url) => <code>{url()}</code>}</Show>
               </Feedback>
             </div>
           </Match>
@@ -1756,14 +1750,6 @@ export function BrowserPreviewPanel(props: BrowserPreviewPanelProps) {
             <div class="browser-preview-empty" data-status="loading" role="status" aria-live="polite">
               <span class="card__spinner" />
               <p>{t("browser_preview.loading")}</p>
-            </div>
-          </Match>
-          <Match when={stageKind() === "target-failed"}>
-            <div class="browser-preview-empty" data-status="failed" data-ui="browser-preview-target-failed">
-              <Icon name="status-failed" size="medium" />
-              <p>{t("browser_preview.empty.failed")}</p>
-              <Show when={failedTarget()?.url}>{(url) => <code>{url()}</code>}</Show>
-              <For each={failedTarget()?.diagnostics ?? []}>{(item) => <code>{item}</code>}</For>
             </div>
           </Match>
           <Match when={stageKind() === "evidence-loading"}>

@@ -60,15 +60,16 @@ export function createTaskBrowserPreviewRead(selection: Accessor<TaskPreviewScop
     return read?.kind === "failed" ? read : undefined
   })
   const loading = () => !!scope() && result.loading
+  const retryable = () => !!failure() || target()?.status === "failed"
 
   async function retry(): Promise<boolean> {
     const owner = scope()
-    if (!owner || !failure() || loading()) return false
+    if (!owner || !retryable() || loading()) return false
     await refetch()
-    return scope() === owner && !!target()
+    return scope() === owner && !!target() && !retryable()
   }
 
-  return { scope, target, failure, loading, retry }
+  return { scope, target, failure, loading, retryable, retry }
 }
 
 export type TaskBrowserPreviewRead = ReturnType<typeof createTaskBrowserPreviewRead>
