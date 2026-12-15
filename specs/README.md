@@ -8,6 +8,8 @@
 
 - [官网六项案例独立复跑与对照](records/2026-12/2026-12-15-website-six-cases.md)
 
+- [基于当前代码重做官网案例、质量对比与缺陷修复方案](records/2026-12/2026-12-14-website-cases-redo-and-comparison.md)
+
 - [对标 SOTA Harness 的会话分支（Session Fork）架构设计与端到端实现方案](records/2026-12/2026-12-14-sota-session-fork-design-and-implementation.md)
 
 - [Harness 二轮反直觉问题根因修复与三轮深度扫描方案](records/2026-12/2026-12-14-harness-wave2-remediation-and-wave3-audit.md)

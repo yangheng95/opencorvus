@@ -111,7 +111,7 @@
    - **修复**：
      - 新增单一事实来源叶子模块 `packages/opencorvus/src/session/runtime-context-part.ts`，导出严格判定函数 `isHostRuntimeContextPart()`（仅承认 `type="text", kind="context", source="system", !ignored, !synthetic` 且 `metadata` 恰好单键为合法 `RuntimeContextMetadataSchema` 或 `EphemeralHandlesContextMetadataSchema` 的宿主追加 Part）；
      - 同步更新上述全部 5 处精确校验器，严格要求每个声明的控制/请求 Part 精确匹配 ID 与内容/摘要，仅允许其余 Part 为合法 `isHostRuntimeContextPart`，同时拒绝任何伪造或非运行时上下文的额外 Part；压缩锚点保留已持久化的合法运行时上下文 Part；
-     - **验证**：在 `orchestrator-control-message.test.ts` 新增跨午夜真实 SQLite 复现与复用测试、伪造额外 Part 拒绝测试及 Global Chat 输入事实测试（**8/8** 通过），`accepted-input-part-immutability.test.ts`（1/1）、`server/global-chat-start.test.ts`（4/4）、`task-control-reconciliation.test.ts`、`check:module-topology` 与 `typecheck` 全绿。
+     - **验证**：在 `orchestrator-control-message.test.ts` 新增跨午夜真实 SQLite 复现与复用测试、伪造额外 Part 拒绝测试及 Global Chat 输入事实测试（**8/8** 通过），`accepted-input-part-immutability.test.ts`（1/1）、`server/global-chat-start.test.ts`（4/4）、`task-control-reconciliation.test.ts`、`check:module-topology` 与 `typecheck` 全绿（已提交 `2457f06c6`）。
 8. **Bug #8（高影响 / 完整性审阅结算期崩盘）：`register_integrity_required_repair` 工具未在调用时校验 `sourceFindingIDs` 是否属于本轮已注册 finding，直到会话结束后 `normalizeManifestRepair` 才抛错导致整个审阅结果报废**
    - **现象**：`obsidian-bastion` 终审阶段 `system-integrity-reviewer`（`ses_hUpWKFmZmNywkTxGM211`）在 `register_integrity_required_repair` 中将上一轮视觉审阅 finding ID `authored-hazards-and-nexus` 填入 `sourceFindingIDs`；工具返回 `OK`，`update_integrity_judgment` 返回 `RECORDED` 且未报任何缺口；会话结束后 `reviewIntegrity` 调用 `normalizeIntegrityReview` 抛错 `integrity required repair repair-corrected-release-proof must reference current finding authored-hazards-and-nexus by exact id`，触发 `dispatchInfrastructureFailure` 并直接引爆了跨午夜的 Bug #7。
    - **根因**：`packages/opencorvus/src/integrity/team-schema.ts` 未在 schema 描述中区分 `IntegrityFindingSchema.sourceFindingIDs`（历史关联 finding）与 `IntegrityRequiredRepairSchema.sourceFindingIDs`（本轮已注册 finding）；`packages/opencorvus/src/integrity/team-agent.ts` 的 `register_integrity_required_repair` 仅校验了 `checkIDs`，遗漏了 `sourceFindingIDs`；`integrityCheckGraphIssues` 也未检查该约束。
@@ -119,7 +119,7 @@
      - `packages/opencorvus/src/integrity/team-schema.ts`：为两处 `sourceFindingIDs` 补充精确 `.describe(...)`；
      - `packages/opencorvus/src/integrity/review-validation.ts`：新增单源校验函数 `unknownIntegrityRepairFindingIDIssues()` 并接入 `integrityCheckGraphIssues()`；
      - `packages/opencorvus/src/integrity/team-agent.ts`：`register_integrity_required_repair` 执行时即刻校验 `sourceFindingIDs` 并在引用未注册当前 finding 时返回可修复 `Error:` 提示（不写入脏 repair）；
-     - **验证**：在 `test/integrity/review-validation.test.ts` 新增工具级正向与拒绝测试，**12/12** 通过。
+     - **验证**：在 `test/integrity/review-validation.test.ts` 新增工具级正向与拒绝测试，**12/12** 通过（已提交 `2457f06c6`）。
 9. **Bug #9（中/安全边界 · HTTP 500 与锁路径穿越防护）：`POST /task` 在未校验 `promptProfile` 为合法 kebab-case 专家团 ID 前即传入 `ExpertSquadInstallLock.run`，导致传入 `"builtin/research-studio"` 等含斜杠 ID 时在磁盘创建子目录并返回未类型化 HTTP 500**
    - **现象**：以旧格式 `promptProfile: "builtin/research-studio"` 调用 `POST /task` 时，`ExpertSquadInstallLock.run` 未校验 ID 即执行 `mkdir(path.dirname(path.join(config, "expert-squad-install-locks", id)), { recursive: true })`（允许斜杠/路径穿越），随后 `reconcilePendingPackageMutationUnderLease` 抛出未类型化 `Error` 返回 HTTP 500，而非路由契约声明的 HTTP 400 `PromptProfileNotFoundError`。
    - **修复**：
@@ -167,7 +167,24 @@
     - 唯一风格差异：PDF 首页仍沿用经典 LaTeX 学术双栏 Computer Modern 风格（相比官网旧 v2 的 Libertinus 摘要卡片风更偏传统学术论文风格，但可读性与严谨度更高）。
 - **本案例暴露并已根治推仓的平台 Bug**：Bug #9（`dd6b5689a`）、Bug #10（`fc654efec`）、Bug #11（`8f4d2920d`）、Bug #12（`bb0c4db5f`）——重启服务后在 Stage 2 & Stage 3 全部 100% 实证生效、零复发。
 
-### Wave 4：旗舰案例 3 — `meridian-quant`（多专家团 `Work · Mission` 运行中）
+### Wave 4：旗舰案例 3 — `meridian-quant`（实盘抓取阶段实证外部阻塞自检，精准落入 `attention / blocked` 等待授权）
 - **隔离环境**：最新 `HEAD`（含 Bug #1–#12 全部修复），干净单提交种子工作区 `scratch/cases-redo/meridian-quant-clean`（与 `dff82dd` 完全一致的 `MISSION_BRIEF.md`、`package.json`、`.gitattributes`、`.gitignore`），完全一致的 9 个可见专家团与 `openai/gpt-6.2-sol`（`missionID = wake-39c04952efe81871d3eea3ca5542982d`）。
+- **实测进展与治理验证**：
+  - 子任务 1（`tsk_g00VdsBbys005KaGlwKK: Freeze and Verify Live Market Data`）成功实盘获取并独立复核全部 **14 只 Yahoo Finance ETF（35,168 条日线）**；但当前宿主网络出口到 `fred.stlouisfed.org`（`DGS3MO`/`DGS10`/`T10Y2Y`/`VIXCLS`）TLS 握手后持续 0 字节超时（宿主直测 `curl -4 -m 45` 复现 `HTTP=000 exit=28`）；
+  - 系统零造假、零替换数据源：`research-studio-analyst` 与 `research-studio-fact-checker` 独立验证 14 只 ETF 与 5 组网络诊断（`data/network-diagnostics.json`）后拒绝释放不完整冻结包；Task 结算自动唤醒 Mission，Mission 精准记录 `outcome.kind = "blocked"`、`boardLane = "attention"` 与 6 项未决验收标准，明确请求操作者提供可用路由或官方原始 FRED CSV（含 URL 与 UTC 获取时间）后再续跑下游全部阶段；
+  - 遥测：5 会话 / 56+ 轮 / **KV Cache 91.8%** / **0 压缩 / 0 消息报错 / 0 平台 Bug**。经用户确认，本轮案例重跑至此收口，不再续跑新案例。
+
+### 收尾与清理记录（2026-12-15）
+- **临时服务与凭据清理**：已终止隔离服务（`http://127.0.0.1:14992`，复核监听端口为 0），并彻底删除隔离目录 `scratch/redo-oc-home-wave3/data/auth.json`（全 `scratch/` 递归扫描剩余 `auth.json` 为 0）。
+- **12 项缺陷修复交付提交（均已推送至 `origin/main`）**：
+  - Bug #1 & #2：`f775140cb`
+  - Bug #3 & #4：`5dfc9aa83`
+  - Bug #5 & #6：`baf9429ce`
+  - Bug #7 & #8：`2457f06c6`
+  - Bug #9：`dd6b5689a`
+  - Bug #10：`fc654efec`
+  - Bug #11：`8f4d2920d`
+  - Bug #12：`bb0c4db5f`
+- **工作区保护**：全程保留仓库内既有无关脏文件，未执行任何粗暴回退或跨任务改动。
 
 
