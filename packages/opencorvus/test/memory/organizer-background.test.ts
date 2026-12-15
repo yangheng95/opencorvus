@@ -8,6 +8,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
 import type { Message } from "@/session/message"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -47,6 +48,43 @@ function userMessage(sessionID: string, text: string) {
 }
 
 describe("organizer runs behind the request, not inside it", () => {
+  test("an incomplete decision retains the committed memory and pending prefix for retry", async () => {
+    await using project = await memoryProject("organizer-incomplete")
+    const provider = startControlledStreamingProvider({
+      autoRelease: true, finishReasons: ["stop", "length", "content_filter", "stop"],
+    })
+    try {
+      const model = { providerID: "local-memory", modelID: "session-prompt-owner-model" }
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const projectID = Instance.project.id
+        const session = await Session.create({ kind: "assistant", title: "Durable instructions" })
+        const first = userMessage(session.id, "Keep the signed report in the archive.")
+        await Session.persistMessage(first)
+        expect(await ProjectMemoryOrganizer.run()).toMatchObject({ revision: 1, coveredOccurrenceIDs: [first.info.id] })
+        const saved = ProjectMemory.read(projectID)
+        const next = userMessage(session.id, "Use the east office archive.")
+        const correction = userMessage(session.id, "Correction: use the west office.")
+        await Session.persistMessage(next)
+        await Session.persistMessage(correction)
+        const ids = [next.info.id, correction.info.id]
+        for (const reason of ["length", "content-filter"]) {
+          const attempt = await ProjectMemoryOrganizer.run().catch(error => error)
+          expect(ProjectMemory.read(projectID)).toMatchObject({
+            status: "retry_wait", revision: 1, content: saved.content, pendingCount: 2,
+          })
+          expect(ProjectMemory.pending(projectID).map(row => row.occurrenceID)).toEqual(ids)
+          expect(attempt).toMatchObject({ message: expect.stringContaining(reason) })
+        }
+        expect(await ProjectMemoryOrganizer.run()).toMatchObject({ revision: 2, coveredOccurrenceIDs: ids })
+        expect(ProjectMemory.read(projectID)).toMatchObject({ status: "idle", revision: 2, pendingCount: 0 })
+        expect(provider.requests.map(request => request.kind)).toEqual(["memory", "memory", "memory", "memory"])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
+
   test.each(["automatic", "paused"])("startup resumes an abandoned lease with %s delivery", async (delivery) => {
     await using project = await memoryProject("abandoned-organizer")
     await Instance.provide({

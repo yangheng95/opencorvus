@@ -21,7 +21,6 @@ const overload = {
 test("a metadata-started SDK overload recovers through one activity and two streaming requests", async () => {
   const requests: Array<{ model: string; stream: boolean }> = []
   const events: LLMActivityEvent[] = []
-  const finishes: Array<string | undefined> = []
   const acceptedByConsumer = Promise.withResolvers<void>()
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -94,9 +93,6 @@ test("a metadata-started SDK overload recovers through one activity and two stre
   try {
     const provider = createOpenAI({ apiKey: "local-overload-contract", baseURL: new URL("v1", server.url).toString() })
     const text = await collectLLMText({
-      onFinish(reason) {
-        finishes.push(reason)
-      },
       context: { sessionID: "metadata-overload", provider: "openai", model: "overload-contract" },
       external: new AbortController().signal,
       policy: { ...DefaultLLMActivityPolicy, totalMs: 5_000, maxRetries: { default: 1 }, backoffMs: () => 0 },
@@ -115,7 +111,7 @@ test("a metadata-started SDK overload recovers through one activity and two stre
       }),
     })
     expect(text).toBe("Recovered complete answer.")
-    expect(finishes).toEqual(["stop"])
+    expect(events.filter(event => event.type === "heartbeat" && event.kind === "step-finish")).toHaveLength(1)
     expect(requests).toEqual([
       { model: "overload-contract", stream: true },
       { model: "overload-contract", stream: true },
@@ -258,7 +254,10 @@ test("parallel activities retain independent retry boundaries and original text"
         stream: (async function* () {
           yield { type: "start-step" }
           if (northAttempt++ === 0) yield { type: "error", error: overload }
-          else yield { type: "text-delta", text: "North complete" }
+          else {
+            yield { type: "text-delta", text: "North complete" }
+            yield { type: "finish-step", finishReason: "stop" }
+          }
         })(),
       }),
     }),

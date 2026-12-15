@@ -60,6 +60,7 @@ describe("Session title LLM activity", () => {
         stream: (async function* () {
           yield { type: "start" as const }
           yield { type: "text-delta" as const, id: "text-1", text: "  Bounded title  \nignored" }
+          yield { type: "finish-step" as const, finishReason: "stop" }
           yield { type: "finish" as const }
         })(),
       } as never)),
@@ -86,7 +87,10 @@ describe("Session title LLM activity", () => {
       const first = inputs.length === 1
       return { stream: (async function* () {
         if (first) yield { type: "error" as const, error: original }
-        else yield { type: "text-delta" as const, id: "title", text: "Retry title" }
+        else {
+          yield { type: "text-delta" as const, id: "title", text: "Retry title" }
+          yield { type: "finish-step" as const, finishReason: "stop" }
+        }
       })() } as never
     }))
     const writer = track(spyOn(Session, "setTitle").mockResolvedValue(session))
@@ -110,6 +114,7 @@ describe("Session title LLM activity", () => {
       calls.push(input)
       return { stream: (async function* () {
         yield { type: "text-delta" as const, id: "title", text: "Actual human outcome" }
+        yield { type: "finish-step" as const, finishReason: "stop" }
       })() } as never
     }))
     const writer = track(spyOn(Session, "setTitle").mockResolvedValue(session))

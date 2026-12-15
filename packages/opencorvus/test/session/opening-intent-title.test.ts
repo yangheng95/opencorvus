@@ -221,6 +221,7 @@ test("the title stream receives the first human request and stores a Unicode-saf
   const prefix = "甲".repeat(76)
   const provider = startControlledStreamingProvider({
     autoRelease: true,
+    finishReasons: ["length", "stop"],
     promptDeltas: [{ content: prefix + "🙂" + "乙".repeat(18) + "🙂核对进度\n下一行" }],
   })
   try {
@@ -234,8 +235,10 @@ test("the title stream receives the first human request and stores a Unicode-saf
       await message(session.id, "user", "后续问题")
       const history = await Session.messages({ sessionID: session.id })
       await ensureTitle({ session, history, abort: AbortSignal.timeout(60_000) })
+      expect((await Session.get(session.id)).title).toBe(session.title)
+      await ensureTitle({ session, history, abort: AbortSignal.timeout(60_000) })
       const requests = provider.promptRequests().map(({ body }) => body)
-      expect(requests).toMatchObject([{ stream: true, model: model.modelID }])
+      expect(requests).toMatchObject(Array(2).fill({ stream: true, model: model.modelID }))
       const { messages } = requests[0] as { messages: { role: string; content: string }[] }
       expect({
         users: messages.filter(item => item.role === "user").map(item => item.content),

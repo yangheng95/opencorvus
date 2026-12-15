@@ -1,4 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
+import { writeFile } from "node:fs/promises"
+import path from "node:path"
+import { Instance } from "@/project/instance"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { memoryProject } from "../fixture/memory"
 import * as AgentModel from "@/agent/model"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { EffectiveConfig } from "@/config/effective"
@@ -20,6 +25,30 @@ function track<T extends { mockRestore(): void }>(mock: T): T {
 afterEach(() => {
   for (const cleanup of restore.splice(0).reverse()) cleanup()
 })
+
+test("an incomplete subject reports the actual termination after its streamed deltas", async () => {
+  await using project = await memoryProject("subject-incomplete")
+  const provider = startControlledStreamingProvider({
+    autoRelease: true, promptDeltas: [{ content: "Update " }, { content: "archive" }],
+    finishReasons: ["length", "stop"],
+  })
+  try {
+    const model = { providerID: "local-subject", modelID: "session-prompt-owner-model" }
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await writeFile(path.join(project.path, ".opencorvus-test-project-identity"), "updated archive")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const deltas: string[] = []
+      await expect(streamCommitMessage({ onDelta(delta) { deltas.push(delta) } })).rejects.toThrow("length")
+      expect(deltas).toEqual(["Update ", "archive"])
+      expect(await streamCommitMessage({})).toBe("Update archive")
+      expect(provider.promptRequests().map(request => request.body)).toMatchObject(
+        Array(2).fill({ model: model.modelID, stream: true }),
+      )
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 60_000)
 
 for (const oauth of [false, true])
   test(`streams a bounded VCS subject through SDK and ${oauth ? "OAuth" : "API"} provider options`, async () => {

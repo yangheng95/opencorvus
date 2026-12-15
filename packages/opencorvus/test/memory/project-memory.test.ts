@@ -136,6 +136,7 @@ function textOnlyLLMStream(...deltas: string[]) {
       yield { type: "text-start" as const, id: "text-1" }
       for (const delta of deltas) yield { type: "text-delta" as const, id: "text-1", text: delta }
       yield { type: "text-end" as const, id: "text-1" }
+      yield { type: "finish-step" as const, finishReason: "stop" }
       yield { type: "finish" as const }
     })(),
   } as never

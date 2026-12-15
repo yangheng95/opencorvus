@@ -941,8 +941,8 @@ export interface CollectLLMTextInput {
   policy?: LLMActivityPolicy
   sink?: (event: LLMActivityEvent) => void
   onTextDelta?: (delta: string) => void | Promise<void>
-  /** Last completed step of the consumed attempt, after retries settle. */
-  onFinish?: (reason: string | undefined) => void
+  /** Attach the owning message to an incomplete result when the caller has one. */
+  incompleteError?: (finish: string | undefined) => Error | undefined
   options?: LLMActivityOptions
 }
 
@@ -968,6 +968,7 @@ export async function collectLLMText(input: CollectLLMTextInput): Promise<string
         if (chunkRequiresReplayProtection(chunk)) run.markReplayUnsafe()
         const heartbeat = chunkHeartbeatKind(chunk)
         if (heartbeat) run.bump(heartbeat)
+        if (chunk.type === "start-step") finish = undefined
         if (chunk.type === "finish-step") finish = typeof chunk.finishReason === "string" ? chunk.finishReason : undefined
         if (chunk.type !== "text-delta" || typeof chunk.text !== "string" || chunk.text.length === 0) continue
         text += chunk.text
@@ -978,6 +979,11 @@ export async function collectLLMText(input: CollectLLMTextInput): Promise<string
     input.sink ?? (() => undefined),
     input.options,
   )
-  input.onFinish?.(result.finish)
+  if (result.finish !== "stop") {
+    throw (
+      input.incompleteError?.(result.finish) ??
+      new Error(`Text generation ended with ${result.finish ?? "unknown"}. A complete stop is required.`)
+    )
+  }
   return result.text
 }

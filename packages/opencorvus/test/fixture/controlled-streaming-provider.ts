@@ -128,6 +128,7 @@ export function startControlledStreamingProvider(options?: {
   autoRelease?: boolean
   failPromptFrom?: number
   memoryModelID?: string
+  finishReasons?: readonly ("stop" | "length" | "content_filter")[]
   promptToolCalls?: readonly { id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string }[]
   promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
 }) {
@@ -176,7 +177,7 @@ export function startControlledStreamingProvider(options?: {
             ...(toolCall.thoughtSignature && { extra_content: { google: { thought_signature: toolCall.thoughtSignature } } }),
           }] }]
         : kind === "prompt" && options?.promptDeltas ? options.promptDeltas : [{ content }]
-      const finish = toolCall ? "tool_calls" : "stop"
+      const finish = toolCall ? "tool_calls" : options?.finishReasons?.[index] ?? "stop"
       const chunks = [{ role: "assistant" }, ...deltas, {}].map((delta, position, all) => ({
         id, object: "chat.completion.chunk", created, model: "session-prompt-owner-model",
         choices: [{ index: 0, delta, finish_reason: position === all.length - 1 ? finish : null }],

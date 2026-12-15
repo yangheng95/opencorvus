@@ -47,6 +47,7 @@ describe("LLM semantic activity", () => {
           yield { type: "reasoning-delta", id: "reasoning-1", text: "working" }
           yield { type: "text-delta", id: "text-1", text: "bounded " }
           yield { type: "text-delta", id: "text-1", text: "result" }
+          yield { type: "finish-step", finishReason: "stop" }
           yield { type: "finish" }
         })(),
       }),
@@ -58,8 +59,25 @@ describe("LLM semantic activity", () => {
       "reasoning-delta",
       "text-delta",
       "text-delta",
+      "step-finish",
     ])
     expect(events.at(-1)).toMatchObject({ type: "terminal", outcome: "done" })
+  })
+
+  test.each([1, 2])("an unfinished final step reports an unknown finish after %i started steps", async steps => {
+    await expect(collectLLMText({
+      context: { sessionID: "session-incomplete", provider: "test", model: "text-helper" },
+      external: new AbortController().signal,
+      start: () => ({
+        stream: (async function* () {
+          for (let step = 1; step <= steps; step++) {
+            yield { type: "start-step" }
+            yield { type: "text-delta", text: "Section " + step }
+            if (step < steps) yield { type: "finish-step", finishReason: "stop" }
+          }
+        })(),
+      }),
+    })).rejects.toThrow("Text generation ended with unknown")
   })
 
   test("restarts a helper stream once after a bounded first-byte stall", async () => {
@@ -86,6 +104,7 @@ describe("LLM semantic activity", () => {
         return {
           stream: (async function* () {
             yield { type: "text-delta", id: "text-1", text: "recovered" }
+            yield { type: "finish-step", finishReason: "stop" }
           })(),
         }
       },

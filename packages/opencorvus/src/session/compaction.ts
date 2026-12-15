@@ -724,10 +724,7 @@ export namespace SessionCompaction {
         model: input.model.id,
       },
       external: input.abort,
-      onFinish(finish) {
-        const error = summaryError({ sessionID: input.sessionID, assistantMessageID: input.assistantMessageID, finish })
-        if (error) throw error
-      },
+      incompleteError: (finish) => summaryError({ sessionID: input.sessionID, assistantMessageID: input.assistantMessageID, finish }),
       start: (run) =>
         LLM.stream({
           activity: { id: run.id, attempt: run.attempt },
