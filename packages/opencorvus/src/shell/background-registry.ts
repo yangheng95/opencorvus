@@ -85,7 +85,7 @@ function currentRegistryScopeKey(): string {
   return active ? Filesystem.resolve(active.directory) : STANDALONE_STATE_KEY
 }
 
-function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
+function settleEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess, exitCode: number | null) {
   if (entry.status !== "running") return
   const activeWaiters = entry.output.activeWaiters
   // The supervisor can report physical exit before stopFn finishes draining output.
@@ -93,6 +93,7 @@ function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
   entry.exitCode = exitCode
   entry.endedAt = Date.now()
   entry.output.notify()
+  if (s.byID.get(entry.id) === entry) pruneOverflow(s, entry.sessionID)
   if (entry.status === "exited" && entry.onExitedFn) {
     try {
       entry.collect = entry.onExitedFn({
@@ -105,13 +106,13 @@ function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
   entry.onExitedFn = undefined
 }
 
-function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
+function stopEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
   if (entry.stopping) return entry.stopping
   if (entry.status !== "running") return Promise.resolve(entry.exitCode)
   entry.stopping = Promise.resolve()
     .then(() => entry.stopFn(reason))
     .then((exitCode) => {
-      settleEntry(entry, exitCode)
+      settleEntry(s, entry, exitCode)
       return entry.exitCode
     })
     .finally(() => {
@@ -125,7 +126,7 @@ async function disposeRegistryState(s: BackgroundRegistryState, reason = "instan
   s.byID.clear()
   s.bySession.clear()
   await Promise.allSettled(
-    entries.map((entry) => stopEntry(entry, reason).finally(() => entry.output.notify())),
+    entries.map((entry) => stopEntry(s, entry, reason).finally(() => entry.output.notify())),
   )
 }
 
@@ -161,39 +162,28 @@ function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot 
   }
 }
 
-function pruneGlobalOverflow(s: BackgroundRegistryState) {
-  if (s.byID.size <= MAX_TOTAL_ENTRIES) return
-  const settled = [...s.byID.values()]
-    .filter((item) => item.status !== "running")
-    .sort((left, right) => (left.endedAt ?? left.startedAt) - (right.endedAt ?? right.startedAt))
-  for (const victim of settled) {
-    if (s.byID.size <= MAX_TOTAL_ENTRIES) break
-    s.byID.delete(victim.id)
-    const ids = s.bySession.get(victim.sessionID)
-    ids?.delete(victim.id)
-    if (ids?.size === 0) s.bySession.delete(victim.sessionID)
-  }
-}
+// A registration adds one entry. A terminal transition makes one more
+// entry evictable. Only live handles may exceed either retention limit.
+function pruneOverflow(s: BackgroundRegistryState, sessionID: string) {
+  const local = (s.bySession.get(sessionID)?.size ?? 0) > MAX_ENTRIES_PER_SESSION
+  const global = s.byID.size > MAX_TOTAL_ENTRIES
+  if (!local && !global) return
 
-function pruneSessionOverflow(s: BackgroundRegistryState, sessionID: string) {
-  const ids = s.bySession.get(sessionID)
-  if (!ids || ids.size <= MAX_ENTRIES_PER_SESSION) return
-  const entries = [...ids]
-    .map((id) => s.byID.get(id))
-    .filter((item): item is ManagedBackgroundProcess => Boolean(item))
-    .sort((left, right) => {
-      // Evict settled entries before running ones, oldest first.
-      const leftRunning = left.status === "running" ? 1 : 0
-      const rightRunning = right.status === "running" ? 1 : 0
-      return leftRunning - rightRunning || left.startedAt - right.startedAt
-    })
-  while (ids.size > MAX_ENTRIES_PER_SESSION && entries.length > 0) {
-    const victim = entries.shift()!
-    if (victim.status === "running") break
-    ids.delete(victim.id)
-    s.byID.delete(victim.id)
+  let oldestStarted: ManagedBackgroundProcess | undefined
+  let oldestEnded: ManagedBackgroundProcess | undefined
+  for (const entry of s.byID.values()) {
+    if (entry.endedAt === null) continue
+    if (local && entry.sessionID === sessionID && (!oldestStarted || entry.startedAt < oldestStarted.startedAt))
+      oldestStarted = entry
+    if (global && (!oldestEnded || entry.endedAt < oldestEnded.endedAt!)) oldestEnded = entry
   }
-  if (ids.size === 0) s.bySession.delete(sessionID)
+  // Evicting from the overflowing session also restores the project limit.
+  const victim = oldestStarted ?? oldestEnded
+  if (!victim) return
+  s.byID.delete(victim.id)
+  const ids = s.bySession.get(victim.sessionID)!
+  ids.delete(victim.id)
+  if (!ids.size) s.bySession.delete(victim.sessionID)
 }
 
 function register(input: RegisterBackgroundProcessInput) {
@@ -223,18 +213,17 @@ function register(input: RegisterBackgroundProcessInput) {
     s.bySession.set(entry.sessionID, ids)
   }
   ids.add(entry.id)
-  pruneSessionOverflow(s, entry.sessionID)
-  pruneGlobalOverflow(s)
+  pruneOverflow(s, entry.sessionID)
 
   return {
     append(text: string) {
       entry.output.append(text)
     },
     markExited(exitCode: number | null) {
-      settleEntry(entry, exitCode)
+      settleEntry(s, entry, exitCode)
     },
     stop(reason: string) {
-      return stopEntry(entry, reason)
+      return stopEntry(s, entry, reason)
     },
   }
 }
@@ -352,7 +341,7 @@ async function stop(input: {
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
-  await stopEntry(entry, input.reason ?? "process tool stop")
+  await stopEntry(registryState(), entry, input.reason ?? "process tool stop")
   entry.collect?.()
   return { snapshot: toSnapshot(entry), ...entry.output.stopPage() }
 }
@@ -370,7 +359,7 @@ async function disposeSession(sessionID: string): Promise<void> {
     s.byID.delete(entry.id)
   }
   await Promise.allSettled(
-    entries.map((entry) => stopEntry(entry, "session disposed").finally(() => entry.output.notify())),
+    entries.map((entry) => stopEntry(s, entry, "session disposed").finally(() => entry.output.notify())),
   )
 }
 

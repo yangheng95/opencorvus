@@ -834,6 +834,69 @@ test("reopened process lists recover active jobs and shells after their launch m
   })
 })
 
+test("an over-capacity session retains in-flight stop receipts and bounds the next model list", async () => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const { sessionID } = ctx
+      const limit = BackgroundProcessRegistry.MAX_ENTRIES_PER_SESSION
+      const jobs = Array.from({ length: limit }, (_, i) => BackgroundProcessRegistry.register({
+        sessionID, id: `bg_pending_${i}`, command: "report", description: "Report", pid: null,
+        cwd: project.path, stop: async () => 0,
+      }))
+      const started = await (await BashTool.init()).execute({
+        command: command("running.cjs"), description: "Observe a busy session", background: true,
+      }, ctx)
+      const process_id = started.metadata.process_id!
+      const tool = await ProcessTool.init()
+      const ready = await tool.execute({ action: "output", process_id, wait_ms: 10_000 }, ctx)
+      expect(ready.output).toContain("BACKGROUND_READY")
+      expect(BackgroundProcessRegistry.list(sessionID).filter(row => row.status === "running")).toHaveLength(limit + 1)
+      const [observer, stopped] = await Promise.all([
+        tool.execute({ action: "output", process_id, cursor: ready.metadata.nextCursor, wait_ms: 30_000 }, ctx),
+        tool.execute({ action: "stop", process_id }, ctx),
+      ])
+      expect(stopped.metadata.snapshot).toMatchObject({ id: process_id, status: "stopped" })
+      expect(observer.metadata.snapshot).toEqual(stopped.metadata.snapshot)
+      jobs.forEach((job, i) => job.markExited(i))
+      calls.push({ id: "retained", name: "process", arguments: { action: "list" } })
+      await SessionHarnessDriver.open(sessionID).submit({
+        type: "user_turn", text: "Report the retained jobs.", agent: "coding", model: processModel, wait: true,
+      })
+      const history = await Session.messages({ sessionID })
+      const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "retained")
+      if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed process list")
+      const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+      expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(part.state.output)
+      expect(part.state.metadata.count).toBe(limit)
+      expect(part.state.output.split("\n").sort()).toEqual(jobs.map((_, i) =>
+        `- bg_pending_${i} (pid=unknown, tty=false, status=exited, exit=${i}, bytes=0): Report [report]`,
+      ).sort())
+    } })
+  })
+}, 180_000)
+
+test("a concurrent wave across sessions retains the latest completed entries without another launch", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const limit = BackgroundProcessRegistry.MAX_TOTAL_ENTRIES
+    const sessions = Array.from({ length: limit + 2 }, (_, i) => `ses_wave_${i}`)
+    const jobs = sessions.map((sessionID, i) => BackgroundProcessRegistry.register({
+      sessionID, id: `bg_wave_${i}`, command: "report", description: "Report", pid: null,
+      cwd: project.path, stop: async () => 7,
+    }))
+    const listed = () => sessions.flatMap(id => BackgroundProcessRegistry.list(id))
+    expect(listed().filter(row => row.status === "running")).toHaveLength(sessions.length)
+    jobs.at(-1)!.markExited(0)
+    expect(await jobs[0]!.stop("complete")).toBe(7)
+    jobs.slice(1, -1).forEach(job => job.markExited(0))
+    expect(listed().map(row => row.sessionID)).toEqual(sessions.slice(1, -1))
+  } })
+})
+
 test("an explicit background stop and its concurrent observers retain the stopped receipt", async () => {
   await using project = await memoryProject()
   await writeRunning(project.path)
