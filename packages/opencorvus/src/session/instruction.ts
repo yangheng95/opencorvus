@@ -15,7 +15,7 @@ import { createInstanceState } from "../project/instance-state"
 import { Flag } from "@/flag/flag"
 import { Log } from "../util/log"
 import { Glob } from "../util/glob"
-import { LruCache } from "../util/lru-cache"
+import { AsyncLruCache, LruCache } from "../util/lru-cache"
 import type { Message } from "./message"
 import { ConfigMarkdown } from "@/config/markdown"
 
@@ -95,7 +95,7 @@ export namespace InstructionPrompt {
   const state = createInstanceState(
     () => ({
       claims: new LruCache<string, Set<string>>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
-      sessions: new LruCache<string, Promise<Snapshot>>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
+      sessions: new AsyncLruCache<string, Snapshot>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
     }),
     async (current) => {
       current.claims.clear()
@@ -271,16 +271,8 @@ export namespace InstructionPrompt {
 
   /** Freeze the actual rendered sources with the session prefix until its checkpoint. */
   export async function sessionSystem(sessionID: string): Promise<string[]> {
-    const { sessions } = state()
-    let snapshot = sessions.get(sessionID)
-    if (!snapshot) {
-      snapshot = loadSystem(sessionID)
-      sessions.set(sessionID, snapshot)
-      snapshot.catch(() => {
-        if (sessions.peek(sessionID) === snapshot) sessions.delete(sessionID)
-      })
-    }
-    return [...(await snapshot).sections]
+    const snapshot = await state().sessions.load(sessionID, () => loadSystem(sessionID))
+    return [...snapshot.sections]
   }
 
   export function carriesFileInstructions(tool: string) {

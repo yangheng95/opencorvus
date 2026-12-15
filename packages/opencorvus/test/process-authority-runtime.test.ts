@@ -66,6 +66,31 @@ async function writeMcpFixture(file: string) {
   )
 }
 
+test("active preview HTTP checks share the original request across concurrent targets", async () => {
+  let visits = 0
+  const servers = Array.from({ length: 2 }, () => Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(request) {
+      if (new URL(request.url).pathname === "/original") visits++
+      return new Response(null, { status: 204 })
+    },
+  }))
+  try {
+    const check = (pathname: string, index = 0) => isBrowserPreviewTargetVisible({
+      url: `http://127.0.0.1:${servers[index]!.port}/${pathname}`,
+    })
+    const original = check("original#first")
+    const others = Array.from({ length: 256 }, (_, i) => check(String(i), i % servers.length))
+    const joined = check("original#second")
+    expect(await Promise.all([original, ...others, joined])).toEqual(Array(258).fill(true))
+    expect(visits).toBe(1)
+    expect(await check("original")).toBe(true)
+    expect(visits).toBe(2)
+  } finally {
+    await Promise.all(servers.map(server => server.stop(true)))
+  }
+})
+
 describe("explicit conversation and Task execution authority", () => {
   test("routes Formatter, Browser, MCP, and Office through their exact process owners", async () => {
     await using project = await memoryProject()

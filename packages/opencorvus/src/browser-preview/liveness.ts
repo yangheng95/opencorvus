@@ -1,4 +1,4 @@
-import { LruCache } from "@/util/lru-cache"
+import { AsyncLruCache } from "@/util/lru-cache"
 import { BrowserNodeSidecarError, runTaskBrowserNodeSidecar } from "@/browser/runtime/node-executor"
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"])
@@ -29,7 +29,7 @@ const PREVIEW_TARGET_PROBE_DEADLINE_MS = 10_000
 const PREVIEW_TARGET_REACHABILITY_INTERVAL_MS = 250
 // A Task checkpoint can stop a service immediately after a successful probe.
 // Only concurrent readers of the same execution scope can share a check.
-const pendingProbes = new LruCache<string, Promise<boolean>>(256)
+const pendingProbes = new AsyncLruCache<string, boolean>(0)
 
 function canonicalProbeUrl(raw: string): string {
   const url = new URL(raw)
@@ -54,13 +54,7 @@ export async function isBrowserPreviewTargetVisible(input: {
   if (!isLoopbackBrowserPreviewUrl(input.url)) return true
   const url = canonicalProbeUrl(input.url)
   const key = JSON.stringify([input.taskID, input.cwd, url])
-  const pending = pendingProbes.get(key)
-  if (pending) return pending
-  const promise = probeBrowserPreviewUrl(url, input).finally(() => {
-    if (pendingProbes.peek(key) === promise) pendingProbes.delete(key)
-  })
-  pendingProbes.set(key, promise)
-  return promise
+  return pendingProbes.load(key, () => probeBrowserPreviewUrl(url, input))
 }
 
 export async function waitForBrowserPreviewUrlReachable(

@@ -140,6 +140,42 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
     }
   })
 
+  test("parallel session prefixes share a cold instruction request through capacity pressure", async () => {
+    await using project = await memoryDirectory()
+    const received = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch() {
+        received.resolve()
+        await release.promise
+        return new Response("FIRST_RULE")
+      },
+    })
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const url = `http://127.0.0.1:${server.port}/rules`
+        await Config.updateProjectPatch({ instructions: [url] })
+        const ids: string[] = []
+        for (let i = 0; i < 257; i++) {
+          ids.push((await Session.create({ kind: "assistant", title: "Project rules " + i })).id)
+        }
+        const first = InstructionPrompt.sessionSystem(ids[0]!)
+        await Promise.race([received.promise, first])
+        await Config.updateProjectPatch({ instructions: [] })
+        const siblings = ids.slice(1).map(id => InstructionPrompt.sessionSystem(id))
+        const joined = InstructionPrompt.sessionSystem(ids[0]!)
+        release.resolve()
+        const [prefix, repeated] = await Promise.all([first, joined, ...siblings])
+        expect(prefix).toEqual([`Instructions from: ${url}\nFIRST_RULE`])
+        expect(repeated).toEqual(prefix)
+      } })
+    } finally {
+      release.resolve()
+      await server.stop(true)
+    }
+  }, 90_000)
+
   test("R7-1b: InstructionPrompt.sessionSystem deduplicates concurrent cold loads, refreshes LRU recency, and drops stale loads cleared mid-flight", async () => {
     await using project = await memoryProject("r7-instruction-lru-sf")
     let version = 1

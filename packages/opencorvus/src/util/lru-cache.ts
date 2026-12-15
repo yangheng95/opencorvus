@@ -63,3 +63,51 @@ export class LruCache<K, V> {
     this.values.clear()
   }
 }
+
+/** Share pending work until settlement or invalidation. Only completed values
+ * compete for retention. A zero limit shares requests without retaining results. */
+export class AsyncLruCache<K, V> {
+  private readonly pending = new Map<K, Promise<V>>()
+  private readonly ready?: LruCache<K, V>
+
+  constructor(limit: number, private readonly budget?: { max: number; size: (value: V) => number }) {
+    if (limit !== 0) this.ready = new LruCache(limit)
+  }
+
+  get(key: K) {
+    return this.pending.get(key) ?? this.ready?.get(key)
+  }
+
+  async load(key: K, start: () => Promise<V>): Promise<V> {
+    const existing = this.get(key)
+    if (existing !== undefined) return existing
+
+    const work = Promise.resolve().then(start)
+    this.pending.set(key, work)
+    try {
+      const result = await work
+      if (this.pending.get(key) === work && this.ready && (!this.budget || this.budget.size(result) <= this.budget.max)) {
+        this.ready.set(key, result)
+        if (this.budget) this.ready.trimToWeight(this.budget.max, this.budget.size)
+      }
+      return result
+    } finally {
+      if (this.pending.get(key) === work) this.pending.delete(key)
+    }
+  }
+
+  delete(key: K) {
+    this.pending.delete(key)
+    this.ready?.delete(key)
+  }
+
+  *keys() {
+    yield* this.pending.keys()
+    if (this.ready) for (const [key] of this.ready.entries()) yield key
+  }
+
+  clear() {
+    this.pending.clear()
+    this.ready?.clear()
+  }
+}

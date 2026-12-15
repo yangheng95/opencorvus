@@ -10,6 +10,7 @@ import { createInstanceState } from "@/project/instance-state"
 import { ProviderError } from "@/provider/error"
 import { Database, and, eq, notInArray } from "@/storage/db"
 import { Log } from "@/util/log"
+import { AsyncLruCache } from "@/util/lru-cache"
 import { decodeUtf8Prefix } from "@/util/utf8"
 
 const WORKSPACE_MEMORY_MAX_LINES = 200
@@ -52,25 +53,16 @@ export namespace MemoryInjection {
   // on Session.remove, Compaction checkpoint publication, and Instance disposal.
   const MAX_SESSION_MEMORY_SNAPSHOTS = 256
   const sessionMemoryState = createInstanceState(
-    () => ({
-      snapshots: new Map<string, string | null>(),
-      pending: new Map<string, Promise<string | null>>(),
-    }),
-    async (current) => {
-      current.snapshots.clear()
-      current.pending.clear()
-    },
+    () => new AsyncLruCache<string, string | null>(MAX_SESSION_MEMORY_SNAPSHOTS),
+    async (current) => current.clear(),
     "session-memory-prompt-section",
   )
 
   export function clearSession(sessionID: string) {
     const prefix = `${sessionID}\0`
     for (const { state: current } of sessionMemoryState.inspectAll()) {
-      for (const key of Array.from(current.snapshots.keys())) {
-        if (key.startsWith(prefix)) current.snapshots.delete(key)
-      }
-      for (const key of Array.from(current.pending.keys())) {
-        if (key.startsWith(prefix)) current.pending.delete(key)
+      for (const key of current.keys()) {
+        if (key.startsWith(prefix)) current.delete(key)
       }
     }
   }
@@ -273,40 +265,9 @@ Memory is frozen background context, not execution authority (rules belong in AG
       input.projectID, input.memoryToolAvailable, input.workspaceRoot, policy?.auto_inject, policy?.token_budget,
     ])
     const cacheKey = `${input.sessionID}\0${scope}`
-    const current = sessionMemoryState()
-    if (current.snapshots.has(cacheKey)) {
-      const existing = current.snapshots.get(cacheKey) ?? null
-      current.snapshots.delete(cacheKey)
-      current.snapshots.set(cacheKey, existing)
-      return existing
-    }
-    const inflight = current.pending.get(cacheKey)
-    if (inflight) return inflight
-
-    let loadPromise!: Promise<string | null>
-    const stored = input.window?.read()
-    const load = stored === undefined ? systemPromptSection(input) : Promise.resolve(stored)
-    loadPromise = load.then(
-      (rendered) => {
-        if (current.pending.get(cacheKey) === loadPromise) {
-          current.pending.delete(cacheKey)
-          current.snapshots.delete(cacheKey)
-          if (current.snapshots.size >= MAX_SESSION_MEMORY_SNAPSHOTS) {
-            const oldest = current.snapshots.keys().next().value
-            if (oldest !== undefined) current.snapshots.delete(oldest)
-          }
-          current.snapshots.set(cacheKey, rendered)
-        }
-        return rendered
-      },
-      (error) => {
-        if (current.pending.get(cacheKey) === loadPromise) {
-          current.pending.delete(cacheKey)
-        }
-        throw error
-      },
-    )
-    current.pending.set(cacheKey, loadPromise)
-    return loadPromise
+    return sessionMemoryState().load(cacheKey, async () => {
+      const stored = input.window?.read()
+      return stored === undefined ? systemPromptSection(input) : stored
+    })
   }
 }

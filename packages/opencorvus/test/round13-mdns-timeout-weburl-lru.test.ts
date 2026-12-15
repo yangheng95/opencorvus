@@ -238,6 +238,18 @@ describe("Round 13: util/web-url strict HTTP(S) validation contract", () => {
   })
 })
 
+test("image preparation stays shared while other images fill the completed cache", async () => {
+  const cache = createPreparedImageCache<Blob>(image => image.size)
+  const work = Promise.withResolvers<Blob>()
+  const first = cache("active", () => work.promise)
+  for (let i = 0; i < 16; i++) await cache(String(i), async () => new Blob(["ready"]))
+  const joined = cache("active", async () => new Blob(["second rendition"]))
+  const image = new Blob(["first rendition"])
+  work.resolve(image)
+  expect(await first).toBe(image)
+  expect(await joined).toBe(image)
+})
+
 test("prepared images share active work, evict by byte cost and retry a failed preparation", async () => {
   const cache = createPreparedImageCache<{ bytes: number }>((image) => image.bytes)
   const pending = Promise.withResolvers<{ bytes: number }>()
