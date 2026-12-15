@@ -386,24 +386,36 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         })
         return JSON.parse((await read.tool.execute(input, context(read.id, callID))).output)
       }
-      const inventory = await executeRead(
-        { taskID, sources: [{ kind: "dispatch_result" as const, message_id: workerFinal.id }] },
-        "read-failed-worker-inventory",
-      )
+      const selected = { taskID, sources: [{ kind: "dispatch_result" as const, message_id: workerFinal.id }] }
+      const inventory = await executeRead(selected, "read-failed-worker-inventory")
       expect(inventory).toMatchObject({
         taskID,
         task_observation: observationAnchor,
         messages: [{ message_id: workerFinal.id, text: [expect.stringContaining("eligible candidate")] }],
         causal_part_message_inventory: [{ message_id: toolMessage.id }, { message_id: workerFinal.id }],
       })
+      const digest = await executeRead({ ...selected, mode: "digest" }, "read-failed-worker-digest")
       const evidence = await executeRead(
         {
-          taskID,
-          sources: [{ kind: "dispatch_result" as const, message_id: workerFinal.id }],
+          ...selected,
+          mode: "reads_only",
           evidence_reads: [{ message_id: toolMessage.id, part_id: toolPart.id, field: "output" }],
         },
         "read-failed-worker-tool-result",
       )
+      expect([digest.mode, evidence.mode]).toEqual(["digest", "reads_only"])
+      expect(digest).toMatchObject({
+        taskID, task_observation: observationAnchor,
+        digests: [{
+          message_id: workerFinal.id, session_id: worker.id,
+          text_digest: { text: inventory.messages[0].text[0], truncated: false },
+          tool_summary: { total_calls: 1, completed_calls: 1 },
+        }],
+      })
+      expect(evidence).toMatchObject({
+        taskID, task_observation: observationAnchor,
+        evidence_reads: [{ message_id: toolMessage.id, part_id: toolPart.id, field: "output", next_offset: null }],
+      })
       expect(JSON.parse(evidence.evidence_reads[0].content)).toEqual({ values: [["candidate", "eligible"]] })
 
       const otherMission = await ensureMissionSession({

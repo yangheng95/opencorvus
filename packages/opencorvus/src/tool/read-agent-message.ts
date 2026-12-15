@@ -440,6 +440,10 @@ const READ_AGENT_MESSAGE_DESCRIPTION =
   "Offsets and limits count UTF-16 code units. A page may be shorter to keep a Unicode character intact."
 
 export async function readAgentMessages(taskID: string, rawInput: unknown) {
+  return JSON.stringify(await projectAgentMessageEvidence(taskID, rawInput), null, 2)
+}
+
+export async function projectAgentMessageEvidence(taskID: string, rawInput: unknown) {
   const { sources, mode = "full", inventory_before, evidence_reads } = ReadAgentMessageInputSchema.parse(rawInput)
   for (const cursor of inventory_before ?? []) {
     if (!sources.some((source) => sourceKey(source) === sourceKey(cursor.source))) {
@@ -648,15 +652,7 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
       : [],
   )
   if (mode === "reads_only") {
-    return JSON.stringify(
-      {
-        mode: "reads_only",
-        origins,
-        evidence_reads: evidenceReads,
-      },
-      null,
-      2,
-    )
+    return { mode, origins, evidence_reads: evidenceReads }
   }
   if (mode === "digest") {
     const digests = selections
@@ -682,29 +678,16 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
           },
         }
       })
-    return JSON.stringify(
-      {
-        mode: "digest",
-        digests,
-        origins,
-        evidence_reads: evidenceReads,
-      },
-      null,
-      2,
-    )
+    return { mode, digests, origins, evidence_reads: evidenceReads }
   }
-  return JSON.stringify(
-    {
-      messages,
-      origins,
-      causal_part_reference_index: compactCausalPartReferenceIndex(causalPartReferences),
-      causal_part_message_inventory: causalPartMessageInventory,
-      inventory_next_before: inventoryNextBefore,
-      evidence_reads: evidenceReads,
-    },
-    null,
-    2,
-  )
+  return {
+    messages,
+    origins,
+    causal_part_reference_index: compactCausalPartReferenceIndex(causalPartReferences),
+    causal_part_message_inventory: causalPartMessageInventory,
+    inventory_next_before: inventoryNextBefore,
+    evidence_reads: evidenceReads,
+  }
 }
 
 export function createReadAgentMessageTool(input: { taskID: string }) {

@@ -112,7 +112,7 @@ import {
   materializeMissionAcceptanceGap,
 } from "@/mission/acceptance-gap"
 import { readLatestTaskAcceptanceLedger } from "@/mission/acceptance-ledger"
-import { readAgentMessages } from "@/tool/read-agent-message"
+import { projectAgentMessageEvidence } from "@/tool/read-agent-message"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
   PanelQueryTaskErrorRow,
@@ -1269,7 +1269,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error("panel.read_task_dispatch_evidence is only available to a real Mission")
         }
         const mission = await requireMissionSession(ctx.sessionID)
-        const { taskID, sources, inventory_before, evidence_reads } = params
+        const { taskID, action: _action, ...request } = params
         EngineService.requireMissionArtifactSource(taskID, {
           missionID: mission.missionID,
           sessionID: mission.id,
@@ -1281,7 +1281,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           taskID,
         })
         assertCurrentTaskArtifactObservation(taskID, reviewedObservation, "panel.read_task_dispatch_evidence")
-        const evidence = JSON.parse(await readAgentMessages(taskID, { sources, inventory_before, evidence_reads }))
+        const evidence = await projectAgentMessageEvidence(taskID, request)
         const settledObservation = assertCurrentTaskArtifactObservation(
           taskID,
           reviewedObservation,
