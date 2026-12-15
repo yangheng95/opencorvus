@@ -700,6 +700,53 @@ test("a skipped live list delivers usable output polling instructions to the nex
   })
 }, 120_000)
 
+test("a long command keeps the live process and shell addressable in the list delivered to the model", async () => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const bash = await BashTool.init()
+      await bash.execute({ command: "echo ready", shell_id: "monitor", description: "Prepare the monitor" }, ctx)
+      const script = command("running.cjs") + "\n#\n".repeat(1_100) + "# End of monitoring script"
+      const started = await bash.execute({ command: script, description: "Keep a monitor running", background: true }, ctx)
+      const process_id = started.metadata.process_id!
+      const tool = await ProcessTool.init()
+      try {
+        const ready = await tool.execute({ action: "output", process_id, wait_ms: 10_000 }, ctx)
+        expect(ready.output).toContain("BACKGROUND_READY")
+        const list = { action: "list" } as const
+        const full = await (await ProcessTool.init({ resultConsumer: "script" })).execute(list, ctx)
+        expect(full.output).toContain(script)
+        calls.push({ id: "inventory", name: "process", arguments: list })
+        await SessionHarnessDriver.open(ctx.sessionID).submit({
+          type: "user_turn", text: "Identify the running process and the monitoring shell.", agent: "coding", model: processModel, wait: true,
+        })
+        const history = await Session.messages({ sessionID: ctx.sessionID })
+        const part = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "inventory")
+        if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed process list")
+        const { output, metadata } = part.state
+        expect(metadata).toMatchObject({ count: 2, truncated: true, processes: [{ id: process_id, status: "running" }],
+          persistentShells: [{ shellID: "monitor", busy: false }] })
+        expect(await fs.readFile(String(metadata.outputPath), "utf8")).toBe(full.output)
+        const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(output)
+        const limited = await tool.execute(list, { ...ctx, executionSurface: Tool.executionSurface(["process"], []) })
+        expect(limited.output.split("\n")).toEqual([
+          "Background processes (2). Showing status only.",
+          expect.stringMatching(new RegExp(`^- ${process_id} .*status=running`)),
+          expect.stringMatching(/^- shell:monitor .*busy=false/),
+        ])
+        expect(output.split("\n").slice(0, 3)).toEqual(limited.output.split("\n"))
+        expect(output).toContain(String(metadata.outputPath))
+      } finally {
+        await tool.execute({ action: "stop", process_id }, ctx)
+      }
+    } })
+  })
+}, 180_000)
+
 test("reopened process lists recover active jobs and shells after their launch messages leave the window", async () => {
   await using project = await memoryDirectory()
   await writeRunning(project.path)

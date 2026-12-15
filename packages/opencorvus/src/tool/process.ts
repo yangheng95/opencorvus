@@ -1,6 +1,8 @@
 import path from "node:path"
 import z from "zod"
 import { Tool } from "./tool"
+import { Truncate } from "./truncation"
+import { toolOutputRecoveryHint } from "@/session/tool-output-authority"
 import { PROCESS_WAIT_MAX_MS } from "@/shell/timeout"
 import { MAX_PROCESS_PAGE_CHARS, MIN_PROCESS_PAGE_CHARS } from "@/shell/process-output"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
@@ -143,22 +145,25 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       const items = BackgroundProcessRegistry.list(ctx.sessionID)
       const shells = PersistentShellRegistry.list(ctx.sessionID)
       const totalCount = items.length + shells.length
-      const lines =
-        totalCount === 0
-          ? ["No background processes or persistent shells recorded in this session."]
-          : [
-              ...items.map(
-                (item) =>
-                  `- ${item.id} (pid=${item.pid ?? "unknown"}, tty=${item.tty}, status=${item.status}, exit=${item.exitCode ?? "n/a"}, bytes=${item.outputBytes}): ${item.description} [${item.command}]`,
-              ),
-              ...shells.map(
-                (sh) =>
-                  `- shell:${sh.shellID} (pid=${sh.pid ?? "unknown"}, shell=${path.basename(sh.shell)}, busy=${sh.busy}, commands=${sh.commandCount}, cwd=${sh.cwd}, sandbox=${sh.sandboxBackend ?? "none"})`,
-              ),
-            ]
+      const title = `Background processes (${totalCount})`
+      const listing = (details: boolean) => [
+        ...items.map(item =>
+          `- ${item.id} (pid=${item.pid ?? "unknown"}, tty=${item.tty}, status=${item.status}, exit=${item.exitCode ?? "n/a"}, bytes=${item.outputBytes})` +
+          (details ? `: ${item.description} [${item.command}]` : ""),
+        ),
+        ...shells.map(sh =>
+          `- shell:${sh.shellID} (pid=${sh.pid ?? "unknown"}, shell=${path.basename(sh.shell)}, busy=${sh.busy}, commands=${sh.commandCount}` +
+          (details ? `, cwd=${sh.cwd}, sandbox=${sh.sandboxBackend ?? "none"})` : ")"),
+        ),
+      ].join("\n")
       return {
-        title: `Background processes (${totalCount})`,
-        output: lines.join("\n"),
+        title,
+        output: totalCount ? listing(true) : "No background processes or persistent shells recorded in this session.",
+        summarize: (file?: string) => [
+          `${title}. Showing status only.`,
+          Truncate.headTailPreview(listing(false), { maxBytes: Truncate.MAX_BYTES, recoverable: !!file }),
+          ...(file ? [toolOutputRecoveryHint(file)] : []),
+        ].join("\n"),
         metadata: { count: totalCount, processes: items, persistentShells: shells },
       }
     }
