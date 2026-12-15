@@ -186,6 +186,38 @@ describe("search_code bounded execution", () => {
     } })
   })
 
+  test("counts dense Task results per occurrence and pages matching files within the output budget", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const dense = path.join(project.path, "收益 明细.csv")
+      const other = path.join(project.path, "other.csv")
+      await fs.writeFile(dense, "item,ITEM\n".repeat(12_000))
+      await fs.writeFile(other, "item\n")
+      await fs.utimes(other, 1_700_000_000, 1_700_000_000)
+      const context = await taskContext(project.path)
+      const tool = await SearchCodeTool.init()
+      const options = { pattern: "item", fixed_strings: true, case_insensitive: true, include: "*.csv" }
+      const counted = await tool.execute({ ...options, output_mode: "count" }, context)
+      expect(counted.metadata).toMatchObject({ files: 2, matches: 24_001, truncated: false })
+      expect(counted.output.split("\n").slice(1)).toEqual([`${dense}: 24000`, `${other}: 1`])
+      const page = await tool.execute({ ...options, output_mode: "files_with_matches", offset: 1, limit: 1 }, context)
+      expect(page.metadata).toMatchObject({ files: 2, matches: 24_001, offset: 1, truncated: false })
+      expect(page.sources).toMatchObject([{ path: other }])
+      const boundaries = await tool.execute({ pattern: "^", output_mode: "count", path: dense }, context)
+      expect(boundaries.metadata).toMatchObject({ files: 1, matches: 12_000 })
+    } })
+  }, 120_000)
+
+  test("decodes complete count frames with embedded path separators and reports broken frames", () => {
+    const decode = (text: string) => [...Ripgrep.parseMatchCounts(Buffer.from(text))]
+    expect(decode("a:\n文件 \0" + "23\r\nb\0" + "9\n")).toEqual([
+      { path: "a:\n文件 ", count: 23 },
+      { path: "b", count: 9 },
+    ])
+    expect(() => decode("path\0" + "15")).toThrow("ripgrep match count ended without a line terminator")
+    expect(() => decode("path\0invalid\n")).toThrow("ripgrep returned an invalid match count")
+  })
+
   test("publishes each real matching CR line from one ripgrep record", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

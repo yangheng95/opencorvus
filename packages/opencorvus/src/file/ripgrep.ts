@@ -148,6 +148,26 @@ export namespace Ripgrep {
     if (text && !text.endsWith("\0")) throw new Error("ripgrep file list ended without a NUL terminator")
     return text.split("\0").filter(Boolean)
   }
+
+  // --count-matches --with-filename --null emits path NUL count LF.
+  // A path may itself contain newlines, colons and trailing whitespace.
+  export function* parseMatchCounts(output: Uint8Array) {
+    const text = pathDecoder().decode(output)
+    let start = 0
+    while (start < text.length) {
+      const separator = text.indexOf("\0", start)
+      if (separator <= start) throw new Error("ripgrep match count requires a NUL-terminated path")
+      const end = text.indexOf("\n", separator + 1)
+      if (end < 0) throw new Error("ripgrep match count ended without a line terminator")
+      const digits = text.slice(separator + 1, end)
+      const count = Number(digits)
+      if (!/^[0-9]+\r?$/.test(digits) || !Number.isSafeInteger(count) || count < 1) {
+        throw new Error("ripgrep returned an invalid match count")
+      }
+      yield { path: text.slice(start, separator), count }
+      start = end + 1
+    }
+  }
   const state = lazy(async () => {
     const runtime = await resolveRipgrepRuntime()
     return { filepath: runtime.filepath }

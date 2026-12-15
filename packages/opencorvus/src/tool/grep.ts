@@ -290,9 +290,8 @@ export const SearchCodeTool = Tool.define("search_code", {
       : []
 
     const contextFlagArgs = contextLines > 0 ? ["--context", String(contextLines)] : []
-    const baseArgEstimateList = [
-      "--json",
-      "--line-number",
+    const searchArgs = [
+      ...(outputMode === "content" ? ["--json", "--line-number"] : ["--count-matches", "--with-filename", "--null"]),
       "--encoding=none",
       "--hidden",
       ...modeFlagArgs,
@@ -304,7 +303,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       ...runtimeGlobArgs,
     ]
     const baseSearchArgChars =
-      rgPath.length + baseArgEstimateList.reduce((total, value) => total + value.length + 3, 0)
+      rgPath.length + searchArgs.reduce((total, value) => total + value.length + 3, 0)
 
     let searchTargets: string[][]
     let nativeTypeArgs: string[] = []
@@ -365,31 +364,17 @@ export const SearchCodeTool = Tool.define("search_code", {
       searchTargets = [[searchPath]]
     }
 
-    const searchArgs = [
-      "--json",
-      "--line-number",
-      "--encoding=none",
-      "--hidden",
-      ...modeFlagArgs,
-      ...contextFlagArgs,
-      "--regexp",
-      params.pattern,
-      ...nativeTypeArgs,
-      "--glob",
-      "!**/.git/**",
-      ...runtimeGlobArgs,
-    ]
     const parsedRecords: Ripgrep.ParsedSearchRecord[] = []
+    const countsByFile = new Map<string, number>()
 
     for (const targets of searchTargets) {
-      const result = await run([...searchArgs, ...targets])
-      const output = result.stdout.toString()
+      const result = await run([...searchArgs, ...nativeTypeArgs, ...targets])
       const errorOutput = result.stderr.toString().trim()
       const exitCode = result.code
 
       // Exit codes: 0 = matches found, 1 = no matches, 2 = errors (but may still have matches)
       if (exitCode === 1) continue
-      if (exitCode === 2 && !output.trim()) {
+      if (exitCode === 2 && !result.stdout.toString().trim()) {
         throw executionError(new Error(errorOutput || "ripgrep exited with code 2"))
       }
       if (exitCode !== 0 && exitCode !== 2) {
@@ -401,32 +386,34 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
 
       try {
-        parsedRecords.push(...Ripgrep.parseSearchRecords(output, { includeContext: contextLines > 0 }))
+        if (outputMode === "content") {
+          parsedRecords.push(...Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 }))
+        } else {
+          for (const item of Ripgrep.parseMatchCounts(result.stdout)) {
+            countsByFile.set(item.path, (countsByFile.get(item.path) ?? 0) + item.count)
+          }
+        }
       } catch (cause) {
         throw executionError(cause)
       }
     }
 
     const records = parsedRecords.filter((rec) => rec.kind === "match")
-    if (records.length === 0) {
+    if (records.length === 0 && countsByFile.size === 0) {
       if (hasErrors) {
         throw executionError(new Error(partialErrorDetail || "ripgrep search was incomplete and produced no matches"))
       }
       return noFiles(params.pattern)
     }
 
-    const uniqueMatchedPaths = [...new Set(records.map((record) => record.data.path.text))]
+    const uniqueMatchedPaths = outputMode === "content"
+      ? [...new Set(records.map((record) => record.data.path.text))]
+      : [...countsByFile.keys()]
     const modTimeByPath = await statMtimesConcurrently(uniqueMatchedPaths, ctx.abort, deadlineAt)
 
     if (outputMode === "files_with_matches" || outputMode === "count") {
-      const countsByFile = new Map<string, number>()
-      for (const rec of records) {
-        const filePath = rec.data.path.text
-        if (!modTimeByPath.has(filePath)) continue
-        const increment = Math.max(1, rec.data.submatches.length)
-        countsByFile.set(filePath, (countsByFile.get(filePath) ?? 0) + increment)
-      }
       const fileItems = [...countsByFile.entries()]
+        .filter(([filePath]) => modTimeByPath.has(filePath))
         .map(([filePath, count]) => ({ path: filePath, count, modTime: modTimeByPath.get(filePath) ?? 0 }))
         .sort((a, b) => b.modTime - a.modTime || a.path.localeCompare(b.path))
       if (fileItems.length === 0) {

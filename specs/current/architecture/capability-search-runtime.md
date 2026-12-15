@@ -124,7 +124,7 @@ standalone `tool/surface-resolver.ts` module rather than inline in
 
 ## General tool contracts
 
-Local `search_code` and the host file search share ripgrep's JSON Lines decoder.
+Local `search_code` content searches and the host file search share ripgrep's JSON Lines decoder.
 Paths, line numbers, matching text and byte offsets come from their structured
 fields; separators inside a filename or matching text are not parsed as field
 boundaries. Wire `text` and Base64 `bytes` normalize to the existing application
@@ -135,6 +135,10 @@ an incomplete frame is an execution error. `search_code` removes only the final
 line terminator from each match, preserving other whitespace. Its existing
 ignore rules, execution authority, cumulative raw-output budget and total
 deadline also apply to the structured protocol's overhead.
+For `count` and `files_with_matches`, ripgrep counts individual matches per file.
+Both modes read a NUL-terminated path followed by a decimal count and newline
+under the same output and time budgets. They paginate files after sorting by
+modification time and path, and report the total number of occurrences.
 Each displayed `search_code` match publishes a file Source through the shared
 `fileSource` and assistant-message persistence contract. Its exact path and
 single-line range come from that structured match. Sources follow the same
