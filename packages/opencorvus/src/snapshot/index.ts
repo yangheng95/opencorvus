@@ -142,47 +142,32 @@ export namespace Snapshot {
     })
   }
 
-  export async function patch(hash: string): Promise<Patch> {
-    const git = gitdir()
-    const indexFile = path.join(git, `index-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
-    try {
-      await add(git, indexFile)
-      const files = await gitText(
-        runGit(
-          [
-            "-c",
-            `core.autocrlf=${coreAutocrlf}`,
-            "-c",
-            `core.safecrlf=${coreSafecrlf}`,
-            "-c",
-            `core.symlinks=${coreSymlinks}`,
-            "-c",
-            "diff.relative=false",
-            "--git-dir",
-            git,
-            "--work-tree",
-            currentProject().worktree,
-            "diff",
-            "--no-ext-diff",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            hash,
-            "--",
-            ".",
-          ],
-          {
-            cwd: currentProject().directory,
-            env: { GIT_INDEX_FILE: indexFile },
-            timeoutProfile: "default",
-          },
-        ),
-        "snapshot patch diff",
-      )
-      return { hash, files: files.split("\0").filter(Boolean).map(toWorktreeRelative) }
-    } finally {
-      await cleanupIndexFile(indexFile)
-    }
+  export async function patch(hash: string, after?: string): Promise<Patch> {
+    const end = after ?? (await trackRequired())
+    const files = await gitText(
+      runGit(
+        [
+          "-c",
+          "diff.relative=false",
+          "--git-dir",
+          gitdir(),
+          "--work-tree",
+          currentProject().worktree,
+          "diff",
+          "--no-ext-diff",
+          "--no-renames",
+          "--name-only",
+          "-z",
+          hash,
+          end,
+          "--",
+          ".",
+        ],
+        { cwd: currentProject().directory, timeoutProfile: "default" },
+      ),
+      "snapshot patch diff",
+    )
+    return { hash, files: files.split("\0").filter(Boolean).map(toWorktreeRelative) }
   }
 
   // Restore = "make the worktree match this snapshot exactly". Implemented

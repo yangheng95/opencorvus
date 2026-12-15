@@ -995,7 +995,43 @@ export namespace SessionProcessor {
       return control
     }
 
-    let snapshot: string | undefined
+    let pendingSnapshot: { before: string; after?: string } | undefined
+
+    async function captureStepStart(signal: AbortSignal) {
+      signal.throwIfAborted()
+      const before = await Snapshot.track()
+      signal.throwIfAborted()
+      if (before) pendingSnapshot = { before }
+    }
+
+    async function captureStepEnd() {
+      if (!pendingSnapshot) return
+      const { before } = pendingSnapshot
+      // A failed capture must not be replaced by a later view of the worktree.
+      pendingSnapshot = undefined
+      const after = await Snapshot.trackRequired()
+      pendingSnapshot = { before, after }
+      return after
+    }
+
+    async function publishSnapshotPatch() {
+      const step = pendingSnapshot
+      pendingSnapshot = undefined
+      if (!step) return false
+      const patch = await Snapshot.patch(step.before, step.after)
+      Snapshot.assertPatchEvidenceIntegrity(patch)
+      if (!patch.files.length) return false
+      await Session.updatePart({
+        id: Identifier.ascending("part"),
+        messageID: input.assistantMessage.id,
+        sessionID: input.sessionID,
+        type: "patch",
+        hash: patch.hash,
+        files: patch.files,
+      })
+      return true
+    }
+
     let needsCompaction = false
     let failureOccurrence: FailureOccurrenceAnchor | undefined
     let convergenceFailure: ToolPersistenceConvergenceFailure | undefined
@@ -2144,25 +2180,7 @@ export namespace SessionProcessor {
                 abortSpeculativeExecutions()
               } else {
 
-              let stepPreSnapshot: string | undefined
-              let stepSnapshotTracked = false
-              let stepSnapshotPromise: Promise<string | undefined> | undefined
-              const ensureBatchSnapshotBeforeMutation = (signal: AbortSignal): Promise<string | undefined> => {
-                if (stepSnapshotTracked) return Promise.resolve(stepPreSnapshot)
-                if (!stepSnapshotPromise) {
-                  stepSnapshotPromise = (async () => {
-                    signal.throwIfAborted()
-                    const tracked = await Snapshot.track()
-                    signal.throwIfAborted()
-                    stepPreSnapshot = tracked
-                    stepSnapshotTracked = true
-                    if (tracked) snapshot = tracked
-                    return tracked
-                  })()
-                }
-                return stepSnapshotPromise
-              }
-
+              let stepSnapshotPromise: Promise<void> | undefined
               const batchMonitor = createToolExecutionBatchMonitor({
                 idleMs: activity.session_tool_idle_ms,
                 signal: input.abort,
@@ -2219,7 +2237,7 @@ export namespace SessionProcessor {
                     const mayMutate =
                       mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
                     if (mayMutate) {
-                      await ensureBatchSnapshotBeforeMutation(batchMonitor.signal)
+                      await (stepSnapshotPromise ??= captureStepStart(batchMonitor.signal))
                     }
                   },
                   onCompleted: async (call, rawOutput) => {
@@ -2331,7 +2349,7 @@ export namespace SessionProcessor {
                 throw batchResult.fatalError
               }
 
-              const finishSnapshot = stepPreSnapshot ? await Snapshot.track() : undefined
+              const finishSnapshot = await captureStepEnd()
               if (deferredStepFinish) {
                 await Session.updatePart({
                   id: Identifier.ascending("part"),
@@ -2347,24 +2365,11 @@ export namespace SessionProcessor {
                 deferredStepFinish = undefined
               }
 
-              if (stepPreSnapshot) {
-                const patch = await Snapshot.patch(stepPreSnapshot)
-                Snapshot.assertPatchEvidenceIntegrity(patch)
-                if (patch.files.length) {
-                  await Session.updatePart({
-                    id: Identifier.ascending("part"),
-                    messageID: input.assistantMessage.id,
-                    sessionID: input.sessionID,
-                    type: "patch",
-                    hash: patch.hash,
-                    files: patch.files,
-                  })
-                  await SessionSummary.summarize({
-                    sessionID: input.sessionID,
-                    messageID: input.assistantMessage.parentID,
-                  })
-                }
-                snapshot = undefined
+              if (await publishSnapshotPatch()) {
+                await SessionSummary.summarize({
+                  sessionID: input.sessionID,
+                  messageID: input.assistantMessage.parentID,
+                })
               }
               }
           } catch (e: any) {
@@ -2497,20 +2502,9 @@ export namespace SessionProcessor {
           // model response or sealing the owning Task's accepted source.
           if (requestDeferred && !input.assistantMessage.error && !failureOccurrence) return "deferred"
           await closeOpenParts()
-          if (snapshot) {
+          if (pendingSnapshot) {
             try {
-              const patch = await Snapshot.patch(snapshot)
-              Snapshot.assertPatchEvidenceIntegrity(patch)
-              if (patch.files.length) {
-                await Session.updatePart({
-                  id: Identifier.ascending("part"),
-                  messageID: input.assistantMessage.id,
-                  sessionID: input.sessionID,
-                  type: "patch",
-                  hash: patch.hash,
-                  files: patch.files,
-                })
-              }
+              await publishSnapshotPatch()
             } catch (e) {
               const patchError = Message.fromError(e, { providerID: input.model.providerID })
               if (input.assistantMessage.error) {
@@ -2536,7 +2530,6 @@ export namespace SessionProcessor {
                 input.assistantMessage.finish = "error"
               }
             }
-            snapshot = undefined
           }
           // `tool-input-start` / `tool-input-delta` are draft stream material.
           // Only `tool-call` crosses validation and execution. A provider may

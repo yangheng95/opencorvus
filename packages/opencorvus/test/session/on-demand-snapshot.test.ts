@@ -293,8 +293,13 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
           retainAssistantForNextProviderStep: () => true,
         })
 
+        const lateFile = path.join(project.path, "written-after-finish.txt")
         const trackSpy = spyOn(Snapshot, "track")
-        const patchSpy = spyOn(Snapshot, "patch")
+        const patch = Snapshot.patch
+        const patchSpy = spyOn(Snapshot, "patch").mockImplementation(async (...args) => {
+          await fs.writeFile(lateFile, "independent\n")
+          return patch(...args)
+        })
         const summarizeSpy = spyOn(SessionSummary, "summarize")
 
         const writeTool = {
@@ -388,6 +393,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
 
           expect(await fs.readFile(fileA, "utf8")).toBe("alpha\n")
           expect(await fs.readFile(fileB, "utf8")).toBe("beta\n")
+          expect(await fs.readFile(lateFile, "utf8")).toBe("independent\n")
           expect({
             telemetry: {
               track: trackSpy.mock.calls.length,
@@ -413,7 +419,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
               }))
               .sort((left, right) => left.file.localeCompare(right.file)),
           }).toEqual({
-            telemetry: { track: 2, patch: 1, summarize: 1 },
+            telemetry: { track: 1, patch: 1, summarize: 1 },
             stepStartHasSnapshot: [false, false],
             stepFinishHasSnapshot: [true, false],
             step1HashesDistinct: true,
@@ -424,6 +430,9 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
               { file: "b.txt", status: "added", before: "", after: "beta\n", additions: 1, deletions: 0 },
             ],
           })
+          expect(patchSpy.mock.calls[0]).toEqual([patches[0]!.hash, stepFinishes[0]!.snapshot])
+          await Snapshot.revert(patches)
+          expect(await fs.readFile(lateFile, "utf8")).toBe("independent\n")
         } finally {
           streamSpy.mockRestore()
           trackSpy.mockRestore()
