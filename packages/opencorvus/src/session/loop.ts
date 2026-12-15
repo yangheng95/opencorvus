@@ -39,6 +39,7 @@ import { DeclarativeHooks, type StopHookControlOutput } from "@/hooks"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { fn } from "@/util/fn"
+import { awaitWithAbort } from "@/util/abort"
 import { SessionProcessor } from "./processor"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
@@ -458,6 +459,7 @@ export namespace SessionLoop {
     summaryControlID?: string
     retryFailedReply: boolean
     authority: SessionPromptOwner.Authority
+    signal?: AbortSignal
   }): Promise<{ type: "result"; message: Message.WithParts } | { type: "retry" }> {
     const waiter = SessionWakeHub.createSignalWaiter({
       sessionID: input.sessionID,
@@ -467,6 +469,7 @@ export namespace SessionLoop {
     })
     try {
       while (true) {
+        input.signal?.throwIfAborted()
         if (input.resultMode === "summary" && input.summarySourceMessageID && input.summaryControlID) {
           const summary = await settledSummaryForControl({
             sessionID: input.sessionID,
@@ -505,7 +508,7 @@ export namespace SessionLoop {
         ) {
           return { type: "retry" }
         }
-        await waiter.waitNext()
+        await awaitWithAbort(waiter.waitNext(), input.signal)
       }
     } finally {
       waiter.dispose()
@@ -1246,6 +1249,8 @@ export namespace SessionLoop {
     summary_source_message_id: Identifier.schema("message").optional(),
     summary_control_id: Identifier.schema("session_control").optional(),
     retry_failed_reply: z.boolean().optional(),
+    // A caller may leave a peer wait without cancelling the peer's execution.
+    peer_wait_signal: z.instanceof(AbortSignal).optional(),
   })
 
   async function resolvePromptFinalMessage(input: {
@@ -1326,6 +1331,7 @@ export namespace SessionLoop {
 
     let admitted: Exclude<Awaited<ReturnType<typeof enterLoop>>, { existingOwner: SessionPromptOwner.Authority }>
     while (true) {
+      input.peer_wait_signal?.throwIfAborted()
       const candidate = await enterLoop({
         sessionID,
         directory,
@@ -1351,6 +1357,7 @@ export namespace SessionLoop {
         summaryControlID: input.summary_control_id,
         retryFailedReply: input.retry_failed_reply === true,
         authority: candidate.existingOwner,
+        signal: input.peer_wait_signal,
       })
       if (joined.type === "result") return joined.message
     }

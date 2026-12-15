@@ -198,6 +198,7 @@ export namespace SessionHarnessDriver {
                         SessionPrompt.loop({
                           sessionID,
                           reply_to_message_id: persisted.info.id,
+                          peer_wait_signal: reservation.signal,
                         }),
                       () => reservation.signal.throwIfAborted(),
                     ),
@@ -345,6 +346,7 @@ export namespace SessionHarnessDriver {
                 result_mode: "summary",
                 summary_source_message_id: lastUser.info.id,
                 summary_control_id: control.id,
+                peer_wait_signal: options?.signal,
               })
               settledMessageID = settled.info.id
               validSummary =

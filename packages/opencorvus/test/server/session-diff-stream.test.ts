@@ -13,8 +13,13 @@ import { SessionEventStreamTestHooks } from "@/server/routes/session"
 import { SessionSummary } from "@/session/summary"
 import { Session } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionWake } from "@/session/wake"
+import { awaitWithAbort } from "@/util/abort"
 import { SessionWakeHub } from "@/session/wake-hub"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { createEngineGitCheckpointTask } from "../fixture/engine-git"
 
 afterEach(async () => {
@@ -65,7 +70,7 @@ function eventReader(response: Response) {
 }
 
 type PeerOperation = "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear" | "progress" | "retry" | "tool-step"
-  | "memory-notice" | "memory-ack"
+  | "memory-notice" | "memory-ack" | "stream-reply"
 
 function startPeer(directory: string, sessionID: string, messageID: string, operation: PeerOperation, progressPartID?: string) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
@@ -83,6 +88,66 @@ async function publishFromPeer(directory: string, sessionID: string, messageID: 
   const [code, diagnostic] = await Promise.all([child.exited, new Response(child.stderr).text()])
   expect(code, diagnostic).toBe(0)
 }
+
+test("a peer reply settles its wake while another waiter cancels only its own wait", async () => {
+  await using project = await memoryDirectory()
+  const provider = startControlledStreamingProvider()
+  const model = { providerID: "local-peer-wake", modelID: "session-prompt-owner-model" }
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Peer wake" })
+      const message = await SessionPrompt.prompt({
+        sessionID, model, agent: "coding", author: "user", noReply: true,
+        parts: [{ type: "text", text: "Report the observed result." }],
+      })
+      const messageID = message.info.id
+      const peer = startPeer(project.path, sessionID, messageID, "stream-reply")
+      const diagnostic = new Response(peer.stderr).text()
+      const startup = AbortSignal.timeout(90_000)
+      try {
+        while (!provider.promptRequests().length) {
+          if (peer.exitCode !== null) throw new Error(await diagnostic)
+          startup.throwIfAborted()
+          await Bun.sleep(25)
+        }
+        async function observe(signal?: AbortSignal) {
+          const admitted = Promise.withResolvers<number | undefined>()
+          const receipt = SessionWake.resumePersistedWakeWithReceipt({
+            sessionID, messageID, directory: project.path, signal,
+            ownerPreflight: db => admitted.resolve(SessionPromptOwner.currentInTransaction(db, sessionID)?.owner_pid),
+          })
+          expect(await awaitWithAbort(admitted.promise, startup)).toBe(peer.pid)
+          return receipt
+        }
+        const controller = new AbortController()
+        const interrupted = await observe(controller.signal)
+        const waiting = await observe()
+        controller.abort(new Error("Stop waiting for the peer"))
+        const cancelled = await awaitWithAbort(interrupted.completion, AbortSignal.timeout(5_000))
+        await expect(awaitWithAbort(interrupted.activation, AbortSignal.timeout(5_000))).rejects.toThrow("Stop waiting for the peer")
+        provider.promptRequests()[0]!.release()
+        const completed = await awaitWithAbort(waiting.completion, AbortSignal.timeout(30_000))
+        const activation = await awaitWithAbort(waiting.activation, AbortSignal.timeout(5_000))
+        const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
+        expect(replies.map(row => row.info)).toMatchObject([{ parentID: messageID, finish: "stop" }])
+        expect(provider.promptRequests()).toHaveLength(1)
+        expect({ completed, activation, cancelled }).toMatchObject({
+          completed: { ok: true },
+          activation: { replyMessageID: replies[0]!.info.id },
+          cancelled: { ok: false, cancellation: { source: "runtime.prompt_owner", messageID, reason: "Stop waiting for the peer" } },
+        })
+      } finally {
+        for (const request of provider.requests) request.release()
+        peer.stdin.end()
+        await peer.exited
+      }
+      expect(peer.exitCode, await diagnostic).toBe(0)
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 150_000)
 
 test("a peer memory notice and its acknowledgement reach the open Work Ledger", async () => {
   await using project = await memoryProject("peer-memory")

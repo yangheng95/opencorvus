@@ -6,7 +6,7 @@ import {
 } from "@/project/independent-project-owner"
 import { Log } from "@/util/log"
 import { SessionPrompt } from "./prompt"
-import { SessionPromptState } from "./prompt/state"
+import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
 import { resolveNativeSessionMessageIdentity, resolveSessionMessageIdentity } from "./message-identity"
@@ -117,11 +117,11 @@ export namespace SessionWake {
   }
 
   export type WakeCompletion = { ok: true } | { ok: false; error: string; cancellation?: ExecutionCancellationOrigin }
-  export type WakeActivation = { owner: AbortSignal }
+  export type WakeActivation = { owner: AbortSignal } | { replyMessageID: string }
   export type WakeReceipt = {
     sessionID: string
     messageID: string
-    /** Exact physical prompt owner admitted for this wake attempt. */
+    /** Local execution authority or the verified reply from a peer process. */
     activation: Promise<WakeActivation>
     /** Outcome of the exact assistant reply to this durable wake Message. */
     completion: Promise<WakeCompletion>
@@ -346,10 +346,9 @@ export namespace SessionWake {
     ownerLifecycle?: (owner: AbortSignal) => Disposable
   }): Pick<WakeReceipt, "activation" | "completion"> {
     input.signal?.throwIfAborted()
-    let settleReply!: (completion: WakeCompletion) => void
-    const reply = new Promise<WakeCompletion>((resolve) => {
-      settleReply = resolve
-    })
+    const reply = Promise.withResolvers<WakeCompletion>()
+    const activation = Promise.withResolvers<WakeActivation>()
+    void activation.promise.catch(() => undefined)
     const reservation = RuntimeExecutionSettlement.reserve(
       "session_wake_loop",
       `session-wake-loop:${input.sessionID}:${input.messageID}`,
@@ -358,56 +357,43 @@ export namespace SessionWake {
       reservation, sessionID: input.sessionID, messageID: input.messageID,
       directory: input.directory, signal: input.signal, surface: "session-wake-loop",
     })
-    let resolveActivation!: (activation: WakeActivation) => void
-    let rejectActivation!: (error: unknown) => void
-    let activationSettled = false
-    const activation = new Promise<WakeActivation>((resolve, reject) => {
-      resolveActivation = resolve
-      rejectActivation = reject
-    })
-    void activation.catch(() => undefined)
-    const activated = (owner: AbortSignal) => {
-      if (activationSettled) return
-      cancellation.captureOwner(owner)
-      activationSettled = true
-      resolveActivation({ owner })
+    const activated = (fact: WakeActivation) => {
+      if ("owner" in fact) cancellation.captureOwner(fact.owner)
+      activation.resolve(fact)
     }
     const operation = Promise.resolve().then(async () => {
       await beforeWakeLoopActivationForTest?.()
       if (wakeLoopExecutorForTest) {
-        activated(reservation.signal)
+        activated({ owner: reservation.signal })
         await wakeLoopExecutorForTest({
           ...input,
           signal: reservation.signal,
         })
-        settleReply({ ok: true })
+        reply.resolve({ ok: true })
         return
       }
       return executeWakeLoop({
         ...input,
         signal: reservation.signal,
         activated,
-        replySettled: settleReply,
+        replySettled: reply.resolve,
       })
     }).finally(cancellation.finish)
     reservation.settleWith(operation)
     void operation.catch((err) => {
-      if (!activationSettled) {
-        activationSettled = true
-        rejectActivation(err)
-      }
+      activation.reject(err)
       if (loopFailureDisposition(err, reservation.signal.reason) === "cancelled") {
         log.info("wake loop cancelled", { sessionID: input.sessionID, messageID: input.messageID })
       } else {
         log.error("wake loop failed", { sessionID: input.sessionID, messageID: input.messageID, err })
       }
-      settleReply({
+      reply.resolve({
         ok: false,
         error: err instanceof Error ? err.message : String(err),
         ...(isExecutionCancellationError(err) ? { cancellation: err.origin } : {}),
       })
     })
-    return { activation, completion: reply }
+    return { activation: activation.promise, completion: reply.promise }
   }
 
   async function executeWakeLoop(input: {
@@ -418,7 +404,7 @@ export namespace SessionWake {
     retryFailedReply?: boolean
     ownerPreflight?: (db: Database.TxOrDb) => void
     ownerLifecycle?: (owner: AbortSignal) => Disposable
-    activated: (owner: AbortSignal) => void
+    activated: (fact: WakeActivation) => void
     replySettled: (result: WakeCompletion) => void
   }): Promise<void> {
     await runWithInitializedIndependentProject({
@@ -440,15 +426,21 @@ export namespace SessionWake {
           }
           input.signal.throwIfAborted()
         }
+        let localOwner: AbortSignal | undefined
         const reply = await SessionPrompt.withPromptOwnerCapture(
           input.sessionID,
-          input.activated,
+          (owner) => {
+            if (localOwner) return
+            localOwner = owner
+            input.activated({ owner })
+          },
           () =>
             SessionPrompt.loop({
               sessionID: input.sessionID,
               resume_existing: false,
               reply_to_message_id: input.messageID,
               retry_failed_reply: input.retryFailedReply,
+              peer_wait_signal: input.signal,
             }),
           input.ownerPreflight,
           input.ownerLifecycle,
@@ -457,8 +449,10 @@ export namespace SessionWake {
         // promise alone says nothing about the outcome of this exact input.
         const failure = reply.info.role === "assistant" ? reply.info.error : undefined
         if (isCompletedReplyToUserMessage(reply, input.messageID)) {
+          if (!localOwner) input.activated({ replyMessageID: reply.info.id })
           input.replySettled({ ok: true })
         } else {
+          if (!localOwner) throw new SessionPromptReplyError(input.sessionID, reply.info.id, failure)
           const cancellation = Message.AbortedError.isInstance(failure) ? failure.data.cancellation : undefined
           input.replySettled({
             ok: false,
@@ -466,7 +460,7 @@ export namespace SessionWake {
             ...(cancellation ? { cancellation } : {}),
           })
         }
-        await SessionPrompt.waitForFinish(input.sessionID, input.directory)
+        if (localOwner) await SessionPrompt.waitForOwnedFinish(input.sessionID, input.directory, localOwner)
       },
     })
   }

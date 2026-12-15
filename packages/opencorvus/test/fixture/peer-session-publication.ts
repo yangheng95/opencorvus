@@ -7,6 +7,9 @@ import { sessionLifecycleOrderKey } from "@/session/status"
 import { publishSessionStatus } from "@/session/status-publication"
 import { SessionInbox } from "@/session/inbox"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionPromptState } from "@/session/prompt/state"
+import { SessionWake } from "@/session/wake"
+import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
 import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -34,7 +37,20 @@ try {
       const session = await Session.get(sessionID)
       const agent = session.kind === "mission" || session.kind === "orchestrator" ? session.kind : "work"
       if (session.projectID !== Instance.project.id) throw new Error("Unexpected Session owner")
-      if (operation === "memory-notice" || operation === "memory-ack") {
+      if (operation === "stream-reply") {
+        declareNativeTaskProcessDeployment()
+        const wake = SessionWake.resumePersistedWakeWithReceipt({ directory, sessionID, messageID })
+        await wake.activation
+        const outcome = await wake.completion
+        if (!outcome.ok) throw new Error(outcome.error)
+        const reader = Bun.stdin.stream().getReader()
+        try {
+          await reader.read()
+        } finally {
+          reader.releaseLock()
+          await SessionPromptState.release(sessionID, directory)
+        }
+      } else if (operation === "memory-notice" || operation === "memory-ack") {
         const notice = { projectID: session.projectID, generation: messageID }
         const applied = Database.immediateTransaction((db) => operation === "memory-notice"
           ? ProjectMemory.setStatusInTransaction(db, {

@@ -88,12 +88,14 @@ export async function persistNoReplyUserMessageSequence(
   return messages
 }
 
+type PromptRuntime = PromptRuntimeHooks & {
+  loop: (input: { sessionID: string; reply_to_message_id: string; peer_wait_signal?: AbortSignal }) => Promise<Message.WithParts>
+}
+
 async function continueUserMessage(
   input: PromptInput,
   message: Message.WithParts,
-  runtime: PromptRuntimeHooks & {
-    loop: (input: { sessionID: string; reply_to_message_id: string }) => Promise<Message.WithParts>
-  },
+  runtime: PromptRuntime,
 ) {
   const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
   // A message-write claim protects only the atomic user-message commit.  A
@@ -126,7 +128,11 @@ async function continueUserMessage(
     return provideInitializedProjectExecution({
       directory: session.directory,
       signal: runtime.signal,
-      fn: () => runtime.loop({ sessionID: input.sessionID, reply_to_message_id: message.info.id }),
+      fn: () => runtime.loop({
+        sessionID: input.sessionID,
+        reply_to_message_id: message.info.id,
+        peer_wait_signal: runtime.signal,
+      }),
     })
   })
 }
@@ -134,9 +140,7 @@ async function continueUserMessage(
 export async function continuePersistedUserMessage(
   input: PromptInput,
   receipt: PersistedUserMessageReceipt,
-  runtime: PromptRuntimeHooks & {
-    loop: (input: { sessionID: string; reply_to_message_id: string }) => Promise<Message.WithParts>
-  },
+  runtime: PromptRuntime,
 ) {
   const message = consumePersistedUserMessageReceipt(input, receipt)
   if (
@@ -151,9 +155,7 @@ export async function continuePersistedUserMessage(
 
 export async function runSessionPrompt(
   input: PromptInput,
-  runtime: PromptRuntimeHooks & {
-    loop: (input: { sessionID: string; reply_to_message_id: string }) => Promise<Message.WithParts>
-  },
+  runtime: PromptRuntime,
 ) {
   const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
   using runtimeClaim = claimPreparedUserMessageRuntime(prepared)
@@ -163,6 +165,5 @@ export async function runSessionPrompt(
     ...runtime,
     prepared,
     runtimeClaim,
-    loop: runtime.loop,
   })
 }
