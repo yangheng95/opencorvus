@@ -3,7 +3,7 @@ import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../src/config/config"
 import { DeclarativeHooks } from "../src/hooks"
-import { dispatchRuntimeDeclarativeHook } from "../src/hooks/runtime"
+import { dispatchRuntimeDeclarativeHook, hasRuntimeDeclarativeHooksForEvent } from "../src/hooks/runtime"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
 import { Provider } from "../src/provider/provider"
@@ -11,7 +11,7 @@ import type { Provider as ProviderType } from "../src/provider/provider"
 import { Session } from "../src/session"
 import { LLM } from "../src/session/llm"
 import { SessionPrompt } from "../src/session/prompt"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
 async function trustProjectHooks(projectDir: string) {
@@ -451,6 +451,44 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     })
     expect(result.feedback).toEqual(['<hook-feedback hook="audit&quot; &lt;tag&gt;&amp;check">\nchecked\n</hook-feedback>'])
   })
+
+  test("project discovery controls both trusted hook sources and keeps the global working directory", async () => {
+    await using project = await memoryDirectory()
+    const hooksDir = path.join(project.path, ".opencorvus")
+    const hooks = (name: string, matcher: string) => {
+      const command = `${JSON.stringify(process.execPath)} -e "console.log(process.cwd())"`
+      return { Notification: [{ name, command }], PreToolUse: [{ name, command, matcher }] }
+    }
+    await mkdir(hooksDir, { recursive: true })
+    await writeFile(path.join(hooksDir, "hooks.json"), JSON.stringify({ hooks: hooks("file", "read") }))
+    await writeFile(path.join(hooksDir, "opencorvus.jsonc"), JSON.stringify({ hooks: hooks("inline", "write") }))
+    await Config.updateGlobalPatch({ hooks: hooks("global", "edit"), trusted_hook_projects: [project.path] })
+    const previous = process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG
+    const feedback = (name: string) => `<hook-feedback hook="${name}">\n${project.path}\n</hook-feedback>`
+    const observe = () => Instance.provide({ directory: project.path, fn: async () => {
+      const tools: string[] = []
+      for (const toolName of ["edit", "read", "write"]) {
+        if (await hasRuntimeDeclarativeHooksForEvent({ event: "PreToolUse", toolName })) tools.push(toolName)
+      }
+      const result = await dispatchRuntimeDeclarativeHook({
+        name: "notification", projectDir: project.path, input: { message: "check project sources" }, output: {},
+      })
+      return { tools, feedback: result.feedback }
+    } })
+    try {
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
+      const disabled = await observe()
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "0"
+      const enabled = await observe()
+      expect({ disabled, enabled }).toEqual({
+        disabled: { tools: ["edit"], feedback: [feedback("global")] },
+        enabled: { tools: ["edit", "read", "write"], feedback: ["global", "file", "inline"].map(feedback) },
+      })
+    } finally {
+      if (previous === undefined) delete process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG
+      else process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = previous
+    }
+  }, 90_000)
 
   test("untrusted project hooks are skipped with explicit diagnostics, project configs cannot self-trust, and global hooks remain active", async () => {
     await using project = await memoryProject("hooks-trust-gate")

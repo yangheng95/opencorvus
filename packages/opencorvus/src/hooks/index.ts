@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises"
 import net from "node:net"
 import path from "node:path"
 import z from "zod"
+import { Flag } from "@/flag/flag"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
 import {
@@ -284,7 +285,7 @@ async function loadHooksForDirectory(
 
   const projectTrusted = options?.trustProjectHooks === true || isProjectTrusted(projectDir, options?.trustedProjects)
 
-  if (projectDir) {
+  if (projectDir && !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
     const projectFile = path.join(projectDir, ".opencorvus", "hooks.json")
     const projectFileConfig = await readHooksFile(projectFile)
     if (projectFileConfig) {

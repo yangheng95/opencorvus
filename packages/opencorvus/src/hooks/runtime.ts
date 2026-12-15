@@ -1,4 +1,5 @@
 import { Config } from "@/config/config"
+import { Flag } from "@/flag/flag"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { DeclarativeHooks, type DeclarativeHookDispatchInput, type HookDispatchResult } from "./index"
@@ -49,7 +50,8 @@ export function activeHookDirectory() {
 /** Keep the global trust list separate from project-owned declarations. */
 async function hookSources(projectDir?: string) {
   const globalConfig = await Config.getGlobal().catch(() => undefined)
-  const active = activeHookDirectory()
+  // Management reads can inspect an explicitly disabled project layer.
+  const active = !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG && activeHookDirectory()
   const project = projectDir && active && normalizeProjectKey(active) === normalizeProjectKey(projectDir)
     ? await Config.getProject().catch(() => undefined)
     : undefined
