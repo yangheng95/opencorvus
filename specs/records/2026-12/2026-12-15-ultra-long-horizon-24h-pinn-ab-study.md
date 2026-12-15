@@ -430,6 +430,17 @@
 | **科研工程实质进展** | 前 `2` 组 `41,000` 步完训并完成独立审验；**第 3 组 `convection-hybrid-s345-lr1e-04` 已跨越 `11,000` 步切换点保存 `switch.npz` 并推进至 `14,990 / 41,000` 步（`36.6%`）**（`track_a_npz_count = 6`、`published_snapshots_count = 30`、`published_snapshot_npz_count = 12`） | 前 `5` 组 `41,000` 步完训并通过独立审计；**第 6 组 `reaction-hybrid-s345-lr1e-03` 已跨越 `11,000` 步切换点保存 `switch.npz` 并推进至 `17,973 / 41,000` 步（`43.8%`，`11,000` Adam + `6,973` L-BFGS）**（`track_a_npz_count = 13`） |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t690m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t690m-arm-b.png` 清晰呈现 `11,000 Adam and 6,153 L-BFGS` 阶段切换审计汇报与 `221 turns 640 steps · openai/gpt-6.2-sol · ~73.4K` 状态栏 |
 
+#### T+720m（满 12.0 小时 · 24 小时超长程实验半程里程碑）巡检（2026-12-16 05:25 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与水合耗时** | `127.0.0.1:15124`（`PID 24072`）RSS `2,149.10 MB`；SQLite `264.79 MB`（WAL 连续 **10.5 小时恒定 `33.59 MB`**）；GPU `50%` / 显存 `3,957 MiB`（余 `28,234 MiB`） / `44°C` / `130.45 W`；**在线实测 Arm A `/conversation`（`1.87 MB` 响应体，`32` 个已提交快照）水合仅 `662.4 ms`（较修复前 `249,103 ms` 提速 `376.1` 倍）** | 同左（双臂合计词元达 **`219.82M`**，合计完成 **`1,923` 次工具调用**，持续零新增消息错误、零新增工具失败） |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`，子任务编排器 `ses_-zUM7u1ZUzz2952MzS1O` 完成新一轮 `dispatch_agents` 专家协同，`last_message_age_sec = 15.8 s`） | `active`（`turnsAccepted = 221`，30 分钟 9 轮监督仅耗 `1.44M` 词元，`last_message_age_sec = 10.3 s`） |
+| **会话与轮次数** | `11` 个会话 / `700` 助手轮 / `926` 成功工具调用 | `7` 个会话 / `751` 助手轮 / `997` 成功工具调用 |
+| **1h → 6h → 12h 分段 KV Cache 稳定性** | `95.00%`（1h）→ `95.32%`（6h，4 次压缩）→ **`95.42%`（12h，5 次压缩，`132.88M` 词元）**——**跨越 5 次全量摘要压缩与 11 个会话，12 小时累计命中率反超第 1 小时**！ | `98.70%`（1h）→ `98.70%`（6h，1 次压缩）→ **`98.71%`（12h，2 次压缩，`86.94M` 词元）**——**连续 12 小时保持 `98.7%+` 超高命中率**！ |
+| **科研工程实质进展** | 前 `2` 组 `41,000` 步完训并完成并行独立审验；**第 3 组 `convection-hybrid-s345-lr1e-04` 推进至 `19,258 / 41,000` 步（`47.0%`）**（`published_snapshots_count = 32`、`published_snapshot_npz_count = 13`） | 前 `5` 组 `41,000` 步完训并通过机器精度独立审计（`1.39e-16`）；**第 6 组 `reaction-hybrid-s345-lr1e-03` 推进至 `25,623 / 41,000` 步（`62.5%`）**（`track_a_npz_count = 13`，`web/index.html` 已就位） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 13 秒完成双臂切换抓拍；`snap-t720m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t720m-arm-b.png` 清晰呈现 `05:24:22` 最新监督核验（`No recovery was needed`）与 `229 turns 657 steps · Cache hit 99% · ~85.8K` 状态栏 |
+
 
 
 
