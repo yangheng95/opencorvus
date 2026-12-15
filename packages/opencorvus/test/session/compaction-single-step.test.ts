@@ -418,7 +418,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     )
   }
 
-  test.each(["ordered", "merge", "partial merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
+  test.each(["ordered", "merge", "tight merge", "partial merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
     const ready = Promise.withResolvers<void>()
     const later = Promise.withResolvers<void>()
     const order: number[] = []
@@ -427,14 +427,18 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     const head = "a".repeat(4198) + "  "
     const tail = "  " + "b".repeat(1798)
     const omitted = "材料🙂".repeat(500)
+    const merging = mode === "merge" || mode === "tight merge" || mode === "partial merge"
+    const fill = mode === "tight merge" ? 15_000 : 7_000
+    const maxTokens = mode === "tight merge" ? 2_400 : 8_000
+    const mergeInputs: Array<{ role: string; content: string }[]> = []
     const server = Bun.serve({
       hostname: "127.0.0.1", port: 0,
       async fetch(request) {
-        const body = await request.json() as { stream: boolean; messages: unknown[] }
+        const body = await request.json() as { stream: boolean; messages: (typeof mergeInputs)[number] }
         const payload = JSON.stringify(body.messages)
         expect(body.stream).toBe(true)
         if (payload.includes("Consolidate these ordered chronological segment digests")) {
-          expect(payload.match(/\[Segment \d\/4\]/g)).toEqual([1, 2, 3, 4].map(i => `[Segment ${i}/4]`))
+          mergeInputs.push(body.messages)
           return foldResponse(5, "Combined ordered checkpoint", mode === "partial merge" ? "length" : "stop")
         }
         const index = Number(payload.match(/Payload (\d)/)?.[1])
@@ -446,7 +450,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         if (index !== 1) later.resolve()
         active--
         if (mode === "empty" && index === 2) return foldResponse(index, "  ")
-        if (mode === "merge" || mode === "partial merge") return foldResponse(index, `Digest ${index} ` + "x".repeat(6000))
+        if (merging) return foldResponse(index, `Digest ${index} ` + "x".repeat(fill) + ` End ${index}`)
         return foldResponse(index, index === 1 ? head + omitted + tail : `Digest ${index}`)
       },
     })
@@ -464,7 +468,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const pending = SessionCompaction.TestHooks.foldCompactionChunksBounded({
           assistantMessageID: Identifier.ascending("message"),
           chunks, prunedToolText: new Map(), system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
-          maxTokens: 8_000, user: chunks[0]![0]!.info as Message.User,
+          maxTokens, user: chunks[0]![0]!.info as Message.User,
           agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent), abort: AbortSignal.timeout(30_000),
           sessionID: session.id, model: await Provider.getModel(target.providerID, target.modelID),
         })
@@ -482,8 +486,21 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         expect(peak).toBe(3)
         expect(order.toSorted()).toEqual([1, 2, 3, 4])
         expect(order.indexOf(1)).toBeGreaterThan(0)
-        if (mode === "merge") {
+        if (merging) {
           expect(folded).toBe("Combined ordered checkpoint")
+          expect(mergeInputs).toHaveLength(1)
+          const messages = mergeInputs[0]!
+          expect(messages.map(m => m.role)).toEqual(["system", "user"])
+          const payload = messages[1]!.content
+          expect(payload.match(/\[Segment \d\/4\]/g)).toEqual([1, 2, 3, 4].map(i => `[Segment ${i}/4]`))
+          const budget = RequestBudget.estimate({
+            system: [messages[0]!.content],
+            messages: [{ role: "user", content: [{ type: "text", text: payload }] }],
+          })
+          expect(budget.totalTokensEst).toBeLessThanOrEqual(maxTokens)
+          const sections = [...payload.matchAll(/Digest (\d) (x+)\n\[omitted (\d+) chars from compaction transcript\]\n(x+) End (\d)/g)]
+          expect(sections.map(([, start, head, skipped, tail, end]) => [start, head!.length + Number(skipped) + tail!.length, end]))
+            .toEqual(["1", "2", "3", "4"].map(id => [id, fill, id]))
           return
         }
         expect(folded?.match(/\[omitted \d+ chars from compaction transcript\]/g)).toEqual([
@@ -513,9 +530,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         expect(body.stream).toBe(true)
         const serialized = JSON.stringify(body.messages)
         const isFinalPass = serialized.includes("<compaction-projection>")
+        // Parallel request arrival order does not identify a chronological segment.
+        const segment = serialized.match(/Chronological segment (\d+) of \d+/)
         const text = isFinalPass
           ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
-          : `Folded chunk digest #${requests.length}: retained CHUNK_ALPHA facts.`
+          : `Folded chunk digest #${segment![1]}: retained CHUNK_ALPHA facts.`
         return foldResponse(requests.length, text, isFinalPass ? "stop" : segmentFinish)
       },
     })

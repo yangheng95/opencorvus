@@ -137,15 +137,15 @@ export namespace SessionCompaction {
       .join("\n\n")
   }
 
-  function compactTranscriptField(text: string, maxChars: number) {
-    if (text.length <= maxChars) return text
+  function compactTranscriptField(text: string, maxChars: number, sourceLength = text.length) {
+    if (sourceLength <= maxChars) return text
     const head = Math.max(0, Math.floor(maxChars * 0.7))
     const tail = Math.max(0, maxChars - head)
     const headText = sliceUtf16(text, 0, head)
     const tailText = sliceUtf16(text, text.length - tail)
     return [
       headText,
-      `[omitted ${text.length - headText.length - tailText.length} chars from compaction transcript]`,
+      `[omitted ${sourceLength - headText.length - tailText.length} chars from compaction transcript]`,
       tailText,
     ].join("\n")
   }
@@ -715,7 +715,6 @@ export namespace SessionCompaction {
     model: Provider.Model
     system: string[]
     messages: ModelMessage[]
-    maxChars: number
   }): Promise<string> {
     const summary = await collectLLMText({
       context: {
@@ -746,7 +745,7 @@ export namespace SessionCompaction {
     if (!trimmed) {
       throw new Error("Compaction chunk fold stream completed without summary text")
     }
-    return compactTranscriptField(trimmed, input.maxChars)
+    return trimmed
   }
 
   /**
@@ -771,9 +770,9 @@ export namespace SessionCompaction {
   }): Promise<string | undefined> {
     if (input.chunks.length === 0) return undefined
     const concurrency = Math.min(COMPACTION_CHUNK_CONCURRENCY, input.chunks.length)
-    const summarize = (messages: ModelMessage[], maxChars: number, abort: AbortSignal) =>
+    const summarize = (messages: ModelMessage[], abort: AbortSignal, renderPrompt?: (n: number) => string) =>
       streamChunkFoldSummary({
-        ...input, abort, maxChars, messages: clampMessagesToTokenBudget(messages, input.system, input.maxTokens),
+        ...input, abort, messages: clampMessagesToTokenBudget(messages, input.system, input.maxTokens, renderPrompt),
       })
     const batchController = new AbortController()
     const forwardAbort = () => batchController.abort(input.abort.reason)
@@ -785,7 +784,7 @@ export namespace SessionCompaction {
         ? FOLDED_DIGEST_MAX_CHARS
         : Math.max(2_400, Math.floor((FOLDED_DIGEST_MAX_CHARS * 2) / input.chunks.length))
 
-    const digests = new Array<string>(input.chunks.length)
+    const digests = new Array<{ edges: string; length: number }>(input.chunks.length)
     let nextIndex = 0
     let firstError: unknown
 
@@ -804,7 +803,13 @@ export namespace SessionCompaction {
           promptText: segmentedPrompt,
           maxTokens: input.maxTokens,
         })
-        digests[idx] = await summarize(rendered.messages, perSegmentMaxChars, batchController.signal)
+        const text = await summarize(rendered.messages, batchController.signal)
+        // Keep only the edges any candidate can use. Price and label omissions
+        // against the original segment, never a previously rendered marker.
+        const edges = text.length > 2 * perSegmentMaxChars
+          ? text.slice(0, perSegmentMaxChars) + text.slice(-perSegmentMaxChars)
+          : text
+        digests[idx] = { edges, length: text.length }
       }
     }
 
@@ -823,29 +828,25 @@ export namespace SessionCompaction {
       input.abort.removeEventListener("abort", forwardAbort)
     }
 
-    if (digests.length === 1) {
-      return digests[0]
-    }
-    const merged = digests.map((digest, idx) => `[Segment ${idx + 1}/${digests.length}]\n${digest}`).join("\n\n")
-    if (merged.length <= FOLDED_DIGEST_MAX_CHARS * 2) {
-      return merged
-    }
-    const treeMergeMessages: ModelMessage[] = [
-      {
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: [
-              "Consolidate these ordered chronological segment digests into one unified continuation digest.",
-              "Preserve every requirement, later user correction, identifier, file path, command outcome, and unresolved blocker verbatim.",
-              merged,
-            ].join("\n\n"),
-          },
-        ],
-      },
-    ]
-    return summarize(treeMergeMessages, FOLDED_DIGEST_MAX_CHARS, input.abort)
+    const renderDigests = (limit: number) => digests.map(({ edges, length }, idx) => {
+      const text = compactTranscriptField(edges, Math.min(limit, perSegmentMaxChars), length)
+      return digests.length === 1 ? text : `[Segment ${idx + 1}/${digests.length}]\n${text}`
+    }).join("\n\n")
+    const merged = renderDigests(perSegmentMaxChars)
+    if (merged.length <= FOLDED_DIGEST_MAX_CHARS * 2) return merged
+
+    const instruction = [
+      "Consolidate these ordered chronological segment digests into one unified continuation digest.",
+      "Preserve every requirement, later user correction, identifier, file path, command outcome, and unresolved blocker verbatim.",
+    ].join("\n\n")
+    const renderMerge = (limit: number) =>
+      instruction + "\n\n" + (limit >= perSegmentMaxChars ? merged : renderDigests(limit))
+    const result = await summarize(
+      [{ role: "user", content: [{ type: "text", text: renderMerge(perSegmentMaxChars) }] }],
+      input.abort,
+      renderMerge,
+    )
+    return compactTranscriptField(result, FOLDED_DIGEST_MAX_CHARS)
   }
 
   function patchEvidence(messages: Message.WithParts[]) {
