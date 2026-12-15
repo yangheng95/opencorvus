@@ -1,12 +1,5 @@
 import { permissionProjectGrantEligible } from "./ledger-facts"
-import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
-import {
-  getBuiltinToolManifest,
-  MANIFEST_BUILTIN_EFFECTS,
-  MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS,
-  MANIFEST_OBSERVATION_ONLY_BUILTINS,
-  MANIFEST_WORKSPACE_READ_ONLY_BUILTINS,
-} from "@/tool/tool-manifest"
+import { getBuiltinToolManifest, type BuiltinToolManifestEntry } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
@@ -33,9 +26,9 @@ export const PermissionEffectClass = z.enum([
 ])
 export type PermissionEffectClass = z.infer<typeof PermissionEffectClass>
 
-const OBSERVATION_ONLY_BUILTINS = MANIFEST_OBSERVATION_ONLY_BUILTINS
-const OBSERVATION_ONLY_BUILTIN_ACTIONS = MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS
-const WORKSPACE_READ_ONLY_BUILTINS = MANIFEST_WORKSPACE_READ_ONLY_BUILTINS
+function isObservationAction(entry: BuiltinToolManifestEntry | undefined, action: unknown) {
+  return typeof action === "string" && entry?.observationOnlyActions?.includes(action) === true
+}
 
 function resolveThroughAncestorRealpathSync(target: string): string {
   let current = path.resolve(target)
@@ -120,7 +113,7 @@ export function isSpeculativeStreamReadOnlyBuiltin(
     case "todo":
       return record?.action === "read"
     case "memory":
-      return OBSERVATION_ONLY_BUILTIN_ACTIONS.get("memory")?.has(String(record?.action ?? "")) === true
+      return isObservationAction(getBuiltinToolManifest(toolName), record?.action)
     case "skill":
     case "mission_skill":
       return true
@@ -155,22 +148,12 @@ export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boo
       (args as Record<string, unknown>).allow_mutations === true
     )
   }
-  if (WORKSPACE_READ_ONLY_BUILTINS.has(toolName)) return true
+  const manifest = getBuiltinToolManifest(toolName)
+  if (manifest?.workspaceReadOnly) return true
   const action =
     args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>).action : undefined
-  if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(toolName)?.has(action)) return true
+  if (isObservationAction(manifest, action)) return true
   return toolName === "skill_market" && !hasLocalWriteAction(toolName, args)
-}
-
-const BUILTIN_EFFECTS: ReadonlyMap<string, PermissionEffectClass> = MANIFEST_BUILTIN_EFFECTS
-
-const classifiedBuiltinIDs = new Set([...OBSERVATION_ONLY_BUILTINS, ...BUILTIN_EFFECTS.keys()])
-const missingBuiltinIDs = GLOBAL_TOOL_IDS.filter((id) => !classifiedBuiltinIDs.has(id))
-const extraBuiltinIDs = [...classifiedBuiltinIDs].filter((id) => !(GLOBAL_TOOL_IDS as readonly string[]).includes(id))
-if (missingBuiltinIDs.length > 0 || extraBuiltinIDs.length > 0) {
-  throw new Error(
-    `Permission invocation inventory drift: missing=${missingBuiltinIDs.join(",") || "none"}; extra=${extraBuiltinIDs.join(",") || "none"}`,
-  )
 }
 
 /**
@@ -182,7 +165,7 @@ export function isWorkspaceSerializedBuiltin(toolName: string, args: unknown): b
   if (isWorkspaceReadOnlyBuiltin(toolName, args)) return false
   const manifest = getBuiltinToolManifest(toolName)
   if (manifest?.workspaceSerialized !== undefined) return manifest.workspaceSerialized
-  const effect = BUILTIN_EFFECTS.get(toolName)
+  const effect = manifest?.effectClass
   return effect === "write_local" || effect === "process" || hasLocalWriteAction(toolName, args)
 }
 
@@ -638,18 +621,17 @@ export async function permissionDescriptor(input: {
       `Permission provider binding is required for ${input.providerKind}:${input.providerID}:${input.toolName}`,
     )
   }
+  const manifest = input.providerKind === "builtin" ? getBuiltinToolManifest(input.toolName) : undefined
   const externalRead = input.providerKind === "builtin"
     ? await externalReadScope(input.toolName, input.args, input)
     : undefined
-  let effectClass: PermissionEffectClass | undefined = externalRead
-    ? "read_local"
-    : input.providerKind === "builtin"
-      ? BUILTIN_EFFECTS.get(input.toolName) ??
-        (OBSERVATION_ONLY_BUILTINS.has(input.toolName) ? undefined : "external_effect")
-      : providerEffect(input.providerKind)
+  let effectClass: PermissionEffectClass | undefined
+  if (externalRead) effectClass = "read_local"
+  else if (input.providerKind !== "builtin") effectClass = providerEffect(input.providerKind)
+  else effectClass = manifest ? manifest.effectClass : "external_effect"
   if (input.providerKind === "builtin" && input.args && typeof input.args === "object" && !Array.isArray(input.args)) {
     const action = (input.args as Record<string, unknown>).action
-    if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(input.toolName)?.has(action)) return undefined
+    if (isObservationAction(manifest, action)) return undefined
     if (
       (input.toolName === "memory" && action === "delete") ||
       (input.toolName === "schedule" && action === "cancel_event") ||
@@ -695,13 +677,13 @@ export async function permissionDescriptor(input: {
       }
     }
   }
-  if (input.providerKind === "builtin" && !effectClass) {
-    if (OBSERVATION_ONLY_BUILTINS.has(input.toolName)) return undefined
+  if (!effectClass) {
+    if (manifest?.observationOnly) return undefined
     throw new Error(`Unclassified built-in Tool provider: ${input.toolName}`)
   }
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
   const resource = externalRead ??
-    await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args, config)
+    await canonicalResourceScope(input.providerKind, input.toolName, effectClass, input.args, config)
   if (input.providerKind === "builtin" && input.toolName === "bash" && resource.safety_tier === "destructive") {
     effectClass = "destructive"
   }
@@ -710,7 +692,7 @@ export async function permissionDescriptor(input: {
     providerID: input.providerID,
     providerDigest,
     toolName: input.toolName,
-    effectClass: effectClass!,
+    effectClass,
     resource,
   })
   const grantKey = grantPattern
@@ -738,7 +720,7 @@ export async function permissionDescriptor(input: {
     providerID: input.providerID,
     providerDigest,
     toolName: input.toolName,
-    effectClass: effectClass!,
+    effectClass,
     scopeVersion: "3",
     scope,
     fingerprint: sha256(scope),
@@ -749,7 +731,7 @@ export async function permissionDescriptor(input: {
     projectGrantEligible: permissionProjectGrantEligible({
       providerKind: input.providerKind,
       toolName: input.toolName,
-      effectClass: effectClass!,
+      effectClass,
       resource,
       scopeVersion: "3",
       grantPattern,

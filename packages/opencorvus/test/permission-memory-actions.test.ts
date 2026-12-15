@@ -4,7 +4,12 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
 import { PermissionAuthority } from "@/permission/authority"
-import { permissionDescriptor } from "@/permission/invocation"
+import {
+  isSpeculativeStreamReadOnlyBuiltin,
+  isWorkspaceReadOnlyBuiltin,
+  isWorkspaceSerializedBuiltin,
+  permissionDescriptor,
+} from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { MemoryTool } from "@/tool/memory"
@@ -80,6 +85,24 @@ test("Ask me reads current project and Session memory through the production inv
       await Promise.all(decisions)
     }
   } })
+})
+
+test("memory scheduling and permission use the same exact action identity", async () => {
+  const plans = await Promise.all(["search", "write", ["search"]].map(async action => {
+    const args = { action, query: "North receipt" }
+    const descriptor = await permissionDescriptor({ providerKind: "builtin", providerID: "builtin", toolName: "memory", args })
+    return {
+      effect: descriptor?.effectClass ?? "observation",
+      snapshot: isWorkspaceReadOnlyBuiltin("memory", args) ? "read" : "capture",
+      mode: isWorkspaceSerializedBuiltin("memory", args) ? "serialized" : "ordinary",
+      phase: isSpeculativeStreamReadOnlyBuiltin("memory", args, import.meta.dir) ? "stream" : "batch",
+    }
+  }))
+  expect(plans).toEqual([
+    { effect: "observation", snapshot: "read", mode: "ordinary", phase: "stream" },
+    { effect: "write_local", snapshot: "capture", mode: "serialized", phase: "batch" },
+    { effect: "write_local", snapshot: "capture", mode: "serialized", phase: "batch" },
+  ])
 })
 
 test("memory mutations retain their exact local-write and destructive descriptors", async () => {

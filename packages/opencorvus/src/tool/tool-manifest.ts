@@ -22,12 +22,8 @@ export type ToolPtcAccess = "none" | "readonly" | "mutation_only" | "dual"
  * of the session, permission, storage, and agent layers.
  */
 export type BuiltinToolManifestEntry = Readonly<{
-  /** True when the tool requires no default permission prompt unless dynamic arguments elevate it. */
-  observationOnly: boolean
   /** Specific `action` argument values that remain observation-only on multi-action tools. */
   observationOnlyActions?: readonly string[]
-  /** Default permission effect class when the tool is not pure observation-only. */
-  effectClass?: ToolManifestEffectClass
   /** True when invoking the tool cannot mutate the project workspace (skips Git snapshot/diff). */
   workspaceReadOnly: boolean
   /**
@@ -37,7 +33,10 @@ export type BuiltinToolManifestEntry = Readonly<{
   workspaceSerialized?: boolean
   /** Programmatic Tool Calling (`run_script`) bridge access level. */
   ptcAccess: ToolPtcAccess
-}>
+} & (
+  | { observationOnly: true; effectClass?: never }
+  | { observationOnly: false; effectClass: ToolManifestEffectClass }
+)>
 
 const PANEL_DESTRUCTIVE_TOOL_IDS = new Set<string>(["panel_cancel_task", "panel_delete_session"])
 
@@ -394,10 +393,12 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
   },
 } as const satisfies Record<GlobalToolID, BuiltinToolManifestEntry>)
 
-const manifestKeys = Object.keys(BUILTIN_TOOL_MANIFEST)
-const manifestKeySet = new Set<string>(manifestKeys)
-const missingFromManifest = GLOBAL_TOOL_IDS.filter((id) => !manifestKeySet.has(id))
-const extraInManifest = manifestKeys.filter((id) => !(GLOBAL_TOOL_IDS as readonly string[]).includes(id))
+const catalogIDs = new Set<string>(GLOBAL_TOOL_IDS)
+const missingFromManifest = GLOBAL_TOOL_IDS.filter(id => {
+  const entry = getBuiltinToolManifest(id)
+  return !entry?.observationOnly && !entry?.effectClass
+})
+const extraInManifest = Object.keys(BUILTIN_TOOL_MANIFEST).filter(id => !catalogIDs.has(id))
 if (missingFromManifest.length > 0 || extraInManifest.length > 0) {
   throw new Error(
     `Builtin tool manifest drift: missing=${missingFromManifest.join(",") || "none"}; extra=${extraInManifest.join(",") || "none"}`,
@@ -409,25 +410,3 @@ export function getBuiltinToolManifest(toolName: string): BuiltinToolManifestEnt
     ? BUILTIN_TOOL_MANIFEST[toolName as GlobalToolID]
     : undefined
 }
-
-export const MANIFEST_OBSERVATION_ONLY_BUILTINS: ReadonlySet<string> = new Set(
-  manifestKeys.filter((id) => BUILTIN_TOOL_MANIFEST[id as GlobalToolID].observationOnly),
-)
-
-export const MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS: ReadonlyMap<string, ReadonlySet<unknown>> = new Map(
-  manifestKeys.flatMap((id) => {
-    const entry: BuiltinToolManifestEntry = BUILTIN_TOOL_MANIFEST[id as GlobalToolID]
-    return entry.observationOnlyActions?.length ? [[id, new Set<unknown>(entry.observationOnlyActions)] as const] : []
-  }),
-)
-
-export const MANIFEST_WORKSPACE_READ_ONLY_BUILTINS: ReadonlySet<string> = new Set(
-  manifestKeys.filter((id) => BUILTIN_TOOL_MANIFEST[id as GlobalToolID].workspaceReadOnly),
-)
-
-export const MANIFEST_BUILTIN_EFFECTS: ReadonlyMap<string, ToolManifestEffectClass> = new Map(
-  manifestKeys.flatMap((id) => {
-    const entry: BuiltinToolManifestEntry = BUILTIN_TOOL_MANIFEST[id as GlobalToolID]
-    return entry.effectClass ? [[id, entry.effectClass] as const] : []
-  }),
-)

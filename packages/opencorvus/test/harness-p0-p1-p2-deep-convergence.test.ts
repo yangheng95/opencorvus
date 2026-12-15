@@ -54,10 +54,7 @@ import { ReadTool } from "@/tool/read"
 import { createTurnToolSurfaceCache } from "@/tool/surface-resolver"
 import { Tool } from "@/tool/tool"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
-import {
-  BUILTIN_TOOL_MANIFEST,
-  MANIFEST_OBSERVATION_ONLY_BUILTINS,
-} from "@/tool/tool-manifest"
+import { BUILTIN_TOOL_MANIFEST, getBuiltinToolManifest } from "@/tool/tool-manifest"
 import { preparedCycle } from "./fixture/prepared-request-adapter"
 import { platformToolRef, resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -389,14 +386,14 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
   test("P1-2: declarative BUILTIN_TOOL_MANIFEST covers every GlobalToolID and aligns permission and script access", () => {
     for (const id of GLOBAL_TOOL_IDS) {
       const entry = BUILTIN_TOOL_MANIFEST[id]
-      expect(entry).toBeDefined()
+      expect(getBuiltinToolManifest(id)).toBe(entry)
       expect(typeof entry.observationOnly).toBe("boolean")
       expect(typeof entry.workspaceReadOnly).toBe("boolean")
       expect(["none", "readonly", "mutation_only", "dual"]).toContain(entry.ptcAccess)
     }
 
     // Permission workspace-read-only and serialization helpers match manifest directly.
-    expect(MANIFEST_OBSERVATION_ONLY_BUILTINS.has("read")).toBe(true)
+    expect(BUILTIN_TOOL_MANIFEST.read.observationOnly).toBe(true)
     expect(BUILTIN_TOOL_MANIFEST.memory.observationOnlyActions).toContain("search")
     expect(isWorkspaceReadOnlyBuiltin("glob", {})).toBe(true)
     expect(isWorkspaceReadOnlyBuiltin("edit", {})).toBe(false)
