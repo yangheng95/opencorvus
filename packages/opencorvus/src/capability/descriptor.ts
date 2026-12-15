@@ -285,7 +285,7 @@ export const CapabilitySearchInput = z
       .max(CAPABILITY_SEARCH_MAX_ITEMS)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
-    auto_reveal: z.boolean().optional().describe("true also activates fuzzy matches, false browses only. Default: exact names only."),
+    auto_reveal: z.boolean().optional().describe("For queries without exact_refs, true also activates fuzzy matches and false only browses. Default is exact names only."),
     limit: z.coerce.number().int().min(1).max(CAPABILITY_SEARCH_MAX_ITEMS).optional(),
   })
   .strict()

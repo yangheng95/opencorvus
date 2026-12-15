@@ -67,9 +67,10 @@ universal executable interface.
    and bridging `browser_session`, `browser_observe`, `browser_act`, `browser_eval`,
    `computer_session`, `computer_discover`, `computer_observe`, `computer_act`,
    `work_artifact_author`, and `work_artifact_validate` into PTC `run_script`
-   according to read-only vs `allow_mutations: true` permissions), while `routineToolPrompt`
-   appends a single static, byte-stable deferred-tool search instruction without
-   enumerating unmounted tool names inside `system[0]`. The role-default
+   according to read-only vs `allow_mutations: true` permissions). `routineToolPrompt`
+   derives its static guidance from the permanent tools alone. The search tool
+   definition describes how to select a candidate from `results[].ref` using
+   `exact_refs`. The role-default
    conversation profile supplies the owner's continuous goal controls directly.
    A delegated worker receives the owner's context without ownership controls.
    Background delegation changes waiting behavior only. Research uses explicit
@@ -88,8 +89,9 @@ universal executable interface.
    response encoder; it is not a capability grant, effect, or permission
    occurrence, but its normalized Provider definition is included in the base
    and total payload budget. Exact names in `queries` activate matching leaves.
-   Fuzzy matches are candidates. Explicit `auto_reveal: true` also activates
-   fuzzy matches, `false` only browses, and `exact_refs` selects explicit leaves.
+   Fuzzy matches are candidates. Without explicit references, `auto_reveal: true`
+   also activates fuzzy matches and `false` only browses. Explicit `exact_refs`
+   select leaves independently of automatic activation.
    Native `chat` and `work` conversations resolve Skill and MCP grants
    independently of `permission_mode` through per-domain policies
    (`primary_assistant_capabilities.<agent>.{skills,mcp_servers}` with

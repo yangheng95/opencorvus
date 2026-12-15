@@ -156,7 +156,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         const steps = provider.promptRequests().map(request => {
           const body = request.body as {
             stream: boolean
-            tools: { function: { name: string } }[]
+            tools: { function: { name: string; description: string } }[]
             messages: { role: string; content: string; tool_calls?: unknown[] }[]
           }
           expect(body.stream).toBe(true)
@@ -164,11 +164,15 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             system: body.messages.filter(item => item.role === "system").map(item => item.content),
             calls: body.messages.flatMap(item => item.tool_calls ?? []),
             tools: body.tools.map(item => item.function.name),
+            search: body.tools.find(item => item.function.name === "capability_search")?.function.description,
           }
         })
         expect(steps).toHaveLength(2)
         const [before, after] = steps
         expect(before!.system[0]).toContain("# Available routine capabilities")
+        expect(before!.system[0]).toContain("Use capability_search for missing specialists and extensions.")
+        expect(before!.search).toContain("Keywords browse by default.")
+        expect(before!.search).toContain("Pass selected results[].ref values in exact_refs")
         expect(before!.tools).toContain("capability_search")
         expect(after!.tools).toEqual([...before!.tools, "browser_observe"])
         expect(after!.system[0]).toBe(before!.system[0])

@@ -101,3 +101,15 @@
 - 红测两项。混合批次中 agreed.txt 修改时间被重写，双方均删除的 retired.txt 再次报告删除，实际三项变更被列为五项，检查点也是五条路径。17 MiB（mebibyte，兆二进制字节，17,825,792 字节）样本第二次将正中间从 17 改为 42，时间保持同一秒。变更清单与应用清单同时漏报，父目录仍读回 17。代码改为对普通文件无条件走完整流式计算，读取出错保留真实异常，仅路径查找的 ENOENT 代表缺失。锁内按已观察的结果区分需要发布和已经一致的路径。第六轮及此前共六笔提交已由 git ls-remote 与各自 merge-base --is-ancestor 双重核实到达远端 e9a68e828。
 
 - 最终复跑 session/subagent-worktree 5 项 34 断言、round10 检查点 1 项 2 断言、round7 大文件与删除回收 1 项 11 断言通过。确认 17,825,792 字节中间值从 17 变为 42，两次均盘点和应用正确，独立发布文件保留时间，实际只写、删及登记三条路径。后端类型、文档和架构索引通过。生产净减 33 行。大文件版本读取从部分采样改为完整流，增加磁盘访问量；旧的采样基线仍保留，不能证实时按冲突处理。
+
+## 第八轮 Recall 与能力检索指引
+
+- 持续原评审 5、9、11 项，回到主循环实际声明和工具结果。已读当前 capability-search-runtime、06-provider，主循环构建、routine-tools、recovery-guidance、descriptor、catalog、reveal-owner、surface-resolver、capability-search、任务和使命提示、权限与检索回归、12 月 14 日 semantic-contracts 的发现与预算决策。全仓搜 routineToolPrompt、deferredRoutineToolNames、capabilityRecoveryGuidance、search_window、auto_reveal、exact_refs 和旧提示片段。对照 [DeepSeek Harness 工具定义与应用范围](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/system-prompt/README.zh.md) 和 [Codex 每步输入](https://openai.com/index/unrolling-the-codex-agent-loop/)。
+- 模型在常驻区得到两次检索指导，其中一处说关键词直接挂载，工具声明却说关键词浏览。权限恢复还要求复制返回的 exact_refs，实际结果是 results[].ref，exact_refs 属于输入。精确名和显式引用能直接申请，关键字默认只返回候选；auto_reveal 控制未传显式引用时的查询。描述中的 false 浏览必须明确作用域，避免模型误以为可以用它关闭显式激活。当前系统段为一条静态指引额外去重、过滤、排序候选，只消费是否非空。不同任务、使命、会话、重启和压缩重放共享通用恢复提示及声明。实际行为和稳定前缀需同时验证。
+- 先扩展真实流式请求前后对照与数据库检索回执，核验读取返回引用、下一次提交引用及实际工具清单。保留现有授权、额度、排序、显式引用与自动激活的独立契约。工具调用格式由工具声明说明，系统提示保留直接使用和缺失时的入口，恢复说明只处理范围、失败和权限。删除 routineToolPrompt 多余参数和重复装配；主循环的候选集合仍用于有条件的角色规则和记忆。调整受影响测试和当前架构，运行聚焦检索、声明预算、流式会话、重放、权限和类型文档检查。无新表、路由、模型决策门或界面。
+
+### 第八轮复验
+
+- 修改前真实流式请求与新指引不符。数据库实测 browser_observe 精确查询后加入首个工具，browser 关键词只给候选并保留当前激活。选取实际 results 中的 browser_act.ref（该项 ref）提交至 exact_refs，在自动查询关闭时仍按显式选择加入第二个工具，三个回执均从 MessageStore 重读并核对输入及结果。改后受控流式请求两步系统段相同，新增一项 browser_observe，签名与持久化一致，13 个断言通过。
+- 移除 routineToolPrompt 的候选数组参数和重复筛选、排序、提示。保留缺失工具检索入口；输入和结果引用映射由实际工具定义解释。按线索检查完整矩阵。权限与常驻段 8 项、结构化与直接读取 2 项、精确查询和授权重开 3 项、跨压缩 1 项、工具声明预算 1 项、档案编辑器 1 项通过。类型、文档和架构索引通过。P1-3b 是受控模型适配器的档案对照，实际网络验证使用上一段的本地流式服务。
+- 验证中出现并行实例生命周期接口更新和测试超时。复核 runStateInitializer 的声明与提供一致后重新启动隔离进程。项目运行器确认物理与输出结算，单例超时可发生在 memoryProject 初始化 Git 提交后、进入测试前，另一处发生在 currentBranch。按原时限分进程重跑，上述用例通过，其中名称查询 20.16 秒、三个档案 26.23 秒。未操作用户进程。同期 a838b5681 已带入档案用例的新常驻提示预期，检查最终代码后只提交其余改动。第七轮 ad10f345f 已核实在上游。

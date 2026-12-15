@@ -84,7 +84,7 @@ describe("System prompt and routine tool prompt contracts", () => {
     const rendered = routineToolPrompt(refs)
     const expected = [
       "# Available routine capabilities",
-      "The tools declared in your active tool definitions are already callable for this role. Use them directly; do not search for or reveal them first. Their tool definitions provide the exact input contracts. Use capability_search only when a needed specialist or extension capability is not already callable.",
+      "Use active tools directly with their declared inputs. Use capability_search for missing specialists and extensions.",
       "# Capability and permission recovery",
       capabilityRecoveryGuidance(refs.map((ref) => ref.local_ref)),
     ].join("\n")
@@ -100,7 +100,7 @@ describe("System prompt and routine tool prompt contracts", () => {
     expect(rendered.split("\n")).toHaveLength(4)
   })
 
-  test("routineToolPrompt appends a single static cache-stable deferred capability guidance line when deferred tools exist", () => {
+  test("deferredRoutineToolNames selects visible specialist tools for role guidance", () => {
     const refs = [platformTool("capability_search"), platformTool("read"), platformTool("edit")]
     const grants = createHarnessGrantSet({
       context: { kind: "conversation", agent_id: "work" },
@@ -118,10 +118,5 @@ describe("System prompt and routine tool prompt contracts", () => {
       permanentRefs: refs,
     })
     expect(deferred).toEqual(["publish_interactive_artifact", "schedule", "work_artifact_author"])
-    const rendered = routineToolPrompt(refs, { deferredToolNames: deferred })
-    expect(rendered).toContain(
-      "Additional authorized specialist and extension tools are deferred out of active definitions to keep this prompt lean. Use active definitions directly; call capability_search with exact names or keywords to mount missing definitions before invoking them.",
-    )
-    expect(rendered.split("\n")).toHaveLength(5)
   })
 })

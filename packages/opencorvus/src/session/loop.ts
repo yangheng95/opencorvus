@@ -1096,9 +1096,7 @@ export namespace SessionLoop {
                 permanentToolIDs,
                 deferredToolIDs: deferredToolNames,
               }
-              const routineSystem = routineToolPrompt(permanentRefs, {
-                deferredToolNames,
-              })
+              const routineSystem = routineToolPrompt(permanentRefs)
               const projectMemory = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,

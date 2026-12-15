@@ -105,9 +105,9 @@ async function executeSearch(
   callID: string,
   queries: string[],
   metadata: Message.ToolPart["metadata"],
-  limit?: number,
+  selection?: Partial<Pick<CapabilitySearchInput, "limit" | "exact_refs" | "auto_reveal">>,
 ) {
-  const params = CapabilitySearchInput.parse({ queries, limit })
+  const params = CapabilitySearchInput.parse({ queries, ...selection })
   const running = await Session.updatePart({
     id: Identifier.ascending("part"),
     sessionID: context.session.id,
@@ -182,8 +182,15 @@ test("name queries activate only the requested tool and fuzzy browsing preserves
     const updated = await context.resolve()
     expect(Object.keys(updated.tools)).toEqual([...core, "browser_observe"])
     context.resolved = updated
-    await executeSearch(context, "call_browse", ["browser"], {})
-    expect(Object.keys((await context.resolve()).tools)).toEqual([...core, "browser_observe"])
+    const { result } = await executeSearch(context, "call_browse", ["browser"], {})
+    context.resolved = await context.resolve()
+    expect(Object.keys(context.resolved.tools)).toEqual([...core, "browser_observe"])
+    const { results, active_refs } = JSON.parse(result.output)
+    expect(active_refs.map((ref: { local_ref: string }) => ref.local_ref)).toEqual(["browser_observe"])
+    const selected = results.find((entry: { ref: { local_ref: string } }) => entry.ref.local_ref === "browser_act")
+    expect(selected).toMatchObject({ availability: "visible", ref: { local_ref: "browser_act" } })
+    await executeSearch(context, "call_selected", [], {}, { exact_refs: [selected.ref], auto_reveal: false })
+    expect(Object.keys((await context.resolve()).tools)).toEqual([...core, "browser_observe", "browser_act"])
   } })
 }, 30_000)
 
@@ -334,7 +341,7 @@ test("a live conversation monotonically carries forward revealed tools in activa
       const core = Object.keys(first.resolved.tools)
       await executeSearch(first, "call_browser", ["browser_act", "browser_observe", "browser_session"], {
         openai: { itemId: "fc_browser" },
-      }, 3)
+      }, { limit: 3 })
       const active = await first.resolve()
       const names = Object.keys(active.tools)
       expect(names.slice(core.length)).toEqual(["browser_act", "browser_observe", "browser_session"])

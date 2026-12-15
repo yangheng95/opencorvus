@@ -17,7 +17,7 @@ test.each([
 ])("recovery guidance includes discovery and callable coordination routes when capability_search is present for $tools", ({ tools, route }) => {
   const guidance = capabilityRecoveryGuidance(tools)
   expect(guidance).toContain(route)
-  expect(guidance).toContain("copy returned exact_refs to reveal")
+  expect(guidance).toContain("Refine the query if search_window.complete is false. Search cannot expand role grants.")
   expect(guidance).toContain("Operation approval is requested by invoking an already granted tool")
   expect(guidance).toContain(
     "Filesystem EPERM/EACCES, browser launch, timeout and artifact publication errors are execution failures",

@@ -69,9 +69,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
           } as Awaited<ReturnType<typeof LLM.stream>>
         }
         expect(names).toEqual(expect.arrayContaining(["StructuredOutput", "capability_search", "read", "bash"]))
-        expect(input.system.join("\n")).toContain(
-          "The tools declared in your active tool definitions are already callable for this role.",
-        )
+        expect(input.system.join("\n")).toContain("Use active tools directly with their declared inputs.")
         const structured = input.tools.StructuredOutput
         if (!structured) throw new Error("StructuredOutput is not projected.")
         observedBaseChars = capabilityRevealBaseDefinitions(
@@ -160,7 +158,7 @@ test("a streamed Conversation reads its project file directly on the first model
         const executeRead = !readIssued && Boolean(read)
         if (executeRead) {
           readIssued = true
-          expect(input.system.join("\n")).toContain("Use them directly; do not search for or reveal them first.")
+          expect(input.system.join("\n")).toContain("Use active tools directly with their declared inputs.")
         }
         return {
           stream: (async function* () {

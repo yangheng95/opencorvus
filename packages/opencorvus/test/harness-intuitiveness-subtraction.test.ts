@@ -16,7 +16,6 @@ import {
   providerToolDefinitionTokens,
   type CapabilityRevealReceiptV3,
 } from "@/capability/reveal-receipt"
-import { routineToolPrompt } from "@/capability/routine-tools"
 import { Config } from "@/config/config"
 import { FileWriteConflictError } from "@/file/content-revision"
 import { FileTime } from "@/file/time"
@@ -364,20 +363,11 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
     })
   }, 30_000)
 
-  test("P0-4: list is promoted to core routine tools, revealed capabilities persist across compaction checkpoints, and routineToolPrompt stays byte-stable", async () => {
+  test("P0-4: list is a core tool and revealed capabilities persist across compaction checkpoints", async () => {
     expect(CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS.has("list")).toBe(true)
     expect(CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS.has("list")).toBe(true)
     expect(CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS.has("list")).toBe(true)
     expect(CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS.has("list")).toBe(true)
-
-    // Static cache-stable prompt guidance does not drift when external deferred MCP tools change.
-    const permanentRefs = [platformToolRef("read"), platformToolRef("capability_search")]
-    const promptA = routineToolPrompt(permanentRefs, { deferredToolNames: ["github_list_prs"] })
-    const promptB = routineToolPrompt(permanentRefs, {
-      deferredToolNames: ["github_list_prs", "linear_list_issues", "notion_search"],
-    })
-    expect(promptA.length).toBeGreaterThan(0)
-    expect(promptA).toBe(promptB)
 
     // Cross-compaction monotonic capability persistence from SQLite.
     await using project = await memoryProject("p0-4-cross-compaction-reveal")

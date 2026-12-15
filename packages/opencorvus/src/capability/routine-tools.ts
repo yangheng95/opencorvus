@@ -127,26 +127,14 @@ export function deferredRoutineToolNames(input: {
   return [...deferred].sort((left, right) => left.localeCompare(right))
 }
 
-export function routineToolPrompt(
-  refs: readonly CapabilityRef[],
-  options?: { deferredToolNames?: readonly string[] },
-): string {
+export function routineToolPrompt(refs: readonly CapabilityRef[]): string {
   if (refs.length === 0) return ""
   const names = refs.map((ref) => ref.local_ref)
-  const hasCapabilitySearch = names.includes("capability_search")
-  const deferred = hasCapabilitySearch
-    ? [...new Set(options?.deferredToolNames ?? [])].filter((name) => !names.includes(name)).sort()
-    : []
   return [
     "# Available routine capabilities",
-    hasCapabilitySearch
-      ? "The tools declared in your active tool definitions are already callable for this role. Use them directly; do not search for or reveal them first. Their tool definitions provide the exact input contracts. Use capability_search only when a needed specialist or extension capability is not already callable."
+    names.includes("capability_search")
+      ? "Use active tools directly with their declared inputs. Use capability_search for missing specialists and extensions."
       : "The tools declared in your active tool definitions are the complete callable surface for this role. Use them directly according to their input contracts.",
-    ...(deferred.length > 0
-      ? [
-          "Additional authorized specialist and extension tools are deferred out of active definitions to keep this prompt lean. Use active definitions directly; call capability_search with exact names or keywords to mount missing definitions before invoking them.",
-        ]
-      : []),
     "# Capability and permission recovery",
     capabilityRecoveryGuidance(names),
   ].join("\n")
