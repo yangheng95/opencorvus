@@ -184,8 +184,19 @@ runtime settlement cancellation. A later crash may replay the same actionable
 runtime recovery Message with its immutable original reason while terminalizing the
 newly interrupted frontier under a new physical Prompt generation.
 
-Pause stops new automatic Message admission. Already committed input may settle through
-its normal owner; uncommitted candidates must revalidate current intent and frontier.
+Pause stops new automatic Message admission. Running input can settle through
+its current owner. Acquiring a new physical owner for a Chat or Mission goal input
+requires the same current Goal, intent revision and accepted continuation.
+The final budgeted turn remains eligible. A pause, completion or replacement
+between planning and acquisition invalidates the stale attempt. An explicit resume
+can recover the accepted input under the current revision.
+When the last input belongs to a completed Goal, its completion event can start a
+replacement Goal even after a physical interruption. This requires the original
+controller Message, wake reason and matching accepted continuation in that owner.
+Completion also releases the queue marker on that exact controller input in
+the same transaction. It remains visible in history and a later reply accepts
+only the outstanding inputs. User inputs and committed waits keep their own
+settlement rules.
 Goal state does not discard requested external effects or replace Task/Mission completion.
 When the original model resolver rejects admission with an agent-bound
 MissingModelConfigError, the same reconciler records a blocked revision authored

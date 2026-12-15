@@ -4244,7 +4244,8 @@ export namespace EngineService {
     request: import("@/continuous-goal/store").GoalContinuation
     text: string
   }) {
-    const { goalContinuationIdentity, admitGoalContinuation } = await import("@/continuous-goal/controller")
+    const { admitGoalContinuation } = await import("@/continuous-goal/controller")
+    const { goalContinuationIdentity } = await import("@/continuous-goal/store")
     const identity = goalContinuationIdentity(input.request)
     const task = requireTaskInCurrentProject(input.owner.id)
     await assertTaskRootSessionLineageInCurrentProject(task)

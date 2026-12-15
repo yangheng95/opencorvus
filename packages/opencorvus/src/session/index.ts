@@ -1917,23 +1917,6 @@ export namespace Session {
     },
   )
 
-  function messageWithPersistedCreated(msg: Message.Info, timeCreated: number): Message.VisibleInfo {
-    const persisted = {
-      ...msg,
-      time: {
-        ...msg.time,
-        created: timeCreated,
-      },
-    } as Message.Info
-    const orderKey = timelineMessageOrderKey({ info: persisted })
-    if (typeof msg.orderKey === "string" && msg.orderKey.length > 0 && msg.orderKey !== orderKey) {
-      throw new Error(
-        `Session.updateMessage: message ${msg.id} orderKey drift between payload and persisted row: payload=${msg.orderKey}, persisted=${orderKey}, payloadCreated=${msg.time.created}, persistedCreated=${timeCreated}`,
-      )
-    }
-    return { ...persisted, orderKey } as Message.VisibleInfo
-  }
-
   function jsonEquivalent(left: unknown, right: unknown) {
     return isDeepStrictEqual(JSON.parse(JSON.stringify(left)), JSON.parse(JSON.stringify(right)))
   }
@@ -1973,7 +1956,7 @@ export namespace Session {
       const persistedCreated = existing?.time_created ?? (options.preserveCreated
         ? msg.time.created
         : nextMessageCreatedInTransaction(db, msg.sessionID, msg.time.created))
-      const persistedMessage = messageWithPersistedCreated(msg, persistedCreated)
+      const persistedMessage = MessageStore.messageWithPersistedCreated(msg, persistedCreated)
       let allowAcceptedActivitySettlement = false
       if (existing) {
         const prior = Message.Info.parse({
@@ -1986,7 +1969,7 @@ export namespace Session {
           if (!jsonEquivalent(existing.data, nextData)) {
             throw new Error(`Completed assistant Message ${msg.id} is immutable`)
           }
-          persisted = messageWithPersistedCreated(prior, existing.time_created)
+          persisted = MessageStore.messageWithPersistedCreated(prior, existing.time_created)
           PermissionAuthority.retireMessageContinuations({ sessionID: msg.sessionID, messageID: msg.id })
           return
         }
@@ -2219,22 +2202,7 @@ export namespace Session {
         if (input.role !== "user") {
           throw new Error(`Assistant Message ${msg.id} accepted non-user Message ${messageID}`)
         }
-        if (input.pendingDelivery !== true) continue
-        // This narrow queue-to-accepted transition changes no authored input
-        // data. The loop commits it before execution-status publication; the
-        // database's causal-fact trigger remains authoritative if an earlier
-        // owner has already frozen the Message.
-        const delivered = { ...input }
-        delete delivered.pendingDelivery
-        const persisted = messageWithPersistedCreated(delivered, row.timeCreated)
-        // Preserve the stored authored payload byte-for-field: schema parsing
-        // supplies validation and the visible event projection, but must not
-        // strip historical extension fields while consuming this one marker.
-        const { pendingDelivery: _pendingDelivery, ...data } = row.data as typeof row.data & {
-          pendingDelivery?: boolean
-        }
-        db.update(MessageTable).set({ data }).where(eq(MessageTable.id, messageID)).run()
-        Bus.publishOwnedInTransaction(Message.Event.Updated, { info: persisted })
+        MessageStore.clearPendingDeliveryInTransaction(db, input, row)
       }
       commit(db)
     })
@@ -2390,10 +2358,10 @@ export namespace Session {
       })
       beforeVisibilityEffects?.()
       if (!existing) {
-        const createdInfo = messageWithPersistedCreated(input.info, initialPersisted.time.created)
+        const createdInfo = MessageStore.messageWithPersistedCreated(input.info, initialPersisted.time.created)
         Bus.publishOwnedInTransaction(Message.Event.Created, { info: createdInfo })
       }
-      const finalPersistedInitialInfo = messageWithPersistedCreated(input.info, initialPersisted.time.created)
+      const finalPersistedInitialInfo = MessageStore.messageWithPersistedCreated(input.info, initialPersisted.time.created)
       const runtimeContextParts = existing || options?.preserveCreated
         ? []
         : SessionRuntimeContext.buildUserMessagePartsInTransaction(db, {
@@ -2431,7 +2399,7 @@ export namespace Session {
     )
     if (!row) throw new NotFoundError({ message: `Message not found: ${input.info.id}` })
     return {
-      info: messageWithPersistedCreated(input.info, row.time_created),
+      info: MessageStore.messageWithPersistedCreated(input.info, row.time_created),
       parts: await MessageStore.parts(input.info.id),
     }
   }
@@ -2557,7 +2525,7 @@ export namespace Session {
           .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
           .get()
         if (!current) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-        const info = messageWithPersistedCreated(
+        const info = MessageStore.messageWithPersistedCreated(
           { ...current.data, id: input.messageID, sessionID: input.sessionID } as Message.Info,
           current.timeCreated,
         )

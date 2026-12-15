@@ -143,6 +143,7 @@ export function currentUnacceptedInputBatch(
   msgs: Message.WithParts[],
   lastUser: Message.User,
   deliver: readonly Message.WithParts[],
+  alreadySettled?: (input: Message.User) => boolean,
 ): readonly string[] {
   let newestAssistantIndex = -1
   for (let index = msgs.length - 1; index >= 0; index--) {
@@ -155,7 +156,9 @@ export function currentUnacceptedInputBatch(
   const ids = msgs
     .filter(
       (message, index): message is Message.WithParts & { info: Message.User } =>
-        message.info.role === "user" && (index > newestAssistantIndex || deliveredIDs.has(message.info.id)),
+        message.info.role === "user" &&
+        (index > newestAssistantIndex || deliveredIDs.has(message.info.id)) &&
+        (message.info.id === lastUser.id || !alreadySettled?.(message.info)),
     )
     .map((message) => message.info.id)
   // A next-step correction continues the pending reply. Reconstruct its

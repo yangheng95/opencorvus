@@ -3,7 +3,9 @@ import { Database, and, asc, eq, inArray, or, sql, type SQL } from "@/storage/db
 import { Instance } from "@/project/instance"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
-import { SessionInboxEventTable, SessionTable } from "@/session/session.sql"
+import { MessageTable, SessionInboxEventTable, SessionTable } from "@/session/session.sql"
+import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { sessionLineageIdentity, taskIDForSession } from "@/engine/task-session-lineage"
@@ -18,6 +20,7 @@ import {
   ContinuousGoalUpdate,
   ContinuousGoalOwner,
   ContinuousGoalView,
+  ContinuousGoalWakeReason,
   ContinuousGoalError,
   goalError,
 } from "./schema"
@@ -354,7 +357,7 @@ export function createContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
 
 export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typeof ContinuousGoalUpdate>, author: string) {
   const input = ContinuousGoalUpdate.parse(raw)
-  return Database.immediateTransaction(() => {
+  return Database.immediateTransaction((db) => {
     const owner = resolveGoalOwner(candidate)
     const rows = events(owner)
     const replay = rows.find((event) => event.type === UPDATED && event.payload?.request_id === input.requestID)
@@ -363,7 +366,8 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
         return goalError("conflict", "Goal update request ID has a different input.")
       return project(owner, rows, input.goalID)!.goal
     }
-    const current = project(owner, rows)?.goal
+    const state = project(owner, rows)
+    const current = state?.goal
     if (!current || current.id !== input.goalID || current.revision !== input.expectedRevision)
       return goalError("revision_conflict", "Read the current goal revision before updating it.")
     if (current.status === "complete") return goalError("inactive", "This goal has already completed.")
@@ -371,6 +375,21 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
       return goalError("owner_unavailable", "Resume the owner explicitly before resuming its continuous goal.")
     if (input.status === "active") assertExclusiveGoalScope(owner)
     append(owner, UPDATED, { goal_id: current.id, request_id: input.requestID, input, author })
+    if (input.status === "complete" && owner.kind !== "task" && state.previous) {
+      const id = goalContinuationIdentity(state.previous).messageID
+      const row = db.select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(and(
+          eq(MessageTable.id, id), eq(MessageTable.session_id, owner.sessionID),
+          sql`json_extract(${MessageTable.data}, '$.pendingDelivery') = 1`,
+        )).get()
+      if (row) {
+        const queued = Message.User.parse({ ...row.data, id, sessionID: owner.sessionID })
+        if (!matchesGoalInput(controllerInputReason(queued), state.previous))
+          return goalError("conflict", "Queued goal input identity changed.")
+        MessageStore.clearPendingDeliveryInTransaction(db, queued, row)
+      }
+    }
     return readContinuousGoal(owner)!
   })
 }
@@ -486,6 +505,35 @@ export function captureContinuousGoalUsage(sessionID: string): ((usageID: string
 }
 
 export type GoalContinuation = { id: string; goalID: string; revision: string; frontier: string; number: number }
+export function goalContinuationIdentity(request: Pick<GoalContinuation, "id">) {
+  return {
+    messageID: Identifier.deterministic("message", request.id),
+    textPartID: Identifier.deterministic("part", request.id),
+    controlID: Identifier.deterministic("session_control", request.id),
+  }
+}
+
+function controllerInputReason(input: Message.Info) {
+  if (input.role !== "user" || input.author !== "goal-controller") return
+  const reason = ContinuousGoalWakeReason.safeParse(input.extra?.wake_reason)
+  if (reason.success && goalContinuationIdentity({ id: reason.data.requestID }).messageID === input.id)
+    return reason.data
+}
+
+function matchesGoalInput(reason: ReturnType<typeof controllerInputReason>, request: GoalContinuation) {
+  return reason?.goalID === request.goalID && reason.revision === request.revision && reason.requestID === request.id
+}
+
+/** Only an exact controller input can be retired by an explicit completion in its original Session. */
+export function completedControllerFrontier(input: Message.Info): string | undefined {
+  const reason = controllerInputReason(input)
+  if (!reason) return
+  const owner = goalOwnerForAgent(input.sessionID)
+  const prior = project(owner, events(owner), reason.goalID)
+  if (prior?.goal.status === "complete" && prior.previous && matchesGoalInput(reason, prior.previous))
+    return prior.goal.revision
+}
+
 export function planGoalContinuation(goal: ContinuousGoalView, frontier: string): GoalContinuation {
   return {
     id: Identifier.deterministic("protocol_event", "continuous-goal:" + goal.id + ":" + goal.revision + ":" + frontier),

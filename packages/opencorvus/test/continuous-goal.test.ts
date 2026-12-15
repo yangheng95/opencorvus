@@ -4,6 +4,11 @@ import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
+import { MessageStore } from "@/session/message-store"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptState } from "@/session/prompt/state"
+import { SessionWake } from "@/session/wake"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database, eq } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
@@ -22,6 +27,7 @@ import { UsageLedger } from "@/usage"
 import { ContinuousGoalError } from "@/continuous-goal/schema"
 import {
   createContinuousGoal,
+  goalContinuationIdentity,
   readContinuousGoal,
   readGoalExecutionState,
   updateContinuousGoal,
@@ -40,7 +46,6 @@ import { ContinuousGoalRoutes } from "@/server/routes/continuous-goal"
 import {
   admitGoalContinuation,
   goalContinuationFrontier,
-  goalContinuationIdentity,
   projectGoalExecutionCandidates,
   reconcileContinuousGoal,
 } from "@/continuous-goal/controller"
@@ -229,6 +234,62 @@ describe("durable continuous goal contracts", () => {
       },
     })
   })
+
+  test("replacing a queued goal at recovery admission keeps history and settles only the new input", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider()
+    const release = setInterval(() => provider.requests.forEach((request) => request.release()), 10)
+    try {
+      await configurePermissionProject(project.path, { providerID: "goal-replacement", modelID: "controlled" }, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Replacement" })
+        const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
+        const first = createContinuousGoal(owner, { requestID: "first", objective: "Verify first report", turnBudget: 1 }, "user")
+        const standby = SessionPromptOwner.acquire({ sessionID, directory: project.path, projectID: owner.projectID })
+        if (!standby.acquired) throw new Error("Expected the initial standby owner")
+        try {
+          using held = SessionWake.TestHooks.installWakeLoopExecutor(async () => {})
+          expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+        } finally {
+          SessionPromptOwner.release(standby.authority)
+        }
+        const prior = goalContinuationIdentity(readGoalExecutionState(owner)!.previous!)
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(1)
+        {
+          using change = SessionWake.TestHooks.installBeforeWakeLoopActivation(async () => {
+            updateContinuousGoal(owner, {
+              requestID: "finish", goalID: first.id, expectedRevision: first.revision,
+              status: "complete", reason: "Operator verified the first report",
+            }, "user")
+            createContinuousGoal(owner, { requestID: "next", objective: "Review next report", turnBudget: 1 }, "user")
+          })
+          await expect(reconcileContinuousGoal(owner)).rejects.toMatchObject({
+            name: "ContinuousGoalError", data: { code: "revision_conflict" },
+          })
+        }
+        expect(await projectGoalExecutionCandidates()).toEqual([{ kind: "chat", id: sessionID }])
+        expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+        const current = readGoalExecutionState(owner)!
+        const next = goalContinuationIdentity(current.previous!)
+        try {
+          const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: next.messageID })
+          expect(reply.info).toMatchObject({ parentID: next.messageID, acceptedInputMessageIDs: [next.messageID], finish: "stop" })
+          expect(current.goal).toMatchObject({ objective: "Review next report", status: "budget_limited", turnsAccepted: 1 })
+          const history = await Session.messages({ sessionID })
+          expect(history.filter((row) => row.info.role === "user").map((row) => row.info.id)).toEqual([
+            prior.messageID, next.messageID,
+          ])
+          expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+          expect(provider.promptRequests().map((request) => request.body)).toMatchObject([{ model: "controlled", stream: true }])
+        } finally {
+          await SessionPromptState.release(sessionID, project.path)
+        }
+      } })
+    } finally {
+      clearInterval(release)
+      await provider.server.stop(true)
+    }
+  }, 60_000)
 
   test("recovery follows the latest goal and its own continuation when a session is reused", async () => {
     await using project = await memoryProject()

@@ -7,7 +7,6 @@ import { SessionWake } from "@/session/wake"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
-import { Identifier } from "@/id/id"
 import { Scheduler } from "@/scheduler"
 import { Log } from "@/util/log"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -26,6 +25,8 @@ import {
 import { listCurrentTaskWaits } from "@/engine/task-wait"
 import { admitMissionExecutionWake } from "@/mission/execution-closure"
 import {
+  completedControllerFrontier,
+  goalContinuationIdentity,
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeSessionIDs,
@@ -41,14 +42,6 @@ import { ContinuousGoalError, goalError, type ContinuousGoalOwner, type Continuo
 
 const log = Log.create({ service: "continuous-goal" })
 
-export function goalContinuationIdentity(request: GoalContinuation) {
-  return {
-    messageID: Identifier.deterministic("message", request.id),
-    textPartID: Identifier.deterministic("part", request.id),
-    controlID: Identifier.deterministic("session_control", request.id),
-  }
-}
-
 function latestUser(sessionID: string) {
   const row = Database.use((db) =>
     db
@@ -62,7 +55,7 @@ function latestUser(sessionID: string) {
 }
 
 /** Ready frontiers are facts, never process-local spinner state. */
-export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
+export function goalContinuationFrontier(owner: GoalOwner, goal?: ContinuousGoalView): string | undefined {
   const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox")
   // A claimed input still belongs to the user while its message is being prepared.
   if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id, { includeClaim: true })))
@@ -108,15 +101,20 @@ export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
       .get(),
   )
-  if (!assistant) return undefined
-  const info = Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: assistant.session_id })
-  // A cooperative wait/permission control belongs to the original scheduler.
-  if (info.finish !== "stop" || info.error) return undefined
-  return assistant.id
+  const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: assistant.session_id })
+  if (info?.finish === "stop" && !info.error) return info.id
+  // Only the first turn of a replacement can follow an earlier goal's completion.
+  if (goal?.turnsAccepted) return
+  const wake = { sessionID: owner.sessionID, messageID: user.id }
+  const completed = completedControllerFrontier(MessageStore.info(wake))
+  if (!completed) return
+  // Committed waits and handoffs retain their original scheduler.
+  if (info?.finish === "tool-calls" && Database.use((db) => settledRecoveryReplyExistsInTransaction(db, wake))) return
+  return completed
 }
 
 export function admitGoalContinuation(owner: GoalOwner, goal: ContinuousGoalView, request: GoalContinuation) {
-  if (goalContinuationFrontier(owner) !== request.frontier)
+  if (goalContinuationFrontier(owner, goal) !== request.frontier)
     return goalError("revision_conflict", "The execution frontier changed before goal continuation.")
   const accepted = requestGoalContinuation(owner, goal, request.frontier)
   if (accepted.id !== request.id) return goalError("conflict", "Goal continuation identity changed.")
@@ -147,6 +145,23 @@ async function deliverConversation(
     db.select({ sessionID: MessageTable.session_id }).from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get(),
   )
   const activate = async (admission?: Parameters<Parameters<typeof admitMissionExecutionWake>[0]["wake"]>[0]) => {
+    const ownerPreflight = (db: Database.TxOrDb) => {
+      admission?.ownerPreflight(db)
+      const current = readGoalExecutionState(owner)
+      if (
+        current?.goal.id !== goal.id || current.goal.revision !== goal.revision ||
+        current.previous?.id !== request.id ||
+        (current.goal.status !== "active" && current.goal.status !== "budget_limited")
+      ) {
+        return goalError("revision_conflict", "The goal changed before the accepted input could start.")
+      }
+      if (existing && (
+        MessageStore.latestPosition(wake.sessionID, "user")?.id !== wake.messageID ||
+        settledRecoveryReplyExistsInTransaction(db, wake)
+      )) {
+        return goalError("revision_conflict", "The accepted goal input changed or settled before recovery.")
+      }
+    }
     if (existing) {
       if (existing.sessionID !== owner.sessionID) return goalError("conflict", "Goal wake belongs to another Session.")
       return SessionWake.resumePersistedWakeWithReceipt({
@@ -154,15 +169,7 @@ async function deliverConversation(
         directory: owner.directory,
         signal,
         retryFailedReply: true,
-        ownerPreflight(db) {
-          admission?.ownerPreflight(db)
-          if (
-            MessageStore.latestPosition(wake.sessionID, "user")?.id !== wake.messageID ||
-            settledRecoveryReplyExistsInTransaction(db, wake)
-          ) {
-            return goalError("revision_conflict", "The accepted goal input changed or settled before recovery.")
-          }
-        },
+        ownerPreflight,
         ownerLifecycle: admission?.ownerLifecycle,
       })
     }
@@ -184,7 +191,7 @@ async function deliverConversation(
       commitBundle: (db, ...args) => {
         admission?.commitBundle(db, ...args)
       },
-      ownerPreflight: admission?.ownerPreflight,
+      ownerPreflight,
       ownerLifecycle: admission?.ownerLifecycle,
     })
   }
@@ -261,7 +268,7 @@ function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecut
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
-  const frontier = goalContinuationFrontier(owner)
+  const frontier = goalContinuationFrontier(owner, goal)
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (MessageStore.latestPosition(owner.sessionID, "user")?.id === identity.messageID) {

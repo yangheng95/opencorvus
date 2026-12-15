@@ -12,12 +12,12 @@ import { createRightSidebarConversationSession } from "@/chat/session"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
 import {
   createContinuousGoal,
+  goalContinuationIdentity,
   readGoalExecutionState,
   readContinuousGoal,
   resolveGoalOwner,
 } from "@/continuous-goal/store"
 import {
-  goalContinuationIdentity,
   initializeContinuousGoals,
   projectGoalExecutionCandidates,
   reconcileContinuousGoal,

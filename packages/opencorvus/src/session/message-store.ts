@@ -3,7 +3,8 @@ import { Identifier } from "../id/id"
 import { Database, NotFoundError, and, desc, eq, inArray, isNull, lt, lte, or, sql } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
-import { compareTimelineOrderKeys, timelineOrderKey } from "@/timeline/order"
+import { Bus } from "@/bus"
+import { compareTimelineOrderKeys, timelineMessageOrderKey, timelineOrderKey } from "@/timeline/order"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Message } from "./message"
 import { VISIBLE_PART_TYPE } from "./part-types"
@@ -362,6 +363,44 @@ function projectConversationActivityRows(
 }
 
 export namespace MessageStore {
+  export function messageWithPersistedCreated(msg: Message.Info, timeCreated: number): Message.VisibleInfo {
+    const persisted = {
+      ...msg,
+      time: {
+        ...msg.time,
+        created: timeCreated,
+      },
+    } as Message.Info
+    const orderKey = timelineMessageOrderKey({ info: persisted })
+    if (typeof msg.orderKey === "string" && msg.orderKey.length > 0 && msg.orderKey !== orderKey) {
+      throw new Error(
+        `Session.updateMessage: message ${msg.id} orderKey drift between payload and persisted row: payload=${msg.orderKey}, persisted=${orderKey}, payloadCreated=${msg.time.created}, persistedCreated=${timeCreated}`,
+      )
+    }
+    return { ...persisted, orderKey } as Message.VisibleInfo
+  }
+
+  /** Both reply acceptance and explicit retirement remove only the queue marker. */
+  export function clearPendingDeliveryInTransaction(
+    db: Database.TxOrDb,
+    input: Message.User,
+    row: { data: typeof MessageTable.$inferSelect.data; timeCreated: number },
+  ) {
+    Database.requireActiveTransaction("MessageStore.clearPendingDeliveryInTransaction")
+    if (input.pendingDelivery !== true) return
+    const delivered = { ...input }
+    delete delivered.pendingDelivery
+    const persisted = messageWithPersistedCreated(delivered, row.timeCreated)
+    // Preserve the stored authored payload byte-for-field: schema parsing
+    // supplies validation and the visible event projection, but must not
+    // strip historical extension fields while consuming this one marker.
+    const { pendingDelivery: _pendingDelivery, ...data } = row.data as typeof row.data & {
+      pendingDelivery?: boolean
+    }
+    db.update(MessageTable).set({ data }).where(eq(MessageTable.id, input.id)).run()
+    Bus.publishOwnedInTransaction(Message.Event.Updated, { info: persisted })
+  }
+
   /** Queued input remains actionable even when a later assistant belongs to the prior Turn. */
   export function hasPendingInput(sessionID: string): boolean {
     return pendingInputCount(sessionID) > 0

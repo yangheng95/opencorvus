@@ -2,6 +2,7 @@ import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
+import { completedControllerFrontier } from "@/continuous-goal/store"
 import { NotFoundError } from "@/storage/db"
 import { Session } from "."
 import type { Provider } from "../provider/provider"
@@ -2091,11 +2092,13 @@ export namespace SessionLoop {
                 assertSessionLoopRuntimeContract(validatedRuntimeContract, `SessionLoop session ${sessionID}`)
                 activeValidatedRuntimeContract = validatedRuntimeContract
 
-                acceptedInputMessageIDs ??=
-                  deliver.length > 0
-                    ? currentUnacceptedInputBatch(msgs, lastUser, deliver)
-                    : (failedAcceptedInputBatch(msgs, attachedTargets, lastUser.id) ??
-                      currentUnacceptedInputBatch(msgs, lastUser, deliver))
+                if (!acceptedInputMessageIDs && !deliver.length) {
+                  acceptedInputMessageIDs = failedAcceptedInputBatch(msgs, attachedTargets, lastUser.id)
+                }
+                // Retain older completed inputs in history, outside this reply's acceptance set.
+                acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
+                  msgs, lastUser, deliver, (user) => completedControllerFrontier(user) !== undefined,
+                )
 
                 return {
                   kind: "execute",
