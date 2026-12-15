@@ -98,6 +98,49 @@ describe("current Exa search result contracts", () => {
     })
   })
 
+  test("multiline Title and Author headers from HTML metadata normalize cleanly without losing results", () => {
+    const text = [
+      "Title: SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering",
+      "      -  Princeton University",
+      "URL: https://collaborate.princeton.edu/en/publications/swe-agent/",
+      "Published: N/A",
+      "Author: John Yang,",
+      "  Carlos E. Jimenez",
+      "Highlights:",
+      "# SWE-agent",
+      "",
+      "| State | Published - 2024 |",
+      "| --- | --- |",
+      "---",
+      "",
+      "Title: ",
+      "URL: https://example.com/untitled",
+      "Published: 2026-08-10",
+      "Author: N/A",
+      "Highlights:",
+      "Untitled page highlight.",
+    ].join("\n")
+
+    expect(parseExaWebSearchText(text)).toEqual([
+      {
+        title: "SWE-agent: Agent-Computer Interfaces Enable Automated Software Engineering - Princeton University",
+        url: "https://collaborate.princeton.edu/en/publications/swe-agent/",
+        publishedAt: undefined,
+        author: "John Yang, Carlos E. Jimenez",
+        snippet: "# SWE-agent\n\n| State | Published - 2024 |\n| --- | --- |",
+        provider: "exa",
+      },
+      {
+        title: "https://example.com/untitled",
+        url: "https://example.com/untitled",
+        publishedAt: "2026-08-10",
+        author: undefined,
+        snippet: "Untitled page highlight.",
+        provider: "exa",
+      },
+    ])
+  })
+
   test("a declared empty search maps to the current empty result contract", () => {
     const results = parseExaWebSearchText("No search results found. Please try a different query.")
     expect({ results, output: renderWebSearchResults({ query: "current", provider: "exa", results }) }).toEqual({

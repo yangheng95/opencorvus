@@ -20,17 +20,24 @@ export function parseExaCodeSearchSources(text: string): Message.SourceUrlPayloa
   return text
     .replaceAll("\r\n", "\n")
     .trim()
-    .split(/\n---\n(?=\n?Title: )/)
+    .split(/\n---\n(?=\n?Title:)/)
     .map((raw) => {
       const block = raw.trim()
       const match = block.match(
-        /^Title: ([^\n]+)\nURL: (https?:\/\/[^\n]+)(?:\n(?:Code\/Highlights:\n|Text: )([\s\S]*))?$/,
+        /^Title:[ \t]*([\s\S]*?)\nURL:[ \t]*(https?:\/\/[^\n]+)(?:\n(?:Code\/Highlights:(?:\n|$)|Text:[ \t]*)([\s\S]*))?$/,
       )
       if (!match) throw new ExaCodeSearchResultFormatError({ text: block })
       const [, title, url, snippet] = match
+      let normalizedUrl: string
+      try {
+        normalizedUrl = new URL(url.trim()).toString()
+      } catch {
+        throw new ExaCodeSearchResultFormatError({ text: block })
+      }
+      const normalizedTitle = title.replace(/\s+/g, " ").trim()
       return urlSource({
-        url: url.trim(),
-        title: title.trim() === "N/A" ? undefined : title,
+        url: normalizedUrl,
+        title: !normalizedTitle || normalizedTitle === "N/A" ? undefined : normalizedTitle,
         snippet,
         provider: "exa",
       })

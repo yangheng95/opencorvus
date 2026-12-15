@@ -26,8 +26,12 @@ export const ExaSearchResultFormatError = NamedError.create(
   z.object({ text: z.string() }),
 )
 
+function normalizeExaHeaderField(value: string): string {
+  return value.replace(/\s+/g, " ").trim()
+}
+
 function optionalExaField(value: string): string | undefined {
-  const normalized = value.trim()
+  const normalized = normalizeExaHeaderField(value)
   return normalized && normalized !== "N/A" ? normalized : undefined
 }
 
@@ -37,11 +41,11 @@ export function parseExaWebSearchText(text: string): WebSearchResult[] {
   const blocks = text
     .replaceAll("\r\n", "\n")
     .trim()
-    .split(/\n---\n(?=\n?Title: )/)
+    .split(/\n---\n(?=\n?Title:)/)
   const results = blocks.map((raw): WebSearchResult => {
     const block = raw.trim()
     const match = block.match(
-      /^Title: ([^\n]+)\nURL: (https?:\/\/[^\n]+)\nPublished: ([^\n]*)\nAuthor: ([^\n]*)(?:\n(?:Highlights:\n|Text: )([\s\S]*))?$/,
+      /^Title:[ \t]*([\s\S]*?)\nURL:[ \t]*(https?:\/\/[^\n]+)\nPublished:[ \t]*([^\n]*)\nAuthor:[ \t]*([\s\S]*?)(?:\n(?:Highlights:(?:\n|$)|Text:[ \t]*)([\s\S]*))?$/,
     )
     if (!match) throw new ExaSearchResultFormatError({ text: block })
     const [, title, url, publishedAt, author, highlights] = match
@@ -51,8 +55,9 @@ export function parseExaWebSearchText(text: string): WebSearchResult[] {
     } catch {
       throw new ExaSearchResultFormatError({ text: block })
     }
+    const normalizedTitle = normalizeExaHeaderField(title)
     return {
-      title: title.trim(),
+      title: normalizedTitle || normalizedUrl,
       url: normalizedUrl,
       snippet: highlights?.trim() || undefined,
       publishedAt: optionalExaField(publishedAt),

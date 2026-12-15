@@ -32,6 +32,36 @@ test("current code-context records preserve complete source facts", () => {
   ])
 })
 
+test("multiline HTML titles and empty titles in code-context records normalize cleanly", () => {
+  const text = [
+    "Title: SWE-agent Docs",
+    "      -  Princeton University",
+    "URL: https://example.com/swe-agent",
+    "Code/Highlights:",
+    "const aci = createInterface()",
+    "---",
+    "",
+    "Title: ",
+    "URL: https://example.com/no-title",
+    "Text: Raw snippet",
+  ].join("\n")
+  expect(parseExaCodeSearchSources(text)).toEqual([
+    urlSource({
+      title: "SWE-agent Docs - Princeton University",
+      url: "https://example.com/swe-agent",
+      snippet: "const aci = createInterface()",
+      provider: "exa",
+    }),
+    urlSource({
+      url: "https://example.com/no-title",
+      snippet: "Raw snippet",
+      provider: "exa",
+    }),
+  ])
+  const malformed = "Title: Bad URL\nURL: https://[invalid-host\nText: broken"
+  expect(() => parseExaCodeSearchSources(malformed)).toThrow(new ExaCodeSearchResultFormatError({ text: malformed }))
+})
+
 test("declared empty code context yields the empty source contract", () => {
   expect(parseExaCodeSearchSources(EMPTY_CODE_SEARCH_RESULT)).toEqual([])
 })
