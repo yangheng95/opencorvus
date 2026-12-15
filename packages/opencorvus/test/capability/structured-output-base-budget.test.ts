@@ -10,10 +10,8 @@ import { LLM } from "../../src/session/llm"
 import { SessionPrompt } from "../../src/session/prompt"
 import { MessageStore } from "../../src/session/message-store"
 import { Database } from "../../src/storage/db"
-import {
-  completedSchedulerWakeReplyExistsInTransaction,
-  settledSchedulerWakeReplyExistsInTransaction,
-} from "../../src/protocol/session-wake-state"
+import { completedSchedulerWakeReplyExistsInTransaction } from "../../src/protocol/session-wake-state"
+import { settledRecoveryReplyExistsInTransaction } from "../../src/session/completed-reply"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
 import { capabilityRevealBaseDefinitions } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -129,7 +127,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
         expect(
           Database.use((db) => ({
             completed: completedSchedulerWakeReplyExistsInTransaction(db, identity),
-            settled: settledSchedulerWakeReplyExistsInTransaction(db, identity),
+            settled: settledRecoveryReplyExistsInTransaction(db, identity),
           })),
         ).toEqual({ completed: true, settled: true })
         const replay = await SessionPrompt.loop({

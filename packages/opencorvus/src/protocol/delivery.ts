@@ -11,7 +11,7 @@ import {
   SessionTable,
 } from "@/session/session.sql"
 import { Message } from "@/session/message"
-import { settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
+import { settledRecoveryReplyExistsInTransaction, settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
 import { and, asc, Database, eq, inArray, or, sql } from "@/storage/db"
 import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
@@ -34,7 +34,6 @@ import { assertTaskNotDeletedInTransaction, projectTaskRowInTransaction, type Ta
 import {
   completedSchedulerWakeReplyExistsInTransaction,
   schedulerWakeMessageMatchesInTransaction,
-  settledSchedulerWakeReplyExistsInTransaction,
 } from "./session-wake-state"
 
 const SCHEDULER_MESSAGE_EVENT_TYPE = "scheduler.message"
@@ -1642,7 +1641,7 @@ export function auditSchedulerSessionDeliverySettlement(sessionID: string): {
           sessionID,
           messageID: delivery.delivery_result.message_id,
         }
-        if (settledSchedulerWakeReplyExistsInTransaction(db, reply)) return false
+        if (settledRecoveryReplyExistsInTransaction(db, reply)) return false
         const envelope = db
           .select({ type: ProtocolEventTable.type })
           .from(ProtocolEventTable)
@@ -1733,7 +1732,7 @@ export function schedulerSessionWakeNeedsRecovery(input: {
       openedEventID: input.openedEventID,
     })
     if (disposition.kind === "mission_closed") return false
-    return !settledSchedulerWakeReplyExistsInTransaction(db, {
+    return !settledRecoveryReplyExistsInTransaction(db, {
       sessionID: input.sessionID,
       messageID: input.messageID,
     })

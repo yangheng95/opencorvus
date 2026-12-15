@@ -5,7 +5,7 @@ import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@op
 import { memoryProject } from "./fixture/memory"
 import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
-test("a fresh process settles the same accepted goal input after its streamed owner exits", async () => {
+test("a fresh process settles the same accepted goal input after two streamed owners exit", async () => {
   await using project = await memoryProject("continuous-goal-runtime")
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT!
   const runtime = await createManagedTemporaryDirectory(root, "goal-stream-restart-")
@@ -50,7 +50,7 @@ test("a fresh process settles the same accepted goal input after its streamed ow
         priorActivity = activity
         lastActivity = Date.now()
       }
-      if (Date.now() - lastActivity > 60_000) throw new Error("Goal runtime made no progress for60s: " + files)
+      if (Date.now() - lastActivity > 60_000) throw new Error("Goal runtime made no progress for 60s with " + files)
       await Bun.sleep(25)
     }
   }
@@ -65,11 +65,17 @@ test("a fresh process settles the same accepted goal input after its streamed ow
     first.child.kill()
     await first.child.exited
     console.log("[goal-runtime-stage] owner exited")
+    const second = start("recover")
+    children.push(second)
+    await waitFor(() => provider.promptRequests().length === 2, second)
+    second.child.kill()
+    await second.child.exited
+    console.log("[goal-runtime-stage] first recovery stream interrupted")
     const recovered = start("recover")
     children.push(recovered)
-    await waitFor(() => provider.promptRequests().length === 2, recovered)
-    console.log("[goal-runtime-stage] recovery stream requested")
-    provider.promptRequests()[1]!.release()
+    await waitFor(() => provider.promptRequests().length === 3, recovered)
+    console.log("[goal-runtime-stage] second recovery stream requested")
+    provider.promptRequests()[2]!.release()
     await waitFor(async () => {
       const error = await fs.readFile(path.join(barriers, "error.json"), "utf8").catch(() => undefined)
       if (error) throw new Error(error)
@@ -87,8 +93,9 @@ test("a fresh process settles the same accepted goal input after its streamed ow
       request: { id: ready.requestID },
       controllerInputs: [ready.messageID],
     })
-    expect(result.replies).toMatchObject([{ parentID: ready.messageID, text: "provider reply 2" }])
+    expect(result.replies).toMatchObject([{ parentID: ready.messageID, text: "provider reply 3" }])
     expect(provider.promptRequests().map((request) => (request.body as { stream: boolean }).stream)).toEqual([
+      true,
       true,
       true,
     ])

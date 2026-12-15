@@ -2,7 +2,7 @@ import { Message } from "@/session/message"
 import { MessageTable } from "@/session/session.sql"
 import { and, eq, sql, type Database } from "@/storage/db"
 import { SchedulerMessageWakeReason } from "./scheduler-message-wake-reason"
-import { completedReplyPredicateSql, settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
+import { completedReplyPredicateSql } from "@/session/completed-reply"
 
 /**
  * Whether the persisted wake Message is the one this scheduler delivery owns.
@@ -34,28 +34,6 @@ export function schedulerWakeMessageMatchesInTransaction(
   const reason = SchedulerMessageWakeReason.safeParse(info.data.extra?.wake_reason)
   if (!reason.success) return false
   return reason.data.eventID === input.eventID && reason.data.inboxID === input.inboxID
-}
-
-export function settledSchedulerWakeReplyExistsInTransaction(
-  db: Database.TxOrDb,
-  input: { sessionID: string; messageID: string },
-): boolean {
-  return Boolean(
-    db
-      .select({ id: MessageTable.id })
-      .from(MessageTable)
-      .where(
-        and(
-          eq(MessageTable.session_id, input.sessionID),
-          settledRecoveryReplyPredicateSql({
-            data: sql`${MessageTable.data}`,
-            messageID: sql`${MessageTable.id}`,
-            userMessageID: sql`${input.messageID}`,
-          }),
-        ),
-      )
-      .get(),
-  )
 }
 
 export function completedSchedulerWakeReplyExistsInTransaction(

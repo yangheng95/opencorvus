@@ -139,7 +139,11 @@ same read-only reconciliation plan as delivery. Each plan reads goal and latest
 continuation from the same event sequence. It releases that identity
 lease before initializing runtime capabilities, and initializes only directories with
 an actionable new or previously accepted continuation. Budget-limited goals still
-qualify for recovery of unanswered accepted input. Delivery resolves and plans again
+qualify for recovery of unanswered accepted input. Chat and Mission goal wakes use the
+scheduler's reply boundary. A typed process interruption leaves the accepted Message
+actionable across repeated restarts. The acquiring owner checks that it is still the latest
+input and that no terminal reply has arrived. A business failure, cancellation, committed
+park or handoff settles that input. Recovery spends no additional automatic turn. Delivery resolves and plans again
 under the initialized Project; the hint carries no execution or mutation authority.
 Each continuation derives exact Message/Part/control identities and commits its receipt with the real,
 visible goal-controller Message. That participant never impersonates a human.

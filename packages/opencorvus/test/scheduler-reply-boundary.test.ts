@@ -5,11 +5,8 @@ import { Instance } from "@/project/instance"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
-import { isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/session/completed-reply"
-import {
-  completedSchedulerWakeReplyExistsInTransaction,
-  settledSchedulerWakeReplyExistsInTransaction,
-} from "@/protocol/session-wake-state"
+import { isCompletedReplyToUserMessage, isSettledReplyToUserMessage, settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
+import { completedSchedulerWakeReplyExistsInTransaction } from "@/protocol/session-wake-state"
 import { withHandoffDrainToolResultControl, withImmediateParkToolResultControl } from "@/session/tool-result-control"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -127,7 +124,7 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
         for (const id of item.batch ? [inputID, secondID] : [inputID]) {
           const actual = Database.use((db) => ({
             terminal: completedSchedulerWakeReplyExistsInTransaction(db, { sessionID: session.id, messageID: id }) ? "terminal" : "incomplete",
-            recovery: settledSchedulerWakeReplyExistsInTransaction(db, { sessionID: session.id, messageID: id }) ? "settled" : "needs_recovery",
+            recovery: settledRecoveryReplyExistsInTransaction(db, { sessionID: session.id, messageID: id }) ? "settled" : "needs_recovery",
           }))
           expect({
             case: item.name,

@@ -5,6 +5,8 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionInbox } from "@/session/inbox"
 import { SessionWake } from "@/session/wake"
 import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
+import { settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
 import { Identifier } from "@/id/id"
 import { Scheduler } from "@/scheduler"
 import { Log } from "@/util/log"
@@ -56,7 +58,7 @@ function latestUser(sessionID: string) {
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
       .get(),
   )
-  return row ? { ...row, data: Message.User.parse({ ...row.data, id: row.id, sessionID: row.session_id }) } : undefined
+  return row && Message.User.parse({ ...row.data, id: row.id, sessionID: row.session_id })
 }
 
 /** Ready frontiers are facts, never process-local spinner state. */
@@ -87,7 +89,7 @@ export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
     if ([...pendingInteractionCounts(tasks.map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }
-  const user = latestUser(owner.sessionID)
+  const user = MessageStore.latestPosition(owner.sessionID, "user")
   if (!user) return "start"
   const assistant = Database.use((db) =>
     db
@@ -140,32 +142,37 @@ async function deliverConversation(
   signal?: AbortSignal,
 ) {
   const identity = goalContinuationIdentity(request)
-  const user = latestUser(owner.sessionID)
-  const agent = user?.data.role === "user" ? user.data.agent : owner.kind === "mission" ? "mission" : "chat"
-  const model = user?.data.role === "user" ? user.data.model : undefined
+  const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
   const existing = Database.use((db) =>
-    db.select().from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get(),
+    db.select({ sessionID: MessageTable.session_id }).from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get(),
   )
   const activate = async (admission?: Parameters<Parameters<typeof admitMissionExecutionWake>[0]["wake"]>[0]) => {
     if (existing) {
-      if (existing.session_id !== owner.sessionID) return goalError("conflict", "Goal wake belongs to another Session.")
-      const receipt = SessionWake.resumePersistedWakeWithReceipt({
-        sessionID: owner.sessionID,
-        messageID: identity.messageID,
+      if (existing.sessionID !== owner.sessionID) return goalError("conflict", "Goal wake belongs to another Session.")
+      return SessionWake.resumePersistedWakeWithReceipt({
+        ...wake,
         directory: owner.directory,
         signal,
-        ownerPreflight: admission?.ownerPreflight,
+        retryFailedReply: true,
+        ownerPreflight(db) {
+          admission?.ownerPreflight(db)
+          if (
+            MessageStore.latestPosition(wake.sessionID, "user")?.id !== wake.messageID ||
+            settledRecoveryReplyExistsInTransaction(db, wake)
+          ) {
+            return goalError("revision_conflict", "The accepted goal input changed or settled before recovery.")
+          }
+        },
         ownerLifecycle: admission?.ownerLifecycle,
       })
-      await receipt.activation
-      return receipt
     }
+    const user = latestUser(owner.sessionID)
     return SessionWake.wakeWithReceipt({
       ...identity,
       sessionID: owner.sessionID,
       author: "goal-controller",
-      agent,
-      model,
+      agent: user?.agent ?? (owner.kind === "mission" ? "mission" : "chat"),
+      model: user?.model,
       signal,
       prompt: goalPrompt(goal, request),
       reason: { source: "continuous_goal", goalID: goal.id, revision: request.revision, requestID: request.id },
@@ -181,12 +188,12 @@ async function deliverConversation(
       ownerLifecycle: admission?.ownerLifecycle,
     })
   }
-  const receipt =
-    owner.kind === "mission"
-      ? await admitMissionExecutionWake({ missionID: owner.missionID!, sessionID: owner.sessionID, wake: activate })
-      : await activate()
-  await receipt.activation
-  return identity.messageID
+  if (owner.kind === "mission") {
+    await admitMissionExecutionWake({ missionID: owner.missionID!, sessionID: owner.sessionID, wake: activate })
+  } else {
+    const receipt = await activate()
+    await receipt.activation
+  }
 }
 
 type GoalModelBlockReason = "model_not_configured" | "model_unavailable"
@@ -221,7 +228,7 @@ export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSi
   if (!state) return "absent"
   const { goal } = state
   try {
-    const plan = await planGoalReconciliation(owner, state)
+    const plan = planGoalReconciliation(owner, state)
     if (!plan.request) return plan.outcome
     const request = plan.request
     if (owner.kind === "task") {
@@ -250,20 +257,19 @@ type GoalReconciliationPlan =
     }
 
 /** A read-only hint. Delivery always plans again under the initialized owner. */
-async function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecutionState): Promise<GoalReconciliationPlan> {
+function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecutionState): GoalReconciliationPlan {
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
   const frontier = goalContinuationFrontier(owner)
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
-    if (latestUser(owner.sessionID)?.id === identity.messageID) {
+    if (MessageStore.latestPosition(owner.sessionID, "user")?.id === identity.messageID) {
       if (goalScopeSessionIDs(owner, "execution").some((id) => SessionPromptOwner.activeExecution(id))) return { outcome: "running" }
       if (owner.kind !== "task") {
-        // Re-enter only an unanswered accepted wake. A completed wait/error belongs to its original recovery contract.
-        const { completedReplyToUserMessage } = await import("@/session/completed-reply")
-        if (await completedReplyToUserMessage(owner.sessionID, identity.messageID, true))
-          return { outcome: "settled_control" }
+        // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.
+        const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
+        if (Database.use((db) => settledRecoveryReplyExistsInTransaction(db, wake))) return { outcome: "settled_control" }
       }
       return { outcome: "recovered", request: previous }
     }
@@ -299,26 +305,24 @@ function goalRecoveryHints(projectID?: string) {
 
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
 
-async function projectGoalExecutionPlans(owners: readonly ContinuousGoalOwner[]): Promise<GoalExecutionCandidate[]> {
-  const candidates = await Promise.all(
-    owners.map(async (candidate) => {
-      try {
-        const owner = resolveGoalOwner(candidate)
-        const state = readGoalExecutionState(owner)
-        return state && (await planGoalReconciliation(owner, state)).request ? { owner, goal: state.goal } : undefined
-      } catch (error) {
-        if (!ContinuousGoalError.isInstance(error as Error))
-          log.error("goal reconciliation failed", { owner: candidate, error: String(error) })
-        return undefined
-      }
-    }),
-  )
-  return candidates.filter((candidate): candidate is GoalExecutionCandidate => candidate !== undefined)
+function projectGoalExecutionPlans(owners: readonly ContinuousGoalOwner[]): GoalExecutionCandidate[] {
+  const candidates: GoalExecutionCandidate[] = []
+  for (const candidate of owners) {
+    try {
+      const owner = resolveGoalOwner(candidate)
+      const state = readGoalExecutionState(owner)
+      if (state && planGoalReconciliation(owner, state).request) candidates.push({ owner, goal: state.goal })
+    } catch (error) {
+      if (!ContinuousGoalError.isInstance(error as Error))
+        log.error("goal reconciliation failed", { owner: candidate, error: String(error) })
+    }
+  }
+  return candidates
 }
 
 /** Exact owner hints from the same plan used at execution; no queue or stored plan. */
 export async function projectGoalExecutionCandidates(): Promise<ContinuousGoalOwner[]> {
-  const plans = await projectGoalExecutionPlans(goalRecoveryHints(Instance.project.id))
+  const plans = projectGoalExecutionPlans(goalRecoveryHints(Instance.project.id))
   return plans.map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
 }
 

@@ -310,10 +310,9 @@ describe("durable continuous goal contracts", () => {
             })
           expect(await selected()).toEqual(ready)
           if (kind !== "task") {
-            await Session.updateMessage({
-              id: Identifier.ascending("message"),
+            const reply = {
               sessionID: owner.sessionID,
-              role: "assistant",
+              role: "assistant" as const,
               author: kind,
               agent: kind,
               parentID: identity.messageID,
@@ -322,7 +321,17 @@ describe("durable continuous goal contracts", () => {
               path: { cwd: project.path, root: project.path },
               cost: 0,
               tokens: { total: 5, input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+            }
+            await Session.updateMessage({
+              ...reply, id: Identifier.ascending("message"),
               time: { created: now + 1, completed: now + 2 },
+              finish: "error",
+              error: { name: "ProcessExecutionInterruptedError", data: { message: "Prior process exited" } },
+            })
+            expect(await selected()).toEqual(ready)
+            await Session.updateMessage({
+              ...reply, id: Identifier.ascending("message"),
+              time: { created: now + 3, completed: now + 4 },
               finish: "stop",
             })
             expect(await reconcileContinuousGoal(owner)).toBe("budget_limited")

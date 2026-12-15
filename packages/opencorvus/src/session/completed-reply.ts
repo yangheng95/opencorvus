@@ -123,6 +123,17 @@ function latestReplyPosition(db: Database.TxOrDb, sessionID: string, userMessage
     .get()
 }
 
+export function settledRecoveryReplyExistsInTransaction(
+  db: Database.TxOrDb,
+  input: { sessionID: string; messageID: string },
+): boolean {
+  return latestReplyPosition(db, input.sessionID, input.messageID, settledRecoveryReplyPredicateSql({
+    data: sql`${MessageTable.data}`,
+    messageID: sql`${MessageTable.id}`,
+    userMessageID: sql`${replyInput.id}`,
+  })) !== undefined
+}
+
 export async function completedReplyToUserMessage(
   sessionID: string,
   userMessageID: string,
