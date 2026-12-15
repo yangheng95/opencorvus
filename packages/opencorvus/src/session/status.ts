@@ -7,6 +7,7 @@ import { MessageTable, SessionTable } from "./session.sql"
 import { Identifier } from "@/id/id"
 import { timelineOrderKey, timelineOrderKeyDomain } from "@/timeline/order"
 import { runAsInstanceActivity } from "@/project/instance"
+import { Context } from "@/util/context"
 
 export function sessionLifecycleOrderKey(sessionID: string): string {
   const row = Database.use((db) =>
@@ -143,7 +144,8 @@ export namespace SessionStatus {
   const promptGenerationOwners: Record<string, AbortSignal> = {}
   const finishedPromptGenerationOwners: Record<string, AbortSignal> = {}
   const continuingPromptOwners: Record<string, AbortSignal> = {}
-  const publications: Record<string, { status: Info; completion: Promise<void> }> = {}
+  const publications: Record<string, { status: Info; taskID?: string; completion: Promise<void> }> = {}
+  const dispatchChain = Context.create<readonly Info[]>("session-status-dispatch")
   const settlementWaiters = new Map<string, Set<() => void>>()
   const settledSessionOrder = new Set<string>()
 
@@ -444,18 +446,21 @@ export namespace SessionStatus {
     const orderKey = occurrence?.orderKey ?? verifyExecutionInput(sessionID, inputMessageID)
     if (orderKey === undefined) return Promise.resolve()
     const key = occurrenceKey(sessionID, inputMessageID)
-    const current = occurrence?.status
-    if (current?.type === "terminal") {
-      const activePublication = publications[key]
-      if (activePublication) {
-        if (sameSessionStatus(activePublication.status, parsedStatus)) return activePublication.completion
-        return activePublication.completion.catch(() => set(sessionID, parsedStatus, options))
-      }
-      return Promise.resolve()
+    const active = publications[key]
+    // Use the exact parsed object, not the input ID: a successor can retry
+    // the same input while the old owner's subscribers are still running.
+    const known = occurrence ?? active
+    const ancestors = dispatchChain.tryUse() ?? []
+    const pending = active && active.status === known?.status && !ancestors.includes(active.status)
+      ? active.completion
+      : undefined
+    if (occurrence?.status?.type === "terminal") {
+      if (!pending) return Promise.resolve()
+      if (sameSessionStatus(occurrence.status, parsedStatus)) return pending
+      return pending.catch(() => set(sessionID, parsedStatus, options))
     }
-    if (current && occurrence?.taskID === options?.taskID && sameSessionStatus(current, parsedStatus)) {
-      const pending = publications[key]
-      return pending?.status === current ? pending.completion : Promise.resolve()
+    if (known?.status && known.taskID === options?.taskID && sameSessionStatus(known.status, parsedStatus)) {
+      return pending ?? Promise.resolve()
     }
 
     // Historical settlement publishes its own fact without replacing a live occurrence.
@@ -478,22 +483,13 @@ export namespace SessionStatus {
       if (previous) executionOccurrences[sessionID] = previous
       else delete executionOccurrences[sessionID]
     }
-    {
-      // Bus subscribers can synchronously re-enter set() with this same fact.
-      // During dispatch that nested write must complete immediately; awaiting
-      // the outer publication would form a promise cycle through Bus.publish.
-      const dispatchingPublication = { status: parsedStatus, completion: Promise.resolve() }
-      publications[key] = dispatchingPublication
-      let completion!: Promise<void>
-      try {
-        completion = runAsInstanceActivity(async () => {
-          // The publication must be constructed inside the tracked activity.
-          // Wrapping an already-started Bus Promise only tracks its lifetime;
-          // it cannot retrofit AsyncLocal activity authority onto subscriber
-          // continuations. The resolved placeholder remains visible while
-          // the activity factory synchronously starts Bus dispatch, so a
-          // re-entrant set() cannot await the publication that is waiting for
-          // that same subscriber.
+    const publication = { status: parsedStatus, taskID: options?.taskID, completion: Promise.resolve() }
+    publications[key] = publication
+    try {
+      // The Bus waits for its subscribers. Only those callbacks can confirm
+      // this publication without waiting for it, even across nested awaits.
+      publication.completion = runAsInstanceActivity(() =>
+        dispatchChain.provide([...ancestors, parsedStatus], async () => {
           await Bus.publish(Event.Status, {
             sessionID,
             inputMessageID,
@@ -501,32 +497,22 @@ export namespace SessionStatus {
             orderKey,
             status: parsedStatus,
           })
-        })
-          .then(() => {
-            if (publications[key]?.completion === completion) {
-              delete publications[key]
-            }
-            if (!isExecuting(parsedStatus)) {
-              touchSettledSession(sessionID)
-            }
-          })
-          .catch((error) => {
-            if (publications[key]?.completion === completion) delete publications[key]
-            restoreAfterPublicationFailure()
-            throw error
-          })
-      } catch (error) {
-        if (publications[key] === dispatchingPublication) delete publications[key]
+        }),
+      ).then(() => {
+        if (publications[key] === publication) delete publications[key]
+        if (!isExecuting(parsedStatus)) touchSettledSession(sessionID)
+      }).catch((error) => {
+        if (publications[key] === publication) delete publications[key]
         restoreAfterPublicationFailure()
         throw error
-      }
-      dispatchingPublication.completion = completion
-      // Callers may deliberately publish without awaiting, but publication is
-      // still a tracked Instance activity and therefore finishes before its
-      // execution lease can close. Awaiting callers receive the same failure.
-      void completion.catch(() => undefined)
-      return completion
+      })
+    } catch (error) {
+      if (publications[key] === publication) delete publications[key]
+      restoreAfterPublicationFailure()
+      throw error
     }
+    void publication.completion.catch(() => undefined)
+    return publication.completion
   }
 
   function verifyExecutionInput(sessionID: string, inputMessageID: string) {

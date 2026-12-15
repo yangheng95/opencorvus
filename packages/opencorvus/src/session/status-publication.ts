@@ -74,7 +74,6 @@ async function persistSettledSessionTerminalStatus(
   }
   const isCurrentOccurrence =
     SessionStatus.executionOccurrence(input.session.id)?.inputMessageID === input.inputMessageID
-  const current = SessionStatus.getExecution(input.session.id, input.inputMessageID)
   // One publication owner for both settlement paths: `SessionStatus.set`
   // publishes the lifecycle fact on the Bus, and the protocol bridge
   // subscriber persists it — exactly how a live prompt's own terminal
@@ -82,13 +81,11 @@ async function persistSettledSessionTerminalStatus(
   // the split that left every Bus subscriber, including an attached public
   // client, without the settled path's terminal receipt.
   ensureTaskMessageProtocolBridge()
-  if (!isCurrentOccurrence || current.type !== "terminal") {
-    await SessionStatus.set(input.session.id, input.status, {
-      taskID: input.taskID,
-      inputMessageID: input.inputMessageID,
-      settledOccurrence: true,
-    })
-  }
+  await SessionStatus.set(input.session.id, input.status, {
+    taskID: input.taskID,
+    inputMessageID: input.inputMessageID,
+    settledOccurrence: true,
+  })
   input.signal?.throwIfAborted()
   const terminal = isCurrentOccurrence
     ? SessionStatus.getExecution(input.session.id, input.inputMessageID)

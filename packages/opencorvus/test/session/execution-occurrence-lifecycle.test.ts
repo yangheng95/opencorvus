@@ -291,7 +291,7 @@ test("a synchronous activity factory error is an owned rejected Promise and the 
   })
 })
 
-test("a synchronous lifecycle subscriber can re-enter the same publication without a Promise cycle", async () => {
+test("a lifecycle subscriber can confirm the same publication before and after yielding", async () => {
   await using project = await tmpdir({ git: true })
   await Instance.provide({
     directory: project.path,
@@ -309,14 +309,23 @@ test("a synchronous lifecycle subscriber can re-enter the same publication witho
       const owner = new AbortController()
       SessionStatus.beginExecutionOccurrence(session.id, input.id, owner.signal)
       const observed: SessionStatus.Info[] = []
-      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, (event) => {
-        if (event.properties.sessionID !== session.id) return
-        observed.push(event.properties.status)
-        return SessionStatus.set(session.id, event.properties.status, { inputMessageID: input.id })
+      const publish = (status: SessionStatus.Info) => SessionStatus.set(session.id, status, { inputMessageID: input.id })
+      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
+        if (properties.sessionID !== session.id) return
+        await publish(properties.status)
+        await publish(properties.status)
+        if (properties.status.type === "terminal") await publish({ type: "idle" })
+        observed.push(properties.status)
       })
       try {
-        await SessionStatus.set(session.id, { type: "streaming" }, { inputMessageID: input.id })
-        expect(observed).toEqual([{ type: "streaming" }])
+        const sequence: SessionStatus.Info[] = [
+          { type: "streaming" },
+          { type: "retry", attempt: 1, next: Date.now(), message: "retrying" },
+          { type: "idle" },
+          { type: "terminal", reason: "completed" },
+        ]
+        for (const status of sequence) await publish(status)
+        expect(observed).toEqual(sequence)
       } finally {
         unsubscribe()
       }

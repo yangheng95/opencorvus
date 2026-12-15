@@ -4,7 +4,7 @@ import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-bindi
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
-import { publishSettledSessionTerminalStatus } from "@/session/status-publication"
+import { publishSettledSessionTerminalStatus, publishSettledSessionTerminalStatusInCurrentProject } from "@/session/status-publication"
 import { SessionStatus } from "@/session/status"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -47,6 +47,44 @@ function userMessage(sessionID: string) {
 }
 
 describe("settled terminal publication", () => {
+  test("an independent settlement receives the failure of a terminal still in dispatch", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "In-flight terminal" })
+        const message = userMessage(session.id)
+        await Session.persistMessage(message)
+        const inputMessageID = message.info.id
+        SessionStatus.beginExecutionOccurrence(session.id, inputMessageID)
+        const status = { type: "terminal", reason: "error", error: "interrupted" } as const
+        const failed = new Error("lifecycle publication interrupted")
+        const entered = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async ({ properties }) => {
+          if (properties.sessionID !== session.id) return
+          entered.resolve()
+          await release.promise
+          throw failed
+        })
+        try {
+          const first = SessionStatus.set(session.id, status, { inputMessageID })
+          await entered.promise
+          const second = publishSettledSessionTerminalStatusInCurrentProject({ session, inputMessageID, status })
+          const results = Promise.allSettled([first, second])
+          release.resolve()
+          expect(await results).toEqual([
+            { status: "rejected", reason: failed },
+            { status: "rejected", reason: failed },
+          ])
+        } finally {
+          release.resolve()
+          unsubscribe()
+        }
+      },
+    })
+  }, 60_000)
+
   test("the settled path's terminal reaches Bus subscribers through the same owner as the live path", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -161,6 +199,12 @@ describe("settled terminal publication", () => {
         const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, async (event) => {
           if (event.properties.sessionID !== root.id) return
           observed.push(event.properties.inputMessageID)
+          if (observed.length === 1) {
+            await Promise.resolve()
+            await SessionStatus.set(root.id, event.properties.status, {
+              taskID, inputMessageID: historical.info.id, settledOccurrence: true,
+            })
+          }
         })
         try {
           await publishSettledSessionTerminalStatus({
