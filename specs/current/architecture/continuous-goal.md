@@ -139,7 +139,13 @@ Task reducer, including failures and inputs still awaiting their disposition.
 Session ownership and usage include the entire scope. Continuation checks
 traverse that same tree, then inspect sessions with a prompt owner and an
 unfinished assistant, or with inbox events. Only the existing live-owner check
-and queue reducer decide whether execution or queued input is pending.
+and queue reducer decide whether execution or queued input is pending. When a
+Chat or Mission reply settles after the current Goal revision while an in-memory
+BackgroundProcessRegistry process is running or a PersistentShellRegistry worker
+is busy inside that same scope, new automatic turns yield to reactive
+SessionInbox exit wakeups up to a bounded three-minute supervision interval
+(180000ms); natural process exit, explicit new or resumed Goal revisions, and
+cold host restarts remain immediately eligible.
 A claimed input retains priority over new goal continuations until admission.
 The same check applies at planning and when committing a previously planned turn.
 Returning the claim restores the input to the queue with its original priority.
@@ -152,8 +158,13 @@ an actionable new or previously accepted continuation. Budget-limited goals stil
 qualify for recovery of unanswered accepted input. Chat and Mission goal wakes use the
 scheduler's reply boundary. A typed process interruption leaves the accepted Message
 actionable across repeated restarts. The acquiring owner checks that it is still the latest
-input and that no terminal reply has arrived. A business failure, cancellation, committed
-park or handoff settles that input. Recovery spends no additional automatic turn. Delivery resolves and plans again
+input and that no terminal reply has arrived. A non-retryable business failure, cancellation, committed
+park or handoff settles that input; when a reply settles with a retryable Provider
+`APIError` (`isRetryable: true`, such as transient socket resets or upstream
+overloads that outlasted one turn's retry budget), the frontier becomes eligible
+for a new automatic continuation after bounded exponential backoff (30s base up
+to 300s, capped at eight consecutive transient failures per Goal revision;
+explicit new or resumed Goal revisions reset that streak immediately). Recovery spends no additional automatic turn. Delivery resolves and plans again
 under the initialized Project; the hint carries no execution or mutation authority.
 Each continuation derives exact Message/Part/control identities and commits its receipt with the real,
 visible goal-controller Message. That participant never impersonates a human.

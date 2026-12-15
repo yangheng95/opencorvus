@@ -164,7 +164,31 @@
 - **根因修复**：
   - `packages/opencorvus/src/session/runtime-context.ts`：① `lostSubagents` 严格仅在 `!live || live.status === "aborted"`（内存中不存在或确因重启/实例释放中断）时报告，正常 `"completed"` / 业务 `"error"` 不再误报宿主重启；② `action === "wait"` 完整覆盖 `meta.allSettled === true`、单目标 `terminal_success`（`childID && meta.timedOut !== true` 及 JSON 输出）与 `wait_settled`/`wait_pending` 输出中所有 `status !== "running"` 的已结算子会话；
   - `packages/opencorvus/src/runtime/subagent-runtime.ts`：`readPersistedManagedRuns` 将 `ProcessExecutionInterruptedError` 与 `Message.AbortedError` 统一投影为 `status = "aborted"`，确保优雅重启中断的后台子会话跨重启可被精确识别；
-  - `packages/opencorvus/test/harness-wave2-remediation.test.ts`：新增聚焦正向契约测试验证已正常完成待出队、单目标 `wait`、部分结算 `wait_pending` 与真实重启中断 4 类子会话的精确对账快照输出。
+  - `packages/opencorvus/test/harness-wave2-remediation.test.ts`：新增聚焦正向契约测试验证已正常完成待出队、单目标 `wait`、部分结算 `wait_pending` 与真实重启中断 4 类子会话的精确对账快照输出（`8/8` 测试通过，已提交并推送 `b8c67a217`）。
+
+#### Bug #3（高影响 / 长程后台计算引发 `goal-controller` 1 秒紧轮询风暴）：会话作用域内存在活跃后台进程时 `goalContinuationFrontier` 每 1 秒立即触发新自动续轮
+
+- **可观察现象**：Arm B（`ses_hk8561Ghcv5RbyHWSr3h`）通过 `bash` 启动受管后台 CUDA 训练进程 `bg_mxoipsvn_054f12`（`PID 21612`，单组 41,000 步约耗时 55 分钟）后，由于 `ProcessTool` 单次 `wait_ms` 上限为 `30,000 ms` 且连续轮询超过 25–30 次会触发同轮熔断，模型按规范结束本轮（`finish: "stop"`）等待进程退出后的 `<background_process_settled>` 收件箱响应式唤醒。但 `continuous-goal.reconcile`（`interval: 1_000 ms`）对 `BackgroundProcessRegistry` / `PersistentShellRegistry` 完全无感知，导致助手一结束回合即在 1 秒后被 `goal-controller` 注入自动续轮消息；在 T+30m 至 T+60m 的 30 分钟内被迫执行了 **73 次自动续轮**（平均每 10–15 秒消耗一轮 150K 词元上下文请求，累计词元飙升至 `43.94M`）。
+- **横向共享机制审计（覆盖 `Task` / `Mission` / `Chat`、守护服务防死锁、跨重启恢复与多项目隔离）**：
+  1. `Task` 持续目标已通过 `listCurrentTaskWaits` 与 `assertTaskDispatchesSettledInTransaction` 感知子任务与定时器等待；`Mission` 持续目标已通过 `tasks.some(t => t.activity_status === "running")` 感知运行中子任务；唯独 `Chat` / `Work`（及直接在会话内启动受管后台进程的 `Mission`）在 `goalContinuationFrontier` 中未观测 `goalScopeSessionIDs(owner)` 内的活跃 `BackgroundProcessRegistry` 进程或忙碌 `PersistentShellRegistry`；
+  2. 若在后台进程运行期间无限期阻塞 `goalContinuationFrontier`，一旦会话启动的是常驻开发服务器守护进程（如 `bun run dev`）或挂起进程，将导致持续目标永久死锁；反之，完全不设监督窗口则退化为 1 秒紧轮询风暴；
+  3. 必须在 `runWithIndependentProjectIdentity` 只读扫描期间保持零 `State` 实例分配副作用（使用 `State.inspectAll()` 只读遍历），且不能延迟用户新建或显式恢复（`goal.updatedAt > info.time.completed`）的目标首轮启动，也不能影响宿主冷重启后的即时恢复。
+- **根因修复**：
+  - `packages/opencorvus/src/shell/background-registry.ts` 与 `packages/opencorvus/src/shell/persistent-shell.ts`：分别基于 `registryState.inspectAll()` 新增零副作用只读查询 `hasRunningInSessions(sessionIDs)` 与 `hasBusyInSessions(sessionIDs)`；
+  - `packages/opencorvus/src/continuous-goal/controller.ts`：当最新已完成助手回复（`finish === "stop"`，`completed >= goal.updatedAt`）距今未满有界监督周期 `BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS`（`180,000 ms`，3 分钟）且 `goalScopeSessionIDs(owner)` 内存在活跃受管后台进程或忙碌持久 Shell 时，`goalContinuationFrontier` 返回 `undefined` 让位于 `<background_process_settled>` 零延迟响应式唤醒；一旦后台进程提前退出、用户新建/显式恢复目标、宿主进程重启或满 3 分钟监督周期，立即恢复续轮准入（既消除 `94%+` 冗余轮询风暴，又保证常驻守护服务零死锁）；
+  - `specs/current/architecture/continuous-goal.md` 与 `packages/opencorvus/test/continuous-goal.test.ts`：同步架构契约并补充聚焦正向测试覆盖活跃后台进程礼让窗口、3 分钟监督准入、进程退出即时恢复、用户显式 `resume` 即时启动与跨项目隔离。
+
+#### Bug #4（致命级长程可靠性缺陷 / 超过单轮重试窗口的网络闪断使 `Chat`/`Mission` 持续目标永久僵死）：可重试上游 `APIError`（`isRetryable: true`）耗尽单轮重试后导致 `Continuous Goal` 永远停留在 `active` 却不再续跑
+
+- **可观察现象**：在 T+85m（`18:49 +08:00`），本机到 `https://api.openai.com/v1/responses` 发生了一次持续约 80 秒的真实网络套接字闪断（`ECONNRESET: The socket connection was closed unexpectedly`，`isRetryable: true`）：
+  - **Arm A（`Work · Mission + Continuous Goal`）** 子专家会话 `ses_-zUM8WLnTzzmL1KJcIhI` 同样遭遇该错误（`msg_hHgRB1uCWm1O2io0hCSI`），但多专家团/任务编排层在网络恢复后自动重派并无缝继续执行（T+90m `last_message_age_sec = 1.9 s`）；
+  - **Arm B（`Code · Chat + Continuous Goal`）** 主会话在完成首次上下文摘要压缩（`compactions = 1`）并推进完第 1 组 41,000 步 CUDA 训练、启动全套连续跑任务后，助手消息 `msg_g0VdroXPC007AER3qiAS` 在 75.25 秒内耗尽了 `LLMActivity` 单轮 5 次指数退避重试，最终以 `finish: "error", error: { name: "APIError", data: { isRetryable: true, ... } }` 落盘。此后尽管网络在十余秒后恢复且持续目标状态仍显示为 `active`，Arm B 主会话却**永久停止了一切续轮**（T+90m 已静默停滞 `332.1` 秒且无自动恢复迹象；幸而其独立后台 Python 训练进程仍在继续跑第 2 组 Track A 实验）。
+- **横向共享机制审计与控制流根因**：
+  1. `Task` 持续目标（`taskRootIngressContinuationFrontier`）将已失败终结的输入归入已结算边界，允许后续继续推进；
+  2. `Chat` 与 `Mission` 持续目标在 `packages/opencorvus/src/continuous-goal/controller.ts` 中：`goalContinuationFrontier` 仅放行 `info?.finish === "stop" && !info.error`；而 `planGoalReconciliation` 中的 `settledRecoveryReplyExistsInTransaction` 仅豁免进程停机中断 `ProcessExecutionInterruptedError`，把所有 `APIError`（即使 `error.data.isRetryable === true`！）一律视作不可恢复业务错误终结，导致持续目标既不自动延迟续跑、也不转入 `blocked`，永久僵死在 `active` 假活态。在 >24 小时的真实互联网长程运行中，任何一次 >75 秒的宽带/代理/网关抖动都会 100% 杀死单会话持续目标。
+- **根因修复**：
+  - `packages/opencorvus/src/continuous-goal/controller.ts`：区分确定性不可重试失败（`isRetryable: false`，如配额耗尽、非法请求或认证错误，继续立即停机防死循环）与瞬态可重试 `APIError`（`finish === "error" && error.name === "APIError" && error.data.isRetryable === true`）；对后者引入有界指数退避自愈窗口（基础 `30,000 ms` 起翻倍至上限 `300,000 ms`，单目标修订最多连续自愈 `MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES = 8` 轮，可自主跨越 >36 分钟的完整断网黑障；一旦任一轮恢复正常或用户显式 `resume` 修订即重置计数）；
+  - `specs/current/architecture/continuous-goal.md` 与 `packages/opencorvus/test/continuous-goal.test.ts`：同步架构契约并补充聚焦正向契约测试验证瞬态 `isRetryable: true` `APIError` 的退避自愈、确定性 `isRetryable: false` 错误的立即收敛、连续 8 轮封顶保护与显式 `resume` 计数重置。
 
 ### 5.3 周期巡检遥测与阶段对比记录
 
@@ -179,5 +203,39 @@
 | **压缩与消息错误** | `0` 次压缩 / **`0` 次消息错误** | `0` 次压缩 / `1` 次上游 OpenAI 流式 `server_error`（`msg_g0VdrYfqb00wjBfLUOTM`，已在后续唤醒中无缝恢复） |
 | **科研工程实质进展** | 已完成 `8` 个 `src/*.py` 模块、`4` 个 `tests/*.py` 文件与 `run_study.py`；Mission 坚持严格的阶段准入门槛——由独立子任务 `tsk_g00VdrTd0B008tT701H5`（`Verify CUDA Training and Recovery`）通过类型化产物交接（`artifact_read` / `request_orchestrator_decision`）完成全部 `pytest` 与跨进程 `1e-10` 恢复校验后才放行 Track A 全矩阵 GPU 实跑 | 已完成跨独立 PID `Adam 500+100` 与 `L-BFGS 100+20` 零误差（`0.0`）崩溃恢复实测收据；其独立审计脚本 `audit/check_study.py` 已从原论文 PDF 准确核出 Table 2 `3.63e-7` 真实损失值；严格遵守单进程 GPU 纪律，第 1 组 Track A 41,000 步 CUDA 实训已推进至 `5,147 / 41,000` 步，且未在无完整数据时伪造 `paper.pdf` |
 | **可见桌面 GUI 复核** | `1440×900` 真实窗口渲染清晰，左侧项目树准确展示 Mission 与活跃子任务旋转态，底部目标与词元状态栏正常 | `1440×900` 真实窗口完整渲染 214 条长会话、`> ⚙ Goal controller` 独立参与者卡片与底部 `Active · 8 turns 110 steps · Cache hit 99% · ~147K` 状态条，零布局遮挡 |
+
+#### T+60m 巡检（2026-12-15 18:24 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `101.88 MB`（WAL `27.87 MB`）；`/session/:id/message` 362 条消息读取耗时 `315.9 ms`；GPU `17%` / 显存 `5,115 MiB` / `43°C` / `135.31 W` | 同左 |
+| **持续目标状态与治理差异** | 专家子任务通过 `nvidia-smi` 观测到本机 `RTX 5090` 上存在外部进程（即 Arm B 的 `PID 21612`），严格遵守不抢占未确认外部负载的安全边界，主动将持续目标置为 `blocked` 请求操作员确认共享授权；现场已通过公开 `/continuous-goal/mission/:id`（`user_resumed`）与 `/mission/wake` 明确授权双工作区各自最多运行 1 个自有 CUDA 进程并行共享 `32 GiB` 显存，目标已恢复 `active` | `active`（因 Bug #3 在后台进程 `bg_mxoipsvn_054f12` 运行期间触发 `turnsAccepted = 73` 紧轮询，将在当前第 1 组 41,000 步落盘的安全检查点窗口平滑重启服务加载 Bug #1/#2/#3 修复） |
+| **会话与轮次数** | `6` 个会话 / `126` 助手轮 / `178` 成功工具调用（`4` 失败） | `7` 个会话 / `362` 助手轮 / `374` 成功工具调用（`6` 失败） |
+| **累计词元与 KV Cache** | `20.63M` 总词元（**KV Cache 命中率 `95.00%`**） | `43.94M` 总词元（**KV Cache 命中率 `98.70%`**） |
+| **压缩与消息错误** | `0` 次压缩 / **`0` 次消息错误** | `0` 次压缩 / `1` 次历史流式 `server_error`（无新增错误） |
+| **科研工程实质进展** | 13 项 CPU 双精度数学单测已全部通过，获得 GPU 共享明确授权后立即进入 M1 真实 CUDA 训练与跨独立 PID 崩溃恢复回执验证 | 第 1 组 Track A 41,000 步 CUDA 实训（`convection-adam-s345-lr1e-04`，`PID 21612`）已推进至 **`28,759 / 41,000` 步（`70.1%`）**，并已独立完成一次已提交检查点纯 NumPy vs PyTorch 训练损失 `< 1e-10` 实时交叉核对 |
+
+#### T+90m 巡检（2026-12-15 18:54 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `123.79 MB`（WAL `33.59 MB`）；GPU `27%` / 显存 `4,663 MiB` / `43°C` / `122.41 W`（两臂各自 1 个 CUDA 进程在 `32 GiB` 显存内平稳并行！） | 同左 |
+| **网络闪断韧性实测对比（`ECONNRESET` 真实压力检验）** | **原生高韧性通过**：子专家会话遭遇 `ECONNRESET`（`msg_hHgRB1uCWm1O2io0hCSI`）后，编排层自动重派恢复，持续目标保持活跃推进（`last_message_age_sec = 1.9 s`） | **暴露致命级 Bug #4**：主会话在完成第 1 次上下文压缩（`compactions = 1`）后遭遇同一次 `ECONNRESET`（`msg_g0VdroXPC007AER3qiAS`），耗尽单轮 5 次重试后主循环僵死在 `active` 假活态（已停滞 `332.1 s`；其后台 Python `run_study.py --track all` 进程仍在持续推进）；待 Arm A 当前 `pytest` 恢复单测落盘后平滑重启服务即可由 Bug #4 修复自动自愈 |
+| **会话与轮次数** | `6` 个会话 / `199` 助手轮 / `260` 成功工具调用（`4` 失败） | `7` 个会话 / `410` 助手轮 / `429` 成功工具调用（`6` 失败） |
+| **累计词元与 KV Cache** | `37.18M` 总词元（**KV Cache 命中率 `96.00%`**，`compactions = 0`） | `49.13M` 总词元（**KV Cache 命中率 `98.71%`**，`compactions = 1`，跨压缩 KV Cache 命中率保持 `98.71%`！） |
+| **科研工程实质进展** | 已新增第 5 个测试文件并正在 `RTX 5090` 上实跑跨独立进程 `test_cuda_crash_resume_cli0`（`Adam 500+100` / `L-BFGS 100+20`）真实恢复验证 | **第 1 组 41,000 步完整 Track A 配置已训练落盘**（已产出 `3` 个 `.npz` 权重文件与 `2` 条运行轨迹），后台单进程 `run_study.py --track all --device cuda` 正在连续推进第 2 组 41,000 步配置 |
+
+#### T+120m（满 2 小时）巡检（2026-12-15 19:26 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `129.02 MB`（WAL `33.59 MB`）；GPU `70%` / 显存 `5,430 MiB` / `42°C` / `129.75 W` | 同左 |
+| **持续目标与运行态** | `active`（`turnsAccepted = 2`，`last_message_age_sec = 13.2 s`；独立验证专家子任务正执行无缓存复验） | 主对话仍停留在修复前实例的 `msg_g0VdroXPC007AER3qiAS`（`last_message_age_sec = 2,234.4 s`，持续印证 Bug #4 在无修复时不可自愈），将在 Bug #3+#4 提交推送并待当前检查点落盘后平滑重启服务验证自动自愈 |
+| **会话与轮次数** | `6` 个会话 / `232` 助手轮 / `300` 成功工具调用（`4` 失败） | `7` 个会话 / `410` 助手轮 / `429` 成功工具调用（`6` 失败） |
+| **累计词元与 KV Cache** | `46.63M` 总词元（**KV Cache 命中率 `96.10%`**，`compactions = 0`） | `49.13M` 总词元（**KV Cache 命中率 `98.71%`**，`compactions = 1`） |
+| **科研工程实质进展** | **`results/crash_recovery_receipt.json` 已生成落盘**，测试文件增至 `6` 个，独立审验专家 `ses_hhaeNQspVYh94UxOGjTF` 正实跑无缓存 `pytest -v -p no:cacheprovider` 完成 M1 终审闭环 | `convection-adam-s345-lr1e-04` 完整 `41,000` 步已落盘（真实 GPU 耗时 `3,340.5 s` ≈ `55.7` 分钟）；第 2 组纯二阶拟牛顿配置 `convection-lbfgs-s345-lrnone` 已实跑 `2,760.7 s`（`9,779` 步接受更新、`19,887` 次强 Wolfe 闭包求值、`29,666` 次梯度求值） |
+
+
+
 
 

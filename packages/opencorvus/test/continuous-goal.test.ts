@@ -46,10 +46,15 @@ import {
 import { ContinuousGoalRoutes } from "@/server/routes/continuous-goal"
 import {
   admitGoalContinuation,
+  BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS,
   goalContinuationFrontier,
+  MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES,
   projectGoalExecutionCandidates,
   reconcileContinuousGoal,
+  TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS,
+  transientApiErrorGoalBackoffMs,
 } from "@/continuous-goal/controller"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { serverErrorResponse } from "@/server/error-handler"
 import { ContinuousGoalTools } from "@/tool/continuous-goal"
 import { Tool } from "@/tool/tool"
@@ -1190,6 +1195,262 @@ describe("durable continuous goal contracts", () => {
           blocks: [],
           hasConversationContinuousGoal: false,
         })
+      },
+    })
+  })
+
+  test("goalContinuationFrontier yields to active in-memory background processes up to the bounded supervision interval and resumes immediately on exit or explicit goal resume", async () => {
+    await using project = await memoryProject("goal-bg-supervision-a")
+    await using siblingProject = await memoryProject("goal-bg-supervision-b")
+
+    const siblingFrontier = await Instance.provide({
+      directory: siblingProject.path,
+      fn: async () => {
+        const peer = await Session.create({ kind: "assistant" })
+        const peerOwner = resolveGoalOwner({ kind: "chat", id: peer.id })
+        createContinuousGoal(peerOwner, { requestID: "peer-create", objective: "Independent project goal" }, "user")
+        return peerOwner
+      },
+    })
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "GPU training session" })
+        const child = await Session.create({ kind: "assistant", parentID: session.id, title: "Delegated helper" })
+        const owner = resolveGoalOwner({ kind: "chat", id: session.id })
+        const goal = createContinuousGoal(
+          owner,
+          { requestID: "create-bg-goal", objective: "Run long CUDA matrix and verify receipts" },
+          "user",
+        )
+
+        const userID = Identifier.ascending("message")
+        const replyID = Identifier.ascending("message")
+        const completedAt = goal.updatedAt
+        await Session.updateMessage({
+          id: userID,
+          sessionID: session.id,
+          role: "user",
+          author: "user",
+          agent: "chat",
+          model: { providerID: "contract-provider", modelID: "contract-model" },
+          time: { created: completedAt - 20 },
+        })
+        await Session.updateMessage({
+          id: replyID,
+          sessionID: session.id,
+          role: "assistant",
+          author: "chat",
+          agent: "chat",
+          parentID: userID,
+          acceptedInputMessageIDs: [userID],
+          modelID: "contract-model",
+          providerID: "contract-provider",
+          path: { cwd: project.path, root: project.path },
+          cost: 0,
+          tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: completedAt - 10, completed: completedAt },
+          finish: "stop",
+        })
+
+        // Without a running background process, continuation is immediately eligible.
+        expect(goalContinuationFrontier(owner, goal, { now: completedAt + 500 })).toBe(replyID)
+
+        // Register a live background process on the descendant session inside the goal scope.
+        const bg = BackgroundProcessRegistry.register({
+          id: "bg_cuda_track_a",
+          sessionID: child.id,
+          pid: 21612,
+          command: "python run_study.py --track a --device cuda",
+          description: "Run 41k CUDA PINN optimization",
+          cwd: project.path,
+          stop: async () => 0,
+        })
+
+        try {
+          // Within the 3-minute supervision window, continuation yields to reactive exit wakeup.
+          expect(goalContinuationFrontier(owner, goal, { now: completedAt + 5_000 })).toBeUndefined()
+
+          // At the bounded 3-minute supervision interval, supervisory continuation becomes eligible (no daemon deadlock).
+          expect(
+            goalContinuationFrontier(owner, goal, {
+              now: completedAt + BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS,
+            }),
+          ).toBe(replyID)
+
+          // Explicit operator pause + resume (goal.updatedAt > completedAt) becomes immediately eligible.
+          const paused = updateContinuousGoal(
+            owner,
+            {
+              requestID: "pause-bg",
+              goalID: goal.id,
+              expectedRevision: goal.revision,
+              status: "paused",
+              reason: "user_paused",
+            },
+            "user",
+          )
+          await new Promise((resolve) => setTimeout(resolve, 15))
+          const resumed = updateContinuousGoal(
+            owner,
+            {
+              requestID: "resume-bg",
+              goalID: goal.id,
+              expectedRevision: paused.revision,
+              status: "active",
+              reason: "user_resumed",
+            },
+            "user",
+          )
+          expect(resumed.updatedAt).toBeGreaterThan(completedAt)
+          expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(replyID)
+
+          // Once another turn completes after resumed.updatedAt, natural background exit makes frontier immediately eligible.
+          const reply2ID = Identifier.ascending("message")
+          const completed2At = resumed.updatedAt + 1_000
+          await Session.updateMessage({
+            id: reply2ID,
+            sessionID: session.id,
+            role: "assistant",
+            author: "chat",
+            agent: "chat",
+            parentID: userID,
+            acceptedInputMessageIDs: [userID],
+            modelID: "contract-model",
+            providerID: "contract-provider",
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: resumed.updatedAt + 500, completed: completed2At },
+            finish: "stop",
+          })
+          expect(goalContinuationFrontier(owner, resumed, { now: completed2At + 1_000 })).toBeUndefined()
+          bg.markExited(0)
+          expect(goalContinuationFrontier(owner, resumed, { now: completed2At + 1_000 })).toBe(reply2ID)
+        } finally {
+          await BackgroundProcessRegistry.disposeAll("goal-bg-test-cleanup")
+        }
+      },
+    })
+
+    await Instance.provide({
+      directory: siblingProject.path,
+      fn: async () => {
+        expect(goalContinuationFrontier(siblingFrontier)).toBe("start")
+      },
+    })
+  })
+
+  test("goalContinuationFrontier recovers retryable transient APIError frontiers after bounded exponential backoff while settling deterministic errors and capping outage streaks", async () => {
+    await using project = await memoryProject("goal-transient-api-recovery")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Long-horizon network resilience" })
+        const owner = resolveGoalOwner({ kind: "chat", id: session.id })
+        const goal = createContinuousGoal(
+          owner,
+          { requestID: "create-net-goal", objective: "Survive transient network resets over 24 hours" },
+          "user",
+        )
+
+        const baseTime = goal.updatedAt
+        const appendFailedPair = async (index: number, isRetryable: boolean, atTime: number) => {
+          const userID = Identifier.ascending("message")
+          const replyID = Identifier.ascending("message")
+          await Session.updateMessage({
+            id: userID,
+            sessionID: session.id,
+            role: "user",
+            author: "goal-controller",
+            agent: "chat",
+            model: { providerID: "contract-provider", modelID: "contract-model" },
+            time: { created: atTime - 10 },
+          })
+          await Session.updateMessage({
+            id: replyID,
+            sessionID: session.id,
+            role: "assistant",
+            author: "chat",
+            agent: "chat",
+            parentID: userID,
+            acceptedInputMessageIDs: [userID],
+            modelID: "contract-model",
+            providerID: "contract-provider",
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: atTime - 5, completed: atTime },
+            finish: "error",
+            error: {
+              name: "APIError",
+              data: {
+                message: isRetryable
+                  ? `Cannot connect to API: ECONNRESET (#${index})`
+                  : "Quota exceeded. Check your plan and billing details.",
+                isRetryable,
+              },
+            },
+          })
+          return { userID, replyID }
+        }
+
+        // First transient ECONNRESET: yields before 30s base backoff, then advances frontier to firstErr.replyID.
+        const firstErr = await appendFailedPair(1, true, baseTime)
+        expect(goalContinuationFrontier(owner, goal, { now: baseTime + 5_000 })).toBeUndefined()
+        expect(
+          goalContinuationFrontier(owner, goal, { now: baseTime + TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS }),
+        ).toBe(firstErr.replyID)
+
+        // Second consecutive transient ECONNRESET: backoff doubles to 60s.
+        const secondTime = baseTime + 1
+        const secondErr = await appendFailedPair(2, true, secondTime)
+        expect(transientApiErrorGoalBackoffMs(2)).toBe(TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS * 2)
+        expect(goalContinuationFrontier(owner, goal, { now: secondTime + 45_000 })).toBeUndefined()
+        expect(goalContinuationFrontier(owner, goal, { now: secondTime + 60_000 })).toBe(secondErr.replyID)
+
+        // Deterministic non-retryable APIError (isRetryable: false) settles immediately without automatic retry.
+        const detTime = secondTime + 1
+        await appendFailedPair(3, false, detTime)
+        expect(goalContinuationFrontier(owner, goal, { now: detTime + 600_000 })).toBeUndefined()
+
+        // Once a streak exceeds MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES, automatic retries stop until explicit resume.
+        let cursor = detTime
+        let lastCapReplyID = ""
+        for (let i = 1; i <= MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES + 1; i++) {
+          cursor += 1
+          const pair = await appendFailedPair(10 + i, true, cursor)
+          lastCapReplyID = pair.replyID
+        }
+        expect(goalContinuationFrontier(owner, goal, { now: cursor + 600_000 })).toBeUndefined()
+
+        await new Promise((resolve) => setTimeout(resolve, 35))
+        const paused = updateContinuousGoal(
+          owner,
+          {
+            requestID: "pause-after-outage",
+            goalID: goal.id,
+            expectedRevision: goal.revision,
+            status: "paused",
+            reason: "user_paused",
+          },
+          "user",
+        )
+        await new Promise((resolve) => setTimeout(resolve, 15))
+        const resumed = updateContinuousGoal(
+          owner,
+          {
+            requestID: "resume-after-outage",
+            goalID: goal.id,
+            expectedRevision: paused.revision,
+            status: "active",
+            reason: "user_resumed",
+          },
+          "user",
+        )
+        expect(resumed.updatedAt).toBeGreaterThan(cursor)
+        expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(lastCapReplyID)
       },
     })
   })

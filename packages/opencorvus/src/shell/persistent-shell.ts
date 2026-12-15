@@ -1313,6 +1313,21 @@ async function disposeSession(sessionID: string): Promise<void> {
   await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, "session disposed")))
 }
 
+function hasBusyInSessions(sessionIDs: ReadonlySet<string>): boolean {
+  if (sessionIDs.size === 0) return false
+  for (const { state } of registryState.inspectAll()) {
+    for (const sessionID of sessionIDs) {
+      const keys = state.bySession.get(sessionID)
+      if (!keys) continue
+      for (const key of keys) {
+        const entry = state.byKey.get(key)
+        if (entry && entry.busy && !entry.closed) return true
+      }
+    }
+  }
+  return false
+}
+
 async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
   await disposeAllInState(registryState(), reason)
 }
@@ -1323,6 +1338,7 @@ export const PersistentShellRegistry = {
   execute,
   list,
   find,
+  hasBusyInSessions,
   readOutput,
   writeInput,
   reset,

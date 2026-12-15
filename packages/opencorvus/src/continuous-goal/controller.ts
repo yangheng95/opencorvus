@@ -24,6 +24,8 @@ import {
 } from "@/engine/dispatch-settlement"
 import { listCurrentTaskWaits } from "@/engine/task-wait"
 import { admitMissionExecutionWake } from "@/mission/execution-closure"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import {
   completedControllerFrontier,
   goalContinuationIdentity,
@@ -42,6 +44,70 @@ import { ContinuousGoalError, goalError, type ContinuousGoalOwner, type Continuo
 
 const log = Log.create({ service: "continuous-goal" })
 
+/**
+ * Bounded supervision cadence while an in-memory background process or busy
+ * persistent shell is actively running inside a Chat or Mission goal scope.
+ * Natural process exit wakes the Session immediately via BackgroundWakeup ->
+ * SessionInbox; this bound prevents 1-second tight polling storms while keeping
+ * long-lived background services and hung processes periodically supervised.
+ */
+export const BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS = 180_000
+export const TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS = 30_000
+export const TRANSIENT_API_ERROR_GOAL_RECOVERY_MAX_MS = 300_000
+export const MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES = 8
+
+function isRetryableTransientAssistantFailure(info: Message.Assistant | undefined): boolean {
+  return Boolean(
+    info &&
+      info.finish === "error" &&
+      info.error?.name === "APIError" &&
+      info.error.data.isRetryable === true,
+  )
+}
+
+export function transientApiErrorGoalBackoffMs(consecutiveFailures: number): number {
+  const exponent = Math.max(0, consecutiveFailures - 1)
+  return Math.min(
+    TRANSIENT_API_ERROR_GOAL_RECOVERY_MAX_MS,
+    TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS * Math.pow(2, exponent),
+  )
+}
+
+function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: number): number {
+  const rows = Database.use((db) =>
+    db
+      .select({ data: MessageTable.data, id: MessageTable.id, sessionID: MessageTable.session_id })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${MessageTable.data}, '$.role')='assistant'`,
+          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NOT NULL`,
+          sql`json_extract(${MessageTable.data}, '$.summary') IS NOT 1`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES + 1)
+      .all(),
+  )
+  let count = 0
+  for (const row of rows) {
+    const parsed = Message.Assistant.parse({ ...row.data, id: row.id, sessionID: row.sessionID })
+    if (sinceTime !== undefined && (parsed.time.completed ?? parsed.time.created) < sinceTime) break
+    if (!isRetryableTransientAssistantFailure(parsed)) break
+    count += 1
+  }
+  return count
+}
+
+function hasActiveBackgroundProcessInGoalScope(owner: GoalOwner): boolean {
+  const scopeSet = new Set(goalScopeSessionIDs(owner))
+  return (
+    BackgroundProcessRegistry.hasRunningInSessions(scopeSet) ||
+    PersistentShellRegistry.hasBusyInSessions(scopeSet)
+  )
+}
+
 function latestUser(sessionID: string) {
   const row = Database.use((db) =>
     db
@@ -55,7 +121,11 @@ function latestUser(sessionID: string) {
 }
 
 /** Ready frontiers are facts, never process-local spinner state. */
-export function goalContinuationFrontier(owner: GoalOwner, goal?: ContinuousGoalView): string | undefined {
+export function goalContinuationFrontier(
+  owner: GoalOwner,
+  goal?: ContinuousGoalView,
+  options?: { now?: number },
+): string | undefined {
   const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox")
   // A claimed input still belongs to the user while its message is being prepared.
   if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id, { includeClaim: true })))
@@ -102,7 +172,31 @@ export function goalContinuationFrontier(owner: GoalOwner, goal?: ContinuousGoal
       .get(),
   )
   const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: assistant.session_id })
-  if (info?.finish === "stop" && !info.error) return info.id
+  const retryableFailure = isRetryableTransientAssistantFailure(info)
+  if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
+    const now = options?.now ?? Date.now()
+    if (retryableFailure) {
+      const streak = consecutiveRetryableAssistantFailures(owner.sessionID, goal?.updatedAt)
+      if (streak > MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES) return undefined
+      if (
+        info.time.completed !== undefined &&
+        (!goal || info.time.completed >= goal.updatedAt) &&
+        streak > 0 &&
+        now - info.time.completed < transientApiErrorGoalBackoffMs(streak)
+      ) {
+        return undefined
+      }
+    }
+    if (
+      info.time.completed !== undefined &&
+      (!goal || info.time.completed >= goal.updatedAt) &&
+      now - info.time.completed < BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS &&
+      hasActiveBackgroundProcessInGoalScope(owner)
+    ) {
+      return undefined
+    }
+    return info.id
+  }
   // Only the first turn of a replacement can follow an earlier goal's completion.
   if (goal?.turnsAccepted) return
   const wake = { sessionID: owner.sessionID, messageID: user.id }
