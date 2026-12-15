@@ -83,19 +83,6 @@ async function firstGlobalInstructionFile(): Promise<string | undefined> {
   }
 }
 
-async function resolveRelative(instruction: string): Promise<string[]> {
-  if (!Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
-    return Filesystem.globUp(instruction, Instance.directory, Instance.worktree)
-  }
-  if (!Flag.OPENCORVUS_CONFIG_DIR) {
-    log.warn(
-      `Skipping relative instruction "${instruction}" - no OPENCORVUS_CONFIG_DIR set while project config is disabled`,
-    )
-    return []
-  }
-  return Filesystem.globUp(instruction, Flag.OPENCORVUS_CONFIG_DIR, Flag.OPENCORVUS_CONFIG_DIR).catch(() => [])
-}
-
 export namespace InstructionPrompt {
   const MAX_SESSION_INSTRUCTION_SNAPSHOTS = 256
   export const MAX_REMOTE_INSTRUCTION_BYTES = 256 * 1024
@@ -139,27 +126,28 @@ export namespace InstructionPrompt {
     const globalFile = await firstGlobalInstructionFile()
     if (globalFile) addPath(globalFile)
 
-    for (const dir of projectInstructionDirectories()) {
+    const directories = projectInstructionDirectories()
+    for (const dir of directories) {
       const selected = await find(dir)
       if (selected) addPath(selected)
     }
 
-    if (config.instructions) {
-      for (let instruction of config.instructions) {
-        if (instruction.startsWith("https://") || instruction.startsWith("http://")) continue
-        if (instruction.startsWith("~/")) {
-          instruction = path.join(os.homedir(), instruction.slice(2))
-        }
-        const matches = path.isAbsolute(instruction)
-          ? await Glob.scan(path.basename(instruction), {
-              cwd: path.dirname(instruction),
-              absolute: true,
-              include: "file",
-            })
-          : await resolveRelative(instruction)
-        for (const p of matches) {
-          addPath(p)
-        }
+    if (!config.instructions?.length) return paths
+    // A nested sandbox inherits its project's named rules. Relative patterns
+    // stay inside the active worktree, searching from leaf to root.
+    const roots = directories.filter((dir) => Filesystem.contains(Instance.worktree, dir)).reverse()
+    if (Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG && Flag.OPENCORVUS_CONFIG_DIR) roots.push(Flag.OPENCORVUS_CONFIG_DIR)
+    for (const instruction of config.instructions) {
+      if (instruction.startsWith("https://") || instruction.startsWith("http://")) continue
+      const expanded = instruction.startsWith("~/") ? path.join(os.homedir(), instruction.slice(2)) : instruction
+      const absolute = path.isAbsolute(expanded)
+      const pattern = expanded.split(path.sep).join("/")
+      if (!absolute && !roots.length) {
+        log.warn(`Skipping relative instruction "${instruction}" - no OPENCORVUS_CONFIG_DIR set while project config is disabled`)
+      }
+      for (const cwd of absolute ? [undefined] : roots) {
+        const matches = await Glob.scan(pattern, { cwd, absolute: true, include: "file", dot: !absolute })
+        for (const file of matches.sort()) addPath(file)
       }
     }
 

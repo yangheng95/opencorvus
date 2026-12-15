@@ -383,6 +383,15 @@ describe("Harness Logic Coherence and Subtraction", () => {
     const nested = path.join(project.path, "feature")
     const rule = path.join(nested, "AGENTS.md")
     const globalRule = path.join(config.path, "AGENTS.md")
+    const shared = path.join(config.path, "policies", "shared")
+    const earlier = path.join(shared, "01.md")
+    const later = path.join(shared, "02.md")
+    const local = path.join(config.path, "checks", "published.md")
+    await fs.mkdir(shared, { recursive: true })
+    await fs.mkdir(path.dirname(local), { recursive: true })
+    await fs.writeFile(later, "Explain rounding.")
+    await fs.writeFile(earlier, "Report units.")
+    await fs.writeFile(local, "Identify the source.")
     await fs.mkdir(nested)
     await fs.writeFile(globalRule, "Follow the published review checklist.")
     await fs.writeFile(path.join(project.path, "AGENTS.md"), "Local workspace rules")
@@ -403,6 +412,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
       process.env.OPENCORVUS_CONFIG_DIR = config.path
       process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({
         model: `${model.providerID}/${model.modelID}`,
+        instructions: [path.join(config.path, "policies", "*", "*.md"), path.join("checks", "*.md"), later],
         provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) },
       })
       await Instance.provide({ directory: project.path, fn: async () => {
@@ -412,9 +422,16 @@ describe("Harness Logic Coherence and Subtraction", () => {
           parts: [{ type: "text", text: "Read the first line of feature/AGENTS.md." }],
         })
         expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
-        expect(await InstructionPrompt.sessionSystem(session.id)).toEqual([
+        const sections = [
           `Instructions from: ${globalRule}\nFollow the published review checklist.`,
-        ])
+          `Instructions from: ${earlier}\nReport units.`,
+          `Instructions from: ${later}\nExplain rounding.`,
+          `Instructions from: ${local}\nIdentify the source.`,
+        ]
+        expect(await InstructionPrompt.sessionSystem(session.id)).toEqual(sections)
+        const initial = provider.promptRequests()[0]!.body as { messages: { role: string; content: string }[] }
+        const prefix = initial.messages.find((m) => m.role === "system")?.content
+        for (const section of sections) expect(prefix).toContain(section)
         const followup = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
         const page = [
           `<path>${rule}</path>`, "<type>file</type>", "<content>", "1: # Feature notes", "",
@@ -504,13 +521,13 @@ describe("Harness Logic Coherence and Subtraction", () => {
           expect(Filesystem.normalizeForCompare(Instance.project.worktree)).toBe(
             Filesystem.normalizeForCompare(repoDir),
           )
-          const ordered = Array.from(await InstructionPrompt.systemPaths(await Config.get())).map((p) =>
-            Filesystem.normalizeForCompare(p),
-          )
-          const rootIndex = ordered.indexOf(Filesystem.normalizeForCompare(path.join(repoDir, "AGENTS.md")))
-          const subIndex = ordered.indexOf(Filesystem.normalizeForCompare(path.join(subDir, "AGENTS.md")))
-          expect(rootIndex).toBeGreaterThanOrEqual(0)
-          expect(subIndex).toBeGreaterThan(rootIndex)
+          await fs.writeFile(path.join(repoDir, "extra.md"), "Parent project policy")
+          await fs.writeFile(path.join(subDir, "extra.md"), "Sandbox policy")
+          const configured = await InstructionPrompt.systemPaths({ ...(await Config.get()), instructions: ["extra.md"] })
+          const paths = [...configured].filter((file) => Filesystem.contains(repoDir, file))
+          expect(paths.map((file) => path.relative(repoDir, file))).toEqual([
+            "AGENTS.md", path.join("packages", "core", "AGENTS.md"), path.join("packages", "core", "extra.md"),
+          ])
         },
       })
     } finally {

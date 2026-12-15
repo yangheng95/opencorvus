@@ -20,7 +20,6 @@ import { Readable } from "stream"
 import { pipeline } from "stream/promises"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Glob } from "./glob"
 import { traceSync } from "./debug-trace"
 import {
   renameNoReplace as nativeRenameNoReplace,
@@ -563,28 +562,5 @@ export namespace Filesystem {
       if (parent === current) break
       current = parent
     }
-  }
-
-  export async function globUp(pattern: string, start: string, stop?: string) {
-    let current = start
-    const result: string[] = []
-    while (true) {
-      try {
-        const matches = await Glob.scan(pattern, {
-          cwd: current,
-          absolute: true,
-          include: "file",
-          dot: true,
-        })
-        result.push(...matches)
-      } catch {
-        // Skip invalid glob patterns
-      }
-      if (stop === current) break
-      const parent = dirname(current)
-      if (parent === current) break
-      current = parent
-    }
-    return result
   }
 }
