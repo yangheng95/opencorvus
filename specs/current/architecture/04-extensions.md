@@ -1056,6 +1056,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   仍为write/edit的Session已观察revision校验开关，不存在旧时间算法。GUI与Tools复用同一无IO
   contentRevision计算和冲突错误定义，GUI既有opaque revision算法与响应格式不变。
   文件编辑工具面提供三类明确职责的互补原语：`apply_patch`（V4A 跨多文件/多块事务级补丁，在落盘前一次性预校验全部目标文件的权限、UTF-8 编码、已读版本与上下文匹配，原生支持 `Add File`、`Update File`、`Move to` 与 `Delete File`）、`edit`（单文件单块或多块 `edits[]` 精确字符串替换与空 `oldString` 新建）与 `write`（全文 UTF-8 创建/覆盖及规范项目附件 `attachmentUrl` 原样二进制保存）。三者统一接入 `FileTime` 并发锁、`FileCheckpoints` 快照、`Format.file`、LSP 诊断与 `PermissionAuthority` `write_local` 权限校验。
+  Git 快照使用以零字节分隔的工作树相对路径，保留名称两端空白和改名两端的路径。恢复前
+  统一为工作树内的实际相对路径，首次出现的版本生效。查树与检出都把名称作为字面路径处理。
   检查点撤回与工具、子代理落盘均先取项目实例的有序文件锁，再取检查点目录的写锁。
   同一文件按记录顺序核对版本连续性，只有当前状态仍匹配最后写入时才恢复最早的原态。
   已恢复的目标保持原状，内容漂移、链接及超出字节核验上限的文件进入 `skippedFiles`。

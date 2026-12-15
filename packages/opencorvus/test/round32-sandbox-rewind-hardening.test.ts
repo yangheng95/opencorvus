@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Identifier } from "../src/id/id"
@@ -10,6 +10,7 @@ import { Session } from "../src/session"
 import { SessionRewind } from "../src/session/rewind"
 import { Snapshot } from "../src/snapshot"
 import { FileCheckpoints } from "../src/snapshot/checkpoint"
+import { memoryProject } from "./fixture/memory"
 
 describe("Round 32 sandbox and session rewind hardening", () => {
   test("Sandbox.isProtectedDotenvPath handles Windows and POSIX separators consistently", () => {
@@ -64,6 +65,54 @@ describe("Round 32 sandbox and session rewind hardening", () => {
       await rm(baseDir, { recursive: true, force: true })
     }
   })
+
+  test("snapshot patches and rewind retain literal file identities and both ends of a rename", async () => {
+    await using project = await memoryProject("snapshot-literal-files")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const at = (file: string) => path.join(project.path, file)
+      const names = ["  draft.txt", "[a].txt", "a.txt", "old-name.txt"]
+      if (process.platform !== "win32") names.push("line\nbreak.txt", "one\\two.txt", "tail.txt ")
+      for (const file of names) await writeFile(at(file), "base-" + file)
+      const base = await Snapshot.trackRequired()
+      await rename(at("old-name.txt"), at("new-name.txt"))
+      for (const file of names) {
+        if (file !== "old-name.txt" && file !== "a.txt") await writeFile(at(file), "changed-" + file)
+      }
+      const patch = await Snapshot.patch(base)
+      const changed = [...names.filter(file => file !== "a.txt"), "new-name.txt"].sort()
+      expect(patch.files.toSorted()).toEqual(changed)
+      expect(Snapshot.patchEvidenceSummary(patch).filesPreviewHead.toSorted()).toEqual(changed)
+      const after = await Snapshot.trackRequired()
+      expect((await Snapshot.diffFull(base, after)).map(item => item.file).sort()).toEqual(changed)
+      await writeFile(at("draft.txt"), "independent")
+      await writeFile(at("a.txt"), "independent")
+      await Snapshot.revert([patch])
+      expect((await readdir(project.path)).filter(name => !name.startsWith(".")).sort())
+        .toEqual([...names, "draft.txt"].sort())
+      for (const file of [...names, "draft.txt"]) {
+        const expected = file === "a.txt" || file === "draft.txt" ? "independent" : "base-" + file
+        expect(await readFile(at(file), "utf8")).toBe(expected)
+      }
+    } })
+  }, 60_000)
+
+  test("snapshot restore resolves dot-prefixed names and gives the first path identity precedence", async () => {
+    await using project = await memoryProject("snapshot-dot-prefix")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const file = "..draft.txt"
+      const target = path.join(project.path, file)
+      await writeFile(target, "original")
+      const first = await Snapshot.trackRequired()
+      await writeFile(target, "middle")
+      const second = await Snapshot.trackRequired()
+      expect((await Snapshot.patch(first)).files).toEqual([file])
+      await writeFile(target, "last")
+      await Snapshot.revert([{ hash: first, files: [target] }, { hash: second, files: [file] }])
+      expect(await readFile(target, "utf8")).toBe("original")
+      await expect(Snapshot.revert([{ hash: first, files: ["../escaped.txt"] }]))
+        .rejects.toThrow("snapshot path outside worktree: ../escaped.txt")
+    } })
+  }, 60_000)
 
   test("SessionRewind deduplicates worktree-relative Git patches against absolute FileCheckpoints when process.cwd() differs from worktree", async () => {
     const gitRepo = await mkdtemp(path.join(os.tmpdir(), "oc-r32-rewind-worktree-"))

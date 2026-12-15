@@ -157,14 +157,16 @@ export namespace Snapshot {
             "-c",
             `core.symlinks=${coreSymlinks}`,
             "-c",
-            "core.quotepath=false",
+            "diff.relative=false",
             "--git-dir",
             git,
             "--work-tree",
             currentProject().worktree,
             "diff",
             "--no-ext-diff",
+            "--no-renames",
             "--name-only",
+            "-z",
             hash,
             "--",
             ".",
@@ -177,15 +179,7 @@ export namespace Snapshot {
         ),
         "snapshot patch diff",
       )
-      return {
-        hash,
-        files: files
-          .trim()
-          .split("\n")
-          .map((x) => x.trim())
-          .filter(Boolean)
-          .map(toWorktreeRelative),
-      }
+      return { hash, files: files.split("\0").filter(Boolean).map(toWorktreeRelative) }
     } finally {
       await cleanupIndexFile(indexFile)
     }
@@ -209,16 +203,14 @@ export namespace Snapshot {
     const seen = new Set<string>()
     const git = gitdir()
     await ensureGitDir(git)
-    for (const item of patches) {
-      const batch: string[] = []
-      for (const file of item.files) {
-        if (seen.has(file)) continue
-        seen.add(file)
-        batch.push(file)
-      }
-
-      if (batch.length === 0) continue
-      const relative = batch.map(toWorktreeRelative)
+    for (const item of patches.map(normalizePatchEvidence)) {
+      const relative = item.files.filter((file) => {
+        const key = process.platform === "win32" ? file.toLowerCase() : file
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      if (relative.length === 0) continue
       const present = await snapshotPaths(git, item.hash, relative)
       const checkout = relative.filter((file) => present.has(file))
       const remove = relative.filter((file) => !present.has(file))
@@ -532,7 +524,7 @@ export namespace Snapshot {
       ),
       "snapshot list trackable content",
     )
-    return text.split("\0").some((entry) => entry.trim().length > 0)
+    return text.length > 0
   }
 
   function normalizePatchEvidence<P extends Pick<Patch, "hash" | "files">>(patch: P): P {
@@ -545,10 +537,10 @@ export namespace Snapshot {
   function toWorktreeRelative(file: string) {
     const absolute = path.isAbsolute(file) ? file : path.join(currentProject().worktree, file)
     const relative = path.relative(currentProject().worktree, absolute)
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) {
       throw new Error(`snapshot path outside worktree: ${file}`)
     }
-    return relative.replaceAll("\\", "/")
+    return relative.split(path.sep).join("/")
   }
 
   async function snapshotPaths(git: string, hash: string, files: string[]) {
@@ -562,6 +554,7 @@ export namespace Snapshot {
           [
             "-c",
             `core.symlinks=${coreSymlinks}`,
+            "--literal-pathspecs",
             "--git-dir",
             git,
             "--work-tree",
