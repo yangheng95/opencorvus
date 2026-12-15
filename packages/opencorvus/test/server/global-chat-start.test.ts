@@ -11,7 +11,6 @@ import { Identifier } from "@/id/id"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
-import { SessionWake } from "@/session/wake"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { GlobalCreationAllocationTable, ProjectTable } from "@/project/project.sql"
 import { Database, eq } from "@/storage/db"
@@ -124,18 +123,20 @@ describe("global Chat start API", () => {
       releaseAssistant = resolve
     })
     const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-    const wake = SessionWake.wakeWithReceipt
+    const persist = Session.persistMessageWithCommit
     const bothWakeRequests = Promise.withResolvers<void>()
     const firstAssistantStarted = Promise.withResolvers<void>()
     let wakeRequests = 0
-    const wakeSpy = spyOn(SessionWake, "wakeWithReceipt").mockImplementation(async (input) => {
+    using beforeCommit = spyOn(Session, "persistMessageWithCommit").mockImplementation(async (...args) => {
+      const { info } = args[0]
+      if (info.role !== "user" || info.extra?.wake_reason?.source !== "api.chat") return persist(...args)
       const firstWake = ++wakeRequests === 1
       if (!firstWake) bothWakeRequests.resolve()
       await bothWakeRequests.promise
       // Both requests saw the Message missing. The first assistant now
       // makes that accepted input immutable before the peer starts its write.
       if (!firstWake) await firstAssistantStarted.promise
-      return wake(input)
+      return persist(...args)
     })
     const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
       const assistant = input.assistantMessage
@@ -377,7 +378,6 @@ describe("global Chat start API", () => {
       Database.transaction((db) => db.delete(ProjectTable).where(eq(ProjectTable.id, first.session.projectID)).run())
     } finally {
       releaseAssistant()
-      wakeSpy.mockRestore()
       processor.mockRestore()
       provider.mockRestore()
     }

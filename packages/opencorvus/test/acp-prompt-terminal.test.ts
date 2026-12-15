@@ -1056,6 +1056,68 @@ test("ACP replays original text encodings and byte resources through load, resum
   }
 }, 60_000)
 
+test("ACP binds live and replayed tool images to the owning session directory", async () => {
+  const callID = "read-image-attachment"
+  const completed = Promise.withResolvers<SessionNotification>()
+  await using env = await environment({
+    sessionUpdate(event) {
+      const { update } = event
+      if (update.sessionUpdate === "tool_call_update" && update.toolCallId === callID && update.status === "completed") {
+        completed.resolve(event)
+      }
+    },
+  })
+  const cwd = env.project.path
+  const sessionID = await env.create("normal")
+  const data = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAK0lEQVR4nO3NQQkAAAgEMGOZ90pZxxQ+hMH+q86cKoFAIBAIBAKBQJAnwQI3XMRbDMx7WQAAAABJRU5ErkJggg=="
+  const file = await Instance.provide({ directory: cwd, fn: async () => {
+    const now = Date.now()
+    const user = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+      model: { providerID: "acp-terminal", modelID: "normal" }, time: { created: now },
+    })
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: user.id, type: "text", text: "Read chart.png",
+    })
+    const assistant = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, role: "assistant", author: "coding", agent: "coding",
+      parentID: user.id, providerID: "acp-terminal", modelID: "normal", path: { cwd, root: cwd },
+      time: { created: now + 1 }, cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    })
+    const ref = await AttachmentStore.write(Instance.project.id, Buffer.from(data, "base64"), "image/png", "chart.png")
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "tool", tool: "read", callID,
+      state: {
+        status: "completed", input: { filePath: "chart.png" }, title: "Chart", output: "Image", metadata: {},
+        attachments: [{
+          id: Identifier.ascending("part"), sessionID, messageID: assistant.id, type: "file",
+          filename: ref.filename, mime: ref.mime, url: ref.url,
+        }],
+        time: { start: now + 2, end: now + 3 },
+      },
+    })
+    await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: now + 4 } })
+    return ref
+  } })
+  const expected = {
+    sessionId: sessionID,
+    update: {
+      sessionUpdate: "tool_call_update", toolCallId: callID, status: "completed",
+      content: [
+        { type: "content", content: { type: "text", text: "Image" } },
+        { type: "content", content: { type: "image", mimeType: file.mime, uri: env.sdk.resourceUrl(file.url), data } },
+      ],
+    },
+  }
+  expect(await withTimeout(completed.promise, 10_000, "ACP image delivery")).toMatchObject(expected)
+  const from = env.updates.length
+  await env.client.loadSession({ cwd, sessionId: sessionID, mcpServers: [] })
+  const replay = env.updates.slice(from).find(({ update }) =>
+    update.sessionUpdate === "tool_call_update" && update.toolCallId === callID && update.status === "completed")
+  expect(replay).toMatchObject(expected)
+}, 60_000)
+
 test("ACP declared images retain original media and reach the actual model as prepared images", async () => {
   await using env = await environment()
   const cwd = env.project.path, sessionId = await env.create("normal")

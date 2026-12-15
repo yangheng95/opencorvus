@@ -61,15 +61,6 @@ describe("Round 19: AttachmentStore extension validation, MIME parsing, and path
     })
   })
 
-  test("isMultimodalSupported normalizes parameterized MIME types", () => {
-    expect(AttachmentStore.isMultimodalSupported("application/pdf; version=1.7")).toBe(true)
-    expect(AttachmentStore.isMultimodalSupported("Image/PNG; profile=srgb")).toBe(true)
-    expect(AttachmentStore.isMultimodalSupported("audio/wav; codec=pcm")).toBe(true)
-    expect(AttachmentStore.isMultimodalSupported("video/mp4; codecs=avc1")).toBe(true)
-    expect(AttachmentStore.isMultimodalSupported("text/plain; charset=utf-8")).toBe(false)
-    expect(AttachmentStore.isMultimodalSupported("")).toBe(false)
-  })
-
   test("resolveAbsolute locates the complete stored attachment by its canonical name", async () => {
     await using project = await memoryProject("round19-attachment-resolve")
     await Instance.provide({

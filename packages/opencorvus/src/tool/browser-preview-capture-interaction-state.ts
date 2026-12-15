@@ -1,4 +1,3 @@
-import crypto from "node:crypto"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import {
   BrowserPreviewInteractionCaptureRequest,
@@ -94,15 +93,12 @@ export const BrowserPreviewCaptureInteractionStateTool = Tool.define(
         sourceToolPartID: params.sourceToolPartID,
         messages: ctx.messages,
       })
-      const located = AttachmentStore.nameFromUrl(source.attachmentUrl)
-      const projectID = requireTask(taskID).project_id
-      if (!located || located.projectID !== projectID) {
-        throw new Error("Browser Use screenshot attachment does not belong to the current Task project.")
-      }
-      const reference = await AttachmentStore.readReference(located.projectID, located.name)
-      const screenshotBytes = await AttachmentStore.read(located.projectID, located.name)
-      const screenshotSha = crypto.createHash("sha256").update(screenshotBytes).digest("hex")
-      if (reference.sha !== source.attachmentSha || screenshotSha !== source.attachmentSha) {
+      const { reference, bytes: screenshotBytes } = await AttachmentStore.readVerifiedReference({
+        projectID: requireTask(taskID).project_id,
+        url: source.attachmentUrl,
+        mime: source.mime,
+      })
+      if (reference.sha !== source.attachmentSha) {
         throw new Error("Browser Use screenshot attachment metadata and bytes do not match its recorded SHA-256.")
       }
       const persisted = await persistBrowserPreviewInteractionCapture({

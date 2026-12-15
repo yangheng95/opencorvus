@@ -15,6 +15,22 @@ import { createReadAttachmentTool } from "../src/frontend-design/read-attachment
 
 afterAll(resetMemoryDatabase)
 
+test("design attachment reads resolve stored names and URLs in the executing project", async () => {
+  await using owner = await memoryProject("design-attachment-owner")
+  await using other = await memoryProject("design-attachment-neighbor")
+  const publish = (text: string) => AttachmentStore.write(Instance.project.id, Buffer.from(text), "text/plain", "note.txt")
+  const foreign = await Instance.provide({ directory: other.path, fn: () => publish("other") })
+  await Instance.provide({ directory: owner.path, fn: async () => {
+    const file = await publish("owner")
+    const reader = createReadAttachmentTool(Instance.project.id).read_attachment
+    const read = (reference: string) => reader.execute!({ reference }, { toolCallId: "design", messages: [] })
+    expect(await read(file.url)).toBe("owner")
+    expect(await read(path.basename(file.url))).toBe("owner")
+    const peer = AttachmentStore.nameFromUrl(foreign.url)!
+    expect(await read(foreign.url)).toBe(`Error: attachment belongs to project ${peer.projectID}, expected ${Instance.project.id}.`)
+  } })
+})
+
 test("BOM UTF-16 attachment prefixes retain complete characters and count original source bytes", async () => {
   await using project = await memoryProject("attachment-unicode-source-budget")
   await Instance.provide({ directory: project.path, fn: async () => {

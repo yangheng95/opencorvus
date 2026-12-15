@@ -535,11 +535,10 @@ export namespace AttachmentStore {
     return { projectID, name }
   }
 
-  /** Read an attachment's raw bytes for LLM multimodal acceptance. */
+  /** Read a stored name under its explicit project with the same checks as a canonical URL. */
   export async function read(projectID: string, name: string): Promise<Buffer> {
-    const abs = resolveAbsolute(projectID, name)
-    if (!abs) throw new Error(`attachment ${projectID}/${name} is not resolvable`)
-    return await withAttachmentPairLock(abs, () => fs.readFile(abs))
+    const { bytes } = await readVerifiedReference({ projectID, url: `${ROUTE_PREFIX}/${projectID}/${name}` })
+    return bytes
   }
 
   async function readReferenceUnlocked(projectID: string, name: string, abs: string): Promise<Reference> {
@@ -685,224 +684,6 @@ export namespace AttachmentStore {
     }
   }
 
-  /** Convert a canonical `/attachment/<projectID>/<sha>.<ext>` reference into an AI-SDK data URL. */
-  export async function dataUrlFromReference(url: string, mime: string): Promise<string | undefined> {
-    const located = nameFromUrl(url)
-    if (!located) return undefined
-    const bytes = await read(located.projectID, located.name)
-    return `data:${mime};base64,${bytes.toString("base64")}`
-  }
-
-  /**
-   * Whether a MIME type can be sent as an LLM multimodal file part.
-   *
-   * AI SDK provider wrappers (notably the openai-compatible one used by Kimi /
-   * Alibaba models) only accept image, audio, video, and PDF as inline `file`
-   * parts; text/* and application/json are silently rejected by the upstream
-   * API and surface as "No output generated" errors. Callers must route
-   * non-multimodal attachments through their URL/filename in the prompt and
-   * let the agent fetch them via the read tool.
-   *
-   * Image MIME family is intentionally permissive: modern vision-capable
-   * models (Claude Sonnet/Opus 4.6, GPT-4o, Gemini) accept HEIC/HEIF/AVIF/WEBP
-   * in addition to the legacy PNG/JPEG. Restricting to a hardcoded list would
-   * silently strip mobile-camera uploads.
-   */
-  export function isMultimodalSupported(mime: string): boolean {
-    const m = mediaTypeOf(mime)
-    if (!m) return false
-    if (m === "application/pdf") return true
-    return m.startsWith("image/") || m.startsWith("audio/") || m.startsWith("video/")
-  }
-
-  // ── LLM-side packaging ─────────────────────────────────────────────────
-  // Producer-agent code (orchestrator / requirements / frontend-design /
-  // acceptance) historically had three near-identical copies of the
-  // "split attachments by mime, inline the multimodal ones, list the
-  // text/* ones by URL" routine. The duplication kept drifting (e.g. one
-  // copy filtered `image/*` only, dropping PDF — see C3 audit). The
-  // helpers below are the single source of truth so any future tweak
-  // applies uniformly.
-
-  type AttachmentLike = {
-    sha?: string
-    url?: string
-    mime?: string
-    size?: number
-    filename?: string
-  }
-
-  /** Shape of an inline user-message file part — matches `PromptInput.parts`
-   *  / `RunAgentSessionInput.buildUserParts` so it can be spliced directly
-   *  into the user message without further translation. */
-  export type InlineFilePart = {
-    type: "file"
-    url: string
-    mime: string
-    filename?: string
-  }
-
-  /**
-   * Bucket attachments into:
-   *   • `multimodal` — provider-supported MIMEs the agent can inline as
-   *     AI-SDK file parts (image / audio / video / pdf).
-   *   • `referenceOnly` — text/* / json / etc. The agent must read these
-   *     via the read tool using the canonical /attachment/<projectID>/<sha>.<ext>
-   *     URL (or the attachment:<sha>.<ext> shorthand), since openai-compatible
-   *     providers reject non-multimodal MIMEs as inline file parts.
-   */
-  export function partition<T extends AttachmentLike>(
-    attachments: readonly T[] | undefined,
-  ): {
-    multimodal: T[]
-    referenceOnly: T[]
-  } {
-    if (!attachments?.length) return { multimodal: [], referenceOnly: [] }
-    const multimodal: T[] = []
-    const referenceOnly: T[] = []
-    for (const a of attachments) {
-      if (isMultimodalSupported(typeof a.mime === "string" ? a.mime : "")) multimodal.push(a)
-      else referenceOnly.push(a)
-    }
-    return { multimodal, referenceOnly }
-  }
-
-  // Note: the previous helper `renderReferenceList(referenceOnly)` listed only
-  // the non-multimodal subset. It conflated "I don't have a `read` tool"
-  // (orchestrator) with "I do have one" (sub-agents) into a single string and
-  // — worse — left multimodal attachments completely absent from the prompt
-  // text, so models silently ignored uploaded screenshots. Replaced by
-  // `renderAttachmentInventory` below which surfaces every attachment with an
-  // explicit per-item kind tag.
-
-  /**
-   * Render an explicit textual inventory of EVERY task attachment. This is a
-   * link/index context contract: image / pdf / audio / video files are listed
-   * as media refs, and text/json files are listed as document refs. Callers must
-   * not imply the bytes were hidden in the prompt; agents either inspect the
-   * cited refs through their visible tools or report the inspection gap.
-   *
-   * Returns "" when nothing to surface so the caller can `text + section`
-   * unconditionally. Section header / hint string is configurable so the
-   * orchestrator can swap the default wording for its own dispatch guidance.
-   */
-  export function renderAttachmentInventory(
-    attachments: readonly AttachmentLike[] | undefined,
-    opts: {
-      header?: string
-      hint?: string
-    } = {},
-  ): string {
-    if (!attachments?.length) return ""
-    const { multimodal, referenceOnly } = partition(attachments)
-    const header = opts.header ?? "## Task Attachments"
-    const hint =
-      opts.hint ??
-      "Attachments are provided as refs, not hidden prompt bytes. Inspect a listed ref only through visible tools that can read that MIME, and report an inspection gap when no such tool is available."
-    const formatRow = (a: AttachmentLike, kind: "inline" | "reference", index: number) => {
-      const sizeKb = typeof a.size === "number" ? `${Math.max(1, Math.round(a.size / 1024))} KB, ` : ""
-      // displayFilename gives a generated readable name when the upload path
-      // omitted the original filename — never let a 64-char sha surface
-      // as the user-visible name for the attachment.
-      const name = displayFilename({ filename: a.filename, mime: a.mime, sha: a.sha, index })
-      const mime = a.mime ?? "application/octet-stream"
-      const tag = kind === "inline" ? "[media_ref]" : "[text_ref]"
-      return `- ${name} — ${mime} — ${sizeKb}${tag} url: ${a.url}`
-    }
-    const lines = [
-      ...multimodal.map((a, i) => formatRow(a, "inline", i)),
-      ...referenceOnly.map((a, i) => formatRow(a, "reference", multimodal.length + i)),
-    ].join("\n")
-    return `\n\n${header}\n${hint}\n\n${lines}`
-  }
-
-  /** Subset of `Provider.Model.capabilities` needed for vision gating.
-   *  Kept structural (not a hard import) so this storage module doesn't
-   *  cycle through the provider layer. The fields match the Provider.Model
-   *  zod schema 1:1; if the schema grows new input modalities, extend here. */
-  export interface InputCapabilities {
-    input: {
-      text?: boolean
-      audio: boolean
-      image: boolean
-      video: boolean
-      pdf: boolean
-    }
-  }
-
-  function mimeAcceptedByCapabilities(mime: string, caps: InputCapabilities): boolean {
-    const m = mediaTypeOf(mime)
-    if (m.startsWith("image/")) return caps.input.image
-    if (m === "application/pdf") return caps.input.pdf
-    if (m.startsWith("audio/")) return caps.input.audio
-    if (m.startsWith("video/")) return caps.input.video
-    return false
-  }
-
-  /**
-   * Read the bytes for each multimodal-supported attachment and return user-message
-   * `type:"file"` parts (data-URL form) ready to splice directly into a
-   * `PromptInput.parts` / `RunAgentSessionInput.buildUserParts` array.
-   *
-   * Single source of truth (rule 22): every producer-agent (orchestrator /
-   * frontend-design / requirements / acceptance) used to roll its own
-   * partition+read+base64 pipeline AND mis-decoded the prior `loadFileParts`
-   * result shape (`"image" in fp` / `"file" in fp` checks that never matched
-   * the actual return value), silently dropping every multimodal attachment
-   * — the LLM was hallucinating from prompt text alone. This helper is the
-   * single conversion path; callers must not re-wrap its output.
-   *
-   * Skips non-multimodal MIMEs (those surface as `[reference]` rows in
-   * `renderAttachmentInventory`).
-   * When `opts.capabilities` is supplied, additionally filters out
-   * multimodal MIMEs that the resolved model cannot accept on input
-   * (e.g. text-only coding endpoints like dashscope coding). Without this
-   * gate, the openai-compatible provider wrapper would forward the file
-   * part to the upstream API which silently strips it, leaving the
-   * orchestrator to confabulate visual context it never saw. The skip is
-   * logged with `agent` + `mime` + `filename` so operators can see when an
-   * attachment is being dropped due to model incapability.
-   * Throws if any URL is unresolvable — partial attachment acceptance would
-   * mislead the agent (it would believe it saw all references).
-   */
-  export async function inlineFileParts(
-    attachments: readonly AttachmentLike[] | undefined,
-    opts?: { capabilities?: InputCapabilities; agent?: string },
-  ): Promise<InlineFilePart[]> {
-    const { multimodal } = partition(attachments)
-    if (multimodal.length === 0) return []
-    const caps = opts?.capabilities
-    const accepted = caps
-      ? multimodal.filter((a) => {
-          const ok = mimeAcceptedByCapabilities(String(a.mime ?? ""), caps)
-          if (!ok) {
-            log.warn("skipping multimodal attachment — model lacks input capability", {
-              agent: opts?.agent,
-              mime: a.mime,
-              filename: a.filename,
-              sha: a.sha,
-            })
-          }
-          return ok
-        })
-      : multimodal
-    return Promise.all(
-      accepted.map(async (a) => {
-        const located = nameFromUrl(String(a.url ?? ""))
-        if (!located) throw new Error(`attachment has no resolvable url: ${a.filename ?? a.sha}`)
-        const mime = String(a.mime)
-        const url = await dataUrlFromReference(String(a.url ?? ""), mime)
-        if (!url) throw new Error(`attachment has no resolvable url: ${a.filename ?? a.sha}`)
-        return {
-          type: "file" as const,
-          url,
-          mime,
-          ...(a.filename ? { filename: a.filename } : {}),
-        }
-      }),
-    )
-  }
-
   /** A staged attachment — the result of copying a content-addressed task
    *  attachment into a build worktree's `references/` subdirectory so the
    *  build agent sees a worktree-LOCAL relative path it can pass to tools
@@ -933,7 +714,7 @@ export namespace AttachmentStore {
   /** Publish the verified bytes without reopening a mutable source or overwriting local edits. */
   export async function stageToWorktree(
     projectID: string,
-    attachments: readonly AttachmentLike[] | undefined,
+    attachments: readonly (Pick<Reference, "url"> & Partial<Reference>)[] | undefined,
     worktreeDir: string,
   ): Promise<StagedAttachment[]> {
     if (!attachments?.length) return []
@@ -946,7 +727,7 @@ export namespace AttachmentStore {
 
     const staged: StagedAttachment[] = []
     for (const [index, input] of attachments.entries()) {
-      const { reference, bytes } = await readVerifiedReference({ projectID, url: input.url ?? "", mime: input.mime })
+      const { reference, bytes } = await readVerifiedReference({ projectID, url: input.url, mime: input.mime })
       if (
         (input.sha !== undefined && input.sha !== reference.sha) ||
         (input.size !== undefined && input.size !== reference.size)
@@ -1024,10 +805,7 @@ export namespace AttachmentStore {
   /**
    * Single source of truth for "what name should the LLM / user see for
    * this attachment?" (CLAUDE.md rule 9). Use this everywhere a sha-based
-   * raw storage handle would otherwise show through — `renderAttachmentInventory`
-   * for sub-agent prompts, `task-api` for user-facing message lists, and
-   * the `stageToWorktree` copy step (a stable name for tools that resolve
-   * paths inside the worktree).
+   * raw storage handle would otherwise show through, including worktree staging.
    *
    * Generated display-name policy when `original` is missing or contains
    * shell-unsafe characters:

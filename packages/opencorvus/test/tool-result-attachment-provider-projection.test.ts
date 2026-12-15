@@ -11,6 +11,9 @@ import { MAX_TEXT_DECODE_BYTES } from "../src/session/text-mime"
 import { Instance } from "../src/project/instance"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { tmpdir } from "./fixture/fixture"
+import { memoryProject } from "./fixture/memory"
+import { Session } from "@/session"
+import { Database } from "@/storage/db"
 import sharp from "sharp"
 import { Identifier } from "../src/id/id"
 
@@ -42,6 +45,57 @@ const openAIModel = {
 } satisfies Provider.Model
 
 describe("tool-result attachment provider projection", () => {
+  test("user replay, tool results and direct model input verify the same project, media and original bytes", async () => {
+    await using owner = await memoryProject("file-owner")
+    await using other = await memoryProject("file-neighbor")
+    const png = (background: string) =>
+      sharp({ create: { width: 32, height: 32, channels: 3, background } }).png({ compressionLevel: 0 }).toBuffer()
+    const red = await png("#ff0000")
+    const blue = await png("#0000ff")
+    expect(red.length).toBe(blue.length)
+    const foreign = await Instance.provide({
+      directory: other.path,
+      fn: () => AttachmentStore.write(Instance.project.id, blue, "image/png", "source.png"),
+    })
+    await Instance.provide({ directory: owner.path, fn: async () => {
+      const projectID = Instance.project.id
+      const session = await Session.create({ kind: "assistant", title: "Verified media" })
+      const info = await Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user",
+        agent: "coding", model: { providerID: openAIModel.providerID, modelID: openAIModel.id },
+        time: { created: Date.now() },
+      })
+      const file = await AttachmentStore.write(projectID, red, "image/png", "source.png")
+      const part = {
+        id: Identifier.ascending("part"), messageID: info.id, sessionID: session.id, type: "file" as const,
+        url: file.url, mime: file.mime, filename: file.filename,
+      }
+      await Session.updatePart(part)
+      const location = AttachmentStore.nameFromUrl(file.url)!
+      const verifyError = async (item: typeof part, reason: string) => {
+        await expect(Message.toModelMessages([{ info, parts: [item] }], openAIModel)).rejects.toThrow(reason)
+        await expect(Message.toolResultToModelOutput({ attachments: [item] }, openAIModel)).rejects.toThrow(reason)
+        await expect(ProviderTransform.message([{ role: "user", content: [
+          { type: "file", data: item.url, mediaType: item.mime },
+        ] }], openAIModel, {})).rejects.toThrow(reason)
+      }
+      await verifyError({ ...part, url: foreign.url }, "attachment belongs to project")
+      await verifyError({ ...part, mime: "image/jpeg" }, "attachment MIME does not match canonical metadata")
+      await fs.writeFile(AttachmentStore.resolveAbsolute(projectID, location.name)!, blue)
+      Database.close()
+      const [stored] = (await Session.messages({ sessionID: session.id }))[0]!.parts
+      if (stored?.type !== "file") throw new Error("Expected stored image")
+      const mismatch = "attachment blob digest does not match canonical metadata"
+      await verifyError({ ...part, url: stored.url, mime: stored.mime }, mismatch)
+      await expect(AttachmentStore.read(projectID, location.name)).rejects.toThrow(mismatch)
+      await AttachmentStore.write(projectID, red, file.mime, file.filename)
+      const [projected] = await ProviderTransform.message([{ role: "user", content: [
+        { type: "file", data: stored.url, mediaType: stored.mime },
+      ] }], openAIModel, {})
+      expect(projected?.content).toEqual([{ type: "file", data: red.toString("base64"), mediaType: file.mime }])
+    } })
+  })
+
   test("keeps ordered healthy pixels and attributes each decode failure to its original file", async () => {
     const make = (background: string) => sharp({ create: { width: 48, height: 36, channels: 3, background } }).png().toBuffer()
     const orange = await make("#db620e"), blue = await make("#2264b9")

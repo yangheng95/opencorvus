@@ -5,6 +5,7 @@ import { createHash } from "node:crypto"
 import { LruCache } from "@/util/lru-cache"
 import z from "zod"
 import {
+  attachmentNameFromUrl,
   LOCAL_DIRECTORY_REFERENCE_MIME,
   MCP_TOOL_RESULT_METADATA_FIELD,
   mcpToolResultMetadata,
@@ -20,7 +21,7 @@ import { safeStringify } from "@/util/log-safety"
 import { transportErrorFacts } from "@/util/stream-activity"
 import type { Provider } from "@/provider/provider"
 import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
-import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
@@ -981,8 +982,7 @@ export namespace Message {
       }
     }
 
-    const located = attachmentNameFromUrl(attachment.url)
-    if (!located) {
+    if (!attachmentNameFromUrl(attachment.url)) {
       throw new Error(
         `Tool-result attachment ${attachment.filename ?? attachment.mime} must use a valid base64 data URL or canonical AttachmentStore URL`,
       )
@@ -991,16 +991,10 @@ export namespace Message {
     try {
       const { AttachmentStore } = await import("@/storage/attachment-store")
       const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-        projectID: located.projectID,
+        projectID: ProjectInstanceContext.use().project.id,
         url: attachment.url,
         mime: attachment.mime,
       })
-      const urlSha256 = /^([0-9a-f]{64})\./i.exec(located.name)?.[1]?.toLowerCase()
-      if (urlSha256 !== reference.sha.toLowerCase()) {
-        throw new Error(
-          `canonical URL SHA-256 ${urlSha256 ?? "missing"} does not match canonical metadata SHA-256 ${reference.sha}`,
-        )
-      }
       return {
         mime: reference.mime,
         bytes,
@@ -1226,14 +1220,6 @@ export namespace Message {
     const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(input)
 
-    // AI SDK v6 invokes tool.toModelOutput with an args object
-    // ({ toolCallId, input, output }), not a raw output. v5 passed `output`
-    // directly. Reading the wrapped argument as if it were the output gave
-    // outputObject.text === undefined for every tool result, which the v6
-    // ToolModelOutput zod schema rejected ("expected string, received
-    // undefined" at value[0].text), surfacing as
-    // `Invalid prompt: The messages do not match the ModelMessage[] schema`
-    // and a hard orchestrator retry loop.
     // Persisted file parts have one source: a canonical AttachmentStore URL.
     // Bytes are read on demand and converted to the AI SDK (Artificial
     // Intelligence Software Development Kit) data URL only at the provider
@@ -1244,14 +1230,17 @@ export namespace Message {
       url: string
       filename?: string
     }): Promise<{ url: string; mime: string; note?: string }> => {
-      const located = attachmentNameFromUrl(part.url)
-      if (!located) {
+      if (!attachmentNameFromUrl(part.url)) {
         throw new Error(
           `Persisted file part ${part.filename ?? part.mime} must use a canonical AttachmentStore URL; received ${part.url}`,
         )
       }
       const { AttachmentStore } = await import("@/storage/attachment-store")
-      const bytes = await AttachmentStore.read(located.projectID, located.name)
+      const { bytes } = await AttachmentStore.readVerifiedReference({
+        projectID: ProjectInstanceContext.use().project.id,
+        url: part.url,
+        mime: part.mime,
+      })
       const prepared = await prepareModelImageInput({
         mime: part.mime,
         bytes,

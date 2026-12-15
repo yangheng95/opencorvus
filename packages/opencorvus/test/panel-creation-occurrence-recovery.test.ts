@@ -6,12 +6,14 @@ import { Instance } from "@/project/instance"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Question } from "@/question"
 import { Session } from "@/session"
+import { SessionControl } from "@/session/control"
 import type { Message } from "@/session/message"
 import { SessionWake } from "@/session/wake"
 import { Tool } from "@/tool/tool"
 import { PanelTool, recoverPanelCreationToolPart } from "@/tool/panel"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { Database } from "@/storage/db"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { EngineService } from "@/task-api"
 
 afterEach(async () => {
@@ -31,6 +33,14 @@ async function persistedPanelWake(action: "wake_mission" | "wake_work", label: s
     agent: "chat",
     model: { providerID: "panel-recovery", modelID: "model" },
   })
+  const files = await Promise.all([Buffer.from(label), Buffer.alloc(0)].map((bytes) =>
+    AttachmentStore.write(caller.projectID, bytes, "text/plain", "handoff.txt")))
+  for (const file of files) {
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID: caller.id, messageID: user.id, type: "file",
+      url: file.url, mime: file.mime, filename: "source.md", presentation: "attachment-index",
+    })
+  }
   const assistant = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: caller.id,
@@ -83,7 +93,7 @@ async function persistedPanelWake(action: "wake_mission" | "wake_work", label: s
     if (!pending) await Bun.sleep(5)
   }
   await Question.reply({ requestID: pending.id, answers: [["yes"]] })
-  return { caller, assistant, part: part as Message.ToolPart, first: await execution }
+  return { caller, assistant, files, part: part as Message.ToolPart, first: await execution }
 }
 
 describe("persisted Panel creation occurrence recovery", () => {
@@ -128,21 +138,42 @@ describe("persisted Panel creation occurrence recovery", () => {
               patch: { model: "panel-recovery/model-2" },
             })
           }
-          const replay = await recoverPanelCreationToolPart({
+          const read = () => Session.messages({ sessionID: targetID })
+          const recover = () => recoverPanelCreationToolPart({
             sessionID: occurrence.caller.id,
             messageID: occurrence.assistant.id,
             agent: "chat",
             part: occurrence.part,
           })
-          expect(replay).toEqual(occurrence.first)
-          const targetMessages = await Session.messages({ sessionID: targetID })
-          expect({
-            targetID,
-            userMessages: targetMessages.filter((message) => message.info.role === "user").length,
-          }).toEqual({
-            targetID: expect.any(String),
-            userMessages: 1,
+          const original = await read()
+          const [accepted] = original
+          expect(original.map((message) => message.info.role)).toEqual(["user"])
+          expect(accepted!.parts.filter((part) => part.type === "file")).toMatchObject(
+            occurrence.files.map(({ url, mime }) => ({ url, mime, filename: "source.md", presentation: "attachment-index" })),
+          )
+          const controls = SessionControl.list(targetID)
+          expect(controls.filter((entry) => entry.kind === "wake_reason")).toMatchObject([
+            { status: "consumed", payload: { messageID: accepted!.info.id } },
+          ])
+          expect(await Promise.all([recover(), recover()])).toEqual([occurrence.first, occurrence.first])
+          expect(await read()).toEqual(original)
+          for (const file of occurrence.files) {
+            expect(await AttachmentStore.readVerifiedReference({ projectID: occurrence.caller.projectID, url: file.url }))
+              .toEqual({ reference: file, bytes: Buffer.from(file.size ? "recovery" : "") })
+          }
+          const now = Date.now()
+          const agent = action === "wake_work" ? "work" : "mission"
+          await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: targetID, parentID: accepted!.info.id,
+            role: "assistant", author: agent, agent, providerID: "panel-recovery", modelID: "model",
+            time: { created: now, completed: now + 1 }, finish: "stop",
+            path: { cwd: Instance.directory, root: Instance.project.worktree }, cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
           })
+          const finished = await read()
+          expect(await recover()).toEqual(occurrence.first)
+          expect(await read()).toEqual(finished)
+          expect(SessionControl.list(targetID)).toEqual(controls)
           expect(await EngineService.deleteSession(targetID, { projectID: Instance.project.id })).toEqual({
             ok: true,
             status: "tombstoned",
@@ -151,19 +182,8 @@ describe("persisted Panel creation occurrence recovery", () => {
             authorizationAuditRetained: true,
             residue: [],
           })
-          const unavailable = await recoverPanelCreationToolPart({
-            sessionID: occurrence.caller.id,
-            messageID: occurrence.assistant.id,
-            agent: "chat",
-            part: occurrence.part,
-          })
-          const repeated = await recoverPanelCreationToolPart({
-            sessionID: occurrence.caller.id,
-            messageID: occurrence.assistant.id,
-            agent: "chat",
-            part: occurrence.part,
-          })
-          expect(unavailable).toEqual(repeated)
+          const unavailable = await recover()
+          expect(unavailable).toEqual(await recover())
           expect(JSON.parse(unavailable!.output)).toEqual({
             kind: "accepted_target_unavailable",
             operation: action,

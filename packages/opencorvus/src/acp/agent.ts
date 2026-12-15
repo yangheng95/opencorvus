@@ -219,22 +219,29 @@ function attachmentSourceUri(sdk: OpenCorvusClient, url: string): string {
 
 async function toolImageAttachmentContent(
   sdk: OpenCorvusClient,
+  directory: string,
   attachments: Message.FilePart[] | undefined,
 ): Promise<ToolCallContent[]> {
   if (!attachments?.length) return []
   const content: ToolCallContent[] = []
   for (const attachment of attachments) {
     if (mediaInputModality(attachment.mime) !== "image") continue
-    const dataUrl =
-      (await AttachmentStore.dataUrlFromReference(attachment.url, attachment.mime)) ??
-      (attachment.url.startsWith("data:") ? attachment.url : undefined)
-    if (!dataUrl) {
-      throw new Error(
-        `ACP tool image attachment ${attachment.filename ?? attachment.url} is not a stored attachment or data URL`,
-      )
+    const label = `ACP tool image attachment ${attachment.filename ?? attachment.url}`
+    let payload: string
+    if (attachment.url.startsWith("data:")) {
+      payload = decodeDataUrlBase64(attachment.url, label)
+    } else {
+      const { bytes } = await Instance.provide({
+        directory,
+        fn: () => AttachmentStore.readVerifiedReference({
+          projectID: Instance.project.id,
+          url: attachment.url,
+          mime: attachment.mime,
+        }),
+      })
+      if (bytes.length === 0) throw new Error(`${label} is empty`)
+      payload = bytes.toString("base64")
     }
-    const payload = decodeDataUrlBase64(dataUrl, `ACP tool image attachment ${attachment.filename ?? attachment.url}`)
-    decodeRawBase64Payload(payload, `ACP tool image attachment ${attachment.filename ?? attachment.url}`)
     content.push({
       type: "content",
       content: {
@@ -517,7 +524,7 @@ export namespace ACP {
                     },
                   },
                 ]
-                content.push(...(await toolImageAttachmentContent(this.sdk, part.state.attachments)))
+                content.push(...(await toolImageAttachmentContent(this.sdk, session.cwd, part.state.attachments)))
 
                 if (kind === "edit") {
                   // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/
@@ -1100,7 +1107,7 @@ export namespace ACP {
                   },
                 },
               ]
-              content.push(...(await toolImageAttachmentContent(this.sdk, toolPart.state.attachments)))
+              content.push(...(await toolImageAttachmentContent(this.sdk, directory, toolPart.state.attachments)))
 
               if (kind === "edit") {
                 // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/

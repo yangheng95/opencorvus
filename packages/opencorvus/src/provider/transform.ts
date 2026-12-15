@@ -9,6 +9,7 @@ import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
 import { Flag } from "@/flag/flag"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { ProjectInstanceContext } from "@/project/instance-context"
 import { ModelImagePreparationError, prepareModelImageInput } from "@/session/model-image-input"
 import { assertValidDataUrlBase64, decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
 import { normalizeVendorMessages } from "./vendor-messages"
@@ -458,9 +459,12 @@ export namespace ProviderTransform {
     for (const field of ["data", "url"] as const) {
       const value = record[field]
       if (typeof value !== "string" || !value) continue
-      const located = AttachmentStore.nameFromUrl(value)
-      if (located) {
-        const bytes = await AttachmentStore.read(located.projectID, located.name)
+      if (AttachmentStore.nameFromUrl(value)) {
+        const { bytes } = await AttachmentStore.readVerifiedReference({
+          projectID: ProjectInstanceContext.use().project.id,
+          url: value,
+          mime,
+        })
         return materialize(field, bytes, value)
       }
       if (field === "data" && !/^https?:\/\//i.test(value)) {

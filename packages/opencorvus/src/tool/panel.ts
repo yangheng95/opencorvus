@@ -7,7 +7,9 @@ import { Tool } from "./tool"
 import { artifactReadBatch, artifactSearchBatch, boundedArtifactPage } from "./artifact-batch"
 import { EngineService } from "@/task-api"
 import { requireMissionTaskCreationOpenedOccurrence } from "@/task-api/task-creator"
+import { isDeepStrictEqual } from "node:util"
 import { Session } from "@/session"
+import { SessionControl } from "@/session/control"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
@@ -785,12 +787,10 @@ function recoveredPanelCreationMetadata(input: {
   params: unknown
 }) {
   const raw = (input.session.metadata as { panelCreation?: unknown } | undefined)?.panelCreation
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
   const parsed = PanelCreationFact.safeParse(raw)
   if (!parsed.success) throw new Error(`Session ${input.session.id} has an invalid persisted panel creation fact`)
   const value = parsed.data
   if (
-    value.protocol !== "panel-creation-v1" ||
     value.operation !== input.operation ||
     value.tool_part_id !== input.part.id ||
     value.tool_call_id !== input.part.callID ||
@@ -801,9 +801,7 @@ function recoveredPanelCreationMetadata(input: {
   ) {
     throw new Error(`Session ${input.session.id} conflicts with persisted panel Tool occurrence ${input.part.id}`)
   }
-  return value as {
-    caller_user_message_id: string
-  }
+  return value
 }
 
 /** Recover only creation effects whose durable target was already accepted.
@@ -880,12 +878,12 @@ export async function recoverPanelCreationToolPart(input: {
       messageID: input.messageID,
       part: input.part,
       params,
-    })!
+    })
     if (target.deleted) {
       return recoveredUnavailablePanelCreationResult({ operation: "wake_mission", targetID: missionSession.id })
     }
     const frozenTarget = frozenPanelTargetModel(missionSession)
-    const callerFileParts = await replayMissionCallerFileParts({
+    const callerFileParts = await handoffFiles({
       callerSession,
       callerMessageID: creation.caller_user_message_id,
     })
@@ -969,82 +967,103 @@ export async function recoverPanelCreationToolPart(input: {
     messageID: input.messageID,
     part: input.part,
     params,
-  })!
+  })
   if (target.deleted) {
     return recoveredUnavailablePanelCreationResult({ operation: "wake_work", targetID: workSession.id })
   }
-  const callerFileParts = await replayMissionCallerFileParts({
+  return wakePanelWork({
     callerSession,
-    callerMessageID: creation.caller_user_message_id,
-  })
-  await SessionWake.wakeWithReceipt({
-    sessionID: workSession.id,
-    messageID: Identifier.deterministic("message", `panel.wake_work\0${input.part.id}\0message`),
-    textPartID: Identifier.deterministic("part", `panel.wake_work\0${input.part.id}\0text`),
-    controlID: Identifier.deterministic("session_control", `panel.wake_work\0${input.part.id}\0control`),
+    creation,
     prompt: request,
     author: input.agent,
+    files: await handoffFiles({ callerSession, callerMessageID: creation.caller_user_message_id }),
+  })
+}
+
+type HandoffFile = Pick<Message.FilePart, "type" | "url" | "mime" | "filename" | "presentation">
+
+async function handoffFiles(input: { callerSession: Session.Info; callerMessageID: string }) {
+  const message = await MessageStore.get({ sessionID: input.callerSession.id, messageID: input.callerMessageID })
+  if (message.info.role !== "user") {
+    throw new Error(`Panel handoff requires a user Message: ${input.callerMessageID}`)
+  }
+  const files: HandoffFile[] = []
+  for (const part of message.parts) {
+    if (part.type !== "file") continue
+    const ref = await AttachmentStore.requireReference({
+      projectID: input.callerSession.projectID,
+      url: part.url,
+      mime: part.mime,
+    })
+    files.push({
+      type: "file",
+      mime: ref.mime,
+      url: ref.url,
+      filename: part.filename ?? ref.filename,
+      presentation: part.presentation,
+    })
+  }
+  return files
+}
+
+async function wakePanelWork(input: {
+  callerSession: Session.Info
+  creation: PanelCreationFact
+  prompt: string
+  author: string
+  files: HandoffFile[]
+}) {
+  const { callerSession, creation, prompt, author, files } = input
+  const sessionID = creation.target_id
+  const callerMessageID = creation.caller_user_message_id
+  const key = `panel.wake_work\0${creation.tool_part_id}`
+  const messageID = Identifier.deterministic("message", `${key}\0message`)
+  const controlID = Identifier.deterministic("session_control", `${key}\0control`)
+  const reason = {
+    source: "conversation.handoff",
+    callerSessionID: callerSession.id,
+    callerMessageID,
+    targetExperience: "work",
+  } as const
+  await SessionWake.wakeWithReceipt({
+    sessionID,
+    messageID,
+    textPartID: Identifier.deterministic("part", `${key}\0text`),
+    controlID,
+    prompt,
+    author,
     agent: "work",
     surface: "right-sidebar",
-    parts: callerFileParts,
-    reason: {
-      source: "conversation.handoff",
-      callerSessionID: callerSession.id,
-      callerMessageID: creation.caller_user_message_id,
-      targetExperience: "work",
+    parts: files,
+    reason,
+    preflightBundle: () => {
+      // The original input and its consumed control commit together. Reuse the
+      // entire occurrence even if a retry has materialized new file Part IDs.
+      const owner = Session.messageOccurrenceSessionID(messageID)
+      const control = SessionControl.get(controlID)
+      if (!owner && !control) return
+      if (
+        owner !== sessionID ||
+        control?.sessionID !== sessionID ||
+        control.kind !== "wake_reason" ||
+        control.status !== "consumed" ||
+        !isDeepStrictEqual(control.payload, { messageID, wake_reason: reason })
+      ) {
+        throw new Error(`Work handoff ${creation.tool_part_id} conflicts with the persisted wake`)
+      }
+      throw new SessionWake.PersistedWakeReplay(sessionID, messageID)
     },
   })
-  await publishConversationHandoff({
-    targetSession: await Session.get(workSession.id),
-    callerSession,
-    callerMessageID: creation.caller_user_message_id,
-  })
+  await publishConversationHandoff({ targetSession: await Session.get(sessionID), callerSession, callerMessageID })
   return {
     title: "Work started",
     output: JSON.stringify({
       kind: "work_wake",
-      session_id: workSession.id,
-      message: `Work accepted: \`${workSession.id}\``,
+      session_id: sessionID,
+      message: `Work accepted: \`${sessionID}\``,
     }),
     metadata: { truncated: false },
   }
-}
-
-async function replayMissionCallerFileParts(input: {
-  callerSession: Session.Info
-  callerMessageID: string
-}): Promise<Array<{ type: "file"; mime: string; url: string; filename?: string }>> {
-  const callerMessage = await MessageStore.get({
-    sessionID: input.callerSession.id,
-    messageID: input.callerMessageID,
-  })
-  if (callerMessage.info.role !== "user") {
-    throw new Error(`panel.wake_mission caller message must be user-authored: ${input.callerMessageID}`)
-  }
-  const parts: Array<{ type: "file"; mime: string; url: string; filename?: string }> = []
-  for (const part of callerMessage.parts) {
-    if (part.type !== "file") continue
-    const located = AttachmentStore.nameFromUrl(part.url)
-    if (!located) {
-      throw new Error(`panel.wake_mission caller attachment is not a canonical stored reference: ${part.url}`)
-    }
-    if (located.projectID !== input.callerSession.projectID) {
-      throw new Error(
-        `panel.wake_mission caller attachment belongs to project ${located.projectID}, expected ${input.callerSession.projectID}`,
-      )
-    }
-    const url = await AttachmentStore.dataUrlFromReference(part.url, part.mime)
-    if (!url) {
-      throw new Error(`panel.wake_mission caller attachment cannot be materialized: ${part.url}`)
-    }
-    parts.push({
-      type: "file",
-      mime: part.mime,
-      url,
-      ...(part.filename ? { filename: part.filename } : {}),
-    })
-  }
-  return parts
 }
 
 export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent>, {}>("panel", async (initCtx) => ({
@@ -1682,7 +1701,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error(`panel.wake_mission requires a right-sidebar conversation: ${ctx.sessionID}`)
         }
         const { toolIdentity, callerMessageID } = await requirePanelInvocation(ctx, "wake_mission")
-        const callerFileParts = await replayMissionCallerFileParts({ callerSession, callerMessageID })
+        const callerFileParts = await handoffFiles({ callerSession, callerMessageID })
         const decision = await requestConversationHandoff(ctx, "Mission", params.reason)
         if (decision) return decision
         const missionID = panelCreationTargetID("wake_mission", toolIdentity.toolPartID)
@@ -1786,7 +1805,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error(`panel.wake_work requires a Chat caller, found ${callerExperience ?? "unknown"}.`)
         }
         const { toolIdentity, callerMessageID } = await requirePanelInvocation(ctx, "wake_work")
-        const callerFileParts = await replayMissionCallerFileParts({ callerSession, callerMessageID })
+        const callerFileParts = await handoffFiles({ callerSession, callerMessageID })
         const decision = await requestConversationHandoff(ctx, "Work", params.reason)
         if (decision) return decision
         const callerModel = await resolveConfiguredModelRef({ sessionID: callerSession.id })
@@ -1796,47 +1815,19 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           params,
           callerUserMessageID: callerMessageID,
         })
-        const workSession = await ensurePanelWorkSession({
-          id: panelCreationTargetID("wake_work", toolIdentity.toolPartID),
+        await ensurePanelWorkSession({
+          id: creationMetadata.panelCreation.target_id,
           title: params.title,
           configOverlay: await initialForwardedConversationOverlay(`${callerModel.providerID}/${callerModel.modelID}`),
           creationMetadata,
         })
-        await SessionWake.wakeWithReceipt({
-          sessionID: workSession.id,
-          messageID: Identifier.deterministic("message", `panel.wake_work\0${toolIdentity.toolPartID}\0message`),
-          textPartID: Identifier.deterministic("part", `panel.wake_work\0${toolIdentity.toolPartID}\0text`),
-          controlID: Identifier.deterministic(
-            "session_control",
-            `panel.wake_work\0${toolIdentity.toolPartID}\0control`,
-          ),
+        return wakePanelWork({
+          callerSession,
+          creation: creationMetadata.panelCreation,
           prompt: params.request,
           author: ctx.agent,
-          agent: "work",
-          surface: "right-sidebar",
-          parts: callerFileParts,
-          reason: {
-            source: "conversation.handoff",
-            callerSessionID: callerSession.id,
-            callerMessageID,
-            targetExperience: "work",
-          },
+          files: callerFileParts,
         })
-        const hydratedWorkSession = await Session.get(workSession.id)
-        await publishConversationHandoff({
-          targetSession: hydratedWorkSession,
-          callerSession,
-          callerMessageID,
-        })
-        return {
-          title: "Work started",
-          output: JSON.stringify({
-            kind: "work_wake",
-            session_id: workSession.id,
-            message: `Work accepted: \`${workSession.id}\``,
-          }),
-          metadata: {},
-        }
       }
       case "send_task_message": {
         const panelUIRequest = panelUIRequestContext(ctx)
