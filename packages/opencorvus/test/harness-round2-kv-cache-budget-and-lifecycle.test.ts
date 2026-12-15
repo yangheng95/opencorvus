@@ -349,7 +349,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     })
   }, 30_000)
 
-  test.each(["caller", "shutdown", "attached caller"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
+  test.each(["caller", "shutdown", "attached caller", "empty caller", "blank shutdown"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
     await using project = await memoryDirectory()
     const model = { providerID: "local-r2-drain", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider()
@@ -371,7 +371,9 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           try {
             await waitFor(() => provider.promptRequests()[0], 30_000)
             expect((await port.snapshot()).busy).toBe(true)
-            const reason = new Error(`Controlled ${source} cancellation`)
+            const message = `Controlled ${source} cancellation`
+            const caller = source === "caller" || source === "empty caller"
+            const reason = source === "empty caller" ? new Error() : source === "blank shutdown" ? "  " : new Error(message)
             if (source === "attached caller") {
               const attached = new AbortController()
               const secondID = Identifier.ascending("message")
@@ -394,7 +396,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
               }
               return
             }
-            if (source === "caller") controller.abort(reason)
+            if (caller) controller.abort(reason)
             else {
               gate.closeAdmission(["session_wake_loop"])
               gate.requestCancellation(["session_wake_loop"], reason)
@@ -407,14 +409,14 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
               time: { completed: expect.any(Number) },
               error: { name: "MessageAbortedError", data: { cancellation: {
                 surface: "harness-user-turn",
-                source: source === "caller" ? "runtime.prompt_owner" : "process.shutdown",
+                source: caller ? "runtime.prompt_owner" : "process.shutdown",
                 targetSessionID: session.id,
                 messageID: receipt.detail?.messageID,
-                reason: reason.message,
+                reason: source === "caller" || source === "shutdown" ? message : "The operation was aborted.",
               } } },
             })
             expect((await port.snapshot()).busy).toBe(false)
-            if (source === "caller") {
+            if (caller) {
               const next = await port.submit({
                 type: "user_turn", text: "Continue with a new input", model, wait: false,
               }, { signal: AbortSignal.timeout(30_000) })

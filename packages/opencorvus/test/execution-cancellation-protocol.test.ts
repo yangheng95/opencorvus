@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import {
+  cancellationReasonText,
   createExecutionCancellationOrigin,
   ExecutionCancellationError,
   isExecutionCancellationError,
@@ -7,6 +8,17 @@ import {
 import { TaskCancellationOrigin } from "@/engine/cancellation-origin"
 import { SessionWake } from "@/session/wake"
 import { projectedAdapterError } from "@/orchestrator/projected-adapter-error"
+
+test("untyped abort reasons produce a usable cancellation receipt", () => {
+  const reasons = [new Error("  caller stopped  "), "  ", new Error(), 0, Object.create(null)]
+  const receipts = reasons.map(reason => createExecutionCancellationOrigin({
+    actor: "orchestrator", source: "dispatch.preparation", surface: "orchestrator",
+    reason: cancellationReasonText(AbortSignal.abort(reason).reason),
+  }))
+  expect(receipts.map(receipt => receipt.reason)).toEqual([
+    "caller stopped", "The operation was aborted.", "The operation was aborted.", "0", "The operation was aborted.",
+  ])
+})
 
 test("preserves the exact projected adapter cancellation and wraps ordinary execution errors", () => {
   const cancellation = new ExecutionCancellationError({

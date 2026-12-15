@@ -484,6 +484,8 @@ async function executeProductionWorkloadDispatch(input: {
   task: Awaited<ReturnType<typeof createTaskFixture>>
   selectedGoalIDs: string[]
   briefs: WorkloadBrief[]
+  signal?: AbortSignal
+  onObserve?: (sessionID: string) => void
 }) {
   const analyzeSpy = spyOn(GoalWorkloadAnalystAgent, "analyze").mockImplementation(async (analysisInput) =>
     createCompletedWorkloadAgentTurn({
@@ -514,6 +516,7 @@ async function executeProductionWorkloadDispatch(input: {
     ) as Record<AgentDispatchAdapterID, DispatchAdapterExecutors[AgentDispatchAdapterID]>
     const dispatchTool = createDispatchAgentTool({
       taskID: input.task.taskID,
+      signal: input.signal,
       projectedAgents: [projectedWorkloadAgent, projectedIntegrityAgent],
       executors,
       runDetached: async (run) => run(),
@@ -578,7 +581,9 @@ async function executeProductionWorkloadDispatch(input: {
           adapterInput,
           newSessionID: childSessionID,
           signal: new AbortController().signal,
-          observeSession() {},
+          observeSession(sessionID) {
+            input.onObserve?.(sessionID)
+          },
           commitSession(sessionID: string) {
             if (sessionID !== childSessionID) throw new Error("Goal workload dispatch Session identity drift")
             commitDispatchLineageSession(claim.lineage, admission)
@@ -874,6 +879,36 @@ describe("Goal Workload coverage contract", () => {
       await removeManagedDirectoryTree(barrier)
     }
   }, 240_000)
+
+  test("dispatch preserves a caller abort while the observed child is still preparing", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const task = await createTaskFixture("Cancel the observed workload child")
+      const goalIDs = [Identifier.ascending("goal")]
+      persistGoalGraph({ taskID: task.taskID, goalIDs, now: task.now + 1 })
+      const controller = new AbortController()
+      const adapterError = new Error("Adapter released the preparing child")
+      let childID: string | undefined
+      const outcome = await executeProductionWorkloadDispatch({
+        task, selectedGoalIDs: goalIDs, briefs: goalIDs.map(brief), signal: controller.signal,
+        onObserve(sessionID) {
+          childID = sessionID
+          controller.abort(new Error())
+          throw adapterError
+        },
+      }).catch(error => error)
+      if (!childID) throw new Error("Expected the adapter to create a child Session")
+      expect(await Session.get(childID)).toMatchObject({ parentID: task.root.id, kind: "goal-workload-analyst" })
+      expect(outcome).toMatchObject({
+        name: "ExecutionCancellationError", sessionID: childID, message: "The operation was aborted.",
+        origin: {
+          source: "dispatch.preparation", taskID: task.taskID, targetSessionID: childID,
+          reason: "The operation was aborted.",
+        },
+      })
+      expect(outcome.cause).toBe(adapterError)
+    } })
+  }, 60_000)
 
   for (const candidate of [
     { label: "incomplete", submitted: 1, expectedKind: "domain_incomplete" },

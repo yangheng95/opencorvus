@@ -5,6 +5,7 @@ import { Message } from "../message"
 import { SessionStatus } from "../status"
 import {
   ExecutionCancellationError,
+  cancellationReasonText,
   createExecutionCancellationOrigin,
   isExecutionCancellationError,
   type ExecutionCancellationOrigin,
@@ -1039,7 +1040,7 @@ export namespace SessionPromptState {
       return createExecutionCancellationOrigin({
         actor: "runtime", source, surface: input.surface, targetSessionID: sessionID,
         messageID: input.messageID,
-        reason: reason instanceof Error ? reason.message : String(reason),
+        reason: cancellationReasonText(reason),
       })
     }
     function cancelOwner(reason: unknown) {

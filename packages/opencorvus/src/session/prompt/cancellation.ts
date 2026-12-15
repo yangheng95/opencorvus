@@ -62,6 +62,16 @@ export const ExecutionCancellationOrigin = z
 
 export type ExecutionCancellationOrigin = z.infer<typeof ExecutionCancellationOrigin>
 
+/** An untyped abort reason need not supply text. Keep arbitrary objects out of the durable receipt. */
+export function cancellationReasonText(reason: unknown): string {
+  const value = reason instanceof Error || reason instanceof DOMException ? reason.message : reason
+  if (value != null && typeof value !== "object" && typeof value !== "function") {
+    const text = String(value).trim()
+    if (text) return text
+  }
+  return "The operation was aborted."
+}
+
 export function createExecutionCancellationOrigin(
   input: Omit<ExecutionCancellationOrigin, "requestID"> & { requestID?: string },
 ): ExecutionCancellationOrigin {

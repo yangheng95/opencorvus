@@ -11,6 +11,7 @@ import {
 } from "./dispatch-adapter-execution-context"
 import {
   ExecutionCancellationError,
+  cancellationReasonText,
   createExecutionCancellationOrigin,
   isExecutionCancellationError,
   isTaskWideCancellationReason,
@@ -1195,13 +1196,13 @@ export function createDispatchAgentTool(input: {
                     source: "dispatch.preparation",
                     surface: "orchestrator",
                     ...(dispatchID ? { requestID: dispatchID } : {}),
-                    reason: error instanceof Error ? error.message : String(error),
+                    reason: cancellationReasonText(input.signal.reason),
                     targetSessionID: childSessionID,
                     taskID: input.taskID,
                   })
               throw new ExecutionCancellationError({
                 source: "session_prompt",
-                message: error instanceof Error ? error.message : String(error),
+                message: origin.reason,
                 sessionID: childSessionID,
                 origin,
                 cause: error,
