@@ -6,6 +6,7 @@ import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { FileTime } from "@/file/time"
 import type { Provider } from "@/provider/provider"
 import { AttachmentRoutes } from "@/server/routes/attachment"
 import { Session } from "@/session"
@@ -43,6 +44,61 @@ async function context(task = false): Promise<Tool.Context> {
 function reference(result: Awaited<ReturnType<Awaited<ReturnType<typeof ReadTool.init>>["execute"]>>) {
   return result.metadata.source as AttachmentStore.Reference
 }
+
+for (const task of [false, true]) {
+  test(`a ${task ? "Task" : "conversation"} read verifies the full attachment before delivering a page or snapshot`, async () => {
+    await using project = await memoryProject("read-integrity-" + task)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const reader = await ReadTool.init(), ctx = await context(task)
+      const projectID = Instance.project.id
+      const prefix = "first line\n" + "x".repeat(80_000) + "\n"
+      const bytes = Buffer.from(prefix + "confirmed")
+      const file = await AttachmentStore.write(projectID, bytes, "text/plain", "original.txt")
+      const { name } = AttachmentStore.nameFromUrl(file.url)!
+      const absolute = AttachmentStore.resolveAbsolute(projectID, name)!
+      const first = await reader.execute({ filePath: file.url, limit: 1 }, ctx)
+      expect(first.metadata).toMatchObject({ preview: "first line", truncated: true, totalLines: 3 })
+      const initial = FileTime.get(ctx.sessionID, absolute)
+      expect(first.metadata).toMatchObject({ revisions: [initial] })
+
+      const local = path.join(project.path, "earlier.txt")
+      await fs.writeFile(local, "first observation")
+      const earlier = await reader.execute({ filePath: local }, ctx)
+      await fs.writeFile(local, "later observation")
+      await fs.writeFile(absolute, prefix + "corrupted")
+      const error = `attachment blob digest does not match canonical metadata: ${file.url}`
+      await expect(reader.execute({ filePath: file.url, limit: 1 }, ctx)).rejects.toThrow(error)
+      await expect(reader.execute({ filePath: absolute, asAttachment: true }, ctx)).rejects.toThrow(error)
+      await expect(reader.execute({ files: [local, { filePath: `attachment:${name}`, limit: 1 }] }, ctx))
+        .rejects.toThrow(error)
+      expect(FileTime.get(ctx.sessionID, absolute)).toBe(initial)
+      expect(earlier.metadata).toMatchObject({ revisions: [FileTime.get(ctx.sessionID, local)] })
+      await fs.writeFile(absolute, "short")
+      await expect(reader.execute({ filePath: file.url }, ctx))
+        .rejects.toThrow(`attachment blob does not match canonical metadata: ${file.url}`)
+      await AttachmentStore.write(projectID, bytes, file.mime, file.filename)
+      expect(reference(await reader.execute({ filePath: file.url, asAttachment: true }, ctx))).toEqual(file)
+      const restored = await reader.execute({ files: [local, { filePath: file.url, offset: 3 }] }, ctx)
+      expect(restored.output).toContain("3: confirmed")
+      expect(restored.metadata).toMatchObject({ revisions: [FileTime.get(ctx.sessionID, local), initial] })
+    } })
+  }, 30_000)
+}
+
+test("an attachment locator identifies a file even when its path has become a directory", async () => {
+  await using project = await memoryProject("attachment-directory")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const file = await AttachmentStore.write(Instance.project.id, Buffer.from("letter"), "text/plain", "letter.txt")
+    const { projectID, name } = AttachmentStore.nameFromUrl(file.url)!
+    const absolute = AttachmentStore.resolveAbsolute(projectID, name)!
+    await fs.rename(absolute, absolute + ".preserved")
+    await fs.mkdir(absolute)
+    const reader = await ReadTool.init(), ctx = await context()
+    const error = `attachment ${projectID}/${name} is not a file`
+    await expect(reader.execute({ filePath: file.url }, ctx)).rejects.toThrow(error)
+    await expect(reader.execute({ files: [file.url] }, ctx)).rejects.toThrow(error)
+  } })
+})
 
 test("an explicit renamed snapshot supplies its own named download action", async () => {
   await using project = await memoryProject("named-file-snapshot")

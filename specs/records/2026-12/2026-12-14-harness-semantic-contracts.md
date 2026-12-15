@@ -1142,3 +1142,12 @@
 - 复审补充。全仓检索 entry.region、source.region、rendered_design_source、reference.png，派生图片沿用来源名称作为区域，但实际附件名称追加 .reference.png。若直接把 region 作为所有附件名，图片会被标为来源 HTML。把已有生成名称算法与清单投影共用，保留原 region、双向关联、原件及既有存储格式。新增后端纯数据合同验收，不运行或新增界面自动化。
 - 复测原探针。创建及并发追加的 Task 与消息均保留 note.txt、note.md 两个地址和媒体，两条任务绑定查询均为 true。首次存储名 published.txt 保持不变，设计绑定正确读取 note.txt，Text/Plain; charset=utf-8 归入 markdown 且原名、原媒体声明传到下游。另用生产适配器和实际 Task、消息、存储、设计清单核验同长受损原件被拒绝，修复后提供 palette.txt 给分析入口。工作者结果由后端受控参与者生成，未运行真实外部设计模型或网页渲染。派生名称在数据层验证。
 - 任务原子性、原件与设计投影 12 项 41 断言，聊天、Mission、交接、提示选择 9 项 54 断言，跨进程任务并发写入 3 项 93 断言。共 24 项 188 断言通过。类型、文档、架构、控制租约及迁移检查通过。生产 6 文件净减 99 行。没有对旧消息推断意图、补录旧清单或合并历史用户选择。
+
+## 第一百三十八轮 Recall 与计划：通用 read 从实际读取字节确认原件
+
+- 延续用户持续目标，上一轮为有效进展。开始时本地和远端 main 同为 3ea78beac。保留 171 项删除及并行预览、文档和属性文件改动。未委托。复读本记录 Recall、第 134、136、137 轮，02-data、04-extensions、05-config、sol-loop-reliability、8530fe253、c8cbd9470、bf625be35、4a36ad3e8，以及原件、权限、FileTime、混合批量、工具错误、文本分页和执行目录测试。全仓查 readAttachmentReference、readSnapshot、readObservedTextPage、readTextFilePage、contentRevision、resolveAttachmentPath、resolveReadLocator、AttachmentStore 的原件校验、extensionFor、目录解析、permission/invocation、assertExternalDirectory、isSessionOwnedToolOutputTarget、Task 执行文件适配器和脚本调用路径。目标文件清洁。
+- 在隔离项目以真实 Session 和索引附件运行 ReadTool。note.md 与 photo.png 的用户显示名为 budget.txt 与 figure.dat。单读和批读都退回首发名。把 19 字节的 accepted/confirmed 改成 19 字节的 accepted/corrupted，重开数据库，真实文本回执出现 corrupted，仅第一页及混合批次也成功。显式快照生成了另一个地址，前述文本读取将最后交付的编辑版本替换为受损版本。
+- 旧实现先读原件元数据，文本仅计算包含物理路径的编辑版本，二进制又将文件从磁盘当成新上传。两者都没有将实际读取的完整内容同原件摘要核对。快照重新按扩展名生成地址，又迫使标题丢弃与原始后缀不同的会话别名。前轮修复的直接模型投影和构建暂存已核验，但该工具单独走执行文件能力。批读与单读各自解析、授权和取文件状态，祖先路径解析还在 external-directory 重复实现。
+- 计划让存储层同一原件校验支持流式块和整份缓冲区，复用文本现有完整遍历及 Task 文件代理返回的原字节，在生成回执和登记编辑版本之前核验大小与完整摘要。保持正文分页和原媒体解码、权限、Task 原生及隔离执行、单项外部授权和批量工作区限制。同项目使用核验后的原引用，按会话上传名展示；普通文件、明确允许的跨项目输入及图片裁剪仍经原件写入器发布。整合重复解析与授权调用，保留混合缺件及错误契约。后端验证有效别名、同长损坏、末页与批次、文件夹伪装、截取和权限，并运行本地真实流式工具回放。无用户界面、存储版本、历史记录修补、凭据或发布变更。
+- 原探针修正后用户别名为 budget.txt 和 figure.dat，保持同一规范资源及首发。普通、限行、显式快照和混合批次均返回原件摘要错误，最后有效编辑版本保持。真实本地流式模型两次独立运行，均为 session-prompt-owner-model，均两次请求、21 个工具、stop。正常回执 completed、标题本次读数.md，后续请求有首行原文；另一次在首个请求到达时替换末行，工具持久化 error，后续请求得到摘要错误。
+- 回归补充 read-file-snapshot 的普通及原生 Task 真实文件、跨多个块的页外损坏和目录占位，permission-two-mode 通过权限系统实际授权匿名临时项目复制，保持原始字节、名称和执行项目归属。6 文件 68 项 585 断言和权限、脚本与会话归属 11 项 60 断言通过，覆盖裁剪前核验及恢复后的原裁剪结果。类型、文档、架构、控制租约和迁移通过。生产净减 30 行。未运行外部模型或实际容器执行器，隔离边界错误已通过后端合同复测。

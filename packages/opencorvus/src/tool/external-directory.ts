@@ -31,7 +31,7 @@ function isMissingPathError(error: unknown): error is NodeJS.ErrnoException {
   return code === "ENOENT" || code === "ENOTDIR"
 }
 
-async function resolveThroughExistingAncestor(target: string): Promise<string> {
+export async function resolveThroughExistingAncestor(target: string): Promise<string> {
   let current = path.resolve(target)
   const missingSegments: string[] = []
   while (true) {

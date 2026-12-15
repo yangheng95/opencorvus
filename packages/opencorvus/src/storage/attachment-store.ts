@@ -136,7 +136,7 @@ async function withAttachmentPairLock<T>(abs: string, operation: () => Promise<T
 }
 
 export namespace AttachmentStore {
-  export function extensionFor(mime: string, filename?: string): string {
+  function extensionFor(mime: string, filename?: string): string {
     if (filename) {
       const raw = path.extname(filename).replace(/^\./, "").toLowerCase()
       if (SAFE_EXTENSION_RE.test(raw)) return raw
@@ -554,6 +554,26 @@ export namespace AttachmentStore {
     return await withAttachmentPairLock(abs, () => readReferenceUnlocked(projectID, name, abs))
   }
 
+  /** Check the bytes actually supplied by the authorized reader, including streamed text pages. */
+  export function createContentVerifier(reference: Reference) {
+    const hash = crypto.createHash("sha256")
+    let size = 0
+    function update(chunk: Uint8Array) {
+      hash.update(chunk)
+      size += chunk.byteLength
+    }
+    return {
+      update,
+      finish(bytes?: Uint8Array) {
+        if (bytes) update(bytes)
+        if (size !== reference.size) throw new Error(`attachment blob does not match canonical metadata: ${reference.url}`)
+        if (hash.digest("hex") !== reference.sha) {
+          throw new Error(`attachment blob digest does not match canonical metadata: ${reference.url}`)
+        }
+      },
+    }
+  }
+
   /**
    * Resolve and validate a caller-carried canonical attachment reference.
    * URL ownership, metadata, and the underlying blob must all agree before a
@@ -593,10 +613,7 @@ export namespace AttachmentStore {
       } finally {
         await handle.close()
       }
-      const digest = crypto.createHash("sha256").update(bytes).digest("hex")
-      if (digest !== reference.sha) {
-        throw new Error(`attachment blob digest does not match canonical metadata: ${input.url}`)
-      }
+      createContentVerifier(reference).finish(bytes)
       if (input.mime !== undefined && input.mime !== reference.mime) {
         throw new Error(`attachment MIME does not match canonical metadata: ${input.url}`)
       }

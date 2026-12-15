@@ -279,6 +279,16 @@ test("image region reads use the oriented original and return ordered, independe
       filePath: source.url, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 500, zoom: 1000 },
     }, ctx)
     expect(capped.metadata).toMatchObject({ imageRegion: { outputWidth: 1024, outputHeight: 1024 } })
+
+    const replacement = Buffer.from(bytes)
+    replacement[0] = 0
+    const blob = AttachmentStore.resolveAbsolute(projectID, path.basename(source.url))!
+    await fs.writeFile(blob, replacement)
+    const mismatch = `attachment blob digest does not match canonical metadata: ${source.url}`
+    await expect(reader.execute({ filePath: source.url, imageRegion }, ctx)).rejects.toThrow(mismatch)
+    await expect(reader.execute({ files: [source.url] }, ctx)).rejects.toThrow(mismatch)
+    await AttachmentStore.write(projectID, bytes, source.mime, source.filename)
+    expect((await reader.execute({ filePath: source.url, imageRegion }, ctx)).attachments).toEqual(detail.attachments)
   } })
 }, 30_000)
 
@@ -402,6 +412,18 @@ test("read preserves the upload name for each source while identical bytes retai
     expect(await AttachmentStore.readVerifiedReference({
       projectID: Instance.project.id, url: image.url, mime: image.mime,
     })).toEqual({ reference: image, bytes })
+    const relabeled = { ...image, filename: "本次图表.dat" }
+    const costs = { ...sheet, filename: "成本.txt" }
+    ctx.messages.push(upload(relabeled, costs))
+    const alias = await reader.execute({ filePath: relabeled.url, asAttachment: true }, ctx)
+    expect(alias.metadata.source).toEqual(relabeled)
+    const link = new URL(alias.metadata.downloadUrl as string, "http://localhost")
+    expect([link.pathname, link.searchParams.get("download")]).toEqual([image.url, relabeled.filename])
+    const mixed = await reader.execute({ files: [costs.url, relabeled.url] }, ctx)
+    expect(mixed.sources?.map(item => item.title)).toEqual([costs.filename, relabeled.filename])
+    expect(mixed.attachments).toMatchObject([{ url: image.url, filename: relabeled.filename, mime: image.mime }])
+    expect(mixed.metadata).toMatchObject({ snapshots: [{ index: 1, source: relabeled }] })
+    expect(await AttachmentStore.requireReference({ projectID: Instance.project.id, url: image.url })).toEqual(image)
     const other = await context()
     other.messages = ctx.messages
     expect((await reader.execute({ filePath: image.url }, other)).title).toBe(image.filename!)

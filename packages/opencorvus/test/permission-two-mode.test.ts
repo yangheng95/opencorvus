@@ -441,16 +441,36 @@ describe("two-mode permission authority", () => {
     await Instance.provide({
       directory: peer.path,
       fn: async () => {
-        const approval = await permissionDescriptor({
-          providerKind: "builtin", providerID: "builtin", toolName: "read", args: { filePath: ref.url },
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const session = await Session.create({ kind: "assistant", title: "Authorized copy" })
+        const reader = await ReadTool.init()
+        const executionAuthority = await conversationAuthority(session.id)
+        const args = { filePath: ref.url, asAttachment: true }
+        const call = invocation(session.id, "read-foreign-original", args)
+        const abort = AbortSignal.timeout(10_000)
+        const pending = await nextRequest(() => PermissionAuthority.authorizeAndExecute(
+          { ...call, toolName: "read" },
+          () => reader.execute(args, {
+            sessionID: session.id, messageID: call.messageID, callID: call.toolCallID, agent: "coding",
+            abort, messages: [], metadata() {}, executionAuthority, executionSurface: Tool.executionSurface(["read"], []),
+          }),
+          abort,
+        ))
+        await PermissionAuthority.reply({
+          requestID: pending.request.id, decision: "allow_once", actorID: "test-operator", autoReply: false,
         })
-        expect(approval).toMatchObject({
+        const outcome = await pending.execution
+        expect(pending.request).toMatchObject({
           effectClass: "read_local",
           scope: {
             resource: { scope_type: "filesystem", paths: [target] },
             grant_pattern: { kind: "filesystem_path", operation: "read", paths: [target] },
           },
         })
+        const url = `/attachment/${session.projectID}/${location.name}`
+        expect(outcome).toMatchObject({ metadata: { source: { ...ref, url } } })
+        expect(await AttachmentStore.readVerifiedReference({ projectID: session.projectID, url }))
+          .toEqual({ reference: { ...ref, url }, bytes: Buffer.from("design notes") })
       },
     })
     await Instance.provide({

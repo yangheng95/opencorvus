@@ -3,14 +3,13 @@ import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
 import * as nativeFs from "node:fs/promises"
-import { realpath } from "node:fs/promises"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
-import { contentRevision, createContentRevisionHasher } from "../file/content-revision"
+import { createContentRevisionHasher } from "../file/content-revision"
 import { File } from "../file"
 import DESCRIPTION from "./read.txt"
 import { Instance } from "../project/instance"
-import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "./external-directory"
+import { assertExternalDirectory, isSessionOwnedToolOutputTarget, resolveThroughExistingAncestor } from "./external-directory"
 import type { Message } from "../session/message"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
@@ -65,40 +64,31 @@ async function readObservedTextPage(input: {
   ctx: Tool.Context
   files: ReturnType<typeof executionFiles>
   filepath: string
+  streamText: boolean
+  original?: AttachmentStore.Reference
   offset?: number
   column?: number
   limit: number
   maxBytes?: number
-  mime?: string
 }): Promise<{ page: TextFilePage; revision: string }> {
-  const authority = Tool.requireExecutionAuthority(input.ctx)
-  const ownedToolOutput = authority.kind === "task" && (await isSessionOwnedToolOutputTarget(input.ctx, input.filepath))
-  if (authority.kind !== "task" || ownedToolOutput) {
-    const hasher = createContentRevisionHasher(FileTime.revisionKey(input.filepath))
-    const page = await readTextFilePage(input.filepath, {
-      offset: input.offset,
-      column: input.column,
-      limit: input.limit,
-      maxBytes: input.maxBytes,
-      mime: input.mime,
-      signal: input.ctx.abort,
-      onBytes: (chunk) => hasher.update(chunk),
-    })
-    return { page, revision: hasher.digest() }
+  const { ctx, files, filepath, streamText, original, ...window } = input
+  const verifier = original && AttachmentStore.createContentVerifier(original)
+  const hasher = createContentRevisionHasher(FileTime.revisionKey(filepath))
+  function observe(chunk: Uint8Array) {
+    hasher.update(chunk)
+    verifier?.update(chunk)
   }
-  const bytes = await input.files.readFile(input.filepath)
-  const page = readTextFilePageContent(
-    bytes,
-    {
-      offset: input.offset,
-      column: input.column,
-      limit: input.limit,
-      maxBytes: input.maxBytes,
-    },
-    input.filepath,
-    input.mime,
-  )
-  return { page, revision: contentRevision(FileTime.revisionKey(input.filepath), bytes) }
+  let page: TextFilePage
+  if (streamText) {
+    page = await readTextFilePage(filepath, { ...window, mime: original?.mime, signal: ctx.abort, onBytes: observe })
+  } else {
+    const bytes = await files.readFile(filepath)
+    ctx.abort.throwIfAborted()
+    observe(bytes)
+    page = readTextFilePageContent(bytes, window, filepath, original?.mime)
+  }
+  verifier?.finish()
+  return { page, revision: hasher.digest() }
 }
 
 /**
@@ -177,45 +167,49 @@ const ReadToolParameters = z.object({
   limit: z.coerce.number().int().min(1).describe("Max lines/entries, default 2000 (`filePath` only)").optional(),
 })
 
-async function resolveThroughAncestorRealpath(target: string): Promise<string> {
-  let current = path.resolve(target)
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      return path.resolve(await realpath(current), ...missingSegments)
-    } catch (error) {
-      const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
-      if (code !== "ENOENT" && code !== "ENOTDIR") throw error
-      const parent = path.dirname(current)
-      if (parent === current) throw error
-      missingSegments.unshift(path.basename(current))
-      current = parent
+async function resolveReadTarget(
+  ctx: Tool.Context,
+  raw: string,
+  adapter: ReturnType<typeof executionFiles>,
+  batch: boolean,
+) {
+  const location = resolveAttachmentPath(raw)
+  if (batch && location && location.projectID !== Instance.project.id) {
+    throw new Error(`Batch 'files' read cannot access cross-project attachment ${raw}. Use single 'filePath'.`)
+  }
+  const filepath = location?.path ?? (path.isAbsolute(raw) ? raw : path.resolve(Instance.directory, raw))
+  const owned = await isSessionOwnedToolOutputTarget(ctx, filepath)
+  if (batch && !owned) {
+    const [directory, worktree, target] = await Promise.all([
+      resolveThroughExistingAncestor(Instance.directory),
+      resolveThroughExistingAncestor(Instance.worktree),
+      resolveThroughExistingAncestor(filepath),
+    ])
+    if (!Filesystem.contains(directory, target) && !Filesystem.contains(worktree, target)) {
+      throw new Error(
+        `Batch 'files' read is restricted to paths within the current project workspace (${filepath}). Use single 'filePath' to request an external read through permission authorization.`,
+      )
     }
   }
-}
-
-async function assertBatchWorkspaceContained(ctx: Tool.Context, filepath: string): Promise<void> {
-  const [canonicalDir, canonicalWorktree, canonicalTarget] = await Promise.all([
-    resolveThroughAncestorRealpath(Instance.directory),
-    resolveThroughAncestorRealpath(Instance.worktree),
-    resolveThroughAncestorRealpath(filepath),
-  ])
-  if (Filesystem.contains(canonicalDir, canonicalTarget) || Filesystem.contains(canonicalWorktree, canonicalTarget)) {
-    return
+  await assertExternalDirectory(ctx, filepath)
+  const files = owned ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : adapter
+  const stat = await taskFileStatOrMissing(() => files.stat(filepath))
+  if (batch && !stat && (location || owned)) {
+    throw new File.EntryNotFoundError({ path: filepath, message: `File not found: ${filepath}` })
   }
-  if (await isSessionOwnedToolOutputTarget(ctx, filepath)) {
-    return
+  if (location && stat && !stat.isFile()) {
+    throw new Error(`attachment ${location.projectID}/${location.name} is not a file`)
   }
-  throw new Error(
-    `Batch 'files' read is restricted to paths within the current project workspace (${filepath}). Use single 'filePath' to request an external read through permission authorization.`,
-  )
+  const original = stat && location ? await readAttachmentReference(ctx, location) : undefined
+  const title = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.relative(Instance.worktree, filepath)
+  const streamText = owned || Tool.requireExecutionAuthority(ctx).kind !== "task"
+  return { filepath, files, stat, original, title, streamText }
 }
 
 // A blob is shared by byte identity. The name for a particular read belongs
 // to the latest matching upload in this conversation. A path alone cannot
 // distinguish two names for the same blob in one message.
-async function readAttachmentReference(ctx: Tool.Context, location: ReturnType<typeof resolveAttachmentPath>) {
-  if (!location) return
+async function readAttachmentReference(ctx: Tool.Context, location: NonNullable<ReturnType<typeof resolveAttachmentPath>>) {
   const stored = await AttachmentStore.readReference(location.projectID, location.name)
   for (let i = ctx.messages.length - 1; i >= 0; i--) {
     const { info, parts } = ctx.messages[i]!
@@ -227,9 +221,6 @@ async function readAttachmentReference(ctx: Tool.Context, location: ReturnType<t
       filename = part.filename
     }
     if (!filename) continue
-    // Re-publishing a snapshot must address the same original, even if a
-    // supplied display name has a different extension.
-    if (AttachmentStore.extensionFor(stored.mime, filename) !== path.extname(location.name).slice(1)) return stored
     return { ...stored, filename }
   }
   return stored
@@ -313,12 +304,12 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const bytes = await files.readFile(filepath)
   if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
   ctx.abort.throwIfAborted()
-  const source = await AttachmentStore.write(
-    Tool.requireExecutionAuthority(ctx).projectID,
-    bytes,
-    mime,
-    original ? (original.filename ?? AttachmentStore.displayFilename(original)) : path.basename(filepath),
-  )
+  const projectID = Tool.requireExecutionAuthority(ctx).projectID
+  if (original) AttachmentStore.createContentVerifier(original).finish(bytes)
+  const filename = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.basename(filepath)
+  const source = original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
+    ? { ...original, filename }
+    : await AttachmentStore.write(projectID, bytes, mime, filename)
   if (input.imageRegion) return readImageRegion(ctx, source, bytes, input.imageRegion)
   if (!office && !asAttachment) {
     const preview = `${isImage ? "Image" : "PDF"} read successfully`
@@ -390,31 +381,9 @@ export const ReadTool = Tool.define("read", {
       for (let idx = 0; idx < entries.length; idx++) {
         ctx.abort.throwIfAborted()
         const entry = entries[idx]!
-        let filepath = entry.filePath
-        const viaAttachment = resolveAttachmentPath(filepath)
-        if (viaAttachment !== undefined) {
-          if (viaAttachment.projectID !== Instance.project.id) {
-            throw new Error(
-              `Batch 'files' read cannot access cross-project attachment ${entry.filePath}. Use single 'filePath'.`,
-            )
-          }
-          filepath = viaAttachment.path
-        } else if (!path.isAbsolute(filepath)) {
-          filepath = path.resolve(Instance.directory, filepath)
-        }
-        await assertBatchWorkspaceContained(ctx, filepath)
-        await assertExternalDirectory(ctx, filepath)
-        const ownedToolOutput = await isSessionOwnedToolOutputTarget(ctx, filepath)
-        const entryFiles = ownedToolOutput
-          ? (nativeFs as unknown as ReturnType<typeof executionFiles>)
-          : fsAdapter
-        const stat = await taskFileStatOrMissing(() => entryFiles.stat(filepath))
+        const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText } =
+          await resolveReadTarget(ctx, entry.filePath, fsAdapter, true)
         if (!stat) {
-          // A missing workspace entry is an observation. A missing stored
-          // original or tool output is a failure to retrieve evidence.
-          if (viaAttachment || ownedToolOutput) {
-            throw new File.EntryNotFoundError({ path: filepath, message: `File not found: ${filepath}` })
-          }
           missing.push({ index: idx, path: filepath })
           const block = `<path>${filepath}</path>\n<type>missing</type>\nRead item ${idx + 1}: File not found.`
           sections.push(block)
@@ -427,10 +396,6 @@ export const ReadTool = Tool.define("read", {
         const entryMaxBytes = Math.max(1024, Math.floor(remainingBytes / remainingCount))
         const entryLineBudget = Math.max(20, Math.floor(remainingLines / remainingCount))
         const effectiveLimit = entry.limit !== undefined ? Math.min(entry.limit, entryLineBudget) : entryLineBudget
-        const original = await readAttachmentReference(ctx, viaAttachment)
-        const entryTitle = original
-          ? (original.filename ?? AttachmentStore.displayFilename(original))
-          : path.relative(Instance.worktree, filepath)
         if (idx === 0) firstTitle = entryTitle
 
         if (stat.isDirectory()) {
@@ -467,7 +432,7 @@ export const ReadTool = Tool.define("read", {
           previewParts.push(`${entryTitle} (${snapshot.source.mime})`)
           sources.push(fileSource({
             path: filepath, title: entryTitle, provider: "opencorvus-read",
-            ...(viaAttachment ? { origin: "attachment" as const } : {}),
+            ...(original ? { origin: "attachment" as const } : {}),
           }))
           continue
         }
@@ -479,7 +444,8 @@ export const ReadTool = Tool.define("read", {
           column: entry.column,
           limit: effectiveLimit,
           maxBytes: entryMaxBytes,
-          mime: original?.mime,
+          original,
+          streamText,
         })
         if (page.truncated || (entry.limit !== undefined && effectiveLimit < entry.limit && page.lastReadLine < page.totalLines)) {
           anyTruncated = true
@@ -498,7 +464,7 @@ export const ReadTool = Tool.define("read", {
             path: filepath,
             title: entryTitle,
             provider: "opencorvus-read",
-            ...(viaAttachment ? { origin: "attachment" as const } : {}),
+            ...(original ? { origin: "attachment" as const } : {}),
             ...(citedReadRange(page) ?? {}),
             snippet,
           }),
@@ -541,20 +507,8 @@ export const ReadTool = Tool.define("read", {
     }
 
     checkImageRegion(params)
-    let filepath = params.filePath!
-    const viaAttachment = resolveAttachmentPath(filepath)
-    if (viaAttachment !== undefined) {
-      filepath = viaAttachment.path
-    } else if (!path.isAbsolute(filepath)) {
-      filepath = path.resolve(Instance.directory, filepath)
-    }
-    let title = path.relative(Instance.worktree, filepath)
-
-    const ownedToolOutput = await isSessionOwnedToolOutputTarget(ctx, filepath)
-    const files = ownedToolOutput ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : executionFiles(ctx)
-    await assertExternalDirectory(ctx, filepath)
-    const stat = await taskFileStatOrMissing(() => files.stat(filepath))
-
+    const { filepath, files, stat, original, title, streamText } =
+      await resolveReadTarget(ctx, params.filePath!, executionFiles(ctx), false)
     if (!stat) {
       const dir = path.dirname(filepath)
       const base = path.basename(filepath)
@@ -605,13 +559,11 @@ export const ReadTool = Tool.define("read", {
       }
     }
 
-    const original = await readAttachmentReference(ctx, viaAttachment)
-    if (original) title = original.filename ?? AttachmentStore.displayFilename(original)
     const source = {
       path: filepath,
       title,
       provider: "opencorvus-read",
-      ...(viaAttachment ? { origin: "attachment" as const } : {}),
+      ...(original ? { origin: "attachment" as const } : {}),
     }
     const snapshot = await readSnapshot(ctx, {
       files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment, imageRegion: params.imageRegion,
@@ -638,7 +590,8 @@ export const ReadTool = Tool.define("read", {
       offset: params.offset,
       column: params.column,
       limit: params.limit ?? DEFAULT_READ_LIMIT,
-      mime: original?.mime,
+      original,
+      streamText,
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
