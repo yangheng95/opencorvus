@@ -1,12 +1,6 @@
 import * as fs from "fs/promises"
 import path from "path"
-import { spawnSync } from "node:child_process"
-import {
-  createManagedTemporaryDirectory,
-  createManagedTemporaryDirectorySync,
-  removeManagedDirectoryTree,
-  removeManagedDirectoryTreeSync,
-} from "@opencorvus-ai/util/runtime-directories"
+import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import type { Config } from "../../src/config/config"
 
 // Strip null bytes from paths (defensive fix for CI environment issues)
@@ -25,39 +19,40 @@ type TmpDirOptions<T> = {
   dispose?: (dir: string) => Promise<T>
 }
 
-function runFixtureGit(cwd: string, args: string[]) {
-  const result = spawnSync("git", ["-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args], {
-    cwd,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 60_000,
-  })
-  if (result.error) throw result.error
-  if (result.status !== 0) {
-    const stderr = result.stderr.toString().trim()
-    const stdout = result.stdout.toString().trim()
-    throw new Error(`git ${args.join(" ")} failed${stderr || stdout ? `: ${stderr || stdout}` : ""}`)
+export async function runFixtureGit(cwd: string, args: string[]) {
+  const { hostGit } = await import("../../src/util/git")
+  const result = await hostGit(args, { cwd, timeoutProfile: "default" })
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim() || `git ${args.join(" ")} failed`)
+  return result.text().trim()
+}
+
+type GitTemplate = "unborn" | "committed"
+const gitTemplates = new Map<GitTemplate, Promise<string>>()
+
+async function createGitTemplate(kind: GitTemplate) {
+  // The preload or its outer runner retires the entire process root after all fixtures have settled.
+  const root = await createManagedTemporaryDirectory(testFixtureRoot(), "git-template-")
+  await runFixtureGit(root, ["init"])
+  const git = path.join(root, ".git")
+  // Only configure this private, freshly initialized repository. Preserve Git's defaults and hook templates.
+  const identity = "\n[user]\n\tname = OpenCorvus Test\n\temail = opencorvus-test@example.invalid\n"
+  const settings = "[commit]\n\tgpgsign = false\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
+  await fs.appendFile(path.join(git, "config"), identity + (kind === "committed" ? settings : ""))
+  if (kind === "committed") await runFixtureGit(root, ["commit", "--allow-empty", "-m", "root commit"])
+  return git
+}
+
+export async function copyFixtureGit(directory: string, kind: GitTemplate) {
+  let template = gitTemplates.get(kind)
+  if (!template) {
+    template = createGitTemplate(kind).catch((error) => {
+      gitTemplates.delete(kind)
+      throw error
+    })
+    gitTemplates.set(kind, template)
   }
+  await fs.cp(await template, path.join(directory, ".git"), { recursive: true })
 }
-
-function createGitTemplateRoot() {
-  const root = sanitizePath(createManagedTemporaryDirectorySync(testFixtureRoot(), "git-template-"))
-  runFixtureGit(root, ["init"])
-  runFixtureGit(root, ["config", "user.name", "OpenCorvus Test"])
-  runFixtureGit(root, ["config", "user.email", "opencorvus-test@example.invalid"])
-  runFixtureGit(root, ["config", "commit.gpgsign", "false"])
-  runFixtureGit(root, ["config", "gc.auto", "0"])
-  runFixtureGit(root, ["config", "maintenance.auto", "false"])
-  runFixtureGit(root, ["commit", "--no-gpg-sign", "--no-verify", "--allow-empty", "-m", "root commit"])
-  return root
-}
-
-const GIT_TEMPLATE_ROOT = createGitTemplateRoot()
-
-process.once("exit", () => {
-  removeManagedDirectoryTreeSync(GIT_TEMPLATE_ROOT)
-})
 
 function testFixtureRoot() {
   const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT?.trim()
@@ -68,7 +63,7 @@ function testFixtureRoot() {
 export async function tmpdir<T>(options?: TmpDirOptions<T>) {
   const dirpath = sanitizePath(await createManagedTemporaryDirectory(testFixtureRoot(), "fixture-"))
   if (options?.git) {
-    await fs.cp(path.join(GIT_TEMPLATE_ROOT, ".git"), path.join(dirpath, ".git"), { recursive: true })
+    await copyFixtureGit(dirpath, "committed")
   }
   if (options?.config) {
     const configDirectory = path.join(dirpath, ".opencorvus")

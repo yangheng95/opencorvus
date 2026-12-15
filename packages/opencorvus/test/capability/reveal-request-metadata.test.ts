@@ -24,7 +24,7 @@ import { SessionProcessor } from "../../src/session/processor"
 import { ToolPartRequestTable } from "../../src/session/session.sql"
 import { Database, eq } from "../../src/storage/db"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const model = {
   id: "reveal-request-contract",
@@ -44,10 +44,7 @@ const model = {
   },
 } as Provider.Model
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 async function occurrence(prior?: Session.Info) {
   const config = await Config.get()
@@ -174,7 +171,7 @@ test("one search loads a combined native tool set and preserves the whole receip
 })
 
 test("name queries activate only the requested tool and fuzzy browsing preserves the inherited budget", async () => {
-  await using project = await memoryProject("exact-discovery")
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const context = await occurrence()
     const core = Object.keys(context.resolved.tools)
@@ -333,7 +330,7 @@ test("cached session tools follow the current native settings and declared shell
 }, 30_000)
 
 test("a live conversation monotonically carries forward revealed tools in activation order across inputs under current grants and switches", async () => {
-  await using project = await memoryProject("live-conversation-projection")
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {

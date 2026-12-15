@@ -33,7 +33,7 @@ import { SessionProcessor } from "@/session/processor"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { bindToolExecutionMode, ToolTurnExecutionCoordinator } from "@/tool/execution-mode"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function makeModel(overrides: { providerID: string; id: string; npm: string; url?: string }) {
   return {
@@ -84,10 +84,7 @@ function testProviderConfig(providerID: string, modelID: string, npm = "@ai-sdk/
   }
 }
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 describe("Wave 4 P1 SOTA Harness Overhaul", () => {
   test("P1-1a: isSpeculativeStreamReadOnlyBuiltin admits only side-effect-free workspace-internal built-in readers", async () => {
@@ -663,10 +660,11 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     expect(minimalDeepSeek).toHaveLength(8)
   })
 
-  test("P1-3b: end-to-end SessionPrompt wire projection uses edit for DeepSeek/Claude under studio-full and 7 core primitives under cli-minimal", async () => {
-    await using project = await memoryProject("wave4-p1-3-wire-surface")
+  test("P1-3b: SessionPrompt uses edit for DeepSeek and selects the model-specific editor among eight cli-minimal tools", async () => {
+    await using project = await memoryDirectory()
     const prevProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
     try {
+      process.env.OPENCORVUS_RUNTIME_PROFILE = "studio-full"
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -704,9 +702,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         },
       })
 
-      const captureWire = async (providerID: string, modelID: string, profileID: "studio-full" | "cli-minimal") => {
-        await Instance.disposeAll()
-        process.env.OPENCORVUS_RUNTIME_PROFILE = profileID
+      const captureWire = async (providerID: string, modelID: string) => {
         return Instance.provide({
           directory: project.path,
           fn: async () => {
@@ -742,7 +738,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
                 },
               }),
             )
-            const session = await Session.create({ kind: "assistant", title: `${profileID} ${modelID}` })
+            const session = await Session.create({ kind: "assistant", title: `${resolveRuntimeProfile().id} ${modelID}` })
             await SessionPrompt.prompt({
               sessionID: session.id,
               agent: "coding",
@@ -755,19 +751,22 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         })
       }
 
-      const deepseekFull = await captureWire("deepseek", "deepseek-reasoner", "studio-full")
+      const deepseekFull = await captureWire("deepseek", "deepseek-reasoner")
       expect(deepseekFull.toolNames).toEqual(
         [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort(),
       )
       expect(deepseekFull.system0).toContain("Use capability_search for missing specialists and extensions.")
 
-      const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner", "cli-minimal")
+      // A profile change remounts the extension host. Model selection belongs to each session.
+      await Instance.disposeAll()
+      process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
+      const deepseekMinimal = await captureWire("deepseek", "deepseek-reasoner")
       expect(deepseekMinimal.toolNames).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
       expect(deepseekMinimal.system0).toContain(
         "The tools declared in your active tool definitions are the complete callable surface for this role.",
       )
 
-      const gpt5Minimal = await captureWire("openai", "gpt-5.4", "cli-minimal")
+      const gpt5Minimal = await captureWire("openai", "gpt-5.4")
       expect(gpt5Minimal.toolNames).toEqual(["apply_patch", "bash", "glob", "list", "process", "read", "search_code", "write"])
       expect(gpt5Minimal.system0).toContain(
         "The tools declared in your active tool definitions are the complete callable surface for this role.",

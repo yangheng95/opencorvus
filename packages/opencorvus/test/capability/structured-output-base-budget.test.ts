@@ -14,7 +14,7 @@ import { completedSchedulerWakeReplyExistsInTransaction } from "../../src/protoc
 import { settledRecoveryReplyExistsInTransaction } from "../../src/session/completed-reply"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
 import { capabilityRevealBaseDefinitions } from "../../src/capability/reveal-receipt"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const model: ProviderType.Model = {
@@ -35,13 +35,10 @@ const model: ProviderType.Model = {
   options: {},
 } as ProviderType.Model
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 test("a real structured turn admits StructuredOutput into the immutable revision-zero budget", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -143,7 +140,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
 }, 30_000)
 
 test("a streamed Conversation reads its project file directly on the first model step", async () => {
-  await using project = await memoryProject()
+  await using project = await memoryDirectory()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
