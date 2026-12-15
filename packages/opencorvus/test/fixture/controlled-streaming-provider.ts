@@ -119,10 +119,11 @@ export type ControlledProviderRequest = {
   release(): void
 }
 
-/** OpenAI-compatible streaming Provider whose physical replies are released by
- * the owning test. Memory requests settle immediately so they cannot become a
+/** The owning test can hold individual streaming replies or release them automatically.
+ * Memory requests settle immediately so they cannot become a
  * scheduling barrier or pollute Prompt request assertions. */
 export function startControlledStreamingProvider(options?: {
+  autoRelease?: boolean
   failPromptFrom?: number
   memoryModelID?: string
   firstPromptToolCall?: { id?: string; name: string; arguments: Record<string, unknown> }
@@ -149,7 +150,7 @@ export function startControlledStreamingProvider(options?: {
       requests.push({ index, kind, body, responded: responded.promise, release: released.resolve })
       const injectedFailure =
         kind === "prompt" && options?.failPromptFrom !== undefined && promptOrdinal >= options.failPromptFrom
-      if (kind === "memory" || injectedFailure) released.resolve()
+      if (options?.autoRelease || kind === "memory" || injectedFailure) released.resolve()
       request.signal.addEventListener("abort", released.resolve, { once: true })
       await released.promise
       if (injectedFailure) {

@@ -173,7 +173,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             const taskID = SessionRuntimeContractStore.get(assistant.sessionID)?.identity.taskID
             if (!taskID) throw new Error("Actual Orchestrator runtime Task identity required")
             const requestContext = renderUserRequestSection({ heading: "## Task Request Provenance", request: originalRequest, taskID })
-            const labeledSystem = processInput.diagnosticSystem ?? processInput.system
+            const labeledSystem = processInput.system
             stableRequestContexts.push(
               labeledSystem.some(
                 (part, index) =>

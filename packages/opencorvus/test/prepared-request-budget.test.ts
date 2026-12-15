@@ -21,11 +21,19 @@ afterEach(resetMemoryDatabase)
 const target = { providerID: "prepared-budget", modelID: "continuation" }
 const answer = "The local streaming response completed."
 
+type LocalProvider = {
+  project: string
+  requests: Record<string, unknown>[]
+  onOverload?: () => void
+}
+
 async function withProvider(
   options: { context: number; output: number; budget: number; threshold: number; usage?: number; firstAnswer?: string; overloadAt?: number },
-  run: (fixture: { project: string; requests: Record<string, unknown>[] }) => Promise<void>,
+  run: (fixture: LocalProvider) => Promise<void>,
 ) {
+  await using project = await memoryProject("prepared-request-budget")
   const requests: Record<string, unknown>[] = []
+  const fixture: LocalProvider = { project: project.path, requests }
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -33,6 +41,7 @@ async function withProvider(
       const body = (await request.json()) as Record<string, unknown>
       requests.push(body)
       if (requests.length === options.overloadAt) {
+        if (fixture.onOverload) await Instance.provide({ directory: project.path, fn: fixture.onOverload })
         return Response.json({ error: { message: "Temporary overload", type: "server_error" } }, {
           status: 503, headers: { "retry-after": "0" },
         })
@@ -56,7 +65,6 @@ async function withProvider(
     },
   })
   try {
-    await using project = await memoryProject("prepared-request-budget")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -79,7 +87,7 @@ async function withProvider(
             },
           },
         })
-        await run({ project: project.path, requests })
+        await run(fixture)
       },
     })
   } finally {
@@ -390,33 +398,35 @@ test("a goal created after preparation owns the stream started after admission",
     })
 }, 90_000)
 
-test("a 503 retry retains its activity and attributes usage to the goal at the second send", async () => {
+test("a 503 retry retains its activity and projects the goal at the second send into instructions and usage", async () => {
   await withProvider({ context: 120_000, output: 16_000, budget: 100_000, threshold: 0.9, usage: 931, overloadAt: 1 },
-    async ({ requests }) => {
+    async (fixture) => {
+      const { requests } = fixture
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Usage on retry" })
       const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
       const first = createContinuousGoal(owner, { requestID: "first", objective: "Review draft" }, "user")
-      const host = await Plugin.extensionHost()
-      await host.register({
-        id: "test:replace-goal-between-sends", kind: "plugin",
-        register(ctx) {
-          ctx.registerHook("chat.params", () => {
-            if (requests.length !== 1) return
-            updateContinuousGoal(owner, {
-              requestID: "finish", goalID: first.id, expectedRevision: first.revision,
-              status: "complete", reason: "Draft reviewed by the user",
-            }, "user")
-            createContinuousGoal(owner, { requestID: "second", objective: "Review final" }, "user")
-          })
-        },
-      })
+      fixture.onOverload = () => {
+        updateContinuousGoal(owner, {
+          requestID: "finish", goalID: first.id, expectedRevision: first.revision,
+          status: "complete", reason: "Draft reviewed by the user",
+        }, "user")
+        createContinuousGoal(owner, { requestID: "second", objective: "Review final" }, "user")
+      }
       const reply = await SessionPrompt.prompt({
         sessionID, agent: "chat", author: "user", model: target, parts: [{ type: "text", text: "Confirm receipt." }],
       })
       expect(requests.map(request => request.stream)).toEqual([true, true])
       expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: 2 }])
       expect(reply.info).toMatchObject({ finish: "stop", tokens: { total: 931 } })
-      expect(readContinuousGoal(owner)).toMatchObject({ objective: "Review final", tokensUsed: 931 })
+      const second = readContinuousGoal(owner)!
+      expect(second).toMatchObject({ objective: "Review final", tokensUsed: 931 })
+      const goals = requests.map(request => {
+        const messages = request.messages as { role: string; content: string }[]
+        const system = messages.filter(item => item.role === "system").map(item => item.content).join("\n")
+        return system.split("Continuous goal (separate from Task or Mission completion)\n")
+          .slice(1).map(block => JSON.parse(block.split("\n")[0]!))
+      })
+      expect(goals).toMatchObject([first, second].map(({ id, revision, objective }) => [{ id, revision, objective }]))
     })
 }, 90_000)
 

@@ -234,8 +234,7 @@ export type TurnStepPrompt = {
   system: string[]
   systemLabels: string[]
   modelMessages: ModelMessage[]
-  /** Labeled source blocks retained for diagnostics only. */
-  diagnosticSystem?: string[]
+  capabilitySurface?: LLM.StreamInput["capabilitySurface"]
 }
 
 export type TurnStepExecutionResult = {
@@ -260,11 +259,7 @@ export type PreparedTurnStep = {
     maxStepsPrompt: string | undefined
     extraSystemBlocks: readonly { label: string; text: string }[] | undefined
   }) => Promise<TurnStepPrompt>
-  executeProviderStep: (input: {
-    system: string[]
-    systemLabels: string[]
-    diagnosticSystem?: string[]
-    modelMessages: ModelMessage[]
+  executeProviderStep: (input: TurnStepPrompt & {
     tools: Record<string, AITool>
     toolChoice?: LLM.StreamInput["toolChoice"]
     beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
@@ -377,7 +372,6 @@ export namespace AgentLoop {
         maxStepsPrompt: isLastStep ? MAX_STEPS : undefined,
         extraSystemBlocks: turnConfig.extraSystemBlocks,
       })
-      const { system, systemLabels, modelMessages } = prompt
 
       // Always preserve the exact `prepared.tools` table at Byte 0 (including on
       // `isLastStep` and `StructuredOutput` enforcement steps) so every request
@@ -589,10 +583,7 @@ export namespace AgentLoop {
       }
 
       const result = await prepared.executeProviderStep({
-        system,
-        diagnosticSystem: prompt.diagnosticSystem,
-        systemLabels,
-        modelMessages,
+        ...prompt,
         tools,
         ...(toolChoice !== undefined ? { toolChoice } : {}),
         beforeRequest,

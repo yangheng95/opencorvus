@@ -36,7 +36,6 @@ import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
 import { DeclarativeHooks, type StopHookControlOutput } from "@/hooks"
-import { assembleRequestSystemPrompt } from "./prompt-assembler"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { fn } from "@/util/fn"
@@ -1137,34 +1136,21 @@ export namespace SessionLoop {
                 initialSystemLabels.push(block.label)
               }
 
-              // Assemble the complete request system prompt and replay only
-              // pre-existing historical micro-compaction receipts (zero new
-              // mid-prefix retroactive mutations on live turns).
-              const system = await assembleRequestSystemPrompt({
-                agentID,
-                agent,
-                model: input.model,
-                system: initialSystem,
-                systemLabels: initialSystemLabels,
-                user: stepInput.lastUser,
-                sessionID: stepInput.sessionID,
-                runtimeSystemMode,
-                capabilitySurface,
-              })
-
+              // Keep the step's inputs stable. Each attempt assembles current
+              // session guidance before its final request budget is evaluated.
               const projectedMessages = SessionObservationMicroCompactor.projectLatchedReceipts(
                 stepInput.sessionID,
                 turnMessages,
               )
 
               return {
-                system,
+                system: initialSystem,
                 systemLabels: initialSystemLabels,
-                diagnosticSystem: runtimeSystemMode === "complete" ? initialSystem : undefined,
+                capabilitySurface,
                 modelMessages: await Message.toModelMessages(projectedMessages, input.model),
               }
             },
-            async executeProviderStep({ system, systemLabels, diagnosticSystem, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
+            async executeProviderStep({ system, systemLabels, capabilitySurface, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
               const disposition = await processor.process(
                 {
                   config: turnConfig.config,
@@ -1174,9 +1160,8 @@ export namespace SessionLoop {
                   abort: stepInput.abort,
                   sessionID: stepInput.sessionID,
                   system,
-                  systemPrecomposed: true,
+                  capabilitySurface,
                   projectMemorySource,
-                  diagnosticSystem,
                   systemLabels,
                   messages: modelMessages,
                   tools: stepTools,

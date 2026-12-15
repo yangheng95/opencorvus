@@ -24,7 +24,7 @@ import { Session } from "./index"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
-import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
+import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt, type ComposeSystemPromptInput } from "./prompt-assembler"
 import { SystemPrompt } from "./system"
 import { Flag } from "@/flag/flag"
 import { CapabilityRules } from "@/capability/rules"
@@ -95,8 +95,8 @@ export namespace LLM {
     projectMemorySource?: SystemPrompt.ProjectMemorySource
     /** Caller already resolved and policy-filtered tools (e.g. `ToolSurfaceResolver`) so `LLM.prepare` skips redundant re-filtering. */
     toolsPreResolved?: boolean
-    /** Logical pre-join system blocks retained strictly for AgentTrace prompt-composition diagnostics. */
-    diagnosticSystem?: string[]
+    /** The step's routine and deferred tools stay fixed across physical attempts. */
+    capabilitySurface?: ComposeSystemPromptInput["capabilitySurface"]
   }
 
   export type StreamResult = ReturnType<typeof streamText<ToolSet>>
@@ -212,7 +212,10 @@ export namespace LLM {
     const activeToolCount = toolKeys.length
     const system = input.systemPrecomposed
       ? [...input.system]
-      : await assembleRequestSystemPrompt({ ...input, agent, capabilitySurface: { permanentToolIDs: toolKeys } })
+      : await assembleRequestSystemPrompt({
+          ...input,
+          capabilitySurface: input.capabilitySurface ?? { permanentToolIDs: toolKeys },
+        })
 
     const header = system[0]
     await Plugin.trigger(
@@ -374,7 +377,7 @@ export namespace LLM {
               // physical divergence.
               system:
                 input.runtimeSystemMode === "complete" && !systemHeaderMutatedByPlugin
-                  ? (input.diagnosticSystem ?? input.system)
+                  ? input.system
                   : system,
               systemLabels:
                 input.runtimeSystemMode === "complete" && !systemHeaderMutatedByPlugin

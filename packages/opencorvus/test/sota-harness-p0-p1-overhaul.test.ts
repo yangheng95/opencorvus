@@ -34,6 +34,7 @@ import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { resolveOccurrenceHarnessGrants } from "@/session/conversation-turn-adapter"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
 function makeModel(overrides: {
   providerID: string
@@ -134,69 +135,50 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
     expect(transformedUser[2]?.content).toEqual([{ type: "text", text: "First prompt" }])
   })
 
-  test("P0-1a: dynamic capability_search reveal of memory/deferred tools keeps system[0] byte-identical across steps", async () => {
-    await using project = await memoryProject("p0-reveal-system0-stable")
-    const testModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
-
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "Reveal KV stability" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        const capturedSystem0: string[] = []
-        const capturedToolNames: string[][] = []
-        let stepCount = 0
-
-        const streamSpy = mockPreparedStream(async (input) => {
-          stepCount += 1
-          capturedSystem0.push(input.system[0] ?? "")
-          capturedToolNames.push(Object.keys(input.tools))
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              if (stepCount === 1) {
-                yield {
-                  type: "tool-call",
-                  toolCallId: "call_reveal_memory",
-                  toolName: "capability_search",
-                  input: { queries: ["memory"] },
-                }
-                const usage = { inputTokens: 100, outputTokens: 20, totalTokens: 120 }
-                yield { type: "finish-step", finishReason: "tool-calls", usage }
-                yield { type: "finish", finishReason: "tool-calls", totalUsage: usage }
-                return
-              }
-              yield { type: "text-start", id: "ans" }
-              yield { type: "text-delta", id: "ans", text: "Revealed cleanly." }
-              yield { type: "text-end", id: "ans" }
-              const usage = { inputTokens: 140, outputTokens: 10, totalTokens: 150 }
-              yield { type: "finish-step", finishReason: "stop", usage }
-              yield { type: "finish", finishReason: "stop", totalUsage: usage }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        })
-
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            parts: [{ type: "text", text: "Check memory capability" }],
-          })
-          expect(reply.info.role === "assistant" && reply.info.finish).toBe("stop")
-          expect(capturedSystem0).toHaveLength(2)
-          // Step 2 has `memory` revealed in tools, yet system[0] remains 100% byte-identical.
-          expect(capturedToolNames[1]).toContain("memory")
-          expect(capturedSystem0[1]).toBe(capturedSystem0[0])
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
+  test("a deferred tool joins the next streaming request with the routine system prefix intact", async () => {
+    await using project = await memoryProject("reveal-system-prefix")
+    const model = { providerID: "local-reveal", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      firstPromptToolCall: { name: "capability_search", arguments: { queries: ["browser_observe"] } },
     })
-  })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        await Config.updateProjectPatch({ browser: { enabled: true } })
+        const session = await Session.create({ kind: "assistant", title: "Deferred tool prefix" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: "Look up the browser observation capability." }],
+        })
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        const steps = provider.promptRequests().map(request => {
+          const body = request.body as {
+            stream: boolean
+            tools: { function: { name: string } }[]
+            messages: { role: string; content: string }[]
+          }
+          expect(body.stream).toBe(true)
+          return {
+            system: body.messages.filter(item => item.role === "system").map(item => item.content),
+            tools: body.tools.map(item => item.function.name),
+          }
+        })
+        expect(steps).toHaveLength(2)
+        const [before, after] = steps
+        expect(before!.system[0]).toContain("# Available routine capabilities")
+        expect(before!.tools).toContain("capability_search")
+        expect(after!.tools).toEqual([...before!.tools, "browser_observe"])
+        expect(after!.system[0]).toBe(before!.system[0])
+        const history = await Session.messages({ sessionID: session.id })
+        expect(history.flatMap(msg => msg.parts).filter(part => part.type === "tool")).toMatchObject([
+          { tool: "capability_search", state: { status: "completed" } },
+        ])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("P0-1b: same-prefix hot-cache compaction reuses system[0]+tools+anchor prefix with toolChoice=none, extracts apply_patch ledger paths, and partitions chunks linearly", async () => {
     await using project = await memoryProject("p0-same-prefix-compaction")

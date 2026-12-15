@@ -39,3 +39,12 @@
 - 红测 `bun test --timeout 90000 ./test/prepared-request-budget.test.ts -t 'goal created after preparation|goal at the second send'`。第一条在准入前创建目标，真实助手落盘 stop、827 词元，目标用量 0。第二条本地服务首个请求返回 503，真实插件在第二次准备时切换目标，两个流式请求共用一个成功活动，尝试次数 2，助手 931 词元，第二个目标用量 0。另发现同一传输文件的 StreamOutput 与 StreamResult 完全相同，全仓 StreamOutput 只有定义，包没有公开导出该文件，移除未使用别名，调用方继续使用 StreamResult。
 - 删除主循环预捕获及传输准备时的第二条来源，启动流时一次捕获。原样重跑两项分别为 827、931。合并容量和阈值重试、准备取消、延期恢复、三类归属的后代迟到结算与删除后用量、跨项目、辅助流和压缩前缀，4 文件 15 项 90 断言通过。包类型、文档和架构索引通过。第一次重推时并行 session.diff 路由刚改动，生成文件尚未更新，路由和文档检查报告该项。生成产物就绪后重跑原命令，37 文件路由检查、370 项文档及 20 篇架构索引通过。保留并行的 SessionSummary 调用变化，按差异片段提交。
 - 下一轮核对重试请求的目标正文。计量以发送为准，提示以模型请求准备为准。若目标在两次尝试间改变，需要区分已经交付的历史、已受理输入与每次准备时新的系统段。
+
+## 第三轮 Recall 与计划，重试使用的目标正文
+
+- 延续原目标。第二轮 f900743d6，已核对上游待推送集合，推送检查中。复读 03-control、06-provider 的普通请求与同前缀压缩合同、continuous-goal、12 月提示统一及准备后准入记录。全仓检索 assembleRequestSystemPrompt、TurnStepPrompt、diagnosticSystem、toolsPreResolved、systemPrecomposed、capabilitySurface、prepareStep 和准备、压缩、前缀测试。没有委托。保留并行 SessionSummary.summarize 及所有无关差异。
+- SessionLoop.buildPrompt 在活动开始前已把实时目标绑定进最终字符串。处理器重试重新做预算与插件变换，却把同一份预组装结果当作不可变输入。上一轮在参数插件内更换目标的时刻晚于本次准备的系统装配，不能据此认定重试开始时已过期。本轮改为本地服务收到首次请求后、返回 503 前完成旧目标和新建目标，直接检查两份真实请求、活动、回复及目标用量。
+- 若证实复用过期目标，普通步骤只向请求准备层传递同一份标注过的系统原料和当前轮的能力信息。普通与底层流共用已有组装函数，每次尝试按当前目标准备一次，保持同一份已受理输入、首次工具集、压缩预算、插件顺序和静态前缀。删除主循环里的重复装配入口及只供诊断的第二份系统数组，保留原始标注信息。摘要的预组装和同前缀模式维持原合同。风险包括重复系统头、标题与记忆作用域、角色工具指引漂移及跟踪标签错位。验证真实重试、同前缀和普通摘要、工作角色与精简工具、Task 诊断及核心循环。无队列、自动续轮、权限、接口、存储或界面变更。只处理每次准备前已经生效的事实，已准备后的并发变更不会改写正在发送的请求。
+- 流式红测两次实际请求均为 Review draft，第二次准备开始前数据库已切到 Review final，931 词元归终稿。改后两次为草稿、终稿，单活动尝试两次且用量正确。复查 mockPreparedStream、prepared-stream、structured-output-base-budget、sota-harness-p0-p1-overhaul 和 controlled-streaming-provider。原测试模拟整个准备步骤后比较 input.system[0]，变更后这里只是第一段原料。且 memory 已常驻，查询它无法证明工具集发生了变化。用现有受控服务自动应答并精确查找已授权的延迟工具，核对流式请求、工具表变化、真实回执和实际系统前缀。此处只执行能力查询，不执行被查找的工具。原有需要手动控制请求的测试仍按原方式释放。
+- 最终验收。prepared-request-budget、prompt/capability-bound-assembly、runtime/agent-loop、harness-convergence-intuitiveness-overhaul、sota-harness-p0-p1-overhaul 的准备、重试、压缩、提示与主循环共 15 项 77 断言通过。orchestrator-initial-task-render、capability/structured-output-base-budget 6 项通过，末项第一次超过其内置 30 秒，独立原样重跑 16.9 秒通过。加强为每次请求目标标识、版本、正文三项匹配后，连同延迟工具和流式服务控制 3 项 20 断言通过，确认为仅新增 browser_observe，系统首段相同，搜索结果持久化 completed。以上均为本地受控模型与后端验证。
+- 文档、架构索引与模块拓扑通过。包类型首跑遇到并行 controller.ts 的错误类型谓词把其他助手记录收窄为 never。并行修正为布尔判断和显式非空校验后，本包重新执行类型检查通过。第一轮 a3b7e54ea 已在上游。第二轮推送通过检查后远端并发前进，重新拉取合并且无冲突，后续按最新提交集合重验推送。下一轮关注标题辅助流中额外的用户指令和目标执行上下文。
