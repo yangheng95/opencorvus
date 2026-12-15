@@ -6,6 +6,7 @@ import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { Instance } from "@/project/instance"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
@@ -439,6 +440,61 @@ test.each([false, true])("the process inbox receives the actual background hando
     const first = await (await ProcessTool.init()).execute({ action: "output", process_id: immediate.metadata.process_id! }, call())
     expect(first.metadata.snapshot).toMatchObject({ status: "exited", exitCode: 0 })
     expect(first.output).toContain("InlineReport")
+  })
+}, 120_000)
+
+test.each(["evicted", "advanced", "reset"])("exit notification identifies an unavailable original command after it was %s", async mode => {
+  await using project = await memoryDirectory()
+  await withProcessInbox(project.path, async (sessionID, call) => {
+    const shell = Shell.preferred()
+    const command = waitForReleaseCommand(shell) + "; echo OriginalReport"
+    const flag = path.join(project.path, "release.flag")
+    const ctx = call()
+    let id: string
+    if (mode === "evicted") {
+      const result = await (await BashTool.init()).execute({
+        command, description: "Report before eviction", yield_time_ms: 100, timeout: 60_000,
+      }, ctx)
+      id = result.metadata.process_id!
+      const limit = BackgroundProcessRegistry.MAX_ENTRIES_PER_SESSION
+      for (let i = 0; i < limit; i++) BackgroundProcessRegistry.register({
+        sessionID, id: `bg_held_${i}`, command: "report", description: "Report", pid: null,
+        cwd: project.path, stop: async () => 0,
+      })
+      await fs.writeFile(flag, "release")
+    } else {
+      const publish = Promise.withResolvers<() => void>()
+      const worker = {
+        sessionID, shellID: "reports", timeoutMs: 60_000, abort: ctx.abort,
+        spawnInput: { shell, cwd: project.path, env: process.env, spawn: ProcessSupervisor.spawnHostShell },
+      }
+      await PersistentShellRegistry.execute({
+        ...worker, command, yieldTimeMs: 100,
+        onBackgroundSettled(event) {
+          publish.resolve(() => BackgroundWakeup.notifyProcessSettled({
+            directory: project.path, originMessageID: ctx.messageID, event,
+          }))
+          return undefined
+        },
+      })
+      await fs.writeFile(flag, "release")
+      const deliver = await publish.promise
+      const next = await PersistentShellRegistry.execute({ ...worker, command: "echo Successor", reset: mode === "reset" })
+      expect(next.stdout.trim()).toBe("Successor")
+      id = "shell:reports"
+      deliver()
+    }
+    const pending = () => SessionInbox.state(sessionID).nextTurn
+    const limit = AbortSignal.timeout(30_000)
+    while (!pending().length && !limit.aborted) await Bun.sleep(25)
+    const [notice] = pending()
+    expect(notice?.metadata).toMatchObject({ backgroundWakeup: { processID: id, exitCode: 0 } })
+    expect(notice?.textPreview).toContain("OriginalReport")
+    expect(notice?.textPreview).toContain("This handle no longer identifies the completed command.")
+    if (mode === "evicted") {
+      expect(BackgroundProcessRegistry.list(sessionID).map(row => row.status))
+        .toEqual(Array(BackgroundProcessRegistry.MAX_ENTRIES_PER_SESSION).fill("running"))
+    }
   })
 }, 120_000)
 

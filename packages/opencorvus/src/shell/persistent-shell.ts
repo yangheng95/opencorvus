@@ -49,6 +49,7 @@ export interface PersistentShellBackgroundSettledEvent {
   readonly cwd: string
   readonly activeWaiters: number
   readonly outputTail: string
+  readonly isCurrent: () => boolean
 }
 
 type BackgroundSettlementHandler = (event: PersistentShellBackgroundSettledEvent) => (() => void) | undefined
@@ -749,6 +750,7 @@ function startFrameOnEntry(
           entry.output.notify()
           if (callerReturned) {
             if (!stop && input.onBackgroundSettled) {
+              const command = entry.lastCommand
               const outputTail = entry.output.notificationTail(outputStart)
               const settledEvent: PersistentShellBackgroundSettledEvent = {
                 sessionID: entry.sessionID,
@@ -760,10 +762,11 @@ function startFrameOnEntry(
                 cwd: entry.cwd,
                 activeWaiters,
                 outputTail,
+                isCurrent: () => s.byKey.get(entry.key) === entry && !entry.closed && entry.lastCommand === command,
               }
               // Bind the receipt before a woken reader can observe this frame.
               try {
-                entry.lastCommand.collect = input.onBackgroundSettled(settledEvent)
+                command.collect = input.onBackgroundSettled(settledEvent)
               } catch {
                 // An observer failure cannot change the physical command result.
               }

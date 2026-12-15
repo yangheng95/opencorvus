@@ -198,6 +198,9 @@ export namespace BackgroundWakeup {
         const turnAuthority = resolveOriginTurnAuthority(sessionID, input.originMessageID)
         if (!turnAuthority) return
 
+        const { SessionInboxRunner } = await import("./inbox-runner")
+        if (collected) return
+        // The exit is durable evidence even when the handle changed during publication.
         const preview = boundedPreview(event.outputTail)
         const lines = [
           `<background_process_settled process_id="${processID}" exit_code="${exitCode ?? "null"}">`,
@@ -205,14 +208,14 @@ export namespace BackgroundWakeup {
             ? `Background command in persistent shell ${processID} finished with exit code ${exitCode ?? "null"} (cwd=${event.cwd}).`
             : `Background process ${processID} (${event.snapshot.description || event.snapshot.command}) exited with code ${exitCode ?? "null"}.`,
           ...(preview ? [`Recent output tail:\n${preview}`] : []),
-          shell
-            ? `Call process(action="output", process_id="${processID}") if you need earlier retained output, or continue running commands on shell_id="${event.shellID}".`
-            : `Call process(action="output", process_id="${processID}") if you need full retained output.`,
+          !event.isCurrent()
+            ? "This handle no longer identifies the completed command."
+            : shell
+              ? `Call process(action="output", process_id="${processID}") if you need earlier retained output, or continue running commands on shell_id="${event.shellID}".`
+              : `Call process(action="output", process_id="${processID}") if you need full retained output.`,
           "</background_process_settled>",
         ]
 
-        const { SessionInboxRunner } = await import("./inbox-runner")
-        if (collected) return
         SessionInboxRunner.enqueueAndWake({
           directory: session.directory,
           sessionID,

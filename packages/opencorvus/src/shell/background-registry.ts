@@ -34,6 +34,7 @@ export interface BackgroundProcessExit {
   readonly snapshot: BackgroundProcessSnapshot
   readonly activeWaiters: number
   readonly outputTail: string
+  readonly isCurrent: () => boolean
 }
 
 interface RegisterBackgroundProcessInput {
@@ -98,6 +99,7 @@ function settleEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess
     try {
       entry.collect = entry.onExitedFn({
         snapshot: toSnapshot(entry), activeWaiters, outputTail: entry.output.notificationTail(),
+        isCurrent: () => s.byID.get(entry.id) === entry,
       })
     } catch {
       // An observer failure cannot change the physical command result.
