@@ -102,6 +102,10 @@ import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permiss
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/scheduler/session-delay-admission"
 import {
   advancedFailedReplyID,
+  continuationInputs,
+  continuationSource,
+  readStructuredOutputEnforcement,
+  STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
   completedReplyToUserMessage,
   inputStopError,
   isCompletedReplyToUserMessage,
@@ -128,9 +132,7 @@ import {
   partitionPendingDelivery,
   predictiveCompactionDecision as predictiveCompactionDecisionImpl,
   providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
-  readStructuredOutputEnforcement,
   selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
-  STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
   structuredOutputReservation,
   structuredOutputToolChoice as structuredOutputToolChoiceImpl,
   summarizeModelMessagePayloads as summarizeModelMessagePayloadsImpl,
@@ -657,17 +659,6 @@ export namespace SessionLoop {
       "</project-memory>",
     ].join("\n") : ""
     return { text, source: window && { key: window.key, text: projectMemory } }
-  }
-
-  function continuationSource(user: Message.User) {
-    if (user.copySources) return
-    const control = readStructuredOutputEnforcement(user)
-    if (control) return { assistantID: control.previous_assistant_id, inputID: control.origin_user_message_id }
-    if (user.author !== "hook") return
-    const hook = user.extra?.stop_hook
-    if (typeof hook?.blocked_message_id === "string" && typeof hook.origin_user_message_id === "string") {
-      return { assistantID: hook.blocked_message_id, inputID: hook.origin_user_message_id }
-    }
   }
 
   const MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8
@@ -1977,19 +1968,7 @@ export namespace SessionLoop {
                 if (!acceptedInputMessageIDs && !deliver.length) {
                   acceptedInputMessageIDs = failedAcceptedInputBatch(msgs, attachedTargets, lastUser.id)
                 }
-                const continued = continuationSource(lastUser)
-                if (!acceptedInputMessageIDs && continued) {
-                  // The input may have been compacted out of this request. Read the
-                  // immutable acceptance receipt, including any earlier batched inputs.
-                  const previous = MessageStore.info({ sessionID, messageID: continued.assistantID })
-                  if (
-                    previous.role !== "assistant" || previous.time.completed === undefined ||
-                    previous.copySources || !Message.acceptsInputMessage(previous, continued.inputID)
-                  ) {
-                    throw new Error(`Invalid continuation of assistant ${continued.assistantID} in Session ${sessionID}`)
-                  }
-                  acceptedInputMessageIDs = [...Message.acceptedInputMessageIDs(previous), lastUser.id]
-                }
+                acceptedInputMessageIDs ??= continuationInputs(lastUser)
                 // Retain older completed inputs in history, outside this reply's acceptance set.
                 acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
                   msgs, lastUser, deliver, (user) =>

@@ -1,17 +1,25 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import {
   STRUCTURED_OUTPUT_DESCRIPTION,
-  STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
-  readStructuredOutputEnforcement,
   structuredOutputToolChoice,
 } from "@/runtime/turn-budget"
 import { Session } from "@/session"
-import { completedReplyToUserMessage, settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
+import {
+  completedReplyToUserMessage,
+  operatorInputStop,
+  readStructuredOutputEnforcement,
+  settledRecoveryReplyExistsInTransaction,
+  STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
+} from "@/session/completed-reply"
 import { Database } from "@/storage/db"
 import { SessionPrompt } from "@/session/prompt"
+import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionWake } from "@/session/wake"
 import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
@@ -184,6 +192,74 @@ describe("StructuredOutput json_schema enforcement", () => {
       expect(stored.info).toMatchObject(terminal)
       expect(stored.parts.find((part) => part.type === "step-finish")).toMatchObject({ reason: "stop" })
     }, 30_000)
+  }
+
+  for (const boundary of ["control commit", "next preparation"] as const) {
+    test(`operator stop during ${boundary} settles the entire structured retry on reopen`, async () => {
+      await using project = await memoryDirectory()
+      const provider = startControlledStreamingProvider({ autoRelease: true })
+      try {
+        await writeControlledProject(project.path, model, provider.apiURL)
+        await Instance.provide({ directory: project.path, fn: async () => {
+          const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stop during retry" })
+          const origin = createExecutionCancellationOrigin({
+            actor: "user", source: "session.abort", surface: "conversation", targetSessionID: sessionID,
+            reason: "Stop collecting the score.",
+          })
+          const queuedID = Identifier.ascending("message")
+          let controls = 0
+          const bind = SessionPromptOwner.setExecutionInput
+          const observed = spyOn(SessionPromptOwner, "setExecutionInput").mockImplementation((owner, id) => {
+            bind(owner, id)
+            if (boundary === "next preparation" && owner.session_id === sessionID && id && controls === 2) {
+              SessionPrompt.cancel(sessionID, project.path, origin)
+            }
+          })
+          try {
+            const reply = SessionPrompt.withStepHook(sessionID, async ({ turn }) => {
+              if (turn !== "restart" || ++controls !== 2) return
+              await Session.persistMessage({
+                info: {
+                  id: queuedID, sessionID, role: "user", author: "user", agent: "coding", model,
+                  time: { created: Date.now() }, pendingDelivery: true,
+                },
+                parts: [{
+                  id: Identifier.ascending("part"), sessionID, messageID: queuedID, type: "text", text: "Review the next report.",
+                }],
+              })
+              if (boundary === "control commit") SessionPrompt.cancel(sessionID, project.path, origin)
+            }, () => SessionPrompt.prompt({
+              sessionID, agent: "coding", author: "user", model,
+              format: { type: "json_schema", schema: answerSchema, retryCount: 2 },
+              parts: [{ type: "text", text: "Return a structured score." }],
+            }))
+            await expect(reply).rejects.toMatchObject({ name: "ExecutionCancellationError", origin })
+            await SessionPrompt.waitForFinish(sessionID, project.path)
+          } finally {
+            observed.mockRestore()
+          }
+
+          Database.close()
+          Database.Client()
+          const history = await Session.messages({ sessionID })
+          const queued = history.find(({ info }) => info.id === queuedID)!
+          expect(queued.info).toMatchObject({ role: "user", pendingDelivery: true })
+          expect(queued.parts[0]).toMatchObject({ type: "text", text: "Review the next report." })
+          const inputs = history.flatMap(({ info }) => info.role === "user" && info.id !== queuedID ? [info] : [])
+          expect(inputs.map((info) => info.author)).toEqual(["user", "orchestrator", "orchestrator"])
+          expect(inputs.map(({ id }) => operatorInputStop(sessionID, id)?.requestID)).toEqual(inputs.map(() => origin.requestID))
+          for (const { id: messageID } of inputs) {
+            expect(Database.transaction((db) => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID }))).toBe(true)
+            expect(await SessionWake.resumePersistedWake({
+              sessionID, messageID, directory: project.path, retryFailedReply: true,
+            })).toEqual({ ok: false, cancellation: origin, error: origin.reason })
+          }
+          expect(provider.promptRequests()).toHaveLength(2)
+        } })
+      } finally {
+        await provider.server.stop(true)
+      }
+    }, 60_000)
   }
 
   test("structuredOutputToolChoice and ProviderTransform.optionsForToolRequest avoid thinking conflicts on DeepSeek, Zhipu, and DashScope Kimi", () => {

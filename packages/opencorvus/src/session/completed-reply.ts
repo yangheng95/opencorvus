@@ -1,3 +1,4 @@
+import z from "zod"
 import { Message } from "./message"
 import { ExecutionCancellationError, ExecutionCancellationOrigin, isOperatorSessionStop } from "./prompt/cancellation"
 import { SessionEventLog } from "./event-log"
@@ -118,6 +119,45 @@ export function operatorStopForReply(reply: Message.WithParts | undefined) {
   if (origin && isOperatorSessionStop(origin, reply.info.sessionID)) return origin
 }
 
+export const STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY = "structured_output_enforcement"
+
+const enforcement = z.object({
+  attempt: z.number().int().positive(),
+  max_retries: z.number().int().nonnegative(),
+  origin_user_message_id: z.string().min(1),
+  previous_assistant_id: z.string().min(1),
+})
+
+export function readStructuredOutputEnforcement(user: Message.User) {
+  if (user.author !== "orchestrator" || user.copySources) return
+  return enforcement.safeParse(user.extra?.[STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]).data
+}
+
+export function continuationSource(user: Message.User) {
+  if (user.copySources) return
+  const control = readStructuredOutputEnforcement(user)
+  if (control) return { assistantID: control.previous_assistant_id, inputID: control.origin_user_message_id }
+  if (user.author !== "hook") return
+  const hook = user.extra?.stop_hook
+  if (typeof hook?.blocked_message_id === "string" && typeof hook.origin_user_message_id === "string") {
+    return { assistantID: hook.blocked_message_id, inputID: hook.origin_user_message_id }
+  }
+}
+
+/** Follow the immutable acceptance receipt even if the step has been compacted. */
+export function continuationInputs(user: Message.User): string[] | undefined {
+  const source = continuationSource(user)
+  if (!source) return
+  const previous = MessageStore.info({ sessionID: user.sessionID, messageID: source.assistantID })
+  if (
+    previous.role !== "assistant" || previous.time.completed === undefined ||
+    previous.copySources || !Message.acceptsInputMessage(previous, source.inputID)
+  ) {
+    throw new Error(`Invalid continuation of assistant ${source.assistantID} in Session ${user.sessionID}`)
+  }
+  return [...Message.acceptedInputMessageIDs(previous), user.id]
+}
+
 const OPERATOR_INPUT_STOP = "operator_input_stop"
 
 /** A stop is an instruction on the executing input, even when there is no
@@ -141,7 +181,27 @@ export function recordOperatorInputStop(
     latestReplyPosition(db, sessionID, messageID, completedReplyPredicateSql({
       data: sql`${MessageTable.data}`, messageID: sql`${MessageTable.id}`, userMessageID: sql`${replyInput.id}`,
     }))) return
-  const inputs = step?.role === "assistant" ? Message.acceptedInputMessageIDs(step) : [messageID]
+  // A control and its preceding step commit together. The owner can still
+  // name the previous input, or name the control before the next assistant exists.
+  const active = step ?? MessageStore.info({ sessionID, messageID })
+  const inputs = active.role === "assistant"
+    ? [...Message.acceptedInputMessageIDs(active)]
+    : continuationInputs(active) ?? [messageID]
+  if (step?.role === "assistant" && step.time.completed !== undefined && !step.finish && position) {
+    const controls = db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
+      .where(and(
+        eq(MessageTable.session_id, sessionID),
+        sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${position.timeCreated}, ${step.id})`,
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        sql`coalesce(json_extract(${MessageTable.data}, '$.pendingDelivery'), 0) <> 1`,
+      )).all()
+    for (const row of controls) {
+      const source = continuationSource(Message.User.parse({ ...row.data, sessionID, id: row.id }))
+      if (source?.assistantID === step.id && Message.acceptsInputMessage(step, source.inputID)) {
+        inputs.push(row.id)
+      }
+    }
+  }
   for (const refID of inputs) {
     const row = db.select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
       .from(MessageTable)

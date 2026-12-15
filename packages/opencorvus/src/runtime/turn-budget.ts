@@ -186,15 +186,6 @@ export function structuredOutputReservation(input: {
   }
 }
 
-export const STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY = "structured_output_enforcement" as const
-
-export type StructuredOutputEnforcementMetadata = {
-  attempt: number
-  max_retries: number
-  origin_user_message_id: string
-  previous_assistant_id: string
-}
-
 export function structuredOutputToolChoice(
   format: z.infer<typeof Message.Format> | undefined,
   options?: { force?: boolean },
@@ -202,35 +193,6 @@ export function structuredOutputToolChoice(
   if (format?.type !== "json_schema") return undefined
   if (options?.force !== true) return undefined
   return { type: "tool", toolName: "StructuredOutput" }
-}
-
-export function readStructuredOutputEnforcement(
-  user: Message.User,
-): StructuredOutputEnforcementMetadata | undefined {
-  if (user.author !== "orchestrator" || user.copySources) return
-  const raw = user.extra?.[STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
-  const record = raw as Record<string, unknown>
-  if (
-    typeof record.attempt !== "number" ||
-    !Number.isInteger(record.attempt) ||
-    record.attempt < 1 ||
-    typeof record.max_retries !== "number" ||
-    !Number.isInteger(record.max_retries) ||
-    record.max_retries < 0 ||
-    typeof record.origin_user_message_id !== "string" ||
-    !record.origin_user_message_id ||
-    typeof record.previous_assistant_id !== "string" ||
-    !record.previous_assistant_id
-  ) {
-    return undefined
-  }
-  return {
-    attempt: record.attempt,
-    max_retries: record.max_retries,
-    origin_user_message_id: record.origin_user_message_id,
-    previous_assistant_id: record.previous_assistant_id,
-  }
 }
 
 export function formatStructuredOutputEnforcementPrompt(input: {
