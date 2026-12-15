@@ -7,6 +7,7 @@ import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
 import { completedReplyPredicateSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import {
   createExecutionCancellationOrigin,
   isExecutionCancellationError,
@@ -15,7 +16,9 @@ import {
 } from "@/session/prompt/cancellation"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
+import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
+import { abortAfterAny, awaitWithAbort } from "@/util/abort"
 import { Log } from "@/util/log"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "./run-error"
 
@@ -806,9 +809,45 @@ export namespace SubagentRuntime {
   function readPersistedManagedRuns(
     parentSessionID: string,
     targetSessionIDs?: readonly string[],
+    options: { includeRunning?: boolean; waitInputs?: Map<string, string> } = {},
   ): ManagedSubagentRunSnapshot[] {
-    if (targetSessionIDs?.length === 0) return []
+    if (!options.includeRunning && targetSessionIDs?.length === 0) return []
     const activeProjectID = ProjectInstanceContext.use().project.id
+    const scope = and(
+      eq(SessionTable.parent_id, parentSessionID),
+      // Siblings normally share a project. Prefer the selective parent or child key.
+      sql`likely(${eq(SessionTable.project_id, activeProjectID)})`,
+      sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
+      sql`NOT EXISTS (
+        SELECT 1 FROM protocol_event
+        WHERE aggregate_type = 'session' AND aggregate_id = ${SessionTable.id} AND type = 'session.deleted'
+      )`,
+    )
+    // Check physical ownership outside the read transaction. A standby lease
+    // alone is not an active execution, and an unfinished step can outlive its process.
+    const candidates = Database.use(db => db.select({ id: SessionTable.id }).from(SessionTable)
+      .where(and(
+        scope,
+        !options.includeRunning && targetSessionIDs ? inArray(SessionTable.id, [...targetSessionIDs]) : undefined,
+        SessionPromptOwner.executionCandidate(db, sql`${SessionTable.id}`),
+      )).all())
+    const active = new Set<string>()
+    // The latest user row may be queued for a later turn. A wait keeps the
+    // input it first observed even after that owner becomes idle or advances.
+    const inputs = options.waitInputs ?? new Map<string, string>()
+    for (const { id } of candidates) {
+      const execution = SessionPromptOwner.activeExecution(id)
+      if (!execution) continue
+      const inputID = execution.inputMessageID
+      if (inputID && !inputs.has(id)) inputs.set(id, inputID)
+      if (!inputs.has(id) || inputs.get(id) === inputID) active.add(id)
+    }
+    const selected = targetSessionIDs && [...new Set([...targetSessionIDs, ...active])]
+    if (selected?.length === 0) return []
+    const running = active.size ? inArray(SessionTable.id, [...active]) : undefined
+    const matchInput = inputs.size
+      ? sql`AND (NOT (${inArray(SessionTable.id, [...inputs.keys()])}) OR ${inArray(sql`m.id`, [...inputs.values()])})`
+      : sql``
     return Database.transaction((db) => {
       const startedAt = sql<number>`coalesce(${delegatedInput.time_created}, ${SessionTable.time_created})`
       const rows = db
@@ -829,6 +868,7 @@ export namespace SubagentRuntime {
           SELECT m.id FROM message AS m
           WHERE m.session_id = ${SessionTable.id} AND json_extract(m.data, '$.role') = 'user'
             AND json_type(m.data, '$.copySources') IS NULL
+            ${matchInput}
           ORDER BY m.time_created DESC, m.id DESC LIMIT 1
         )`))
         .leftJoin(delegatedReply, eq(delegatedReply.id, sql`(
@@ -843,20 +883,9 @@ export namespace SubagentRuntime {
             })}
           ORDER BY m.time_created DESC, m.id DESC LIMIT 1
         )`))
-        .where(and(
-          eq(SessionTable.parent_id, parentSessionID),
-          // Siblings normally share a project. Prefer the selective parent or
-          // child key without relaxing project ownership or forcing an index.
-          sql`likely(${eq(SessionTable.project_id, activeProjectID)})`,
-          targetSessionIDs ? inArray(SessionTable.id, [...targetSessionIDs]) : undefined,
-          sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
-          sql`NOT EXISTS (
-            SELECT 1 FROM protocol_event
-            WHERE aggregate_type = 'session' AND aggregate_id = ${SessionTable.id} AND type = 'session.deleted'
-          )`,
-        ))
-        .orderBy(desc(startedAt), desc(SessionTable.id))
-        .limit(targetSessionIDs?.length ?? MAX_MANAGED_RUNS_PER_PARENT)
+        .where(and(scope, selected ? inArray(SessionTable.id, selected) : undefined))
+        .orderBy(...(running ? [desc(running)] : []), desc(startedAt), desc(SessionTable.id))
+        .limit(selected?.length ?? MAX_MANAGED_RUNS_PER_PARENT + active.size)
         .all()
 
       const replyIDs = rows.flatMap((row) => row.replyID ? [row.replyID] : [])
@@ -890,7 +919,7 @@ export namespace SubagentRuntime {
         const model = reply
           ? { providerID: reply.providerID, modelID: reply.modelID }
           : user?.model ?? parseDelegationModel(delegation.model) ?? { providerID: "unknown", modelID: "unknown" }
-        const run = {
+        const identity = {
           sessionID: row.id,
           parentSessionID,
           title: row.title,
@@ -899,8 +928,9 @@ export namespace SubagentRuntime {
           readOnly: delegation.readOnly === true,
           forked: delegation.forked === true,
           startedAt: row.startedAt,
-          endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
         }
+        if (!reply && active.has(row.id)) return { ...identity, status: "running" }
+        const run = { ...identity, endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt) }
         if (!reply || !row.replyID) {
           return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
         }
@@ -939,10 +969,9 @@ export namespace SubagentRuntime {
       merged.set(id, toManagedSnapshot(entry))
     }
     const missing = referenced && [...referenced].filter((id) => !merged.has(id))
-    for (const persisted of readPersistedManagedRuns(parentSessionID, missing)) {
-      if (!merged.has(persisted.sessionID)) {
-        merged.set(persisted.sessionID, persisted)
-      }
+    for (const persisted of readPersistedManagedRuns(parentSessionID, missing, { includeRunning: true })) {
+      const local = merged.get(persisted.sessionID)
+      if (!local || (persisted.status === "running" && local.status !== "running")) merged.set(persisted.sessionID, persisted)
     }
     const ordered = [...merged.values()].sort(compareManagedRuns)
     if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
@@ -962,7 +991,11 @@ export namespace SubagentRuntime {
     const store = managedSubagentStore()
     const uniqueIDs = [...new Set(input.sessionIDs)]
     const missing = uniqueIDs.filter((id) => store.bySessionID.get(id)?.parentSessionID !== input.parentSessionID)
-    const recovered = new Map(readPersistedManagedRuns(input.parentSessionID, missing).map((run) => [run.sessionID, run]))
+    const waitInputs = new Map<string, string>()
+    const recover = (ids: string[]) => new Map(
+      readPersistedManagedRuns(input.parentSessionID, ids, { waitInputs }).map(run => [run.sessionID, run]),
+    )
+    const recovered = recover(missing)
     const resolved = uniqueIDs.map((id) => {
       const entry = store.bySessionID.get(id)
       if (entry && entry.parentSessionID === input.parentSessionID) {
@@ -978,45 +1011,47 @@ export namespace SubagentRuntime {
       .filter((item): item is { kind: "live"; entry: ManagedSubagentEntry } => item.kind === "live")
       .map((item) => item.entry)
       .filter((entry) => entry.status === "running")
-    let timedOut = false
-    if (active.length > 0) {
-      input.signal?.throwIfAborted()
-      const waitMs = Math.max(0, Math.min(input.waitMs ?? 30_000, 120_000))
-      if (waitMs === 0) {
-        timedOut = active.some((entry) => entry.status === "running")
-      } else {
-        const allDone = Promise.allSettled(active.map((entry) => entry.settledPromise)).then(() => "settled" as const)
-        let timer: ReturnType<typeof setTimeout> | undefined
-        let onAbort: (() => void) | undefined
-        for (const entry of active) entry.activeWaiters += 1
-        try {
-          const outcome = await Promise.race([
-            allDone,
-            new Promise<"timeout">((resolve) => {
-              timer = setTimeout(() => resolve("timeout"), waitMs)
-              timer.unref?.()
-            }),
-            ...(input.signal
-              ? [
-                  new Promise<never>((_, reject) => {
-                    onAbort = () => reject(defaultAbortError(input.signal!, "Subagent wait aborted"))
-                    if (input.signal!.aborted) {
-                      onAbort()
-                      return
-                    }
-                    input.signal!.addEventListener("abort", onAbort, { once: true })
-                  }),
-                ]
-              : []),
-          ])
-          timedOut = outcome === "timeout" && active.some((entry) => entry.status === "running")
-        } finally {
-          for (const entry of active) {
-            entry.activeWaiters--
-            publishUnclaimedSettlement(entry)
-          }
-          if (timer !== undefined) clearTimeout(timer)
-          if (onAbort && input.signal) input.signal.removeEventListener("abort", onAbort)
+    const remote = resolved.flatMap(item => item.kind === "persisted" && item.snapshot.status === "running" ? [item] : [])
+    const waitMs = Math.max(0, Math.min(input.waitMs ?? 30_000, 120_000))
+    if (active.length || remote.length) input.signal?.throwIfAborted()
+    if (waitMs && (active.length || remote.length)) {
+      const deadline = abortAfterAny(waitMs, ...(input.signal ? [input.signal] : []))
+      const observer = remote.length ? SessionWakeHub.createSignalWaiter({
+        sessionID: input.parentSessionID,
+        sources: ["external_db"],
+        fallbackIntervalMs: SessionWakeHub.PEER_LIVENESS_INTERVAL_MS,
+      }) : undefined
+      const refresh = () => {
+        const ids = remote.filter(item => item.snapshot.status === "running").map(item => item.snapshot.sessionID)
+        if (!ids.length) return true
+        const latest = recover(ids)
+        let complete = true
+        for (const item of remote) {
+          if (item.snapshot.status !== "running") continue
+          const run = latest.get(item.snapshot.sessionID)
+          if (!run) throw new Error(`Managed subagent '${item.snapshot.sessionID}' was not found under parent session ${input.parentSessionID}`)
+          item.snapshot = run
+          if (run.status === "running") complete = false
+        }
+        return complete
+      }
+      const followPeer = async () => {
+        if (!observer) return
+        while (!deadline.signal.aborted && !refresh()) await observer.waitNext()
+      }
+      for (const entry of active) entry.activeWaiters++
+      try {
+        await awaitWithAbort(Promise.all([followPeer(), ...active.map(entry => entry.settledPromise)]), deadline.signal)
+      } catch (error) {
+        if (!deadline.signal.aborted || error !== deadline.signal.reason) throw error
+        if (input.signal?.aborted) throw defaultAbortError(input.signal, "Subagent wait aborted")
+        if (observer) refresh()
+      } finally {
+        observer?.dispose()
+        deadline.clearTimeout()
+        for (const entry of active) {
+          entry.activeWaiters--
+          publishUnclaimedSettlement(entry)
         }
       }
     }
@@ -1027,7 +1062,7 @@ export namespace SubagentRuntime {
     }
     const snapshots = resolved.map((item) => (item.kind === "live" ? toManagedSnapshot(item.entry) : item.snapshot))
     const allSettled = snapshots.every((item) => item.status !== "running")
-    return { snapshots, allSettled, timedOut }
+    return { snapshots, allSettled, timedOut: !allSettled }
   }
 
   export function markManagedRunConsumed(run: ManagedSubagentRunSnapshot): void {
@@ -1047,6 +1082,7 @@ export namespace SubagentRuntime {
     const entry = store.bySessionID.get(input.sessionID)
     if (!entry || entry.parentSessionID !== input.parentSessionID) {
       const persisted = readPersistedManagedRuns(input.parentSessionID, [input.sessionID])[0]
+      if (persisted?.status === "running") throw new Session.BusyError(input.sessionID)
       if (persisted) return persisted
       throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
     }

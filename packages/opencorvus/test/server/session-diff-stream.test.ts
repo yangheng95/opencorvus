@@ -7,6 +7,7 @@ import { Database } from "@/storage/db"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { ProjectMemory } from "@/memory/project-memory"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
@@ -96,7 +97,11 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
   try {
     await configurePermissionProject(project.path, model, provider.apiURL)
     await Instance.provide({ directory: project.path, fn: async () => {
-      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Peer wake" })
+      const { id: parentSessionID } = await Session.create({ kind: "assistant", title: "Peer supervisor" })
+      const { id: sessionID } = await Session.create({
+        kind: "assistant", title: "Peer wake", parentID: parentSessionID,
+        metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+      })
       const message = await SessionPrompt.prompt({
         sessionID, model, agent: "coding", author: "user", noReply: true,
         parts: [{ type: "text", text: "Report the observed result." }],
@@ -111,6 +116,26 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
           startup.throwIfAborted()
           await Bun.sleep(25)
         }
+        expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
+          inputMessageID: messageID, authority: { owner_pid: peer.pid },
+        })
+        const target = { parentSessionID, sessionIDs: [sessionID] }
+        const poll = await SubagentRuntime.waitManagedRuns({ ...target, waitMs: 0 })
+        expect({
+          single: SubagentRuntime.getManagedRun(parentSessionID, sessionID)?.status,
+          list: SubagentRuntime.listManagedRuns(parentSessionID).map(run => run.status),
+          compacted: SubagentRuntime.listManagedRuns(parentSessionID, new Set()).map(run => run.status),
+          poll,
+        }).toMatchObject({
+          single: "running", list: ["running"], compacted: ["running"],
+          poll: { allSettled: false, timedOut: true, snapshots: [{ sessionID, status: "running" }] },
+        })
+        await expect(SubagentRuntime.cancelManagedRun({ parentSessionID, sessionID })).rejects.toBeInstanceOf(Session.BusyError)
+        const stop = new AbortController()
+        const abandoned = SubagentRuntime.waitManagedRuns({ ...target, signal: stop.signal })
+        stop.abort(new Error("Stop observing the child"))
+        await expect(abandoned).rejects.toBe(stop.signal.reason)
+        const childResult = SubagentRuntime.waitManagedRuns({ ...target, waitMs: 60_000 })
         async function observe(signal?: AbortSignal, retryFailedReply = false) {
           const admitted = Promise.withResolvers<number | undefined>()
           const receipt = SessionWake.resumePersistedWakeWithReceipt({
@@ -141,6 +166,9 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
             expect(cancellation).toMatchObject({ source: "session.abort", actor: "user", targetSessionID: sessionID })
             const expected = { ok: false, error: "Operator stopped the peer request", cancellation }
             expect(results).toEqual([expected, expected])
+            expect(await childResult).toMatchObject({
+              allSettled: true, timedOut: false, snapshots: [{ sessionID, status: "aborted" }],
+            })
             for (const receipt of [waiting, retry]) {
               await expect(receipt.activation).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
             }
@@ -165,11 +193,23 @@ test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wa
         controller.abort(new Error("Stop waiting for the peer"))
         const cancelled = await awaitWithAbort(interrupted.completion, AbortSignal.timeout(5_000))
         await expect(awaitWithAbort(interrupted.activation, AbortSignal.timeout(5_000))).rejects.toThrow("Stop waiting for the peer")
+        const next = await SessionPrompt.prompt({
+          sessionID, model, agent: "coding", author: "user", noReply: true,
+          parts: [{ type: "text", text: "Review the next item separately." }],
+        })
+        expect(next.info).toMatchObject({ role: "user", pendingDelivery: true })
+        expect(SubagentRuntime.getManagedRun(parentSessionID, sessionID)).toMatchObject({
+          status: "running", startedAt: message.info.time.created,
+        })
         provider.promptRequests()[0]!.release()
         const completed = await awaitWithAbort(waiting.completion, AbortSignal.timeout(30_000))
         const activation = await awaitWithAbort(waiting.activation, AbortSignal.timeout(5_000))
         const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
         expect(replies.map(row => row.info)).toMatchObject([{ parentID: messageID, finish: "stop" }])
+        expect(await childResult).toMatchObject({
+          allSettled: true, timedOut: false,
+          snapshots: [{ sessionID, status: "completed", finalMessageID: replies[0]!.info.id, handoff: "provider reply 1" }],
+        })
         expect(provider.promptRequests()).toHaveLength(1)
         expect({ completed, activation, cancelled }).toMatchObject({
           completed: { ok: true },

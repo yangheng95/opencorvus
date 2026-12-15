@@ -35,6 +35,8 @@ export type SessionWakeNotification =
  * bounded deadline re-arming, and abort cleanup across all session wake paths.
  */
 export namespace SessionWakeHub {
+  /** Recheck a peer that can exit without publishing a final database change. */
+  export const PEER_LIVENESS_INTERVAL_MS = 250
   /** Max signed 32-bit timer delay supported by Node.js/Bun `setTimeout` (~24.85d). */
   export const MAX_SETTIMEOUT_DELAY_MS = 2_147_483_647
 

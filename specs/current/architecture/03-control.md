@@ -671,4 +671,5 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - 一次子代理执行在还有同步等待者时暂缓后台通知。等待中止时，最后一名等待者释放后，已完成或失败且尚未领取的结果按原执行身份唤醒父会话。实际入队前再次核对消费状态。
 - 会话协议与模型工具通过 `waitManagedSubagents` 共同校验所属会话、等待执行并收集工作树摘要。成功或部分超时返回的终态均由该次等待领取。一次收件箱事务只撤回对应来源和执行编号的未认领通知，同一子会话之前的交接仍可独立交付。仍运行的执行保留后续唤醒资格。
 - 取消与丢弃由共用的会话操作按其实际返回的执行结果确认领取。应用工作树修改成功后，按最后一次核准的执行确认领取。应用冲突仍保留原有通知。旧执行的迟到清理不能标记新执行已被领取。
+- 恢复托管委派时，`SessionPromptOwner.activeExecution` 核实实际执行者和正在处理的输入。观察端按等待开始时的输入收取该轮答复，后来的排队输入不改变等待目标。观察端取消等待只释放本地订阅。执行句柄属于另一个进程时，直接通过本地登记取消或丢弃该运行会得到 `Session.BusyError`。跨进程停止会话仍由实际持有者处理。
 - **声明式 `AgentProfileRegistry`**：将固定角色（`AgentRoleID`，含声明式 `routineCoreTools` -> `toolSet.routineCore`）、13 种 Worker 运行时模板（`RuntimeTemplateID`）与会话内委派子代理（`delegated-default` / `delegated-read-only`）收敛为单一深度冻结且经 Zod 校验的声明式档案（工具集、默认常驻工具集、默认开关、只读权限边界、工作树策略 `inherit | isolated-task-worktree | explicit` 与运行时契约），由 `capability/routine-tools.ts` 与 `delegate_agent` 等宿主直接消费。

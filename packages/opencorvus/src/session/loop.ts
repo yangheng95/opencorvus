@@ -471,8 +471,7 @@ export namespace SessionLoop {
     const waiter = SessionWakeHub.createSignalWaiter({
       sessionID: input.sessionID,
       sources: ["event_log", "external_db", "status", "message_updated"],
-      // Bounded 250ms liveness fallback solely for unnotified cross-process owner exits.
-      fallbackIntervalMs: 250,
+      fallbackIntervalMs: SessionWakeHub.PEER_LIVENESS_INTERVAL_MS,
     })
     try {
       while (true) {
