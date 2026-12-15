@@ -1,6 +1,6 @@
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
 import { escapeAttribute } from "entities"
-import { parse, type DefaultTreeAdapterMap } from "parse5"
+import { html as markupNames, parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
 import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
 import { projectModules, type ModuleEntry } from "../utils/project-modules"
@@ -12,6 +12,7 @@ const UNAVAILABLE_IMAGE = "data:,unavailable"
 const RESOURCE_FIELDS = {
   sheet: "style",
   href: "link[rel~=stylesheet], image",
+  "xlink:href": "image",
   src: "img",
   srcset: "img, source",
   poster: "video",
@@ -48,7 +49,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
       const targets = ${JSON.stringify(RESOURCE_FIELDS)}
       const fields = ${JSON.stringify(resources.map(resource => resource.field))}
       const names = new Set(fields)
-      const selector = ["template", ...Array.from(names, name => "[data-oc-project-" + name + "]")].join(",")
+      const selector = ["template", ...Array.from(names, name => "[" + CSS.escape("data-oc-project-" + name) + "]")].join(",")
       // Templates have their own document fragments. A slot can be present
       // in the template and in any number of copies made since the last edit.
       function resourceSlots() {
@@ -91,9 +92,15 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           let updateStyle
           for (const node of slots[index]) {
             // The running page may already have selected a different image.
-            if (field === "sheet") node.textContent = value
-            else if (node.getAttribute(field) === previous) node.setAttribute(field, value)
-            else if (field === "style" && node.hasAttribute("style") && node.style) {
+            if (field === "sheet") {
+              node.textContent = value
+              continue
+            }
+            // Updating the existing attribute keeps its namespace and prefix.
+            const attribute = node.getAttributeNode(field)
+            if (!attribute) continue
+            if (attribute.value === previous) attribute.value = value
+            else if (field === "style" && node.style) {
               updateStyle ??= styleChanges(previous, value)
               updateStyle(node.style)
             }
@@ -270,7 +277,10 @@ export async function projectHtml(input: {
   for (const { node, templateStart } of elements) {
     const location = node.sourceCodeLocation
     if (!location) continue
-    const attr = (name: string) => node.attrs.find(a => a.name === name)?.value
+    // parse5 splits foreign attributes into prefix and local name, but
+    // indexes their source spans by qualified name. Match both identically.
+    const attr = (name: string) => node.attrs.find(a => (a.prefix ? `${a.prefix}:${a.name}` : a.name) === name)?.value
+    const hrefName = node.namespaceURI === markupNames.NS.SVG && attr("href") === undefined ? "xlink:href" : "href"
     // Store decoded values so attribute updates use the same strings as
     // the browser. Only previewDocument encodes them for the initial HTML.
     const resolveAttribute = (name: "style" | "srcset") => {
@@ -282,7 +292,7 @@ export async function projectHtml(input: {
       if (value === text) return
       spans.push({ start, end, field: name, value: Promise.resolve(value) })
     }
-    const link = (name: "src" | "href" | "poster", kind: AssetKind) => {
+    const link = (name: "src" | "href" | "xlink:href" | "poster", kind: AssetKind) => {
       const url = attr(name)
       const range = location.attrs?.[name]
       if (!url || !range) return
@@ -296,8 +306,8 @@ export async function projectHtml(input: {
     resolveAttribute("style")
     switch (node.tagName) {
       case "a": {
-        const href = attr("href")
-        const range = location.attrs?.href
+        const href = attr(hrefName)
+        const range = location.attrs?.[hrefName]
         if (!href || !range || attr("download") !== undefined || !/\.html?(?:[?#]|$)/i.test(href)) break
         let page: ReturnType<typeof projectWebResource>
         try {
@@ -305,12 +315,15 @@ export async function projectHtml(input: {
         } catch (cause) {
           missing.set(href, new ProjectAssetError(href, cause))
           spans.push({ start: range.startOffset, end: range.endOffset, value: Promise.resolve('aria-disabled="true"') })
+          // Removing a rejected href must not activate a shadowed SVG link.
+          const shadowed = node.namespaceURI === markupNames.NS.SVG && hrefName === "href" && location.attrs?.["xlink:href"]
+          if (shadowed) spans.push({ start: shadowed.startOffset, end: shadowed.endOffset, value: Promise.resolve("") })
           break
         }
         if (!page) break
         const index = pages.push(page.path) - 1
         spans.push({ start: range.startOffset, end: range.endOffset,
-          value: Promise.resolve(`href="#project-page-${index}" data-project-page="${index}"`) })
+          value: Promise.resolve(`${hrefName}="#project-page-${index}" data-project-page="${index}"`) })
         break
       }
       case "script": {
@@ -340,7 +353,7 @@ export async function projectHtml(input: {
       case "source":
         if (node.parentNode && "tagName" in node.parentNode && node.parentNode.tagName === "picture") resolveAttribute("srcset")
         break
-      case "image": link("href", "image"); break
+      case "image": link(hrefName, "image"); break
       case "video": link("poster", "image"); break
       case "style":
         if (location.startTag && location.endTag) {

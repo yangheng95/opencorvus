@@ -1954,6 +1954,11 @@ candidate list reports a resource error for that attribute. CSS URLs and
 image-set candidates use the same reader in stylesheets and inline style
 declarations. Decode CSS escapes before resolving the project path. Invalid
 image paths and failed image reads leave the rest of the page usable.
+Inline SVG images and local HTML page links use the SVG effective reference.
+An unprefixed `href`, even when empty, takes precedence over `xlink:href`
+regardless of source order. The preview binds the selected value to its
+own qualified source span. Live image updates preserve the attribute
+namespace. Disabling a rejected link also removes any shadowed reference.
 Only the preview copy receives data URLs. The source
 editor, its save baseline and all on-disk files retain the authored text.
 Static references inside HTML template fragments, including nested templates,
