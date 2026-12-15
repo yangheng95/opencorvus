@@ -47,7 +47,6 @@ import { MemoryInjection } from "@/memory/injection"
 import type { Database } from "@/storage/db"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { SessionSummary } from "./summary"
 import { SessionPromptLoopFinishedError, SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
 import { isExecutionCancellationError } from "./prompt/cancellation"
@@ -886,9 +885,6 @@ export namespace SessionLoop {
               { type: "streaming" },
               { promptGenerationOwner: stepInput.abort },
             )
-            if (stepInput.step === 1) {
-              await SessionSummary.summarize({ sessionID: stepInput.sessionID })
-            }
           }
 
           return {

@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 
 describe("Harness Round 13: Indexed SessionSummary, Bounded SessionStatus LRU, Cached PermissionPolicyRules, Effective WebFetch/WebSearch, Chunked TodoStore & BigInt-Safe Compaction", () => {
-  test("R13-1: SessionSummary.snapshotRangeForSession resolves earliest step-start/patch and latest step-finish directly from SQLite", async () => {
+  test("R13-1: SessionSummary pairs complete steps and merges adjoining snapshots directly from SQLite", async () => {
     await using project = await memoryProject("r13-summary-range")
     await Instance.provide({
       directory: project.path,
@@ -80,19 +80,28 @@ describe("Harness Round 13: Indexed SessionSummary, Bounded SessionStatus LRU, C
           { type: "step-finish", reason: "stop", snapshot: "snap_last", cost: 0, tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } } },
         ])
 
-        expect(SessionSummary.snapshotRangeForSession(s1.id)).toEqual({
-          from: "snap_first",
-          to: "snap_last",
-        })
+        insertAssistantWithParts(s1.id, 150, [
+          { type: "step-start" },
+          { type: "step-finish", snapshot: "snap_final" },
+          { type: "patch", hash: "snap_last", files: ["b.ts"] },
+          { type: "step-start" },
+          { type: "step-finish", snapshot: "no_change" },
+          { type: "step-start" },
+          { type: "patch", hash: "unfinished", files: ["c.ts"] },
+        ])
+        insertAssistantWithParts(s1.id, 160, [{ type: "step-finish", snapshot: "different_message" }])
+        expect(SessionSummary.snapshotRangesForSession(s1.id)).toEqual([
+          { from: "snap_first", to: "snap_mid" },
+          { from: "snap_second", to: "snap_final" },
+        ])
 
         insertAssistantWithParts(s2.id, 200, [
           { type: "patch", hash: "patch_origin", files: ["a.ts"] },
           { type: "step-finish", reason: "stop", snapshot: "snap_after_patch", cost: 0, tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } } },
         ])
-        expect(SessionSummary.snapshotRangeForSession(s2.id)).toEqual({
-          from: "patch_origin",
-          to: "snap_after_patch",
-        })
+        expect(SessionSummary.snapshotRangesForSession(s2.id)).toEqual([
+          { from: "patch_origin", to: "snap_after_patch" },
+        ])
       },
     })
   })

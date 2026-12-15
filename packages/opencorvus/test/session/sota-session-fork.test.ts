@@ -18,6 +18,7 @@ import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
+import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { SESSION_FORKED_CONTROL_KIND } from "../../src/session/fork-lineage"
 import type { Message } from "../../src/session/message"
 import { SessionObservationMicroCompactor } from "../../src/session/observation-micro-compaction"
@@ -36,6 +37,7 @@ import { EngineService } from "../../src/task-api"
 import { Tool } from "../../src/tool/tool"
 import { Truncate } from "../../src/tool/truncation"
 import { listWorkLedger, readWorkLedgerSelection } from "../../src/work-ledger/projection"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { historicalObservationPolicy } from "../fixture/observation-pruning"
 
@@ -184,7 +186,7 @@ describe("SOTA Session Fork contracts", () => {
           affectedFiles: [shared, "own.txt"].sort(),
         })
         expect(await readFile(shared, "utf8")).toBe("source")
-        expect(SessionSummary.snapshotRangeForSession(sessionID)).toEqual({ from: finish.snapshot, to: step[0].snapshot })
+        expect(SessionSummary.snapshotRangesForSession(sessionID)).toEqual([{ from: finish.snapshot, to: step[0].snapshot }])
         expect(await Session.messages({ sessionID: source.id })).toEqual(original)
         expect(await SessionRewind.preview(source.id, first.info.id)).toMatchObject({ patchCount: 1, affectedFiles: ["shared.txt"] })
       } finally {
@@ -192,6 +194,62 @@ describe("SOTA Session Fork contracts", () => {
       }
     } })
   }, 120_000)
+
+  test("session comparison keeps separately owned edits to one file across an unrelated change", async () => {
+    await using project = await memoryProject("session-comparison-ownership")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Two changes" })
+      const shared = path.join(project.path, "shared.txt")
+      const change = async (text: string, time: number) => {
+        const user = makeUserMessage(sessionID, text, time)
+        const reply = makeAssistantMessage(sessionID, user.info.id, text, { created: time + 10 })
+        await Session.persistMessage(user)
+        const before = await Snapshot.trackRequired()
+        await writeFile(shared, text)
+        reply.parts.push(...(await snapshotStep(sessionID, reply.info.id, before)))
+        await Session.persistMessage(reply)
+      }
+
+      await writeFile(shared, "initial")
+      await change("first", 100)
+      await writeFile(path.join(project.path, "outside.txt"), "independent")
+      await writeFile(shared, "user revision")
+      await change("second", 200)
+      await SessionSummary.summarize({ sessionID })
+
+      const saved = await SessionSummary.diff({ sessionID })
+      expect(saved.map(row => [row.file, row.before, row.after])).toEqual([
+        ["shared.txt", "initial", "first"],
+        ["shared.txt", "user revision", "second"],
+      ])
+      expect((await Session.get(sessionID)).summary).toEqual({ files: 1, additions: 2, deletions: 2 })
+    } })
+  }, 150_000)
+
+  test("a text turn retains the last published session comparison", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "local-review", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Saved changes" })
+        const diff = [{
+          file: "review.txt", status: "added" as const, comparisonKind: "text" as const,
+          before: "", after: "published\n", additions: 1, deletions: 0,
+        }]
+        expect(await SessionSummary.publishDiff({ sessionID, diff })).toEqual({ stored: true })
+        await SessionHarnessDriver.open(sessionID).submit({
+          type: "user_turn", text: "Explain this change briefly.", agent: "coding", model, wait: true,
+        })
+        expect(provider.promptRequests()).toMatchObject([{ body: { stream: true } }])
+        expect(await SessionSummary.diff({ sessionID })).toEqual(diff)
+        expect((await Session.get(sessionID)).summary).toEqual({ files: 1, additions: 1, deletions: 0 })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("message diff follows accepted inputs across interleaved snapshots and preserves the saved session comparison", async () => {
     await using project = await memoryProject("snapshot-inputs")

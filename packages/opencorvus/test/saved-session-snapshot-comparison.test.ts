@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../src/project/instance"
 import { ProjectRuntimePaths } from "../src/project/runtime-paths"
+import { Session } from "../src/session"
 import { SessionSummary } from "../src/session/summary"
 import { Snapshot } from "../src/snapshot"
 import { Filesystem } from "../src/util/filesystem"
@@ -133,7 +134,7 @@ test("a large text replacement keeps both paths and the complete smaller compari
           status: "added", comparisonKind: "text",
         },
       ])
-      const sessionID = "ses_saved_snapshot_large"
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Large comparison" })
       expect(await SessionSummary.publishDiff({ sessionID, diff })).toEqual({ stored: true })
       expect(await SessionSummary.readDiff(sessionID)).toEqual(diff)
 
@@ -162,12 +163,28 @@ test("saved session comparison persists version-2 records and reads them back at
         status: "modified" as const,
         comparisonKind: "text" as const,
       }
-      const recordPath = (id: string) => ProjectRuntimePaths.sessionDiffPath(directory.path, Instance.project.id, id)
-      const sessionID = "ses_saved_snapshot_current"
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Saved comparison" })
+      const target = ProjectRuntimePaths.sessionDiffPath(directory.path, Instance.project.id, sessionID)
+      const publish = (diff: typeof current[]) => SessionSummary.publishDiff({ sessionID, diff })
       expect(await SessionSummary.readDiff(sessionID)).toEqual([])
-      await SessionSummary.writeDiff(sessionID, [current])
+      expect(await publish([current])).toEqual({ stored: true })
+      expect(await Filesystem.readJson(target)).toEqual({ version: 2, changes: [current] })
+
+      const next = [current, { ...current, file: "second.txt" }]
+      const saved = target + ".preserved"
+      await fs.rename(target, saved)
+      await fs.mkdir(target)
+      try {
+        expect(await publish(next)).toMatchObject({ stored: false, error: expect.any(String) })
+      } finally {
+        await fs.rmdir(target)
+        await fs.rename(saved, target)
+      }
       expect(await SessionSummary.readDiff(sessionID)).toEqual([current])
-      expect(await Filesystem.readJson(recordPath(sessionID))).toEqual({ version: 2, changes: [current] })
+      expect((await Session.get(sessionID)).summary).toEqual({ files: 1, additions: 1, deletions: 1 })
+      expect(await publish(next)).toEqual({ stored: true })
+      expect(await SessionSummary.readDiff(sessionID)).toEqual(next)
+      expect((await Session.get(sessionID)).summary).toEqual({ files: 2, additions: 2, deletions: 2 })
     },
   })
 })
