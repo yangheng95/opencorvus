@@ -3,6 +3,7 @@ import {
   RuntimeContextMetadataSchema,
   type RuntimeContextMetadata,
 } from "@opencorvus-ai/transport-protocol"
+import { shellTermination } from "@opencorvus-ai/util/shell-result"
 import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
@@ -804,7 +805,7 @@ export namespace SessionRuntimeContext {
             const shellID = typeof meta.shell_id === "string" ? meta.shell_id.trim() : ""
             const processID = typeof meta.process_id === "string" ? meta.process_id.trim() : ""
             if (shellID) expectedShells.add(shellID)
-            else if (meta.background === true && processID && typeof meta.exit !== "number") {
+            else if (meta.background === true && processID && typeof meta.exit !== "number" && !shellTermination(meta)) {
               expectedProcesses.add(processID)
             }
           } else if (Array.isArray(meta.processes) && Array.isArray(meta.persistentShells)) {

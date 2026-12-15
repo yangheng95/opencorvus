@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
+import type { ShellTermination } from "@opencorvus-ai/util/shell-result"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { createHarnessGrantSet } from "@/capability/harness-projection"
 import { CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS, routineToolRefs } from "@/capability/routine-tools"
@@ -466,15 +467,18 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           { id: "bg_dev_server", pid: 51515, tty: true, command: "bun run dev" },
         ])
 
-        const background = (command: string, exit: number | null) => {
+        const background = (command: string, exit: number | null, termination?: ShellTermination) => {
           const part = attempt("bash", { command, background: true })
           if (part.state.status !== "completed") throw new Error("Expected a command receipt")
-          part.state.metadata = { process_id: "bg_" + command, background: true, exit }
+          part.state.metadata = { process_id: "bg_" + command, background: true, exit, ...(termination && { termination }) }
           return part
         }
         const selectedHead = [{
           info: syntheticHead[0]!.info,
-          parts: [...syntheticHead[0]!.parts, background("settled", 0), background("handoff", null)],
+          parts: [
+            ...syntheticHead[0]!.parts, background("settled", 0), background("handoff", null),
+            background("withdrawn", null, "cancelled"), background("expired", 0, "timeout"),
+          ],
         }]
         const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
           messages: selectedHead, liveProcesses: [], liveShells: [], resolveSubagents: () => [],
@@ -491,7 +495,11 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           outcomes: runtimeXml.split("\n").filter(line => line.includes("background=true")),
         }).toEqual({
           lost: ["bg_handoff"],
-          outcomes: ["- [exit=0, background=true] settled", "- [exit=unreported, background=true] handoff"],
+          outcomes: [
+            "- [exit=0, background=true] settled", "- [exit=unreported, background=true] handoff",
+            "- [termination=cancelled, exit=unreported, background=true] withdrawn",
+            "- [termination=timeout, exit=0, background=true] expired",
+          ],
         })
         expect(runtimeXml).toContain("<deterministic-execution-ledger>")
         expect(runtimeXml).toContain("src/alpha.ts")

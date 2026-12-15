@@ -39,6 +39,7 @@ import { createHash } from "node:crypto"
 import { assertToolOutputFiles } from "./tool-output-authority"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { shellTermination, type ShellTermination } from "@opencorvus-ai/util/shell-result"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { sliceUtf16 } from "@/util/utf8"
 import { LruCache } from "@/util/lru-cache"
@@ -827,6 +828,7 @@ export namespace SessionCompaction {
     readonly recentCommands: ReadonlyArray<{
       command: string
       exit: number | null | "error" | "refused"
+      termination?: ShellTermination
       shellID?: string
       background?: boolean
       tty?: boolean
@@ -926,9 +928,11 @@ export namespace SessionCompaction {
             continue
           }
           const meta = state.metadata
+          const termination = shellTermination(meta)
           commands.push({
             command,
             exit: typeof meta.exit === "number" ? meta.exit : null,
+            ...(termination && { termination }),
             ...(typeof meta.shell_id === "string" && meta.shell_id ? { shellID: meta.shell_id } : {}),
             ...(meta.background === true ? { background: true } : {}),
             ...(meta.tty === true ? { tty: true } : {}),
@@ -995,6 +999,7 @@ export namespace SessionCompaction {
         "Recent shell commands & outcomes:",
         ...ledger.recentCommands.map((cmd) => {
           const tags = [
+            ...(cmd.termination ? [`termination=${cmd.termination}`] : []),
             cmd.exit === "refused" ? "refused" : `exit=${cmd.exit ?? "unreported"}`,
             ...(cmd.shellID ? [`shell_id=${cmd.shellID}`] : []),
             ...(cmd.background ? ["background=true"] : []),

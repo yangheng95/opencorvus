@@ -123,6 +123,56 @@ test("post-compaction shell delivery follows live and persisted observations acr
   }
 })
 
+test("compaction distinguishes a shell deadline from a program exit after reopening", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-outcomes", modelID: "session-prompt-owner-model" }
+  const command = `"${process.execPath.replaceAll("\\", "/")}" waiting.cjs`
+  await fs.writeFile(path.join(directory, "waiting.cjs"), "setInterval(() => {}, 1000)")
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [
+      { id: "expired", name: "bash", arguments: { command, timeout: 1_000, description: "Wait for a report" } },
+      { id: "finished", name: "bash", arguments: { command: "exit 7", description: "Report a nonzero exit" } },
+    ],
+  })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    const sessionID = await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const session = await Session.create({ kind: "assistant", title: "Command outcomes" })
+      await SessionHarnessDriver.open(session.id).submit({
+        type: "user_turn", text: "Run both checks and report how each stopped.", agent: "coding", model, wait: true,
+      })
+      return session.id
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const history = await Session.messages({ sessionID })
+      const user = history.find(message => message.info.role === "user")!
+      const expired = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "expired")
+      if (expired?.type !== "tool" || expired.state.status !== "completed") throw new Error("Expected a shell receipt")
+      expect(expired.state.metadata.termination).toBe("timeout")
+      const exit = expired.state.metadata.exit
+      const fold = await SessionCompaction.process({
+        sessionID, parentID: user.info.id, model, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),
+      })
+      expect(fold.status).toBe("completed")
+      const last = provider.promptRequests().at(-1)!.body as { messages: { content: string }[] }
+      const prompt = last.messages.map(message => message.content).join("\n")
+      const commands = prompt.split("Recent shell commands & outcomes:\n").at(-1)!.split("\n").slice(0, 2)
+      expect(commands).toEqual([
+        `- [termination=timeout, exit=${exit ?? "unreported"}] ${command}`,
+        "- [exit=7] exit 7",
+      ])
+      expect(SessionCompaction.extractDeterministicExecutionLedger({ sessionID, selectedHead: history }).recentCommands)
+        .toEqual([{ command, exit, termination: "timeout" }, { command: "exit 7", exit: 7 }])
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 180_000)
+
 test.each(["mixed read", "script write", "script failure", "repeated write", "refused command"] as const)(
   "compaction hands off observed tool results after a %s", async mode => {
     await using project = await memoryDirectory()
