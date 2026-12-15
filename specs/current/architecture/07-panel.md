@@ -2004,7 +2004,10 @@ meaning of a relative `img.src`, including assignments by external scripts.
 Index complete relative image names from string literals and templates
 without substitutions in local scripts and modules. Allow leading `./`
 on either side. A separate directory literal with a slash can qualify a
-declared bare filename. Index directories and files separately, giving
+declared bare filename. A fixed directory followed by one template
+substitution for a complete filename uses this same pairing. For example,
+`./art/${file.name}` pairs the directory with an independently declared
+image name. Index directories and files separately, giving
 exact references precedence. Resolve the selected pair against the project
 only on demand. The page never enumerates project directories or generates
 the cross product of the two lists. Only a matching image selected by the

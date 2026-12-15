@@ -37,6 +37,9 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
   function collectTemplate(start: unknown, end: unknown) {
     if (typeof start !== "string" || typeof end !== "string") return
+    // A complete filename in the final expression uses the same declared
+    // directory/name index as string concatenation. Quasis aren't Literals.
+    if (start.endsWith("/") && end === "") return collect(start)
     const prefix = start.trimStart().replace(/^(?:\.\/)+/, "")
     const suffix = end.trimEnd()
     const tail = suffix.split(/[?#]/, 1)[0]!

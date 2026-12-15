@@ -31,6 +31,19 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared
   expect(images!.resolve(4)).toEqual({ path: "gallery/second/图 标.svg", fragment: "#%E8%A5%BF" })
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("a directory template joins a separately declared image name in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: "const files = [{ name: '图%20标.svg?v=3#东' }, { name: 'sheet.JPG' }]" },
+    { sourceType: "module", source: "export const original = file => `./art/v2.0/${file.name}`" },
+    { sourceType: "script", source: "const copy = name => `../副本/${name}`" },
+  ], { directory, path: "gallery/index.html" })
+  expect(images!.directories).toEqual(["../副本/", "art/v2.0/"])
+  expect(images!.names).toEqual(["sheet.JPG", "图%20标.svg?v=3#东"])
+  expect(images!.resolve(2)).toEqual({ path: "副本/sheet.JPG", fragment: "" })
+  expect(images!.resolve(4)).toEqual({ path: "gallery/art/v2.0/sheet.JPG", fragment: "" })
+  expect(images!.resolve(5)).toEqual({ path: "gallery/art/v2.0/图 标.svg", fragment: "#%E4%B8%9C" })
+})
+
 test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("runtime image stems stay in the declared directory in %s", async directory => {
   const images = await projectScriptImages([
     { sourceType: "script", source: "const picture = item => `./assets/${item.id}.jpg`" },
