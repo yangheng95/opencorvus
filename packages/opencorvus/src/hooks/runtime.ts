@@ -48,18 +48,19 @@ export function activeHookDirectory() {
 }
 
 /** Keep the global trust list separate from project-owned declarations. */
-async function hookSources(projectDir?: string) {
-  const globalConfig = await Config.getGlobal().catch(() => undefined)
-  // Management reads can inspect an explicitly disabled project layer.
-  const active = !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG && activeHookDirectory()
-  const project = projectDir && active && normalizeProjectKey(active) === normalizeProjectKey(projectDir)
-    ? await Config.getProject().catch(() => undefined)
-    : undefined
-  return {
-    inlineHooks: globalConfig?.hooks,
-    projectInlineHooks: project?.hooks,
-    trustedProjects: globalConfig?.trusted_hook_projects ?? [],
-  }
+function hookSources(projectDir?: string) {
+  return Config.withConfigGenerationRead(async () => {
+    const globalConfig = await Config.getGlobal().catch(() => undefined)
+    const active = !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG && activeHookDirectory()
+    const project = projectDir && active && normalizeProjectKey(active) === normalizeProjectKey(projectDir)
+      ? await Config.state().catch(() => undefined)
+      : undefined
+    return {
+      inlineHooks: globalConfig?.hooks,
+      projectInlineHooks: project?.projectSource.hooks,
+      trustedProjects: globalConfig?.trusted_hook_projects ?? [],
+    }
+  })
 }
 
 export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHookInput): Promise<HookDispatchResult> {

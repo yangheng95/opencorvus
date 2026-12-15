@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import fs from "node:fs/promises"
-import path from "node:path"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Plugin } from "@/plugin"
@@ -17,6 +15,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
+import { Filesystem } from "@/util/filesystem"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const originalProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
@@ -175,41 +174,53 @@ describe("ExtensionHost reversible container and Runtime Profiles", () => {
     await minimalHost.dispose()
   })
 
-  test("extension events retain their order and declarative project reads track the execution lifecycle", async () => {
-    await using project = await memoryProject()
-    const dir = path.join(project.path, ".opencorvus")
-    await fs.mkdir(dir, { recursive: true })
-    await fs.writeFile(path.join(dir, "opencorvus.jsonc"), "{}")
-    await Instance.provide({ directory: project.path, fn: async () => {
-      const host = await Plugin.extensionHost()
-      const events = ["tool.definition", "tool.definition", "experimental.chat.messages.transform",
-        "tool.execute.before", "tool.execute.after", "chat.params"]
-      const received: string[] = []
-      await host.register({
-        id: "event-observer",
-        kind: "subsystem",
-        register(ctx) {
-          ctx.registerHook("*", name => { received.push(name) })
-        },
-      })
-      const reads: string[] = []
-      const file = Config.projectConfigFile()
-      const previous = Config.TestHooks.afterSourceSnapshotRead
-      let current = ""
-      try {
-        Config.TestHooks.afterSourceSnapshotRead = async input => {
-          if (input.path === file) reads.push(current)
+  test("extension events retain their order and reuse each live project hook generation", async () => {
+    await using project = await memoryDirectory()
+    const trusted = (await Config.getGlobal()).trusted_hook_projects
+    const previous = Config.TestHooks.afterSourceSnapshotParsed
+    try {
+      await Config.updateGlobalPatch({ trusted_hook_projects: [project.path] })
+      await Instance.provide({ directory: project.path, fn: async () => {
+        await Config.updateProjectPatch({ hooks: {} })
+        const host = await Plugin.extensionHost()
+        const events = ["tool.definition", "tool.definition", "experimental.chat.messages.transform",
+          "tool.execute.before", "tool.execute.after", "chat.params"]
+        const received: string[] = []
+        await host.register({
+          id: "event-observer",
+          kind: "subsystem",
+          register(ctx) {
+            ctx.registerHook("*", name => { received.push(name) })
+          },
+        })
+        const file = Config.projectConfigFile()
+        const parsed: string[] = []
+        const feedback: string[] = []
+        for (const version of ["first", "later"]) {
+          const entries = (name: string) => [{
+            name, matcher: "read", command: `${JSON.stringify(process.execPath)} -e "console.log('${version}')"`,
+          }]
+          Config.TestHooks.afterSourceSnapshotParsed = async input => {
+            if (input.path === file) parsed.push(version)
+          }
+          await Filesystem.writeAtomic(file, JSON.stringify({
+            hooks: { PreToolUse: entries("before"), PostToolUse: entries("after") },
+          }))
+          for (const name of events) await host.triggerHook(name, { tool: "read" }, { feedback })
         }
-        for (const name of events) {
-          current = name
-          await host.triggerHook(name, { tool: "read" }, {})
-        }
-      } finally {
-        Config.TestHooks.afterSourceSnapshotRead = previous
-      }
-      expect(received).toEqual(events)
-      expect(reads).toEqual(["tool.execute.before", "tool.execute.after"])
-    } })
+        expect(received).toEqual([...events, ...events])
+        expect(feedback).toEqual([
+          '<hook-feedback hook="before">\nfirst\n</hook-feedback>',
+          '<hook-feedback hook="after">\nfirst\n</hook-feedback>',
+          '<hook-feedback hook="before">\nlater\n</hook-feedback>',
+          '<hook-feedback hook="after">\nlater\n</hook-feedback>',
+        ])
+        expect(parsed).toEqual(["first", "later"])
+      } })
+    } finally {
+      Config.TestHooks.afterSourceSnapshotParsed = previous
+      await Config.updateGlobalPatch({ trusted_hook_projects: trusted ?? null })
+    }
   })
 
   test("unregistering the shell service in a different project retires its original processes", async () => {

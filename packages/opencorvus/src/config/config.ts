@@ -503,7 +503,7 @@ export namespace Config {
         const projectOwnedSource = isExactProjectConfigDir ? "project" : "non-project"
         log.debug(`loading config from ${filepath}`)
         const layer = await loadStateFile(filepath, { ...loadOptions, projectOwnedSource, base: result })
-        if (isExactProjectConfigDir && options.readOnly) projectSource = layer
+        if (isExactProjectConfigDir) projectSource = layer
         result = mergeConfigConcatArrays(result, layer)
         // to satisfy the type checker
         result.agent ??= {}
