@@ -5,11 +5,8 @@ import {
   CONVERSATION_TOOL_IDENTITY_METADATA_KEY,
   MCP_TOOL_RESULT_METADATA_FIELD,
   attachmentNameFromUrl,
-  conversationAttachmentWriteChange,
   conversationToolIdentity,
-  toolTextEvidence,
   mcpToolResultMetadata,
-  type ConversationToolFileChange,
 } from "@opencorvus-ai/transport-protocol"
 import { createHash } from "node:crypto"
 import { Message } from "@/session/message"
@@ -75,69 +72,12 @@ function boundedToolInput(value: unknown, maxBytes: number): Record<string, unkn
   })
 }
 
-function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange[] | undefined {
-  if (part.state.status !== "completed" && part.state.status !== "error") return undefined
-  const metadata = part.state.metadata ?? {}
-  if (part.tool === "write") {
-    const change = conversationAttachmentWriteChange(metadata)
-    if (change) return [change]
-  }
-  const comparisonTool = part.tool === "edit" || part.tool === "write"
-  const rows =
-    (part.tool === "apply_patch" || part.tool === "run_script") && Array.isArray(metadata.files)
-      ? metadata.files
-      : comparisonTool && metadata.filediff
-        ? [metadata.filediff]
-        : undefined
-  if (!rows?.length) return undefined
-  const changes: ConversationToolFileChange[] = []
-  for (const [fileIndex, raw] of rows.entries()) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
-    const attachment = part.tool === "run_script" && conversationAttachmentWriteChange(raw)
-    if (attachment) {
-      changes.push({ ...attachment, fileIndex })
-      continue
-    }
-    const row = raw as Record<string, unknown>
-    const filePath = comparisonTool ? row.file : row.filePath
-    if (
-      typeof filePath !== "string" ||
-      !filePath.trim() ||
-      (row.movePath !== undefined && (typeof row.movePath !== "string" || !row.movePath.trim()))
-    )
-      return undefined
-    const status = comparisonTool
-      ? row.status === "added" || row.status === "deleted" || row.status === "modified"
-        ? row.status
-        : undefined
-      : row.type === "add"
-        ? ("added" as const)
-        : row.type === "delete"
-          ? ("deleted" as const)
-          : row.type === "update" || row.type === "move"
-            ? ("modified" as const)
-            : undefined
-    const exact = toolTextEvidence(row) &&
-      [row.additions, row.deletions].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
-    changes.push({
-      fileIndex,
-      filePath,
-      ...(typeof row.movePath === "string" ? { movePath: row.movePath } : {}),
-      ...(status ? { status } : {}),
-      ...(exact
-        ? { additions: Number(row.additions), deletions: Number(row.deletions) }
-        : { isText: true as const, additions: null, deletions: null }),
-    })
-  }
-  return changes
-}
-
 function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<string, unknown> {
   const value = part.state.status === "completed" || part.state.status === "error" ? (part.state.metadata ?? {}) : {}
   const identity = conversationToolIdentity(
     part.tool, part.state.input, value, part.state.status === "completed" ? part.state.output : undefined,
   )
-  const changes = observedFileChanges(part)
+  const changes = Message.observedFileChanges(part)
   let projected: Record<string, unknown> = identity ? { [CONVERSATION_TOOL_IDENTITY_METADATA_KEY]: identity } : {}
   const mcpResult = mcpToolResultMetadata(value)
   if (mcpResult) projected[MCP_TOOL_RESULT_METADATA_FIELD] = mcpResult

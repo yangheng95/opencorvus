@@ -1,0 +1,74 @@
+import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { Config } from "@/config/config"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { SessionCompaction } from "@/session/compaction"
+import { SessionHarnessDriver } from "@/session/harness-driver"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(resetMemoryDatabase)
+
+test.each(["mixed read", "script write", "script failure"] as const)(
+  "compaction hands off observed file results after a %s", async mode => {
+    await using project = await memoryProject()
+    const model = { providerID: "local-observations", modelID: "session-prompt-owner-model" }
+    const source = path.join(project.path, "source.txt")
+    const saved = path.join(project.path, "saved.txt")
+    await fs.writeFile(source, "first\nsecond\n")
+    const request = mode === "mixed read"
+      ? { name: "read", arguments: { files: ["missing.txt", { filePath: "source.txt", limit: 1 }] } }
+      : { name: "run_script", arguments: {
+          allow_mutations: true,
+          code: `await tools.write({filePath:"saved.txt",content:"recorded"})
+            ${mode === "script failure" ? 'throw new Error("next operation failed")' : "return 7"}`,
+        } }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true, firstPromptToolCall: { id: "inspect", ...request },
+    })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "File handoff" })
+        await SessionHarnessDriver.open(sessionID).submit({
+          type: "user_turn", text: `Execute the ${mode} and report the result`, agent: "coding", model, wait: true,
+        })
+        const history = await Session.messages({ sessionID })
+        const user = history.find(message => message.info.role === "user")!
+        const call = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "inspect")
+        if (mode === "mixed read") {
+          expect(call).toMatchObject({ state: { status: "completed", metadata: { missingIndexes: [0] } } })
+        } else {
+          expect(await fs.readFile(saved, "utf8")).toBe("recorded")
+          expect(call).toMatchObject({ state: {
+            status: mode === "script failure" ? "error" : "completed",
+            metadata: { files: [{ filePath: saved, type: "add" }] },
+          } })
+        }
+
+        const outcome = await SessionCompaction.process({
+          parentID: user.info.id, sessionID, model, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),
+        })
+        if (outcome.status !== "completed") throw new Error(`Compaction result: ${outcome.status}`)
+        const summary = (await Session.messages({ sessionID })).find(message => message.info.id === outcome.summaryMessageID)
+        expect(summary?.parts.find(part => part.type === "compaction")).toMatchObject({ anchor_id: user.info.id })
+        const last = provider.promptRequests().at(-1)!.body as { messages: { content: string }[] }
+        const prompt = last.messages.map(message => message.content).join("\n")
+        const ledger = SessionCompaction.extractDeterministicExecutionLedger({ sessionID, selectedHead: history })
+        if (mode === "mixed read") {
+          expect(ledger.filesRead).toEqual([{ path: "source.txt", reads: 1 }])
+          expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- source.txt")
+        } else {
+          expect(ledger.filesMutated).toEqual([saved])
+          expect(prompt).toContain(`Files modified or written:\n- ${saved}`)
+          if (mode === "script failure") expect(ledger.unresolvedErrors[0]?.detail).toContain("next operation failed")
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  },
+)

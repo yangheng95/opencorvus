@@ -251,7 +251,11 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
                 },
                 output: "Patched 3 files",
                 title: "Apply Patch",
-                metadata: {},
+                metadata: { files: [
+                  { filePath: "src/new-helper.ts", type: "add" },
+                  { filePath: "src/old-mod.ts", movePath: "src/renamed-mod.ts", type: "move" },
+                  { filePath: "src/dead.ts", type: "delete" },
+                ] },
                 time: { start: now + 1, end: now + 2 },
               },
             },

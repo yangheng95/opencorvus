@@ -29,6 +29,7 @@ import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { InstructionPrompt } from "./instruction"
 import { SessionMemory } from "@/memory/session-memory"
 import { Snapshot } from "@/snapshot"
+import { Patch } from "@/patch"
 import { isStepCount, type ModelMessage, type Tool as AITool } from "ai"
 import { TodoStore } from "./todo-store"
 import { SessionControl } from "./control"
@@ -903,49 +904,15 @@ export namespace SessionCompaction {
     }>
   }
 
-  function extractApplyPatchPaths(rawInput: unknown, metadata?: unknown): string[] {
-    const paths = new Set<string>()
-    if (rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)) {
-      const patchText = (rawInput as Record<string, unknown>).patchText
-      if (typeof patchText === "string" && patchText.length > 0) {
-        for (const line of patchText.split(/\r?\n/)) {
-          const match = /^\*\*\*\s+(?:(?:Add|Update|Delete)\s+File|Move to):\s*(.+?)\s*$/.exec(line)
-          if (match?.[1]) paths.add(match[1])
-        }
-      }
-    }
-    if (metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
-      const files = (metadata as Record<string, unknown>).files
-      if (Array.isArray(files)) {
-        for (const entry of files) {
-          if (typeof entry === "string" && entry) {
-            paths.add(entry)
-          } else if (entry && typeof entry === "object") {
-            const record = entry as Record<string, unknown>
-            const candidate =
-              typeof record.relativePath === "string"
-                ? record.relativePath
-                : typeof record.filePath === "string"
-                  ? record.filePath
-                  : typeof record.path === "string"
-                    ? record.path
-                    : undefined
-            if (candidate) paths.add(candidate)
-          }
-        }
-      }
-    }
-    return [...paths]
-  }
-
-  function extractToolPrimaryTarget(toolName: string, rawInput: unknown): string {
-    if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return toolName
-    const rec = rawInput as Record<string, unknown>
+  function extractToolPrimaryTarget(toolName: string, rec: Record<string, unknown>): string {
     if (typeof rec.filePath === "string" && rec.filePath) return rec.filePath
     if (typeof rec.path === "string" && rec.path) return rec.path
-    if (toolName === "apply_patch") {
-      const patched = extractApplyPatchPaths(rec)
-      if (patched[0]) return patched[0]
+    if (toolName === "apply_patch" && typeof rec.patchText === "string") {
+      try {
+        return Patch.parsePatch(rec.patchText).hunks[0]?.path ?? toolName
+      } catch {
+        return toolName
+      }
     }
     if (typeof rec.command === "string" && rec.command) return sliceUtf16(rec.command.trim(), 0, 120)
     if (typeof rec.pattern === "string" && rec.pattern) return rec.pattern
@@ -982,56 +949,40 @@ export namespace SessionCompaction {
           part.state.input && typeof part.state.input === "object" && !Array.isArray(part.state.input)
             ? (part.state.input as Record<string, unknown>)
             : {}
-        const target = extractToolPrimaryTarget(part.tool, toolInput)
-        const errorKey = `${part.tool}\0${target}`
+        const state = part.state
+        if (state.status !== "completed" && state.status !== "error") continue
+        for (const change of Message.observedFileChanges(part) ?? []) {
+          mutatedSet.add(change.filePath)
+          if (change.movePath) mutatedSet.add(change.movePath)
+        }
 
-        if (part.state.status === "completed") {
-          unresolvedByKey.delete(errorKey)
-          if (part.tool === "read") {
-            if (typeof toolInput.filePath === "string" && toolInput.filePath) {
-              readCounts.set(toolInput.filePath, (readCounts.get(toolInput.filePath) ?? 0) + 1)
-            }
-            if (Array.isArray(toolInput.files)) {
-              for (const entry of toolInput.files) {
-                const fp =
-                  typeof entry === "string"
-                    ? entry
-                    : entry && typeof entry === "object" && typeof (entry as { filePath?: unknown }).filePath === "string"
-                      ? ((entry as { filePath: string }).filePath)
-                      : undefined
-                if (fp) readCounts.set(fp, (readCounts.get(fp) ?? 0) + 1)
-              }
-            }
-          } else if (part.tool === "edit" || part.tool === "write") {
-            if (typeof toolInput.filePath === "string" && toolInput.filePath) {
-              mutatedSet.add(toolInput.filePath)
-            }
-          } else if (part.tool === "apply_patch") {
-            for (const patchedPath of extractApplyPatchPaths(toolInput, part.state.metadata)) {
-              mutatedSet.add(patchedPath)
-            }
-          } else if (part.tool === "bash") {
-            const cmdText = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
-            const meta = (part.state.metadata ?? {}) as Record<string, unknown>
-            const exitVal = typeof meta.exit === "number" ? meta.exit : null
-            commands.push({
-              command: cmdText,
-              exit: exitVal,
-              ...(typeof meta.shell_id === "string" && meta.shell_id ? { shellID: meta.shell_id } : {}),
-              ...(meta.background === true ? { background: true } : {}),
-              ...(meta.tty === true ? { tty: true } : {}),
-            })
-          }
-        } else if (part.state.status === "error") {
-          if (part.tool === "bash") {
-            const cmdText = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
-            commands.push({ command: cmdText, exit: "error" })
-          }
-          const failureRaw = JSON.stringify(part.state.failure)
-          unresolvedByKey.set(errorKey, {
+        if (state.status === "error" || unresolvedByKey.size) {
+          const target = extractToolPrimaryTarget(part.tool, toolInput)
+          const key = `${part.tool}\0${target}`
+          if (state.status === "completed") unresolvedByKey.delete(key)
+          else unresolvedByKey.set(key, {
             tool: part.tool,
             target,
-            detail: sliceUtf16(failureRaw, 0, 240),
+            detail: sliceUtf16(JSON.stringify(state.failure), 0, 240),
+          })
+        }
+
+        if (part.tool === "read" && state.status === "completed") {
+          const entries = Array.isArray(toolInput.files) ? toolInput.files : [toolInput.filePath]
+          const missing = state.metadata.missingIndexes
+          for (const [index, entry] of entries.entries()) {
+            if (Array.isArray(missing) && missing.includes(index)) continue
+            const file = typeof entry === "string" ? entry : entry?.filePath
+            if (typeof file === "string" && file) readCounts.set(file, (readCounts.get(file) ?? 0) + 1)
+          }
+        } else if (part.tool === "bash") {
+          const meta = state.status === "completed" ? state.metadata : undefined
+          commands.push({
+            command: typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : "",
+            exit: state.status === "error" ? "error" : typeof meta?.exit === "number" ? meta.exit : null,
+            ...(typeof meta?.shell_id === "string" && meta.shell_id ? { shellID: meta.shell_id } : {}),
+            ...(meta?.background === true ? { background: true } : {}),
+            ...(meta?.tty === true ? { tty: true } : {}),
           })
         }
       }
@@ -1088,7 +1039,7 @@ export namespace SessionCompaction {
     const sections: string[] = []
     if (ledger.filesRead.length > 0) {
       sections.push(
-        "Files already inspected (avoid re-reading unchanged files unnecessarily):",
+        "Paths returned by read (pages or snapshots may be partial):",
         ...ledger.filesRead.map((item) => `- ${item.path}${item.reads > 1 ? ` (read ${item.reads}x)` : ""}`),
       )
     }

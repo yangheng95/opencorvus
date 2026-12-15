@@ -6,6 +6,9 @@ import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import z from "zod"
 import {
   attachmentNameFromUrl,
+  conversationAttachmentWriteChange,
+  toolTextEvidence,
+  type ConversationToolFileChange,
   LOCAL_DIRECTORY_REFERENCE_MIME,
   MCP_TOOL_RESULT_METADATA_FIELD,
   mcpToolResultMetadata,
@@ -600,6 +603,64 @@ export namespace Message {
     ref: "ToolPart",
   })
   export type ToolPart = z.infer<typeof ToolPart>
+
+  /** Committed comparisons can survive a later tool failure. */
+  export function observedFileChanges(part: ToolPart): ConversationToolFileChange[] | undefined {
+    if (part.state.status !== "completed" && part.state.status !== "error") return undefined
+    const metadata = part.state.metadata ?? {}
+    if (part.tool === "write") {
+      const change = conversationAttachmentWriteChange(metadata)
+      if (change) return [change]
+    }
+    const comparisonTool = part.tool === "edit" || part.tool === "write"
+    const rows =
+      (part.tool === "apply_patch" || part.tool === "run_script") && Array.isArray(metadata.files)
+        ? metadata.files
+        : comparisonTool && metadata.filediff
+          ? [metadata.filediff]
+          : undefined
+    if (!rows?.length) return undefined
+    const changes: ConversationToolFileChange[] = []
+    for (const [fileIndex, raw] of rows.entries()) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+      const attachment = part.tool === "run_script" && conversationAttachmentWriteChange(raw)
+      if (attachment) {
+        changes.push({ ...attachment, fileIndex })
+        continue
+      }
+      const row = raw as Record<string, unknown>
+      const filePath = comparisonTool ? row.file : row.filePath
+      if (
+        typeof filePath !== "string" ||
+        !filePath.trim() ||
+        (row.movePath !== undefined && (typeof row.movePath !== "string" || !row.movePath.trim()))
+      )
+        return undefined
+      const status = comparisonTool
+        ? row.status === "added" || row.status === "deleted" || row.status === "modified"
+          ? row.status
+          : undefined
+        : row.type === "add"
+          ? ("added" as const)
+          : row.type === "delete"
+            ? ("deleted" as const)
+            : row.type === "update" || row.type === "move"
+              ? ("modified" as const)
+              : undefined
+      const exact = toolTextEvidence(row) &&
+        [row.additions, row.deletions].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
+      changes.push({
+        fileIndex,
+        filePath,
+        ...(typeof row.movePath === "string" ? { movePath: row.movePath } : {}),
+        ...(status ? { status } : {}),
+        ...(exact
+          ? { additions: Number(row.additions), deletions: Number(row.deletions) }
+          : { isText: true as const, additions: null, deletions: null }),
+      })
+    }
+    return changes
+  }
 
   const Base = z.object({
     id: z.string(),
