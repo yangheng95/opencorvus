@@ -60,6 +60,28 @@ test.each([
   }
 })
 
+test("preview changes deliver the reader's original paths for a file and its parent directory", async () => {
+  const directory = "C:/Review/Project"
+  await openFileEditor("notes.md", { directory })
+  const checks: (readonly string[] | undefined)[] = []
+  const release = registerFileEditorBeforeNavigate({
+    confirmLeave: async () => null,
+    getRevision: () => 1,
+    isBusy: () => false,
+    isDirty: () => true,
+    previewPaths: () => ["Shots/A.png", "Shots/nested/B.png", "Shots-2/A.png"],
+    requestDiskCheck: (paths) => { checks.push(paths) },
+  })
+  try {
+    requestOpenFileDiskCheck({ directory, path: "shots/a.PNG" })
+    requestOpenFileDiskCheck({ directory, path: "SHOTS" })
+    requestOpenFileDiskCheck()
+    expect(checks).toEqual([["Shots/A.png"], ["Shots/A.png", "Shots/nested/B.png"], undefined])
+  } finally {
+    release()
+  }
+})
+
 test.each([
   ["C:/project", "c:\\PROJECT\\资料\\note.md", "资料/note.md"],
   ["\\\\host\\share\\project", "//HOST/SHARE/project/note.md", "note.md"],

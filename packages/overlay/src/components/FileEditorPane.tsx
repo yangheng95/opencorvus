@@ -315,6 +315,7 @@ export function FileEditorPane(props: {
   const [pendingDiskCheck, setPendingDiskCheck] = createSignal<{
     file: FileEditorTarget
     authority: ReturnType<typeof captureApiAuthority>
+    previewPaths?: readonly string[]
   }>()
   const revealFocusOrigin = createMemo(() => {
     fileEditorRevealRevision()
@@ -1004,9 +1005,18 @@ export function FileEditorPane(props: {
     isBusy,
     resourceID: () => savedBaseline()?.resourceID,
     previewPaths: () => previewImages()?.reads.keys() ?? htmlDependencies,
-    requestDiskCheck: () => {
+    requestDiskCheck: (previewPaths) => {
       const file = target()
-      if (file) setPendingDiskCheck({ file, authority: captureApiAuthority() })
+      if (!file) return
+      const authority = captureApiAuthority()
+      setPendingDiskCheck((pending) => {
+        if (!pending || !sameFileResourceTarget(pending.file, file) || !isApiAuthorityCurrent(pending.authority)) {
+          return { file, authority, previewPaths }
+        }
+        // An unscoped check (e.g. after reconnect) covers every dependency.
+        if (!previewPaths || !pending.previewPaths) return { file, authority }
+        return { file, authority, previewPaths: [...new Set([...pending.previewPaths, ...previewPaths])] }
+      })
     },
   })
   createEffect(on(props.active, (active) => {
@@ -1025,7 +1035,7 @@ export function FileEditorPane(props: {
     }
     if (isBusy() || fileEditorAdmissionPhase() !== "idle" || downloading() || leaveDialogOpen()) return
     setPendingDiskCheck(undefined)
-    untrack(() => void reload("disk-check"))
+    untrack(() => void reload("disk-check", request.previewPaths))
   })
   onCleanup(() => {
     readerFrame?.removeEventListener("toggle", syncExpanded)
@@ -1042,7 +1052,7 @@ export function FileEditorPane(props: {
     finishLeaveDecision(false)
   })
 
-  async function reload(reason: "explicit" | "disk-check" = "explicit"): Promise<void> {
+  async function reload(reason: "explicit" | "disk-check" = "explicit", previewPaths?: readonly string[]): Promise<void> {
     const file = target()
     const checkingDisk = reason === "disk-check"
     if (!file || fileEditorReserved() || isBusy() || (checkingDisk && file.sourceAbsolutePath)) return
@@ -1071,7 +1081,11 @@ export function FileEditorPane(props: {
           setLoadedObservationKey(observed)
           const images = previewImages()
           if (images?.reads.size || htmlDependencies.size) {
-            images?.reads.clear()
+            if (previewPaths) {
+              for (const path of previewPaths) images?.reads.delete(path)
+            } else {
+              images?.reads.clear()
+            }
             setPreviewRevision(value => value + 1)
           }
           return

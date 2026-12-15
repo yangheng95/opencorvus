@@ -2166,6 +2166,10 @@ in place. A slot may retain its displayed image during a refresh only for the
 same reader. Repeated references to the same resolved project path share one
 read per refresh. The last consumer cancels unfinished work. A failed read
 keeps its path registered for later writes and permits explicit retry.
+For a file notification matching only preview dependencies, retain successful
+reads outside the changed path or subtree. Queued dependency notifications for
+the same reader combine their paths. Checks for the document itself, reconnect,
+reactivation or finished work still refresh the complete set.
 Switching documents retires the old dependency set. Absolute
 sources, stored attachments and immutable snapshots retain their own lifecycle.
 Loaded image MIME/base64 supplies the existing image viewer; mutable file paths

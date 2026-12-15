@@ -176,7 +176,7 @@ export interface FileEditorNavigationOwner {
   isDirty: () => boolean
   resourceID?: () => string | undefined
   previewPaths?: () => Iterable<string>
-  requestDiskCheck?: () => void
+  requestDiskCheck?: (previewPaths?: readonly string[]) => void
 }
 export interface FileEditorCommitBoundary {
   isCurrent: () => boolean
@@ -257,8 +257,11 @@ export function requestOpenFileDiskCheck(change?: { directory: string; path: str
       const open = key(path)
       return changed === open || (changed !== "" && open.startsWith(`${changed}/`))
     }
-    if (!matchesPath(target.path) && (!change.resourceID || change.resourceID !== editor.resourceID?.()) &&
-      !Array.from(editor.previewPaths?.() ?? []).some(matchesPath)) return
+    if (!matchesPath(target.path) && (!change.resourceID || change.resourceID !== editor.resourceID?.())) {
+      const affected = Array.from(editor.previewPaths?.() ?? []).filter(matchesPath)
+      if (affected.length) editor.requestDiskCheck(affected)
+      return
+    }
   }
   editor.requestDiskCheck()
 }
