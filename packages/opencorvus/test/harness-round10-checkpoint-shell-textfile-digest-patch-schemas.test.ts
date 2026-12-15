@@ -4,6 +4,7 @@ import path from "node:path"
 import { PassThrough } from "node:stream"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionRewind } from "@/session/rewind"
 import { Identifier } from "@/id/id"
 import { FileTime } from "@/file/time"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
@@ -158,7 +159,7 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
           expect(reverted.skippedFiles).toEqual([path.resolve(giantFile)])
           expect(await fs.readFile(existingFile, "utf8")).toBe("v1-before\n")
           expect(await fs.stat(createdFile).catch((err: NodeJS.ErrnoException) => err.code)).toBe("ENOENT")
-          expect(FileTime.get(session.id, createdFile)).toBeUndefined()
+          expect(() => FileTime.assert(session.id, createdFile, Buffer.from("new-file\n"))).toThrow("You must read file")
 
           // Because FileCheckpoints.revert refreshed FileTime.read(v1-before), an immediate WriteTool call succeeds.
           const writer = await WriteTool.init()
@@ -174,6 +175,78 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
       },
     })
   }, 20_000)
+
+  test("a queued rewind lets the current writer finish its checkpoint and preserves its newer revision", async () => {
+    await using project = await memoryProject("checkpoint-order")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Queued rewind" })
+      const filePath = path.join(project.path, "notes.txt")
+      const save = (before: string, after: string) => FileCheckpoints.record({
+        sessionID, messageID: Identifier.ascending("message"), tool: "edit",
+        files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from(before), afterBytes: Buffer.from(after) }],
+      })
+      try {
+        await fs.writeFile(filePath, "v1")
+        const first = await save("v0", "v1")
+        let rewind!: ReturnType<typeof FileCheckpoints.revert>
+        await FileTime.withLock(filePath, async () => {
+          await fs.writeFile(filePath, "v2")
+          FileTime.read(sessionID, filePath, Buffer.from("v2"))
+          rewind = FileCheckpoints.revert(sessionID, [first!])
+          await Promise.resolve()
+          expect(await save("v1", "v2")).toMatchObject({ sessionID, tool: "edit" })
+        })
+        expect(await rewind).toEqual({ revertedFiles: [], skippedFiles: [filePath] })
+        expect(await fs.readFile(filePath, "utf8")).toBe("v2")
+        FileTime.assert(sessionID, filePath, Buffer.from("v2"))
+        const all = await FileCheckpoints.list(sessionID)
+        expect(await FileCheckpoints.revert(sessionID, all)).toEqual({ revertedFiles: [filePath], skippedFiles: [] })
+        expect(await fs.readFile(filePath, "utf8")).toBe("v0")
+        FileTime.assert(sessionID, filePath, Buffer.from("v0"))
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 30_000)
+
+  test("rewind reports external replacements of edited, created and deleted files as skipped", async () => {
+    await using project = await memoryProject("checkpoint-drift")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "External changes" })
+      const message = (created: number) => Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user",
+        agent: "coding", model: { providerID: "test", modelID: "rewind" }, time: { created },
+      })
+      const target = await message(1), work = await message(2)
+      const paths = ["edited", "created", "deleted", "interrupted"].map(name => path.join(project.path, name))
+      const [edited, created, deleted, interrupted] = paths
+      const beforeBytes = Buffer.from("before"), afterBytes = Buffer.from("inside")
+      const record = { sessionID, messageID: work.id, tool: "apply_patch" }
+      try {
+        await FileCheckpoints.record({ ...record, files: [
+          { filePath: edited!, existedBefore: true, beforeBytes, afterBytes },
+          { filePath: created!, existedBefore: false, afterBytes },
+          { filePath: deleted!, existedBefore: true, beforeBytes },
+          { filePath: interrupted!, existedBefore: true, beforeBytes, afterBytes },
+        ] })
+        await FileCheckpoints.record({ ...record, files: [
+          { filePath: interrupted!, existedBefore: true, beforeBytes: Buffer.from("other"), afterBytes: Buffer.from("latest") },
+        ] })
+        for (const file of paths) await fs.writeFile(file, file === interrupted ? "latest" : "edited")
+        const request = { sessionID, targetMessageID: target.id, applyFiles: true }
+        const result = await SessionRewind.rewindAndFork(request)
+        expect(result).toMatchObject({ filesReverted: false, checkpointCount: 2, skippedFiles: paths.toSorted() })
+        expect(await Promise.all(paths.map(file => fs.readFile(file, "utf8")))).toEqual(["edited", "edited", "edited", "latest"])
+        await fs.unlink(deleted!)
+        expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
+          filesReverted: true, skippedFiles: [created, edited, interrupted],
+        })
+        expect(await fs.readFile(deleted!, "utf8")).toBe("before")
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 30_000)
 
   test("R10-2: BackgroundProcessRegistry enforces global MAX_TOTAL_ENTRIES and preserves exact ring-buffer bytes, cursors & surrogate pairs", async () => {
     await using project = await memoryProject("round10-bg-registry-ring-cap")

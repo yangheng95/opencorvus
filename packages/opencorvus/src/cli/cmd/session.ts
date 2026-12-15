@@ -402,19 +402,19 @@ const SessionRewindCommand = cmd({
         process.stdout.write(JSON.stringify(result, null, 2) + EOL)
         return
       }
-      process.stdout.write(
-        `Session Rewind (${result.filesReverted ? "FILES REVERTED" : "DRY-RUN PREVIEW"}): ${result.sessionID} -> ${result.targetMessageID}${EOL}`,
-      )
+      const status = !args.apply ? "DRY-RUN PREVIEW" : result.filesReverted ? "FILES REVERTED" : "NO FILES REVERTED"
+      process.stdout.write(`Session Rewind (${status}): ${result.sessionID} -> ${result.targetMessageID}${EOL}`)
       process.stdout.write(
         `Messages after target: ${result.messagesAfterTarget} | Patches: ${result.patchCount} | Files: ${result.affectedFiles.length}${EOL}`,
       )
+      const skipped = new Set(result.skippedFiles)
       for (const file of result.affectedFiles) {
-        process.stdout.write(`  - ${file}${EOL}`)
+        process.stdout.write(`  - ${file}${skipped.has(file) ? " (skipped)" : ""}${EOL}`)
       }
       if (result.forkedSession) {
         process.stdout.write(`Forked conversation session: ${result.forkedSession.id}${EOL}`)
       }
-      if (!result.filesReverted && result.patchCount > 0) {
+      if (!args.apply && result.affectedFiles.length > 0) {
         process.stdout.write(`Re-run with --apply to restore these files from durable Snapshot history.${EOL}`)
       }
     })

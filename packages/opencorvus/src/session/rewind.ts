@@ -160,7 +160,7 @@ async function applyRewindPlan(plan: SessionRewindPlan): Promise<{ applied: bool
     if (uncoveredCheckpoints.length > 0) {
       const reverted = await FileCheckpoints.revert(plan.sessionID, uncoveredCheckpoints)
       skippedFiles.push(...reverted.skippedFiles)
-      applied = true
+      applied ||= reverted.revertedFiles.length > 0
     }
   }
   return { applied, skippedFiles: [...new Set(skippedFiles)].sort() }
