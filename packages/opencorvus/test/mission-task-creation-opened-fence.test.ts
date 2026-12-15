@@ -4,7 +4,8 @@ import { EngineTaskCreationContractTable, EngineTaskTable } from "../src/engine/
 import { acceptTaskRootIngressInTransaction } from "../src/engine/task-root-fact-store"
 import { latestSettledTaskStopWaveInTransaction } from "../src/engine/task-stop-fence"
 import { listMissionTasks, requireTask } from "../src/engine/store"
-import { closeMissionExecutionOperation, currentMissionExecutionClosure } from "../src/mission/execution-closure"
+import { closeMissionExecutionOperation, currentMissionExecutionClosure, MissionExecutionClosureTestHooks } from "../src/mission/execution-closure"
+import { RuntimeExecutionSettlement } from "../src/runtime/execution-settlement"
 import { ensureMissionSession } from "../src/mission/session"
 import { Instance } from "../src/project/instance"
 import { InstanceBootstrap } from "../src/project/bootstrap"
@@ -535,6 +536,50 @@ describe("Mission Task creation exact opened occurrence", () => {
       },
     })
   }, 120_000)
+
+  test("a cancelled Mission close leaves the unstarted child for the original closing occurrence to resume", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      init: InstanceBootstrap,
+      fn: async () => {
+        using _runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
+        const { mission } = await missionFixture("interrupted-child")
+        const taskID = await seedMissionChild(mission, "awaiting-takeover", false)
+        const requestID = "interrupted-child:close"
+        const controller = new AbortController()
+        const owners: Array<{ operationID: string; child: string }> = []
+        using _owner = MissionExecutionClosureTestHooks.installAfterCloseLeaseAcquired(async closing => {
+          using settlement = RuntimeExecutionSettlement.acquireSettlementGate()
+          await settlement.waitForIdle(["task_cancellation"], 30_000)
+          owners.push({ operationID: closing.operationID, child: requireTask(taskID).activity_status })
+        })
+        using _handoff = MissionClosingEffectsTestHooks.installBeforeChildTaskCancellation(() => {
+          controller.abort(new Error("closing owner disconnected"))
+        })
+        await expect(closeMissionExecutionOperation({
+          missionID: mission.missionID,
+          sessionID: mission.id,
+          source: "mission.abort",
+          requestID,
+          provenance: { kind: "request", surface: "api", reason: "Stop the exact pending child" },
+          signal: controller.signal,
+        })).rejects.toMatchObject({ name: "TaskCancellationIncompleteError", data: { handle: "mission.abort" } })
+
+        await waitUntil(() => currentMissionExecutionClosure(mission.id)?.state === "closed", "Mission close takeover")
+        const resumed = currentMissionExecutionClosure(mission.id)
+        expect(resumed).toMatchObject({ state: "closed", operationID: owners[0]!.operationID, requestID })
+        expect(owners).toEqual([
+          { operationID: resumed!.operationID, child: "running" },
+          { operationID: resumed!.operationID, child: "running" },
+        ])
+        expect(requireTask(taskID).activity_status).toBe("inactive")
+        expect(Database.use(db => latestSettledTaskStopWaveInTransaction(db, taskID))).toMatchObject({
+          requestEventID: expect.any(String), settledEventID: expect.any(String),
+        })
+      },
+    })
+  })
 
   test("cancels active Mission children in fixed batches across a large terminal history", async () => {
     await using project = await memoryProject()

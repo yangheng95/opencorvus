@@ -6,13 +6,13 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
-import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { createExecutionCancellationOrigin, type ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, desc, eq, lt } from "@/storage/db"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
 import { awaitWithAbort } from "@/util/abort"
-import { requireMissionSession } from "./session"
+import { requireMissionSession, type MissionSession } from "./session"
 import type { MissionExecutionClosure } from "./execution-closure"
 import {
   readActionableMissionProcessRecoveryWake,
@@ -52,40 +52,22 @@ export function bindMissionClosingChildTaskCanceller(canceller: MissionChildTask
   missionChildTaskCanceller = canceller
 }
 
-function cancellationOrigin(
-  closure: Extract<MissionExecutionClosure, { state: "closing" | "closed" }>,
-): TaskCancellationOrigin {
-  return {
-    actor: "user",
-    source: closure.source,
-    surface: closure.provenance.surface,
-    requestID: closure.requestID,
-    reason: closure.provenance.reason,
-    sessionID: closure.sessionID,
-    missionID: closure.missionID,
-  }
-}
-
-async function settleMissionPrompt(input: {
+type ClosingInput = {
   closure: Extract<MissionExecutionClosure, { state: "closing" }>
   signal: AbortSignal
-}): Promise<void> {
-  const session = await requireMissionSession(input.closure.sessionID)
-  const origin = cancellationOrigin(input.closure)
-  const executionOrigin = createExecutionCancellationOrigin({
-    actor: origin.actor,
-    source: origin.source,
-    surface: origin.surface,
-    requestID: origin.requestID,
-    reason: origin.reason,
-    targetSessionID: session.id,
-    missionID: origin.missionID,
-  })
+}
 
+type ClosingSession = ClosingInput & {
+  session: MissionSession
+  origin: ExecutionCancellationOrigin
+}
+
+async function settleMissionPrompt(input: ClosingSession): Promise<void> {
+  const { session, origin } = input
   cancelSessionPromptInScope({
     session,
     handle: input.closure.source,
-    origin: executionOrigin,
+    origin,
     settleBeforeReuse: true,
   })
   await awaitSessionPromptFinishedInScope({
@@ -102,6 +84,7 @@ async function settleMissionPrompt(input: {
     const observation = SessionPromptOwner.observation(owner)
     if (observation === "dead_or_reused") {
       await requireRecoveredAssistantTerminalizer()(session.id, input.signal)
+      input.signal.throwIfAborted()
       if (!SessionPromptOwner.release(owner)) {
         throw createTaskCancellationIncomplete({
           handle: input.closure.source,
@@ -123,10 +106,7 @@ async function settleMissionPrompt(input: {
   }
 }
 
-async function settleMissionProcessRecoveryWake(input: {
-  closure: Extract<MissionExecutionClosure, { state: "closing" }>
-  signal: AbortSignal
-}): Promise<void> {
+async function settleMissionProcessRecoveryWake(input: ClosingSession): Promise<void> {
   input.signal.throwIfAborted()
   const occurrence = Database.use((db) => {
     const closing = db
@@ -188,21 +168,11 @@ async function settleMissionProcessRecoveryWake(input: {
   if (persisted.info.role !== "user") {
     throw new Error(`Mission recovery Message ${recovery.messageID} changed participant role during close`)
   }
-  const session = await requireMissionSession(input.closure.sessionID)
-  const origin = cancellationOrigin(input.closure)
-  const cancellation = createExecutionCancellationOrigin({
-    actor: origin.actor,
-    source: origin.source,
-    surface: origin.surface,
-    requestID: origin.requestID,
-    reason: origin.reason,
-    targetSessionID: session.id,
-    missionID: origin.missionID,
-    messageID: recovery.messageID,
-  })
+  input.signal.throwIfAborted()
+  const { session } = input
   const error = new Message.AbortedError({
     message: `Mission ${input.closure.missionID} recovery wake ${recovery.messageID} was settled by close ${input.closure.eventID}`,
-    cancellation,
+    cancellation: createExecutionCancellationOrigin({ ...input.origin, messageID: recovery.messageID }),
   }).toObject()
   await Session.beginAssistantReply({
     id: Identifier.deterministic(
@@ -227,20 +197,24 @@ async function settleMissionProcessRecoveryWake(input: {
   })
 }
 
-export async function executeMissionClosingEffects(input: {
-  closure: Extract<MissionExecutionClosure, { state: "closing" }>
-  signal: AbortSignal
-}): Promise<void> {
+export async function executeMissionClosingEffects(input: ClosingInput): Promise<void> {
   input.signal.throwIfAborted()
   const session = await requireMissionSession(input.closure.sessionID)
-  const origin = cancellationOrigin(input.closure)
-
-  await settleMissionPrompt(input)
   input.signal.throwIfAborted()
+  const { closure } = input
+  const cause = {
+    actor: "user",
+    source: closure.source,
+    surface: closure.provenance.surface,
+    requestID: closure.requestID,
+    reason: closure.provenance.reason,
+    missionID: closure.missionID,
+  } as const
+  const scope = { ...input, session, origin: createExecutionCancellationOrigin({ ...cause, targetSessionID: session.id }) }
+  await settleMissionPrompt(scope)
+  await settleMissionProcessRecoveryWake(scope)
 
-  await settleMissionProcessRecoveryWake(input)
-  input.signal.throwIfAborted()
-
+  const origin: TaskCancellationOrigin = { ...cause, sessionID: session.id }
   let afterTaskID: string | undefined
   while (true) {
     input.signal.throwIfAborted()
@@ -256,7 +230,8 @@ export async function executeMissionClosingEffects(input: {
     if (childTaskIDs.length === 0) return
     const settled = await Promise.allSettled(
       childTaskIDs.map(async (taskID) => {
-        await beforeChildTaskCancellationForTest?.(taskID)
+        if (beforeChildTaskCancellationForTest) await beforeChildTaskCancellationForTest(taskID)
+        input.signal.throwIfAborted()
         await awaitWithAbort(requireMissionChildTaskCanceller()(taskID, origin), input.signal)
       }),
     )
