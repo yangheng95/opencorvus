@@ -3,6 +3,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { acquireControlLease, releaseControlLeaseOnErrorPath } from "@/engine/control-lease"
 import { recoverMissionProcessSession } from "@/mission/process-recovery"
+import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import {
   ensureMissionSession,
   listGlobalMissionProcessRecoveryCandidates,
@@ -295,6 +296,62 @@ describe("canonical Mission close and process reconciliation", () => {
             reason: "Archive the Mission from the exact operator request",
           },
         })
+      },
+    })
+  }, 30_000)
+
+  test("a recovery tool step reserves the owner until a batch reply accepts the recovery input", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { mission, opened } = await missionFixture("recovery-batch")
+        const target = { sessionID: mission.id, projectID: mission.projectID, directory: mission.directory }
+        const initial = SessionPromptOwner.acquire(target)
+        if (!initial.acquired) throw new Error("Expected initial Mission owner")
+        const { orderKey: _priorOrder, ...interrupted } = await incompleteAssistant(mission.id, "prior-turn")
+        if (interrupted.role !== "assistant") throw new Error("Expected interrupted assistant")
+        using observation = SessionPromptOwner.TestHooks.installOwnerObservation((owner) =>
+          owner.generation === initial.authority.generation ? "dead_or_reused" : "exact_live",
+        )
+        using recovery = SessionWake.TestHooks.installWakeLoopExecutor(async ({ sessionID, messageID }) => {
+          const now = Date.now()
+          const stepID = Identifier.ascending("message")
+          await Session.persistMessage({
+            info: {
+              ...interrupted, id: stepID, parentID: messageID,
+              time: { created: now, completed: now + 1 }, finish: "tool-calls",
+            },
+            parts: [{
+              id: Identifier.ascending("part"), sessionID, messageID: stepID,
+              type: "tool", tool: "read", callID: "read-recovery-context",
+              state: {
+                status: "completed", input: {}, output: "Current context", title: "Read context",
+                metadata: {}, time: { start: now, end: now + 1 },
+              },
+            }],
+          })
+          expect(listGlobalMissionProcessRecoveryCandidates({ sessionID, limit: 1 })).toEqual([
+            { sessionID, directory: mission.directory },
+          ])
+          expect(readActionableMissionProcessRecoveryWake({
+            sessionID, missionID: mission.missionID, openedEventID: opened.eventID,
+          })?.messageID).toBe(messageID)
+          expect(() => SessionPromptOwner.acquire(target)).toThrow(SessionPromptOwner.RecoveryFenceError)
+
+          const followUp = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID, role: "user", author: "operator", agent: "mission",
+            model: { providerID: interrupted.providerID, modelID: interrupted.modelID }, time: { created: now + 2 },
+          })
+          await Session.updateMessage({
+            ...interrupted, id: Identifier.ascending("message"), parentID: followUp.id,
+            acceptedInputMessageIDs: [messageID, followUp.id], time: { created: now + 3, completed: now + 4 }, finish: "stop",
+          })
+          const next = SessionPromptOwner.acquire(target)
+          if (!next.acquired) throw new Error("Expected owner after the batch reply")
+          expect(SessionPromptOwner.release(next.authority)).toBe(true)
+        })
+        expect(await recoverMissionProcessSession(mission.id)).toMatchObject({ status: "woken", sessionID: mission.id })
       },
     })
   }, 30_000)

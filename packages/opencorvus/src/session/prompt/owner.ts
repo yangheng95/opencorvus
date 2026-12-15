@@ -5,7 +5,7 @@ import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from
 import { Database, and, desc, eq, exists, gt, inArray, sql, type SQL } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
-import { MissionProcessRecoveryWakeReason } from "../mission-process-recovery-schema"
+import { readActionableMissionProcessRecoveryWake } from "@/mission/process-recovery-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
 export namespace SessionPromptOwner {
@@ -58,60 +58,6 @@ export namespace SessionPromptOwner {
     const preflight = (db: Database.TxOrDb) => input.preflight(db)
     recoveryFencePermits.set(preflight, { sessionID: input.sessionID, messageID: input.messageID })
     return preflight
-  }
-
-  function actionableRecoveryMessageIDsInTransaction(db: Database.TxOrDb, sessionID: string): string[] {
-    const rows = db
-      .select({ id: MessageTable.id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(
-        and(
-          eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
-          sql`json_extract(${MessageTable.data}, '$.extra.wake_reason.source') = 'mission.process_recovery'`,
-          sql`json_extract(${MessageTable.data}, '$.extra.wake_reason.version') = 3`,
-          sql`json_extract(${MessageTable.data}, '$.extra.wake_reason.openedEventID') = (
-            SELECT current_closure.id
-            FROM protocol_event AS current_closure
-            WHERE current_closure.aggregate_type = 'session'
-              AND current_closure.aggregate_id = ${sessionID}
-              AND current_closure.type IN (
-                'mission.execution.opened',
-                'mission.execution.closing',
-                'mission.execution.closed'
-              )
-            ORDER BY current_closure.seq DESC,current_closure.id DESC
-            LIMIT 1
-          )`,
-          sql`NOT EXISTS (
-            SELECT 1
-            FROM message AS terminal_recovery_reply
-            WHERE terminal_recovery_reply.session_id = ${sessionID}
-              AND json_extract(terminal_recovery_reply.data, '$.role') = 'assistant'
-              AND json_extract(terminal_recovery_reply.data, '$.parentID') = ${MessageTable.id}
-              AND json_extract(terminal_recovery_reply.data, '$.time.completed') IS NOT NULL
-              AND NOT (
-                json_extract(terminal_recovery_reply.data, '$.finish') = 'error'
-                AND json_extract(terminal_recovery_reply.data, '$.error.name') = 'ProcessExecutionInterruptedError'
-                AND json_type(terminal_recovery_reply.data, '$.error') = 'object'
-                AND (SELECT COUNT(*) FROM json_each(json_extract(terminal_recovery_reply.data, '$.error'))) = 2
-                AND json_type(terminal_recovery_reply.data, '$.error.data') = 'object'
-                AND (SELECT COUNT(*) FROM json_each(json_extract(terminal_recovery_reply.data, '$.error.data'))) = 1
-                AND json_type(terminal_recovery_reply.data, '$.error.data.message') = 'text'
-                AND length(json_extract(terminal_recovery_reply.data, '$.error.data.message')) > 0
-              )
-          )`,
-        ),
-    )
-      .all()
-    return rows.map((row) => {
-      const data = row.data as { extra?: { wake_reason?: unknown } }
-      const parsed = MissionProcessRecoveryWakeReason.safeParse(data.extra?.wake_reason)
-      if (!parsed.success) {
-        throw new Error(`Session ${sessionID} recovery Message ${row.id} violates its strict durable reason`)
-      }
-      return row.id
-    })
   }
 
   export type ObservedAuthority = {
@@ -386,7 +332,12 @@ export namespace SessionPromptOwner {
         const prior = currentInTransaction(db, input.sessionID)
         if (!sameAuthority(prior, priorObservation?.authority)) return retry
         const session = db
-          .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
+          .select({
+            projectID: SessionTable.project_id,
+            directory: SessionTable.directory,
+            missionID: sql<string | null>`CASE WHEN ${SessionTable.kind} = 'mission'
+              THEN json_extract(${SessionTable.metadata}, '$.mission.id') END`,
+          })
           .from(SessionTable)
           .where(eq(SessionTable.id, input.sessionID))
           .get()
@@ -400,11 +351,9 @@ export namespace SessionPromptOwner {
         assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
         input.preflight?.(db)
 
-        const recoveryMessages = actionableRecoveryMessageIDsInTransaction(db, input.sessionID)
-        if (recoveryMessages.length > 1) {
-          throw new Error(`Session ${input.sessionID} has multiple actionable Mission recovery Messages`)
-        }
-        const recoveryMessageID = recoveryMessages[0]
+        const recoveryMessageID = session.missionID
+          ? readActionableMissionProcessRecoveryWake({ sessionID: input.sessionID, missionID: session.missionID })?.messageID
+          : undefined
         if (recoveryMessageID) {
           const permit = input.preflight ? recoveryFencePermits.get(input.preflight) : undefined
           if (!permit || permit.sessionID !== input.sessionID || permit.messageID !== recoveryMessageID) {

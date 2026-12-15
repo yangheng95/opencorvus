@@ -1,4 +1,4 @@
-import { settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
+import { actionableMissionProcessRecoveryWakeSql } from "./process-recovery-facts"
 import { Database, NotFoundError, and, desc, eq, isNull, like, or, sql } from "../storage/db"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -574,30 +574,8 @@ export function listGlobalMissionProcessRecoveryCandidates(input: {
             )
             OR EXISTS (
               SELECT 1
-              FROM ${MessageTable} AS recovery_wake
-              WHERE recovery_wake.session_id = ${SessionTable.id}
-                AND json_extract(recovery_wake.data, '$.role') = 'user'
-                AND json_extract(recovery_wake.data, '$.extra.wake_reason.source') = 'mission.process_recovery'
-                AND json_extract(recovery_wake.data, '$.extra.wake_reason.version') = 3
-                AND json_extract(recovery_wake.data, '$.extra.wake_reason.openedEventID') = (
-                  SELECT current_opened.id
-                  FROM protocol_event AS current_opened
-                  WHERE current_opened.aggregate_type = 'session'
-                    AND current_opened.aggregate_id = ${SessionTable.id}
-                    AND current_opened.type IN (
-                      'mission.execution.opened',
-                      'mission.execution.closing',
-                      'mission.execution.closed'
-                    )
-                  ORDER BY current_opened.seq DESC,current_opened.id DESC
-                  LIMIT 1
-                )
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM ${MessageTable} AS terminal_recovery_reply
-                  WHERE terminal_recovery_reply.session_id = ${SessionTable.id}
-                    AND ${settledRecoveryReplyPredicateSql({ data: sql`terminal_recovery_reply.data`, messageID: sql`terminal_recovery_reply.id`, userMessageID: sql`recovery_wake.id` })}
-                )
+              FROM ${MessageTable}
+              WHERE ${actionableMissionProcessRecoveryWakeSql(sql`${SessionTable.id}`)}
             )
               )
             )
