@@ -3,7 +3,7 @@ import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
 import {
   PROJECT_PAGE_LINK,
-  PROJECT_STYLE_PORT,
+  PROJECT_RESOURCE_PORT,
   ProjectAssetError,
   previewDocument,
   projectHtml,
@@ -44,7 +44,10 @@ export function WorkspaceHtmlPreview(props: {
     const previous = displayed
     if (previous && previous.literals.length === page.literals.length &&
         previous.literals.every((text, i) => text === page.literals[i])) {
-      const changes = page.styles.flatMap((value, i) => value === previous.styles[i] ? [] : [[i, value]])
+      const changes = page.resources.flatMap(({ value }, i) => {
+        const old = previous.resources[i]!.value
+        return value === old ? [] : [[i, old, value]]
+      })
       if (!changes.length) return
       if (channel) {
         channel.postMessage(changes)
@@ -57,8 +60,8 @@ export function WorkspaceHtmlPreview(props: {
 
   const connect = (event: MessageEvent) => {
     if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
-        event.data?.type !== PROJECT_STYLE_PORT || event.data.revision !== revision ||
-        !displayed?.styles.length || channel || event.ports.length !== 1) return
+        event.data?.type !== PROJECT_RESOURCE_PORT || event.data.revision !== revision ||
+        !displayed?.resources.length || channel || event.ports.length !== 1) return
     const port = event.ports[0]!
     channel = port
     port.onmessage = ({ data }) => {

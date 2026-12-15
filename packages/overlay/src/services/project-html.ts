@@ -9,11 +9,20 @@ import { projectWebResource } from "../utils/server-path"
 type AssetKind = "style" | "script" | "image"
 // A trailing comma would be consumed as a srcset candidate separator.
 const UNAVAILABLE_IMAGE = "data:,unavailable"
-type Replacement = { start: number; end: number; value: Promise<string>; style?: "inline" | "link" }
+const RESOURCE_FIELDS = {
+  sheet: "style",
+  href: "link[rel~=stylesheet], image",
+  src: "img",
+  srcset: "img, source",
+  poster: "video",
+  style: "*",
+}
+type ResourceField = keyof typeof RESOURCE_FIELDS
+type Replacement = { start: number; end: number; value: Promise<string>; field?: ResourceField }
 
-// Literal markup surrounds each independently replaceable stylesheet. Script
-// text, resolved modules, media and all other markup stay in the literals.
-export type ProjectMarkup = { literals: string[]; styles: string[] }
+// Keep script text and the module graph in the literals. Only declarative
+// resources can be updated in place without restarting the document.
+export type ProjectMarkup = { literals: string[]; resources: { field: ResourceField; value: string }[] }
 
 export class ProjectAssetError extends Error {
   constructor(readonly path: string, cause: unknown) {
@@ -22,36 +31,62 @@ export class ProjectAssetError extends Error {
 }
 
 export const PROJECT_PAGE_LINK = "opencorvus-project-page"
-export const PROJECT_STYLE_PORT = "opencorvus-project-styles"
+export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 
 export function previewDocument(page: ProjectMarkup, revision: number) {
-  const { literals, styles } = page
-  if (!styles.length) return literals[0]!
+  const { literals, resources } = page
+  if (!resources.length) return literals[0]!
+  const markup = literals.map((text, index) => {
+    const slot = resources[index]
+    if (!slot) return text
+    return text + (slot.field === "sheet" ? slot.value : escapeAttribute(slot.value))
+  }).join("")
   // The frame creates the channel. A subsequent navigation of the frame
-  // cannot inherit the receiving port or read another project's styles.
-  return literals.map((text, index) => text + (styles[index] ?? "")).join("") + `<script>
+  // cannot inherit the receiving port or read another project's resources.
+  return markup + `<script>
     (() => {
-      const nodes = Array.from({ length: ${styles.length} }, (_, i) =>
-        document.querySelector('[data-oc-project-style="' + i + '"]'))
-      if (nodes.some(node => !node || !node.matches("style, link[rel~=stylesheet]"))) return
+      const targets = ${JSON.stringify(RESOURCE_FIELDS)}
+      const fields = ${JSON.stringify(resources.map(resource => resource.field))}
+      const names = new Set(fields)
+      const selector = ["template", ...Array.from(names, name => "[data-oc-project-" + name + "]")].join(",")
+      // Templates have their own document fragments. A slot can be present
+      // in the template and in any number of copies made since the last edit.
+      function resourceSlots() {
+        const slots = fields.map(() => [])
+        const roots = [document]
+        for (const root of roots) {
+          for (const node of root.querySelectorAll(selector)) {
+            if (node.localName === "template" && node.content) roots.push(node.content)
+            for (const name of names) {
+              const index = node.getAttribute("data-oc-project-" + name)
+              if (index !== null && fields[index] === name && node.matches(targets[name])) slots[index].push(node)
+            }
+          }
+        }
+        return slots
+      }
       const { port1, port2 } = new MessageChannel()
       port1.onmessage = ({ data }) => {
-        if (nodes.some(node => !node.isConnected)) {
+        const slots = resourceSlots()
+        if (data.some(([index]) => !slots[index]?.length)) {
           port1.postMessage("detached")
           port1.close()
           return
         }
-        for (const [index, value] of data) {
-          const node = nodes[index]
-          if (node.localName === "style") node.textContent = value
-          else node.href = value
+        for (const [index, previous, value] of data) {
+          const field = fields[index]
+          for (const node of slots[index]) {
+            // The running page may already have selected a different image.
+            if (field === "sheet") node.textContent = value
+            else if (node.getAttribute(field) === previous) node.setAttribute(field, value)
+          }
         }
       }
       addEventListener("pagehide", () => {
         port1.postMessage("retired")
         port1.close()
       }, { once: true })
-      parent.postMessage({ type: "${PROJECT_STYLE_PORT}", revision: ${revision} },
+      parent.postMessage({ type: "${PROJECT_RESOURCE_PORT}", revision: ${revision} },
         ${JSON.stringify(location.origin)}, [port2])
     })()
   </script>`
@@ -73,28 +108,28 @@ function pageNavigation() {
 // Patch just the authored URL spans. Parsing and serializing the entire document
 // would change the user's script text, whitespace and error recovery.
 async function replaceSpans(text: string, spans: Replacement[]): Promise<ProjectMarkup> {
-  if (!spans.length) return { literals: [text], styles: [] }
+  if (!spans.length) return { literals: [text], resources: [] }
   spans.sort((a, b) => a.start - b.start)
   const values = await Promise.all(spans.map(span => span.value))
   const literals: string[] = []
-  const styles: string[] = []
+  const resources: ProjectMarkup["resources"] = []
   const parts: string[] = []
   let offset = 0
   for (const [i, span] of spans.entries()) {
     parts.push(text.slice(offset, span.start))
-    if (span.style) {
-      const marker = `data-oc-project-style="${styles.length}"`
-      parts.push(span.style === "link" ? `${marker} href="` : ` ${marker}>`)
+    if (span.field) {
+      const marker = `data-oc-project-${span.field}="${resources.length}"`
+      parts.push(span.field === "sheet" ? ` ${marker}>` : `${marker} ${span.field}="`)
       literals.push(parts.join(""))
       parts.length = 0
-      styles.push(values[i]!)
-      if (span.style === "link") parts.push('"')
+      resources.push({ field: span.field, value: values[i]! })
+      if (span.field !== "sheet") parts.push('"')
     } else parts.push(values[i]!)
     offset = span.end
   }
   parts.push(text.slice(offset))
   literals.push(parts.join(""))
-  return { literals, styles }
+  return { literals, resources }
 }
 
 function textUrl(type: string, value: string) {
@@ -192,29 +227,34 @@ export async function projectHtml(input: {
   }
 
   const document = parse(html, { sourceCodeLocationInfo: true })
-  const elements: DefaultTreeAdapterMap["element"][] = []
-  function visit(node: DefaultTreeAdapterMap["node"]) {
-    if ("tagName" in node) elements.push(node)
-    if ("childNodes" in node) node.childNodes.forEach(visit)
+  const elements: { node: DefaultTreeAdapterMap["element"]; templateStart?: number }[] = []
+  function visit(node: DefaultTreeAdapterMap["node"], templateStart?: number) {
+    if ("tagName" in node) elements.push({ node, templateStart })
+    if ("content" in node) visit(node.content, templateStart ?? node.sourceCodeLocation?.startOffset)
+    else if ("childNodes" in node) {
+      for (const child of node.childNodes) visit(child, templateStart)
+    }
   }
   visit(document)
-  const base = elements.find(node => node.tagName === "base" && node.attrs.some(attr => attr.name === "href"))
+  const base = elements.find(({ node, templateStart }) =>
+    templateStart === undefined && node.tagName === "base" && node.attrs.some(attr => attr.name === "href")
+  )?.node
   const href = base?.attrs.find(attr => attr.name === "href")?.value.trim()
   let owner = input.path
   if (href && !/^[?#]/.test(href)) {
     const resolved = projectWebResource(href.endsWith("/") ? href + "index.html" : href, input)
-    if (!resolved) return { markup: { literals: [html], styles: [] }, pages, missing }
+    if (!resolved) return { markup: { literals: [html], resources: [] }, pages, missing }
     owner = resolved.path
   }
 
   const spans: Replacement[] = []
   const scripts: { entry: ModuleEntry; tag: number; start: number; end: number }[] = []
-  for (const node of elements) {
+  for (const { node, templateStart } of elements) {
     const location = node.sourceCodeLocation
     if (!location) continue
     const attr = (name: string) => node.attrs.find(a => a.name === name)?.value
-    // parse5 decodes HTML entities. Patch offsets inside that value, then
-    // quote the complete changed attribute once when returning to HTML.
+    // Store decoded values so attribute updates use the same strings as
+    // the browser. Only previewDocument encodes them for the initial HTML.
     const resolveAttribute = (name: "style" | "srcset") => {
       const text = attr(name)
       const range = location.attrs?.[name]
@@ -222,17 +262,17 @@ export async function projectHtml(input: {
       const { startOffset: start, endOffset: end } = range
       const value = resolveAssets(text, name === "style" ? "declarations" : "srcset", owner)
       if (value === text) return
-      spans.push({ start, end, value: Promise.resolve(value).then(next => name + '="' + escapeAttribute(next) + '"') })
+      spans.push({ start, end, field: name, value: Promise.resolve(value) })
     }
-    const link = (name: string, kind: AssetKind) => {
+    const link = (name: "src" | "href" | "poster", kind: AssetKind) => {
       const url = attr(name)
       const range = location.attrs?.[name]
       if (!url || !range) return
       const value = resource(url, kind, owner)
       if (value) spans.push({
         start: range.startOffset, end: range.endOffset,
-        style: kind === "style" ? "link" : undefined,
-        value: kind === "style" ? value : value.then(uri => name + '="' + uri + '"'),
+        field: kind === "script" ? undefined : name,
+        value: kind === "script" ? value.then(uri => name + '="' + uri + '"') : value,
       })
     }
     resolveAttribute("style")
@@ -260,7 +300,8 @@ export async function projectHtml(input: {
           link("src", "script")
           break
         }
-        const tag = location.startOffset
+        // The shared import map must execute outside inert template content.
+        const tag = templateStart ?? location.startOffset
         const src = attr("src")
         const range = location.attrs?.src
         if (src && range) {
@@ -289,7 +330,7 @@ export async function projectHtml(input: {
           // Include the opening tag's final ">" so only the preview copy
           // receives the slot marker. The author's stylesheet stays intact.
           const css = resolveAssets(html.slice(start, end), "stylesheet", owner)
-          spans.push({ start: start - 1, end, style: "inline", value: Promise.resolve(css) })
+          spans.push({ start: start - 1, end, field: "sheet", value: Promise.resolve(css) })
         }
         break
     }
@@ -321,6 +362,6 @@ export async function projectHtml(input: {
     }
   }
   const markup = await replaceSpans(html, spans)
-  if (pages.length) markup.literals[markup.styles.length] += pageNavigation()
+  if (pages.length) markup.literals[markup.resources.length] += pageNavigation()
   return { markup, pages, missing }
 }

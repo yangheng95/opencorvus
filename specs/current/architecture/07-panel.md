@@ -1954,6 +1954,11 @@ declarations. Decode CSS escapes before resolving the project path. Invalid
 image paths and failed image reads leave the rest of the page usable.
 Only the preview copy receives data URLs. The source
 editor, its save baseline and all on-disk files retain the authored text.
+Static references inside HTML template fragments, including nested templates,
+use the same project reader and page index as the main document. A dormant
+base element cannot change the main document's URL resolution. The shared
+import map precedes the outer template when its first module is inside that
+template. The browser retains ownership of cloning and script activation.
 Inline and external module scripts share one graph per preview. Relative
 JavaScript imports, re-exports and literal dynamic imports resolve from the
 declaring file. The preview reads their sources up front and uses a native
@@ -1976,14 +1981,18 @@ the resource and expose a localized retry. Missing images allow the remaining
 document to be read.
 
 An automatic disk check keeps an open project HTML preview mounted while
-re-reading the same resource. When the resolved markup outside inline style
-blocks and local stylesheet URLs is identical, update only the changed
-styles over the active document's message channel. This includes CSS imports
-and assets resolved within a stylesheet. Keep the running document's filters,
-form input, disclosure state and scroll position in the document itself.
+re-reading the same resource. When only declarative resources change, update
+their values over the active document's message channel. These slots cover
+inline and linked stylesheets, inline style declarations with project assets,
+image sources and candidates, SVG image links and video posters. Replacing
+a missing image with its available bytes uses the same update path.
+Refresh matching slots in the document and nested template fragments,
+including mounted copies. Preserve an attribute already changed by the
+running application. Keep filters, form input, disclosure state and scroll
+position in the document itself.
 Replacing the page or its scripts loads the new document. The workbench
 does not copy application state between documents or grant same-origin access.
-The style channel belongs to one preview document and is retired on replacement.
+The resource channel belongs to one preview document and is retired on replacement.
 
 Relative HTML page links are indexed by the accepted
 preview. Only its focused sandbox can request one of these entries through
