@@ -8,6 +8,9 @@ import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionInbox } from "@/session/inbox"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Message, Session } from "@/session"
 import { ToolPartProgressTable } from "@/session/session.sql"
@@ -377,6 +380,69 @@ async function withProcessProvider(
     await provider.server.stop(true)
   }
 }
+
+test.each(["input", "reset"])("unclaimed shell commands keep their own notifications across %s", async mode => {
+  await using project = await memoryDirectory()
+  await withProcessProvider(project.path, async () => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await context()
+      const sessionID = ctx.sessionID
+      const origin = await SessionPrompt.prompt({
+        sessionID, agent: "coding", author: "user", model: processModel, noReply: true,
+        parts: [{ type: "text", text: "Collect the two reports." }],
+      })
+      const call = () => ({ ...ctx, messageID: origin.info.id, callID: Identifier.ascending("call") })
+      const owner = SessionPromptState.start(sessionID, project.path)
+      if (!owner) throw new Error("Expected an active parent")
+      const shell_id = "reports"
+      const process_id = "shell:" + shell_id
+      const bash = await BashTool.init()
+      const proc = await ProcessTool.init()
+      const flag = path.join(project.path, "release.flag")
+      const pending = () => SessionInbox.state(sessionID).nextTurn
+      async function commandReport(text: string, reset_shell: boolean, count: number) {
+        const result = await bash.execute({
+          shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: text,
+          command: waitForReleaseCommand(Shell.preferred()) + "; echo " + text,
+        }, call())
+        expect(result.metadata).toMatchObject({ process_id, background: true })
+        await fs.writeFile(flag, "release")
+        const limit = AbortSignal.timeout(15_000)
+        while (pending().length < count && !limit.aborted) await Bun.sleep(25)
+        await fs.rm(flag)
+        return pending()
+      }
+      try {
+        const [first] = await commandReport("FirstReport", false, 1)
+        expect(first).toMatchObject({ sourceKind: "tool_context", textPreview: expect.stringContaining("FirstReport") })
+        if (mode === "input") {
+          const reply = await proc.execute({ action: "input", process_id, input: "echo Interactive", wait_ms: 10_000 }, call())
+          expect(reply.output).toContain("Interactive")
+          expect(pending().map(item => item.id)).toEqual([first!.id])
+        }
+        const notices = await commandReport("SecondReport", mode === "reset", 2)
+        expect(notices).toMatchObject([
+          { id: first!.id, requestID: first!.requestID, metadata: { backgroundWakeup: { commandCount: 1 } } },
+          {
+            sourceKind: "tool_context", textPreview: expect.stringContaining("SecondReport"),
+            metadata: { backgroundWakeup: { commandCount: mode === "reset" ? 1 : 3 } },
+          },
+        ])
+        if (mode === "reset") {
+          const stopped = await proc.execute({ action: "stop", process_id }, call())
+          expect(stopped.metadata).toMatchObject({ stoppedPersistentShellID: shell_id })
+        } else {
+          const output = await proc.execute({ action: "output", process_id }, call())
+          expect(output.output).toContain("SecondReport")
+        }
+        expect(pending().map(item => item.id)).toEqual([first!.id])
+      } finally {
+        await PersistentShellRegistry.disposeSession(sessionID)
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+    } })
+  })
+}, 180_000)
 
 test.each([false, true])("a large output window keeps absolute progress across handoff (tty=%s)", async tty => {
   await using project = await memoryDirectory()

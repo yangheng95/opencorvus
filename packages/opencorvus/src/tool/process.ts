@@ -183,7 +183,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       if (!result) throw missing()
       const { output, ...metadata } = result
       const { snapshot } = metadata
-      if (snapshot.status !== "running") {
+      if (background && snapshot.status !== "running") {
         BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, snapshot.id)
       }
       const elapsedMs = Math.max(0, (snapshot.endedAt ?? Date.now()) - snapshot.startedAt)
@@ -224,7 +224,6 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         if (shell === undefined) throw missing()
         throw new Error(`Persistent shell '${shell || params.process_id}' was not found in session ${ctx.sessionID}.`)
       }
-      BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, `shell:${shellID}`)
       return {
         title: `Stopped shell:${shellID}`,
         output: `Stopped persistent shell shell:${shellID}.`,

@@ -631,6 +631,7 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
   - 同一会话的后台进程由 `BackgroundProcessRegistry` 登记。完整标识精确定位，系统进程号复用时指向最近登记。显式停止、就绪前取消、租期到期和会话移除共享同一次停止请求。收到退出通知时已有停止请求记作 `stopped`，否则为 `exited`，重复请求保留原始退出码与结束时间。清理失败不能单独证明进程已经退出。
   - `process` 的输出与输入回显共用分页回执。`next_cursor` 计 UTF-16 代码单元，字节计数为 UTF-8 字节数。`has_more` 仅说明当前快照在游标之后仍有缓存，`truncated` 标识所请求的前缀已滚出，运行状态独立报告。游标等于当前末尾才进入等待，超出末尾立即返回带可用范围的错误。
   - 持久终端按实际登记处理读取、输入和停止，输入回显从本次命令获准执行时的游标开始。附带输入结束信号的命令即使先交接后台，完成时仍关闭终端。命令结束并关闭终端后，可沿原游标继续读取保留的输出。关闭记录只占原有界缓存，同名重开时替换，达到容量时先于活跃登记回收，会话与实例退役时清除。
+  - 后台命令通知绑定本次命令的独立编号。读取终态或显式停止只领取当前命令的通知。后续命令及重置后同名终端的命令保留各自的通知，终端内的命令计数不决定通知身份。
   - 交互输入仍按普通工具的重复阈值处理。只比较这次实际返回的完整非空正文，按回执正文长度排除耗时、游标和空结果提示。仍有缓存待读或请求内容已滚出时，本次片段不用于认定进展。
   - 工作簿创作的重复比较使用已解析的工作表。结构化汇总显式指定当前工作表与省略来源指向同一组单元格，计为同一输入。跨表引用、版式、数据、文件名及图表仍参与比较。原生写入与持久化保留请求中的显式来源，阈值沿用普通工具规则。
   - **Phase 1（流式传输 + 前导只读工具提前并发派发）**：通过 `projectWireToolsForStream` 向 AI SDK `streamText` 仅投影剥离 `.execute` 回调的 wire tools，受 `withLLMActivity` 与 `session_llm_idle_ms` 守卫，保留对 Provider 原生工具或直出 `tool-result`/`tool-error` 流事件的兼容结算。针对位于单步前导只读前缀（尚未出现任何可写、外部或非白名单调用前）且经 `isSpeculativeStreamReadOnlyBuiltin` 确认属于工作区内零副作用、零弹窗的内置观察工具（`read`/`glob`/`search_code`/`code_intel`/`todo(read)`/`memory(只读)`/`skill`/`mission_skill`），在 `case "tool-call"` 到达时即通过 `startSpeculativeToolExecution` 随流启动受控内存态预执行（`AbortController` 联动流生命周期、不提前落库完成态）；流重试或断连时立即中止丢弃零副作用，写工具、自定义/MCP 工具与写后读严格留在 Phase 2。

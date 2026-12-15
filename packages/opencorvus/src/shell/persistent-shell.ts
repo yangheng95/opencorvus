@@ -42,6 +42,7 @@ export interface PersistentShellSnapshot {
 export interface PersistentShellBackgroundSettledEvent {
   readonly sessionID: string
   readonly shellID: string
+  readonly commandID: string
   readonly command: string
   readonly commandCount: number
   readonly exitCode: number | null
@@ -49,6 +50,8 @@ export interface PersistentShellBackgroundSettledEvent {
   readonly activeWaiters: number
   readonly outputTail: string
 }
+
+type BackgroundSettlementHandler = (event: PersistentShellBackgroundSettledEvent) => (() => void) | undefined
 
 type FrameStop = { kind: "timeout" | "exit" } | { kind: "abort"; reason: unknown }
 
@@ -107,7 +110,7 @@ interface ManagedPersistentShell {
   busy: boolean
   closed: boolean
   lastExitCode: number | null
-  lastCommand: { text: string; startedAt: number }
+  lastCommand: { text: string; startedAt: number; collect?: () => void }
   readonly output: ProcessOutput
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
@@ -564,7 +567,7 @@ function startFrameOnEntry(
     eof?: boolean
     abort: AbortSignal
     onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
-    onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
+    onBackgroundSettled?: BackgroundSettlementHandler
   },
 ): { immediate: Promise<PersistentShellExecuteResult>; frameDone: Promise<void> } {
   input.abort.throwIfAborted()
@@ -749,6 +752,7 @@ function startFrameOnEntry(
               const settledEvent: PersistentShellBackgroundSettledEvent = {
                 sessionID: entry.sessionID,
                 shellID: entry.shellID,
+                commandID: randomUUID(),
                 command: input.command,
                 commandCount: entry.commandCount,
                 exitCode: parsedExitCode,
@@ -756,13 +760,12 @@ function startFrameOnEntry(
                 activeWaiters,
                 outputTail,
               }
-              queueMicrotask(() => {
-                try {
-                  input.onBackgroundSettled?.(settledEvent)
-                } catch {
-                  // Never allow background completion observer failures to disrupt shell lifecycle.
-                }
-              })
+              // Bind the receipt before a woken reader can observe this frame.
+              try {
+                entry.lastCommand.collect = input.onBackgroundSettled(settledEvent)
+              } catch {
+                // An observer failure cannot change the physical command result.
+              }
             }
             return
           }
@@ -932,7 +935,7 @@ async function execute(input: {
   abort: AbortSignal
   spawnInput: PersistentShellSpawnInput
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
-  onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
+  onBackgroundSettled?: BackgroundSettlementHandler
 }): Promise<PersistentShellExecuteResult> {
   input.abort.throwIfAborted()
   if (!isPersistentShellSupported(input.spawnInput.shell)) {
@@ -1046,7 +1049,9 @@ async function readOutput(input: ProcessReadOptions & {
 }
 
 function outputPage(entry: ManagedPersistentShell, cursor: number, limit?: number): BackgroundProcessReadResult {
-  return { snapshot: toShellProcessSnapshot(entry), ...entry.output.page(cursor, limit) }
+  const page = { snapshot: toShellProcessSnapshot(entry), ...entry.output.page(cursor, limit) }
+  if (!entry.busy) entry.lastCommand.collect?.()
+  return page
 }
 
 async function writeInput(input: {
@@ -1104,6 +1109,7 @@ async function stop(sessionID: string, identifier: string | number, signal?: Abo
   const close = () => destroyShellEntry(s, entry, "process tool stop")
   if (entry.busy) await close()
   else await serializeKeyOperation(s, entry, close, signal)
+  entry.lastCommand.collect?.()
   return entry.shellID
 }
 

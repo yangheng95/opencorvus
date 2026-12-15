@@ -625,13 +625,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                     }),
               closeResources: spawnedThisCall ? closeSandboxNetwork : undefined,
             },
-            onBackgroundSettled: (settledEvent) => {
-              BackgroundWakeup.notifyPersistentShellSettled({
-                directory: invocationDirectory,
-                originMessageID: ctx.messageID,
-                event: settledEvent,
-              })
-            },
+            onBackgroundSettled: event => BackgroundWakeup.notifyPersistentShellSettled({
+              directory: invocationDirectory, originMessageID: ctx.messageID, event,
+            }),
           })
           const { pid, stopped: stop } = res
           const processRef = res.backgrounded ? `shell:${res.shellID}` : null

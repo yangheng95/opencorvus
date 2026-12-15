@@ -86,13 +86,14 @@ export namespace BackgroundWakeup {
   }
 
   export function retirePendingProcessWake(sessionID: string, processID: string): void {
+    retireToolWake(sessionID, PROCESS_WAKE_PREFIX + processID)
+  }
+
+  function retireToolWake(sessionID: string, requestID: string): void {
     try {
-      const shell = processID.startsWith("shell:") ? processID.slice("shell:".length).trim() : undefined
       SessionInbox.removePendingRequests({
         sessionID,
-        matches: (id, source) => source === "tool_context" && (shell !== undefined
-          ? id.startsWith(`${SHELL_WAKE_PREFIX}${shell}:`)
-          : id === PROCESS_WAKE_PREFIX + processID),
+        matches: (id, source) => source === "tool_context" && id === requestID,
       })
     } catch {
       // Non-fatal cleanup if session was concurrently removed.
@@ -244,8 +245,11 @@ export namespace BackgroundWakeup {
     directory: string
     originMessageID: string
     event: PersistentShellBackgroundSettledEvent
-  }): void {
+  }): (() => void) | undefined {
     if (input.event.activeWaiters > 0) return
+    const { sessionID, shellID, commandID } = input.event
+    const requestID = `${SHELL_WAKE_PREFIX}${shellID}:${commandID}`
+    let collected = false
 
     void reenterActiveInstance({
       directory: input.directory,
@@ -260,7 +264,6 @@ export namespace BackgroundWakeup {
         if (!turnAuthority) return
 
         const processRef = `shell:${input.event.shellID}`
-        const requestID = `${SHELL_WAKE_PREFIX}${input.event.shellID}:${input.event.commandCount}`
         const preview = boundedPreview(input.event.outputTail, 1200)
         const lines = [
           `<background_process_settled process_id="${processRef}" exit_code="${input.event.exitCode ?? "null"}">`,
@@ -271,6 +274,7 @@ export namespace BackgroundWakeup {
         ]
 
         const { SessionInboxRunner } = await import("./inbox-runner")
+        if (collected) return
         SessionInboxRunner.enqueueAndWake({
           directory: session.directory,
           sessionID: session.id,
@@ -299,5 +303,10 @@ export namespace BackgroundWakeup {
         error: error instanceof Error ? error.message : String(error),
       })
     })
+    return () => {
+      if (collected) return
+      collected = true
+      retireToolWake(sessionID, requestID)
+    }
   }
 }
