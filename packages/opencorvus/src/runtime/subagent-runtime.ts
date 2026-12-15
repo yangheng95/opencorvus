@@ -1030,12 +1030,12 @@ export namespace SubagentRuntime {
     return { snapshots, allSettled, timedOut }
   }
 
-  export function markManagedRunConsumed(parentSessionID: string, sessionID: string): void {
-    const store = managedSubagentStore()
-    const entry = store.bySessionID.get(sessionID)
-    if (entry && entry.parentSessionID === parentSessionID) {
+  export function markManagedRunConsumed(run: ManagedSubagentRunSnapshot): void {
+    const entry = managedSubagentStore().bySessionID.get(run.sessionID)
+    if (!entry || entry.parentSessionID !== run.parentSessionID || entry.status !== run.status) return
+    // A worktree operation can finish after this child has started another run.
+    if (entry.startedAt === run.startedAt && entry.finalMessageID === run.finalMessageID && entry.endedAt === run.endedAt)
       entry.consumedByParent = true
-    }
   }
 
   export async function cancelManagedRun(input: {

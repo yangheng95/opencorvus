@@ -309,7 +309,7 @@ async function settleManagedSubagentRun(input: {
               directory: input.parentDirectory,
               parentSessionID: input.parentSessionID,
               originMessageID: input.originMessageID,
-              delegation,
+              inspectWorktree: () => inspectSubagentWorktree(delegation),
               snapshot,
               isConsumed,
             })
@@ -466,12 +466,9 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "cancel") {
-      const targetID = input.session_id!
-      SubagentRuntime.markManagedRunConsumed(parent.id, targetID)
-      BackgroundWakeup.retirePendingSubagentWake(parent.id, targetID)
       const receipt = await cancelManagedSubagent({
         parentSessionID: parent.id,
-        sessionID: targetID,
+        sessionID: input.session_id!,
         reason: `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`,
       })
       return {
@@ -496,7 +493,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "apply") {
-      const targetID = input.session_id!
       const effectiveCfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
       const sandboxPolicy = Sandbox.resolvePolicy(Instance.worktree, {
         config: effectiveCfg.sandbox,
@@ -505,16 +501,12 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       })
       const receipt = await applyManagedSubagent({
         parentSessionID: parent.id,
-        sessionID: targetID,
+        sessionID: input.session_id!,
         messageID: ctx.messageID,
         signal: ctx.abort,
         cleanup: input.cleanup,
         sandboxPolicy,
       })
-      if (receipt.applied) {
-        SubagentRuntime.markManagedRunConsumed(parent.id, targetID)
-        BackgroundWakeup.retirePendingSubagentWake(parent.id, targetID)
-      }
       return {
         title: receipt.applied
           ? `Applied ${receipt.session_id} (${receipt.applied_files.length + receipt.deleted_files.length} files)`
@@ -531,12 +523,9 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "discard") {
-      const targetID = input.session_id!
-      SubagentRuntime.markManagedRunConsumed(parent.id, targetID)
-      BackgroundWakeup.retirePendingSubagentWake(parent.id, targetID)
       const receipt = await discardManagedSubagent({
         parentSessionID: parent.id,
-        sessionID: targetID,
+        sessionID: input.session_id!,
         reason: `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`,
       })
       return {

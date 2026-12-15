@@ -14,6 +14,7 @@ import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from
 import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
@@ -628,6 +629,11 @@ export async function inspectSubagentWorktree(
   })
 }
 
+function consumeActionResult(run: ManagedSubagentRunSnapshot) {
+  SubagentRuntime.markManagedRunConsumed(run)
+  BackgroundWakeup.retireCollectedSubagentWakes(run.parentSessionID, [run])
+}
+
 /**
  * Stops a running subagent while preserving its isolated worktree and all
  * uncommitted/committed artifacts. When the child had already settled before
@@ -647,6 +653,7 @@ export async function cancelManagedSubagent(input: {
     reason: input.reason,
   })
   const worktree = await inspectSubagentWorktree(delegation)
+  consumeActionResult(snapshot)
   return {
     kind: "cancelled",
     session_id: snapshot.sessionID,
@@ -677,6 +684,7 @@ export async function discardManagedSubagent(input: {
     reason: input.reason ?? `Discarded by parent session ${input.parentSessionID}`,
   })
   if (delegation.worktreeIsolation !== true) {
+    consumeActionResult(snapshot)
     return {
       kind: "discarded",
       session_id: snapshot.sessionID,
@@ -706,6 +714,7 @@ export async function discardManagedSubagent(input: {
       },
     },
   })
+  consumeActionResult(snapshot)
   return {
     kind: "discarded",
     session_id: snapshot.sessionID,
@@ -736,16 +745,16 @@ export async function applyManagedSubagent(input: {
 }): Promise<SubagentApplyReceipt> {
   input.signal.throwIfAborted()
   const { child, delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
-  function settledStatus() {
+  function settledRun() {
     const run = SubagentRuntime.getManagedRun(input.parentSessionID, input.sessionID)
     if (run?.status === "running") {
       throw new Error(
         `Subagent session '${input.sessionID}' is still running; call delegate_agent with action='wait' or action='cancel' before applying its worktree.`,
       )
     }
-    return run?.status ?? "completed"
+    return run
   }
-  let status = settledStatus()
+  let run = settledRun()
   if (delegation.worktreeIsolation !== true) {
     throw new Error(
       `Subagent session '${input.sessionID}' was not spawned with isolation='worktree'; shared-workspace edits are already in place.`,
@@ -807,7 +816,7 @@ export async function applyManagedSubagent(input: {
       // A queued deletion can become a write, or new files can appear outside
       // the locked set. Reconcile against the entire proposed child baseline.
       if (queued) {
-        status = settledStatus()
+        run = settledRun()
         const revised = await worktreeChanges(worktreeDir, baseHead, { ...baselineDigests, ...applied })
         input.signal.throwIfAborted()
         if (revised.length) return revised.map(({ path }) => ({
@@ -892,6 +901,7 @@ export async function applyManagedSubagent(input: {
     input.signal,
   )
 
+  const status = run?.status ?? "completed"
   if (conflicts.length > 0) {
     return {
       kind: "apply_conflict",
@@ -932,6 +942,7 @@ export async function applyManagedSubagent(input: {
     })
   }
 
+  if (run) consumeActionResult(run)
   return {
     kind: "applied",
     applied: true,

@@ -9,7 +9,7 @@ import { Log } from "@/util/log"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
 import { MessageTable } from "./session.sql"
-import { inspectSubagentWorktree, type SessionLocalDelegationMetadata } from "./subagent-worktree"
+import type { SubagentWorktreeSummary } from "./subagent-worktree"
 
 const log = Log.create({ service: "session.background-wakeup" })
 
@@ -72,12 +72,8 @@ function boundedPreview(raw: string | undefined, maxChars = 1200): string | unde
 }
 
 export namespace BackgroundWakeup {
-  function subagentRequestPrefix(childSessionID: string): string {
-    return `${SUBAGENT_WAKE_PREFIX}${childSessionID}:`
-  }
-
   function subagentRequestID(run: ManagedSubagentRunSnapshot): string {
-    return subagentRequestPrefix(run.sessionID) + (run.finalMessageID ?? run.endedAt ?? run.startedAt)
+    return `${SUBAGENT_WAKE_PREFIX}${run.sessionID}:${run.finalMessageID ?? run.endedAt ?? run.startedAt}`
   }
 
   export function retireCollectedSubagentWakes(sessionID: string, runs: readonly ManagedSubagentRunSnapshot[]) {
@@ -87,18 +83,6 @@ export namespace BackgroundWakeup {
       sessionID,
       matches: (id, source) => source === "subagent" && collected.has(id),
     })
-  }
-
-  export function retirePendingSubagentWake(parentSessionID: string, childSessionID: string): void {
-    try {
-      const prefix = subagentRequestPrefix(childSessionID)
-      SessionInbox.removePendingRequests({
-        sessionID: parentSessionID,
-        matches: (id, source) => source === "subagent" && id.startsWith(prefix),
-      })
-    } catch {
-      // Non-fatal cleanup if session was concurrently removed.
-    }
   }
 
   export function retirePendingProcessWake(sessionID: string, processID: string): void {
@@ -119,7 +103,7 @@ export namespace BackgroundWakeup {
     directory: string
     parentSessionID: string
     originMessageID: string
-    delegation: SessionLocalDelegationMetadata
+    inspectWorktree?: () => Promise<SubagentWorktreeSummary | undefined>
     snapshot: ManagedSubagentRunSnapshot
     isConsumed: () => boolean
   }): void {
@@ -137,7 +121,7 @@ export namespace BackgroundWakeup {
         const turnAuthority = resolveOriginTurnAuthority(parent.id, input.originMessageID)
         if (!turnAuthority) return
 
-        const wtSummary = await inspectSubagentWorktree(input.delegation).catch(() => undefined)
+        const wtSummary = await input.inspectWorktree?.().catch(() => undefined)
         const requestID = subagentRequestID(input.snapshot)
 
         const lines: string[] = [

@@ -129,7 +129,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
                 directory: proj.path,
                 parentSessionID: parent.id,
                 originMessageID: assistantID,
-                delegation: { kind: "session-local", profileID: "delegated-read-only", parentAgent: "coding" },
                 snapshot,
                 isConsumed,
               })
