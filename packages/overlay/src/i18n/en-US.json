@@ -3962,12 +3962,15 @@
   "tool.group_receiving_input": "{{count}} receiving arguments",
   "tool.group_running": "{{count}} running",
   "tool.group_errors": "{{count}} failed",
+  "tool.group_timeouts": "{{count}} timed out",
+  "tool.group_action_position": "#{{position}}",
   "tool.group_status_owner": "{{status}} ({{tool}})",
   "tool.group_latest": "Latest action · {{action}}",
   "tool.group_cancelled": "{{count}} cancelled",
   "tool.group_skipped": "{{count}} skipped",
   "tool.group_nonzero_exit": "Nonzero exits: {{count}}",
   "tool.command_exit_code": "Exit code {{code}}",
+  "tool.command_timed_out": "Command timed out",
   "tool.items": {
     "one": "{{count}} item",
     "other": "{{count}} items"

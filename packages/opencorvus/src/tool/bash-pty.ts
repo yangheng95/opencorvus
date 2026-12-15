@@ -1,6 +1,6 @@
 import path from "path"
 import { randomUUID } from "node:crypto"
-import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
+import { shellResultOutput, type ShellTermination } from "@opencorvus-ai/util/shell-result"
 import { Instance } from "@/project/instance"
 import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
@@ -83,8 +83,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   let handedOffToBackground = false
   let ptyExited = false
   let ptyExitCode: number | null = null
-  let ptyTimedOut = false
-  let ptyAborted = false
+  let termination: ShellTermination | undefined
   let resolvePtyExited!: (code: number | null) => void
   const ptyExitedPromise = new Promise<number | null>((resolve) => {
     resolvePtyExited = resolve
@@ -184,7 +183,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     })
     if (!ptyExited) {
       leaseTimer = setTimeout(() => {
-        ptyTimedOut = true
+        if (!ptyExited) termination ??= "timeout"
         void registration.stop("lease timeout")
       }, backgroundLease)
       leaseTimer.unref?.()
@@ -198,11 +197,11 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
     const { registration, backgroundLease } = attachPtyToBackgroundRegistry(bgID)
     const onAbort = () => {
-      ptyAborted = true
+      if (!ptyExited) termination ??= "cancelled"
       void registration.stop("abort")
     }
     if (ctx.abort.aborted) {
-      ptyAborted = true
+      if (!ptyExited) termination ??= "cancelled"
       await registration.stop("abort")
     }
     ctx.abort.addEventListener("abort", onAbort, { once: true })
@@ -215,7 +214,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
           timer.unref?.()
         }),
       ])
-      if (ptyExited || ptyAborted || ptyTimedOut) {
+      if (ptyExited || termination) {
         await disposePty()
       }
     } finally {
@@ -241,6 +240,8 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
           `background process lease timeout: ${backgroundLease} ms`,
           `use the 'process' tool with action='output', 'input', or 'stop' and process_id='${bgID}' to drive this interactive PTY`,
         ]
+    if (termination === "timeout") metaLines.push("background PTY exceeded lease before readiness window")
+    if (termination === "cancelled") metaLines.push("background PTY aborted before readiness window")
     const formatted = shellResultOutput(capturedResult, ptyExited ? ptyExitCode : null, metaLines)
     return {
       title: description,
@@ -250,6 +251,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         output: shellMetadataOutput(formatted),
         output_bytes: capturedBytes,
         exit: ptyExited ? ptyExitCode : null,
+        ...(termination && { termination }),
         pid: ptyInfo.pid ?? null,
         process_id: bgID as string | null,
         background: true,
@@ -276,7 +278,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       })
       yieldObservation = await observeToolExecutionDeadline(ctx.extra, yieldDeadline)
       onAbort = () => {
-        ptyAborted = true
+        if (!ptyExited) termination ??= "cancelled"
         void disposePty()
       }
       ctx.abort.addEventListener("abort", onAbort, { once: true })
@@ -341,7 +343,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
 
     liveOutput.end()
     const metaLines: string[] = ["tty: true (xterm-256color)"]
-    if (ptyAborted) metaLines.push("User aborted the command")
+    if (termination === "cancelled") metaLines.push("User aborted the command")
     const formatted = shellResultOutput(liveOutput.result, ptyExitCode, metaLines)
     return {
       title: description,
@@ -351,6 +353,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         output: shellMetadataOutput(formatted),
         output_bytes: liveOutput.outputBytes,
         exit: ptyExitCode,
+        ...(termination && { termination }),
         pid: null as number | null,
         process_id: null as string | null,
         background: false,
@@ -373,11 +376,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       signal: ctx.abort,
     })
     fgAbortHandler = () => {
-      if (fgDeadline?.signal.reason === fgDeadline?.timeoutReason) {
-        ptyTimedOut = true
-      } else {
-        ptyAborted = true
-      }
+      if (!ptyExited) termination ??= fgDeadline?.signal.reason === fgDeadline?.timeoutReason ? "timeout" : "cancelled"
       void disposePty()
       resolvePtyExited(ptyExitCode)
     }
@@ -393,8 +392,8 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   }
   liveOutput.end()
   const ptyMeta: string[] = ["tty: true (xterm-256color)"]
-  if (ptyTimedOut) ptyMeta.push(`bash tool terminated PTY command after exceeding timeout ${timeout} ms`)
-  if (ptyAborted) ptyMeta.push("User aborted the command")
+  if (termination === "timeout") ptyMeta.push(`bash tool terminated PTY command after exceeding timeout ${timeout} ms`)
+  if (termination === "cancelled") ptyMeta.push("User aborted the command")
   const formatted = shellResultOutput(liveOutput.result, ptyExitCode, ptyMeta)
   return {
     title: description,
@@ -404,6 +403,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       output: shellMetadataOutput(formatted),
       output_bytes: liveOutput.outputBytes,
       exit: ptyExitCode,
+      ...(termination && { termination }),
       pid: null as number | null,
       process_id: null as string | null,
       background: false,

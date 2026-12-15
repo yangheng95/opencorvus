@@ -4343,12 +4343,23 @@ actual command exit code, including zero. Tool completion remains `completed`;
 a nonzero program exit does not create a synthetic failure or fail the Session.
 The shared identity, activity and session-chip detail and expanded result expose
 the localized code while preserving the literal command and original output.
-Each execution run independently counts every nonzero Bash exit, including an
+Each execution run independently counts every natural nonzero Bash exit, including an
 earlier command followed by a successful Tool, and retains that warning instead
 of an all-completed checkmark. Expanded event headers distinguish the command's
 code from Tool delivery status. Pending/running results, unknown exit values and
 background commands whose exit is still null retain their existing presentation.
-The bounded historical/live Tool transport prioritizes that canonical exit value
+When the executor stops a command before observing natural exit, its completed
+receipt carries `metadata.termination` with the first observed cause, either
+`cancelled` or `timeout`. This applies to pipe and pseudoterminal commands,
+including the interval before a background handoff, and persistent shells.
+The shared execution classifier marks these as cancelled or errored respectively.
+The command detail names the reason alongside any observed exit code, including
+zero. Only a natural program exit contributes to the nonzero count. A delivered
+receipt keeps its output and completed protocol status. A later process
+notification or Session stop cannot relabel a delivered result. Historical
+receipts without this fact keep their recorded exit semantics. Neither output
+text nor enclosing Message status establishes command termination.
+The bounded historical/live Tool transport prioritizes the exit and termination values
 within its existing small-metadata budget, even when command output requires a
 deferred full-state read. Large stdout does not erase the collapsed exit outcome.
 The Bash Tool and user Session shell also place the observed exit code in the

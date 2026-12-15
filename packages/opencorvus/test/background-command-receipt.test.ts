@@ -357,7 +357,10 @@ test.each([
       },
     })
     await retiring
-    expect(result.metadata).toMatchObject({ shell_id, exit: null, pid: ready.metadata.pid, stoppedPersistentShellID: shell_id })
+    expect(result.metadata).toMatchObject({
+      shell_id, exit: null, pid: ready.metadata.pid, stoppedPersistentShellID: shell_id,
+      termination: cause === "timer" ? "timeout" : "cancelled",
+    })
     expect(result.output).toContain("ENTERED")
     expect(result.output).toContain(message)
   } })
@@ -916,6 +919,34 @@ test("a real live background snapshot retains its current lease and exact owned 
   } })
 }, 30_000)
 
+test.each([
+  [true, undefined],
+  [true, 10_000],
+  [false, 10_000],
+] as const)("a foreground cancellation keeps partial output before handoff (tty=%s, yield=%s)", async (tty, yieldTime) => {
+  await using project = await memoryProject()
+  await writeRunning(project.path)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const controller = new AbortController()
+    const ctx = await context()
+    try {
+      const result = await (await BashTool.init()).execute({
+        command: command("running.cjs"), description: "Cancel on output before handoff",
+        tty, yield_time_ms: yieldTime, timeout: 15_000,
+      }, {
+        ...ctx, abort: controller.signal,
+        extra: { bashOutputObserver({ output }: { output: string }) {
+          if (output.includes("BACKGROUND_READY")) controller.abort()
+        } },
+      })
+      expect(result.metadata).toMatchObject({ tty, termination: "cancelled", background: false, yielded: false })
+      expect(result.output).toContain("BACKGROUND_READY")
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(ctx.sessionID)
+    }
+  } })
+}, 40_000)
+
 test.each(["lease", "abort"] as const)("a real background %s returns after its original physical settlement", async (reason) => {
   await using project = await memoryProject()
   await writeRunning(project.path)
@@ -936,6 +967,7 @@ test.each(["lease", "abort"] as const)("a real background %s returns after its o
       // Abort is instead triggered by the actual readiness output above.
       if (reason === "abort") expect(observedOutput).toBe("BACKGROUND_READY\n")
       else expect(["", "BACKGROUND_READY\n"]).toContain(observedOutput)
+      expect(result.metadata).toMatchObject({ termination: reason === "lease" ? "timeout" : "cancelled" })
       expect({ ...result.metadata }).toMatchObject({ background: true, exit: expect.any(Number), pid: expect.any(Number),
         process_id: expect.any(String), output_bytes: Buffer.byteLength(observedOutput) })
       expect(result.output).toBe(shellResultOutput(observedOutput ? JSON.stringify({ stdout: observedOutput, stderr: "" }, null, 2) : "",

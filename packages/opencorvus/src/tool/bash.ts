@@ -8,7 +8,7 @@ import { Instance } from "../project/instance"
 import { Filesystem } from "@/util/filesystem"
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"
-import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
+import { shellResultOutput, type ShellTermination } from "@opencorvus-ai/util/shell-result"
 import {
   BASH_BACKGROUND_READINESS_MAX_MS,
   DEFAULT_BASH_BACKGROUND_LEASE_MS,
@@ -650,12 +650,15 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           if (sandboxPolicyDrifted) {
             resultMetadata.push(`persistent shell '${shellID}' reset due to sandbox policy change`)
           }
+          let termination: ShellTermination | undefined
           if (stop?.kind === "exit") {
             resultMetadata.push(`persistent shell '${shellID}' exited and will recreate cleanly on next call`)
           } else if (stop?.kind === "timeout") {
+            termination = "timeout"
             resultMetadata.push(`bash tool terminated persistent shell '${shellID}' after exceeding timeout ${timeout} ms`)
           } else if (stop?.kind === "abort") {
-            if (stop.reason === persistentDeadline.timeoutReason) {
+            termination = stop.reason === persistentDeadline.timeoutReason ? "timeout" : "cancelled"
+            if (termination === "timeout") {
               resultMetadata.push("Tool execution deadline expired during persistent shell command (includes queue and startup time)")
             } else if (ctx.abort.aborted && stop.reason === ctx.abort.reason) {
               resultMetadata.push("Command cancelled by caller")
@@ -676,6 +679,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               output: shellMetadataOutput(formattedOutput),
               output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
               exit: res.exitCode,
+              ...(termination && { termination }),
               pid,
               process_id: processRef,
               background: res.backgrounded,
@@ -755,8 +759,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       supervisor.stdout?.on("data", (chunk: Buffer) => append("stdout", chunk))
       supervisor.stderr?.on("data", (chunk: Buffer) => append("stderr", chunk))
 
-      let timedOut = false
-      let aborted = false
+      let termination: ShellTermination | undefined
       let exited = false
       let exitCode: number | null = null
 
@@ -889,7 +892,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         )
         if (backgroundLease !== null && !backgroundDisposePromise) {
           backgroundLeaseTimer = setTimeout(() => {
-            timedOut = true
+            if (!exited) termination ??= "timeout"
             void registration.stop("lease timeout").catch((error) => {
               log.error("bash background lease cleanup failed", {
                 command: params.command,
@@ -911,7 +914,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
         const { registration, backgroundLease, getExitError } = attachManagedBackgroundLifecycle(backgroundProcessID)
         const backgroundAbortHandler = () => {
-          aborted = true
+          if (!exited) termination ??= "cancelled"
           void registration.stop("abort").catch((error) => {
             log.error("bash background abort cleanup failed", {
               command: params.command,
@@ -920,7 +923,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           })
         }
         if (ctx.abort.aborted) {
-          aborted = true
+          if (!exited) termination ??= "cancelled"
           await registration.stop("abort")
         }
         ctx.abort.addEventListener("abort", backgroundAbortHandler, { once: true })
@@ -935,7 +938,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               })
               .catch(() => undefined)
           })
-          if (exited || aborted || timedOut) {
+          if (exited || termination) {
             let cleanupError: unknown
             if (backgroundDisposePromise) {
               try {
@@ -975,8 +978,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                   ]),
               `use the 'process' tool with action='output', 'input', or 'stop' and process_id='${backgroundProcessID}' to interact with or stop this process`,
             ]
-        if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
-        if (aborted) resultMetadata.push(`background process aborted before readiness window`)
+        if (termination === "timeout") resultMetadata.push(`background process exceeded lease before readiness window`)
+        if (termination === "cancelled") resultMetadata.push(`background process aborted before readiness window`)
         if (exited) liveOutput.end()
         const capturedResult = liveOutput.result
         const capturedBytes = liveOutput.outputBytes
@@ -993,6 +996,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             output: shellMetadataOutput(finalOutput),
             output_bytes: capturedBytes,
             exit: exited ? exitCode : null,
+            ...(termination && { termination }),
             pid: supervisor.pid ?? null,
             process_id: backgroundProcessID as string | null,
             background: true,
@@ -1005,6 +1009,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
 
+      // Record physical exit even while a foreground deadline observer is being installed.
+      const markExited = () => { exited = true }
+      void supervisor.exited.then(markExited, markExited)
       if (canYieldToBackground) {
         const yieldMs = params.yield_time_ms!
         let yieldDeadline: ToolExecutionDeadline | undefined
@@ -1020,7 +1027,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           foregroundDeadline = yieldDeadline
           yieldObservation = await observeToolExecutionDeadline(ctx.extra, yieldDeadline)
           yieldAbortListener = () => {
-            aborted = true
+            if (!exited) termination ??= "cancelled"
             requestTermination("abort")
           }
           ctx.abort.addEventListener("abort", yieldAbortListener, { once: true })
@@ -1108,7 +1115,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         if (sandboxEscalated) {
           resultMetadata.push("sandbox_permissions: escalated")
         }
-        if (aborted) resultMetadata.push("User aborted the command")
+        if (termination === "cancelled") resultMetadata.push("User aborted the command")
         const finalOutput = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
         return {
           title: params.description,
@@ -1118,6 +1125,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             output: shellMetadataOutput(finalOutput),
             output_bytes: liveOutput.outputBytes,
             exit: exitCode,
+            ...(termination && { termination }),
             pid: null as number | null,
             process_id: null as string | null,
             background: false,
@@ -1145,10 +1153,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         executionDeadline = foregroundDeadline = deadline
         abortHandler = () => {
           if (deadline.signal.reason === deadline.timeoutReason) {
-            timedOut = true
+            if (!exited) termination ??= "timeout"
             requestTermination(`timeout ${timeout}ms`)
           } else {
-            aborted = true
+            if (!exited) termination ??= "cancelled"
             requestTermination("abort")
           }
         }
@@ -1203,11 +1211,11 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         resultMetadata.push(...foregroundLifecycleHint(timeout))
       }
 
-      if (timedOut) {
+      if (termination === "timeout") {
         resultMetadata.push(`bash tool terminated command after exceeding timeout ${timeout} ms`)
       }
 
-      if (aborted) {
+      if (termination === "cancelled") {
         resultMetadata.push("User aborted the command")
       }
 
@@ -1221,6 +1229,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           output: shellMetadataOutput(finalOutput),
           output_bytes: liveOutput.outputBytes,
           exit: exitCode,
+          ...(termination && { termination }),
           pid: null as number | null,
           process_id: null as string | null,
           background: false,

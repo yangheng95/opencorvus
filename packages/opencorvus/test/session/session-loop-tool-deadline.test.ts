@@ -196,7 +196,9 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
           },
           ctx,
         )
-        expect(result.metadata).toMatchObject({ exit: expect.any(Number), background: false })
+        expect(result.metadata).toMatchObject({
+          exit: expect.any(Number), background: false, termination: boundary === "timeout" ? "timeout" : "cancelled",
+        })
         expect(result.output).toContain(
           boundary === "timeout"
             ? "bash tool terminated command after exceeding timeout 1000 ms"

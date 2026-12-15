@@ -405,7 +405,7 @@ export function InlineToolPart(props: {
     return true
   })
   const readableShellOutput = createMemo(() => {
-    const exitCode = display().commandExitCode
+    const exitCode = display().command?.exitCode
     if (key() !== "bash" || exitCode === undefined) return
     const result = output()
     const commandOutput = shellCommandOutput(result, exitCode)
@@ -641,8 +641,8 @@ export function InlineToolPart(props: {
                   : t("tool.awaiting_result")}
             </div>
           </Show>
-          <Show when={display().commandExitCode !== undefined}>
-            <div class="msg-tool-state" data-command-exit={display().commandExitCode !== 0 ? "nonzero" : undefined}>
+          <Show when={display().command}>
+            <div class="msg-tool-state" data-command-exit={display().command?.nonzeroProgramExit ? "nonzero" : undefined}>
               {display().statusLabel}
             </div>
           </Show>

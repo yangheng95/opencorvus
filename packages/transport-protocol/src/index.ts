@@ -11,6 +11,7 @@ export * from "./attachment-resource"
 export * from "./mcp-tool-result"
 import { ProductPillarSchema } from "@opencorvus-ai/util/product-pillar"
 import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
+import { shellTermination } from "@opencorvus-ai/util/shell-result"
 export { decodeProviderStreamError } from "./provider-stream-error"
 
 export { ProductPillarSchema }
@@ -54,6 +55,11 @@ export function toolExecutionStatus(
 ): "completed" | "error" | "cancelled" | "skipped" {
   if (state.status === "completed") {
     if (mcpToolResultMetadata(state.metadata)?.is_error) return "error"
+    if (tool === "bash") {
+      const cause = shellTermination(state.metadata)
+      if (cause === "cancelled") return "cancelled"
+      if (cause === "timeout") return "error"
+    }
     const receipt = nativeActionIdentity(tool, state.metadata, state.output)
     if (!receipt || receipt.ok) return "completed"
     if (tool === "browser_act" && (receipt.code === "BROWSER_HUMAN_TAKEOVER" || receipt.code === "BROWSER_REQUEST_CANCELLED")) return "cancelled"

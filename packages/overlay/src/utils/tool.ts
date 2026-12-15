@@ -2,6 +2,7 @@
 // toolNameKey, toolInputCommand, shortRelativePath, relativePathFrom, shortPath
 
 import type { IconName } from "../components/ui/Icon"
+import { shellTermination } from "@opencorvus-ai/util/shell-result"
 import { localeTag, t, tc } from "./i18n"
 import { extractTodos, summarizeTodos, todoProgressText } from "./todos"
 import { continuousGoalReasonLabel } from "./continuous-goal-presentation"
@@ -559,8 +560,7 @@ export interface ToolDisplayModel {
   status?: ToolDisplayStatus
   statusLabel: string
   pendingInputChars?: number
-  commandExitCode?: number
-  command?: string
+  command?: ReturnType<typeof completedCommand>
 }
 
 export function toolInputProgress(label: string, chars = 0): string {
@@ -568,10 +568,22 @@ export function toolInputProgress(label: string, chars = 0): string {
   return [label, t("tool.input_chars", { count: chars.toLocaleString(localeTag()) })].join(t("card.meta_separator"))
 }
 
-function completedCommandExitCode(name: string, state: any): number | undefined {
+function completedCommand(name: string, input: unknown, state: any) {
   if (toolNameKey(name) !== "bash" || state?.status !== "completed") return undefined
   const exit = state.metadata?.exit
-  return typeof exit === "number" && Number.isInteger(exit) ? exit : undefined
+  const exitCode = typeof exit === "number" && Number.isInteger(exit) ? exit : undefined
+  const termination = shellTermination(state.metadata)
+  if (exitCode === undefined && !termination) return
+  const reason = termination === "timeout" ? t("tool.command_timed_out")
+    : termination === "cancelled" ? toolStatusLabel("cancelled") : ""
+  const code = exitCode === undefined ? "" : commandExitLabel(exitCode)
+  return {
+    input: toolInputCommand(input),
+    label: [reason, code].filter(Boolean).join(t("card.meta_separator")),
+    exitCode,
+    termination,
+    nonzeroProgramExit: !termination && exitCode !== undefined && exitCode !== 0,
+  }
 }
 
 function commandExitLabel(code: number): string {
@@ -1010,9 +1022,8 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
     return shortPath
   }
   if (n === "bash" || n === "shellcommand" || n === "runcommand") {
-    const command = toolInputCommand(safeInput)
-    const exit = completedCommandExitCode(name, safeState)
-    return exit === undefined ? command : [commandExitLabel(exit), command].filter(Boolean).join(t("card.meta_separator"))
+    const command = completedCommand(name, safeInput, safeState)
+    return command ? [command.label, command.input].filter(Boolean).join(t("card.meta_separator")) : toolInputCommand(safeInput)
   }
   if (n === "process") {
     const action = firstNonEmptyString((safeInput as any).action)
@@ -1072,7 +1083,7 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
     : callStatus === "error"
       ? toolExecutionStatus({ status: callStatus, failure: ToolFailureCause.safeParse(facts.failure).data })
       : callStatus
-  const commandExitCode = completedCommandExitCode(toolName, state)
+  const command = completedCommand(toolName, input, state)
   const key = toolNameKey(toolName)
   const identity = conversationToolIdentity(toolName, input, facts.metadata)
   const mcp = identity?.kind === "mcp" ? identity : undefined
@@ -1095,13 +1106,10 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
       ? [mcp.ref, status === "error" || status === "skipped" ? displayToolDetail(toolName, input, state, base) : ""].filter(Boolean).join(t("card.meta_separator"))
       : displayToolDetail(toolName, input, state, base),
     status,
-    statusLabel: commandExitCode !== undefined
-      ? commandExitLabel(commandExitCode)
-      : status ? toolStatusLabel(status) : "",
+    statusLabel: command?.label ?? (status ? toolStatusLabel(status) : ""),
     // Count the full live snapshot before the preview keeps only its tail.
     pendingInputChars: status === "pending" && typeof facts.raw === "string" ? facts.raw.length : undefined,
-    commandExitCode,
-    command: commandExitCode === undefined ? undefined : toolInputCommand(input),
+    command,
   }
 }
 

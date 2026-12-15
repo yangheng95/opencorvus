@@ -390,7 +390,7 @@ function ExecutionToolIdentity(props: {
   hideLeadingIcon?: boolean
 }) {
   const detail = () => props.commandCodeInStatus && props.tool.command !== undefined
-    ? props.tool.command
+    ? props.tool.command.input
     : toolIdentityDetail(props.tool)
   return (
     <>
@@ -425,13 +425,20 @@ function ExecutionEventRun(props: PartCollectionProps) {
   const active = () => props.streaming && tools().some((tool) => tool.status === "pending" || tool.status === "running")
   const statuses = createMemo(() => {
     const entries: { kind: string; text: string }[] = []
+    // A single stopped command already names the reason next to its observed exit code.
+    if (!multiple() && latest()?.command?.termination) return entries
     function add(kind: string, calls: ToolDisplayModel[], label: (count: string) => string) {
       if (!calls.length) return
       const status = label(number(calls.length))
-      const text = calls.length === 1 && calls[0] !== latest()
-        ? t("tool.group_status_owner", { status, tool: calls[0].label })
-        : status
-      entries.push({ kind, text })
+      const owner = calls.length === 1 && calls[0] !== latest() ? calls[0] : undefined
+      if (!owner) {
+        entries.push({ kind, text: status })
+        return
+      }
+      const tool = tools().some((entry) => entry !== owner && entry.label === owner.label)
+        ? t("tool.group_action_position", { position: number(tools().indexOf(owner) + 1) })
+        : owner.label
+      entries.push({ kind, text: t("tool.group_status_owner", { status, tool }) })
     }
 
     const pending = tools().filter((tool) => tool.status === "pending")
@@ -440,10 +447,12 @@ function ExecutionEventRun(props: PartCollectionProps) {
       pending.reduce((sum, tool) => sum + (tool.pendingInputChars ?? 0), 0),
     ))
     add("running", tools().filter((tool) => tool.status === "running"), (count) => t("tool.group_running", { count }))
-    add("error", tools().filter((tool) => tool.status === "error"), (count) => t("tool.group_errors", { count }))
+    const errors = tools().filter((tool) => tool.status === "error")
+    add("error", errors.filter((tool) => tool.command?.termination === "timeout"), (count) => t("tool.group_timeouts", { count }))
+    add("error", errors.filter((tool) => tool.command?.termination !== "timeout"), (count) => t("tool.group_errors", { count }))
     add("cancelled", tools().filter((tool) => tool.status === "cancelled"), (count) => t("tool.group_cancelled", { count }))
     add("skipped", tools().filter((tool) => tool.status === "skipped"), (count) => t("tool.group_skipped", { count }))
-    add("nonzero", tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0),
+    add("nonzero", tools().filter((tool) => tool.command?.nonzeroProgramExit),
       (count) => t("tool.group_nonzero_exit", { count }))
     return entries
   })
@@ -546,10 +555,10 @@ function ExecutionEventRun(props: PartCollectionProps) {
                             <span
                               class="msg-work-details__status"
                               data-status={display().status}
-                              data-command-exit={display().commandExitCode !== undefined && display().commandExitCode !== 0 ? "nonzero" : undefined}
+                              data-command-exit={display().command?.nonzeroProgramExit ? "nonzero" : undefined}
                             >
                               <Show
-                                when={display().status === "completed" && display().commandExitCode === undefined}
+                                when={display().status === "completed" && !display().command}
                                 fallback={toolInputProgress(display().statusLabel, display().pendingInputChars)}
                               >
                                 <Icon

@@ -1,3 +1,12 @@
+/** A successful Tool delivery can report a command stopped by its caller or deadline. */
+export type ShellTermination = "cancelled" | "timeout"
+
+export function shellTermination(metadata: unknown): ShellTermination | undefined {
+  if (!metadata || typeof metadata !== "object" || !("termination" in metadata)) return
+  const cause = metadata.termination
+  return cause === "cancelled" || cause === "timeout" ? cause : undefined
+}
+
 /** The real command result belongs in the Tool's visible body as well as its
  * structured metadata. Keep it at the tail so normal output truncation retains
  * the observed exit outcome for both live model input and historical replay. */

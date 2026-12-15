@@ -100,6 +100,7 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
     maxBytes: Math.min(1024, Math.max(0, remainingBytes + (Object.keys(projected).length ? 1 : 0))),
     keys: [
       "exit",
+      "termination",
       "readType",
       "batchCount",
       "missingIndexes",
