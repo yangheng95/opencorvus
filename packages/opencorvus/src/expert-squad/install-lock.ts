@@ -3,14 +3,20 @@ import { Filesystem } from "@/util/filesystem"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
+import { ExpertSquadIDSchema } from "./id"
 
 export namespace ExpertSquadInstallLock {
   const leaseBrand: unique symbol = Symbol("opencorvus.expert-squad-install-lease")
   export type Lease = Readonly<{ id: string; [leaseBrand]: true }>
   const activeLeases = new WeakSet<object>()
   const localQueues = new Map<string, Promise<void>>()
+  function parseLockID(id: string): string {
+    const parsed = ExpertSquadIDSchema.safeParse(id)
+    if (!parsed.success) throw new Error(`Expert squad install lock id is invalid: ${JSON.stringify(id)}`)
+    return parsed.data
+  }
   function target(id: string) {
-    return path.join(Global.Path.config, "expert-squad-install-locks", id)
+    return path.join(Global.Path.config, "expert-squad-install-locks", parseLockID(id))
   }
 
   async function withInstallProcessLock<T>(id: string, run: (lease: Lease) => Promise<T>): Promise<T> {
@@ -28,7 +34,8 @@ export namespace ExpertSquadInstallLock {
   }
 
   export async function run<T>(id: string, operation: (lease: Lease) => Promise<T>): Promise<T> {
-    const key = Filesystem.normalizePath(id)
+    const validID = parseLockID(id)
+    const key = Filesystem.normalizePath(validID)
     const previous = localQueues.get(key) ?? Promise.resolve()
     let finish!: () => void
     const current = new Promise<void>((resolve) => {
@@ -42,7 +49,7 @@ export namespace ExpertSquadInstallLock {
     localQueues.set(key, tail)
     await settledPrevious
     try {
-      return await withInstallProcessLock(id, operation)
+      return await withInstallProcessLock(validID, operation)
     } finally {
       finish()
       if (localQueues.get(key) === tail) localQueues.delete(key)

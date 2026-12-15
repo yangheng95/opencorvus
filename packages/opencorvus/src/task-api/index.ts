@@ -27,6 +27,7 @@ import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { ProjectedAgentWorkScope } from "@/agent/projected-agent-work-scope"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import type { ExpertSquadPackageRevision } from "@/expert-squad/package-revision"
+import { ExpertSquadIDSchema } from "@/expert-squad/id"
 import { ExpertSquadInstallLock } from "@/expert-squad/install-lock"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { resolveAgentModelRef, resolveConfiguredModelRef } from "@/agent/model"
@@ -1504,6 +1505,13 @@ async function resolveTaskCreationResolution(input: {
   projectDirectory?: string
 }) {
   const selectedProfileID = selectedTaskProfileID(input.task, input.configSnapshot)
+  if (!ExpertSquadIDSchema.safeParse(selectedProfileID).success) {
+    throw new PromptProfileResolver.PromptProfileNotFoundError({
+      message: `Unknown prompt profile ${JSON.stringify(selectedProfileID)}`,
+      profileID: selectedProfileID,
+      scope: input.scope,
+    })
+  }
   const profilePreviewConfig = Config.mergeOverlay(input.configSnapshot, {
     ...(input.task.model ? { model: input.task.model } : {}),
     prompt_profile: { active: selectedProfileID },

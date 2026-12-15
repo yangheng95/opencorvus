@@ -120,6 +120,12 @@
      - `packages/opencorvus/src/integrity/review-validation.ts`：新增单源校验函数 `unknownIntegrityRepairFindingIDIssues()` 并接入 `integrityCheckGraphIssues()`；
      - `packages/opencorvus/src/integrity/team-agent.ts`：`register_integrity_required_repair` 执行时即刻校验 `sourceFindingIDs` 并在引用未注册当前 finding 时返回可修复 `Error:` 提示（不写入脏 repair）；
      - **验证**：在 `test/integrity/review-validation.test.ts` 新增工具级正向与拒绝测试，**12/12** 通过。
+9. **Bug #9（中/安全边界 · HTTP 500 与锁路径穿越防护）：`POST /task` 在未校验 `promptProfile` 为合法 kebab-case 专家团 ID 前即传入 `ExpertSquadInstallLock.run`，导致传入 `"builtin/research-studio"` 等含斜杠 ID 时在磁盘创建子目录并返回未类型化 HTTP 500**
+   - **现象**：以旧格式 `promptProfile: "builtin/research-studio"` 调用 `POST /task` 时，`ExpertSquadInstallLock.run` 未校验 ID 即执行 `mkdir(path.dirname(path.join(config, "expert-squad-install-locks", id)), { recursive: true })`（允许斜杠/路径穿越），随后 `reconcilePendingPackageMutationUnderLease` 抛出未类型化 `Error` 返回 HTTP 500，而非路由契约声明的 HTTP 400 `PromptProfileNotFoundError`。
+   - **修复**：
+     - `packages/opencorvus/src/expert-squad/install-lock.ts`：在 `target()` / `run()` 入口以 `ExpertSquadIDSchema` 强制校验锁 ID，杜绝任意非法/路径穿越 ID 触碰磁盘；
+     - `packages/opencorvus/src/task-api/index.ts`：`resolveTaskCreationResolution` 在申请安装锁前先以 `ExpertSquadIDSchema` 校验 `selectedProfileID`，不合法时立即抛出声明的 `PromptProfileNotFoundError`（HTTP 400）。
+     - **验证**：在 `test/expert-squad/package-replacement-recovery.test.ts` 新增非法与路径穿越 ID 拒绝测试，`check:module-topology` 与 `typecheck` 全绿。
 
 ### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中）
 - **实时进展**：4 路并行模块已整合到 `master` 并通过构建与首轮测试；`test-engineer` 抓出 `Striker` 近战攻击缺陷并已交由原模块所有者修复；首轮可见 Chrome `visual-qa`（`ses_hO3DpZcofbEz2Fn1tnOg`，60 轮、96.6% KV Cache、0 压缩）已完成 10 组真实交互抓图并检出视觉阻塞项，正在驱动下一轮修复收口。累计遥测 15 会话 / 501 轮 / **KV Cache 94.9%**（旧官网基线 87.2%）、**0 消息报错**、**0 压缩**。

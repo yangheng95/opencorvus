@@ -110,4 +110,12 @@ describe("Expert Squad package replacement recovery", () => {
     ).rejects.toThrow(/mutation journal discard does not equal/)
     expect(await fs.readFile(sentinel, "utf8")).toBe("must survive tampered journal validation\n")
   })
+
+  test("rejects non-canonical or path-traversal expert squad IDs before touching install lock directories", async () => {
+    for (const invalidID of ["builtin/research-studio", "../outside-lock", "UPPER_CASE"]) {
+      await expect(ExpertSquadInstallLock.run(invalidID, async () => "unreachable")).rejects.toThrow(
+        /Expert squad install lock id is invalid/,
+      )
+    }
+  })
 })
