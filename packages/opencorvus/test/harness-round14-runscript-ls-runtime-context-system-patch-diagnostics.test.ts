@@ -258,6 +258,8 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         const standardText = initial.stable
         expect(standardText).toBeDefined()
         expect(standardText!).toContain("## Skill Policy")
+        expect(standardText!).toContain("Select Skills by the requested operation.")
+        expect(standardText!).toContain("Format Skills apply when working on the contents.")
         expect(standardText!).toContain('@skill("<exact-name>")')
         expect(standardText!).toContain("<available_skills>\n- alpha: Alpha flow\n- zeta: Zeta flow\n</available_skills>")
         expect(standardText!.length).toBeLessThan(900)

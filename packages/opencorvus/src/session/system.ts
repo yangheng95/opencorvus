@@ -307,7 +307,7 @@ export namespace SystemPrompt {
       "",
       mission
         ? `Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect \`<available_skills>\` before planning, call \`${toolID}\` with \`query\` to search or exact \`name\` to load full instructions (and \`file\` for relative supporting files; never pass Skill cache paths to \`read\`), and follow loaded contracts without repeating completed acquisitions.`
-        : `Mounted Skills bundle tested workflows, evidence rules, and supporting files. Inspect \`<available_skills>\` before planning or tool use, call \`${toolID}\` with \`query\` to search or exact \`name\` to load instructions first (and \`file\` for relative supporting files; never pass Skill cache paths to \`read\`), and follow the loaded contract.`,
+        : `Inspect \`<available_skills>\` before planning or tool use. Select Skills by the requested operation. Even when a description mentions every use of a format, saving, copying or moving unchanged bytes is ordinary file handling. Format Skills apply when working on the contents. For applicable workflows, use \`${toolID}\` with \`query\` to search or exact \`name\` to load instructions first. Follow the loaded contract. Use \`file\` for relative supporting files. Never pass Skill cache paths to \`read\`.`,
       `An explicit user directive \`@${directive}("<exact-name>")\` is mandatory: call \`${toolID}\` with that exact name ${
         mission
           ? "before planning, writing Mission state, or creating a child Task"
