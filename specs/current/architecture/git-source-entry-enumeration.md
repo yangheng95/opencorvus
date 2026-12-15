@@ -62,6 +62,16 @@ prepared index and stage only the enumerated children. Uninitialized gitlinks
 retain their existing parent commit identities. Regular directories are never
 recursive add pathspecs.
 
+Session snapshots own their private Git directory. Captures and live comparisons
+use an independent temporary index per operation. Initialization checks the private
+HEAD and leaves repository validation to the requested Git operations. Each capture
+checks the private exclude file against the baseline plus the current project
+rules. The private attributes file disables line-ending conversion, ident expansion
+and working-tree encoding conversion for staging and checkout. Rewind compares
+the physical file bytes to the saved entry. Explicit clean and smudge filters and
+diff attributes retain their Git behavior. Ordinary project staging still uses the
+project's own attributes.
+
 `gitSourceEntryArgs` centrally applies per-process `core.symlinks=true` to source
 staging and working-entry comparisons, so a physical regular file is not treated
 as a symlink placeholder. It changes neither repository configuration nor branch

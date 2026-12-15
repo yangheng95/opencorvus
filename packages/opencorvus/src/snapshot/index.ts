@@ -9,7 +9,9 @@ import { Config } from "../config/config"
 import { ProjectInstanceContext } from "../project/instance-context"
 import { Project } from "../project/project"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
-import { hostGit as runGit, gitProcessArgs, type GitOptions, type GitResult } from "../util/git"
+import { Filesystem } from "../util/filesystem"
+import { hostGit as runGit, gitProcessArgs, type GitResult } from "../util/git"
+import { LruCache } from "../util/lru-cache"
 import { stageGitSourceEntries } from "../util/git-source-stage"
 import { Process } from "../util/process"
 import { existingRewindDirectory } from "./rewind-target"
@@ -47,16 +49,11 @@ export namespace Snapshot {
   export const EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT = _EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT
   export const SnapshotIntegrityError = _SnapshotIntegrityError
   export const SnapshotEmptyTreeError = _SnapshotEmptyTreeError
-  const coreAutocrlf =
-    process.env.OPENCORVUS_SNAPSHOT_CORE_AUTOCRLF || (process.platform === "win32" ? "input" : "false")
-  const coreSafecrlf = "false"
   const coreSymlinks =
     process.env.OPENCORVUS_SNAPSHOT_CORE_SYMLINKS || (process.platform === "win32" ? "false" : "true")
   const pendingGitDirs = new Map<string, Promise<void>>()
   const MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES = 64 * 1024 * 1024
-  const MAX_EXCLUDE_CACHE_ENTRIES = 256
-  const resolvedExcludePaths = new Map<string, string | null>()
-  const lastWrittenExcludes = new Map<string, string>()
+  const resolvedExcludePaths = new LruCache<string, string>(256)
 
   function currentProject() {
     return ProjectInstanceContext.use()
@@ -82,17 +79,10 @@ export namespace Snapshot {
         gitDir: gitdir(),
       })
     }
-    const git = gitdir()
-    // Use per-call temporary index to prevent race conditions when multiple
-    // worktrees call track() concurrently against the same snapshot git repo.
-    // Without this, concurrent `git add .` from different work-trees overwrite
-    // the shared index, causing `write-tree` to capture the wrong directory's state.
-    const indexFile = path.join(git, `index-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
-    try {
-      await add(git, indexFile)
+    return withSnapshotIndex(async (git, indexFile) => {
       const hash = (
         await gitText(
-          runGit(["--git-dir", git, "--work-tree", currentProject().worktree, "write-tree"], {
+          runGit([...snapshotArgs(git), "write-tree"], {
             cwd: currentProject().directory,
             env: { GIT_INDEX_FILE: indexFile },
             timeoutProfile: "default",
@@ -111,9 +101,7 @@ export namespace Snapshot {
       }
       log.info("tracking", { hash, cwd: currentProject().directory, git })
       return hash
-    } finally {
-      await cleanupIndexFile(indexFile)
-    }
+    })
   }
 
   // Re-exported from ./types so schema-only consumers (engine/store, engine/model)
@@ -150,10 +138,7 @@ export namespace Snapshot {
         [
           "-c",
           "diff.relative=false",
-          "--git-dir",
-          gitdir(),
-          "--work-tree",
-          currentProject().worktree,
+          ...snapshotArgs(gitdir()),
           "diff",
           "--no-ext-diff",
           "--no-renames",
@@ -206,7 +191,6 @@ export namespace Snapshot {
 
   export async function prepareRevert(patches: StepPatch[], mode: "exact" | "if-unchanged") {
     const git = gitdir()
-    await ensureGitDir(git)
     const changes = new Map<string, Change>()
     // Resolve all recorded trees before the first checkout. Only changed paths
     // have to connect across steps, unrelated changes elsewhere are irrelevant.
@@ -259,44 +243,17 @@ export namespace Snapshot {
   }
 
   export async function diff(hash: string) {
-    const git = gitdir()
-    const indexFile = path.join(git, `index-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
-    try {
-      await add(git, indexFile)
-      return (
-        await gitText(
-          runGit(
-            [
-              "-c",
-              `core.autocrlf=${coreAutocrlf}`,
-              "-c",
-              `core.safecrlf=${coreSafecrlf}`,
-              "-c",
-              `core.symlinks=${coreSymlinks}`,
-              "-c",
-              "core.quotepath=false",
-              "--git-dir",
-              git,
-              "--work-tree",
-              currentProject().worktree,
-              "diff",
-              "--no-ext-diff",
-              hash,
-              "--",
-              ".",
-            ],
-            {
-              cwd: currentProject().worktree,
-              env: { GIT_INDEX_FILE: indexFile },
-              timeoutProfile: "default",
-            },
-          ),
-          "snapshot diff",
-        )
-      ).trim()
-    } finally {
-      await cleanupIndexFile(indexFile)
-    }
+    return withSnapshotIndex(async (git, indexFile) => {
+      const result = await gitText(
+        runGit([...snapshotArgs(git), "-c", "core.quotepath=false", "diff", "--no-ext-diff", hash, "--", "."], {
+          cwd: currentProject().worktree,
+          env: { GIT_INDEX_FILE: indexFile },
+          timeoutProfile: "default",
+        }),
+        "snapshot diff",
+      )
+      return result.trim()
+    })
   }
 
   // Re-exported from ./types — see Patch above for rationale.
@@ -310,7 +267,7 @@ export namespace Snapshot {
     const output = await gitText(
       runGit(
         [
-          "-c", "diff.relative=false", "--git-dir", git, "--work-tree", project.worktree,
+          ...snapshotArgs(git), "-c", "diff.relative=false",
           "diff", "--no-ext-diff", "--no-renames", "--no-abbrev", "--raw", "--numstat", "-z",
           from, to, "--", ".",
         ],
@@ -392,6 +349,14 @@ export namespace Snapshot {
     return ProjectRuntimePaths.snapshotCacheRoot(project.worktree, project.id)
   }
 
+  function snapshotArgs(git: string) {
+    return [
+      "-c", "core.fsmonitor=false",
+      "-c", `core.symlinks=${coreSymlinks}`,
+      "--git-dir", git, "--work-tree", currentProject().worktree,
+    ]
+  }
+
   async function gitText(command: Promise<GitResult>, label: string) {
     const result = await command
     if (result.exitCode !== 0) {
@@ -411,88 +376,31 @@ export namespace Snapshot {
     return result.text()
   }
 
-  async function ensureGitDir(git: string) {
+  function ensureGitDir(git: string) {
     const pending = pendingGitDirs.get(git)
-    if (pending) {
-      await pending
-      return
-    }
-    const next = ensureGitDirInner(git).finally(() => {
-      pendingGitDirs.delete(git)
-    })
+    if (pending) return pending
+    const next = initialize(git).finally(() => pendingGitDirs.delete(git))
     pendingGitDirs.set(git, next)
-    await next
+    return next
   }
 
-  async function ensureGitDirInner(git: string) {
+  async function initialize(git: string) {
+    // A capture owns a separate index. Probing the default index with status
+    // can refresh it or mistake an unrelated index error for a missing repo.
+    if (Filesystem.stat(path.join(git, "HEAD"))) return
     await fs.mkdir(git, { recursive: true })
-    if (await isUsableGitDir(git)) return
     await gitText(
-      runGit(["init"], {
-        cwd: currentProject().directory,
-        env: { GIT_DIR: git, GIT_WORK_TREE: currentProject().worktree },
-        timeoutProfile: "default",
-      }),
+      runGit([...snapshotArgs(git), "init"], { cwd: currentProject().directory, timeoutProfile: "default" }),
       "snapshot init",
     )
     log.info("initialized", { cwd: currentProject().directory, git })
-    await gitText(
-      runGit(["--git-dir", git, "config", "core.autocrlf", coreAutocrlf], {
-        cwd: currentProject().directory,
-        timeoutProfile: "fast",
-      }),
-      "snapshot config core.autocrlf",
-    )
-    await gitText(
-      runGit(["--git-dir", git, "config", "core.safecrlf", coreSafecrlf], {
-        cwd: currentProject().directory,
-        timeoutProfile: "fast",
-      }),
-      "snapshot config core.safecrlf",
-    )
-    await gitText(
-      runGit(["--git-dir", git, "config", "core.symlinks", coreSymlinks], {
-        cwd: currentProject().directory,
-        timeoutProfile: "fast",
-      }),
-      "snapshot config core.symlinks",
-    )
-    await gitText(
-      runGit(["--git-dir", git, "config", "core.fsmonitor", "false"], {
-        cwd: currentProject().directory,
-        timeoutProfile: "fast",
-      }),
-      "snapshot config core.fsmonitor",
-    )
-  }
-
-  async function isUsableGitDir(git: string) {
-    const result = await runGit(
-      ["--git-dir", git, "--work-tree", currentProject().worktree, "status", "--short", "--untracked-files=no"],
-      {
-        cwd: currentProject().directory,
-        timeoutProfile: "fast",
-      },
-    )
-    return result.exitCode === 0
-  }
-
-  async function cleanupIndexFile(indexFile: string) {
-    await Promise.all([fs.unlink(indexFile).catch(() => {}), fs.unlink(`${indexFile}.lock`).catch(() => {})])
   }
 
   async function hasTrackableContent(git: string, indexFile: string) {
     const text = await gitText(
       runGit(
         [
-          "-c",
-          `core.safecrlf=${coreSafecrlf}`,
-          "-c",
-          "core.quotepath=false",
-          "--git-dir",
-          git,
-          "--work-tree",
-          currentProject().worktree,
+          ...snapshotArgs(git),
           "ls-files",
           "--cached",
           "--others",
@@ -556,7 +464,7 @@ export namespace Snapshot {
       // Compare physical bytes, without rewriting them through a clean filter or
       // storing the user's later edits in the snapshot repository.
       const text = await gitText(
-        runGit(["--git-dir", git, "--work-tree", root, "hash-object", "--no-filters", "--", ...files],
+        runGit([...snapshotArgs(git), "hash-object", "--no-filters", "--", ...files],
           { cwd: root, timeoutProfile: "default" }),
         "snapshot compare worktree",
       )
@@ -568,23 +476,11 @@ export namespace Snapshot {
   }
 
   async function checkoutSnapshotPaths(git: string, hash: string, files: string[]) {
+    await syncAttributes(git)
     await gitText(
-      runGit(
-        [
-          "-c",
-          `core.symlinks=${coreSymlinks}`,
-          "--literal-pathspecs",
-          "--git-dir",
-          git,
-          "--work-tree",
-          currentProject().worktree,
-          "checkout",
-          hash,
-          "--",
-          ...files,
-        ],
-        { cwd: currentProject().worktree, timeoutProfile: "default" },
-      ),
+      runGit([...snapshotArgs(git), "--literal-pathspecs", "checkout", hash, "--", ...files], {
+        cwd: currentProject().worktree, timeoutProfile: "default",
+      }),
       "snapshot checkout",
     )
   }
@@ -604,23 +500,7 @@ export namespace Snapshot {
     for (const chunk of chunks(files)) {
       const text = await gitText(
         runGit(
-          [
-            "-c",
-            `core.symlinks=${coreSymlinks}`,
-            "-c",
-            "core.quotepath=false",
-            "--literal-pathspecs",
-            "--git-dir",
-            git,
-            "--work-tree",
-            currentProject().worktree,
-            "ls-tree",
-            "-r",
-            "-z",
-            hash,
-            "--",
-            ...chunk,
-          ],
+          [...snapshotArgs(git), "--literal-pathspecs", "ls-tree", "-r", "-z", hash, "--", ...chunk],
           { cwd: currentProject().worktree, timeoutProfile: "default" },
         ),
         "snapshot ls-tree",
@@ -652,7 +532,7 @@ export namespace Snapshot {
     const timeoutMs = 90_000
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
-      const proc = await Process.spawnHost(gitProcessArgs(["--git-dir", git, "cat-file", "--batch"]), {
+      const proc = await Process.spawnHost(gitProcessArgs([...snapshotArgs(git), "cat-file", "--batch"]), {
         cwd: currentProject().worktree,
         stdin: "pipe",
         stdout: "pipe",
@@ -712,29 +592,24 @@ export namespace Snapshot {
     for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size)
   }
 
-  async function add(git: string, indexFile?: string) {
+  // Each capture or live comparison stages into its own temporary index.
+  async function withSnapshotIndex<T>(read: (git: string, indexFile: string) => Promise<T>) {
+    const git = gitdir()
     await ensureGitDir(git)
+    await syncAttributes(git)
     await syncExclude(git)
-    const opts: GitOptions = {
-      cwd: currentProject().directory,
-      timeoutProfile: "default",
+    const indexFile = path.join(git, `index-${randomUUID()}`)
+    try {
+      await stageGitSourceEntries({
+        cwd: currentProject().directory,
+        prefix: snapshotArgs(git),
+        env: { GIT_INDEX_FILE: indexFile },
+        timeoutProfile: "default",
+      })
+      return await read(git, indexFile)
+    } finally {
+      await Promise.all([fs.unlink(indexFile).catch(() => {}), fs.unlink(`${indexFile}.lock`).catch(() => {})])
     }
-    if (indexFile) opts.env = { GIT_INDEX_FILE: indexFile }
-    await stageGitSourceEntries({
-      ...opts,
-      prefix: [
-        "-c",
-        `core.autocrlf=${coreAutocrlf}`,
-        "-c",
-        `core.safecrlf=${coreSafecrlf}`,
-        "-c",
-        `core.symlinks=${coreSymlinks}`,
-        "--git-dir",
-        git,
-        "--work-tree",
-        currentProject().worktree,
-      ],
-    })
   }
 
   // Baseline exclude rules layered on top of the user project's own
@@ -777,61 +652,40 @@ export namespace Snapshot {
     "",
   ].join("\n")
 
-  async function syncExclude(git: string) {
-    const file = await excludePathForWorktree(git)
-    const target = path.join(git, "info", "exclude")
-    const userText = file ? await fs.readFile(file, "utf8").catch(() => "") : ""
-    // Baseline FIRST, user rules AFTER. gitignore later-rule-wins semantics
-    // means the user's `.git/info/exclude` (and any negation via `!path`)
-    // continues to take precedence — the baseline is a floor, not a ceiling.
-    const merged = BASELINE_EXCLUDE + (userText.endsWith("\n") ? userText : userText + (userText ? "\n" : ""))
-    if (lastWrittenExcludes.get(target) === merged) {
-      const targetExists = await fs
-        .stat(target)
-        .then(() => true)
-        .catch(() => false)
-      if (targetExists) {
-        lastWrittenExcludes.delete(target)
-        lastWrittenExcludes.set(target, merged)
-        return
-      }
-    }
-    await fs.mkdir(path.join(git, "info"), { recursive: true })
-    const tmpTarget = `${target}.${process.pid}.${randomUUID()}.tmp`
-    try {
-      await fs.writeFile(tmpTarget, merged, "utf8")
-      await fs.rename(tmpTarget, target)
-    } catch (error) {
-      await fs.unlink(tmpTarget).catch(() => undefined)
+  async function readInfo(file: string) {
+    return fs.readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return ""
       throw error
-    }
-    lastWrittenExcludes.delete(target)
-    if (lastWrittenExcludes.size >= MAX_EXCLUDE_CACHE_ENTRIES) {
-      const oldest = lastWrittenExcludes.keys().next().value
-      if (oldest !== undefined) lastWrittenExcludes.delete(oldest)
-    }
-    lastWrittenExcludes.set(target, merged)
+    })
   }
 
-  async function excludePathForWorktree(git: string): Promise<string | undefined> {
+  async function syncInfo(git: string, name: "attributes" | "exclude", content: string) {
+    const target = path.join(git, "info", name)
+    if ((await readInfo(target)) !== content) await Filesystem.writeAtomic(target, content)
+  }
+
+  function syncAttributes(git: string) {
+    // The rewind guard compares physical bytes. Keep this rule private to the
+    // snapshot repository, preserving project diff drivers and explicit filters.
+    return syncInfo(git, "attributes", "* -text -ident -working-tree-encoding\n")
+  }
+
+  async function syncExclude(git: string) {
     const worktree = currentProject().worktree
-    const cacheKey = `${git}\0${worktree}`
-    if (resolvedExcludePaths.has(cacheKey)) {
-      const cached = resolvedExcludePaths.get(cacheKey)
-      resolvedExcludePaths.delete(cacheKey)
-      resolvedExcludePaths.set(cacheKey, cached ?? null)
-      return cached ?? undefined
+    const key = `${git}\0${worktree}`
+    let file = resolvedExcludePaths.get(key)
+    if (!file) {
+      const output = await gitText(
+        runGit(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], {
+          cwd: worktree, timeoutProfile: "fast",
+        }),
+        "snapshot resolve project excludes",
+      )
+      file = output.replace(/\r?\n$/, "")
+      resolvedExcludePaths.set(key, file)
     }
-    const result = await runGit(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], {
-      cwd: worktree,
-      timeoutProfile: "fast",
-    })
-    const resolved = result.exitCode === 0 ? result.text().trim() || null : null
-    if (resolvedExcludePaths.size >= MAX_EXCLUDE_CACHE_ENTRIES) {
-      const oldest = resolvedExcludePaths.keys().next().value
-      if (oldest !== undefined) resolvedExcludePaths.delete(oldest)
-    }
-    resolvedExcludePaths.set(cacheKey, resolved)
-    return resolved ?? undefined
+    // Later user rules, including negations, take precedence over the baseline.
+    const user = await readInfo(file)
+    await syncInfo(git, "exclude", BASELINE_EXCLUDE + user)
   }
 }

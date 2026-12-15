@@ -63,6 +63,51 @@ test("saved Git trees establish both sides of text and binary comparisons", asyn
   })
 })
 
+test("private snapshots preserve file bytes, enforce exclusions and protect later line ending edits", async () => {
+  await using directory = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: directory.path,
+    fn: async () => {
+      const at = (name: string) => path.join(directory.path, name)
+      const original = "original\r\n$Id: original $\r\n"
+      const updated = "changed\r\n$Id: changed $\r\n"
+      await fs.appendFile(at(".gitattributes"), "\n*.txt text eol=lf ident\nwide.txt working-tree-encoding=UTF-16LE\n")
+      await fs.mkdir(at(".git/info"), { recursive: true })
+      await fs.appendFile(at(".git/info/exclude"), "\nlocal-only.txt\n")
+      const write = (text: string) => Promise.all([
+        fs.writeFile(at("plain.txt"), text),
+        fs.writeFile(at("later.txt"), text),
+        fs.writeFile(at("wide.txt"), text, "utf16le"),
+      ])
+      await write(original)
+      await fs.writeFile(at("lines.txt"), "same\r\n")
+      const before = await Snapshot.trackRequired()
+      const cache = ProjectRuntimePaths.snapshotCacheRoot(Instance.project.worktree, Instance.project.id)
+      await fs.writeFile(path.join(cache, "info", "exclude"), ".opencorvus/\n")
+      await write(updated)
+      await fs.writeFile(at("lines.txt"), "same\n")
+      await fs.writeFile(at("local-only.txt"), "project-local\n")
+      const after = await Snapshot.trackRequired()
+      const patch = await Snapshot.patch(before, after)
+      expect(patch.files.toSorted()).toEqual(["later.txt", "lines.txt", "plain.txt", "wide.txt"])
+      const changes = await Snapshot.diffFull(before, after)
+      expect(changes.find(change => change.file === "plain.txt")).toMatchObject({
+        before: original, after: updated, status: "modified", comparisonKind: "text",
+      })
+      const later = updated.replaceAll("\r\n", "\n")
+      await fs.writeFile(at("later.txt"), later)
+      const result = await Snapshot.revert([{ ...patch, after }], "if-unchanged")
+      expect(result.revertedFiles.toSorted()).toEqual(["lines.txt", "plain.txt", "wide.txt"])
+      expect(result.skippedFiles).toEqual(["later.txt"])
+      expect(await fs.readFile(at("plain.txt"), "utf8")).toBe(original)
+      expect(await fs.readFile(at("wide.txt"))).toEqual(Buffer.from(original, "utf16le"))
+      expect(await fs.readFile(at("lines.txt"), "utf8")).toBe("same\r\n")
+      expect(await fs.readFile(at("later.txt"), "utf8")).toBe(later)
+      expect(await fs.readFile(at("local-only.txt"), "utf8")).toBe("project-local\n")
+    },
+  })
+}, 120_000)
+
 test("saved session comparison persists version-2 records and reads them back atomically", async () => {
   await using directory = await tmpdir({ git: true })
   await Instance.provide({
