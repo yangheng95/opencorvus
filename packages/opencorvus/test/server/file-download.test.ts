@@ -22,12 +22,16 @@ async function configure(directory: string) {
   await fs.writeFile(config, JSON.stringify({ model: "missing-file-download/model", small_model: "missing-file-download/model" }))
 }
 
-async function download(directory: string, file: string, scope?: "project" | "source") {
+async function requestFile(directory: string, route: string, file: string, scope?: "project" | "source") {
   await Instance.disposeAll()
   return runOutsideInstanceContext(() => Server.App().request(
-    `/file/download?${new URLSearchParams({ path: file, ...(scope && { scope }) })}`,
+    `/file/${route}?${new URLSearchParams({ path: file, ...(scope && { scope }) })}`,
     { headers: { "x-opencorvus-directory": directory } },
   ))
+}
+
+function download(directory: string, file: string, scope?: "project" | "source") {
+  return requestFile(directory, "download", file, scope)
 }
 
 test("cold original downloads retain Project bytes and UTF-8 filenames with unavailable models", async () => {
@@ -150,6 +154,57 @@ test("canonical attachment original downloads retain the registered user filenam
   expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes)
 }, 30_000)
 
+test("project and source routes verify canonical bytes through directory aliases before serving them", async () => {
+  await using project = await memoryProject("download-verified-attachment")
+  await configure(project.path)
+  const bytes = Buffer.from([67, 97, 102, 233])
+  const publish = () => Instance.provide({ directory: project.path, fn: async () => {
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain; charset=windows-1252", "café.txt")
+    const located = AttachmentStore.nameFromUrl(reference.url)!
+    return AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+  } })
+  const original = await publish()
+  const alias = path.join(project.path, "view")
+  await fs.symlink(path.dirname(original), alias, process.platform === "win32" ? "junction" : "dir")
+  const absolute = path.join(alias, path.basename(original))
+  const paths = [
+    ["project", "content", path.relative(project.path, absolute)],
+    ["source", "source-content", absolute],
+  ] as const
+  await fs.writeFile(original, "abcd")
+  for (const [scope, route, file] of paths) {
+    for (const response of [await requestFile(project.path, route, file), await download(project.path, file, scope)]) {
+      expect(response.status).toBe(500)
+      expect(await response.json()).toMatchObject({ name: "UnknownError" })
+    }
+  }
+  expect(await publish()).toBe(original)
+  for (const [scope, route, file] of paths) {
+    const preview = await requestFile(project.path, route, file)
+    expect(preview.status).toBe(200)
+    expect(await preview.json()).toMatchObject({ type: "text", content: "Café" })
+    const response = await download(project.path, file, scope)
+    expect(response.status).toBe(200)
+    expect(decodeURIComponent(response.headers.get("content-disposition")!.split("filename*=UTF-8''")[1]!)).toBe("café.txt")
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes)
+  }
+}, 30_000)
+
+test("the download streams the already verified bytes across a later in-place replacement", async () => {
+  await using project = await memoryProject("download-attachment-version")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.from("original")
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "original.txt")
+    const located = AttachmentStore.nameFromUrl(reference.url)!
+    const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+    const relative = path.relative(project.path, absolute)
+    const original = await File.openDownload(relative)
+    await fs.writeFile(absolute, "replaced")
+    const body = Readable.toWeb(original.stream) as unknown as ReadableStream<Uint8Array>
+    expect(Buffer.from(await new Response(body).arrayBuffer())).toEqual(bytes)
+  } })
+}, 30_000)
+
 test("invalid original download paths return the explicit project-path error contract", async () => {
   await using project = await memoryProject("download-invalid")
   await configure(project.path)
@@ -202,12 +257,20 @@ test("cancelled Web download streams close the original file handle", async () =
   } })
 }, 30_000)
 
-test("request cancellation closes the original download stream with AbortError", async () => {
-  await using project = await memoryProject("download-abort")
-  await fs.writeFile(path.join(project.path, "payload.bin"), Buffer.alloc(2 * 1024 * 1024, 0xc9))
+test.each(["ordinary", "attachment"])("request cancellation closes the %s download stream with AbortError", async (kind) => {
+  await using project = await memoryProject("download-abort-" + kind)
   await Instance.provide({ directory: project.path, fn: async () => {
+    const bytes = Buffer.alloc(2 * 1024 * 1024, 0xc9)
+    let file = "payload.bin"
+    if (kind === "attachment") {
+      const reference = await AttachmentStore.write(Instance.project.id, bytes, "application/octet-stream", file)
+      const located = AttachmentStore.nameFromUrl(reference.url)!
+      file = path.relative(project.path, AttachmentStore.resolveAbsolute(located.projectID, located.name)!)
+    } else {
+      await fs.writeFile(path.join(project.path, file), bytes)
+    }
     const controller = new AbortController()
-    const original = await File.openDownload("payload.bin", controller.signal)
+    const original = await File.openDownload(file, controller.signal)
     const closed = new Promise<void>((resolve) => original.stream.once("close", resolve))
     const reader = Readable.toWeb(original.stream).getReader()
     expect((await reader.read()).value.byteLength).toBeGreaterThan(0)

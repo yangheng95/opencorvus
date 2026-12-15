@@ -537,9 +537,13 @@ export namespace AttachmentStore {
     return { projectID, name }
   }
 
+  export function readVerifiedFile(projectID: string, name: string, options?: { maxBytes?: number; signal?: AbortSignal }) {
+    return readVerifiedReference({ ...options, projectID, url: `${ROUTE_PREFIX}/${projectID}/${name}` })
+  }
+
   /** Read a stored name under its explicit project with the same checks as a canonical URL. */
   export async function read(projectID: string, name: string): Promise<Buffer> {
-    const { bytes } = await readVerifiedReference({ projectID, url: `${ROUTE_PREFIX}/${projectID}/${name}` })
+    const { bytes } = await readVerifiedFile(projectID, name)
     return bytes
   }
 
@@ -586,7 +590,9 @@ export namespace AttachmentStore {
     url: string
     mime?: string
     maxBytes?: number
+    signal?: AbortSignal
   }): Promise<{ reference: Reference; bytes: Buffer }> {
+    input.signal?.throwIfAborted()
     const located = nameFromUrl(input.url)
     if (!located) throw new Error(`attachment URL is not canonical: ${input.url}`)
     if (located.projectID !== input.projectID) {
@@ -607,7 +613,8 @@ export namespace AttachmentStore {
         if (input.maxBytes !== undefined && before.size > input.maxBytes) {
           throw new Error(`attachment blob exceeds ${input.maxBytes} bytes: ${input.url}`)
         }
-        bytes = await handle.readFile()
+        input.signal?.throwIfAborted()
+        bytes = await fs.readFile(handle, { signal: input.signal })
         const after = await handle.stat()
         if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
           throw new Error(`attachment blob changed while being read: ${input.url}`)
@@ -640,7 +647,7 @@ export namespace AttachmentStore {
     name: string,
     variant: ImageRenditionVariant | typeof ATTACHMENT_IMAGE_DISPLAY_VARIANT | "",
   ) {
-    const original = await readVerifiedReference({ projectID, url: `${ROUTE_PREFIX}/${projectID}/${name}` })
+    const original = await readVerifiedFile(projectID, name)
     if (!variant) return original
     if (variant === ATTACHMENT_IMAGE_DISPLAY_VARIANT) {
       if (mediaTypeOf(original.reference.mime) !== "image/svg+xml") return original

@@ -63,6 +63,37 @@ test.each([
   } })
 }, 30_000)
 
+test.each([
+  ["notice.png", "text/plain", Buffer.from("actual text"), "actual text"],
+  ["latin.txt", "text/plain; charset=windows-1252", Buffer.from([67, 97, 102, 233]), "Café"],
+  ["table.csv", "application/octet-stream", Buffer.from("a,b\r\n"), "a,b\r\n"],
+] as const)("project and source previews use published text metadata for %s", async (displayName, mime, bytes, content) => {
+  await using project = await memoryProject("attachment-text-" + displayName)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, displayName)
+    const located = AttachmentStore.nameFromUrl(reference.url)!
+    const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+    const expected = { type: "text", content }
+    expect(await File.read(path.relative(project.path, absolute))).toEqual({ ...expected, displayName })
+    expect(await File.readSource(absolute)).toEqual(expected)
+  } })
+}, 30_000)
+
+test("oversized attachment previews return the published media type and exact length", async () => {
+  await using project = await memoryProject("attachment-oversized")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const sizeBytes = File.MAX_INLINE_READ_BYTES + 1
+    const bytes = Buffer.alloc(sizeBytes, 65)
+    const displayName = "large.png"
+    const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain; charset=utf-8", displayName)
+    const located = AttachmentStore.nameFromUrl(reference.url)!
+    const absolute = AttachmentStore.resolveAbsolute(located.projectID, located.name)!
+    const expected = { type: "binary", content: "", sizeBytes, mimeType: "text/plain" }
+    expect(await File.read(path.relative(project.path, absolute))).toEqual({ ...expected, displayName })
+    expect(await File.readSource(absolute)).toEqual(expected)
+  } })
+}, 30_000)
+
 test("unnamed binary attachments use the existing generated display-name policy", async () => {
   await using project = await memoryProject("attachment-generated-name")
   await Instance.provide({ directory: project.path, fn: async () => {

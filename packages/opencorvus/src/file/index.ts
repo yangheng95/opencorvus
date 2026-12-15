@@ -22,6 +22,9 @@ import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
+import { isDecodableText } from "@opencorvus-ai/util/text-mime"
+import { Readable } from "node:stream"
 import { randomUUID } from "node:crypto"
 import { isUtf8 } from "node:buffer"
 import { withKeyedLock } from "../util/lock"
@@ -489,7 +492,7 @@ export namespace File {
     return mimeType.startsWith("image/")
   }
 
-  async function shouldEncode(mimeType: string): Promise<boolean> {
+  function shouldEncode(mimeType: string): boolean {
     const type = mimeType.toLowerCase()
     log.info("shouldEncode", { type })
     if (!type) return false
@@ -713,15 +716,24 @@ export namespace File {
     }
   }
 
-  async function attachmentFileDisplayName(file: string, full: string): Promise<string | undefined> {
-    const attachment = AttachmentStore.nameFromAbsolutePath(Instance.project.id, full)
-    if (!attachment) return undefined
-    const reference = await AttachmentStore.readReference(attachment.projectID, attachment.name).catch((error) => {
+  function fileAttachment(file: string, full: string) {
+    const stored = AttachmentStore.nameFromAbsolutePath(Instance.project.id, full)
+    if (!stored) return
+    const { projectID, name } = stored
+    function fail(error: unknown): never {
       if (isMissingPathError(error)) {
         throw fileNotFound({ path: file, message: `Attachment metadata not found for file: ${file}` })
       }
       throw error
-    })
+    }
+    return {
+      metadata: () => AttachmentStore.readReference(projectID, name).catch(fail),
+      read: (options: { maxBytes?: number; signal?: AbortSignal }) =>
+        AttachmentStore.readVerifiedFile(projectID, name, options).catch(fail),
+    }
+  }
+
+  function attachmentFilename(reference: AttachmentStore.Reference) {
     return reference.filename ?? AttachmentStore.displayFilename(reference)
   }
 
@@ -739,7 +751,22 @@ export namespace File {
       physical = resolved
     }
     await statReadableFile(file, physical)
-    const filename = await attachmentFileDisplayName(file, physical) ?? path.basename(file)
+    const attachment = fileAttachment(file, physical)
+    if (attachment) {
+      const { reference, bytes } = await attachment.read({ signal })
+      signal?.throwIfAborted()
+      let offset = 0
+      const stream = new Readable({
+        signal,
+        read(size) {
+          const chunk = bytes.subarray(offset, offset + size)
+          offset += chunk.length
+          this.push(chunk.length ? chunk : null)
+        },
+      })
+      return { filename: attachmentFilename(reference), stream }
+    }
+    const filename = path.basename(file)
     const handle = await fs.promises.open(physical, "r").catch((error) => {
       if (isMissingPathError(error)) throw fileNotFound({ path: file })
       throw error
@@ -895,66 +922,53 @@ export namespace File {
     return isUtf8(bytes) && !bytes.includes(0)
   }
 
+  function previewFormat(file: string, full: string, reference?: AttachmentStore.Reference): {
+    kind: "text" | "base64" | "binary"
+    mimeType?: string
+  } {
+    if (reference) {
+      const mimeType = baseMediaType(reference.mime)
+      if (mimeType === "application/pdf" || isImage(mimeType)) return { kind: "base64", mimeType }
+      if (isDecodableText(reference.mime, reference.filename)) return { kind: "text", mimeType }
+      return mimeType === "application/octet-stream" ? { kind: "binary" } : { kind: "binary", mimeType }
+    }
+    if (path.extname(file).toLowerCase() === ".pdf") return { kind: "base64", mimeType: "application/pdf" }
+    if (isImageByExtension(file)) return { kind: "base64", mimeType: getImageMimeType(file) }
+    const text = isTextByExtension(file) || isTextByName(file)
+    if (!text && isBinaryByExtension(file)) return { kind: "binary" }
+    const mimeType = Filesystem.mimeType(full)
+    if (!text && shouldEncode(mimeType)) return { kind: isImage(mimeType) ? "base64" : "binary", mimeType }
+    return { kind: "text", mimeType }
+  }
+
   async function readResolvedContent(file: string, full: string, identity?: string): Promise<Content> {
     const stat = await statReadableFile(file, full)
     await assertReadableFile(file, full)
-
-    const previewMimeType =
-      path.extname(file).toLowerCase() === ".pdf"
-        ? "application/pdf"
-        : isImageByExtension(file)
-          ? getImageMimeType(file)
-          : undefined
-    if (previewMimeType) {
-      if (stat.size > MAX_INLINE_READ_BYTES) {
-        return { type: "binary", content: "", sizeBytes: stat.size, mimeType: previewMimeType }
-      }
-      const buffer = await readFileBytes(file, full)
-      const content = buffer.toString("base64")
-      return { type: "text", content, mimeType: previewMimeType, encoding: "base64" }
+    const attachment = fileAttachment(file, full)
+    const oversized = stat.size > MAX_INLINE_READ_BYTES
+    const snapshot = attachment && !oversized ? await attachment.read({ maxBytes: MAX_INLINE_READ_BYTES }) : undefined
+    const reference = snapshot?.reference ?? await attachment?.metadata()
+    if (reference && reference.size !== stat.size) throw new Error(`attachment blob does not match canonical metadata: ${reference.url}`)
+    const label = reference && identity !== undefined ? { displayName: attachmentFilename(reference) } : {}
+    const { kind, mimeType } = previewFormat(file, full, reference)
+    if (oversized || kind === "binary") {
+      return { type: "binary", content: "", sizeBytes: stat.size, ...(mimeType && { mimeType }), ...label }
     }
 
-    const text = isTextByExtension(file) || isTextByName(file)
-
-    if (isBinaryByExtension(file) && !text) {
-      return { type: "binary", content: "", sizeBytes: stat.size }
+    const bytes = snapshot?.bytes ?? await readFileBytes(file, full)
+    if (kind === "base64") {
+      return { type: "text", content: bytes.toString("base64"), mimeType, encoding: "base64", ...label }
     }
-
-    const mimeType = Filesystem.mimeType(full)
-    const encode = text ? false : await shouldEncode(mimeType)
-
-    if (encode && !isImage(mimeType)) {
-      return { type: "binary", content: "", sizeBytes: stat.size, mimeType }
-    }
-
-    if (encode) {
-      if (stat.size > MAX_INLINE_READ_BYTES) {
-        return { type: "binary", content: "", sizeBytes: stat.size, mimeType }
-      }
-      const buffer = await readFileBytes(file, full)
-      const content = buffer.toString("base64")
-      return { type: "text", content, mimeType, encoding: "base64" }
-    }
-
-    if (stat.size > MAX_INLINE_READ_BYTES) {
-      return { type: "binary", content: "", sizeBytes: stat.size, mimeType }
-    }
-
-    const bytes = await readFileBytes(file, full)
     let content: string
     try {
-      content = decodeText(bytes, undefined, { ignoreBOM: true })
+      content = decodeText(bytes, reference?.mime, { ignoreBOM: true })
     } catch (error) {
       if (!(error instanceof TextDecodingError)) throw error
-      return { type: "binary", content: "", sizeBytes: bytes.byteLength }
+      return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
     }
-    if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength }
-    const editable = isUtf8Text(bytes) && identity !== undefined && !AttachmentStore.nameFromAbsolutePath(Instance.project.id, full)
-    return {
-      type: "text",
-      content,
-      ...(editable ? { revision: contentRevision(identity!, bytes), resourceID: contentResourceID(identity!) } : {}),
-    }
+    if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
+    if (reference || identity === undefined || !isUtf8Text(bytes)) return { type: "text", content, ...label }
+    return { type: "text", content, revision: contentRevision(identity, bytes), resourceID: contentResourceID(identity) }
   }
 
   export async function readSource(file: string): Promise<Content> {
@@ -966,12 +980,15 @@ export namespace File {
     if (!path.isAbsolute(file)) {
       throw fileInvalidPath({ path: file, message: `Source file path must be absolute: ${file}` })
     }
-    return PromotionJournal.resolveSourcePath({
+    const source = await PromotionJournal.resolveSourcePath({
       projectID: Instance.project.id,
       projectGeneration: Instance.projectGeneration,
       worktree: Instance.worktree,
       file: path.resolve(file),
     })
+    const physical = await realpathIfExists(source)
+    if (!physical) throw fileNotFound({ path: file })
+    return physical
   }
 
   async function readGitFileBaseline(file: string, full: string): Promise<string | undefined> {
@@ -1075,8 +1092,6 @@ export namespace File {
       throw fileInvalidPath({ path: file, message: `Access denied: path escapes project directory` })
     }
     const result = await readResolvedContent(file, physical, normalizeCanonicalPath(physical))
-    const displayName = await attachmentFileDisplayName(file, physical)
-    if (displayName !== undefined) return { ...result, displayName }
     if (result.type !== "text" || result.encoding || result.revision === undefined) return result
     const content = result.content
 
@@ -1102,6 +1117,9 @@ export namespace File {
     const physical = await realpathIfExists(full)
     if (!physical) throw fileNotFound({ path: file })
     await assertAllowedFilePath({ file, fullPath: physical })
+    const readOnly = () => fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
+    // Canonical originals are immutable. Their verified reader owns this same physical-path lock.
+    if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, physical)) throw readOnly()
     const identity = normalizeCanonicalPath(physical)
     const conflict = () =>
       new WriteConflictError({
@@ -1123,9 +1141,7 @@ export namespace File {
           if (current.type !== "text" || current.encoding) {
             throw fileInvalidPath({ path: file, message: `Cannot edit binary file: ${file}` })
           }
-          if (current.revision === undefined) {
-            throw fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
-          }
+          if (current.revision === undefined) throw readOnly()
           if (current.revision !== expectedRevision) throw conflict()
           const bytes = Buffer.from(content, "utf8")
           if (!isUtf8Text(bytes) || bytes.toString("utf8") !== content) {
