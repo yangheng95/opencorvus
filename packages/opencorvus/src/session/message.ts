@@ -1271,8 +1271,8 @@ export namespace Message {
             })
           // Manual uploads explicitly choose index presentation. Persistence
           // retains the real canonical file part, while provider replay gets
-          // only the numbered name/MIME/URL and can inspect it through a visible
-          // tool. Programmatic evidence without this marker retains its typed
+          // the numbered index with its link and a read/write locator for
+          // stored files. Programmatic evidence without this marker retains its typed
           // multimodal behavior.
           if (index !== undefined) {
             userMessage.parts.push({ type: "text", text: index })

@@ -150,11 +150,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
       chronological, cutoffMessageID: info.id, alreadyIncludedIDs: new Set(), maxTotalChars,
     })
     expect(select()).toEqual(chronological)
-    const fileChars = `[Attached file index 1: ${files[0]!.filename} — image/png — ${files[0]!.url}]`.length
+    const fileChars = `[Attached file index 1: ${files[0]!.filename} — image/png — read/write: attachment:prt_file_0/file/0 — link: ${files[0]!.url}]`.length
     const nine = correction.text.length + caption.text.length + 9 * fileChars
     expect(select(nine)).toEqual([chronological[0], { info, parts: [...files.slice(0, 8), caption, files[8]] }])
     expect(select(nine - 1)).toEqual([chronological[0], { info, parts: [...files.slice(0, 8), caption] }])
-    const ten = nine + `[Attached file index 10: ${files[9]!.filename} — image/png — ${files[9]!.url}]`.length
+    const ten = nine + `[Attached file index 10: ${files[9]!.filename} — image/png — read/write: attachment:prt_file_9/file/0 — link: ${files[9]!.url}]`.length
     expect(select(ten - 1)).toEqual(select(nine))
     expect(select(ten)).toEqual(chronological)
   })
@@ -302,7 +302,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             { type: "text", text: correctionText },
             ...urls.map((url, index) => ({
               type: "text",
-              text: `[Attached file index ${index + 1}: receipt.png — image/png — ${url}]`,
+              text: `[Attached file index ${index + 1}: receipt.png — image/png — read/write: attachment:${uploads[index]!.id}/file/0 — link: ${url}]`,
             })),
           ])
         },

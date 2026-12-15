@@ -850,7 +850,11 @@ is an input to single and batch reads and to either attachment field of
 a write. Resolve it against the same visible Project history at the time
 of use, requiring exactly one eligible reference. The URL remains the
 canonical identity for links, verified storage access and write receipts.
-No prefix matching or separate alias store is involved.
+The numbered upload index exposes the same file locator. Reads and writes
+using it carry the selected occurrence's filename through to their source
+receipts even when multiple uploads share one content address. History
+search and context retain bounded, redacted display labels. No prefix
+matching or separate alias store is involved.
 The response byte limit applies to whole references. Follow a message's
 `nextAttachmentOffset` with `attachmentOffset` and its `messageID` to continue
 that list independently of the text offset. `attachmentRefCount` records the

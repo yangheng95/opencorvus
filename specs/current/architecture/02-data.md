@@ -1177,7 +1177,10 @@ host 的原生单目录 picker，得到一个真实路径后由
 
 手动上传生成的 persisted `Message.FilePart` 必须带
 `presentation="attachment-index"`。Provider replay 对所有 MIME 只投影稳定的
-上传序号、filename、MIME 和 URL（Uniform Resource Locator，统一资源定位符）索引，不读取 bytes。
+上传序号、filename、MIME 和 URL（Uniform Resource Locator，统一资源定位符）等索引信息，不读取 bytes。
+有完整内容地址的手动文件同时给出 `read/write: attachment:<partID>/file/0` 和
+`link: <URL>`。前者沿用历史附件定位符，读取和写入时可区分共享同一内容的各次上传，
+后者供链接和按内容访问使用。目录仍使用原有目录地址。
 每条用户消息中，手动上传的文件和目录按原顺序从 1 起连续编号，穿插的正文不占序号。
 实际投影和压缩保留预算使用同一带序号的索引，工具返回件独立计数。
 该 presentation 是手动上传来源的显式逐文件契约，不得通过 canonical URL、MIME 或文件名

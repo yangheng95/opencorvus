@@ -2,4 +2,4 @@ Write UTF-8 `content` or exact `attachmentUrl` bytes to `filePath`.
 - Read existing text first. Prefer incremental edits. Invalid UTF-8 raises `INVALID_TEXT_ENCODING`.
 - `attachmentUrl` alone creates a file or raises `FileConflictError`.
 - To replace an image or binary, read it first. Set `expectedAttachmentUrl` to the current original and `attachmentUrl` to the new one. Missing or changed files raise `FileWriteConflictError`.
-- Use complete project URLs or copy `attachmentRefs[].locator` from `history_context` for historical originals. Match before/after roles and use full-size originals for copies.
+- Use the upload's `read/write` locator, `attachmentRefs[].locator` from `history_context`, or complete project URLs. Match before/after roles and use full-size originals for copies.

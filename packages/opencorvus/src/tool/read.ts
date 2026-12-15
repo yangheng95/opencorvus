@@ -207,11 +207,14 @@ async function resolveReadTarget(
   return { filepath, files, stat, original, title, streamText }
 }
 
-// A blob is shared by byte identity. The name for a particular read belongs
-// to the latest matching upload in this conversation. A path alone cannot
-// distinguish two names for the same blob in one message.
+// An explicit locator binds the recorded name even across sessions. A bare
+// content address can identify an upload name only when the latest matching
+// message is unambiguous.
 async function readAttachmentReference(ctx: Tool.Context, location: NonNullable<ReturnType<typeof resolveAttachmentPath>>) {
   const stored = await AttachmentStore.readReference(location.projectID, location.name)
+  if (location.occurrence) {
+    return location.occurrence.filename ? { ...stored, filename: location.occurrence.filename } : stored
+  }
   for (let i = ctx.messages.length - 1; i >= 0; i--) {
     const { info, parts } = ctx.messages[i]!
     if (info.role !== "user" || info.sessionID !== ctx.sessionID || info.pendingDelivery) continue
@@ -637,7 +640,7 @@ export const ReadTool = Tool.define("read", {
  *
  * Returns undefined when the input is a plain file path.
  */
-function resolveAttachmentPath(raw: string): { path: string; projectID: string; name: string } | undefined {
+function resolveAttachmentPath(raw: string): ReturnType<typeof AttachmentStore.resolveReadLocator> {
   if (!raw) return undefined
   const located = AttachmentStore.resolveReadLocator(raw, Instance.project.id)
   if (located) return located

@@ -826,7 +826,8 @@ export namespace AttachmentStore {
 
   /** Single and batch file reads share this locator with permission classification. */
   export function resolveReadLocator(raw: string, projectID: string) {
-    const trimmed = ConversationHistory.resolveAttachmentLocator(raw.trim(), projectID)
+    const occurrence = ConversationHistory.resolveAttachmentLocator(raw.trim(), projectID)
+    const trimmed = occurrence.url
     const located = nameFromUrl(trimmed)
     if (located) {
       if (!ATTACHMENT_WRITE_URL_PATTERN.test(trimmed)) {
@@ -834,7 +835,7 @@ export namespace AttachmentStore {
       }
       const abs = resolveAbsolute(located.projectID, located.name)
       if (!abs) throw new Error(`attachment ${trimmed} not found in project ${located.projectID}`)
-      return { path: abs, ...located }
+      return { path: abs, ...located, ...(occurrence.locator ? { occurrence } : {}) }
     }
     const schemeMatch = trimmed.match(/^attachment:(?:\/\/)?(.+)$/i)
     if (!schemeMatch) return undefined

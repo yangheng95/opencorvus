@@ -1,7 +1,7 @@
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
-import { ATTACHMENT_WRITE_URL_PATTERN, attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
-import { Identifier } from "@/id/id"
+import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
+import { attachmentLocator, attachmentLocatorPattern } from "@/session/attachment-index"
 import {
   MessageTable,
   PartTable,
@@ -52,7 +52,8 @@ export namespace ConversationHistory {
     bytes?: number
   }
 
-  type AttachmentScope = { projectID: string; directory: string; partID?: string }
+  type AttachmentScope = { projectID: string; directory: string; toolPartID?: string }
+  type AttachmentSource = Pick<AttachmentRef, "url" | "filename" | "locator">
   type Observation = Pick<AttachmentRef, "role" | "fileIndex" | "filePath" | "bytes">
 
   export type ContextMessage = {
@@ -337,6 +338,19 @@ export namespace ConversationHistory {
     return truncateUtf16Safe(sanitizeMemoryText(relative.split(paths.sep).join("/")), MAX_METADATA_PREVIEW_CHARS).text
   }
 
+  function attachmentSource(
+    projectID: string, partID: string, file: PartDataLike,
+    role: "file" | "result" | NonNullable<Observation["role"]>, position: number,
+  ): AttachmentSource | undefined {
+    if (role === "file" && file.type !== "file") return
+    if (typeof file.url !== "string" || attachmentNameFromUrl(file.url)?.projectID !== projectID) return
+    return {
+      url: file.url,
+      filename: typeof file.filename === "string" ? file.filename : undefined,
+      locator: attachmentLocator(partID, file.url, role, position),
+    }
+  }
+
   function projectVisibleMessage(
     db: Database.TxOrDb,
     row: { id: string; time_created: number; data: MessageDataLike },
@@ -346,10 +360,10 @@ export namespace ConversationHistory {
   ): ContextMessage {
     const role = typeof row.data.role === "string" ? row.data.role : "unknown"
     const author = typeof row.data.author === "string" ? row.data.author : role
-    const parts = db
+    const parts = scope?.toolPartID ? [] : db
       .select({ id: PartTable.id, data: PartTable.data })
       .from(PartTable)
-      .where(and(eq(PartTable.message_id, row.id), scope?.partID ? eq(PartTable.id, scope.partID) : undefined))
+      .where(eq(PartTable.message_id, row.id))
       .orderBy(asc(PartTable.time_created), asc(PartTable.id))
       .all()
 
@@ -357,18 +371,21 @@ export namespace ConversationHistory {
     const attachments: string[] = []
     const refs: AttachmentRef[] = []
     function reference(file: PartDataLike, partID: string, tool?: string, observation?: Observation, position = 0) {
-      if (!scope || typeof file.url !== "string") return
-      if (attachmentNameFromUrl(file.url)?.projectID !== scope.projectID) return
-      const filename = typeof file.filename === "string" ? sanitizeMemoryText(file.filename.trim()) : ""
+      if (!scope) return
       // Positions belong to the source Part, never to a filtered or paged
       // list. A returned crop and its original can share the same input index.
       const role = observation?.role ?? (tool ? "result" : "file")
-      const locator = `attachment:${partID}/${role}/${observation?.fileIndex ?? position}`
+      const source = attachmentSource(scope.projectID, partID, file, role, observation?.fileIndex ?? position)
+      if (!source) return
+      // Only exact resolution returns the original occurrence name. History
+      // responses retain their redacted, bounded display labels.
+      const label = scope.toolPartID ? source.filename
+        : truncateUtf16Safe(sanitizeMemoryText(source.filename?.trim() ?? ""), MAX_METADATA_PREVIEW_CHARS).text
       refs.push({
         partID,
-        ...(ATTACHMENT_WRITE_URL_PATTERN.test(file.url) && attachmentLocatorPattern.test(locator) ? { locator } : {}),
-        url: file.url,
-        ...(filename ? { filename: truncateUtf16Safe(filename, MAX_METADATA_PREVIEW_CHARS).text } : {}),
+        ...(source.locator ? { locator: source.locator } : {}),
+        url: source.url,
+        ...(label ? { filename: label } : {}),
         ...(tool ? { tool: truncateUtf16Safe(sanitizeMemoryText(tool), MAX_METADATA_PREVIEW_CHARS).text } : {}),
         ...observation,
       })
@@ -404,7 +421,7 @@ export namespace ConversationHistory {
         })
         .from(ToolPartRequestTable)
         .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-        .where(and(eq(ToolPartRequestTable.message_id, row.id), scope?.partID ? eq(ToolPartRequestTable.id, scope.partID) : undefined))
+        .where(and(eq(ToolPartRequestTable.message_id, row.id), scope?.toolPartID ? eq(ToolPartRequestTable.id, scope.toolPartID) : undefined))
         .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
         .all()
       for (const request of toolRows) {
@@ -478,30 +495,39 @@ export namespace ConversationHistory {
     )
   }
 
-  export const attachmentLocatorPattern = new RegExp(
-    "^attachment:(" + Identifier.canonicalPattern("part").source.slice(1, -1) + ")/(file|result|before|after|original|region)/(?:0|[1-9][0-9]*)$",
-  )
-
   /** Resolve the recorded endpoint, not a prefix of a content address. */
-  export function resolveAttachmentLocator(locator: string, projectID: string): string {
+  export function resolveAttachmentLocator(locator: string, projectID: string): AttachmentSource {
     const match = attachmentLocatorPattern.exec(locator)
-    if (!match) return locator
+    if (!match) return { url: locator }
     const partID = match[1]!
-    const table = match[2] === "file" ? PartTable : ToolPartRequestTable
+    const unavailable = () => new Error(`Historical attachment unavailable in this project: ${locator}`)
+    // The file Part is the entire endpoint. Bind visibility, ownership and
+    // content in one statement, including when a batch repeats the Part.
+    if (match[2] === "file") {
+      const part = Database.use(db => db.select({ data: PartTable.data }).from(PartTable)
+        .innerJoin(MessageTable, eq(PartTable.message_id, MessageTable.id))
+        .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
+        .where(and(eq(PartTable.id, partID), visibleProjectMessage(projectID)))
+        .get())
+      const source = part && attachmentSource(projectID, partID, part.data, "file", 0)
+      if (source?.locator !== locator) throw unavailable()
+      return source
+    }
     return Database.transaction(db => {
       const source = db.select({
         id: MessageTable.id, data: MessageTable.data, time_created: MessageTable.time_created,
         directory: SessionTable.directory,
-      }).from(table)
-        .innerJoin(MessageTable, eq(table.message_id, MessageTable.id))
+      }).from(ToolPartRequestTable)
+        .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
         .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
-        .where(and(eq(table.id, partID), visibleProjectMessage(projectID)))
+        .where(and(eq(ToolPartRequestTable.id, partID), visibleProjectMessage(projectID)))
         .get()
       const refs = source && projectVisibleMessage(db, source, 0, {
-        projectID, directory: source.directory, partID,
+        projectID, directory: source.directory, toolPartID: partID,
       }).attachmentRefs?.filter(ref => ref.locator === locator)
-      if (refs?.length !== 1) throw new Error(`Historical attachment unavailable in this project: ${locator}`)
-      return refs[0]!.url
+      if (refs?.length !== 1) throw unavailable()
+      const { url, filename } = refs[0]!
+      return { url, filename, locator }
     })
   }
 

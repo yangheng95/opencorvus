@@ -14,6 +14,7 @@ import { assertExternalDirectory, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
 import { ConversationHistory } from "../memory/conversation-history"
+import { attachmentLocatorPattern } from "../session/attachment-index"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Format } from "../format"
@@ -21,11 +22,11 @@ import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
 
 const originalReference = z.string().regex(
-  new RegExp(ATTACHMENT_WRITE_URL_PATTERN.source + "|" + ConversationHistory.attachmentLocatorPattern.source),
+  new RegExp(ATTACHMENT_WRITE_URL_PATTERN.source + "|" + attachmentLocatorPattern.source),
   "Use the attachmentRefs locator or the original attachment URL with its complete 64-character content ID and extension.",
 )
 const saveAttachment = z.strictObject({
-  attachmentUrl: originalReference.describe("Original attachmentRefs locator from history_context or exact project attachment URL from source.url"),
+  attachmentUrl: originalReference.describe("Upload read/write locator, history_context attachmentRefs locator or exact project attachment URL from source.url"),
   filePath: z.string().describe("New destination file path (FileConflictError if existing)"),
 })
 
@@ -53,6 +54,12 @@ async function replaceAttachment(
     if ((error as NodeJS.ErrnoException)?.code === "ENOENT") throw replacementConflict(filepath)
     throw error
   }
+}
+
+async function verifiedOriginal(projectID: string, locator: string) {
+  const { url, filename } = ConversationHistory.resolveAttachmentLocator(locator, projectID)
+  const { bytes, reference } = await AttachmentStore.readVerifiedReference({ projectID, url })
+  return { bytes, reference: filename ? { ...reference, filename } : reference }
 }
 
 function replacementConflict(filepath: string) {
@@ -108,15 +115,11 @@ export const WriteTool = Tool.define("write", {
         const conflict = () => new File.ConflictError({ path: filepath, message: `File already exists: ${filepath}` })
         const projectID = Tool.requireExecutionAuthority(ctx).projectID
         if (!expected && exists) throw conflict()
-        const snapshot = await AttachmentStore.readVerifiedReference({
-          projectID, url: ConversationHistory.resolveAttachmentLocator(params.attachmentUrl, projectID),
-        })
+        const snapshot = await verifiedOriginal(projectID, params.attachmentUrl)
         ctx.abort.throwIfAborted()
         if (expected) {
           if (!stat?.isFile()) throw replacementConflict(filepath)
-          const original = await AttachmentStore.readVerifiedReference({
-            projectID, url: ConversationHistory.resolveAttachmentLocator(expected, projectID),
-          })
+          const original = await verifiedOriginal(projectID, expected)
           ctx.abort.throwIfAborted()
           if (stat.size !== original.bytes.length) throw replacementConflict(filepath)
           await replaceAttachment(files, filepath, stat.mode, original.bytes, snapshot.bytes, ctx.abort)

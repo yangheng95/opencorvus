@@ -423,21 +423,68 @@ test("history_context binds original project files and same-name tool results to
       expect(refs.map((item) => item.url)).toEqual([before.url, after.url])
       const upload = page.messages[0]!.attachmentRefs![0]!
       expect(upload.locator).toBe(`attachment:${upload.partID}/file/0`)
-      expect(ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID)).toBe(before.url)
+      expect(ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID)).toEqual({
+        url: before.url, filename: "report.txt", locator: upload.locator,
+      })
       expect(refs[1]!.locator).toBe(`attachment:${refs[1]!.partID}/result/3`)
       const original = AttachmentStore.resolveReadLocator(after.url, projectID)!
       expect(await readAttachmentRuleScope({ files: [refs[1]!.locator] })).toEqual({ resource: { paths: [original.path] } })
       expect(() => ConversationHistory.resolveAttachmentLocator(upload.locator!, "prj_elsewhere"))
+        .toThrow("Historical attachment unavailable in this project")
+      expect(() => ConversationHistory.resolveAttachmentLocator(`attachment:${upload.partID}/file/1`, projectID))
         .toThrow("Historical attachment unavailable in this project")
       const file = AttachmentStore.nameFromUrl(refs[1]!.url)!
       expect((await AttachmentStore.read(file.projectID, file.name))?.toString()).toBe("Dock 8")
       await Session.removeMessage({ sessionID: source.id, messageID: result })
       expect(() => AttachmentStore.resolveReadLocator(refs[1]!.locator!, projectID))
         .toThrow("Historical attachment unavailable in this project")
-      expect(ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID)).toBe(before.url)
+      expect(ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID).url).toBe(before.url)
+      await Session.removeMessage({ sessionID: source.id, messageID: user.messageID })
+      expect(() => ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID))
+        .toThrow("Historical attachment unavailable in this project")
     },
   })
 })
+
+test("replayed upload positions keep independent names across native and script calls sharing identical bytes", async () => {
+  await using project = await memoryProject("upload-file-positions")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const source = await Session.create({ kind: "assistant", title: "Upload" })
+    const reader = await Session.create({ kind: "assistant", title: "Reader" })
+    const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
+    const image = await AttachmentStore.write(projectID, bytes, "image/png", "stored.png")
+    const names = ["校样-甲.png", "校样-乙.png", "长".repeat(205) + ".png"]
+    const user = await persistUserTurn({
+      sessionID: source.id, text: "Compare", created: 100,
+      extraParts: names.map(filename => ({
+        type: "file", presentation: "attachment-index", url: image.url, mime: image.mime, filename,
+      })),
+    })
+    const refs = ConversationHistory.readContext({ projectId: projectID, messageID: user.messageID })!.messages[0]!.attachmentRefs!
+    expect(refs[2]!.filename!.length).toBe(200)
+    const ctx: Tool.Context = {
+      ...toolContext(reader.id, projectID),
+      executionAuthority: { kind: "conversation", sessionID: reader.id, projectID, directory: project.path },
+      executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+    }
+    const files = [1, 2, 0, 1].map(i => refs[i]!.locator!)
+    const batch = await (await ReadTool.init()).execute({ files }, ctx)
+    const ordered = [names[1], names[2], names[0], names[1]]
+    expect(batch.attachments!.map(file => file.filename)).toEqual(ordered)
+    expect(batch.sources!.map(file => file.title)).toEqual(ordered)
+    const script = await (await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `const files = ${JSON.stringify(files)}
+        await tools.read({files})
+        await tools.write({filePath:"copy.png",attachmentUrl:files[0]})`,
+    }, ctx)
+    expect(script.attachments!.map(file => file.filename)).toEqual(ordered)
+    expect(script.metadata).toMatchObject({ files: [{ source: { filename: names[1], url: image.url } }] })
+    expect(await fs.readFile(path.join(project.path, "copy.png"))).toEqual(bytes)
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: image.url })).reference.filename).toBe("stored.png")
+  } })
+}, 45_000)
 
 test("history retains each native replacement and script write at its original file index after a reversal", async () => {
   await using project = await memoryProject("history-write-originals")
@@ -595,7 +642,7 @@ test("a long tool attachment list pages whole references independently of the te
         }
       } while (offset !== null)
       expect(received.map(({ filename, url }) => [filename, url])).toEqual(files.map((file) => [file.filename, file.url]))
-      expect(ConversationHistory.resolveAttachmentLocator(received.at(-1)!.locator!, projectID)).toBe(files.at(-1)!.url)
+      expect(ConversationHistory.resolveAttachmentLocator(received.at(-1)!.locator!, projectID).url).toBe(files.at(-1)!.url)
     },
   })
 })
