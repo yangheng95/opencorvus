@@ -40,6 +40,25 @@ export function abortAfterAny(ms: number, ...signals: AbortSignal[]) {
   }
 }
 
+/** Resume a retry wait at its deadline or when any owner cancels.
+ * The caller owns classification and settlement of the wake reason. */
+export function sleepAbortable(ms: number, ...signals: AbortSignal[]): Promise<void> {
+  if (ms <= 0) return Promise.resolve()
+  const signal = AbortSignal.any(signals)
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener("abort", onAbort, { once: true })
+  })
+}
+
 /** Stop awaiting an operation as soon as its physical owner is fenced. The
  * operation must also observe the same signal before each durable side effect;
  * this helper only controls the caller's wait authority. */

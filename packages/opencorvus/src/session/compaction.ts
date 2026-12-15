@@ -746,10 +746,8 @@ export namespace SessionCompaction {
       streamChunkFoldSummary({
         ...input, abort, messages: clampMessagesToTokenBudget(messages, input.system, input.maxTokens, { prompt: renderPrompt }),
       })
-    const batchController = new AbortController()
-    const forwardAbort = () => batchController.abort(input.abort.reason)
-    if (input.abort.aborted) forwardAbort()
-    else input.abort.addEventListener("abort", forwardAbort, { once: true })
+    const failed = new AbortController()
+    const signal = AbortSignal.any([input.abort, failed.signal])
 
     const perSegmentMaxChars =
       input.chunks.length === 1
@@ -758,38 +756,28 @@ export namespace SessionCompaction {
 
     const digests = new Array<FoldedDigest>(input.chunks.length)
     let nextIndex = 0
-    let firstError: unknown
-
-    const runWorker = async () => {
-      while (firstError === undefined) {
-        batchController.signal.throwIfAborted()
+    const workers = Array.from({ length: concurrency }, async () => {
+      while (nextIndex < input.chunks.length) {
+        signal.throwIfAborted()
         const idx = nextIndex++
-        if (idx >= input.chunks.length) return
-        const chunk = input.chunks[idx]!
-        const rendered = createCompactionTranscript(chunk, input.prunedToolText).render({
+        const rendered = createCompactionTranscript(input.chunks[idx]!, input.prunedToolText).render({
           system: input.system,
           promptText: segmentPrompt(input.chunkFoldPrompt, idx, input.chunks.length),
           maxTokens: input.maxTokens,
         })
-        digests[idx] = boundedDigest(await summarize(rendered.messages, batchController.signal), perSegmentMaxChars)
+        digests[idx] = boundedDigest(await summarize(rendered.messages, signal), perSegmentMaxChars)
       }
-    }
+    })
 
     try {
-      const workers = Array.from({ length: concurrency }, () =>
-        runWorker().catch((error) => {
-          if (firstError === undefined) {
-            firstError = error
-            batchController.abort(error)
-          }
-        }),
-      )
       await Promise.all(workers)
-      if (firstError !== undefined) throw firstError
-    } finally {
-      input.abort.removeEventListener("abort", forwardAbort)
+    } catch (error) {
+      failed.abort(error)
+      await Promise.allSettled(workers)
+      throw error
     }
 
+    input.abort.throwIfAborted()
     if (digests.length === 1) return digests[0]
     const renderDigests: FoldedDigest = limit => digests
       .map((digest, idx) => `[Segment ${idx + 1}/${digests.length}]\n${digest(limit)}`)

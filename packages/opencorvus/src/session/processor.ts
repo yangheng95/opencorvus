@@ -1,5 +1,6 @@
 import { Message } from "./message"
 import { Log } from "@/util/log"
+import { sleepAbortable } from "@/util/abort"
 import { safeStringify } from "@/util/log-safety"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, NotFoundError } from "@/storage/db"
@@ -491,21 +492,6 @@ export namespace SessionProcessor {
     }
     run.continuation = { userMessageID, count: nextCount }
     return { allowed: true, count: nextCount }
-  }
-
-  function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
-    if (ms <= 0 || signal.aborted) return Promise.resolve()
-    return new Promise((resolve) => {
-      const onAbort = () => {
-        clearTimeout(timer)
-        resolve()
-      }
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", onAbort)
-        resolve()
-      }, ms)
-      signal.addEventListener("abort", onAbort, { once: true })
-    })
   }
 
   export const RepeatedCallTestHooks = {

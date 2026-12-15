@@ -30,6 +30,47 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
 }
 
 describe("LLM semantic activity", () => {
+  test("an in-flight attempt keeps the owner's exact cancellation even when an earlier listener consumes the event", async () => {
+    const owner = new AbortController()
+    const reason = new Error("The user stopped the active request")
+    owner.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
+    const events: LLMActivityEvent[] = []
+    const failure = await withLLMActivity(
+      { sessionID: "active-cancel", provider: "test", model: "active" },
+      policy,
+      owner.signal,
+      (run) => {
+        const waiting = waitForAbort(run.signal)
+        owner.abort(reason)
+        return waiting
+      },
+      (event) => events.push(event),
+    ).catch((error) => error)
+    expect(failure).toMatchObject({ name: "LLMActivityAbortedError", cls: "external_abort" })
+    expect(failure.cause).toBe(reason)
+    expect(events.at(-1)).toMatchObject({ type: "terminal", outcome: "aborted" })
+  })
+
+  test("cancellation during retry backoff settles the scheduled attempt with the original reason", async () => {
+    const owner = new AbortController()
+    const reason = new Error("Stop waiting for a replacement stream")
+    owner.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
+    const events: LLMActivityEvent[] = []
+    const failure = await withLLMActivity(
+      { sessionID: "backoff-cancel", provider: "test", model: "waiting" },
+      { ...policy, maxRetries: { default: 1 }, backoffMs: () => 200 },
+      owner.signal,
+      async () => { throw new Error("The socket connection was closed unexpectedly") },
+      (event) => {
+        events.push(event)
+        if (event.type === "retry") queueMicrotask(() => owner.abort(reason))
+      },
+    ).catch((error) => error)
+    expect(events.map((event) => event.type)).toEqual(["started", "retry", "terminal"])
+    expect(failure).toMatchObject({ name: "LLMActivityAbortedError", attempts: 1 })
+    expect(failure.cause).toBe(reason)
+  })
+
   test("collects streamed helper text through one semantic activity lifecycle", async () => {
     const events: LLMActivityEvent[] = []
     const deltas: string[] = []

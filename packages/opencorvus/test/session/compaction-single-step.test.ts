@@ -469,9 +469,16 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["ordered", "merge", "tight merge", "partial merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
+  test.each(["ordered", "merge", "tight merge", "partial merge", "empty", "cancelled"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
     const ready = Promise.withResolvers<void>()
     const later = Promise.withResolvers<void>()
+    const owner = new AbortController()
+    const cancellation = new Error("Stop the three active segment requests")
+    const disconnected: number[] = []
+    const drained = Promise.withResolvers<void>()
+    if (mode === "cancelled") {
+      owner.signal.addEventListener("abort", (event) => event.stopImmediatePropagation(), { once: true })
+    }
     const order: number[] = []
     let active = 0
     let peak = 0
@@ -494,8 +501,19 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         }
         const index = Number(payload.match(/Payload (\d)/)?.[1])
         peak = Math.max(peak, ++active)
-        if (active === 3) ready.resolve()
+        if (active === 3) {
+          if (mode === "cancelled") owner.abort(cancellation)
+          ready.resolve()
+        }
         await ready.promise
+        if (mode === "empty" && index !== 2) {
+          if (!request.signal.aborted) {
+            await new Promise<void>((resolve) => request.signal.addEventListener("abort", () => resolve(), { once: true }))
+          }
+          disconnected.push(index)
+          if (disconnected.length === 2) drained.resolve()
+          return new Response(null)
+        }
         if (index === 1) await later.promise
         order.push(index)
         if (index !== 1) later.resolve()
@@ -520,11 +538,19 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           assistantMessageID: Identifier.ascending("message"),
           chunks, prunedToolText: new Map(), system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
           maxTokens, user: chunks[0]![0]!.info as Message.User,
-          agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent), abort: AbortSignal.timeout(30_000),
+          agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent),
+          abort: mode === "cancelled" ? owner.signal : AbortSignal.timeout(30_000),
           sessionID: session.id, model: await Provider.getModel(target.providerID, target.modelID),
         })
+        if (mode === "cancelled") {
+          await expect(pending).rejects.toMatchObject({ name: "LLMActivityAbortedError", cause: cancellation })
+          expect(peak).toBe(3)
+          return
+        }
         if (mode === "empty") {
           await expect(pending).rejects.toThrow("Compaction chunk fold stream completed without summary text")
+          await drained.promise
+          expect(disconnected.toSorted()).toEqual([1, 3])
           return
         }
         if (mode === "partial merge") {

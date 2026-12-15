@@ -27,6 +27,7 @@
  */
 
 import { Identifier } from "@/id/id"
+import { sleepAbortable } from "@/util/abort"
 import { transportErrorFacts, withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 import { APICallError } from "ai"
 import { ProviderError } from "@/provider/error"
@@ -540,30 +541,6 @@ function readAbortCause(reason: unknown): ErrorClass | undefined {
   return undefined
 }
 
-function sleepRace(ms: number, externalProxy: AbortSignal, total: AbortSignal): Promise<void> {
-  if (ms <= 0) return Promise.resolve()
-  return new Promise<void>((resolve) => {
-    const cleanup = () => {
-      clearTimeout(timer)
-      externalProxy.removeEventListener("abort", onAbort)
-      total.removeEventListener("abort", onAbort)
-    }
-    const onAbort = () => {
-      cleanup()
-      resolve()
-    }
-    const timer = setTimeout(() => {
-      cleanup()
-      resolve()
-    }, ms)
-    if (externalProxy.aborted || total.aborted) onAbort()
-    else {
-      externalProxy.addEventListener("abort", onAbort, { once: true })
-      total.addEventListener("abort", onAbort, { once: true })
-    }
-  })
-}
-
 // ---- Public runner ---------------------------------------------------------
 
 export async function withLLMActivity<T>(
@@ -629,17 +606,6 @@ export async function withLLMActivity<T>(
 
   emitStarted()
 
-  // External signal proxy preserves the initiating boundary's exact reason.
-  // Classification remains external_abort, while provenance stays available
-  // to the Session processor and durable assistant error.
-  const externalProxy = new AbortController()
-  const onExternal = () => {
-    if (externalProxy.signal.aborted) return
-    externalProxy.abort(external.reason)
-  }
-  if (external.aborted) onExternal()
-  else external.addEventListener("abort", onExternal)
-
   // Total deadline — single timer across the whole activity's active LLM time.
   // `run.pause()` marks periods where the provider stream is waiting for a
   // tool/sub-agent and no LLM inactivity has occurred; those periods do not
@@ -693,10 +659,10 @@ export async function withLLMActivity<T>(
       // Pre-attempt deadline check — covers the case where the prior attempt
       // returned but a deadline has since fired and we shouldn't start a new
       // attempt.
-      if (externalProxy.signal.aborted) {
-        const cause = readAbortCause(externalProxy.signal.reason) ?? "external_abort"
-        emitTerminal("aborted", cause, externalProxy.signal.reason)
-        throw new LLMActivityAbortedError(attempt, externalProxy.signal.reason)
+      if (external.aborted) {
+        const cause = readAbortCause(external.reason) ?? "external_abort"
+        emitTerminal("aborted", cause, external.reason)
+        throw new LLMActivityAbortedError(attempt, external.reason)
       }
       if (totalCtrl.signal.aborted) {
         emitTerminal("failed", "total_timeout", totalCtrl.signal.reason)
@@ -728,7 +694,7 @@ export async function withLLMActivity<T>(
       let lastHeartbeat: { kind: HeartbeatKind; ts: number } | undefined
       const executionHolds = new Map<symbol, { deadlineAt: number; release?: Disposable }>()
 
-      const composed = AbortSignal.any([externalProxy.signal, totalCtrl.signal, firstByteCtrl.signal, idleCtrl.signal])
+      const composed = AbortSignal.any([external, totalCtrl.signal, firstByteCtrl.signal, idleCtrl.signal])
 
       const startIdleMonitor = () => {
         if (idleHolder.monitor) return
@@ -819,9 +785,9 @@ export async function withLLMActivity<T>(
         closePauseWindow()
         clearTimeout(firstByteTimer)
         disposeIdleMonitor()
-        if (externalProxy.signal.aborted || external.aborted) {
-          emitTerminal("aborted", "external_abort", externalProxy.signal.reason)
-          throw new LLMActivityAbortedError(attempt, externalProxy.signal.reason)
+        if (external.aborted) {
+          emitTerminal("aborted", "external_abort", external.reason)
+          throw new LLMActivityAbortedError(attempt, external.reason)
         }
         if (totalCtrl.signal.aborted || remainingTotalMs() <= 0) {
           const reason =
@@ -841,9 +807,9 @@ export async function withLLMActivity<T>(
         // External takes priority over everything else — even if the throw
         // looks like a different class, an external abort means the caller
         // wants the activity stopped, not retried.
-        if (externalProxy.signal.aborted || external.aborted) {
-          emitTerminal("aborted", "external_abort", externalProxy.signal.reason ?? err)
-          throw new LLMActivityAbortedError(attempt, externalProxy.signal.reason ?? err)
+        if (external.aborted) {
+          emitTerminal("aborted", "external_abort", external.reason)
+          throw new LLMActivityAbortedError(attempt, external.reason)
         }
 
         // Determine cause. Priority: composed.reason marker > APICallError
@@ -904,11 +870,11 @@ export async function withLLMActivity<T>(
 
         sink(retryEvent)
 
-        await sleepRace(wait, externalProxy.signal, totalCtrl.signal)
+        await sleepAbortable(wait, external, totalCtrl.signal)
 
-        if (externalProxy.signal.aborted) {
-          emitTerminal("aborted", "external_abort", externalProxy.signal.reason ?? err)
-          throw new LLMActivityAbortedError(attempt + 1, externalProxy.signal.reason ?? err)
+        if (external.aborted) {
+          emitTerminal("aborted", "external_abort", external.reason)
+          throw new LLMActivityAbortedError(attempt + 1, external.reason)
         }
         if (totalCtrl.signal.aborted) {
           emitTerminal("failed", "total_timeout", err)
@@ -920,7 +886,6 @@ export async function withLLMActivity<T>(
     }
   } finally {
     if (totalTimer) clearTimeout(totalTimer)
-    external.removeEventListener("abort", onExternal)
     if (!terminalEmitted) {
       // Defensive guard — every path above should have emitted, but if a
       // synchronous throw bypassed them, guarantee one terminal so
