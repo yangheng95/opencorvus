@@ -37,31 +37,31 @@ export function registerExtensionHostHookDispatcher(
   }
 }
 
-/**
- * Single runtime dispatch boundary for declarative lifecycle hooks.
- * Resolves user-global hooks and the global-only `trusted_hook_projects`
- * allowlist separately from repository-local project hooks so untrusted
- * repositories cannot self-authorize or execute project hooks.
- */
-export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHookInput): Promise<HookDispatchResult> {
-  const globalConfig = await Config.getGlobal().catch(() => undefined)
-  let projectInlineHooks: Record<string, unknown> | undefined
-  if (input.projectDir) {
-    try {
-      const active = ProjectInstanceContext.use()
-      if (normalizeProjectKey(active.directory) === normalizeProjectKey(input.projectDir)) {
-        projectInlineHooks = (await Config.getProject().catch(() => undefined))?.hooks
-      }
-    } catch {
-      projectInlineHooks = undefined
-    }
+/** A stop or end event can outlive its Instance. */
+export function activeHookDirectory() {
+  try {
+    return ProjectInstanceContext.use().directory
+  } catch {
+    return undefined
   }
-  return DeclarativeHooks.dispatchPluginLifecycle({
-    ...input,
+}
+
+/** Keep the global trust list separate from project-owned declarations. */
+async function hookSources(projectDir?: string) {
+  const globalConfig = await Config.getGlobal().catch(() => undefined)
+  const active = activeHookDirectory()
+  const project = projectDir && active && normalizeProjectKey(active) === normalizeProjectKey(projectDir)
+    ? await Config.getProject().catch(() => undefined)
+    : undefined
+  return {
     inlineHooks: globalConfig?.hooks,
-    projectInlineHooks,
+    projectInlineHooks: project?.hooks,
     trustedProjects: globalConfig?.trusted_hook_projects ?? [],
-  })
+  }
+}
+
+export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHookInput): Promise<HookDispatchResult> {
+  return DeclarativeHooks.dispatchPluginLifecycle({ ...input, ...await hookSources(input.projectDir) })
 }
 
 export async function hasRuntimeDeclarativeHooksForEvent(input: {
@@ -69,30 +69,9 @@ export async function hasRuntimeDeclarativeHooksForEvent(input: {
   toolName?: string
   projectDir?: string
 }): Promise<boolean> {
-  const globalConfig = await Config.getGlobal().catch(() => undefined)
-  let targetDir = input.projectDir
-  let projectInlineHooks: Record<string, unknown> | undefined
-  if (!targetDir) {
-    try {
-      targetDir = ProjectInstanceContext.use().directory
-    } catch {
-      targetDir = undefined
-    }
-  }
-  if (targetDir) {
-    try {
-      const active = ProjectInstanceContext.use()
-      if (normalizeProjectKey(active.directory) === normalizeProjectKey(targetDir)) {
-        projectInlineHooks = (await Config.getProject().catch(() => undefined))?.hooks
-      }
-    } catch {
-      projectInlineHooks = undefined
-    }
-  }
-  const loaded = await DeclarativeHooks.loadHooksForDirectory(targetDir, input.event, globalConfig?.hooks, {
-    projectInlineHooks,
-    trustedProjects: globalConfig?.trusted_hook_projects ?? [],
-  })
+  const targetDir = input.projectDir || activeHookDirectory()
+  const sources = await hookSources(targetDir)
+  const loaded = await DeclarativeHooks.loadHooksForDirectory(targetDir, input.event, sources.inlineHooks, sources)
   return loaded.entries.some(({ entry }) => DeclarativeHooks.matchesTool(entry.matcher, input.toolName))
 }
 
@@ -103,14 +82,7 @@ export async function hasRuntimeDeclarativeHooksForEvent(input: {
  * Instance (e.g., post-disposal `session.end` or cross-project worker stop).
  */
 export async function dispatchLifecycleHook(input: RuntimeDeclarativeHookInput): Promise<void> {
-  let targetDir = input.projectDir
-  if (!targetDir) {
-    try {
-      targetDir = ProjectInstanceContext.use().directory
-    } catch {
-      targetDir = undefined
-    }
-  }
+  const targetDir = input.projectDir || activeHookDirectory()
   if (targetDir) {
     const dispatcher = extensionHostDispatchers.get(normalizeProjectKey(targetDir))
     if (dispatcher) {

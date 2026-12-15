@@ -45,6 +45,7 @@ import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical
 import { Installation } from "@/installation"
 import { Global } from "@/global"
 import {
+  activeHookDirectory,
   dispatchLifecycleHook as dispatchRegisteredLifecycleHook,
   dispatchRuntimeDeclarativeHook,
   hasRuntimeDeclarativeHooksForEvent,
@@ -54,6 +55,7 @@ import { DeclarativeHooks } from "@/hooks"
 import {
   ExtensionHost,
   resolveRuntimeProfile,
+  type ExtensionHookHandler,
   type ExtensionHostInstance,
   type RuntimeProfile,
 } from "@/runtime/extension-host"
@@ -819,20 +821,10 @@ export namespace Plugin {
         id: "builtin:declarative-hooks",
         kind: "declarative-hooks",
         register(ctx) {
-          ctx.registerHook("*", async (eventName, hookInput, hookOutput) => {
-            let projectDir: string | undefined
-            try {
-              projectDir = Instance.directory
-            } catch {
-              projectDir = undefined
-            }
-            await dispatchRuntimeDeclarativeHook({
-              name: eventName,
-              projectDir,
-              input: hookInput,
-              output: hookOutput,
-            })
-          })
+          const dispatch: ExtensionHookHandler = async (name, input, output) => {
+            await dispatchRuntimeDeclarativeHook({ name, projectDir: activeHookDirectory(), input, output })
+          }
+          for (const name of DeclarativeHooks.PLUGIN_EVENT_NAMES) ctx.registerHook(name, dispatch)
           const unregisterDispatcher = registerExtensionHostHookDispatcher(Instance.directory, async (hookInput) => {
             await host.triggerHook(hookInput.name, hookInput.input, hookInput.output)
           })
@@ -1021,12 +1013,7 @@ export namespace Plugin {
     input: Record<string, unknown>
     output: Output
   }): Promise<Output> {
-    let activeDir: string | undefined
-    try {
-      activeDir = Instance.directory
-    } catch {
-      activeDir = undefined
-    }
+    const activeDir = activeHookDirectory()
     if (activeDir && (!input.projectDir || path.resolve(activeDir) === path.resolve(input.projectDir))) {
       const current = await state()
       return current.host.triggerHook(input.name, input.input, input.output)
@@ -1041,17 +1028,7 @@ export namespace Plugin {
       return true
     }
     if (!current.host.profile.features.declarativeHooks) return false
-    let projectDir: string | undefined
-    try {
-      projectDir = Instance.directory
-    } catch {
-      projectDir = undefined
-    }
-    return hasRuntimeDeclarativeHooksForEvent({
-      event: "PreToolUse",
-      toolName,
-      projectDir,
-    })
+    return hasRuntimeDeclarativeHooksForEvent({ event: "PreToolUse", toolName })
   }
 
   export async function triggerPhysicalProvider<

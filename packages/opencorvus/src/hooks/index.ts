@@ -973,6 +973,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
 }
 
 export const DeclarativeHooks = {
+  PLUGIN_EVENT_NAMES: Object.freeze(Object.keys(PLUGIN_EVENT_MAP)),
   ALL_DECLARATIVE_HOOK_EVENTS,
   DeclarativeHookEventSchema,
   DeclarativeHookEntrySchema,

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { Bus } from "@/bus"
+import { Config } from "@/config/config"
 import { Plugin } from "@/plugin"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
@@ -166,6 +169,43 @@ describe("ExtensionHost reversible container and Runtime Profiles", () => {
     expect(minimalHost.hasExtension("studio-daemon")).toBe(false)
     expect(minimalHost.hasExtension("core-hooks")).toBe(true)
     await minimalHost.dispose()
+  })
+
+  test("extension events retain their order and declarative project reads track the execution lifecycle", async () => {
+    await using project = await memoryProject()
+    const dir = path.join(project.path, ".opencorvus")
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(path.join(dir, "opencorvus.jsonc"), "{}")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const host = await Plugin.extensionHost()
+      const events = ["tool.definition", "tool.definition", "experimental.chat.messages.transform",
+        "tool.execute.before", "tool.execute.after", "chat.params"]
+      const received: string[] = []
+      await host.register({
+        id: "event-observer",
+        kind: "subsystem",
+        register(ctx) {
+          ctx.registerHook("*", name => { received.push(name) })
+        },
+      })
+      const reads: string[] = []
+      const file = Config.projectConfigFile()
+      const previous = Config.TestHooks.afterSourceSnapshotRead
+      let current = ""
+      try {
+        Config.TestHooks.afterSourceSnapshotRead = async input => {
+          if (input.path === file) reads.push(current)
+        }
+        for (const name of events) {
+          current = name
+          await host.triggerHook(name, { tool: "read" }, {})
+        }
+      } finally {
+        Config.TestHooks.afterSourceSnapshotRead = previous
+      }
+      expect(received).toEqual(events)
+      expect(reads).toEqual(["tool.execute.before", "tool.execute.after"])
+    } })
   })
 
   test("Plugin converges onto a per-Instance ExtensionHost that disposes cleanly on Instance.dispose", async () => {
