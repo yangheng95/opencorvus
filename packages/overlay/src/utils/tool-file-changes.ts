@@ -65,30 +65,33 @@ function comparison(
   }
 }
 
+function attachmentChange(meta: Record<string, any>, base: string, receipts: FileChangeReceipt[]): ToolFileChange | undefined {
+  const creation = conversationAttachmentWriteChange(meta)
+  if (!creation) return
+  return {
+    ...identity(creation.filePath, creation.filePath, base),
+    status: creation.status,
+    isText: false,
+    additions: null,
+    deletions: null,
+    afterAttachment: {
+      url: meta.source.url,
+      sha: meta.source.sha,
+      size: meta.source.size,
+      mime: text(meta.source.mime) ?? "",
+      filename: creation.filePath.split(/[\\/]/).pop()!,
+    },
+    evidence: { kind: "complete", receipts },
+  }
+}
+
 /** Full and bounded transport views describe the same original Tool comparison. */
 export function toolFileChangesFromState(state: unknown, base: string, context?: ToolReceiptContext): ToolFileChange[] {
   if (!record(state) || (state.status !== "completed" && state.status !== "error") || !record(state.metadata)) return []
   const receipt = (fileIndex: number): FileChangeReceipt[] => (context ? [{ ...context, fileIndex }] : [])
   const meta = state.metadata
-  const createdAttachment = conversationAttachmentWriteChange(meta)
-  if (createdAttachment)
-    return [
-      {
-        ...identity(createdAttachment.filePath, createdAttachment.filePath, base),
-        status: createdAttachment.status,
-        isText: false,
-        additions: null,
-        deletions: null,
-        afterAttachment: {
-          url: meta.source.url,
-          sha: meta.source.sha,
-          size: meta.source.size,
-          mime: text(meta.source.mime) ?? "",
-          filename: createdAttachment.filePath.split(/[\\/]/).pop()!,
-        },
-        evidence: { kind: "complete", receipts: receipt(0) },
-      },
-    ]
+  const creation = attachmentChange(meta, base, receipt(0))
+  if (creation) return [creation]
   const deferred = conversationDeferredToolState(meta)
   const observations = deferred && conversationToolFileChanges(meta)
   if (observations)
@@ -102,7 +105,9 @@ export function toolFileChangesFromState(state: unknown, base: string, context?:
     }))
   if (Array.isArray(meta.files))
     return meta.files.flatMap((raw, index) => {
-      const change = record(raw) ? comparison(raw, base, "patch", receipt(index)) : null
+      if (!record(raw)) return []
+      const receipts = receipt(index)
+      const change = attachmentChange(raw, base, receipts) ?? comparison(raw, base, "patch", receipts)
       return change ? [change] : []
     })
   const change = record(meta.filediff) ? comparison(meta.filediff, base, "edit", receipt(0)) : null

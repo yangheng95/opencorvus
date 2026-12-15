@@ -11,6 +11,7 @@ import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { conversationAttachmentWriteChange } from "@opencorvus-ai/transport-protocol"
 import { dispatchPostToolFailureHook } from "./dispatcher"
 import { readOnlySurfaceToolsOf, type ReadOnlySurfaceBridgedTool } from "./execution-surface"
 import { ToolRegistry } from "./registry"
@@ -242,6 +243,21 @@ interface BridgedInvocationOutcome {
   sources?: Message.SourcePayload[]
 }
 
+/** Project committed native comparisons before the script can transform or drop its return value. */
+function scriptFileChanges(tool: string, metadata: Record<string, unknown>): unknown[] {
+  if (tool === "apply_patch" && Array.isArray(metadata.files)) return metadata.files
+  if (tool !== "edit" && tool !== "write") return []
+  if (tool === "write" && conversationAttachmentWriteChange(metadata)) {
+    const { filepath, exists, bytes, source } = metadata
+    return [{ filepath, exists, bytes, source }]
+  }
+  const diff = metadata.filediff
+  if (!diff || typeof diff !== "object") return []
+  const { file, status, before, after, additions, deletions } = diff as Record<string, unknown>
+  const type = status === "added" ? "add" : status === "deleted" ? "delete" : "update"
+  return [{ filePath: file, type, before, after, additions, deletions }]
+}
+
 async function invokeBridgedTool(
   binding: ScriptBinding,
   rawArgs: unknown,
@@ -341,6 +357,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const pendingHostRpcs = new Set<Promise<void>>()
     let mutationRpcQueue: Promise<void> = Promise.resolve()
     const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles">[] = []
+    const edits: unknown[][] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     const scriptAbortController = new AbortController()
     const rpcAbortSignal = AbortSignal.any([ctx.abort, scriptAbortController.signal])
@@ -452,7 +469,25 @@ export const RunScriptTool = Tool.define("run_script", {
             const serializeMutation = isRegistryBinding(binding)
               ? binding.writable && (binding.source !== "builtin" || !isScriptObservation(message.tool, args))
               : allowMutations && binding.readonly === false
-            const runBridged = () => invokeBridgedTool(binding, args, rpcCtx, rpcIndex)
+            const runBridged = async () => {
+              if (!isRegistryBinding(binding) || binding.source !== "builtin" || !serializeMutation)
+                return invokeBridgedTool(binding, args, rpcCtx, rpcIndex)
+              const record = (metadata: Record<string, unknown>) => {
+                const files = scriptFileChanges(binding.info.id, metadata)
+                if (files.length) edits[rpcIndex - 1] = files
+              }
+              // A native edit can publish committed comparisons before a later
+              // diagnostic fails. Its final result owns the same invocation slot.
+              const result = await invokeBridgedTool(binding, args, {
+                ...rpcCtx,
+                metadata(value) {
+                  if (value.metadata) record(value.metadata)
+                  rpcCtx.metadata(value)
+                },
+              }, rpcIndex)
+              record(result.metadata)
+              return result
+            }
             const result = serializeMutation
               ? await (() => {
                   const next = mutationRpcQueue.then(runBridged, runBridged)
@@ -487,6 +522,13 @@ export const RunScriptTool = Tool.define("run_script", {
     clearTimeout(pendingProgress)
     ctx.abort.removeEventListener("abort", onAbort)
     await Promise.allSettled([...pendingHostRpcs])
+    const files = edits.flat()
+    if (files.length && (workerError || exitCode !== 0 || (outcome?.kind !== "json" && outcome?.kind !== "empty"))) {
+      // Failed tools keep the last committed progress. Publish one aggregate
+      // after pending calls settle, without copying every prior edit per call.
+      nestedProgress = { metadata: { files } }
+      commitProgress()
+    }
     const stdoutSection = logs.render("Stdout")
     const stderrSection = stderrLogs.render("Stderr")
     const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
@@ -545,6 +587,7 @@ export const RunScriptTool = Tool.define("run_script", {
         availableToolCount: availableTools.length,
         allowMutations,
         hasResult: true,
+        ...(files.length ? { files } : {}),
       },
     }
   },

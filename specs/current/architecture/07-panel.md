@@ -1778,6 +1778,12 @@ Bounded binary observations resolve through the same canonical Part reader and
 observation-identity checks as text comparisons. Current disk contents never
 populate this reference; incomplete combined intervals expose only their separate
 original records and do not claim one record as the combined final version.
+Native file operations in a script share the script's recorded Part and use
+the ordered file index within its collected comparisons. The bounded view
+includes the complete set of file observations or a count indicating that
+Review must fetch the original Part. Mixed text and attachment writes retain
+their individual endpoints. A script still prevents automatic composition
+across its execution because it may perform other operations.
 Single-file Review keeps the same selected diff owner without an inventory or
 filters that cannot change the selection. Multi-file inventories retain their
 search, status filters and independent scrolling.
@@ -4717,7 +4723,8 @@ the terminal partial observation is labelled Recorded output, with the original
 failure or cancellation still visible. These labels and their named copy/expansion
 controls follow the current interface language. A running tool with observed
 output uses its actual active status rather than claiming that it is waiting for a
-result. Completed Tools use their definitive `state.output`. A Bash result with
+result. Completed Tools use their definitive `state.output`. A script's result or
+failure is shown before the comparisons from its nested edits. A Bash result with
 only its confirmed exit receipt shows actual command output or a localized
 empty message in the readable view. The exit code remains visible in the
 command status. Raw mode and copy use the complete receipt from the same Part.

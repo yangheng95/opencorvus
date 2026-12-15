@@ -208,7 +208,7 @@ export function reduceToolFileChangeGroups(
     }
     if (part.type !== "tool") continue
     if (conversationDeferredToolState(part.state?.metadata)) {
-      if (part.tool === "edit" || part.tool === "apply_patch" || part.tool === "write") {
+      if (producesComparisons(part)) {
         const known = toolFileChangesFromState(part.state, base, context(part, base))
         if (conversationToolFileChanges(part.state?.metadata)) {
           for (const change of known) add(change, isFileUpdate(part, change), false)
@@ -499,11 +499,16 @@ export function currentConversationFileChangeSource() {
   ]
   return { inputs, facts: projectedConversationMessageFacts(sessionIDs), directory: selectedConversationDirectory() }
 }
+function producesComparisons(part: Record<string, any>): boolean {
+  if (part.tool !== "run_script") return ["edit", "apply_patch", "write"].includes(part.tool)
+  const meta = part.state?.metadata
+  return Boolean(conversationToolFileChanges(meta)) || meta?.scriptFileChangeCount > 0
+}
 function deferredFileChangeReceipt(part: unknown, directory: string): ToolReceiptContext | undefined {
   if (
     !record(part) ||
     part.type !== "tool" ||
-    !["edit", "apply_patch", "write"].includes(part.tool) ||
+    !producesComparisons(part) ||
     !conversationDeferredToolState(part.state?.metadata)
   )
     return undefined

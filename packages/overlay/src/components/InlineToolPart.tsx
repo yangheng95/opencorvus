@@ -398,7 +398,8 @@ export function InlineToolPart(props: {
   })
   const showPlainOutput = createMemo(() => {
     if (status() !== "completed" || !output().trim() || readView()) return false
-    if (showStructuredOutput()) return /<diagnostics\b/i.test(output())
+    // A script can return anything independently of its nested file edits.
+    if (showStructuredOutput() && key() !== "runscript") return /<diagnostics\b/i.test(output())
     return true
   })
   const readableShellOutput = createMemo(() => {
@@ -679,9 +680,6 @@ export function InlineToolPart(props: {
                     </>
                   )}
                 </Show>
-                <Show when={showStructuredOutput()}>
-                  <ToolDiffList items={toolDiffs()!} status={display().status} />
-                </Show>
                 <Show when={codeResult() && !showStructuredOutput()}>
                   <div class="msg-tool-code md-content" innerHTML={codeResult()!.html} />
                 </Show>
@@ -806,6 +804,9 @@ export function InlineToolPart(props: {
                 </Feedback>
               )}
             </Show>
+          </Show>
+          <Show when={showStructuredOutput()}>
+            <ToolDiffList items={toolDiffs()!} status={display().status} />
           </Show>
         </Show>
       </Show>

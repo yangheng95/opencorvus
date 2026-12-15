@@ -82,9 +82,59 @@ test("a nested patch and previously logged script output share the recorded prog
     })
     expect(await fs.readFile(path.join(project.path, "note.txt"), "utf8")).toBe("first line\n")
     expect(result.output).toBe("Stdout:\ncheckpoint\n\nResult:\nwritten")
+    expect(result.metadata.files).toMatchObject([{ filePath: path.join(project.path, "note.txt"), type: "add", after: "first line\n" }])
     expect(latest).toMatchObject({ output: "Stdout:\ncheckpoint", diff: expect.stringContaining("+first line") })
   })
 })
+
+test("a script keeps ordered native file receipts even when its return value omits the changes", async () => {
+  await using project = await memoryProject("ptc-files")
+  await inProject(project.path, async (ctx) => {
+    await fs.writeFile(path.join(project.path, "source.txt"), "source bytes")
+    const result = await (await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `const ref = (await tools.read({filePath:"source.txt",asAttachment:true})).metadata.source
+        await Promise.all([
+          tools.write({filePath:"one.txt",attachmentUrl:ref.url}),
+          tools.write({filePath:"note.txt",content:"notes"}),
+          tools.write({filePath:"two.txt",attachmentUrl:ref.url})
+        ])
+        return 3`,
+    }, {
+      ...ctx,
+      executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+    })
+    expect(result.output).toBe("Result:\n3")
+    expect(result.metadata.files).toMatchObject([
+      { filepath: path.join(project.path, "one.txt"), exists: false, source: { size: 12 } },
+      { filePath: path.join(project.path, "note.txt"), type: "add", before: "", after: "notes" },
+      { filepath: path.join(project.path, "two.txt"), exists: false, source: { size: 12 } },
+    ])
+    expect(await fs.readFile(path.join(project.path, "two.txt"), "utf8")).toBe("source bytes")
+  })
+}, 30_000)
+
+test("failed scripts publish the committed comparisons in their final progress", async () => {
+  await using project = await memoryProject("ptc-files-partial")
+  await inProject(project.path, async (ctx) => {
+    let latest: unknown
+    await expect((await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `await tools.write({filePath:"note.txt",content:"saved"})
+        console.log("done")
+        throw new Error("after write")`,
+    }, {
+      ...ctx,
+      executionSurface: Tool.executionSurface(["write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+      metadata: ({ metadata }) => { latest = metadata },
+    })).rejects.toThrow("after write")
+    expect(await fs.readFile(path.join(project.path, "note.txt"), "utf8")).toBe("saved")
+    expect(latest).toMatchObject({
+      output: "Stdout:\ndone",
+      files: [{ filePath: path.join(project.path, "note.txt"), type: "add", after: "saved" }],
+    })
+  })
+}, 30_000)
 
 test("script stderr is byte-bounded in progress and retained in its successful result", async () => {
   await using project = await memoryProject("ptc-logged-completion")

@@ -3,7 +3,7 @@ import { captureApiAuthority, configure, renewApiAuthority } from "../src/servic
 import { readToolPart, retainedToolPart } from "../src/services/tool-part"
 import { immutableBuildChangeGroups, readRecordedToolComparison, resolveDiff, savedSessionChangeGroups, type ChangeGroup } from "../src/services/diff"
 import { toolFileChangesFromState } from "../src/utils/tool-file-changes"
-import { mergeChangeGroups, reduceToolFileChangeGroups } from "../src/utils/file-change-summary"
+import { mergeChangeGroups, reduceToolFileChangeGroups, resolveConversationFileChangeSource } from "../src/utils/file-change-summary"
 import {
   CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY,
   CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY,
@@ -315,6 +315,49 @@ test("an image creation retains the recorded media and the destination name inde
     metadata: { ...attachmentState.metadata, filepath: `${directory}/gallery/补交 样.jpg`, source: image },
   }, directory, receipt)
   expect(change.afterAttachment).toEqual({ ...image, filename: "补交 样.jpg" })
+})
+
+test("mixed script edits keep the original file indices and per-write attachment identities", async () => {
+  const files = [
+    { filePath: `${directory}/report.txt`, type: "add", before: "", after: "ready" },
+    attachmentState.metadata,
+    { ...attachmentState.metadata, filepath: `${directory}/other/copy.xlsx` },
+  ]
+  const state = { status: "completed", output: "3", metadata: { files } }
+  globalThis.fetch = Object.assign(async () => Response.json({ ...part, tool: "run_script", state }), originalFetch)
+  const selected = await readRecordedToolComparison({ ...receipt, fileIndex: 2 })
+  expect(selected).toMatchObject({
+    file: "other/copy.xlsx", afterAttachment: { ...attachmentSource, filename: "copy.xlsx" },
+    evidence: { kind: "complete", receipts: [{ ...receipt, fileIndex: 2 }] },
+  })
+  const changes = toolFileChangesFromState(state, directory, receipt)
+  expect(changes.map(change => change.file)).toEqual(["report.txt", "deliverables/issue-register-updated.xlsx", "other/copy.xlsx"])
+})
+
+test("a script change set too large for a path list resolves all ordered originals on demand", async () => {
+  const files = Array.from({ length: 80 }, (_, i) => ({
+    ...attachmentState.metadata, filepath: `${directory}/pack/record-${i}.xlsx`,
+  }))
+  const state = { status: "completed", output: "80", metadata: { files } }
+  const serialized = JSON.stringify(state)
+  const integrity = {
+    kind: "deferred", outputBytes: 2, stateBytes: new TextEncoder().encode(serialized).byteLength,
+    stateSha256: new Bun.CryptoHasher("sha256").update(serialized).digest("hex"),
+  }
+  const original = { ...part, tool: "run_script", state }
+  const bounded = { ...original, state: { status: "completed", metadata: {
+    [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: integrity, scriptFileChangeCount: files.length,
+  } } }
+  const inputs = [{ part: bounded, agentID: "chat" }]
+  expect(reduceToolFileChangeGroups(inputs, [], directory)[0]).toMatchObject({
+    observationKind: "path_coverage", unavailableReceipts: [{ partID: part.id }],
+  })
+  globalThis.fetch = Object.assign(async () => Response.json(original), originalFetch)
+  const [group] = await resolveConversationFileChangeSource({ inputs, facts: [], directory }, captureApiAuthority())
+  expect(group.changes.length).toBe(files.length)
+  expect(group.changes.find(change => change.file === "pack/record-79.xlsx")?.evidence.receipts).toMatchObject([
+    { partID: part.id, fileIndex: 79 },
+  ])
 })
 
 test("a completed attachment creation projects its exact recorded source and destination filename", async () => {

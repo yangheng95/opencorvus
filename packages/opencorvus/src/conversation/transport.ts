@@ -83,7 +83,7 @@ function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange
   }
   const comparisonTool = part.tool === "edit" || part.tool === "write"
   const rows =
-    part.tool === "apply_patch" && Array.isArray(metadata.files)
+    (part.tool === "apply_patch" || part.tool === "run_script") && Array.isArray(metadata.files)
       ? metadata.files
       : comparisonTool && metadata.filediff
         ? [metadata.filediff]
@@ -92,6 +92,11 @@ function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange
   const changes: ConversationToolFileChange[] = []
   for (const [fileIndex, raw] of rows.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+    const attachment = part.tool === "run_script" && conversationAttachmentWriteChange(raw)
+    if (attachment) {
+      changes.push({ ...attachment, fileIndex })
+      continue
+    }
     const row = raw as Record<string, unknown>
     const filePath = comparisonTool ? row.file : row.filePath
     if (
@@ -138,6 +143,7 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
   if (changes) {
     const observation = { ...projected, [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: changes }
     if (jsonBytes(observation) <= maxBytes) projected = observation
+    else if (part.tool === "run_script") projected.scriptFileChangeCount = changes.length
   }
   const remainingBytes = maxBytes - (Object.keys(projected).length ? jsonBytes(projected) : 0)
   const source = Object.fromEntries(
