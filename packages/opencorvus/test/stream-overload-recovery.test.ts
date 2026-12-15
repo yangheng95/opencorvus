@@ -21,6 +21,7 @@ const overload = {
 test("a metadata-started SDK overload recovers through one activity and two streaming requests", async () => {
   const requests: Array<{ model: string; stream: boolean }> = []
   const events: LLMActivityEvent[] = []
+  const finishes: Array<string | undefined> = []
   const acceptedByConsumer = Promise.withResolvers<void>()
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -93,6 +94,9 @@ test("a metadata-started SDK overload recovers through one activity and two stre
   try {
     const provider = createOpenAI({ apiKey: "local-overload-contract", baseURL: new URL("v1", server.url).toString() })
     const text = await collectLLMText({
+      onFinish(reason) {
+        finishes.push(reason)
+      },
       context: { sessionID: "metadata-overload", provider: "openai", model: "overload-contract" },
       external: new AbortController().signal,
       policy: { ...DefaultLLMActivityPolicy, totalMs: 5_000, maxRetries: { default: 1 }, backoffMs: () => 0 },
@@ -111,6 +115,7 @@ test("a metadata-started SDK overload recovers through one activity and two stre
       }),
     })
     expect(text).toBe("Recovered complete answer.")
+    expect(finishes).toEqual(["stop"])
     expect(requests).toEqual([
       { model: "overload-contract", stream: true },
       { model: "overload-contract", stream: true },

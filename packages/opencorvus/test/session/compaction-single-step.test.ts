@@ -403,7 +403,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 90_000)
 
-  function foldResponse(index: number, text: string) {
+  function foldResponse(index: number, text: string, finishReason = "stop") {
     const event = (delta: unknown, finish: string | null) =>
       `data: ${JSON.stringify({
         id: `fold-${index}`,
@@ -413,12 +413,12 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         choices: [{ index: 0, delta, finish_reason: finish }],
       })}\n\n`
     return new Response(
-      event({ role: "assistant", content: text }, null) + event({}, "stop") + "data: [DONE]\n\n",
+      event({ role: "assistant", content: text }, null) + event({}, finishReason) + "data: [DONE]\n\n",
       { headers: { "content-type": "text/event-stream" } },
     )
   }
 
-  test.each(["ordered", "merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
+  test.each(["ordered", "merge", "partial merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
     const ready = Promise.withResolvers<void>()
     const later = Promise.withResolvers<void>()
     const order: number[] = []
@@ -435,7 +435,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         expect(body.stream).toBe(true)
         if (payload.includes("Consolidate these ordered chronological segment digests")) {
           expect(payload.match(/\[Segment \d\/4\]/g)).toEqual([1, 2, 3, 4].map(i => `[Segment ${i}/4]`))
-          return foldResponse(5, "Combined ordered checkpoint")
+          return foldResponse(5, "Combined ordered checkpoint", mode === "partial merge" ? "length" : "stop")
         }
         const index = Number(payload.match(/Payload (\d)/)?.[1])
         peak = Math.max(peak, ++active)
@@ -446,7 +446,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         if (index !== 1) later.resolve()
         active--
         if (mode === "empty" && index === 2) return foldResponse(index, "  ")
-        if (mode === "merge") return foldResponse(index, `Digest ${index} ` + "x".repeat(6000))
+        if (mode === "merge" || mode === "partial merge") return foldResponse(index, `Digest ${index} ` + "x".repeat(6000))
         return foldResponse(index, index === 1 ? head + omitted + tail : `Digest ${index}`)
       },
     })
@@ -462,6 +462,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         }
         const agent = await HelperAgentRegistry.get("compaction", { config: await Config.get() })
         const pending = SessionCompaction.TestHooks.foldCompactionChunksBounded({
+          assistantMessageID: Identifier.ascending("message"),
           chunks, prunedToolText: new Map(), system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
           maxTokens: 8_000, user: chunks[0]![0]!.info as Message.User,
           agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent), abort: AbortSignal.timeout(30_000),
@@ -469,6 +470,12 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         })
         if (mode === "empty") {
           await expect(pending).rejects.toThrow("Compaction chunk fold stream completed without summary text")
+          return
+        }
+        if (mode === "partial merge") {
+          await expect(pending).rejects.toMatchObject({
+            name: "CompactionSummaryInvalidError", data: { reason: "incomplete", finish: "length" },
+          })
           return
         }
         const folded = await pending
@@ -494,8 +501,9 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["plain", "files", "long anchor", "repeat"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
+  test.each(["plain", "files", "long anchor", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     const requests: any[] = []
+    let segmentFinish = "stop"
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -508,7 +516,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const text = isFinalPass
           ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
           : `Folded chunk digest #${requests.length}: retained CHUNK_ALPHA facts.`
-        return foldResponse(requests.length, text)
+        return foldResponse(requests.length, text, isFinalPass ? "stop" : segmentFinish)
       },
     })
     try {
@@ -546,21 +554,21 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const session = await Session.create({ kind: "assistant", title: "Chunk fold compaction" })
           const original = "先核对<来源>" + "逐条修正🙂".repeat(1300) + "再确认交付"
           const anchor = await persistUser(session.id, mode === "long anchor" ? original : "Long session root task.")
-          for (let i = 1; i <= 14; i++) {
-            const label = i === 1 ? "CHUNK_ALPHA" : i === 14 ? "CHUNK_OMEGA" : `CHUNK_${i}`
-            await persistAssistant(
-              session.id,
-              anchor.info.id,
-              project.path,
-              `${label}: verified step ${i} output payload `.repeat(45),
-            )
+          async function addHistory(parentID: string) {
+            for (let i = 1; i <= 14; i++) {
+              const label = i === 1 ? "CHUNK_ALPHA" : i === 14 ? "CHUNK_OMEGA" : `CHUNK_${i}`
+              await persistAssistant(session.id, parentID, project.path, `${label}: verified step ${i} output payload `.repeat(45))
+            }
           }
+          await addHistory(anchor.info.id)
           const latest = await persistUser(session.id, mode === "repeat" ? original : "Continue from folded checkpoint.")
 
+          let lastControlID = ""
           async function fold() {
             const control = await SessionCompaction.create({
               sessionID: session.id, source: latest.info, auto: true, model: target,
             })
+            lastControlID = control.id
             const outcome = await SessionLoop.TestHooks.executeCompactionControl({
               control,
               sessionID: session.id,
@@ -578,7 +586,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             })
             return summaryID
           }
-          await fold()
+          const originalSummary = await fold()
           // At least 1 streaming chunk-fold call + 1 final checkpoint call.
           expect(requests.length).toBeGreaterThanOrEqual(2)
           expect(requests.map((request) => request.messages[0].content.match(/Audit policy revision \d+\./g)))
@@ -592,6 +600,23 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(finalRequestSerialized).toContain(rules[0]!)
             expect(finalRequestSerialized).toContain(rules.at(-1)!)
             expect(finalRequestSerialized).toContain("instruction file references omitted")
+          }
+          if (mode === "length" || mode === "content_filter") {
+            await addHistory(latest.info.id)
+            segmentFinish = mode
+            const expected = { reason: "incomplete", finish: mode === "length" ? "length" : "content-filter" }
+            await expect(fold()).rejects.toMatchObject({ name: "CompactionSummaryInvalidError", data: expected })
+            expect(SessionControl.get(lastControlID)?.status).toBe("failed")
+            const history = await Session.messages({ sessionID: session.id })
+            const failed = history.findLast(({ info }) => info.role === "assistant" && info.agent === "compaction")!.info
+            expect(failed).toMatchObject({
+              finish: "error", summary: false,
+              error: { name: "CompactionSummaryInvalidError", data: { ...expected, assistantMessageID: failed.id } },
+            })
+            expect((await SessionMemory.read(session.id))?.sourceMessageID).toBe(originalSummary)
+            segmentFinish = "stop"
+            const retry = await fold()
+            expect(await MessageStore.parts(retry)).toContainEqual(expect.objectContaining({ type: "compaction", anchor_id: anchor.info.id }))
           }
           if (mode === "repeat") {
             await persistAssistant(session.id, latest.info.id, project.path, "Additional verified evidence ".repeat(400))

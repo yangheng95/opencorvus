@@ -941,6 +941,8 @@ export interface CollectLLMTextInput {
   policy?: LLMActivityPolicy
   sink?: (event: LLMActivityEvent) => void
   onTextDelta?: (delta: string) => void | Promise<void>
+  /** Last completed step of the consumed attempt, after retries settle. */
+  onFinish?: (reason: string | undefined) => void
   options?: LLMActivityOptions
 }
 
@@ -950,14 +952,15 @@ export interface CollectLLMTextInput {
  * Every retry creates a fresh Provider stream; callers with externally visible
  * delta side effects must select NonReplayableLLMActivityPolicy.
  */
-export function collectLLMText(input: CollectLLMTextInput): Promise<string> {
-  return withLLMActivity(
+export async function collectLLMText(input: CollectLLMTextInput): Promise<string> {
+  const result = await withLLMActivity(
     input.context,
     input.policy ?? DefaultLLMActivityPolicy,
     input.external,
     async (run) => {
       const stream = await input.start(run)
       let text = ""
+      let finish: string | undefined
       for await (const chunk of stream.stream) {
         run.bump("first-byte")
         run.signal.throwIfAborted()
@@ -965,13 +968,16 @@ export function collectLLMText(input: CollectLLMTextInput): Promise<string> {
         if (chunkRequiresReplayProtection(chunk)) run.markReplayUnsafe()
         const heartbeat = chunkHeartbeatKind(chunk)
         if (heartbeat) run.bump(heartbeat)
+        if (chunk.type === "finish-step") finish = typeof chunk.finishReason === "string" ? chunk.finishReason : undefined
         if (chunk.type !== "text-delta" || typeof chunk.text !== "string" || chunk.text.length === 0) continue
         text += chunk.text
         await input.onTextDelta?.(chunk.text)
       }
-      return text
+      return { text, finish }
     },
     input.sink ?? (() => undefined),
     input.options,
   )
+  input.onFinish?.(result.finish)
+  return result.text
 }

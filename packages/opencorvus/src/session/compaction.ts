@@ -684,7 +684,29 @@ export namespace SessionCompaction {
     return largestFit(upper, atSize) ?? atSize(0)
   }
 
+  function summaryError(input: {
+    sessionID: string
+    assistantMessageID: string
+    finish?: string
+    sourceTokens?: number
+    summaryTokens?: number
+  }) {
+    if (!CompactionHandoff.isComplete(input.finish)) {
+      return new Message.CompactionSummaryInvalidError({
+        ...input, reason: "incomplete",
+        message: `Compaction summary ended with ${input.finish ?? "unknown"}. A complete stop is required.`,
+      })
+    }
+    if (input.summaryTokens !== undefined && input.sourceTokens !== undefined && input.summaryTokens >= input.sourceTokens) {
+      return new Message.CompactionSummaryInvalidError({
+        ...input, reason: "not_smaller",
+        message: `Compaction summary did not reduce the replaced history (${input.summaryTokens} >= ${input.sourceTokens} estimated tokens).`,
+      })
+    }
+  }
+
   async function streamChunkFoldSummary(input: {
+    assistantMessageID: string
     user: Message.User
     agentID: string
     agent: ReturnType<typeof sessionRuntimeFromNativeAgent>
@@ -702,6 +724,10 @@ export namespace SessionCompaction {
         model: input.model.id,
       },
       external: input.abort,
+      onFinish(finish) {
+        const error = summaryError({ sessionID: input.sessionID, assistantMessageID: input.assistantMessageID, finish })
+        if (error) throw error
+      },
       start: (run) =>
         LLM.stream({
           activity: { id: run.id, attempt: run.attempt },
@@ -733,6 +759,7 @@ export namespace SessionCompaction {
    * loop, preserving early-turn requirements while respecting cancellation.
    */
   async function foldCompactionChunksBounded(input: {
+    assistantMessageID: string
     chunks: readonly Message.WithParts[][]
     prunedToolText: ReadonlyMap<string, string>
     system: string[]
@@ -1431,24 +1458,10 @@ export namespace SessionCompaction {
             ...(await Message.toModelMessages(hostRetainedUsers, continuationModel)),
           ],
         }).totalTokensEst
-        const reason = !CompactionHandoff.isComplete(assistant.finish)
-          ? "incomplete"
-          : summaryTokens >= sourceTokens
-            ? "not_smaller"
-            : undefined
-        if (reason) {
-          const error = new Message.CompactionSummaryInvalidError({
-            message:
-              reason === "incomplete"
-                ? `Compaction summary ended with ${assistant.finish ?? "unknown"}; a complete stop is required.`
-                : `Compaction summary did not reduce the replaced history (${summaryTokens} >= ${sourceTokens} estimated tokens).`,
-            reason,
-            sessionID: input.sessionID,
-            assistantMessageID: assistant.id,
-            finish: assistant.finish,
-            sourceTokens,
-            summaryTokens,
-          })
+        const error = summaryError({
+          sessionID: input.sessionID, assistantMessageID: assistant.id, finish: assistant.finish, sourceTokens, summaryTokens,
+        })
+        if (error) {
           assistant.summary = false
           assistant.finish = "error"
           assistant.error = error.toObject()
@@ -1570,6 +1583,7 @@ export namespace SessionCompaction {
         let runningDigest: string | undefined
         try {
           runningDigest = await foldCompactionChunksBounded({
+            assistantMessageID: msg.id,
             chunks: chunks.slice(0, -1),
             prunedToolText,
             system: systemPrompt,
