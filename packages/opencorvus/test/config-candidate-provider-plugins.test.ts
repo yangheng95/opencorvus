@@ -6,11 +6,12 @@ import { Config } from "@/config/config"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
+import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "@/project/instance"
 import { Plugin } from "@/plugin"
 import { ModelsDev } from "@/provider/models"
 import { Provider } from "@/provider/provider"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const providerID = "candidate-plugin"
 const globalFile = path.join(Global.Path.config, ConfigPaths.CANONICAL_FILE_NAME)
@@ -220,30 +221,50 @@ test("the project writer can replace a broken current plugin with an explicit em
   expect(actual).toEqual({ plugin: [], name: "Catalog base" })
 })
 
-test("an invalid candidate model reports its typed contract and preserves the current working selection", async () => {
-  await using project = await memoryProject()
+test("an invalid candidate model retains the saved plugin and its live permission events", async () => {
+  await using project = await memoryDirectory()
+  const events = path.join(project.path, "permission-events.txt")
+  async function listener(name: string) {
+    const file = path.join(project.path, name + ".ts")
+    await fs.writeFile(file, `import { appendFile } from "node:fs/promises"
+      export default async () => ({
+        "permission.request": ({toolName}) => appendFile(${JSON.stringify(events)}, "${name} " + toolName + "\\n")
+      })`)
+    return pathToFileURL(file).href
+  }
+  const active = await listener("active")
+  const candidate = await listener("candidate")
   const selected = await plugin(project.path, "next", "Valid next")
-  await projectConfig(project.path, configuration())
+  await projectConfig(project.path, configuration([active]))
   const actual = await Instance.provideProjectIdentity({
     directory: project.path,
     fn: async () => {
+      await Plugin.init()
+      const notify = (toolName: string) => dispatchLifecycleHook({
+        name: "permission.request", projectDir: project.path, input: { sessionID: "ses_candidate", toolName }, output: {},
+      })
+      await notify("read")
       let failure: unknown
       try {
-        await Config.updateProjectPatch({ plugin: [selected], model: `${providerID}/missing` })
+        await Config.updateProjectPatch({ plugin: [candidate, selected], model: `${providerID}/missing` })
       } catch (error) {
         failure = error
       }
       if (!(failure instanceof Provider.ModelNotFoundError)) throw failure ?? new Error("Expected typed model error")
+      await notify("edit")
+      const saved = JSON.parse(await fs.readFile(Config.projectConfigFile(), "utf8"))
       return {
         failure: { name: failure.name, providerID: failure.data.providerID, modelID: failure.data.modelID },
-        saved: (await Config.get()).model,
+        saved: { model: saved.model, plugin: saved.plugin },
+        events: await fs.readFile(events, "utf8"),
         working: (await Provider.getModel(providerID, "base")).name,
       }
     },
   })
   expect(actual).toEqual({
     failure: { name: "ProviderModelNotFoundError", providerID, modelID: "missing" },
-    saved: `${providerID}/base`,
+    saved: { model: `${providerID}/base`, plugin: [active] },
+    events: "active read\nactive edit\n",
     working: "Catalog base",
   })
 })

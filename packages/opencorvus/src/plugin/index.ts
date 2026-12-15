@@ -558,9 +558,8 @@ export namespace Plugin {
     return (await buildPluginModuleArtifact(specifier)).revision
   }
 
-  async function loadState(specifiers: readonly string[]) {
+  async function loadSelection(specifiers: readonly string[]) {
     const profile = resolveRuntimeProfile()
-    const selectedSpecifiers = Object.freeze([...specifiers])
     const hooks: HookEntry[] = []
     const baseInput = {
       credentials,
@@ -677,7 +676,7 @@ export namespace Plugin {
       await loadPluginModule(plugin)
     }
 
-    const plugins = profile.features.jsPlugins ? selectedSpecifiers : ([] as const)
+    const plugins = profile.features.jsPlugins ? specifiers : ([] as const)
     if (plugins.length) await Config.waitForDependencies()
 
     for (let plugin of plugins) {
@@ -694,6 +693,13 @@ export namespace Plugin {
       await loadPluginSpecifier(plugin)
     }
 
+    return { hooks, profile, pluginInput }
+  }
+
+  // Only the live Instance owns services and the directory's lifecycle dispatcher.
+  async function loadState(specifiers: readonly string[]) {
+    const selectedSpecifiers = Object.freeze([...specifiers])
+    const { hooks, profile, pluginInput } = await loadSelection(selectedSpecifiers)
     const host = ExtensionHost.create({ profile })
     for (let index = 0; index < hooks.length; index++) {
       const entry = hooks[index]!
@@ -1061,10 +1067,10 @@ export namespace Plugin {
   export async function list(specifiers?: readonly string[]) {
     const selected = specifiers === undefined ? undefined : [...specifiers]
     if (selected && !sameSpecifiers(selected, (await Config.get()).plugin ?? [])) {
-      return (await loadState(selected)).hooks.map((entry) => entry.hook)
+      return (await loadSelection(selected)).hooks.map((entry) => entry.hook)
     }
     const current = await state()
-    const loaded = selected && !sameSpecifiers(selected, current.specifiers) ? await loadState(selected) : current
+    const loaded = selected && !sameSpecifiers(selected, current.specifiers) ? await loadSelection(selected) : current
     return loaded.hooks.map((entry) => entry.hook)
   }
 

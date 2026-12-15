@@ -175,14 +175,16 @@ Locator schemas and serialization rules remain owned by the public catalog.
 - installed plugin 是显式信任的进程内可执行扩展，不是 sandbox，并遵循严格失败契约。安装、加载、config 与 service 注册失败会终止项目启动；其他 hook 失败会终止触发它的 LLM、命令、工具或事件操作，不会继续消费未修改或部分修改的结果
 
 One plugin loader owns both the current Instance hooks and an explicit candidate's
-ordered specifier selection. `Plugin.list()` reads the current Instance;
+ordered specifier selection. `Plugin.list()` reads the current Instance.
 `Plugin.list(specifiers)` reads that exact selection, including an empty array.
 An existing hook closure is reused only when the selected and actually loaded
 specifiers agree. Candidate hook construction uses the same module artifacts,
-manifest resources, dependency installation and host process capability; it does
-not publish runtime state or invoke service/config/Bus activation. Loaded module
-state retains its actual specifier input, which also supplies its materialization
-revision rather than a later read of mutable configuration.
+manifest resources, dependency installation and host process capability.
+Only the live Instance mounts the ExtensionHost, binds the directory lifecycle
+dispatcher and activates services, configuration hooks and Bus subscriptions.
+Permission and session events keep their live owner during candidate validation
+and after a rejected write. Loaded module state retains the specifiers used
+at load time and uses them to compute its materialization revision.
 
 Plugin activation uses one Instance-scoped initialization Promise. The config
 hooks, service declarations and event subscription are shared by explicit file
