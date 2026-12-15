@@ -34,7 +34,6 @@ import { PermissionExecutionResultTable, PermissionLedgerTable, PermissionPolicy
 import { durableExecutionResult, resultFromDurable } from "./execution-result"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { SessionEventLog } from "@/session/event-log"
-import { SessionWakeHub } from "@/session/wake-hub"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { Sandbox, type SandboxBackendInfo } from "@/sandbox"
 import {
@@ -203,7 +202,7 @@ export namespace PermissionAuthority {
           stopPeer = undefined
           return
         }
-        stopPeer ??= SessionWakeHub.subscribeExternalDatabase(() => {
+        stopPeer ??= SessionEventLog.subscribeExternalDatabaseWake(() => {
           if (!waiters.size) return
           try {
             // A peer commit is only a wake signal. Each caller still reads
