@@ -1,4 +1,5 @@
 import { NamedError } from "@opencorvus-ai/util/error"
+import { parse as parseMarkdown, postprocess, preprocess } from "micromark"
 import { z } from "zod"
 import { Filesystem } from "../util/filesystem"
 import { parseFrontmatter, stringifyFrontmatter } from "../util/frontmatter"
@@ -6,69 +7,21 @@ import { parseFrontmatter, stringifyFrontmatter } from "../util/frontmatter"
 export namespace ConfigMarkdown {
   export const FILE_REGEX = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
 
-  type Range = readonly [start: number, end: number]
-
-  function isInsideRange(ranges: Range[], index: number) {
-    return ranges.some(([start, end]) => index >= start && index < end)
-  }
-
-  function fencedCodeRanges(template: string): Range[] {
-    const ranges: Range[] = []
-    let offset = 0
-    let fence: { start: number; marker: "`" | "~"; length: number } | undefined
-    while (offset < template.length) {
-      const newline = template.indexOf("\n", offset)
-      const end = newline === -1 ? template.length : newline + 1
-      const line = template.slice(offset, end)
-      if (!fence) {
-        const open = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(line)
-        if (open) {
-          fence = {
-            start: offset,
-            marker: open[1][0] as "`" | "~",
-            length: open[1].length,
-          }
-        }
-      } else {
-        const escaped = fence.marker === "`" ? "`" : "~"
-        const close = new RegExp(`^[ \\t]{0,3}${escaped}{${fence.length},}(?:[ \\t]*\\r?\\n?|$)`)
-        if (close.test(line)) {
-          ranges.push([fence.start, end])
-          fence = undefined
-        }
-      }
-      offset = end
-    }
-    if (fence) ranges.push([fence.start, template.length])
-    return ranges
-  }
-
-  function inlineCodeRanges(template: string, fenced: Range[]): Range[] {
-    const ranges: Range[] = []
-    const marker = /`+/g
-    let open: RegExpExecArray | null
-    while ((open = marker.exec(template))) {
-      if (isInsideRange(fenced, open.index)) continue
-      let close: RegExpExecArray | null
-      while ((close = marker.exec(template))) {
-        if (isInsideRange(fenced, close.index)) continue
-        if (close[0].length !== open[0].length) continue
-        ranges.push([open.index, close.index + close[0].length])
-        break
-      }
-    }
-    return ranges
-  }
-
-  function markdownCodeRanges(template: string): Range[] {
-    const fenced = fencedCodeRanges(template)
-    return [...fenced, ...inlineCodeRanges(template, fenced)]
-  }
-
   export function files(template: string) {
-    const codeRanges = markdownCodeRanges(template)
-    return Array.from(template.matchAll(FILE_REGEX)).filter((match) => {
-      return match.index === undefined || !isInsideRange(codeRanges, match.index)
+    const references = Array.from(template.matchAll(FILE_REGEX)).filter(match => match[1])
+    if (!references.length) return references
+
+    // Keep matches in the original template. Micromark skips a leading BOM
+    // before it measures offsets, but preserves the width of line endings.
+    const bom = template.charCodeAt(0) === 0xfeff ? 1 : 0
+    const code = postprocess(parseMarkdown().document().write(preprocess()(template, undefined, true)))
+      .filter(([event, token]) => event === "enter" &&
+        (token.type === "codeText" || token.type === "codeFenced" || token.type === "codeIndented"))
+    let cursor = 0
+    return references.filter(match => {
+      const offset = match.index - bom
+      while (cursor < code.length && code[cursor]![1].end.offset <= offset) cursor++
+      return cursor === code.length || offset < code[cursor]![1].start.offset
     })
   }
 

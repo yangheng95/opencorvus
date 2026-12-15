@@ -8,6 +8,7 @@ import { tool } from "ai"
 import z from "zod"
 import { RUNTIME_CONTEXT_METADATA_KEY, RuntimeContextMetadataSchema } from "@opencorvus-ai/transport-protocol"
 import { Config } from "@/config/config"
+import { ConfigMarkdown } from "@/config/markdown"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { shellCommandAnalysis } from "@/permission/shell-scope"
@@ -239,6 +240,23 @@ describe("Harness Logic Coherence and Subtraction", () => {
     }
   }, 30_000)
 
+  test("Markdown file declarations keep original positions around real code spans and incomplete prose", () => {
+    const text = [
+      "\uFEFF🌿 @first.md and `` example ` @sample.md `` then @second.md",
+      "",
+      "> ~~~ts", "> @quoted.md", "> ~~~",
+      "",
+      "    @indented.md",
+      "",
+      "~~~md", "~~~more", "@still-code.md", "~~~~",
+      "",
+      "A lone @ and an unmatched ` marker before @guide.md",
+    ].join("\r\n")
+    const expected = ["first.md", "second.md", "guide.md"]
+    expect(ConfigMarkdown.files(text).map(match => [match[1], match.index]))
+      .toEqual(expected.map(name => [name, text.indexOf("@" + name)]))
+  })
+
   test("Pillar 3 & E2E: HarnessOpSchema enforces honest user_turn fields and SessionHarnessDriver wait:false streams a real multi-step tool turn end-to-end", async () => {
     const rejectedDeadSystem = HarnessOpSchema.safeParse({
       type: "user_turn",
@@ -260,7 +278,11 @@ describe("Harness Logic Coherence and Subtraction", () => {
     const subdirAgentsPath = path.join(subdir, "AGENTS.md")
     const targetFilePath = path.join(subdir, "notes.txt")
     const guidePath = path.join(subdir, "guide.md")
-    await fs.writeFile(subdirAgentsPath, "# Feature A\nSUBDIR_SENTINEL_RULE: Always check feature-a invariants.\n@guide.md\n")
+    await fs.writeFile(subdirAgentsPath, [
+      "# Feature A", "SUBDIR_SENTINEL_RULE: Always check feature-a invariants.",
+      "~~~md", "~~~example", "@sample.md", "~~~", "One unmatched ` before @guide.md", "",
+    ].join("\n"))
+    await fs.writeFile(path.join(subdir, "sample.md"), "Example text only.\n")
     await fs.writeFile(guidePath, "Verify the input totals before reporting.\n")
     await fs.writeFile(targetFilePath, "feature-a payload line 1\n")
 
