@@ -5,7 +5,6 @@ import z from "zod"
 import { tool, type ModelMessage } from "ai"
 import { Config } from "@/config/config"
 import { ContextBudget } from "@/session/context-budget"
-import { DeclarativeHooks } from "@/hooks"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
@@ -32,7 +31,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { resolveOccurrenceHarnessGrants } from "@/session/conversation-turn-adapter"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
@@ -77,7 +76,6 @@ async function trustProjectHooks(projectDir: string) {
 
 afterEach(async () => {
   await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  DeclarativeHooks.clearCache()
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
@@ -401,8 +399,8 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
     })
   })
 
-  test("P0-2: Stop hook block triggers visible author=hook continuation turn with stop_hook_active and enforces 8-block safety cap", async () => {
-    await using project = await memoryProject("p0-stop-hook-continuation")
+  test("P0-2: Stop hook block triggers visible author=hook continuation turn with stop_hook_active", async () => {
+    await using project = await memoryDirectory()
     const hooksDir = path.join(project.path, ".opencorvus")
     await mkdir(hooksDir, { recursive: true })
     const logPath = path.join(project.path, "stop-hook-payloads.jsonl")
@@ -495,8 +493,14 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         }
       },
     })
+  }, 30_000)
 
-    // Verify 8-block infinite-loop cap settles cleanly on the 9th turn
+  test("P0-2: Stop hook settles on the ninth turn after eight blocks", async () => {
+    await using project = await memoryDirectory()
+    const hooksDir = path.join(project.path, ".opencorvus")
+    await mkdir(hooksDir, { recursive: true })
+    const testModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
+    await trustProjectHooks(project.path)
     await writeFile(
       path.join(hooksDir, "hooks.json"),
       JSON.stringify({
@@ -510,7 +514,6 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         },
       }),
     )
-    DeclarativeHooks.clearCache()
 
     await Instance.provide({
       directory: project.path,

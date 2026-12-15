@@ -1,5 +1,4 @@
 import { lookup as dnsLookup } from "node:dns/promises"
-import { readFile, stat } from "node:fs/promises"
 import net from "node:net"
 import path from "node:path"
 import z from "zod"
@@ -119,44 +118,11 @@ class DeclarativeHookBlockedError extends Error {
   }
 }
 
-type CachedFile = {
-  mtimeMs: number
-  size: number
-  config: DeclarativeHooksConfig
-}
-
-const MAX_FILE_CACHE_ENTRIES = 128
-const fileCache = new Map<string, CachedFile | null>()
-
-function setFileCache(filePath: string, value: CachedFile | null): void {
-  if (fileCache.has(filePath)) fileCache.delete(filePath)
-  fileCache.set(filePath, value)
-  while (fileCache.size > MAX_FILE_CACHE_ENTRIES) {
-    const oldest = fileCache.keys().next().value
-    if (oldest === undefined) break
-    fileCache.delete(oldest)
-  }
-}
-
 async function readHooksFile(filePath: string): Promise<DeclarativeHooksConfig | undefined> {
-  let info: { mtimeMs: number; size: number }
   try {
-    info = await stat(filePath)
-  } catch {
-    setFileCache(filePath, null)
-    return undefined
-  }
-  const cached = fileCache.get(filePath)
-  if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) {
-    setFileCache(filePath, cached)
-    return cached.config
-  }
-  try {
-    const raw = await readFile(filePath, "utf8")
-    const parsed = DeclarativeHooksFileSchema.parse(JSON.parse(raw))
-    setFileCache(filePath, { mtimeMs: info.mtimeMs, size: info.size, config: parsed })
-    return parsed
+    return DeclarativeHooksFileSchema.parse(await Filesystem.readJson<unknown>(filePath))
   } catch (error) {
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return
     log.warn("failed to parse declarative hooks file", {
       filePath,
       error: error instanceof Error ? error.message : String(error),
@@ -986,5 +952,4 @@ export const DeclarativeHooks = {
   executeHookCommand,
   executeHttpHook,
   dispatchPluginLifecycle,
-  clearCache: () => fileCache.clear(),
 }

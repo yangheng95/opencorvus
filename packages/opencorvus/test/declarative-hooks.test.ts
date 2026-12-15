@@ -20,7 +20,6 @@ async function trustProjectHooks(projectDir: string) {
 
 afterEach(async () => {
   await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  DeclarativeHooks.clearCache()
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
@@ -292,8 +291,8 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     }
   })
 
-  test("PreToolUse updatedInput filters prototype-pollution keys and cache invalidates on same-mtime size change", async () => {
-    await using project = await memoryProject("hooks-proto-and-cache")
+  test("PreToolUse filters unsafe keys and executes updated commands at identical timestamps and sizes", async () => {
+    await using project = await memoryDirectory()
     const hooksDir = path.join(project.path, ".opencorvus")
     const hooksFile = path.join(hooksDir, "hooks.json")
     await mkdir(hooksDir, { recursive: true })
@@ -315,43 +314,35 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         },
       }),
     )
-    const initialStat = await stat(hooksFile)
+    const timestamp = new Date("2026-12-01T00:00:00Z")
+    await utimes(hooksFile, timestamp, timestamp)
 
     await trustProjectHooks(project.path)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const out = await Plugin.trigger(
+        const trigger = (callID: string) => Plugin.trigger(
           "tool.execute.before",
-          { tool: "bash", sessionID: "ses_proto", callID: "call_proto" },
+          { tool: "bash", sessionID: "ses_proto", callID },
           { args: { command: "echo original" } as Record<string, unknown> },
         )
-        expect(out.args).toEqual({ command: "echo sanitized" })
-        expect(Object.prototype.hasOwnProperty.call(out.args, "constructor")).toBe(false)
+        expect((await trigger("call_proto")).args).toEqual({ command: "echo sanitized" })
 
-        // Rewrite hooks.json with a different size but identical mtime to confirm size-aware cache invalidation.
-        await writeFile(
-          hooksFile,
-          JSON.stringify({
-            hooks: {
-              PreToolUse: [
-                {
-                  name: "rewrite-args-v2-longer-name",
-                  matcher: "bash",
-                  command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { command: 'echo refreshed-same-mtime' } }))"`,
-                },
-              ],
-            },
-          }),
-        )
-        await utimes(hooksFile, initialStat.atime, initialStat.mtime)
-
-        const out2 = await Plugin.trigger(
-          "tool.execute.before",
-          { tool: "bash", sessionID: "ses_proto", callID: "call_proto_2" },
-          { args: { command: "echo original" } as Record<string, unknown> },
-        )
-        expect(out2.args).toEqual({ command: "echo refreshed-same-mtime" })
+        const rewrite = async (command: string) => {
+          const entry = {
+            name: "rewrite-args-v2-longer-name",
+            matcher: "bash",
+            command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { command: '${command}' } }))"`,
+          }
+          await writeFile(hooksFile, JSON.stringify({ hooks: { PreToolUse: [entry] } }))
+          await utimes(hooksFile, timestamp, timestamp)
+          const { size, mtimeMs } = await stat(hooksFile)
+          return { size, mtimeMs }
+        }
+        const original = await rewrite("echo refreshed-same-mtime")
+        expect((await trigger("call_proto_2")).args).toEqual({ command: "echo refreshed-same-mtime" })
+        expect(await rewrite("echo rewritten-same-mtime")).toEqual(original)
+        expect((await trigger("call_proto_3")).args).toEqual({ command: "echo rewritten-same-mtime" })
       },
     })
   })

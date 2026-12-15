@@ -3,7 +3,6 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
-import { DeclarativeHooks } from "@/hooks"
 import { Identifier } from "@/id/id"
 import { Plugin } from "@/plugin"
 import { InstanceBootstrap } from "@/project/bootstrap"
@@ -40,7 +39,6 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
 afterEach(async () => {
-  DeclarativeHooks.clearCache()
   await PersistentShellRegistry.disposeAll("test cleanup")
   await resetMemoryDatabase()
 })

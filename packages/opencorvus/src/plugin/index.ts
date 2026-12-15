@@ -828,10 +828,7 @@ export namespace Plugin {
           const unregisterDispatcher = registerExtensionHostHookDispatcher(Instance.directory, async (hookInput) => {
             await host.triggerHook(hookInput.name, hookInput.input, hookInput.output)
           })
-          ctx.onDispose(() => {
-            unregisterDispatcher()
-            DeclarativeHooks.clearCache()
-          })
+          ctx.onDispose(unregisterDispatcher)
         },
       })
     }

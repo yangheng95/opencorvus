@@ -21,7 +21,6 @@ import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/m
 
 afterEach(async () => {
   await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  DeclarativeHooks.clearCache()
   await PersistentShellRegistry.disposeAll("round3 test cleanup").catch(() => undefined)
   await Instance.disposeAll()
   await resetMemoryDatabase()

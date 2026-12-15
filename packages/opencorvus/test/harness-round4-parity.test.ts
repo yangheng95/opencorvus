@@ -33,7 +33,6 @@ import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
-  DeclarativeHooks.clearCache()
   await LspManager.disposeAll()
   await Instance.disposeAll()
   await resetMemoryDatabase()

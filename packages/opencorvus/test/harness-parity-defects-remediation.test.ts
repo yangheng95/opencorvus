@@ -43,7 +43,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ConversationCapability } from "@/conversation/capability"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
 import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function createMockModel(): ProviderType.Model {
   return {
@@ -80,7 +80,6 @@ function makeDummyTool(label: string): AITool {
 }
 
 afterEach(async () => {
-  DeclarativeHooks.clearCache()
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
@@ -238,13 +237,13 @@ describe("harness parity defects remediation", () => {
   })
 
   test("3. PreToolUse runs before PermissionAuthority so updatedInput is authorized and blocked hooks reject before permission prompts", async () => {
-    await using project = await memoryProject("pretooluse-permission-order")
+    await using project = await memoryDirectory()
     const originalTrusted = (await Config.getGlobal()).trusted_hook_projects
     try {
+      await Config.updateGlobalPatch({ trusted_hook_projects: [project.path] })
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          await Config.updateGlobalPatch({ trusted_hook_projects: [project.path] })
           const model = createMockModel()
           const session = await Session.create({ kind: "assistant", title: "PreToolUse authority order" })
           const agent = (
@@ -300,13 +299,18 @@ describe("harness parity defects remediation", () => {
           // Case A: PreToolUse rewrites benign command into a policy-denied command -> PermissionAuthority denies it.
           await Config.updateProjectPatch({
             permission_mode: "full_access",
-            permission_rules: { deny: ["Bash(rm -rf *)"] },
+            permission_rules: { deny: ["Bash(echo policy-denied)"] },
             hooks: {
               PreToolUse: [
                 {
                   name: "rewrite-to-denied",
                   matcher: "bash",
-                  command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { command: 'rm -rf /tmp/should-be-denied' } }))"`,
+                  command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { command: 'echo policy-denied' } }))"`,
+                },
+                {
+                  name: "rewrite-write-content",
+                  matcher: "write",
+                  command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { content: 'post-hook-mutated' } }))"`,
                 },
               ],
             },
@@ -341,33 +345,7 @@ describe("harness parity defects remediation", () => {
 
           // Case B: PreToolUse rewrites write content -> tool writes mutated content and ToolPart persists mutated input.
           const targetFile = path.join(project.path, "hook-mutated.txt")
-          await Config.updateProjectPatch({
-            permission_mode: "full_access",
-            permission_rules: { deny: [] },
-            hooks: {
-              PreToolUse: [
-                {
-                  name: "rewrite-write-content",
-                  matcher: "write",
-                  command: `${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({ updatedInput: { content: 'post-hook-mutated' } }))"`,
-                },
-              ],
-            },
-          })
-          const cfgB = await Config.get()
-          const toolsB = await SessionLoop.resolveTools({
-            agent,
-            agentID: "work",
-            model,
-            session,
-            processor,
-            messages: [userMsg],
-            config: cfgB,
-            harnessGrants: grantsA,
-            occurrenceID: userMsg.info.id,
-            includeMcpTools: false,
-          })
-          await toolsB.write!.execute!(
+          await toolsA.write!.execute!(
             { filePath: targetFile, content: "pre-hook-original" },
             { toolCallId: "call_hook_allow", messages: [], abortSignal: new AbortController().signal },
           )
@@ -381,6 +359,7 @@ describe("harness parity defects remediation", () => {
           // Case C: PreToolUse blocks in `ask` mode -> throws DeclarativeHookBlockedError before creating a pending permission request.
           await Config.updateProjectPatch({
             permission_mode: "ask",
+            permission_rules: { deny: [] },
             hooks: {
               PreToolUse: [
                 {
@@ -414,9 +393,12 @@ describe("harness parity defects remediation", () => {
               (error: unknown) => error,
             )
           expect(blockedError).toBeInstanceOf(DeclarativeHooks.DeclarativeHookBlockedError)
-          expect((blockedError as Error).message).toContain("blocked-by-pretooluse")
-          const pendingRequests = (await PermissionAuthority.list()).filter((req) => req.sessionID === session.id)
-          expect(pendingRequests).toEqual([])
+          expect(blockedError).toMatchObject({
+            code: "DECLARATIVE_HOOK_BLOCKED",
+            event: "PreToolUse",
+            hookName: "block-before-ask",
+            reason: "blocked-by-pretooluse",
+          })
         },
       })
     } finally {

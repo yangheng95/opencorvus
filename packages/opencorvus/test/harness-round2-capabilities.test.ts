@@ -16,7 +16,6 @@ import { snapshotStep } from "./fixture/snapshot-step"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
-  DeclarativeHooks.clearCache()
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
