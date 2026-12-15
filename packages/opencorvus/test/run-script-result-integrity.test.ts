@@ -15,15 +15,12 @@ import { ReadTool } from "@/tool/read"
 import { describeUnboundScriptTool, RunScriptTool } from "@/tool/run-script"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 async function inProject(check: (tool: Awaited<ReturnType<typeof RunScriptTool.init>>, ctx: Tool.Context) => Promise<void>) {
-  await using project = await memoryProject("ptc-result-integrity")
+  await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {
     const session = await Session.create({ kind: "assistant", title: "Real worker result integrity" })
     await check(await RunScriptTool.init(), {

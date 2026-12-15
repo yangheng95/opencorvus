@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import { Instance } from "../../src/project/instance"
 import { Database } from "../../src/storage/db"
+import { defer } from "../../src/util/defer"
 import { declareNativeTaskProcessDeployment } from "../../src/runtime/task-process-deployment"
 import { copyFixtureGit, runFixtureGit } from "./fixture"
 
@@ -18,13 +19,21 @@ function settleMemoryInstances() {
 async function retireMemoryInstances() {
   const { Bus } = await import("../../src/bus")
   const { RuntimeExecutionSettlement } = await import("../../src/runtime/execution-settlement")
+  // Publication retries must run after both admission owners have been released.
+  let resume: (() => Promise<void>) | undefined
+  await using recovery = defer(async () => { await resume?.() })
   using execution = RuntimeExecutionSettlement.acquireSettlementGate()
   execution.closeAdmission(["protocol_publication"])
   using publications = Bus.acquireProcessSettlementGate()
-  execution.requestCancellation(["protocol_publication"], new Error("Memory fixture runtime is being retired"))
-  await execution.waitForIdle(["protocol_publication"], 60_000)
-  await Instance.disposeAll()
-  await execution.waitForIdle(["protocol_publication"], 60_000)
+  try {
+    execution.requestCancellation(["protocol_publication"], new Error("Memory fixture runtime is being retired"))
+    await execution.waitForIdle(["protocol_publication"], 60_000)
+    await Instance.disposeAll()
+    await execution.waitForIdle(["protocol_publication"], 60_000)
+  } catch (error) {
+    resume = publications.rollback()
+    throw error
+  }
   publications.commit()
   execution.commit()
 }

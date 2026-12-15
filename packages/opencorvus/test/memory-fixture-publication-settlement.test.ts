@@ -13,6 +13,29 @@ const Source = BusEvent.define("test.memory-fixture.publication", z.object({ val
 
 afterEach(resetMemoryDatabase)
 
+test("a failed retirement reopens admission and delivers its captured publication before retry", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    let ready = false
+    const delivered: string[] = []
+    Bus.subscribe(Source, ({ properties }) => {
+      if (!ready) throw new Error("Subscriber still starting")
+      delivered.push(properties.value)
+    }, { durableID: "test.memory-fixture.rollback", effect: "idempotent_by_occurrence" })
+    const pending = Bus.publishOwned(Source, { value: "captured" })
+    await expect(pending.retry()).rejects.toThrow(`Durable Bus publication failed for ${Source.type}`)
+    const row = Database.use((db) => db.select().from(BusPublicationOutboxTable)
+      .where(eq(BusPublicationOutboxTable.occurrence_id, pending.occurrenceID)).get())
+    expect(row).toMatchObject({ project_id: Instance.project.id, properties: { value: "captured" } })
+
+    ready = true
+    await expect(resetMemoryDatabase()).rejects.toThrow("Cannot dispose all instances from within an active instance callback")
+    expect(delivered).toEqual(["captured"])
+    await Bus.publishOwned(Source, { value: "next" }).retry()
+    expect(delivered).toEqual(["captured", "next"])
+  } })
+}, 60_000)
+
 test("simultaneous project retirements and database reset release both directories and admit new publications", async () => {
   {
     using owner = RuntimeExecutionSettlement.acquireSettlementGate()
