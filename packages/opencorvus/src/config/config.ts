@@ -2069,7 +2069,7 @@ export namespace Config {
   }
 
   let globalState: Promise<{ config: Info; revision: SourceRevision }> | undefined
-  let globalConfigLoaded = false
+  // A foreground read can refresh the cache while the preceding event is still being delivered.
   let globalObservedRevision: SourceRevision | undefined
   let pendingGlobalSettlementEvent = false
 
@@ -2216,11 +2216,9 @@ export namespace Config {
 
   async function observeGlobalPeerState(): Promise<void> {
     await withConfigGenerationRead(async () => {
-      if (!globalConfigLoaded) return
-      const cached = await globalState
-      const observed = cached?.revision ?? globalObservedRevision
-      if (!observed || (await sourceRevisionsAreCurrent([observed]))) return
+      if (!globalObservedRevision) return
       const current = await currentGlobalState()
+      if (isDeepStrictEqual(current.revision, globalObservedRevision)) return
       globalObservedRevision = current.revision
       pendingGlobalSettlementEvent = true
     })
@@ -2520,7 +2518,7 @@ export namespace Config {
     peerConvergenceMonitor = setInterval(() => {
       if (
         loadedProjectConfigs.size === 0 &&
-        !globalConfigLoaded &&
+        !globalObservedRevision &&
         !pendingGlobalSettlementEvent &&
         pendingPeerTransitions.size === 0 &&
         queuedPeerTargets.size === 0 &&
@@ -2570,8 +2568,7 @@ export namespace Config {
   export async function getGlobal() {
     return withConfigGenerationRead(async () => {
       const current = await currentGlobalState()
-      globalConfigLoaded = true
-      globalObservedRevision = current.revision
+      globalObservedRevision ??= current.revision
       ensurePeerConvergenceMonitor()
       return current.config
     })
@@ -3139,10 +3136,7 @@ export namespace Config {
     await TestHooks.beforeGlobalPersist?.()
     await SkillReadDiagnostics.phase("config.global.persist", persist)
     global.reset()
-    if (globalConfigLoaded) {
-      const current = await currentGlobalState()
-      globalObservedRevision = current.revision
-    }
+    if (globalObservedRevision) globalObservedRevision = (await currentGlobalState()).revision
     await SkillReadDiagnostics.phase("config.global.reset", async () => {
       await resetAllProjectStates()
       const { Skill } = await import("@/skill/skill")

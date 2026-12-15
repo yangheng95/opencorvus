@@ -310,7 +310,9 @@ SkillManager 直接使用该引用，不维护另一份 owner 寿命、锁或状
 reset 只失效 cache，不丢失仍活跃 reader 的观察资格，Instance 释放才移除资格。monitor 的 interval 使用
 `unref()`，它可以在已有 backend 生命周期中推进收敛，但不能成为短命 CLI/worker 的进程 owner。只加载过
 global config、尚无 Project state 的 backend 也会比较 global revision，并在 peer commit 后发布原有
-`global.disposed`。global writer 可以为已注册 Project 使用 identity lease 做 runtime settlement，但只对
+`global.disposed`。首次订阅和本进程提交建立观察基准。后续前台读取只刷新缓存，监视器与上次
+观察的来源代次比较。即使订阅者在前一事件交付过程中读到下一次变更，后者仍会触发通知。
+global writer 可以为已注册 Project 使用 identity lease 做 runtime settlement，但只对
 此前已加载且仍活跃的 Project rewarm Config state，不能让 inactive Project 泄漏新的 cache owner。
 工作记录流转发 `global.disposed` 的事件身份，未选项目的面板沿唯一 `/global/config` 读取当前配置。
 已选项目继续通过各自的项目配置变更读回有效配置。
