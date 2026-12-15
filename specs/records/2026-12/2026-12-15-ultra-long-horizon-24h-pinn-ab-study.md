@@ -419,6 +419,17 @@
 | **科研工程实质进展** | **第 2 组纯二阶 `convection-lbfgs-s345-lrnone`（`41,000` 步）完训落盘并发布快照**（累计 **`2 / 28` 组完成**，`track_a_npz_count = 5`、`published_snapshots_count = 29`）；**第 3 组 `convection-hybrid-s345-lr1e-04` 已推进至 `8,306 / 41,000` 步（`20.3%`）** | **第 5 组纯二阶 `reaction-lbfgs-s345-lrnone`（`41,000` 步）完训落盘并通过纯 NumPy 机器精度独立审计（最大偏差 `1.39e-16 < 1e-10`！累计 `5 / 28` 组完成，`track_a_npz_count = 12`）**；**第 6 组 `reaction-hybrid-s345-lr1e-03` 已推进 `4,120` 步** |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t660m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t660m-arm-b.png` 实时捕捉到第 5 组 `1.39e-16` 审计通过汇报与第 6 组流式核查（`213 turns 621 steps · openai/gpt-6.2-sol · ~58.7K`） |
 
+#### T+690m（11.5 小时）巡检（2026-12-16 04:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储健康** | `127.0.0.1:15124`（`PID 24072`）RSS `1,925.84 MB`；SQLite `258.54 MB`（WAL 连续 10.0 小时恒定 `33.59 MB`）；GPU `52%` / 显存 `4,464 MiB`（余 `27,727 MiB`） / `45°C` / `133.71 W` | 同左（双臂合计词元达 `212.02M`，持续零新增错误） |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`；独立审验专家 `ses_h0nSRx01jWfymJNwaX7t` 在不中断 GPU 训练的同时并行完成第 2 组 CPU 审验并发布第 `30` 个不可变快照） | `active`（`turnsAccepted = 212`，30 分钟 8 轮监督仅耗 `1.25M` 词元，活跃窗口 `~73.4K`） |
+| **会话与轮次数** | `11` 个会话 / `681` 助手轮 / `897` 成功工具调用（零新增失败） | `7` 个会话 / `733` 助手轮 / `970` 成功工具调用（零新增失败） |
+| **累计词元与 KV Cache** | `126.53M` 总词元，跨越 `5` 次压缩保持 **`95.26%` KV Cache 命中率** | `85.49M` 总词元，跨越 `2` 次压缩保持 **`98.71%` KV Cache 命中率** |
+| **科研工程实质进展** | 前 `2` 组 `41,000` 步完训并完成独立审验；**第 3 组 `convection-hybrid-s345-lr1e-04` 已跨越 `11,000` 步切换点保存 `switch.npz` 并推进至 `14,990 / 41,000` 步（`36.6%`）**（`track_a_npz_count = 6`、`published_snapshots_count = 30`、`published_snapshot_npz_count = 12`） | 前 `5` 组 `41,000` 步完训并通过独立审计；**第 6 组 `reaction-hybrid-s345-lr1e-03` 已跨越 `11,000` 步切换点保存 `switch.npz` 并推进至 `17,973 / 41,000` 步（`43.8%`，`11,000` Adam + `6,973` L-BFGS）**（`track_a_npz_count = 13`） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t690m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t690m-arm-b.png` 清晰呈现 `11,000 Adam and 6,153 L-BFGS` 阶段切换审计汇报与 `221 turns 640 steps · openai/gpt-6.2-sol · ~73.4K` 状态栏 |
+
 
 
 
