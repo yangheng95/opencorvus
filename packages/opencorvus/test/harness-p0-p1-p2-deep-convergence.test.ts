@@ -56,7 +56,6 @@ import { Tool } from "@/tool/tool"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
 import {
   BUILTIN_TOOL_MANIFEST,
-  MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS,
   MANIFEST_OBSERVATION_ONLY_BUILTINS,
 } from "@/tool/tool-manifest"
 import { preparedCycle } from "./fixture/prepared-request-adapter"
@@ -387,13 +386,13 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     })
   }, 30_000)
 
-  test("P1-2: declarative BUILTIN_TOOL_MANIFEST covers every GlobalToolID and aligns permission, micro-compaction, and PTC derivations", () => {
+  test("P1-2: declarative BUILTIN_TOOL_MANIFEST covers every GlobalToolID and aligns permission and script access", () => {
     for (const id of GLOBAL_TOOL_IDS) {
       const entry = BUILTIN_TOOL_MANIFEST[id]
       expect(entry).toBeDefined()
       expect(typeof entry.observationOnly).toBe("boolean")
       expect(typeof entry.workspaceReadOnly).toBe("boolean")
-      expect(typeof entry.microCompactionProtected).toBe("boolean")
+      expect(["none", "readonly", "mutation_only", "dual"]).toContain(entry.ptcAccess)
     }
 
     // Permission workspace-read-only and serialization helpers match manifest directly.
@@ -404,7 +403,6 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     expect(isWorkspaceSerializedBuiltin("edit", {})).toBe(true)
     expect(isWorkspaceSerializedBuiltin("glob", {})).toBe(false)
 
-    expect(MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS.has("skill")).toBe(true)
     expect(BUILTIN_TOOL_MANIFEST.read.ptcAccess).toBe("readonly")
     expect(BUILTIN_TOOL_MANIFEST.edit.ptcAccess).toBe("mutation_only")
     expect(BUILTIN_TOOL_MANIFEST.memory.ptcAccess).toBe("dual")

@@ -18,9 +18,8 @@ export type ToolPtcAccess = "none" | "readonly" | "mutation_only" | "dual"
 /**
  * Single declarative source of truth for built-in tool metadata across
  * permission classification, workspace read-only/serialization semantics,
- * observation micro-compaction protection, and Programmatic Tool Calling (PTC)
- * exposure. Pure-data leaf module — zero runtime dependencies on session,
- * permission, storage, or agent layers.
+ * and Programmatic Tool Calling (PTC) exposure. Keep this module independent
+ * of the session, permission, storage, and agent layers.
  */
 export type BuiltinToolManifestEntry = Readonly<{
   /** True when the tool requires no default permission prompt unless dynamic arguments elevate it. */
@@ -36,14 +35,11 @@ export type BuiltinToolManifestEntry = Readonly<{
    * `ToolTurnExecutionCoordinator` (defaults to `effectClass === "write_local" || effectClass === "process"`).
    */
   workspaceSerialized?: boolean
-  /** True when completed tool output holds durable state/SOP/control semantics and must never be micro-compacted. */
-  microCompactionProtected: boolean
   /** Programmatic Tool Calling (`run_script`) bridge access level. */
   ptcAccess: ToolPtcAccess
 }>
 
 const PANEL_DESTRUCTIVE_TOOL_IDS = new Set<string>(["panel_cancel_task", "panel_delete_session"])
-const PANEL_MICRO_COMPACTION_PROTECTED_TOOL_IDS = new Set<string>(["panel_complete_mission", "panel_block_mission"])
 
 const panelManifestEntries = Object.fromEntries([
   ...PANEL_QUERY_TOOL_IDS.map((id) => [
@@ -51,7 +47,6 @@ const panelManifestEntries = Object.fromEntries([
     {
       observationOnly: true,
       workspaceReadOnly: true,
-      microCompactionProtected: false,
       ptcAccess: "none",
     } satisfies BuiltinToolManifestEntry,
   ]),
@@ -61,7 +56,6 @@ const panelManifestEntries = Object.fromEntries([
       observationOnly: false,
       effectClass: PANEL_DESTRUCTIVE_TOOL_IDS.has(id) ? "destructive" : "external_effect",
       workspaceReadOnly: false,
-      microCompactionProtected: PANEL_MICRO_COMPACTION_PROTECTED_TOOL_IDS.has(id),
       ptcAccess: "none",
     } satisfies BuiltinToolManifestEntry,
   ]),
@@ -75,20 +69,17 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   get_continuous_goal: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "readonly",
   },
   update_continuous_goal: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   delegate_agent: {
@@ -96,20 +87,17 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnlyActions: ["list", "wait"],
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   question: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   bash: {
     observationOnly: false,
     effectClass: "process",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   process: {
@@ -117,41 +105,35 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnlyActions: ["list", "output"],
     effectClass: "process",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   code_intel: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   run_script: {
     observationOnly: true,
     workspaceReadOnly: true,
     workspaceSerialized: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   browser_preview: {
     observationOnly: false,
     effectClass: "process",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   browser_preview_capture: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   browser_preview_capture_interaction_state: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   browser_session: {
@@ -159,28 +141,24 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnlyActions: ["tabs", "status"],
     effectClass: "network_read",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "dual",
   },
   browser_observe: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   browser_act: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   browser_eval: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   computer_session: {
@@ -188,40 +166,34 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnlyActions: ["status", "health"],
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "dual",
   },
   computer_discover: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   computer_observe: {
     observationOnly: false,
     effectClass: "read_local",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   computer_act: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   capability_search: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   skill_market: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   // artifact_search and artifact_read emit turn-bound provenance references
@@ -231,59 +203,50 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
   artifact_search: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   artifact_read: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   artifact_select: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   artifact_snapshot: {
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   artifact_publish: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   read_agent_message: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   publish_interactive_artifact: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   work_artifact_inspect: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   work_artifact_author: {
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   [WORK_ARTIFACT_VALIDATE_TOOL_ID]: {
@@ -291,98 +254,83 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     effectClass: "write_local",
     workspaceReadOnly: false,
     workspaceSerialized: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   work_artifact_deliver: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   read: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   glob: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   search_code: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   list: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   edit: {
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   write: {
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   webfetch: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   todo: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "dual",
   },
   websearch: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   external_code_search: {
     observationOnly: false,
     effectClass: "network_read",
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "readonly",
   },
   skill: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   mission_skill: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   apply_patch: {
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "mutation_only",
   },
   memory: {
@@ -390,7 +338,6 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnlyActions: ["session_read", "project_read", "search", "get", "list", "history_search", "history_context"],
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: true,
     ptcAccess: "dual",
   },
   schedule: {
@@ -398,7 +345,6 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnlyActions: ["list", "history", "list_event"],
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   ...panelManifestEntries,
@@ -406,52 +352,44 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   evolve_expert_squad_from_feedback: {
     observationOnly: false,
     effectClass: "write_local",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   mission_state: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   scheduler_message: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   wait: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   request_orchestrator_decision: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: true,
     ptcAccess: "none",
   },
   send_mailbox_message: {
     observationOnly: false,
     effectClass: "external_effect",
     workspaceReadOnly: false,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
   analytics: {
     observationOnly: true,
     workspaceReadOnly: true,
-    microCompactionProtected: false,
     ptcAccess: "none",
   },
 } as const satisfies Record<GlobalToolID, BuiltinToolManifestEntry>)
@@ -492,10 +430,4 @@ export const MANIFEST_BUILTIN_EFFECTS: ReadonlyMap<string, ToolManifestEffectCla
     const entry: BuiltinToolManifestEntry = BUILTIN_TOOL_MANIFEST[id as GlobalToolID]
     return entry.effectClass ? [[id, entry.effectClass] as const] : []
   }),
-)
-
-export const MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS: ReadonlySet<string> = new Set(
-  manifestKeys.filter(
-    (id) => BUILTIN_TOOL_MANIFEST[id as GlobalToolID].microCompactionProtected,
-  ),
 )

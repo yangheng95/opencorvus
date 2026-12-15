@@ -392,7 +392,8 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
         expect(projectedOut.output.type === "text" ? projectedOut.output.value : "").toContain(
           "<system-reminder>\nProject rule intact\n</system-reminder>",
         )
-        expect(p2.contextPruning).toBeUndefined()
+        expect(p2).toBe(messages[1]!.parts[1])
+        expect(p2.state).toMatchObject({ status: "completed", output: rawOut2 })
       },
     })
   }, 30_000)

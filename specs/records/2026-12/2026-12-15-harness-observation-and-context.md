@@ -603,3 +603,13 @@
 - 分段、合并与长历史 13 项 220 断言，边界增强后混合文字 1 项 7 断言和同前缀 1 项 25 断言。字符、诊断、优先级、预算与真实发布 20 项 89 断言。合计去重 34 项。文档及架构索引通过。前次推送快照 5a26f8e0b 的模块拓扑等检查全部通过，远端已推进到 a1b2a92bd，重新拉取并合并后复核完整集合。
 
 - 第四十七轮后端类型、四文件差异及空白复核通过。
+
+## 第四十八轮 Recall 与已经停用的工具保护标志（2026-12-16）
+
+- 按用户原要求主动删除冗余机制。第四十七轮 c8f4c4416 已提交，合并上游复核完整集合后推送中。已读 02-data、03-control、04-extensions、06-provider、07-panel 的相关契约，12 月 14 日工具元数据、纯追加历史与回放修复记录及 6d419ffec、7c367d46e、21f1c9441、2b1ca9a50。对照 [DeepSeek Harness 的可选工具结果裁剪](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/compaction/compaction-basic/README.md)。本仓库已明确停用实时回溯改写，保留真实历史记录的解释。
+- 全仓查 microCompactionProtected、MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS、PANEL_MICRO_COMPACTION_PROTECTED_TOOL_IDS、BuiltinToolManifestEntry、getBuiltinToolManifest、observation_micro_compaction、ToolContextPruning、SessionObservationMicroCompactor、projectLatchedReceipts、loadLatchedReceipts。清单内部 62 行引用字段和保护集合，外部只有同一个测试导入、检查布尔类型并核对 skill。权限判定、工作区串行化、工具声明与程序化工具调用（Programmatic Tool Calling，PTC）使用其他独立字段。旧逻辑删除后未清除元数据及模块加载时的筛选和分配。06-provider 的一处描述仍声称会触发主动微压缩。查阅包导出及生产工具、会话、分叉和导入路径，工具清单不是公开存储结构。
+- 基线运行清单 1 项 334 断言，真实历史回执投影 1 项 4 断言。历史读取根据原始收据的版本、策略与部件标识处理，分叉和导入对已有记录重映射，当前无按工具名选择保护对象的读者。移除死字段、面板集合、派生集合与过期断言，修正文档，把与历史回执无关的另一工具结果核对为原始完整输出。保留真实策略、载入、权限、脚本访问、当前工具和所有历史记录。回验工具执行面、历史回执与检查点、分叉重开和指令保护。无需迁移、发布或界面改动。
+
+- 移除失效标志、面板单独集合和加载时的派生扫描，清单净减 68 行。现在逐项检查实际脚本访问类别。历史回执保留已登记指令区段，另一项保留原部件引用和真实完整输出。持久前缀及清单 2 项 341 断言，历史投影和消息导入 2 项 12 断言，检查点之后的收据筛选 1 项 10 断言，跨日分叉及绑定重映射 1 项 7 断言，脚本执行、原始结果、读取参数、作用域指令及工作区判定 7 项 20 断言。合计 13 项 390 断言。
+
+- 第四十八轮后端类型、文档 370 项、架构索引 20 篇和 5 文件复核通过。工具分类的进一步审查发现动态写入动作与调度依据不同，留下一轮以真实工具序列复现。

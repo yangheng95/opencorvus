@@ -160,7 +160,7 @@ context-derived prompt budget 为 `context - reserved_output`，其中默认输�
 Provider 的未知物理容量保持未知；配置窗口提供已知的运行预算，不冒充 Provider 上限。
 估算器在同一单位中计算 system blocks、可见 messages、Tool schemas、附件/媒体
 估算与 output reservation。禁止动态学习第二阈值或自动换模型。
-当未显式配置 `compaction.max_context_tokens`（`hasExplicitCap: false`）时，本地字符启发式估算仅用于驱动主动微压缩与主动全量压缩以及诊断日志，不在调用 Provider 前于本地直接抛出不可恢复的 `ToolSchemaBudgetError`、`PromptBudgetOverflowError` 或预检 `ContextOverflowError`；是否真正超限由真实 Provider 分词器与反应式溢出链路作最终权威裁决。仅当操作员显式配置 `compaction.max_context_tokens` 时，本地预算检查才强制执行该显式成本上限。
+当未显式配置 `compaction.max_context_tokens`（`hasExplicitCap: false`）时，本地字符估算用于主动压缩与诊断日志，不在调用 Provider 前于本地直接抛出不可恢复的 `ToolSchemaBudgetError`、`PromptBudgetOverflowError` 或预检 `ContextOverflowError`；是否真正超限由真实 Provider 分词器与反应式溢出链路作最终权威裁决。仅当操作员显式配置 `compaction.max_context_tokens` 时，本地预算检查才强制执行该显式成本上限。
 原生文件内容部件（消息的 `file` 与工具结果内容中的 `file-data`）按媒体类别计量。
 除图片、PDF、音频和视频外的原生文件记入 `file`，沿用文档的逐件预算。
 传输编码不作为正文计量。文件名、媒体类型、普通文本、工具参数和结构化结果
