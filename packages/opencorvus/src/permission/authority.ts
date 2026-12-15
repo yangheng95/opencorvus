@@ -1052,7 +1052,9 @@ export namespace PermissionAuthority {
     const immediate = Database.immediateTransaction(db => {
       const facts = readPermissionRequestFacts(db, request.id)
       if (!facts) throw new PermissionLedgerIntegrityError("request_owner_missing", request.id)
-      if ((request.mode === "ask" || request.mode === "workspace_auto") && facts.retirement)
+      // An inline decision is already retired when it commits. A later policy
+      // change must never turn it into a fresh durable execution.
+      if (facts.retirement && (!facts.start || request.mode !== "full_access"))
         throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
       if (facts.authority) {
         if (facts.decision === "deny") throw new RejectedError(request.id, facts.authority.reason ?? undefined)
@@ -1331,13 +1333,15 @@ export namespace PermissionAuthority {
           .from(PermissionLedgerTable)
           .where(and(eq(PermissionLedgerTable.request_id, request.id), eq(PermissionLedgerTable.event_type, "requested")))
           .get()
-        if (existing) {
+        // Re-reading a local observation is the only repeatable inline operation.
+        if (existing && request.effectClass === "read_local" && ruleOutcome.decision !== "deny") {
           const facts = readPermissionRequestFacts(db, request.id)
-          if (facts && !facts.start && facts.authority && facts.decision !== "deny" && facts.retirement) {
+          if (facts?.authority && !facts.start && facts.decision === "allow_once" &&
+            facts.retirement?.source_event_id === facts.authority.id) {
             return { kind: "allowed" as const }
           }
-          return { kind: "existing" as const }
         }
+        if (existing) return { kind: "existing" as const }
         assertSessionDeletionAdmissionInTransaction(db, request.sessionID)
         const now = Date.now()
         db.insert(PermissionLedgerTable)

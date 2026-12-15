@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { Bus } from "../src/bus"
 import { Config } from "../src/config/config"
+import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { readPermissionRequestFacts, validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { PermissionAuthority } from "../src/permission/authority"
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "../src/permission/permission.sql"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { Database, eq } from "../src/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { BashTool } from "../src/tool/bash"
+import { Tool } from "../src/tool/tool"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -28,6 +33,76 @@ function invocation(sessionID: string, call: string, args: Record<string, unknow
 }
 
 describe("permission fast/slow dual execution path", () => {
+  test("inline process admission belongs to one invocation across concurrent callers and reopening", async () => {
+    await using project = await memoryDirectory()
+    const receipt = path.join(project.path, "receipt.txt")
+    await fs.writeFile(path.join(project.path, "record.cjs"), 'require("node:fs").appendFileSync("receipt.txt", "applied\\n")')
+    const args = { command: `"${process.execPath.replaceAll("\\", "/")}" record.cjs`, description: "Record one invocation" }
+    async function invoke(sessionID: string, callID: string) {
+      const input = { ...invocation(sessionID, "record", args), toolName: "bash", toolCallID: callID }
+      return PermissionAuthority.authorizeAndExecute(input, async () => {
+        const result = await (await BashTool.init()).execute(args, {
+          sessionID, messageID: input.messageID, callID, agent: "coding",
+          abort: new AbortController().signal, messages: [], metadata() {},
+          executionAuthority: await resolveSessionExecutionAuthority({
+            sessionID, projectID: Instance.project.id, expected: { kind: "conversation" },
+          }),
+          executionSurface: Tool.executionSurface(["bash"], []),
+        })
+        return `exit ${result.metadata.exit}`
+      }).catch(error => {
+        if (error instanceof PermissionAuthority.StaleContinuationError) return error.name
+        throw error
+      })
+    }
+    const { sessionID, concurrent, replay, fresh } = await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Repeated local command" })
+      const concurrent = await Promise.all([invoke(session.id, "call_a"), invoke(session.id, "call_a")])
+      const replay = await invoke(session.id, "call_a")
+      const fresh = await invoke(session.id, "call_b")
+      return { sessionID: session.id, concurrent: concurrent.sort(), replay, fresh }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const reopened = await invoke(sessionID, "call_a")
+      const ledger = (await PermissionAuthority.history()).map(row => row.event_type)
+      Database.use(db => validateCurrentPermissionLedger(db))
+      expect({ concurrent, replay, fresh, reopened, ledger, file: await fs.readFile(receipt, "utf8") }).toEqual({
+        concurrent: ["StaleContinuationError", "exit 0"],
+        replay: "StaleContinuationError",
+        fresh: "exit 0",
+        reopened: "StaleContinuationError",
+        ledger: ["stale", "allowed_once", "requested", "stale", "allowed_once", "requested"],
+        file: "applied\napplied\n",
+      })
+    } })
+  }, 90_000)
+
+  test("a workspace write that fails after persisting remains retired for its exact invocation", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "workspace_auto" })
+      const session = await Session.create({ kind: "assistant", title: "Interrupted write" })
+      const filePath = path.join(project.path, "notes.txt")
+      const input = { ...invocation(session.id, "workspace", { filePath, content: "draft" }), toolName: "write" }
+      const failure = new Error("Interrupted after writing")
+      await expect(PermissionAuthority.authorizeAndExecute(input, async () => {
+        await fs.writeFile(filePath, "draft")
+        throw failure
+      })).rejects.toBe(failure)
+      await fs.writeFile(filePath, "reviewed")
+      const [retired] = await PermissionAuthority.history()
+      await expect(PermissionAuthority.authorizeAndExecute(input, () => fs.writeFile(filePath, "draft")))
+        .rejects.toMatchObject({ name: "StaleContinuationError", requestID: retired!.request_id })
+      expect(await fs.readFile(filePath, "utf8")).toBe("reviewed")
+      expect(Database.use(db => readPermissionRequestFacts(db, retired!.request_id))).toMatchObject({
+        authority: { actor_id: "workspace-auto-policy" }, retirement: { id: retired!.id },
+      })
+      Database.use(db => validateCurrentPermissionLedger(db))
+    } })
+  })
+
   test("full_access non-MCP invocations commit one retired audit trail", async () => {
     await using project = await memoryProject("perm-fast-full-access")
     await Instance.provide({
@@ -68,6 +143,8 @@ describe("permission fast/slow dual execution path", () => {
           const input = invocation(session.id, "fast-rule-allow")
           const result = await PermissionAuthority.authorizeAndExecute(input, async () => "rule-allowed")
           expect(result).toBe("rule-allowed")
+          await expect(PermissionAuthority.authorizeAndExecute(input, async () => "second execution"))
+            .rejects.toBeInstanceOf(PermissionAuthority.StaleContinuationError)
         } finally {
           stop()
         }
