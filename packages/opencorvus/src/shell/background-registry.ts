@@ -404,6 +404,13 @@ function find(sessionID: string, identifier: string | number): ManagedBackground
   return undefined
 }
 
+/** Inspect the retained stream without acknowledging an exited process on behalf of a reader. */
+function peekOutput(sessionID: string, processID: string) {
+  const entry = find(sessionID, processID)
+  if (!entry || entry.id !== processID) return
+  return { status: entry.status, output: sliceRingBuffer(entry, 0, entry.retainedChars) }
+}
+
 async function readOutput(input: {
   sessionID: string
   processID: string | number
@@ -582,6 +589,7 @@ export const BackgroundProcessRegistry = {
   register,
   list,
   find,
+  peekOutput,
   readOutput,
   writeInput,
   stop,

@@ -10,6 +10,7 @@ import {
 } from "@/browser-preview/target"
 import { canonicalBrowserPreviewUrl } from "@/browser-preview/url-identity"
 import { BrowserPreviewViewport, normalizeBrowserPreviewViewports } from "@/browser-preview/viewport"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool, resolveShellWorkdir } from "./bash"
 import { BrowserPreviewToolID } from "./browser-preview-tool-ids"
 import { Tool } from "./tool"
@@ -85,7 +86,6 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         throw new Error(`Invalid browser preview URL: ${params.url}`)
       }
 
-      let observedStartupOutput = ""
       const startup = await bash.execute(
         {
           command: params.command,
@@ -95,11 +95,11 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           description: params.description ?? DEFAULT_PREVIEW_SERVICE_DESCRIPTION,
           background: true,
         },
-        browserPreviewShellContext(ctx, (output) => {
-          observedStartupOutput = output
-        }),
+        { ...ctx, extra: { ...ctx.extra, bashDisableDefaultLease: true } },
       )
 
+      const processID = startup.metadata.process_id
+      const inspectProcess = () => processID ? BackgroundProcessRegistry.peekOutput(ctx.sessionID, processID) : undefined
       const targetStartupWaitMs = params.timeout ?? DEFAULT_PREVIEW_TARGET_STARTUP_WAIT_MS
       let explicitUrlPersisted = false
       const startupCandidates: BrowserPreviewStartupCandidate[] = []
@@ -127,20 +127,18 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           })
         }
       }
-      let startupOutput = typeof startup.metadata.output === "string" ? startup.metadata.output : observedStartupOutput
       if (!explicitUrl) {
         startupCandidates.push(
           ...(await waitForProcessOutputPreviewTargets({
             taskID,
-            output: () => observedStartupOutput || startupOutput,
+            inspectProcess,
             timeoutMs: targetStartupWaitMs,
             viewports,
             cwd: workdir,
           })),
         )
-        startupOutput = observedStartupOutput || startupOutput
       } else {
-        for (const url of extractBrowserPreviewUrlsFromText(startupOutput)) {
+        for (const url of extractBrowserPreviewUrlsFromText(inspectProcess()?.output ?? "")) {
           startupCandidates.push({
             source: "process-output",
             url,
@@ -225,40 +223,21 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
   }
 })
 
-type BashOutputObserverInput = { stream: "stdout" | "stderr"; chunk: string; output: string }
-
-function browserPreviewShellContext(ctx: Tool.Context, observe: (output: string) => void): Tool.Context {
-  const previousObserver =
-    typeof ctx.extra?.bashOutputObserver === "function"
-      ? (ctx.extra.bashOutputObserver as (input: BashOutputObserverInput) => void)
-      : undefined
-  return {
-    ...ctx,
-    extra: {
-      ...ctx.extra,
-      bashDisableDefaultLease: true,
-      bashOutputObserver(input: BashOutputObserverInput) {
-        observe(input.output)
-        previousObserver?.(input)
-      },
-    },
-  }
-}
-
 async function waitForProcessOutputPreviewTargets(input: {
   taskID: string
-  output: () => string
+  inspectProcess: () => ReturnType<typeof BackgroundProcessRegistry.peekOutput>
   timeoutMs: number
   viewports: ReturnType<typeof normalizeBrowserPreviewViewports>
   cwd: string
 }): Promise<BrowserPreviewStartupCandidate[]> {
   const candidates = new Map<string, BrowserPreviewStartupCandidate>()
-  const start = Date.now()
   const idleTimeoutMs = Math.max(0, input.timeoutMs)
-  let lastOutput = input.output()
-  let lastActivityAt = start
-  while (Date.now() - lastActivityAt <= idleTimeoutMs) {
-    const currentOutput = input.output()
+  let lastOutput = ""
+  let lastActivityAt = Date.now()
+  while (true) {
+    const current = input.inspectProcess()
+    if (current?.status !== "running") break
+    const currentOutput = current.output
     if (currentOutput !== lastOutput) {
       lastOutput = currentOutput
       lastActivityAt = Date.now()

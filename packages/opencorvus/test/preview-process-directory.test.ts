@@ -8,6 +8,7 @@ import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
 import { resolveBrowserPreviewTarget } from "@/browser-preview/target"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { BASH_BACKGROUND_READINESS_MAX_MS } from "@/shell/timeout"
 import { Session } from "@/session"
 import { BrowserPreviewTool } from "@/tool/browser-preview"
 import { Tool } from "@/tool/tool"
@@ -20,9 +21,10 @@ afterEach(async () => {
 })
 
 test.each([
-  ["the session directory without a runtime limit", undefined, null, "background process lease timeout: disabled"],
-  ["a nested directory with an explicit limit", "nested", 45000, "background process lease timeout: 45000 ms"],
-] as const)("a build preview runs in %s", async (_label, workdir, maxLeaseMs, receipt) => {
+  ["the session directory without a runtime limit", undefined, null, "background process lease timeout: disabled", 0],
+  ["a nested directory with an explicit limit", "nested", 45000, "background process lease timeout: 45000 ms", 0],
+  ["a service announcing its URL after handoff", "delayed", null, "background process lease timeout: disabled", BASH_BACKGROUND_READINESS_MAX_MS + 500],
+] as const)("a build preview runs in %s", async (_label, workdir, maxLeaseMs, receipt, delay) => {
   await using primary = await memoryProject("preview-process")
   const worker = path.join(primary.path, "worker")
   const serviceDirectory = workdir ? path.join(worker, workdir) : worker
@@ -42,7 +44,7 @@ test.each([
       },
     })
     setTimeout(() => process.exit(0), 60000).unref()
-    console.log(server.url.href)
+    setTimeout(() => console.log(server.url.href), ${delay})
   `)
   await Instance.provide({
     directory: worker,
@@ -70,6 +72,9 @@ test.each([
         }),
       })
       expect(result.metadata.targetStatus).toBe("ready")
+      expect(result.metadata.startupCandidates).toContainEqual({
+        source: "process-output", url: result.metadata.targetUrl, reachable: true, persistedTargetID: result.metadata.targetID,
+      })
       const response = await fetch(new URL("/cwd", result.metadata.targetUrl!), { signal: AbortSignal.timeout(3000) })
       expect(await realpath(await response.text())).toBe(await realpath(serviceDirectory))
       await ProcessSupervisor.withTaskCheckpointLease(taskID, async () => {})
