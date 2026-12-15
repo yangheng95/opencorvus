@@ -193,7 +193,6 @@ import {
 } from "./dispatch-turn-projection"
 
 const orchestratorToolLineageHooks = new WeakMap<object, OpenDispatchAgentLineage>()
-const replayDispatchSignal = new AbortController().signal
 
 type AgentCoordinationEffectAdmissionHook = (input: {
   taskID: string
@@ -259,8 +258,6 @@ export const OrchestratorToolsTestHooks = Object.freeze({
   },
 })
 
-type ExistingDispatchLineage = NonNullable<ReturnType<typeof findDispatchLineageByArtifactID>>
-
 function waitForDispatchClaimChange(signal: AbortSignal | undefined, milliseconds: number): Promise<void> {
   signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
@@ -282,35 +279,25 @@ function waitForDispatchClaimChange(signal: AbortSignal | undefined, millisecond
  * A lineage alone is not acceptance: only its exact durable worker Turn or a
  * final settlement may complete the parent Tool occurrence.
  */
-function readDispatchLineageReplay(input: { taskID: string; lineage: ExistingDispatchLineage }):
-  | {
-  descriptor?: WorkerTurnDescriptor.Info
-  turn?: NonNullable<WorkerTurnDescriptor.Info["payload"]["dispatchTurn"]>
-  outcome: z.infer<typeof DispatchOutcomeSchema>
+function resolveDispatchReplay(lineage: DispatchLineageRow, admission?: DispatchAdmissionOwner) {
+  const settlement = findDispatchSettlementByDispatchID({ taskID: lineage.taskID, dispatchID: lineage.dispatchID })
+  let replayOutcome: z.infer<typeof DispatchOutcomeSchema>
+  if (settlement) {
+    if (admission && !releaseDispatchAdmission(admission)) {
+      throw new Error(`Dispatch terminal replay could not consume admission ${admission.leaseID}`)
     }
-  | undefined {
-  const settlement = findDispatchSettlementByDispatchID({
-    taskID: input.taskID,
-    dispatchID: input.lineage.dispatchID,
-  })
-  if (settlement) return { outcome: settlement.payload.outcome }
-  const descriptor = WorkerTurnDescriptor.findForDispatch({
-    sessionID: input.lineage.payload.child_session_id,
-    dispatchID: input.lineage.dispatchID,
-  })
-  if (!descriptor) return undefined
-  const turn = descriptor.payload.dispatchTurn
-  if (!turn) {
-    throw new Error(`Dispatch ${input.lineage.dispatchID} durable Turn descriptor has no dispatch authority`)
+    replayOutcome = settlement.payload.outcome
+  } else {
+    const sessionID = lineage.payload.child_session_id
+    const descriptor = WorkerTurnDescriptor.findForDispatch({ sessionID, dispatchID: lineage.dispatchID })
+    if (!descriptor) return
+    if (!descriptor.payload.dispatchTurn) {
+      throw new Error(`Dispatch ${lineage.dispatchID} durable Turn descriptor has no dispatch authority`)
+    }
+    commitAcceptedDispatchLineage(lineage, admission)
+    replayOutcome = DispatchOutcome.accepted({ sessionID, dispatchLineageID: lineage.artifactID })
   }
-  return {
-    descriptor,
-    turn,
-    outcome: DispatchOutcome.accepted({
-      sessionID: input.lineage.payload.child_session_id,
-      dispatchLineageID: input.lineage.artifactID,
-    }),
-  }
+  return { replayOutcome, adapterInput: Object.freeze({ ...lineage.payload.adapter_input }) }
 }
 
 function commitAcceptedDispatchLineage(lineage: DispatchLineageRow, admission?: DispatchAdmissionOwner): void {
@@ -2228,38 +2215,10 @@ export function createOrchestratorTools(input: {
             `dispatch_agent exact tool occurrence ${toolExecution.toolPartID}/${toolExecution.toolCallID} input drift`,
           )
         }
-        const replay = readDispatchLineageReplay({
-          taskID: ownershipTaskID,
-          lineage: replayLineage,
-        })
-        if (replay) {
-          if (replay.descriptor) commitAcceptedDispatchLineage(replayLineage)
-          return {
-          dispatchID: replayLineage.dispatchID,
-          deliverySliceRevisionIDs: [...replayLineage.payload.delivery_slice_revision_ids],
-          ...(replay.descriptor ? { existingSessionID: replayLineage.payload.child_session_id } : {}),
-          ...(replay.turn ? { turn: replay.turn } : {}),
-          adapterInput: Object.freeze({ ...replayLineage.payload.adapter_input }),
-          signal: replayDispatchSignal,
-          replayOutcome: replay.outcome,
-          observeSession(sessionID: string) {
-            if (sessionID !== replayLineage.payload.child_session_id) {
-              throw new Error(`dispatch_agent replay Session identity drift for ${replayLineage.dispatchID}`)
-            }
-          },
-          commitSession(sessionID: string) {
-            if (sessionID !== replayLineage.payload.child_session_id) {
-              throw new Error(`dispatch_agent replay Session identity drift for ${replayLineage.dispatchID}`)
-            }
-            return { artifactID: replayLineage.artifactID }
-          },
-            releaseAdmission() {},
-          }
-        }
+        const replay = resolveDispatchReplay(replayLineage)
+        if (replay) return replay
       }
-      if (signal?.aborted) {
-        throw new Error(`dispatch_agent ${targetAgentID} aborted before lineage preparation`)
-      }
+      signal?.throwIfAborted()
       let coordinationBinding: ReturnType<typeof requireAgentCoordinationRedispatchBindingForRequest> | undefined
       let coordinationSourceSessionID: string | undefined
       let sourceDispatchLineageArtifactID: string | undefined
@@ -2547,7 +2506,6 @@ export function createOrchestratorTools(input: {
                   : {}),
             },
       )
-      if (signal?.aborted) throw new Error(`dispatch_agent ${targetAgentID} aborted before lineage preparation`)
       const claimedSessionID =
           existingSessionID ??
           preparedSessionID ??
@@ -2617,37 +2575,10 @@ export function createOrchestratorTools(input: {
               projectedAgent,
               workScope,
             })
-            const committedDuringPreparation = readDispatchLineageReplay({
-              taskID: ownershipTaskID,
-              lineage: claim.lineage,
-            })
-            if (committedDuringPreparation) {
-              if (committedDuringPreparation.descriptor) {
-                commitAcceptedDispatchLineage(claim.lineage, admission)
-              } else if (!releaseDispatchAdmission(admission)) {
-                throw new Error(`Dispatch terminal replay could not consume admission ${admission.leaseID}`)
-              }
-              admissionHold[Symbol.dispose]()
-              return {
-                dispatchID: claim.lineage.dispatchID,
-                deliverySliceRevisionIDs: [...claim.lineage.payload.delivery_slice_revision_ids],
-                ...(committedDuringPreparation.descriptor
-                  ? { existingSessionID: claim.lineage.payload.child_session_id }
-                  : {}),
-                ...(committedDuringPreparation.turn ? { turn: committedDuringPreparation.turn } : {}),
-                adapterInput: Object.freeze({ ...claim.lineage.payload.adapter_input }),
-                signal: replayDispatchSignal,
-                replayOutcome: committedDuringPreparation.outcome,
-                observeSession(sessionID: string) {
-                  if (sessionID !== claim.lineage.payload.child_session_id) {
-                    throw new Error(`dispatch_agent replay Session identity drift for ${claim.lineage.dispatchID}`)
-                  }
-                },
-                commitSession() {
-                  return { artifactID: claim.lineage.artifactID }
-                },
-                releaseAdmission() {},
-              }
+            const replay = resolveDispatchReplay(claim.lineage, admission)
+            if (replay) {
+              closeAdmissionHold()
+              return replay
             }
           } catch (error) {
             try {
@@ -2673,32 +2604,8 @@ export function createOrchestratorTools(input: {
           }
           break
         }
-        const replay = readDispatchLineageReplay({ taskID: ownershipTaskID, lineage: claim.lineage })
-        if (replay) {
-          const winner = claim.lineage
-          if (replay.descriptor) commitAcceptedDispatchLineage(winner)
-          return {
-            dispatchID: winner.dispatchID,
-            deliverySliceRevisionIDs: [...winner.payload.delivery_slice_revision_ids],
-            ...(replay.descriptor ? { existingSessionID: winner.payload.child_session_id } : {}),
-            ...(replay.turn ? { turn: replay.turn } : {}),
-            adapterInput: Object.freeze({ ...winner.payload.adapter_input }),
-            signal: replayDispatchSignal,
-            replayOutcome: replay.outcome,
-            observeSession(sessionID: string) {
-              if (sessionID !== winner.payload.child_session_id) {
-                throw new Error(`dispatch_agent replay Session identity drift for ${winner.dispatchID}`)
-              }
-            },
-            commitSession(sessionID: string) {
-              if (sessionID !== winner.payload.child_session_id) {
-                throw new Error(`dispatch_agent replay Session identity drift for ${winner.dispatchID}`)
-              }
-              return { artifactID: winner.artifactID }
-            },
-            releaseAdmission() {},
-          }
-        }
+        const replay = resolveDispatchReplay(claim.lineage)
+        if (replay) return replay
         await waitForDispatchClaimChange(signal, waitMilliseconds)
         waitMilliseconds = Math.min(waitMilliseconds * 2, 250)
       }

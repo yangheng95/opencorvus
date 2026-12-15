@@ -1519,6 +1519,7 @@ describe("single Tool-result turn-control protocol", () => {
           continuationGuidance: "Continue with the scheduler's exact incremental guidance.",
           evidenceLocators: [],
         })
+        if (lineageHandle.replayOutcome) throw new Error("Expected a new coordination dispatch")
         try {
           const claimedLineage = listDispatchLineage(worker.taskID).find(
             (lineage) => lineage.payload.coordination_action_id === action.payload.action_id,

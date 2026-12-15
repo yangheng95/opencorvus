@@ -128,7 +128,7 @@ type AcceptanceRepairSelection = Readonly<{
   criterion_ids: string[]
 }>
 
-type DispatchAgentLineageHandleBase = {
+export type LiveDispatchAgentLineageHandle = {
   readonly dispatchID: string
   readonly deliverySliceRevisionIDs: readonly string[]
   /** Exact existing worker Session reused by continuation or coordination redispatch. */
@@ -147,9 +147,6 @@ type DispatchAgentLineageHandleBase = {
   commitSession(sessionID: string, descriptor: WorkerTurnDescriptor.Info): { artifactID: string }
   /** Release pre-effect physical ownership after preparation fails. */
   releaseAdmission(): void
-}
-
-export type LiveDispatchAgentLineageHandle = DispatchAgentLineageHandleBase & {
   readonly replayOutcome?: never
   /** Exact visible user-Turn authority and immutable workflow occurrence for this dispatch. */
   readonly turn: DispatchTurn
@@ -158,11 +155,11 @@ export type LiveDispatchAgentLineageHandle = DispatchAgentLineageHandleBase & {
 
 export type DispatchAgentLineageHandle =
   | LiveDispatchAgentLineageHandle
-  | (DispatchAgentLineageHandleBase & {
+  | {
+      readonly adapterInput: Readonly<Record<string, unknown>>
       /** Durable result for an exact replay of an already committed parent tool occurrence. */
       readonly replayOutcome: DispatchOutcomeResult
-      readonly turn?: DispatchTurn
-    })
+    }
 
 export type OpenDispatchAgentLineage = (input: {
   taskID: string
@@ -729,7 +726,7 @@ export function createDispatchAgentTool(input: {
       )
       let childSessionID: string | undefined
       let dispatchID: string | undefined
-      let openedDispatch: DispatchAgentLineageHandle | undefined
+      let openedDispatch: LiveDispatchAgentLineageHandle | undefined
       let cleanupSignalForwarding: (() => void) | undefined
       let detachedExecutionStarted = false
       try {
@@ -754,8 +751,8 @@ export function createDispatchAgentTool(input: {
             evidenceLocators: continuationEvidenceLocators ?? [],
           }),
         })
-        openedDispatch = dispatch
         if (dispatch.replayOutcome) return dispatch.replayOutcome
+        openedDispatch = dispatch
         if (!dispatch.turn) throw new Error(`dispatch_agent ${target} live dispatch has no exact Turn authority`)
         const dispatchTurn = dispatch.turn
         const workerAbortController = new AbortController()
@@ -782,23 +779,6 @@ export function createDispatchAgentTool(input: {
         const executionSignal = workerAbortController.signal
         executionSignal.throwIfAborted()
         dispatchID = dispatch.dispatchID
-        if (input.signal?.aborted) {
-          const origin = isExecutionCancellationError(input.signal.reason)
-            ? input.signal.reason.origin
-            : createExecutionCancellationOrigin({
-                actor: "orchestrator",
-                source: "dispatch.preparation",
-                surface: "orchestrator",
-                requestID: dispatch.dispatchID,
-                reason: `dispatch_agent ${target} aborted before child session creation`,
-                taskID: input.taskID,
-              })
-          throw new ExecutionCancellationError({
-            source: "dispatch_preparation",
-            message: `dispatch_agent ${target} aborted before child session creation`,
-            origin,
-          })
-        }
         // Worktree placement belongs to the Session, not to this call. The
         // initial Turn fixed the worker Session's directory; a continuation
         // reopens that exact Session and inherits it. luna11 showed what
@@ -1220,7 +1200,7 @@ export function createDispatchAgentTool(input: {
             sessionID: currentTurnAccepted ? childSessionID : undefined,
             recoveryAuthority: resolveDispatchOccurrenceAuthority({ taskID: input.taskID, dispatchID }),
           })
-          if (!currentTurnAccepted && openedDispatch && !openedDispatch.replayOutcome)
+          if (!currentTurnAccepted && openedDispatch)
             return openedDispatch.settlePreparationFailure(failure)
           return settleDispatchOrReturnExisting({ taskID: input.taskID, dispatchID, outcome: failure }).payload.outcome
         } finally {

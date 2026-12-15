@@ -3,7 +3,7 @@ import { reviewIntegrity } from "@/integrity/team-agent"
 import { Log } from "@/util/log"
 import { DispatchOutcome, type DispatchOutcome as DispatchOutcomeResult } from "@/agent/dispatch-outcome"
 import type { OrchestratorToolExecutionContext } from "./tool-execution-context"
-import type { DispatchAgentLineageHandle } from "./dispatch-agent-tool"
+import type { LiveDispatchAgentLineageHandle } from "./dispatch-agent-tool"
 import { recordTaskInfrastructureErrorBestEffort } from "./infrastructure-observation"
 import { artifactProvenanceForAgentTurn } from "@/agent/artifact-read-facts"
 import { isAgentCoordinationHandoffResult } from "@/agent/runner"
@@ -36,7 +36,7 @@ export function createIntegrityReviewStage(dependencies: IntegrityReviewStageDep
       existingSessionID?: string
       continuationPrompt?: string
       dispatchTurn?: import("./dispatch-turn-projection").DispatchTurn
-      dispatch: DispatchAgentLineageHandle
+      dispatch: LiveDispatchAgentLineageHandle
       signal: AbortSignal
     }
     toolInput: IntegrityToolInput

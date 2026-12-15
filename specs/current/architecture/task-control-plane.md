@@ -655,6 +655,13 @@ Lease renewal is a liveness and resource concern, never a safety one: every dura
 
 Worker completion is delivered by the dispatching runtime's own in-process owner. A dispatch is accepted only after its deterministic child Session and exact Worker Turn descriptor are durable. Before that boundary, the immutable lineage is a write-ahead request owned by the generic `dispatch_admission` lease: a live owner renews it, and after owner death one successor takes the expired lease and resumes the same occurrence from persisted input. Task-control never synthesizes acceptance or abandonment from lineage alone. After the descriptor-backed accepted boundary, an owner that dies leaves no ready ingress, no lease, and no timer — a stall no ingress projection can express, because the missing fact is the worker's outcome. Every scan therefore reconciles only descriptor-backed lineages whose delivery owner is gone: a worker whose lifecycle is already terminal has its lost delivery replayed idempotently, and an accepted worker with no terminal lifecycle has its interruption recorded as an infrastructure outcome and admitted as an ordinary ingress.
 
+Exact dispatch replay returns the persisted adapter input and outcome. A final
+settlement takes precedence over descriptor-backed acceptance. A caller that
+already holds admission must settle that lease before returning the replay.
+Only live preparations carry a cancellation signal and authority to commit or
+release a worker Session. Cancellation before a new claim preserves the caller's
+original reason. An existing result remains readable for the same occurrence.
+
 Session terminalization can precede the adapter's domain settlement and post-turn
 effects. A missing domain settlement therefore requires the same delivery-owner
 liveness check before terminal-lifecycle recovery as before nonterminal abandonment.

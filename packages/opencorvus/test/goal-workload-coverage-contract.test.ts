@@ -63,6 +63,7 @@ import { findDispatchLineageByDispatchID } from "@/engine/dispatch-lineage"
 import { projectWorkloadInput } from "@/goal-workload-analyst/input-projection"
 import { renderDispatchContinuationTurn } from "@/orchestrator/dispatch-turn-projection"
 import { createWorkloadAnalysisTool } from "@/orchestrator/workload-analysis-tool"
+import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
 import { Session } from "@/session"
 import { executionLifecycleOrderKey } from "@/session/status"
 import { ProtocolStore } from "@/protocol/store"
@@ -2114,6 +2115,16 @@ describe("production continuation workload selection", () => {
           }
           const liveness = joinProcessLiveness(currentRuntimeOccurrenceID())
           try {
+            const cancelled = new ExecutionCancellationError({
+              source: "dispatch_preparation",
+              message: "Stop the preparing dispatch",
+              origin: createExecutionCancellationOrigin({
+                actor: "user", source: "task.stop", surface: "task",
+                taskID: task.taskID, reason: "Stop the preparing dispatch",
+              }),
+            })
+            const stopped = { ...options, signal: AbortSignal.abort(cancelled) }
+            await expect(open(stopped)).rejects.toBe(cancelled)
             const handle = await open(options)
             if (handle.replayOutcome) throw new Error("Expected a live successor")
             try {
@@ -2173,7 +2184,7 @@ describe("production continuation workload selection", () => {
               expect(publication.deliveryStatus).toBe(mode === "empty" ? "incomplete" : "complete")
               const outcome = DispatchOutcome.terminal(result)
               recordDispatchSettlement({ taskID: task.taskID, dispatchID: handle.dispatchID, outcome })
-              const replay = await open(options)
+              const replay = await open(stopped)
               expect({ input: replay.adapterInput, outcome: replay.replayOutcome }).toEqual({
                 input: handle.adapterInput,
                 outcome,
