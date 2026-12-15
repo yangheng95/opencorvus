@@ -118,7 +118,9 @@ describe("harness parity defects remediation", () => {
   test("2. InstructionPrompt.sessionSystem freezes local AGENTS.md and remote instruction URLs per session and refreshes on clearSession/compaction", async () => {
     await using project = await memoryProject("instruction-session-freeze")
     const agentsPath = path.join(project.path, "AGENTS.md")
+    const policy = path.join(project.path, "policy.md")
     await fs.writeFile(agentsPath, "LOCAL_RULE_V1\n", "utf8")
+    await fs.writeFile(policy, "Project exceptions apply last.")
 
     let remoteBody = "REMOTE_RULE_V1"
     let remoteFetchCount = 0
@@ -134,15 +136,18 @@ describe("harness parity defects remediation", () => {
       await Instance.provide({
         directory: project.path,
         fn: async () => {
-          await Config.updateProjectPatch({
-            instructions: [`http://127.0.0.1:${port}/rules.md`],
-          })
+          const remote = `http://127.0.0.1:${port}/rules.md`
+          await Config.updateProjectPatch({ instructions: [remote, "policy.md", remote, policy] })
+          const expected = (version: number) => [
+            `Instructions from: ${agentsPath}\nLOCAL_RULE_V${version}\n`,
+            `Instructions from: ${remote}\nREMOTE_RULE_V${version}`,
+            `Instructions from: ${policy}\nProject exceptions apply last.`,
+          ]
+          expect([...(await InstructionPrompt.systemPaths(await Config.get()))]).toEqual([agentsPath, policy])
           const session = await Session.create({ kind: "assistant", title: "Frozen instruction snapshot" })
 
           const step1 = await InstructionPrompt.sessionSystem(session.id)
-          expect(step1.join("\n")).toContain("LOCAL_RULE_V1")
-          expect(step1.join("\n")).toContain("REMOTE_RULE_V1")
-          expect(remoteFetchCount).toBe(1)
+          expect({ step1, remoteFetchCount }).toEqual({ step1: expected(1), remoteFetchCount: 1 })
 
           // Mutate both AGENTS.md and the remote URL mid-session: frozen snapshot stays byte-identical.
           await fs.writeFile(agentsPath, "LOCAL_RULE_V2\n", "utf8")
@@ -154,8 +159,7 @@ describe("harness parity defects remediation", () => {
           // SystemPrompt.clearSession refreshes the session instruction snapshot.
           SystemPrompt.clearSession(session.id)
           const afterClear = await InstructionPrompt.sessionSystem(session.id)
-          expect(afterClear.join("\n")).toContain("LOCAL_RULE_V2")
-          expect(afterClear.join("\n")).toContain("REMOTE_RULE_V2")
+          expect(afterClear).toEqual(expected(2))
           expect(remoteFetchCount).toBe(2)
 
           // Publishing a compaction checkpoint also refreshes the session instruction snapshot.
@@ -224,8 +228,7 @@ describe("harness parity defects remediation", () => {
           })
 
           const afterCompaction = await InstructionPrompt.sessionSystem(session.id)
-          expect(afterCompaction.join("\n")).toContain("LOCAL_RULE_V3")
-          expect(afterCompaction.join("\n")).toContain("REMOTE_RULE_V3")
+          expect(afterCompaction).toEqual(expected(3))
           expect(remoteFetchCount).toBe(3)
         },
       })

@@ -112,15 +112,14 @@ export namespace InstructionPrompt {
     state().claims.delete(messageID)
   }
 
-  export async function systemPaths(config: Config.Info) {
-    const paths = new Set<string>()
-    const seen = new Set<string>()
+  type RemoteInstruction = { url: string }
+
+  async function systemSources(config: Config.Info) {
+    const sources = new Map<string, string | RemoteInstruction>()
     const addPath = (candidate: string) => {
       const resolved = path.resolve(candidate)
       const key = Filesystem.normalizeForCompare(resolved)
-      if (seen.has(key)) return
-      seen.add(key)
-      paths.add(resolved)
+      if (!sources.has(key)) sources.set(key, resolved)
     }
 
     const globalFile = await firstGlobalInstructionFile()
@@ -132,13 +131,16 @@ export namespace InstructionPrompt {
       if (selected) addPath(selected)
     }
 
-    if (!config.instructions?.length) return paths
+    if (!config.instructions?.length) return sources.values()
     // A nested sandbox inherits its project's named rules. Relative patterns
     // stay inside the active worktree, searching from leaf to root.
     const roots = directories.filter((dir) => Filesystem.contains(Instance.worktree, dir)).reverse()
     if (Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG && Flag.OPENCORVUS_CONFIG_DIR) roots.push(Flag.OPENCORVUS_CONFIG_DIR)
     for (const instruction of config.instructions) {
-      if (instruction.startsWith("https://") || instruction.startsWith("http://")) continue
+      if (instruction.startsWith("https://") || instruction.startsWith("http://")) {
+        sources.set(instruction, { url: instruction })
+        continue
+      }
       const expanded = instruction.startsWith("~/") ? path.join(os.homedir(), instruction.slice(2)) : instruction
       const absolute = path.isAbsolute(expanded)
       const pattern = expanded.split(path.sep).join("/")
@@ -151,6 +153,14 @@ export namespace InstructionPrompt {
       }
     }
 
+    return sources.values()
+  }
+
+  export async function systemPaths(config: Config.Info) {
+    const paths = new Set<string>()
+    for (const source of await systemSources(config)) {
+      if (typeof source === "string") paths.add(source)
+    }
     return paths
   }
 
@@ -234,15 +244,20 @@ export namespace InstructionPrompt {
   async function loadSystem(sessionID: string): Promise<Snapshot> {
     const config = await EffectiveConfig.effective({ sessionID })
     const files = new Set<string>()
-    const sections: string[] = []
-    for (const filepath of await systemPaths(config)) {
+    const ordered: (string | RemoteInstruction)[] = []
+    for (const source of await systemSources(config)) {
+      if (typeof source !== "string") {
+        ordered.push(source)
+        continue
+      }
       const rendered: Instruction[] = []
-      await renderInstructionFile(filepath, files, rendered)
-      if (rendered.length) sections.push(rendered.map((item) => item.content).join("\n"))
+      await renderInstructionFile(source, files, rendered)
+      if (rendered.length) ordered.push(rendered.map((item) => item.content).join("\n"))
     }
-    const urls = config.instructions?.filter((item) => item.startsWith("https://") || item.startsWith("http://")) ?? []
-    const remote = await Promise.all(urls.map((url) => fetchRemoteInstruction(url, config)))
-    return { sections: [...sections, ...remote.filter(Boolean)], files }
+    const sections = await Promise.all(ordered.map((item) =>
+      typeof item === "string" ? item : fetchRemoteInstruction(item.url, config),
+    ))
+    return { sections: sections.filter(Boolean), files }
   }
 
   /** Freeze the actual rendered sources with the session prefix until its checkpoint. */
