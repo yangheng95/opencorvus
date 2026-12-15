@@ -2,6 +2,7 @@ import { Instance } from "../../project/instance"
 import { Log } from "../../util/log"
 import { Filesystem } from "../../util/filesystem"
 import { Message } from "../message"
+import { recordOperatorInputStop } from "../completed-reply"
 import { SessionStatus } from "../status"
 import {
   ExecutionCancellationError,
@@ -975,7 +976,11 @@ export namespace SessionPromptState {
         ? occurrence.inputMessageID
         : undefined
     if (options.settlementRequired) match.cancellationSettlementRequired = true
-    SessionPromptOwner.beginInboxClose(sessionID, match.durableOwner.generation)
+    const generation = match.durableOwner.generation
+    // Commit the instruction before an abort listener can release the owner.
+    SessionPromptOwner.beginInboxClose(sessionID, generation, (db, executingID) => {
+      if (executingID === inputMessageID) recordOperatorInputStop(db, sessionID, executingID, generation, error.origin)
+    })
     match.cancellation = error
     const resourceSettlement = createFinishSignal()
     const reuseSettlement = createFinishSignal()

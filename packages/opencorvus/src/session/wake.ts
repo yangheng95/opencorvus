@@ -23,7 +23,7 @@ import {
 import z from "zod"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { type ExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
-import { completedReplyToUserMessage, isCompletedReplyToUserMessage, throwIfOperatorStoppedReply } from "./completed-reply"
+import { completedReplyToUserMessage, isCompletedReplyToUserMessage, throwIfOperatorStoppedInput } from "./completed-reply"
 import { Message } from "./message"
 import { ProjectMemory } from "@/memory/project-memory"
 import type { Database } from "@/storage/db"
@@ -376,7 +376,8 @@ export namespace SessionWake {
         // A process can exit after the stopped reply was persisted and before
         // the scheduler committed the target receipt. Check this exact input.
         if (input.retryFailedReply) {
-          throwIfOperatorStoppedReply(await completedReplyToUserMessage(input.sessionID, input.messageID, true))
+          const prior = await completedReplyToUserMessage(input.sessionID, input.messageID, true)
+          throwIfOperatorStoppedInput(input.sessionID, input.messageID, prior)
           input.signal.throwIfAborted()
         }
         let localOwner: AbortSignal | undefined

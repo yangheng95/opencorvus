@@ -880,6 +880,14 @@ FILETIME 内容未定义，不能作为存活或死亡判据。否则 peer Promp
 这项占用不消费待投递消息，也不制造助手步骤。尚未完成的助手步骤由 `time.completed` 为空
 的真实助手消息证明，仍须单独恢复和收尾。跨端取消使用当前轮次的输入身份。同一代次待命
 且没有未完成步骤时可接收新一轮，已证实 `dead_or_reused` 的执行者不阻止接管。
+
+操作者在执行准备或步骤之间停止时，关闭事务先核对本进程、代次、执行输入及取消目标。
+对当前输入及同一助手已接收的批次按输入编号写入 `session_control` 事件
+`operator_input_stop`，保留代次与类型化来源，只消费该批次自己的待交付标记。
+该事件证明操作者已要求停止，不构成助手答复。跨端等待、唤醒重试和调度恢复按会话与
+输入读取该事实。已有真实取消答复时，公开重放返回原答复。停止时尚无最终答复的输入
+重放返回身份冲突，后续输入使用自己的新编号。关机、上级任务取消与进程退出保留各自的恢复语义。
+
 Recurring Session Automation 在 claim 已发布的 scheduled Fire 前，必须在同一个 immediate writer transaction
 内重验该组合事实与 exact Fire/definition/delivery frontier。busy 时只获取绑定原 due occurrence 的
 短 `automation` admission-delay lease，不创建 Fire、attempt、run 或 receipt；lease 到期后

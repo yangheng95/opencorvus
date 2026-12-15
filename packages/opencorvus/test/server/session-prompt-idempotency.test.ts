@@ -12,6 +12,11 @@ import { SessionContext } from "../../src/session/context"
 import { SessionControl } from "../../src/session/control"
 import { SessionPrompt } from "../../src/session/prompt"
 import { SessionPromptState } from "../../src/session/prompt/state"
+import { operatorInputStop, settledRecoveryReplyExistsInTransaction } from "../../src/session/completed-reply"
+import { SessionStatus } from "../../src/session/status"
+import { createExecutionCancellationOrigin } from "../../src/session/prompt/cancellation"
+import { MessageStore } from "../../src/session/message-store"
+import { SessionWake } from "../../src/session/wake"
 import { SessionProcessor } from "../../src/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionLoop } from "../../src/session/loop"
@@ -264,6 +269,101 @@ describe("direct Session prompt identity", () => {
       },
     })
   }, 60_000)
+
+  test("stopping during preparation retires the executing input while preserving a later queued message", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stop while preparing input" })
+      const queue = () => Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+        model, pendingDelivery: true, time: { created: Date.now() },
+      })
+      const first = await queue()
+      const owner = SessionPromptState.start(sessionID, project.path)!
+      const origin = createExecutionCancellationOrigin({
+        actor: "right_sidebar_conversation", source: "right_sidebar.abort", surface: "sidebar",
+        targetSessionID: sessionID, reason: "Stop the selected input",
+      })
+      try {
+        SessionPromptState.beginExecutionOccurrence(sessionID, first.id, owner)
+        const later = await queue()
+        SessionPromptState.cancel(sessionID, project.path, { origin })
+        expect(operatorInputStop(sessionID, first.id)).toEqual(origin)
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(1)
+        expect(MessageStore.info({ sessionID, messageID: later.id })).toMatchObject({ id: later.id, pendingDelivery: true })
+      } finally {
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+      await expect(SessionPrompt.loop({ sessionID, reply_to_message_id: first.id, retry_failed_reply: true }))
+        .rejects.toMatchObject({ name: "ExecutionCancellationError", origin })
+    } })
+  }, 60_000)
+
+  test("an operator stop between steps settles the accepted batch across takeover and public replay", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stop between requests" })
+      const app = new Hono().route("/session", SessionRoutes())
+      app.onError(serverErrorResponse)
+      const post = (path: string, body: unknown) => app.request(`/session/${sessionID}/${path}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      })
+      const persist = async (text: string) => {
+        const body = { messageID: Identifier.ascending("message"), model, agent: "chat", parts: [{ type: "text", text }] }
+        await SessionPrompt.prompt({
+          sessionID, author: "user", noReply: true, ...body,
+          extra: { publicSessionPromptIdentity: {
+            version: 1, fingerprint: createHash("sha256").update(JSON.stringify(body)).digest("hex"),
+          } },
+        })
+        return body
+      }
+      const first = await persist("Read both images.")
+      const second = await persist("Compare the two rows.")
+      const owner = SessionPromptState.start(sessionID, project.path)!
+      try {
+        SessionPromptState.beginExecutionOccurrence(sessionID, second.messageID, owner)
+        SessionStatus.markContinuingPromptGeneration(sessionID, owner)
+        const assistant = await Session.beginAssistantReply({
+          id: Identifier.ascending("message"), sessionID, role: "assistant", author: "chat", agent: "chat",
+          parentID: second.messageID, acceptedInputMessageIDs: [first.messageID, second.messageID],
+          modelID: model.modelID, providerID: model.providerID,
+          path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: Date.now() },
+        })
+        assistant.finish = "tool-calls"
+        assistant.time.completed = Date.now()
+        await Session.updateMessage(assistant)
+        owner.addEventListener("abort", () => { void SessionPromptState.finish(sessionID, owner, project.path) }, { once: true })
+        const stop = await post("abort", { clearInbox: false })
+        expect([stop.status, await stop.json()]).toEqual([200, true])
+        const origin = owner.reason.origin
+        expect(origin).toMatchObject({ actor: "user", source: "session.abort", targetSessionID: sessionID })
+        for (const body of [first, second]) {
+          const { messageID } = body
+          expect(operatorInputStop(sessionID, messageID)).toEqual(origin)
+          expect(Database.transaction(db => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID }))).toBe(true)
+          const replay = await post("message", body)
+          expect(replay.status).toBe(409)
+          expect(await replay.json()).toMatchObject({
+            name: "PublicSessionPromptIdentityConflictError",
+            data: { sessionID, messageID, message: `Message ${messageID} was stopped before a final reply. Submit a new message identity to continue.` },
+          })
+          expect(await SessionWake.resumePersistedWake({
+            sessionID, messageID, directory: project.path, retryFailedReply: true,
+          })).toEqual({ ok: false, cancellation: origin, error: origin.reason })
+        }
+        await expect(SessionPrompt.loop({ sessionID, reply_to_message_id: second.messageID }))
+          .rejects.toMatchObject({ name: "ExecutionCancellationError", origin })
+        const next = await persist("Use a fresh input.")
+        expect((await Session.messages({ sessionID })).map(row => row.info.id))
+          .toEqual([first.messageID, second.messageID, assistant.id, next.messageID])
+      } finally {
+        await SessionPromptState.release(sessionID, project.path)
+      }
+    } })
+  }, 120_000)
 
   test("replays the stopped assistant for the same public input after an operator abort", async () => {
     await using project = await memoryDirectory()

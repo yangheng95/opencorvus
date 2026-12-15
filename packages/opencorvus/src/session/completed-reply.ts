@@ -1,8 +1,9 @@
 import { Message } from "./message"
-import { ExecutionCancellationError, isOperatorSessionStop } from "./prompt/cancellation"
+import { ExecutionCancellationError, ExecutionCancellationOrigin, isOperatorSessionStop } from "./prompt/cancellation"
+import { SessionEventLog } from "./event-log"
 import { MessageStore } from "./message-store"
 import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-result-control"
-import { MessageTable } from "./session.sql"
+import { MessageTable, SessionEventTable } from "./session.sql"
 import { Database, and, desc, eq, sql, type SQL } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
 import { timelineOrderKey } from "@/timeline/order"
@@ -117,13 +118,81 @@ export function operatorStopForReply(reply: Message.WithParts | undefined) {
   if (origin && isOperatorSessionStop(origin, reply.info.sessionID)) return origin
 }
 
-export function throwIfOperatorStoppedReply(reply: Message.WithParts | undefined) {
-  const origin = operatorStopForReply(reply)
-  if (origin) {
-    throw new ExecutionCancellationError({
-      sessionID: origin.targetSessionID, source: "session_prompt", origin, message: origin.reason,
+const OPERATOR_INPUT_STOP = "operator_input_stop"
+
+/** A stop is an instruction on the executing input, even when there is no
+ * open assistant to carry its eventual outcome. Keep the tool step intact. */
+export function recordOperatorInputStop(
+  db: Database.TxOrDb,
+  sessionID: string,
+  messageID: string,
+  generation: string,
+  origin: ExecutionCancellationOrigin,
+) {
+  Database.requireActiveTransaction("recordOperatorInputStop")
+  if (!isOperatorSessionStop(origin, sessionID)) return
+  const position = latestReplyPosition(db, sessionID, messageID, sql`
+    json_extract(${MessageTable.data}, '$.role') = 'assistant'
+    AND json_extract(${MessageTable.data}, '$.parentID') = ${messageID}
+    AND coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1
+  `)
+  const step = position && MessageStore.info({ sessionID, messageID: position.id })
+  if (step?.role === "assistant" && step.time.completed !== undefined &&
+    latestReplyPosition(db, sessionID, messageID, completedReplyPredicateSql({
+      data: sql`${MessageTable.data}`, messageID: sql`${MessageTable.id}`, userMessageID: sql`${replyInput.id}`,
+    }))) return
+  const inputs = step?.role === "assistant" ? Message.acceptedInputMessageIDs(step) : [messageID]
+  for (const refID of inputs) {
+    const row = db.select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
+      .from(MessageTable)
+      .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, refID)))
+      .get()
+    if (row?.data.role !== "user") continue
+    if ("pendingDelivery" in row.data && row.data.pendingDelivery === true) {
+      const input = Message.User.parse({ ...row.data, id: refID, sessionID })
+      MessageStore.clearPendingDeliveryInTransaction(db, input, row)
+    }
+    SessionEventLog.appendInTransaction(db, {
+      sessionID, kind: "session_control", refID,
+      payload: { control_kind: OPERATOR_INPUT_STOP, generation, origin },
     })
   }
+}
+
+/** The target check also isolates copied or imported event history. */
+function inputStopCondition(sessionID: SQL, messageID: SQL) {
+  const event = SessionEventTable
+  return and(
+    eq(event.session_id, sessionID),
+    eq(event.ref_id, messageID),
+    eq(event.kind, "session_control"),
+    sql`json_extract(${event.payload}, '$.control_kind') = ${OPERATOR_INPUT_STOP}`,
+    sql`json_extract(${event.payload}, '$.origin.targetSessionID') = ${sessionID}`,
+  )
+}
+
+export function operatorInputStoppedSql(sessionID: SQL, messageID: SQL) {
+  return sql`EXISTS (SELECT 1 FROM ${SessionEventTable} WHERE ${inputStopCondition(sessionID, messageID)})`
+}
+
+export function operatorInputStop(sessionID: string, messageID: string) {
+  const row = Database.use(db => db.select({ payload: SessionEventTable.payload }).from(SessionEventTable)
+    .where(inputStopCondition(sql`${sessionID}`, sql`${messageID}`)).limit(1).get())
+  if (!row) return
+  const origin = ExecutionCancellationOrigin.safeParse(row.payload.origin)
+  if (origin.success && isOperatorSessionStop(origin.data, sessionID)) return origin.data
+}
+
+export function inputStopError(origin: ExecutionCancellationOrigin) {
+  return new ExecutionCancellationError({
+    sessionID: origin.targetSessionID, source: "session_prompt", origin, message: origin.reason,
+  })
+}
+
+export function throwIfOperatorStoppedInput(sessionID: string, messageID: string, reply: Message.WithParts | undefined) {
+  if (reply && isCompletedReplyToUserMessage(reply, messageID)) return
+  const origin = operatorStopForReply(reply) ?? operatorInputStop(sessionID, messageID)
+  if (origin) throw inputStopError(origin)
 }
 
 const replyInput = alias(MessageTable, "reply_input_message")
@@ -150,6 +219,7 @@ export function settledRecoveryReplyExistsInTransaction(
   db: Database.TxOrDb,
   input: { sessionID: string; messageID: string },
 ): boolean {
+  if (operatorInputStop(input.sessionID, input.messageID)) return true
   return latestReplyPosition(db, input.sessionID, input.messageID, settledRecoveryReplyPredicateSql({
     data: sql`${MessageTable.data}`,
     messageID: sql`${MessageTable.id}`,

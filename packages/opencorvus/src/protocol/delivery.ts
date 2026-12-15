@@ -11,8 +11,8 @@ import {
   SessionTable,
 } from "@/session/session.sql"
 import { Message } from "@/session/message"
-import { settledRecoveryReplyExistsInTransaction, settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
-import { and, asc, Database, eq, inArray, or, sql } from "@/storage/db"
+import { operatorInputStoppedSql, settledRecoveryReplyExistsInTransaction, settledRecoveryReplyPredicateSql } from "@/session/completed-reply"
+import { and, asc, Database, eq, inArray, or, sql, type SQL } from "@/storage/db"
 import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "./protocol.sql"
 import { projectProtocolDeliveryInTransaction, type ProtocolDeliveryRow } from "./delivery-projection"
@@ -114,11 +114,9 @@ function schedulerSessionWakeHasRecoverableTerminalReceipt() {
     AND NOT EXISTS (
       SELECT 1
       FROM protocol_delivery_receipt AS scheduler_session_wake_receipt
-      JOIN message AS scheduler_settled_reply
-        ON scheduler_settled_reply.session_id = ${ProtocolInboxTable.actor_id}
-       AND ${settledRecoveryReplyPredicateSql({ data: sql`scheduler_settled_reply.data`, messageID: sql`scheduler_settled_reply.id`, userMessageID: sql`json_extract(scheduler_session_wake_receipt.receipt, '$.message_id')` })}
       WHERE scheduler_session_wake_receipt.inbox_id = ${ProtocolInboxTable.id}
         AND json_extract(scheduler_session_wake_receipt.receipt, '$.kind') = 'session_wake'
+        AND ${schedulerSessionWakeSettled(sql`json_extract(scheduler_session_wake_receipt.receipt, '$.message_id')`)}
     )`
 }
 
@@ -160,12 +158,16 @@ function schedulerSessionWakeHasActiveOccurrence() {
 }
 
 function schedulerSessionWakeHasNoSettledReply() {
-  return sql`NOT EXISTS (
+  return sql`NOT ${schedulerSessionWakeSettled(sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')`)}`
+}
+
+function schedulerSessionWakeSettled(userMessageID: SQL) {
+  return sql`(${operatorInputStoppedSql(sql`${ProtocolInboxTable.actor_id}`, userMessageID)} OR EXISTS (
     SELECT 1
     FROM message AS scheduler_settled_reply
     WHERE scheduler_settled_reply.session_id = ${ProtocolInboxTable.actor_id}
-      AND ${settledRecoveryReplyPredicateSql({ data: sql`scheduler_settled_reply.data`, messageID: sql`scheduler_settled_reply.id`, userMessageID: sql`json_extract(${ProtocolDeliveryReceiptTable.receipt}, '$.message_id')` })}
-  )`
+      AND ${settledRecoveryReplyPredicateSql({ data: sql`scheduler_settled_reply.data`, messageID: sql`scheduler_settled_reply.id`, userMessageID })}
+  ))`
 }
 
 function sourceBodyFromPartData(data: unknown): string | undefined {

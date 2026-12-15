@@ -103,9 +103,11 @@ import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/schedul
 import {
   advancedFailedReplyID,
   completedReplyToUserMessage,
+  inputStopError,
   isCompletedReplyToUserMessage,
   isSettledReplyToUserMessage,
-  throwIfOperatorStoppedReply,
+  operatorInputStop,
+  throwIfOperatorStoppedInput,
 } from "./completed-reply"
 import { SessionRuntimeContext } from "./runtime-context"
 import {
@@ -489,12 +491,16 @@ export namespace SessionLoop {
           if (summary) return { type: "result", message: summary }
         } else if (input.replyToMessageID) {
           const settled = await completedReplyToUserMessage(input.sessionID, input.replyToMessageID, true)
+          // A later owner can stay in standby indefinitely. Only the closing
+          // owner may still be committing an aborted assistant for this stop.
+          if (!peerActive || (!current.inbox_closing && !current.active_input_message_id) || settled) {
+            throwIfOperatorStoppedInput(input.sessionID, input.replyToMessageID, settled)
+          }
           if (settled) {
             if (
               settled.info.role === "assistant" &&
               (settled.info.finish === "error" || settled.info.error !== undefined)
             ) {
-              throwIfOperatorStoppedReply(settled)
               if (!input.retryFailedReply) {
                 throw new SessionPromptReplyError(input.sessionID, settled.info.id, settled.info.error)
               }
@@ -1412,7 +1418,7 @@ export namespace SessionLoop {
           startedOwner || retry,
         )
         // The prior owner can finish between the peer's last read and local admission.
-        if (retry) throwIfOperatorStoppedReply(persistedReply)
+        if (retry || !persistedReply) throwIfOperatorStoppedInput(sessionID, input.reply_to_message_id, persistedReply)
         if (persistedReply && (!retry || isCompletedReplyToUserMessage(persistedReply, input.reply_to_message_id))) {
           consumeRuntimeContractTurn(sessionID)
           if (startedOwner) {
@@ -1791,11 +1797,15 @@ export namespace SessionLoop {
                 // that history, just as a direct submission would.
                 const tail = msgs.at(-1)?.info
                 const hasUser = tail?.role === "user" || msgs.some((message) => message.info.role === "user")
+                const turn = hasUser ? collectLoopState(msgs, deliver) : undefined
+                // A queue wake has no reply attachment. Advance to the next
+                // real input instead of continuing an interrupted tool step.
+                const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)
                 const startsWithQueuedInput =
                   inboxWake && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
                   tail?.role === "user" && !tail.deliveryLane && !tail.extra?.wake_reason &&
                   !isStructuredOutputEnforcementMessage(tail)
-                if (!hasUser || startsWithQueuedInput) {
+                if (!turn || startsWithQueuedInput || stopped) {
                   if (
                     await tryAdmitNextTurnInbox({
                       session,
@@ -1810,10 +1820,10 @@ export namespace SessionLoop {
                     surfaceCache.clear()
                     return { kind: "continue", resetStep: true }
                   }
-                  if (!hasUser) return { kind: "break", result: { type: "stop", finalized: false } }
+                  if (!turn) return { kind: "break", result: { type: "stop", finalized: false } }
+                  if (stopped) throw inputStopError(stopped)
                 }
-                const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } =
-                  collectLoopState(msgs, deliver)
+                const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = turn
                 assertOrchestratorWakeInputBinding({
                   sessionID,
                   runRuntimeContractTurn,
@@ -2066,7 +2076,8 @@ export namespace SessionLoop {
                 }
                 // Retain older completed inputs in history, outside this reply's acceptance set.
                 acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
-                  msgs, lastUser, deliver, (user) => completedControllerFrontier(user) !== undefined,
+                  msgs, lastUser, deliver, (user) =>
+                    completedControllerFrontier(user) !== undefined || !!operatorInputStop(sessionID, user.id),
                 )
 
                 return {

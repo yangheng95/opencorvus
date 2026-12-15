@@ -51,7 +51,7 @@ import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors
 import { requestID as resolveRequestID } from "../error-handler"
 import { sessionAbortPeer } from "../native-control-peer"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
-import { completedReplyToUserMessage, isCompletedReplyToUserMessage, operatorStopForReply } from "@/session/completed-reply"
+import { completedReplyToUserMessage, isCompletedReplyToUserMessage, operatorInputStop, operatorStopForReply } from "@/session/completed-reply"
 import { ProjectMemory } from "@/memory/project-memory"
 import { NotFoundError } from "../../storage/db"
 import { lazy } from "../../util/lazy"
@@ -349,6 +349,15 @@ const PublicSessionExecutionBusyError = NamedError.create(
   }),
 )
 
+function assertReplayableInput(sessionID: string, messageID: string) {
+  if (!operatorInputStop(sessionID, messageID)) return
+  throw new PublicSessionPromptIdentityConflictError({
+    sessionID,
+    messageID,
+    message: `Message ${messageID} was stopped before a final reply. Submit a new message identity to continue.`,
+  })
+}
+
 const publicSessionExecutionOperations = new Map<
   string,
   { fingerprint: string; operation: Promise<Message.WithParts> }
@@ -431,15 +440,15 @@ async function executePublicSessionExecution(input: {
         input.execute,
       )
     } catch (error) {
-      if (
-        isExecutionCancellationError(error) &&
-        error.sessionID === sessionID &&
-        promptGenerationOwner?.aborted &&
-        promptGenerationOwner.reason === error
-      ) {
-        await SessionPrompt.waitForOwnedFinish(sessionID, directory, promptGenerationOwner)
+      if (isExecutionCancellationError(error) && error.sessionID === sessionID) {
+        if (promptGenerationOwner?.aborted && promptGenerationOwner.reason === error) {
+          await SessionPrompt.waitForOwnedFinish(sessionID, directory, promptGenerationOwner)
+        }
         const reply = await completedReplyToUserMessage(sessionID, messageID, true)
-        if (reply) return reply
+        if (reply && (operatorStopForReply(reply)?.requestID === error.origin.requestID ||
+          isCompletedReplyToUserMessage(reply, messageID))) return reply
+        assertReplayableInput(sessionID, messageID)
+        if (reply && promptGenerationOwner?.reason === error) return reply
         throw error
       }
       if (error instanceof Session.BusyError) {
@@ -519,6 +528,7 @@ async function convergePromptTurn(sessionID: string, messageID: string): Promise
     if (isExecutionCancellationError(error) && error.sessionID === sessionID) {
       const reply = await completedReplyToUserMessage(sessionID, messageID, true)
       if (reply && operatorStopForReply(reply)?.requestID === error.origin.requestID) return reply
+      assertReplayableInput(sessionID, messageID)
     }
     if (!SessionLoop.FailedReplyReplayAdvancedError.isInstance(error as Error)) throw error
     const advanced = error as { data: { failedAssistantMessageID: string } }

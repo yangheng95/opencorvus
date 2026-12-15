@@ -418,10 +418,23 @@ export namespace SessionPromptOwner {
   }
 
   /** Stop owns all earlier wake requests, including one at the same revision as a later resume. */
-  export function beginInboxClose(sessionID: string, generation: string) {
+  export function beginInboxClose(
+    sessionID: string,
+    generation: string,
+    onExecutingInput?: (db: Database.TxOrDb, messageID: string) => void,
+  ) {
     const table = SessionPromptOwnerTable
-    Database.immediateTransaction((db) => db.update(table).set({ inbox_closing: true, inbox_wake_seq: 0, active_input_message_id: null })
-      .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run())
+    Database.immediateTransaction((db) => {
+      if (onExecutingInput) {
+        const owner = currentInTransaction(db, sessionID)
+        if (owner?.generation === generation && owner.active_input_message_id &&
+          ownedByProcess(owner, currentRuntimeProcessOccurrence())) {
+          onExecutingInput(db, owner.active_input_message_id)
+        }
+      }
+      db.update(table).set({ inbox_closing: true, inbox_wake_seq: 0, active_input_message_id: null })
+        .where(and(eq(table.session_id, sessionID), eq(table.generation, generation))).run()
+    })
   }
 
   /** Undefined means superseded. Only wakes committed during close may start a successor. */
