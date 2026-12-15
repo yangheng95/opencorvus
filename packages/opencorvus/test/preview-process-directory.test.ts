@@ -6,6 +6,7 @@ import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
+import { persistBrowserPreviewTarget } from "@/browser-preview/persist"
 import { resolveBrowserPreviewTarget } from "@/browser-preview/target"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BASH_BACKGROUND_READINESS_MAX_MS } from "@/shell/timeout"
@@ -44,7 +45,7 @@ test.each([
       },
     })
     setTimeout(() => process.exit(0), 60000).unref()
-    setTimeout(() => console.log(server.url.href), ${delay})
+    setTimeout(() => console.log("http://127.0.0.1:4190/preview/", server.url.href), ${delay})
   `)
   await Instance.provide({
     directory: worker,
@@ -52,13 +53,14 @@ test.each([
       const parentID = requireTask(taskID).session_id!
       const session = await Session.create({ parentID, kind: "build", title: "Service process" })
       const preview = await BrowserPreviewTool.init()
-      const result = await preview.execute({
+      const params = {
         command: "bun service.ts",
         workdir,
         timeout: 10000,
         ...(maxLeaseMs === null ? {} : { leaseTimeout: maxLeaseMs }),
-        viewports: [{ id: "desktop", labelKey: "Desktop", width: 1280, height: 800 }],
-      }, {
+        viewports: [{ id: "desktop" as const, labelKey: "Desktop", width: 1280, height: 800 }],
+      }
+      const context: Tool.Context = {
         sessionID: session.id,
         messageID: Identifier.ascending("message"),
         callID: Identifier.ascending("call"),
@@ -70,8 +72,21 @@ test.each([
         executionAuthority: await resolveSessionExecutionAuthority({
           sessionID: session.id, projectID: Instance.project.id, expected: { kind: "task", taskID },
         }),
-      })
+      }
+      const blockedUrl = "http://127.0.0.1:4190/preview/"
+      const reason = "Fetch blocks preview port 4190. Configure the server and preview URL to use the same permitted port."
+      if (!workdir) {
+        await expect(preview.execute({ ...params, url: blockedUrl }, context)).rejects.toThrow(reason)
+        const saved = await persistBrowserPreviewTarget({ taskID, url: blockedUrl, viewports: params.viewports })
+        expect(await resolveBrowserPreviewTarget({ taskID, projectRoot: primary.path })).toMatchObject({
+          id: saved.id, status: "failed", url: blockedUrl, diagnostics: [reason],
+        })
+      }
+      const result = await preview.execute(params, context)
       expect(result.metadata.targetStatus).toBe("ready")
+      expect(result.metadata.startupCandidates).toContainEqual({
+        source: "process-output", url: blockedUrl, reachable: false, skipReason: reason,
+      })
       expect(result.metadata.startupCandidates).toContainEqual({
         source: "process-output", url: result.metadata.targetUrl, reachable: true, persistedTargetID: result.metadata.targetID,
       })
@@ -88,4 +103,4 @@ test.each([
       })
     },
   })
-}, 30000)
+}, 120_000)

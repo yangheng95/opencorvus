@@ -1,6 +1,6 @@
 import path from "node:path"
 import z from "zod"
-import { isBrowserPreviewTargetVisible } from "./liveness"
+import { browserPreviewPortError, isBrowserPreviewTargetVisible } from "./liveness"
 import {
   latestBrowserPreviewEvidenceIDs,
   findRecentBrowserPreviewTargets,
@@ -50,8 +50,8 @@ export async function resolveBrowserPreviewTarget(input: {
   const persistedTargets = findRecentBrowserPreviewTargets(taskID)
   if (persistedTargets.length === 0) return missingBrowserPreviewTarget({ projectRoot, taskID })
   const selected = persistedTargets[0]!
-  const selectedVisible = await isSelectedBrowserPreviewTargetVisible(selected, projectRoot, input.isVisible)
-  if (!selectedVisible) {
+  const portError = browserPreviewPortError(selected.url)
+  if (portError || !(await isSelectedBrowserPreviewTargetVisible(selected, projectRoot, input.isVisible))) {
     return failedBrowserPreviewTarget({
       projectRoot,
       taskID,
@@ -59,7 +59,7 @@ export async function resolveBrowserPreviewTarget(input: {
       url: selected.url,
       viewports: selected.viewports,
       source: selected.source,
-      diagnostics: [`Saved browser preview target is unreachable: ${selected.url}`],
+      diagnostics: [portError ?? `Saved browser preview target is unreachable: ${selected.url}`],
       candidates: browserPreviewCandidates(persistedTargets, selected.id),
     })
   }

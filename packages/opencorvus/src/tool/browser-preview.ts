@@ -2,7 +2,7 @@ import z from "zod"
 import { persistBrowserPreviewTarget } from "@/browser-preview/persist"
 import { deriveBrowserPreviewUrlsFromDevServerCommand } from "@/browser-preview/dev-server-command"
 import { extractBrowserPreviewUrlsFromText } from "@/browser-preview/extract"
-import { waitForBrowserPreviewUrlReachable } from "@/browser-preview/liveness"
+import { browserPreviewPortError, waitForBrowserPreviewUrlReachable } from "@/browser-preview/liveness"
 import { browserPreviewTaskEvidenceRoot } from "@/browser-preview/task-evidence-root"
 import {
   missingBrowserPreviewTarget,
@@ -85,6 +85,8 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
       if (params.url && !explicitUrl) {
         throw new Error(`Invalid browser preview URL: ${params.url}`)
       }
+      const portError = explicitUrl && browserPreviewPortError(explicitUrl)
+      if (portError) throw new Error(portError)
 
       const startup = await bash.execute(
         {
@@ -147,12 +149,13 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         }
       }
       for (const url of deriveBrowserPreviewUrlsFromDevServerCommand(params.command)) {
-        const reachable = await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir })
+        const reason = browserPreviewPortError(url)
+        const reachable = !reason && await waitForBrowserPreviewUrlReachable(url, { taskID, cwd: workdir })
         startupCandidates.push({
           source: "command",
           url,
           reachable,
-          skipReason: "command-derived URL is diagnostic only; pass url to persist it",
+          skipReason: reason ?? "command-derived URL is diagnostic only; pass url to persist it",
         })
       }
 
@@ -244,6 +247,11 @@ async function waitForProcessOutputPreviewTargets(input: {
     }
     let persisted = false
     for (const url of extractBrowserPreviewUrlsFromText(currentOutput)) {
+      const reason = browserPreviewPortError(url)
+      if (reason) {
+        candidates.set(url, { source: "process-output", url, reachable: false, skipReason: reason })
+        continue
+      }
       const remainingMs = Math.max(1, idleTimeoutMs - (Date.now() - lastActivityAt))
       const reachable = await waitForBrowserPreviewUrlReachable(url, {
         timeoutMs: Math.min(PREVIEW_TARGET_PROBE_SLICE_MS, remainingMs),
