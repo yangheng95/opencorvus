@@ -248,8 +248,8 @@ function scriptFileChanges(tool: string, metadata: Record<string, unknown>): unk
   if (tool === "apply_patch" && Array.isArray(metadata.files)) return metadata.files
   if (tool !== "edit" && tool !== "write") return []
   if (tool === "write" && conversationAttachmentWriteChange(metadata)) {
-    const { filepath, exists, bytes, source } = metadata
-    return [{ filepath, exists, bytes, source }]
+    const { filepath, exists, bytes, source, previousSource } = metadata
+    return [{ filepath, exists, bytes, source, ...(previousSource ? { previousSource } : {}) }]
   }
   const diff = metadata.filediff
   if (!diff || typeof diff !== "object") return []

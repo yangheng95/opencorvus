@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { captureApiAuthority, configure, renewApiAuthority } from "../src/services/api"
 import { readToolPart, retainedToolPart } from "../src/services/tool-part"
-import { immutableBuildChangeGroups, readRecordedToolComparison, resolveDiff, savedSessionChangeGroups, type ChangeGroup } from "../src/services/diff"
+import { immutableBuildChangeGroups, readRecordedToolComparison, resolveDiff, savedSessionChangeGroups, summarizeChangeGroups, type ChangeGroup } from "../src/services/diff"
 import { toolFileChangesFromState } from "../src/utils/tool-file-changes"
 import { mergeChangeGroups, reduceToolFileChangeGroups, resolveConversationFileChangeSource } from "../src/utils/file-change-summary"
 import {
@@ -303,6 +303,37 @@ const attachmentState = {
   },
 }
 
+test("an attachment replacement preserves both original versions at the recorded destination", () => {
+  const previousSource = {
+    url: `/attachment/prj_recorded/${"b".repeat(64)}.jpg`, sha: "b".repeat(64), mime: "image/jpeg", size: 3701,
+  }
+  const source = { ...attachmentSource, url: `/attachment/prj_recorded/${attachmentSource.sha}.jpg`, mime: "image/jpeg" }
+  const [change] = toolFileChangesFromState({
+    ...attachmentState,
+    metadata: { filepath: `${directory}/gallery/live.jpg`, exists: true, previousSource, source, bytes: source.size },
+  }, directory, receipt)
+  expect(change).toMatchObject({
+    file: "gallery/live.jpg", status: "modified", isText: false, additions: null, deletions: null,
+    beforeAttachment: { ...previousSource, filename: "live.jpg" },
+    afterAttachment: { ...source, filename: "live.jpg" },
+  })
+  const entries = [[previousSource, source], [source, previousSource]].map(([before, after], i) => ({
+    agentID: "coding", part: {
+      ...part, tool: "write", id: `prt_swap_${i}`, state: {
+        ...attachmentState,
+        metadata: { filepath: change.openPath, exists: true, previousSource: before, source: after, bytes: after.size },
+      },
+    },
+  }))
+  const groups = reduceToolFileChangeGroups(entries, [], directory)
+  expect(groups[0].changes).toMatchObject([{
+    isText: false, status: "modified", evidence: {
+      kind: "incomplete", reason: "binary_versions", receipts: [{ partID: "prt_swap_0" }, { partID: "prt_swap_1" }],
+    },
+  }])
+  expect(summarizeChangeGroups(groups)).toMatchObject({ files: 1, isText: false, additions: null, deletions: null })
+})
+
 test("an image creation retains the recorded media and the destination name independently of the source name", () => {
   const image = {
     ...attachmentSource,
@@ -401,8 +432,12 @@ test("a completed attachment creation projects its exact recorded source and des
   })
 })
 
-test("a bounded binary observation resolves the exact integrity-bound creation source", async () => {
-  const deferredState = { ...attachmentState, output: attachmentState.output.repeat(200) }
+test.each(["added", "modified"] as const)("bounded binary %s observations load the recorded original versions", async status => {
+  const previousSource = { url: `/attachment/prj_recorded/${"c".repeat(64)}.xlsx`, sha: "c".repeat(64), size: 5000 }
+  const deferredState = {
+    ...attachmentState, output: attachmentState.output.repeat(200),
+    metadata: status === "added" ? attachmentState.metadata : { ...attachmentState.metadata, exists: true, previousSource },
+  }
   const serialized = JSON.stringify(deferredState)
   const integrity = {
     kind: "deferred" as const,
@@ -420,7 +455,7 @@ test("a bounded binary observation resolves the exact integrity-bound creation s
       [CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY]: [{
         fileIndex: 0,
         filePath: attachmentState.metadata.filepath,
-        status: "added",
+        status,
         isText: false,
         additions: null,
         deletions: null,
@@ -432,8 +467,8 @@ test("a bounded binary observation resolves the exact integrity-bound creation s
     requests.push(new URL(String(input)).pathname)
     return Response.json({ ...part, tool: "write", state: deferredState })
   }, originalFetch)
-  const result = await resolveDiff({ filePath: changes[0].file, groupID: "original-creation" }, [{
-    id: "original-creation",
+  const result = await resolveDiff({ filePath: changes[0].file, groupID: "original-write" }, [{
+    id: "original-write",
     observationKind: "tool_interval",
     additions: null,
     deletions: null,
@@ -442,6 +477,8 @@ test("a bounded binary observation resolves the exact integrity-bound creation s
   expect(result).toMatchObject({
     file: "deliverables/issue-register-updated.xlsx",
     isText: false,
+    status,
+    ...(status === "modified" ? { beforeAttachment: { ...previousSource, filename: "issue-register-updated.xlsx", mime: "" } } : {}),
     afterAttachment: { ...attachmentSource, filename: "issue-register-updated.xlsx", mime: "" },
     evidence: { kind: "complete" },
   })

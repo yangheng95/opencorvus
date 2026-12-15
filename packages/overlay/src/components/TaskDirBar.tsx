@@ -1735,7 +1735,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         <Show when={!panelExpanded() && changedFileCount() > 0}>
           <span class="project-runtime-change-totals project-runtime-collapsed-totals">
             <Show when={hasLineChanges()} fallback={<span>{tc("files.changed", changedFileCount())}</span>}>
-              <ChangeLineStats additions={changeTotals().additions} deletions={changeTotals().deletions} aggregate />
+              <ChangeLineStats {...changeTotals()} aggregate />
             </Show>
           </span>
         </Show>
@@ -1758,7 +1758,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                 <span>{t("project_runtime.recorded_changes")}</span>
                 <span class="project-runtime-change-totals">
                   <Show when={hasLineChanges()} fallback={<span>{tc("files.changed", changedFileCount())}</span>}>
-                    <ChangeLineStats additions={changeTotals().additions} deletions={changeTotals().deletions} aggregate />
+                    <ChangeLineStats {...changeTotals()} aggregate />
                   </Show>
                 </span>
               </Button>

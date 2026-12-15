@@ -1030,7 +1030,13 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   模型声明、工具参数与写入回执共享原件地址格式，要求完整的 64 位小写十六进制内容标识及扩展名。
   不完整地址返回字段错误。格式校验只说明地址形状，实际保存仍须
   通过当前执行 Project 的 verified AttachmentStore 快照取得精确字节，沿用相同路径授权、
-  Task 文件绑定和编辑事件。附件保存只创建新目标；既有或并发创建的目标返回 `FileConflictError`。
+  Task 文件绑定和编辑事件。仅指定 `attachmentUrl` 与 `filePath` 的保存仍为独占创建，
+  既有或并发创建的目标返回 `FileConflictError`。Office 专项原件副本沿用独占创建。
+  原件换版在同一工具中显式指定 `expectedAttachmentUrl`，表示目标当前完整原件的地址。
+  新旧地址共享格式和当前项目原件校验。锁内经当前执行文件能力在目标同目录准备新文件，
+  核对目标普通文件与指定的旧原件逐字节一致，再重命名发布。目标缺失或版本变化返回
+  `FileWriteConflictError`。替换的 `previousSource` 与 `source` 分别记录核验过的旧版和新版，
+  `exists` 为真。检查点保留两版字节。显式原件约束独立于文本的会话已读版本开关。
   通用write的文本分支在现有FileTime文件锁内完成实际before/write/read-back after和事件，
   并返回同一filediff比较合同；等待锁后取消的调用先返回真实AbortError。FileTime读取记录与
   锁键复用Filesystem.normalizeForCompare及normalizePath，Windows大小写别名共享同一身份，

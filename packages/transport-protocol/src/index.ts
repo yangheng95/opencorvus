@@ -4,7 +4,7 @@
  * lifecycle, settings, and native-command validation from drifting.
  */
 import { z } from "zod"
-import { ATTACHMENT_WRITE_URL_PATTERN } from "./attachment-resource"
+import { ATTACHMENT_WRITE_URL_PATTERN, attachmentNameFromUrl } from "./attachment-resource"
 import { mcpToolResultMetadata } from "./mcp-tool-result"
 export * from "./stream-socket"
 export * from "./attachment-resource"
@@ -1059,30 +1059,30 @@ export type ConversationToolFileChange = {
   status?: "added" | "deleted" | "modified"
 } & ({ isText?: true; additions: number; deletions: number } | { isText: boolean; additions: null; deletions: null })
 
-/** A create-only attachment write observes exact file bytes, without text endpoints. */
+function attachmentWriteEndpoint(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return
+  const source = value as Record<string, unknown>
+  if (typeof source.url !== "string" || typeof source.sha !== "string" ||
+      !Number.isSafeInteger(source.size) || Number(source.size) < 0 ||
+      ATTACHMENT_WRITE_URL_PATTERN.exec(source.url)?.[1] !== source.sha) return
+  const location = attachmentNameFromUrl(source.url)
+  if (location) return { projectID: location.projectID, bytes: source.size }
+}
+
+/** An attachment replacement binds both recorded versions to the same project. */
 export function conversationAttachmentWriteChange(value: unknown): ConversationToolFileChange | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
   const metadata = value as Record<string, unknown>
-  if (
-    metadata.exists !== false ||
-    typeof metadata.filepath !== "string" ||
-    !metadata.filepath.trim() ||
-    !Number.isSafeInteger(metadata.bytes) ||
-    Number(metadata.bytes) < 0 ||
-    !metadata.source ||
-    typeof metadata.source !== "object" ||
-    Array.isArray(metadata.source)
-  )
-    return undefined
-  const source = metadata.source as Record<string, unknown>
-  if (
-    source.size !== metadata.bytes ||
-    typeof source.sha !== "string" ||
-    typeof source.url !== "string" ||
-    ATTACHMENT_WRITE_URL_PATTERN.exec(source.url)?.[1] !== source.sha
-  )
-    return undefined
-  return { fileIndex: 0, filePath: metadata.filepath, status: "added", isText: false, additions: null, deletions: null }
+  if (typeof metadata.filepath !== "string" || !metadata.filepath.trim()) return
+  const after = attachmentWriteEndpoint(metadata.source)
+  if (!after || after.bytes !== metadata.bytes) return
+  if (metadata.exists === true) {
+    if (attachmentWriteEndpoint(metadata.previousSource)?.projectID !== after.projectID) return
+  } else if (metadata.exists !== false || metadata.previousSource !== undefined) return
+  return {
+    fileIndex: 0, filePath: metadata.filepath, status: metadata.exists ? "modified" : "added",
+    isText: false, additions: null, deletions: null,
+  }
 }
 
 export function conversationToolFileChanges(value: unknown): ConversationToolFileChange[] | undefined {

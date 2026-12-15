@@ -1,5 +1,6 @@
 import z from "zod"
 import { ATTACHMENT_WRITE_URL_PATTERN } from "@opencorvus-ai/transport-protocol"
+import { randomUUID } from "node:crypto"
 import * as path from "path"
 import { Tool } from "./tool"
 import DESCRIPTION from "./write.txt"
@@ -18,6 +19,48 @@ import { Format } from "../format"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
 
+const originalUrl = z.string().regex(
+  ATTACHMENT_WRITE_URL_PATTERN,
+  "Copy the original attachment URL with its complete 64-character content ID and extension.",
+)
+const saveAttachment = z.strictObject({
+  attachmentUrl: originalUrl.describe("Exact project attachment URL from the original ref or source.url, including all 64 lowercase hexadecimal digits and the extension"),
+  filePath: z.string().describe("New destination file path (FileConflictError if existing)"),
+})
+
+// The caller owns the destination's FileTime lock. Stage through the same
+// execution authority, then compare the actual destination just before publish.
+async function replaceAttachment(
+  files: ReturnType<typeof executionFiles>, filepath: string, mode: number,
+  before: Buffer, after: Buffer, signal: AbortSignal,
+) {
+  const staged = path.join(path.dirname(filepath), `.oc-write-${randomUUID()}.tmp`)
+  try {
+    await files.writeFile(staged, after, { flag: "wx", mode: mode & 0o777 })
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") await files.rm(staged, { force: true }).catch(() => undefined)
+    throw error
+  }
+  try {
+    signal.throwIfAborted()
+    const current = await files.readFile(filepath)
+    if (!before.equals(current)) throw replacementConflict(filepath)
+    signal.throwIfAborted()
+    await files.rename(staged, filepath)
+  } catch (error) {
+    await files.rm(staged, { force: true }).catch(() => undefined)
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") throw replacementConflict(filepath)
+    throw error
+  }
+}
+
+function replacementConflict(filepath: string) {
+  return new File.WriteConflictError({
+    path: filepath,
+    message: `File ${filepath} no longer matches the expected original. Read the current destination again before replacing it.`,
+  })
+}
+
 export const WriteTool = Tool.define("write", {
   description: DESCRIPTION,
   parameters: z.union([
@@ -27,17 +70,11 @@ export const WriteTool = Tool.define("write", {
         filePath: z.string().describe("Target file path"),
       })
       .strict(),
-    z
-      .object({
-        attachmentUrl: z
-          .string()
-          .regex(ATTACHMENT_WRITE_URL_PATTERN, "Copy the original attachment URL with its complete 64-character content ID and extension.")
-          .describe("Exact project attachment URL from the original ref or source.url, including all 64 lowercase hexadecimal digits and the extension"),
-        filePath: z
-          .string()
-          .describe("New destination file path (FileConflictError if existing)"),
-      })
-      .strict(),
+    saveAttachment,
+    saveAttachment.extend({
+      filePath: z.string().describe("Existing destination file to replace"),
+      expectedAttachmentUrl: originalUrl.describe("Current destination's original attachment URL from read, before replacement. Must match its bytes."),
+    }),
   ]),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)
@@ -52,9 +89,14 @@ export const WriteTool = Tool.define("write", {
     const written = await FileTime.withLock(filepath, async () => {
       ctx.abort.throwIfAborted()
       const files = executionFiles(ctx)
-      const stat = await files.stat(filepath).catch(() => undefined)
+      const expected = "expectedAttachmentUrl" in params ? params.expectedAttachmentUrl : undefined
+      const stat = await (expected ? files.lstat(filepath) : files.stat(filepath)).catch(error => {
+        if (error?.code === "ENOENT") return undefined
+        throw error
+      })
       const exists = Boolean(stat)
       let attachment: AttachmentStore.Reference | undefined
+      let previousSource: AttachmentStore.Reference | undefined
       let textChange: ReturnType<typeof toolFileDiff> | undefined
       let formatting = ""
       let committedBytes: Uint8Array
@@ -62,18 +104,26 @@ export const WriteTool = Tool.define("write", {
       let finalContentForLsp: string | undefined
       if ("attachmentUrl" in params) {
         const conflict = () => new File.ConflictError({ path: filepath, message: `File already exists: ${filepath}` })
-        if (exists) throw conflict()
-        const snapshot = await AttachmentStore.readVerifiedReference({
-          projectID: Tool.requireExecutionAuthority(ctx).projectID,
-          url: params.attachmentUrl,
-        })
+        const projectID = Tool.requireExecutionAuthority(ctx).projectID
+        if (!expected && exists) throw conflict()
+        const snapshot = await AttachmentStore.readVerifiedReference({ projectID, url: params.attachmentUrl })
         ctx.abort.throwIfAborted()
-        await files.mkdir(path.dirname(filepath), { recursive: true })
-        try {
-          await files.writeFile(filepath, snapshot.bytes, { flag: "wx" })
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException)?.code === "EEXIST") throw conflict()
-          throw error
+        if (expected) {
+          if (!stat?.isFile()) throw replacementConflict(filepath)
+          const original = await AttachmentStore.readVerifiedReference({ projectID, url: expected })
+          ctx.abort.throwIfAborted()
+          if (stat.size !== original.bytes.length) throw replacementConflict(filepath)
+          await replaceAttachment(files, filepath, stat.mode, original.bytes, snapshot.bytes, ctx.abort)
+          previousSource = original.reference
+          priorBytesForCheckpoint = original.bytes
+        } else {
+          await files.mkdir(path.dirname(filepath), { recursive: true })
+          try {
+            await files.writeFile(filepath, snapshot.bytes, { flag: "wx" })
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code === "EEXIST") throw conflict()
+            throw error
+          }
         }
         attachment = snapshot.reference
         committedBytes = snapshot.bytes
@@ -133,7 +183,7 @@ export const WriteTool = Tool.define("write", {
           },
         ],
       }).catch(() => undefined)
-      return { exists, attachment, textChange, formatting, finalContentForLsp }
+      return { exists, attachment, previousSource, textChange, formatting, finalContentForLsp }
     })
 
     const lspDiagnostics =
@@ -152,6 +202,7 @@ export const WriteTool = Tool.define("write", {
         filepath,
         exists: written.exists,
         ...(written.attachment ? { source: written.attachment, bytes: written.attachment.size } : {}),
+        ...(written.previousSource ? { previousSource: written.previousSource } : {}),
         ...written.textChange,
       },
       output: [

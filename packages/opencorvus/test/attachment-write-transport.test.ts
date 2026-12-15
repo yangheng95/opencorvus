@@ -49,10 +49,17 @@ test("bounded script results preserve mixed native comparisons and report oversi
     })
     return (projectConversationTransportPart(part) as Message.ToolPart).state
   }
-  const mixed = bounded([text, metadata])
+  const replacement = { ...metadata, filepath: "updated.xlsx", exists: true, previousSource: {
+    ...metadata.source, url: `/attachment/prj_source/${"a".repeat(64)}.xlsx`, sha: "a".repeat(64), size: 321,
+  } }
+  expect(conversationAttachmentWriteChange(replacement)).toEqual({
+    ...expected, filePath: replacement.filepath, status: "modified",
+  })
+  const mixed = bounded([text, metadata, replacement])
   expect(conversationToolFileChanges(mixed.metadata)).toEqual([
     { fileIndex: 0, filePath: text.filePath, status: "added", additions: 1, deletions: 0 },
     { ...expected, fileIndex: 1 },
+    { ...expected, fileIndex: 2, filePath: replacement.filepath, status: "modified" },
   ])
   const excerpt = { firstLine: 86, beforeLines: 4510, afterLines: 4510, before: "A", after: "B" }
   const sizes = bounded([

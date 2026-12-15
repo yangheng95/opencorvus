@@ -8,6 +8,7 @@ import { Instance } from "../../src/project/instance"
 import { ProviderSchema } from "../../src/provider/schema"
 import type { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
+import { FileCheckpoints } from "../../src/snapshot/checkpoint"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { WriteTool } from "../../src/tool/write"
 import { EditTool } from "../../src/tool/edit"
@@ -71,6 +72,16 @@ test("strict model and native writes require the complete stored image address",
       const result = await writer.execute(complete, ctx)
       expect(result.metadata.source).toEqual(source)
       expect(await fs.readFile(filePath)).toEqual(bytes)
+      const revised = Buffer.from(bytes.toString().replace('r="1"', 'r="2"'))
+      const next = await AttachmentStore.write(Instance.project.id, revised, "image/svg+xml", "修订.svg")
+      const replacement = { filePath, attachmentUrl: next.url, expectedAttachmentUrl: source.url }
+      expect(validate({ operation: replacement })).toBe(true)
+      expect(await prepared.validate!({ operation: replacement })).toEqual({ success: true, value: replacement })
+      const change = await writer.execute(replacement, ctx)
+      expect(change.metadata).toMatchObject({
+        filepath: filePath, exists: true, previousSource: source, source: next, bytes: revised.length,
+      })
+      expect(await fs.readFile(filePath)).toEqual(revised)
     },
   })
 })
@@ -152,6 +163,9 @@ test("attachment writes enforce the execution Project and preserve current text 
       ).rejects.toThrow(`expected ${Instance.project.id}`)
       const filePath = path.join(target.path, "text.txt")
       const written = await writer.execute({ filePath, content: "字面文本\n" }, ctx)
+      const local = await AttachmentStore.write(Instance.project.id, Buffer.from([1, 2]), "application/octet-stream", "local.bin")
+      await expect(writer.execute({ filePath, attachmentUrl: local.url, expectedAttachmentUrl: reference.url }, ctx))
+        .rejects.toThrow(`expected ${Instance.project.id}`)
       expect({ content: await fs.readFile(filePath, "utf8"), output: written.output }).toEqual({
         content: "字面文本\n",
         output: "Wrote file successfully.",
@@ -188,6 +202,37 @@ test("concurrent attachment creates return one actual file and one explicit conf
     },
   })
 })
+
+test("only the first of two sessions replacing the same observed bytes wins, and its checkpoint restores the original", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const writer = await WriteTool.init()
+    const contexts = [await context(), await context()]
+    const filePath = path.join(project.path, "版面.bin")
+    const bytes = [Buffer.from([0, 7, 12]), Buffer.from([0, 7, 13]), Buffer.from([0, 8, 12])]
+    const refs = await Promise.all(bytes.map((body, i) =>
+      AttachmentStore.write(Instance.project.id, body, "application/octet-stream", `v${i}.bin`)))
+    const replace = (i: number) => writer.execute({
+      filePath, attachmentUrl: refs[i + 1]!.url, expectedAttachmentUrl: refs[0]!.url,
+    }, contexts[i]!)
+    const conflict = { name: "FileWriteConflictError", data: { path: filePath } }
+    await expect(replace(0)).rejects.toMatchObject(conflict)
+    await fs.writeFile(filePath, bytes[0]!)
+    const results = await Promise.allSettled([replace(0), replace(1)])
+    const winner = results.findIndex(item => item.status === "fulfilled")
+    expect(results.map(item => item.status).sort()).toEqual(["fulfilled", "rejected"])
+    expect(results[1 - winner]).toMatchObject({ status: "rejected", reason: conflict })
+    expect(await fs.readFile(filePath)).toEqual(bytes[winner + 1]!)
+    const { sessionID, messageID } = contexts[winner]!
+    const records = await FileCheckpoints.forMessages(sessionID, new Set([messageID]))
+    expect(await FileCheckpoints.revert(sessionID, records)).toMatchObject({ revertedFiles: [filePath] })
+    expect(await fs.readFile(filePath)).toEqual(bytes[0]!)
+    const other = Buffer.from([0, 7, 14])
+    await fs.writeFile(filePath, other)
+    await expect(replace(0)).rejects.toMatchObject(conflict)
+    expect(await fs.readFile(filePath)).toEqual(other)
+  } })
+}, 30_000)
 
 test("attachment writes use the Task native filesystem authority and exact workspace boundary", async () => {
   await using project = await memoryProject()
@@ -235,6 +280,11 @@ test("attachment writes use the Task native filesystem authority and exact works
         filePath = path.join(project.path, "task.bin")
       await writer.execute({ filePath, attachmentUrl: reference.url }, ctx)
       expect(await fs.readFile(filePath)).toEqual(bytes)
+      const changed = Buffer.from([10, 21, 30])
+      const replacement = await AttachmentStore.write(Instance.project.id, changed, "application/octet-stream", "next.bin")
+      const replaced = await writer.execute({ filePath, attachmentUrl: replacement.url, expectedAttachmentUrl: reference.url }, ctx)
+      expect(replaced.metadata).toMatchObject({ previousSource: reference, source: replacement, exists: true })
+      expect(await fs.readFile(filePath)).toEqual(changed)
       const textPath = path.join(project.path, "task.txt")
       const textResult = await writer.execute({ filePath: textPath, content: "Task实际文本\n" }, ctx)
       expect(textResult.metadata.filediff).toEqual({

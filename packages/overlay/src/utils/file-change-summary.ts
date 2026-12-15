@@ -297,7 +297,13 @@ export function reduceToolFileChangeGroups(
     let change = first.change
     const receipts = receiptsUnique(deduplicated.flatMap((entry) => entry.change.evidence.receipts))
     if (conflict) change = unavailable(change, "conflicting_receipt", receipts)
-    else if (deduplicated.length > 1 && !first.coverage) {
+    else if (deduplicated.length > 1 && !first.coverage && deduplicated.every((entry) =>
+      entry.change.evidence.kind === "complete" && entry.change.isText === false
+    )) {
+      // Each write owns its original files. Keep both sides on their
+      // individual receipts, without inventing a single text interval.
+      change = { ...unavailable(change, "binary_versions", receipts), isText: false }
+    } else if (deduplicated.length > 1 && !first.coverage) {
       let reason: FileChangeIncompleteReason | undefined
       for (let index = 1; index < deduplicated.length; index++) {
         const previous = deduplicated[index - 1],

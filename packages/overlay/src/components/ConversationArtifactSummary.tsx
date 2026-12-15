@@ -35,12 +35,13 @@ function fileRowDetail(row: ArtifactFileRow, compact = false): string {
   if (reason === "deferred") return `${source} · ${t(compact ? "files.review_to_load" : "diff.deferred_changes")}`
   if (compact && reason === "changed_input_batch") return `${source} · ${t("files.separate_requests")}`
   if (compact && reason === "intervening_tool") return `${source} · ${t("files.intervening_tool")}`
+  if (compact && reason === "binary_versions") return source
   return `${source} · ${t(`diff.incomplete.${reason}`)}`
 }
 
 function individualEdits(row: ArtifactFileRow) {
   if (row.group.observationKind !== "tool_interval" || row.evidence.kind !== "incomplete" ||
-      row.isText === false || row.additions !== null || row.deletions !== null) return
+      row.additions !== null || row.deletions !== null) return
   const count = recordedToolReceipts(row.evidence).length
   if (count > 1) return tc("files.individual_edit_count", count, { count: count.toLocaleString(localeTag()) })
 }
@@ -96,7 +97,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
     if (fileRows().length > 0) {
       notes.push(t("files.recorded_changes_hint"))
       if (totals().additions === null || totals().deletions === null) {
-        notes.push(t("files.total_counts_unavailable"))
+        notes.push(t(totals().isText === false ? "diff.non_text" : "files.total_counts_unavailable"))
       }
     }
     return notes
@@ -118,7 +119,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                 : t(deferred() ? "diff.deferred_title" : "diff.unresolved_title")}
             </strong>
             <span class="conversation-artifact-summary__totals">
-              <ChangeLineStats additions={totals().additions} deletions={totals().deletions} labelled aggregate />
+              <ChangeLineStats {...totals()} labelled aggregate />
             </span>
           </div>
           <Show when={contextNotes().length > 0}>

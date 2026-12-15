@@ -76,21 +76,20 @@ function comparison(
 }
 
 function attachmentChange(meta: Record<string, any>, base: string, receipts: FileChangeReceipt[]): ToolFileChange | undefined {
-  const creation = conversationAttachmentWriteChange(meta)
-  if (!creation) return
+  const change = conversationAttachmentWriteChange(meta)
+  if (!change) return
+  const filename = change.filePath.split(/[\\/]/).pop()!
+  const endpoint = (source: Record<string, any>) => ({
+    url: source.url, sha: source.sha, size: source.size, mime: text(source.mime) ?? "", filename,
+  })
   return {
-    ...identity(creation.filePath, creation.filePath, base),
-    status: creation.status,
+    ...identity(change.filePath, change.filePath, base),
+    status: change.status,
     isText: false,
     additions: null,
     deletions: null,
-    afterAttachment: {
-      url: meta.source.url,
-      sha: meta.source.sha,
-      size: meta.source.size,
-      mime: text(meta.source.mime) ?? "",
-      filename: creation.filePath.split(/[\\/]/).pop()!,
-    },
+    ...(change.status === "modified" ? { beforeAttachment: endpoint(meta.previousSource) } : {}),
+    afterAttachment: endpoint(meta.source),
     evidence: { kind: "complete", receipts },
   }
 }
@@ -100,8 +99,8 @@ export function toolFileChangesFromState(state: unknown, base: string, context?:
   if (!record(state) || (state.status !== "completed" && state.status !== "error") || !record(state.metadata)) return []
   const receipt = (fileIndex: number): FileChangeReceipt[] => (context ? [{ ...context, fileIndex }] : [])
   const meta = state.metadata
-  const creation = attachmentChange(meta, base, receipt(0))
-  if (creation) return [creation]
+  const attachment = attachmentChange(meta, base, receipt(0))
+  if (attachment) return [attachment]
   const deferred = conversationDeferredToolState(meta)
   const observations = deferred && conversationToolFileChanges(meta)
   if (observations)

@@ -31,6 +31,8 @@ export interface ChangeGroup {
 }
 export interface ChangeSummary {
   files: number
+  /** Only set when the entire inventory is known to be non-text. */
+  isText?: false
   additions: number | null
   deletions: number | null
   hasUnresolvedChanges: boolean
@@ -58,6 +60,7 @@ export function summarizeFileChanges(changes: readonly FileChange[]): ChangeSumm
     )
   return {
     files: new Set(changes.map((change) => change.file)).size,
+    ...(changes.length && changes.every(change => change.isText === false) ? { isText: false as const } : {}),
     hasUnresolvedChanges: changes.some((change) => change.evidence.kind === "incomplete"),
     additions: known ? changes.reduce((sum, change) => sum + change.additions!, 0) : null,
     deletions: known ? changes.reduce((sum, change) => sum + change.deletions!, 0) : null,
@@ -66,7 +69,7 @@ export function summarizeFileChanges(changes: readonly FileChange[]): ChangeSumm
 export function summarizeChangeGroups(groups: readonly ChangeGroup[]): ChangeSummary {
   const summary = summarizeFileChanges(groups.flatMap((group) => group.changes))
   return groups.some((group) => (group.unavailableReceipts?.length ?? 0) > 0)
-    ? { ...summary, additions: null, deletions: null, hasUnresolvedChanges: true }
+    ? { ...summary, isText: undefined, additions: null, deletions: null, hasUnresolvedChanges: true }
     : summary
 }
 export function changeGroupsRevisionKey(groups: readonly ChangeGroup[]): string {

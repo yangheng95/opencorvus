@@ -24,19 +24,19 @@ function RecordedToolComparison(props: {
   receipt: ToolComparisonReceipt
   index: number
   count: number
+  binary: boolean
   initiallyOpen: boolean
 }) {
   const [open, setOpen] = createSignal(props.initiallyOpen)
   const [change] = createResource(() => (open() ? props.receipt : false), readRecordedToolComparison)
+  const editLabel = createMemo(() => t(props.binary ? "diff.original_binary_change" : "diff.original_change", {
+    index: props.index.toLocaleString(getLocale()),
+    count: props.count.toLocaleString(getLocale()),
+  }))
   return (
     <Disclosure.Root class="msg-tool-diff-card" open={open()} onOpenChange={setOpen}>
       <Disclosure.Trigger>
-        <span>
-          {t("diff.original_change", {
-            index: props.index.toLocaleString(getLocale()),
-            count: props.count.toLocaleString(getLocale()),
-          })}
-        </span>
+        <span>{editLabel()}</span>
         <Show when={!change.loading && !change.error && change()}>
           {(item) => (
             <>
@@ -59,7 +59,7 @@ function RecordedToolComparison(props: {
                 </Feedback>
               }
             >
-              <Show when={change()}>{(item) => <DiffView item={item()} />}</Show>
+              <Show when={change()}>{(item) => <DiffView item={item()} editLabel={props.binary ? editLabel() : undefined} />}</Show>
             </Show>
           </Show>
         </Show>
@@ -78,12 +78,13 @@ export function RecordedToolComparisons(props: { item: FileChange }) {
           <Show when={props.item.evidence.kind === "incomplete" ? props.item.evidence : undefined}>
             {(evidence) => <>{t(`diff.incomplete.${evidence().reason}`)}{" "}</>}
           </Show>
-          {t("diff.original_changes_hint")}
+          <Show when={props.item.isText !== false}>{t("diff.original_changes_hint")}</Show>
         </p>
         <For each={receipts()}>
           {(receipt, index) => (
             <RecordedToolComparison
               receipt={receipt}
+              binary={props.item.isText === false}
               index={index() + 1}
               count={receipts().length}
               initiallyOpen={index() === receipts().length - 1}

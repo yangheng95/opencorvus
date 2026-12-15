@@ -1550,6 +1550,11 @@ unknown counts on an individual comparison. Conversation, Review, inline Tool
 summaries and Environment totals name that aggregate limitation and use the
 existing total-count explanation. Individual records retain their own unknown
 or non-text reasons; known counts keep the same localized numeric presentation.
+When every recorded file is explicitly non-text, the same summaries identify
+the non-text inventory and explain that line counts do not apply. Mixed or
+unresolved inventories keep their unknown combined counts. Multiple attachment
+writes to the same destination retain separate version receipts in Review.
+Their labels describe edits, without inferring missing text or net line totals.
 Conversation file rows also identify their comparison source and original owner
 with the same localized group label used by Review. Each row retains its original
 group reference, group ID and target path, so identical file paths in Tool and
@@ -1781,10 +1786,11 @@ the selected path and offers the existing retry after recovery. The original err
 remains in Details; the loaded target, request authority and retry owner stay the
 same. Unknown read failures keep their operation-specific summary.
 The action is labelled as reading the current file, independently of historical edits.
-An attachment-backed create-only Write retains its exact immutable source as a
-read-only FileChange reference. The shared diff renderer labels it as the file
-version at creation. It retains the recorded media type, immutable resource
-identity, byte count and creation destination filename. An explicit preview
+An attachment-backed Write retains its immutable source as a read-only FileChange
+reference. The shared diff renderer labels a creation with its original version.
+A replacement records both the verified prior version and the saved version.
+Each endpoint retains its recorded media type, immutable resource identity,
+byte count and destination filename. An explicit preview
 opens that resource through the shared attachment viewer for supported
 media. The original-file download remains available independently, including
 when the record lacks a media type. Listing changes never preloads the bytes.
@@ -5055,12 +5061,12 @@ binary filename used by copy-name. Historical completed deliveries use the
 same projection. Persisted artifact payloads, messages and schema remain intact;
 there is no second download registry or persisted source field.
 
-Create-only attachment writes contribute their actual saved path to the same
-conversation file summary and Review groups. The shared transport contract
-validates the original completed Tool's destination, exclusive-create result,
-canonical source identity and byte count; full and deferred Tool views consume
-that one projection. These opaque-byte observations retain Added status and
-explicit non-text comparisons with null line counts. They never synthesize text
+Attachment writes contribute their actual saved path to the same conversation
+file summary and Review groups. The shared transport contract validates the
+destination, source identity and byte count. An exclusive creation is Added.
+A replacement is Modified and requires a canonical previous source in the
+same project. Full and deferred Tool views consume that one projection.
+These observations retain non-text comparisons with null line counts. They never synthesize text
 endpoints or zero-line diffs, and historical Tool facts need no rewriting.
 Text `write` returns the existing `filediff` contract from its actual before and
 read-back after content, with explicit Added or Modified status. Full and bounded

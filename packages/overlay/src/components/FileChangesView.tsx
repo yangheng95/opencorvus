@@ -588,7 +588,7 @@ export function FileChangesView(props: FileChangesViewProps) {
                 {t("chat.git.commit")} {shortCommit(summaryCommitRef())}
               </span>
             </Show>
-            <ChangeLineStats additions={summary().additions} deletions={summary().deletions} labelled aggregate />
+            <ChangeLineStats {...summary()} labelled aggregate />
           </span>
         </div>
 
@@ -622,7 +622,7 @@ export function FileChangesView(props: FileChangesViewProps) {
               <Popover.Content class="changes-reading-guide" aria-label={t("files.reading_help")}>
                 <p>{t("files.recorded_comparison_hint", { action: t("diff.open_current_file") })}</p>
                 <Show when={summary().additions === null || summary().deletions === null}>
-                  <p>{t("files.total_counts_unavailable")}</p>
+                  <p>{t(summary().isText === false ? "diff.non_text" : "files.total_counts_unavailable")}</p>
                 </Show>
               </Popover.Content>
             </Popover.Portal>

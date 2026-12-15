@@ -40,6 +40,7 @@ export type FileChangeReceipt =
   | { sessionID: string; fileIndex: number }
 
 export type FileChangeIncompleteReason =
+  | "binary_versions"
   | "excerpt"
   | "missing_endpoints"
   | "saved_session_flags_missing"
@@ -75,7 +76,8 @@ export interface FileChange {
   isText?: boolean
   beforeObject?: { oid: string; bytes: number } | null
   afterObject?: { oid: string; bytes: number } | null
-  /** Exact immutable bytes recorded by a single attachment-backed creation. */
+  /** Exact immutable versions recorded by one attachment write. */
+  beforeAttachment?: StoredAttachmentReference
   afterAttachment?: StoredAttachmentReference
   excerpt?: ToolTextExcerpt
 }
@@ -228,6 +230,7 @@ export function ChangeLineStats(props: { additions: number | null; deletions: nu
 
 interface DiffViewProps {
   item: FileChange
+  editLabel?: string
 }
 
 export function DiffView(props: DiffViewProps) {
@@ -260,7 +263,7 @@ export function DiffView(props: DiffViewProps) {
             {(excerpt) => <TextChangeExcerpt value={excerpt()} />}
           </Show>
         }>
-          {(file) => <RecordedFileVersion file={file()} />}
+          {(file) => <RecordedFileVersions file={file()} before={props.item.beforeAttachment} editLabel={props.editLabel} />}
         </Show>
       }
     >
@@ -316,27 +319,43 @@ function TextChangeExcerpt(props: { value: ToolTextExcerpt }) {
   )
 }
 
-function RecordedFileVersion(props: { file: StoredAttachmentReference }) {
-  const label = () => `${props.file.filename} · ${t("diff.recorded_file_title")}`
-  const previewable = () => props.file.mime && isStoredAttachmentUrl(props.file.url) &&
-    storedFilePresentation({ type: "file", ...props.file }) !== "download"
+function RecordedFileVersions(props: { file: StoredAttachmentReference; before?: StoredAttachmentReference; editLabel?: string }) {
+  const title = () => t(props.before ? "diff.recorded_replacement" : "diff.recorded_file_title")
+  const versions = createMemo(() => props.before
+    ? [{ file: props.before, name: t("diff.recorded_before") }, { file: props.file, name: t("diff.recorded_after") }]
+    : [{ file: props.file, name: title() }])
+  const bytes = createMemo(() => new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }))
   return (
-    <section class="diff-recorded-file" aria-label={t("diff.recorded_file_title")}>
-      <strong>{t("diff.recorded_file_title")}</strong>
-      <span class="diff-recorded-file__name">{props.file.filename}</span>
-      <p class="empty-hint">{t("diff.recorded_file_detail")}</p>
-      <div class="diff-recorded-file__actions">
-        <Show when={previewable()}>
-          <Button type="button" variant="outline" tone="accent" size="sm"
-            aria-label={`${t("diff.preview_recorded_file")} · ${props.file.filename}`}
-            onClick={(event) => openAttachmentPreview({
-              url: props.file.url, reference: props.file, label: label(), trigger: event.currentTarget,
-            })}>
-            {t("diff.preview_recorded_file")}
-          </Button>
-        </Show>
-        <OriginalFileDownload url={props.file.url} name={props.file.filename} displayLabel={label()} />
-      </div>
+    <section class="diff-recorded-file" aria-label={props.editLabel ?? title()}>
+      <Show when={!props.editLabel || !props.before}><strong>{title()}</strong></Show>
+      <Show when={!props.editLabel}>
+        <span class="diff-recorded-file__name">{props.file.filename}</span>
+        <p class="empty-hint">{t(props.before ? "diff.recorded_replacement_detail" : "diff.recorded_file_detail")}</p>
+      </Show>
+      <For each={versions()}>{({ file, name }) => {
+        const label = () => [file.filename, props.editLabel, name].filter(Boolean).join(t("card.meta_separator"))
+        const previewable = file.mime && isStoredAttachmentUrl(file.url) &&
+          storedFilePresentation({ type: "file", ...file }) !== "download"
+        return (
+          <div class="diff-recorded-file__row">
+            <Show when={props.before}>
+              <span class="diff-recorded-file__version">{name} · {bytes().format(file.size)}</span>
+            </Show>
+            <div class="diff-recorded-file__actions">
+              <Show when={previewable}>
+                <Button type="button" variant="outline" tone="accent" size="sm"
+                  aria-label={`${t("diff.preview_recorded_file")} · ${label()}`}
+                  onClick={(event) => openAttachmentPreview({
+                    url: file.url, reference: file, label: label(), trigger: event.currentTarget,
+                  })}>
+                  {t(props.before ? "artifact.actions.preview" : "diff.preview_recorded_file")}
+                </Button>
+              </Show>
+              <OriginalFileDownload url={file.url} name={file.filename} displayLabel={label()} />
+            </div>
+          </div>
+        )
+      }}</For>
     </section>
   )
 }

@@ -114,6 +114,29 @@ test("a script keeps ordered native file receipts even when its return value omi
   })
 }, 30_000)
 
+test("script replacement retains the two verified versions when the script returns only a number", async () => {
+  await using project = await memoryProject("ptc-replace-original")
+  await inProject(project.path, async (ctx) => {
+    await fs.writeFile(path.join(project.path, "live.bin"), Buffer.from([1, 0, 3]))
+    await fs.writeFile(path.join(project.path, "next.bin"), Buffer.from([1, 0, 4, 5]))
+    const result = await (await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `const current = (await tools.read({filePath:"live.bin",asAttachment:true})).metadata.source
+        const next = (await tools.read({filePath:"next.bin",asAttachment:true})).metadata.source
+        await tools.write({filePath:"live.bin", attachmentUrl:next.url, expectedAttachmentUrl:current.url})
+        return 1`,
+    }, {
+      ...ctx,
+      executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+    })
+    expect(result.output).toBe("Result:\n1")
+    expect(result.metadata.files).toMatchObject([{
+      filepath: path.join(project.path, "live.bin"), exists: true, previousSource: { size: 3 }, source: { size: 4 },
+    }])
+    expect(await fs.readFile(path.join(project.path, "live.bin"))).toEqual(Buffer.from([1, 0, 4, 5]))
+  })
+}, 30_000)
+
 test("failed scripts publish the committed comparisons in their final progress", async () => {
   await using project = await memoryProject("ptc-files-partial")
   await inProject(project.path, async (ctx) => {
