@@ -762,7 +762,7 @@ export namespace Orchestrator {
               }),
             },
           },
-          { armWake: !currentVisibleInputMessageID, notifyWake: !currentVisibleInputMessageID },
+          { armWake: !currentVisibleInputMessageID },
         )
         if (!installedRuntimeContract) {
           throw new Error(`Orchestrator Session ${agentSession.id} runtime contract was not installed`)

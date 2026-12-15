@@ -24,7 +24,9 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-test("the registered standby boundary resumes a newly armed staged wake", async () => {
+async function withStagedWake(
+  run: (session: Session.Info, contract: SessionLoop.SessionRuntimeContract) => Promise<void>,
+) {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -106,39 +108,110 @@ test("the registered standby boundary resumes a newly armed staged wake", async 
         },
         { armWake: false },
       )
-      const observed = SessionRuntimeContractStore.hasPendingWake(session.id) ? contract : undefined
-      const phases: string[] = []
-      const boundary = SessionLoop.TestHooks.installStandbyObserver((sessionID) => {
-        expect(sessionID).toBe(session.id)
-        phases.push("standby")
-        SessionRuntimeContractStore.armPendingWake(session.id, contract)
-        phases.push("armed")
-      })
-      const controller = new AbortController()
       try {
-        const standby = await SessionLoop.TestHooks.beginStandby({
-          sessionID: session.id,
-          abort: controller.signal,
-          afterOrderKey: "",
-          observedRuntimeContract: observed,
-        })
-        await Promise.race([
-          standby.waitForWake,
-          Bun.sleep(1500).then(() => {
-            throw Error("The newly armed wake must resume the actual standby")
-          }),
-        ])
-        phases.push("resumed")
-        expect({ phases, pending: SessionRuntimeContractStore.hasPendingWake(session.id) }).toEqual({
-          phases: ["standby", "armed", "resumed"],
-          pending: true,
-        })
+        await run(session, contract)
       } finally {
-        boundary[Symbol.dispose]()
-        controller.abort()
         await SessionRuntimeContractStore.dispose(session.id)
       }
     },
+  })
+}
+
+test("the registered standby boundary resumes a newly armed staged wake", async () => {
+  await withStagedWake(async (session, contract) => {
+    const observed = SessionRuntimeContractStore.hasPendingWake(session.id) ? contract : undefined
+    const phases: string[] = []
+    const boundary = SessionLoop.TestHooks.installStandbyObserver((sessionID) => {
+      expect(sessionID).toBe(session.id)
+      phases.push("standby")
+      SessionRuntimeContractStore.armPendingWake(session.id, contract)
+      phases.push("armed")
+    })
+    const controller = new AbortController()
+    try {
+      const standby = await SessionLoop.TestHooks.beginStandby({
+        sessionID: session.id,
+        abort: controller.signal,
+        afterOrderKey: "",
+        observedRuntimeContract: observed,
+      })
+      await Promise.race([
+        standby.waitForWake,
+        Bun.sleep(1500).then(() => {
+          throw Error("The newly armed wake must resume the actual standby")
+        }),
+      ])
+      phases.push("resumed")
+      expect({ phases, pending: SessionRuntimeContractStore.hasPendingWake(session.id) }).toEqual({
+        phases: ["standby", "armed", "resumed"],
+        pending: true,
+      })
+      const waiting = SessionRuntimeContractStore.waitForWakeConsumed(session.id, contract)
+      SessionRuntimeContractStore.consumeWake(session.id)
+      expect(SessionRuntimeContractStore.get(session.id)).toBe(contract)
+      SessionRuntimeContractStore.settleConsumedWake(session.id)
+      await waiting
+      SessionRuntimeContractStore.failConsumedWake(session.id, new Error("late failure"))
+      await expect(SessionRuntimeContractStore.waitForWakeConsumed(session.id, contract).then(() => "done"))
+        .resolves.toBe("done")
+    } finally {
+      boundary[Symbol.dispose]()
+      controller.abort()
+    }
+  })
+})
+
+test("the first wake failure remains authoritative across delivery retry and replacement", async () => {
+  await withStagedWake(async ({ id }, first) => {
+    const store = SessionRuntimeContractStore
+    const failure = new Error("original wake failure")
+    const read = () => store.waitForWakeConsumed(id, first).catch((error) => error)
+    const waiting = read()
+    store.armPendingWake(id, first)
+    store.failConsumedWake(id, failure)
+    store.failConsumedWake(id, new Error("subscriber failure"))
+    store.consumeWake(id)
+    store.settleConsumedWake(id)
+    expect(await waiting).toBe(failure)
+    expect(await read()).toBe(failure)
+    expect(() => store.armPendingWake(id, first)).toThrow("pending wake identity changed")
+    await expect(store.waitForWakeConsumed(Identifier.ascending("session"), first)).rejects.toThrow(
+      "changed before Orchestrator wake settled",
+    )
+    const second = store.set(id, first)
+    expect(store.hasPendingWake(id)).toBe(true)
+    const result = store.waitForWakeConsumed(id, second)
+    store.consumeWake(id)
+    store.settleConsumedWake(id)
+    await expect(result.then(() => "settled")).resolves.toBe("settled")
+    expect(await read()).toBe(failure)
+  })
+})
+
+test("disposing a consumed wake releases every waiter and permits the next owner", async () => {
+  await withStagedWake(async ({ id }, contract) => {
+    const store = SessionRuntimeContractStore
+    const wait = () => store.waitForWakeConsumed(id, contract).catch((error) => error)
+    store.armPendingWake(id, contract)
+    store.consumeWake(id)
+    const first = wait()
+    const second = wait()
+    await store.dispose(id)
+    const failure = await wait()
+    expect(failure).toBeInstanceOf(Error)
+    expect(failure.message).toBe(`SessionRuntimeContract cleared before pending Orchestrator wake settled for ${id}`)
+    expect(await first).toBe(failure)
+    expect(await second).toBe(failure)
+    const next = store.set(id, {
+      ...contract,
+      resources: { ...contract.resources, mcp: MCP.createScopedConnectionOwner(`next:${id}`) },
+    })
+    expect(store.hasPendingWake(id)).toBe(true)
+    const cleared = store.waitForWakeConsumed(id, next).catch((error) => error)
+    const resources = store.clear(id)
+    await resources?.mcp.close()
+    expect((await cleared).message).toBe(failure.message)
+    expect(await wait()).toBe(failure)
   })
 })
 

@@ -204,7 +204,7 @@ export namespace SessionLoop {
   export function setSessionRuntimeContract(
     sessionID: string,
     contract: SessionRuntimeContract | undefined,
-    options: { armWake?: boolean; notifyWake?: boolean } = {},
+    options: { armWake?: boolean } = {},
   ): SessionRuntimeContract | undefined {
     if (!contract) {
       SessionRuntimeContractStore.clear(sessionID)
@@ -2320,7 +2320,6 @@ export namespace SessionLoop {
               })
             }
           } catch (publicationError) {
-            SessionRuntimeContractStore.failConsumedWake(sessionID, publicationError)
             log.error("session prompt terminal status publication failed during loop settlement", {
               sessionID,
               directory,

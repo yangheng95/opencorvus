@@ -149,36 +149,21 @@ type RuntimeContractOwner = {
 }
 
 const runtimeContractOwners = new Map<string, Map<symbol, RuntimeContractOwner>>()
-const runtimeWakeSettlementWaiters = new Map<
-  string,
-  Map<SessionRuntimeContract, Set<{ resolve: () => void; reject: (error: Error) => void }>>
->()
-const consumedRuntimeWakes = new Map<string, SessionRuntimeContract>()
-const settledRuntimeWakes = new WeakSet<SessionRuntimeContract>()
-const failedRuntimeWakes = new WeakMap<SessionRuntimeContract, Error>()
-const armedRuntimeWakes = new WeakSet<SessionRuntimeContract>()
+// An installed contract identifies one wake, including after its Session
+// returns to standby. Late waiters observe the very same completion.
+type RuntimeWake = {
+  phase: "staged" | "armed" | "consumed" | "settled"
+  completion: ReturnType<typeof Promise.withResolvers<void>>
+}
+const runtimeWakes = new WeakMap<SessionRuntimeContract, RuntimeWake>()
 
 function runtimeContractOwnerOperations(sessionID: string): string[] {
   return [...(runtimeContractOwners.get(sessionID)?.values() ?? [])].map((owner) => owner.operation)
 }
 
-function pendingWake(contract: SessionRuntimeContract | undefined): boolean {
-  return (
-    contract?.identity.contractKind === "orchestrator-wake" &&
-    contract.runOnce === true &&
-    armedRuntimeWakes.has(contract)
-  )
-}
-
-function orchestratorWake(contract: SessionRuntimeContract | undefined): boolean {
-  return contract?.identity.contractKind === "orchestrator-wake" && contract.runOnce === true
-}
-
-function sameRuntimeContractOccurrence(
-  left: SessionRuntimeContract | undefined,
-  right: SessionRuntimeContract,
-): boolean {
-  return Boolean(left && JSON.stringify(left.identity) === JSON.stringify(right.identity))
+function installedWake(sessionID: string) {
+  const contract = contracts.get(sessionID)
+  return contract && runtimeWakes.get(contract)
 }
 
 function sameRuntimeToolOwnerOccurrence(
@@ -220,7 +205,7 @@ export namespace SessionRuntimeContractStore {
   export function set(
     sessionID: string,
     contract: SessionRuntimeContract,
-    options: { armWake?: boolean; notifyWake?: boolean; consumePendingWake?: boolean } = {},
+    options: { armWake?: boolean } = {},
   ): SessionRuntimeContract {
     const ownerOperations = runtimeContractOwnerOperations(sessionID)
     if (ownerOperations.length > 0) {
@@ -358,10 +343,11 @@ export namespace SessionRuntimeContractStore {
       assertProjectedSchedulerToolSurface(owner, contract)
     }
     const current = contracts.get(sessionID)
-    if (orchestratorWake(current) && options.consumePendingWake !== true) {
+    const currentWake = installedWake(sessionID)
+    if (currentWake?.phase === "staged" || currentWake?.phase === "armed") {
       throw new Error(`SessionRuntimeContract cannot replace staged or pending Orchestrator wake for ${sessionID}`)
     }
-    if (consumedRuntimeWakes.has(sessionID) && options.consumePendingWake !== true) {
+    if (currentWake?.phase === "consumed") {
       throw new Error(`SessionRuntimeContract cannot replace unsettled Orchestrator Turn for ${sessionID}`)
     }
     const snapshot = snapshotRuntimeContract(contract, packageRevision)
@@ -381,14 +367,14 @@ export namespace SessionRuntimeContractStore {
       )
     }
     contracts.set(sessionID, snapshot)
-    if (
-      snapshot.identity.contractKind === "orchestrator-wake" &&
-      snapshot.runOnce === true &&
-      options.armWake !== false
-    ) {
-      armedRuntimeWakes.add(snapshot)
+    if (snapshot.identity.contractKind === "orchestrator-wake" && snapshot.runOnce) {
+      const completion = Promise.withResolvers<void>()
+      // A failed delivery may precede the first waiter or be cleared before
+      // the caller can attach. Keep the original rejection observable.
+      void completion.promise.catch(() => undefined)
+      runtimeWakes.set(snapshot, { phase: "staged", completion })
+      if (options.armWake !== false) armPendingWake(sessionID, snapshot)
     }
-    if (options.notifyWake !== false && pendingWake(snapshot)) notifyWake(sessionID)
     return snapshot
   }
 
@@ -583,18 +569,16 @@ export namespace SessionRuntimeContractStore {
     if (ownerOperations.length > 0) {
       throw new Error(`SessionRuntimeContract cannot clear during ${ownerOperations.join(", ")} for ${sessionID}`)
     }
+    return removeContract(sessionID)
+  }
+
+  function removeContract(sessionID: string) {
     const resources = contracts.get(sessionID)?.resources
-    contracts.delete(sessionID)
-    consumedRuntimeWakes.delete(sessionID)
-    const waiters = runtimeWakeSettlementWaiters.get(sessionID)
-    runtimeWakeSettlementWaiters.delete(sessionID)
-    for (const waiting of waiters?.values() ?? []) {
-      for (const waiter of waiting) {
-        waiter.reject(
-          new Error(`SessionRuntimeContract cleared before pending Orchestrator wake settled for ${sessionID}`),
-        )
-      }
+    const wake = installedWake(sessionID)
+    if (wake && wake.phase !== "settled") {
+      failConsumedWake(sessionID, new Error(`SessionRuntimeContract cleared before pending Orchestrator wake settled for ${sessionID}`))
     }
+    contracts.delete(sessionID)
     return resources
   }
 
@@ -606,7 +590,7 @@ export namespace SessionRuntimeContractStore {
     if (contracts.get(sessionID) !== contract) {
       throw new Error(`SessionRuntimeContract changed while closing runtime resources for ${sessionID}`)
     }
-    contracts.delete(sessionID)
+    removeContract(sessionID)
   }
 
   export function claimOperation(
@@ -671,97 +655,44 @@ export namespace SessionRuntimeContractStore {
   }
 
   export function hasPendingWake(sessionID: string): boolean {
-    return pendingWake(contracts.get(sessionID))
+    return installedWake(sessionID)?.phase === "armed"
   }
 
   export function consumeWake(sessionID: string): void {
-    const contract = contracts.get(sessionID)
-    if (!contract?.runOnce) return
-    set(sessionID, { ...contract, runOnce: false }, { consumePendingWake: true })
-    consumedRuntimeWakes.set(sessionID, contract)
+    const wake = installedWake(sessionID)
+    if (wake?.phase === "armed") wake.phase = "consumed"
   }
 
   export function settleConsumedWake(sessionID: string): void {
-    const contract = consumedRuntimeWakes.get(sessionID)
-    if (!contract) return
-    consumedRuntimeWakes.delete(sessionID)
-    settledRuntimeWakes.add(contract)
-    const waiters = runtimeWakeSettlementWaiters.get(sessionID)
-    const settled = waiters?.get(contract)
-    if (!settled) return
-    waiters!.delete(contract)
-    if (waiters!.size === 0) runtimeWakeSettlementWaiters.delete(sessionID)
-    for (const waiter of settled) waiter.resolve()
+    const wake = installedWake(sessionID)
+    if (wake?.phase !== "consumed") return
+    wake.phase = "settled"
+    wake.completion.resolve()
   }
 
   export function failConsumedWake(sessionID: string, error: unknown): void {
-    const contract =
-      consumedRuntimeWakes.get(sessionID) ??
-      (orchestratorWake(contracts.get(sessionID)) ? contracts.get(sessionID) : undefined)
-    if (!contract) return
-    consumedRuntimeWakes.delete(sessionID)
-    const failure = error instanceof Error ? error : new Error(String(error))
-    failedRuntimeWakes.set(contract, failure)
-    const waiters = runtimeWakeSettlementWaiters.get(sessionID)
-    const failed = waiters?.get(contract)
-    if (!failed) return
-    waiters!.delete(contract)
-    if (waiters!.size === 0) runtimeWakeSettlementWaiters.delete(sessionID)
-    for (const waiter of failed) waiter.reject(failure)
+    const wake = installedWake(sessionID)
+    if (!wake || wake.phase === "settled") return
+    wake.phase = "settled"
+    wake.completion.reject(error instanceof Error ? error : new Error(String(error)))
   }
 
   export function armPendingWake(sessionID: string, expected: SessionRuntimeContract): void {
-    if (
-      contracts.get(sessionID) !== expected ||
-      expected.identity.contractKind !== "orchestrator-wake" ||
-      expected.runOnce !== true
-    ) {
+    const wake = runtimeWakes.get(expected)
+    if (contracts.get(sessionID) !== expected || !wake || wake.phase === "consumed" || wake.phase === "settled") {
       throw new Error(`SessionRuntimeContract pending wake identity changed before notification for ${sessionID}`)
     }
-    armedRuntimeWakes.add(expected)
+    if (wake.phase === "armed") return
+    wake.phase = "armed"
     notifyWake(sessionID)
   }
 
   export function waitForWakeConsumed(sessionID: string, expected: SessionRuntimeContract): Promise<void> {
-    if (settledRuntimeWakes.has(expected)) return Promise.resolve()
-    const priorFailure = failedRuntimeWakes.get(expected)
-    if (priorFailure) return Promise.reject(priorFailure)
-    const current = contracts.get(sessionID)
-    if (current !== expected) {
-      if (!sameRuntimeContractOccurrence(current, expected) || consumedRuntimeWakes.get(sessionID) !== expected) {
-        return Promise.reject(
-          new Error(`SessionRuntimeContract changed before Orchestrator wake settled for ${sessionID}`),
-        )
-      }
+    const wake = runtimeWakes.get(expected)
+    if (!wake || expected.identity.sessionID !== sessionID) {
+      return Promise.reject(new Error(`SessionRuntimeContract changed before Orchestrator wake settled for ${sessionID}`))
     }
-    return new Promise<void>((resolve, reject) => {
-      let byContract = runtimeWakeSettlementWaiters.get(sessionID)
-      if (!byContract) {
-        byContract = new Map()
-        runtimeWakeSettlementWaiters.set(sessionID, byContract)
-      }
-      let waiters = byContract.get(expected)
-      if (!waiters) {
-        waiters = new Set()
-        byContract.set(expected, waiters)
-      }
-      const waiter = { resolve, reject }
-      waiters.add(waiter)
-      if (
-        !settledRuntimeWakes.has(expected) &&
-        (contracts.get(sessionID) === expected || consumedRuntimeWakes.get(sessionID) === expected)
-      ) {
-        return
-      }
-      waiters.delete(waiter)
-      if (waiters.size === 0) byContract.delete(expected)
-      if (byContract.size === 0) runtimeWakeSettlementWaiters.delete(sessionID)
-      const failure = failedRuntimeWakes.get(expected)
-      if (failure) reject(failure)
-      else if (settledRuntimeWakes.has(expected)) resolve()
-      else
-        reject(new Error(`SessionRuntimeContract changed while awaiting Orchestrator wake settlement for ${sessionID}`))
-    })
+    return wake.completion.promise
   }
 }
 
