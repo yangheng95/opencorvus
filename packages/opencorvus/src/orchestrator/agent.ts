@@ -65,6 +65,7 @@ import { SessionPromptLoopFinishedError, SessionPromptState } from "@/session/pr
 import { SessionStatus } from "@/session/status"
 import { publishSessionStatus, publishSettledSessionTerminalStatus } from "@/session/status-publication"
 import { Message } from "@/session/message"
+import { SessionEventLog } from "@/session/event-log"
 import { MessageStore } from "@/session/message-store"
 import { createAcceptanceEpochCheckpoint } from "@/mission/acceptance-checkpoint"
 import { currentTaskAcceptanceRepair } from "@/mission/acceptance-ledger"
@@ -82,7 +83,7 @@ import { createExactOrchestratorTool } from "./tools"
 import { attachmentPromptSection } from "@/agent/prompt-projection"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { requireTask, type TaskRow } from "@/engine/store"
-import { Database, NotFoundError, desc, eq } from "@/storage/db"
+import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { MessageTable, PartTable } from "@/session/session.sql"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
@@ -192,20 +193,6 @@ export function recordOrchestratorTurnTraceBestEffort(
       error: error instanceof Error ? error.message : String(error),
     })
   }
-}
-
-async function latestSessionMessageID(sessionID: string): Promise<string | undefined> {
-  for await (const message of MessageStore.stream(sessionID)) {
-    return message.info.id
-  }
-  return undefined
-}
-
-async function latestSessionUserMessageID(sessionID: string): Promise<string | undefined> {
-  for await (const message of MessageStore.stream(sessionID)) {
-    if (message.info.role === "user") return message.info.id
-  }
-  return undefined
 }
 
 async function recordOrchestratorSessionHardError(input: { taskID: string; sessionID: string; error: AgentRunError }) {
@@ -393,39 +380,15 @@ function renderTaskAttachmentInventory(
 }
 
 const SESSION_BASELINE_CACHE_LIMIT = 128
-const sessionBaselineTaskProjections = new Map<string, { compactionBoundaryID: string; baseline: TaskDesc }>()
+type SessionBaseline = { checkpointSeq: number; baseline: TaskDesc }
+const sessionBaselineTaskProjections = new Map<string, SessionBaseline>()
 
-function latestCompactionBoundaryID(sessionID: string): string {
-  const rows = Database.use((db) =>
-    db
-      .select({ id: MessageTable.id, data: MessageTable.data })
-      .from(MessageTable)
-      .where(eq(MessageTable.session_id, sessionID))
-      .orderBy(desc(MessageTable.time_created))
-      .all(),
-  )
-  // Fast scan from newest: return the newest completed compaction summary message ID.
-  for (const item of rows) {
-    const data = item.data as { role?: string; author?: string; summary?: boolean; finish?: string }
-    if (data.role === "assistant" && data.author === "compaction" && data.summary === true && data.finish === "stop") {
-      return item.id
-    }
-  }
-  return ""
-}
-
-function readCachedSessionBaseline(sessionID: string, compactionBoundaryID: string): TaskDesc | undefined {
-  const cached = sessionBaselineTaskProjections.get(sessionID)
-  if (!cached || cached.compactionBoundaryID !== compactionBoundaryID) return undefined
-  return cached.baseline
-}
-
-function rememberSessionBaseline(sessionID: string, compactionBoundaryID: string, baseline: TaskDesc): void {
+function rememberSessionBaseline(sessionID: string, entry: SessionBaseline): void {
   if (sessionBaselineTaskProjections.size >= SESSION_BASELINE_CACHE_LIMIT && !sessionBaselineTaskProjections.has(sessionID)) {
     const oldestKey = sessionBaselineTaskProjections.keys().next().value
     if (oldestKey) sessionBaselineTaskProjections.delete(oldestKey)
   }
-  sessionBaselineTaskProjections.set(sessionID, { compactionBoundaryID, baseline })
+  sessionBaselineTaskProjections.set(sessionID, entry)
 }
 
 export namespace Orchestrator {
@@ -481,7 +444,7 @@ export namespace Orchestrator {
             orchestratorSessionID: agentSession.id,
           })
         : undefined
-      wakeStartMessageID = await latestSessionMessageID(agentSession.id)
+      wakeStartMessageID = MessageStore.latestPosition(agentSession.id)?.id
 
       const profileScope = task.session_id ? { sessionID: task.session_id } : { taskID: task.id }
       const [schedulerConfig, schedulerProjectDirectory, schedulerCapabilityDirectory] = await Promise.all([
@@ -559,12 +522,8 @@ export namespace Orchestrator {
       )
       const stableSystemPrefix = systemContext.parts.slice(0, 2)
       const wakeIngressDetails = systemContext.wakeIngressDetails
-      let activeCompactionBoundaryID = latestCompactionBoundaryID(agentSession.id)
-      let baselineTaskProjection: TaskDesc | undefined = readCachedSessionBaseline(
-        agentSession.id,
-        activeCompactionBoundaryID,
-      )
-      const appendUserMessage = !(await sessionHasCreatorMessage(agentSession.id))
+      let sessionBaseline = sessionBaselineTaskProjections.get(agentSession.id)
+      const appendUserMessage = !hasSessionCreatorMessage(agentSession.id)
       const hasTypedControlOccurrence = Boolean(event && wakeID && isCurrentWakeIngress(event) && !event.rootMessage)
       const materializeCreatorBeforeTypedControl = appendUserMessage && hasTypedControlOccurrence
       const appendCreatorMessage = appendUserMessage && !hasTypedControlOccurrence
@@ -594,15 +553,14 @@ export namespace Orchestrator {
       executionInputMessageID = currentVisibleInputMessageID
       const resolveRuntimeSystem = async () => {
         requireTask(taskID)
-        const liveCompactionBoundaryID = latestCompactionBoundaryID(agentSession.id)
-        if (liveCompactionBoundaryID !== activeCompactionBoundaryID) {
-          activeCompactionBoundaryID = liveCompactionBoundaryID
-          baselineTaskProjection = undefined
-        }
+        const checkpointSeq = SessionEventLog.latestSeq(agentSession.id, "compaction_checkpoint")
         const liveTaskProjection = await describeTask(taskID)
-        const taskProjection = renderTaskProjectionContext(baselineTaskProjection, liveTaskProjection)
-        baselineTaskProjection = taskProjection.baseline
-        rememberSessionBaseline(agentSession.id, activeCompactionBoundaryID, baselineTaskProjection)
+        const taskProjection = renderTaskProjectionContext(
+          sessionBaseline?.checkpointSeq === checkpointSeq ? sessionBaseline.baseline : undefined,
+          liveTaskProjection,
+        )
+        sessionBaseline = { checkpointSeq, baseline: taskProjection.baseline }
+        rememberSessionBaseline(agentSession.id, sessionBaseline)
         systemContext = {
           parts: [...stableSystemPrefix, ...taskProjection.parts],
           snapshot: liveTaskProjection,
@@ -659,7 +617,7 @@ export namespace Orchestrator {
         projectionHash: schedulerCapability.projectionHash,
       })
 
-      const promptBoundaryMessageID = await latestSessionMessageID(agentSession.id)
+      const promptBoundaryMessageID = MessageStore.latestPosition(agentSession.id)?.id
       // Abort hooks translate external interrupts to SessionPrompt.cancel on
       // the orchestrator session via the shared SubagentRuntime cancellation
       // seam. Only Task/Mission/Project/Process-wide destructive cancellation
@@ -835,7 +793,7 @@ export namespace Orchestrator {
               }),
           })
           if (materialized === "reused") {
-            const latestUserMessageID = await latestSessionUserMessageID(agentSession.id)
+            const latestUserMessageID = MessageStore.latestPosition(agentSession.id, "user")?.id
             if (latestUserMessageID !== currentControlMessage.messageID) {
               throw new Error(
                 `Orchestrator control Message ${currentControlMessage.messageID} is not the current visible input for ` +
@@ -853,7 +811,7 @@ export namespace Orchestrator {
           if (currentMessage.info.role !== "user") {
             throw new Error(`Scheduler input Message ${currentSchedulerInputMessageID} must have role=user.`)
           }
-          const latestUserMessageID = await latestSessionUserMessageID(agentSession.id)
+          const latestUserMessageID = MessageStore.latestPosition(agentSession.id, "user")?.id
           if (latestUserMessageID !== currentSchedulerInputMessageID) {
             throw new Error(
               `Scheduler input Message ${currentSchedulerInputMessageID} is not the current visible input for ` +
@@ -1097,7 +1055,7 @@ export namespace Orchestrator {
         throw error
       }
       const structured = serializeOrchestratorTaskError(error)
-      const latestMessageID = agentSessionID ? await latestSessionMessageID(agentSessionID) : undefined
+      const latestMessageID = agentSessionID ? MessageStore.latestPosition(agentSessionID)?.id : undefined
       const failedBeforeMessageMaterialized =
         !wasCancelled && (!agentSessionID || latestMessageID === wakeStartMessageID)
       const abortReasonText = (() => {
@@ -1206,27 +1164,24 @@ export namespace Orchestrator {
   }
 }
 
-async function sessionHasCreatorMessage(sessionID: string): Promise<boolean> {
-  return Database.use((db) => hasSessionCreatorMessage(db, sessionID))
-}
-
-function hasSessionCreatorMessage(db: Database.TxOrDb, sessionID: string): boolean {
-  const rows = db
-    .select({ data: MessageTable.data })
-    .from(MessageTable)
-    .where(eq(MessageTable.session_id, sessionID))
-    .all()
-  return rows.some((row) => {
-    const info = row.data as {
-      role?: string
-      extra?: { task_root_message?: unknown; orchestrator_control_ingress?: unknown }
-    }
-    return info.role === "user" && !info.extra?.task_root_message && !info.extra?.orchestrator_control_ingress
-  })
+function hasSessionCreatorMessage(sessionID: string): boolean {
+  return Database.use((db) =>
+    db
+      .select({ id: MessageTable.id })
+      .from(MessageTable)
+      .where(and(
+        eq(MessageTable.session_id, sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
+        sql`coalesce(json_extract(${MessageTable.data}, '$.extra.task_root_message'), 0) IN (0, '')`,
+        sql`coalesce(json_extract(${MessageTable.data}, '$.extra.orchestrator_control_ingress'), 0) IN (0, '')`,
+      ))
+      .limit(1)
+      .get() !== undefined,
+  )
 }
 
 function assertSessionCreatorMessageAbsent(sessionID: string): void {
-  if (Database.use((db) => hasSessionCreatorMessage(db, sessionID))) {
+  if (hasSessionCreatorMessage(sessionID)) {
     throw new Error(`Orchestrator Session ${sessionID} already has a creator Message`)
   }
 }

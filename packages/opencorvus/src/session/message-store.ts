@@ -385,30 +385,29 @@ export namespace MessageStore {
     )
   }
 
-  /**
-   * Lightweight indexed check for whether any persisted user Message in the
-   * session has a timeline orderKey strictly greater than `afterOrderKey`.
-   * Avoids hydrating PartTable/ToolPartRequestTable rows during standby polls.
-   */
-  export function hasUserMessageAfter(sessionID: string, afterOrderKey: string): boolean {
-    const trimmedAfter = String(afterOrderKey || "").trim()
-    return Database.use((db) => {
-      const latestUser = db
+  /** Same order as stream(), without hydrating message bodies or loading the page of parts. */
+  export function latestPosition(sessionID: string, role?: Message.Info["role"]) {
+    return Database.use((db) =>
+      db
         .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
         .from(MessageTable)
-        .where(and(eq(MessageTable.session_id, sessionID), sql`json_extract(${MessageTable.data}, '$.role') = 'user'`))
+        .where(and(
+          eq(MessageTable.session_id, sessionID),
+          role === undefined ? undefined : sql`json_extract(${MessageTable.data}, '$.role') = ${role}`,
+        ))
         .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
         .limit(1)
-        .get()
-      if (!latestUser) return false
-      if (!trimmedAfter) return true
-      const orderKey = timelineOrderKey({
-        domain: "message",
-        time: latestUser.timeCreated,
-        id: latestUser.id,
-      })
-      return compareTimelineOrderKeys(orderKey, trimmedAfter) > 0
-    })
+        .get(),
+    )
+  }
+
+  export function hasUserMessageAfter(sessionID: string, afterOrderKey: string): boolean {
+    const latestUser = latestPosition(sessionID, "user")
+    if (!latestUser) return false
+    const trimmedAfter = String(afterOrderKey || "").trim()
+    if (!trimmedAfter) return true
+    const orderKey = timelineOrderKey({ domain: "message", time: latestUser.timeCreated, id: latestUser.id })
+    return compareTimelineOrderKeys(orderKey, trimmedAfter) > 0
   }
 
   export async function earliestInSession(input: { sessionID: string; limit: number }): Promise<Message.WithParts[]> {

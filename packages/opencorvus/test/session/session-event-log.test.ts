@@ -17,6 +17,7 @@ import { SessionCompaction } from "@/session/compaction"
 import { Database, eq } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionLoop } from "@/session/loop"
+import { MessageStore } from "@/session/message-store"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -48,6 +49,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         const read = () => SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, "coding", "skill")
         save("coding", "initial")
         expect(read()?.stableSection).toBe("initial")
+        expect(SessionEventLog.latestSeq(sessionID, "compaction_checkpoint")).toBe(0)
         checkpoint(sessionID)
         save("coding", "middle")
         checkpoint(sessionID)
@@ -58,6 +60,8 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         await Database.awaitEffectIdle(10_000)
 
         const options = { checkpointKind: "compaction_checkpoint", kinds: ["session_control"], refID: "coding:skill" } as const
+        expect(SessionEventLog.latestSeq(sessionID, "compaction_checkpoint")).toBe(4)
+        expect(SessionEventLog.latestSeq(peer.id, "compaction_checkpoint")).toBe(8)
         expect(SessionEventLog.listAfterLatestKind(sessionID, { ...options, limit: 1 }).map((e) => e.seq)).toEqual([6])
         expect(SessionEventLog.listAfterLatestKind(sessionID, options).map((e) => e.seq)).toEqual([6, 7])
         // A second statement would allow a peer commit between the boundary and the data.
@@ -358,6 +362,8 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           { seq: 6, kind: "session_control", ref: control.id },
         ])
         expect(SessionEventLog.latestSeq(session.id)).toBe(6)
+        expect(MessageStore.latestPosition(session.id)).toEqual({ id: assistantID, timeCreated: assistantTime })
+        expect(MessageStore.latestPosition(session.id, "user")).toEqual({ id: userID, timeCreated: now })
 
         // Pure-function projection summary
         const summary = SessionEventLog.projectSummary(events)
@@ -477,6 +483,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
             return SessionEventLog.list(session.id, { afterSeq })
           })
           await Promise.resolve()
+          // The writer advances the second input requested in the same millisecond.
           await Session.persistMessage({
             info: {
               id: followUpID,
@@ -485,7 +492,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
               author: "user",
               agent: "coding",
               model: { providerID: "test-provider", modelID: "test-model" },
-              time: { created: t0 + 1 },
+              time: { created: t0 },
             },
             parts: [{
               id: Identifier.ascending("part"),
@@ -498,6 +505,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           expect(await waiting).toMatchObject([{ seq: afterSeq + 1, kind: "user_input", ref_id: followUpID }])
           await new Promise<void>((resolve) => setImmediate(resolve))
           expect(order).toEqual(["published", "awake", "next turn"])
+          expect(MessageStore.latestPosition(session.id, "user")).toEqual({ id: followUpID, timeCreated: t0 + 1 })
         } finally {
           stop()
           controller.abort()

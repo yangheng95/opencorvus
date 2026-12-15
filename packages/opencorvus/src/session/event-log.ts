@@ -722,12 +722,15 @@ export namespace SessionEventLog {
     return Database.immediateTransaction((db) => appendInTransaction(db, input))
   }
 
-  export function latestSeq(sessionID: string): number {
+  export function latestSeq(sessionID: string, kind?: SessionEventKind): number {
     return Database.use((db) => {
       const row = db
         .select({ seq: SessionEventTable.seq })
         .from(SessionEventTable)
-        .where(eq(SessionEventTable.session_id, sessionID))
+        .where(and(
+          eq(SessionEventTable.session_id, sessionID),
+          kind === undefined ? undefined : eq(SessionEventTable.kind, kind),
+        ))
         .orderBy(desc(SessionEventTable.seq))
         .limit(1)
         .get()

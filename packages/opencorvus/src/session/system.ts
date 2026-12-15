@@ -79,9 +79,7 @@ export namespace SystemPrompt {
 
   export function projectMemoryWindow(input: { sessionID: string; projectID: string; tokenBudget?: number }) {
     const { sessionID, projectID, tokenBudget } = input
-    const checkpoint = SessionEventLog.list(sessionID, {
-      kinds: ["compaction_checkpoint"], newestFirst: true, limit: 1,
-    })[0]?.seq ?? 0
+    const checkpoint = SessionEventLog.latestSeq(sessionID, "compaction_checkpoint")
     const key = JSON.stringify([sessionID, projectID, checkpoint, tokenBudget ?? null])
     return {
       key,
