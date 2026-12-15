@@ -745,7 +745,7 @@ describe("durable continuous goal contracts", () => {
   })
 
   test("Mission includes its exact child Tasks and returns a typed overlapping-owner error", async () => {
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -757,7 +757,23 @@ describe("durable continuous goal contracts", () => {
           { requestID: "create", objective: "Coordinate accepted deliveries" },
           "user",
         )
-        expect(goalScopeSessionIDs(owner).sort()).toEqual([session.id, task.root.id, worker.id].sort())
+        const archived = await taskOwner({ id: session.id, missionID })
+        const removed = await taskOwner({ id: session.id, missionID })
+        const other = await missionOwner()
+        await taskOwner({ id: other.session.id, missionID: other.missionID })
+        Database.immediateTransaction((db) => {
+          db.update(EngineTaskTable).set({ time_archived: Date.now() }).where(eq(EngineTaskTable.id, archived.owner.id)).run()
+          ProtocolStore.appendEventInTransaction({
+            kind: "event", type: "task.deleted", aggregate: "task", aggregate_id: removed.owner.id,
+            task_id: null, session_id: removed.root.id, source: "test.goal-scope", payload: {},
+          })
+        })
+        const expected = [session.id, task.root.id, worker.id, archived.root.id]
+        for (let i = 0; i < 12; i++) {
+          const sibling = await taskOwner({ id: session.id, missionID })
+          expected.push(sibling.root.id)
+        }
+        expect(goalScopeSessionIDs(owner).sort()).toEqual(expected.sort())
         recordUsage(worker.id, 61, captureContinuousGoalUsage(worker.id))
         expect(readContinuousGoal(owner)).toMatchObject({ tokensUsed: 61, status: "active" })
         expect(

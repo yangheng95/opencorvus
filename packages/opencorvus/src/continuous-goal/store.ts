@@ -10,7 +10,7 @@ import { SessionPromptOwner } from "@/session/prompt/owner"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { sessionLineageIdentity, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
-import { listAllMissionTasks, missionTaskBinding, taskDeletedInTransaction } from "@/engine/store"
+import { listMissionTaskRoots, missionTaskBinding, taskDeletedInTransaction } from "@/engine/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
@@ -105,16 +105,16 @@ export function goalOwnerForAgent(sessionID: string): GoalOwner {
   return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
 }
 
+export function missionGoalTaskRoots(owner: GoalOwner) {
+  return listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
+}
+
 export function goalScopeSessionIDs(owner: GoalOwner, candidates?: "execution" | "execution_or_inbox"): string[] {
   const roots = [owner.sessionID]
   if (owner.kind === "mission") {
-    roots.push(
-      ...listAllMissionTasks({
-        projectID: owner.projectID,
-        missionID: owner.missionID!,
-        sessionID: owner.sessionID,
-      }).flatMap((task) => (task.session_id ? [task.session_id] : [])),
-    )
+    for (const task of missionGoalTaskRoots(owner)) {
+      if (task.session_id) roots.push(task.session_id)
+    }
   }
   return Database.use((db) => {
     // Filter after traversal: an idle ancestor can have an active or queued descendant.

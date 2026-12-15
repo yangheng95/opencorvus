@@ -221,12 +221,16 @@ export function findTask(taskID: string) {
   })
 }
 
-export function taskDeletedInTransaction(db: Database.TxOrDb, taskID: string): boolean {
-  return Boolean(db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable).where(and(
+function taskDeletionCondition(taskID: string | SQL) {
+  return and(
     eq(ProtocolEventTable.aggregate_type, "task"),
     eq(ProtocolEventTable.aggregate_id, taskID),
     eq(ProtocolEventTable.type, "task.deleted"),
-  )).get())
+  )
+}
+
+export function taskDeletedInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+  return Boolean(db.select({ id: ProtocolEventTable.id }).from(ProtocolEventTable).where(taskDeletionCondition(taskID)).get())
 }
 
 export function assertTaskNotDeletedInTransaction(db: Database.TxOrDb, taskID: string): void {
@@ -363,13 +367,22 @@ export function findActiveMissionTaskIDInTransaction(
   return listActiveMissionTaskIDsPageInTransaction(db, { ...input, limit: 1 })[0]
 }
 
-export function listAllMissionTasks(input: { projectID: string; missionID: string; sessionID: string }): TaskRow[] {
-  return Database.use((db) => projectTaskRowsInTransaction(db, db
-      .select()
-      .from(EngineTaskTable)
-      .where(and(...missionTaskConditions(input)))
-      .orderBy(desc(EngineTaskTable.time_created), desc(EngineTaskTable.id))
-      .all()))
+/** Archived roots still belong to the Mission. Scope reads need no runtime projection. */
+export function listMissionTaskRoots(input: { projectID: string; missionID: string; sessionID: string }) {
+  return Database.use((db) => db
+    .select({
+      id: EngineTaskTable.id,
+      project_id: EngineTaskTable.project_id,
+      session_id: EngineTaskTable.session_id,
+      time_created: EngineTaskTable.time_created,
+    })
+    .from(EngineTaskTable)
+    .where(and(
+      ...missionTaskConditions(input),
+      sql`NOT EXISTS (SELECT 1 FROM ${ProtocolEventTable} WHERE ${taskDeletionCondition(sql`${EngineTaskTable.id}`)})`,
+    ))
+    .orderBy(desc(EngineTaskTable.time_created), desc(EngineTaskTable.id))
+    .all())
 }
 
 export function listMissionTasks(input: { projectID: string; missionID: string; sessionID: string }): TaskRow[] {

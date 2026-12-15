@@ -21,7 +21,8 @@ import {
   runWithInitializedIndependentProject,
 } from "@/project/independent-project-owner"
 import { isTaskStopping } from "@/engine/task-stop-fence"
-import { findTask, pendingInteractionCounts, listAllMissionTasks } from "@/engine/store"
+import { findTask, pendingInteractionCounts } from "@/engine/store"
+import { taskActivityStatusInTransaction } from "@/engine/task-observation"
 import {
   hasActiveTaskControlRuntime,
   taskRootIngressContinuationFrontier,
@@ -40,6 +41,7 @@ import {
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeSessionIDs,
+  missionGoalTaskRoots,
   readGoalExecutionState,
   type GoalExecutionState,
   planGoalContinuation,
@@ -135,6 +137,12 @@ function latestUser(sessionID: string) {
   return row && Message.User.parse({ ...row.data, id: row.id, sessionID: row.session_id })
 }
 
+function missionTaskActivity(owner: GoalOwner) {
+  const tasks = missionGoalTaskRoots(owner)
+  const running = Database.use((db) => tasks.some((task) => taskActivityStatusInTransaction(db, task.id) === "running"))
+  return { tasks, running }
+}
+
 /** Ready frontiers are facts, never process-local spinner state. */
 export function goalContinuationFrontier(
   owner: GoalOwner,
@@ -158,12 +166,8 @@ export function goalContinuationFrontier(
     return taskRootIngressContinuationFrontier(owner.id)
   }
   if (owner.kind === "mission") {
-    const tasks = listAllMissionTasks({
-      projectID: owner.projectID,
-      missionID: owner.missionID!,
-      sessionID: owner.sessionID,
-    })
-    if (tasks.some((task) => task.activity_status === "running")) return undefined
+    const { tasks, running } = missionTaskActivity(owner)
+    if (running) return undefined
     if ([...pendingInteractionCounts(tasks.map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }
@@ -415,21 +419,14 @@ function goalRecoveryHints(projectID?: string) {
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
 
 function ownerRequiresActiveTaskControlRuntime(owner: GoalOwner, goal: ContinuousGoalView): boolean {
-  if (goal.status !== "active") return false
+  if (goal.status !== "active" || owner.kind === "chat" || hasActiveTaskControlRuntime(owner.directory)) return false
   if (owner.kind === "task") {
     return (
       findTask(owner.id)?.activity_status === "running" ||
       listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length > 0
     )
   }
-  if (owner.kind === "mission") {
-    return listAllMissionTasks({
-      projectID: owner.projectID,
-      missionID: owner.missionID!,
-      sessionID: owner.sessionID,
-    }).some((task) => task.activity_status === "running")
-  }
-  return false
+  return missionTaskActivity(owner).running
 }
 
 function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
@@ -445,10 +442,7 @@ function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
       if (!state) continue
       if (planGoalReconciliation(owner, state).request) {
         candidates.push({ owner, goal: state.goal })
-      } else if (
-        ownerRequiresActiveTaskControlRuntime(owner, state.goal) &&
-        !hasActiveTaskControlRuntime(owner.directory)
-      ) {
+      } else if (ownerRequiresActiveTaskControlRuntime(owner, state.goal)) {
         uninitializedTaskRuntimeOwners.push({ owner, goal: state.goal })
       }
     } catch (error) {
@@ -459,14 +453,10 @@ function projectGoalExecutionScan(owners: readonly ContinuousGoalOwner[]): {
   return { candidates, uninitializedTaskRuntimeOwners }
 }
 
-function projectGoalExecutionPlans(owners: readonly ContinuousGoalOwner[]): GoalExecutionCandidate[] {
-  return projectGoalExecutionScan(owners).candidates
-}
-
 /** Exact owner hints from the same plan used at execution; no queue or stored plan. */
 export async function projectGoalExecutionCandidates(): Promise<ContinuousGoalOwner[]> {
-  const plans = projectGoalExecutionPlans(goalRecoveryHints(Instance.project.id))
-  return plans.map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
+  const { candidates } = projectGoalExecutionScan(goalRecoveryHints(Instance.project.id))
+  return candidates.map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
 }
 
 async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOwner[], signal: AbortSignal) {

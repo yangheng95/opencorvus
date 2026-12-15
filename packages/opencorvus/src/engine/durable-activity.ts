@@ -1,7 +1,7 @@
 import { and, asc, Database, desc, eq, inArray } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskTable } from "./engine.sql"
 import { latestTaskIngressInTransaction } from "./task-stop-fence"
-import { interactionRowsInTransaction, listAllMissionTasks, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
+import { interactionRowsInTransaction, listMissionTaskRoots, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
 import {
   MessageTable,
   PartTable,
@@ -165,7 +165,7 @@ function sessionActivity(sessionTree: ReturnType<typeof readSessionTree>): Activ
   ]
 }
 
-function readTaskActivity(db: Database.TxOrDb, task: TaskRow) {
+function readTaskActivity(db: Database.TxOrDb, task: Pick<TaskRow, "id" | "project_id" | "session_id" | "time_created">) {
   if (!task.session_id) throw new Error(`Task ${task.id} has no root Session identity`)
   const sessionTree = readSessionTree(db, { projectID: task.project_id, rootSessionID: task.session_id })
   const artifacts = db
@@ -262,11 +262,7 @@ export function readMissionDurableActivity(input: {
 }): MissionDurableActivityCursor {
   return Database.transaction((db) => {
     const missionTree = readSessionTree(db, { projectID: input.projectID, rootSessionID: input.sessionID })
-    const tasks = listAllMissionTasks({
-      projectID: input.projectID,
-      missionID: input.missionID,
-      sessionID: input.sessionID,
-    })
+    const tasks = listMissionTaskRoots(input)
     const taskScopes = tasks
       .map((task) => ({ task, scope: readTaskActivity(db, task) }))
       .sort((left, right) => left.task.id.localeCompare(right.task.id))
