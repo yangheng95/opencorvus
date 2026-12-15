@@ -39,6 +39,7 @@ import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { sliceUtf16 } from "@/util/utf8"
+import { LruCache } from "@/util/lru-cache"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -914,22 +915,17 @@ export namespace SessionCompaction {
     sessionID: string
     selectedHead: readonly Message.WithParts[]
   }): DeterministicExecutionLedger {
+    const fileLimit = 40
     const readCounts = new Map<string, number>()
-    const mutatedSet = new Set<string>()
-    const commands: Array<{
-      command: string
-      exit: number | null | "error"
-      shellID?: string
-      background?: boolean
-      tty?: boolean
-    }> = []
-    const unresolvedByKey = new Map<string, { tool: string; target: string; detail: string }>()
+    const writes = new LruCache<string, true>(fileLimit)
+    const commands: Array<DeterministicExecutionLedger["recentCommands"][number]> = []
+    const unresolvedByKey = new Map<string, DeterministicExecutionLedger["unresolvedErrors"][number]>()
 
     for (const msg of input.selectedHead) {
       for (const part of msg.parts) {
         if (part.type === "patch") {
           for (const f of part.files) {
-            if (typeof f === "string" && f) mutatedSet.add(f)
+            if (typeof f === "string" && f) writes.set(f, true)
           }
           continue
         }
@@ -941,8 +937,8 @@ export namespace SessionCompaction {
         const state = part.state
         if (state.status !== "completed" && state.status !== "error") continue
         for (const change of Message.observedFileChanges(part) ?? []) {
-          mutatedSet.add(change.filePath)
-          if (change.movePath) mutatedSet.add(change.movePath)
+          writes.set(change.filePath, true)
+          if (change.movePath) writes.set(change.movePath, true)
         }
 
         if (state.status === "error" || unresolvedByKey.size) {
@@ -962,7 +958,11 @@ export namespace SessionCompaction {
           for (const [index, entry] of entries.entries()) {
             if (Array.isArray(missing) && missing.includes(index)) continue
             const file = typeof entry === "string" ? entry : entry?.filePath
-            if (typeof file === "string" && file) readCounts.set(file, (readCounts.get(file) ?? 0) + 1)
+            if (typeof file !== "string" || !file) continue
+            // A path may return to the window after many other reads. Keep its full count.
+            const reads = readCounts.get(file) ?? 0
+            if (reads) readCounts.delete(file)
+            readCounts.set(file, reads + 1)
           }
         } else if (part.tool === "bash") {
           const meta = state.status === "completed" ? state.metadata : undefined
@@ -1013,9 +1013,15 @@ export namespace SessionCompaction {
       managedSubagents = []
     }
 
+    const filesRead: Array<DeterministicExecutionLedger["filesRead"][number]> = []
+    let skip = readCounts.size - fileLimit
+    for (const path of readCounts.keys()) {
+      if (skip-- > 0) continue
+      filesRead.push({ path, reads: readCounts.get(path)! })
+    }
     return {
-      filesRead: [...readCounts.entries()].slice(-40).map(([p, reads]) => ({ path: p, reads })),
-      filesMutated: [...mutatedSet].slice(-40),
+      filesRead,
+      filesMutated: Array.from(writes.entries(), ([path]) => path),
       recentCommands: commands.slice(-12),
       unresolvedErrors: [...unresolvedByKey.values()].slice(-10),
       activeBackgroundProcesses,

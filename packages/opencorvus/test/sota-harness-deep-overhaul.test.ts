@@ -413,6 +413,20 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           { path: "src/beta.ts", reads: 1 },
         ])
         expect(ledger.filesMutated).toEqual(["src/alpha.ts"])
+        const first = syntheticHead[0]!.parts.find(part => part.type === "tool" && part.tool === "read")
+        if (first?.type !== "tool" || first.state.status !== "completed") throw new Error("Expected completed batch")
+        const names = Array.from({ length: 41 }, (_, i) => `src/item-${i}.ts`)
+        const pages = [names.slice(0, 16), names.slice(16, 32), names.slice(32), [{ filePath: names[0], offset: 2 }]]
+        const recent = SessionCompaction.extractDeterministicExecutionLedger({
+          sessionID: session.id,
+          selectedHead: [{
+            info: syntheticHead[0]!.info,
+            parts: pages.map(files => ({ ...first, state: { ...first.state, input: { files } } })),
+          }],
+        })
+        expect(recent.filesRead).toEqual([
+          ...names.slice(2).map(path => ({ path, reads: 1 })), { path: names[0], reads: 2 },
+        ])
         expect(ledger.recentCommands).toEqual([
           { command: "bun test test/alpha.test.ts", exit: 0, shellID: "default" },
         ])
