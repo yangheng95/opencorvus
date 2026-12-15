@@ -125,7 +125,7 @@ test("compound queue changes return the exact committed order and preserve origi
 
       enqueue("background-a", "next_turn")
       enqueue("background-b", "next_step")
-      const removed = SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "background-" })
+      const removed = SessionInbox.removePendingRequests({ sessionID, matches: id => id.startsWith("background-") })
       expect(removed.removedCount).toBe(2)
       expect(removed.view).toEqual(SessionInbox.view(sessionID))
       using owner = holdPromptOwner(sessionID)
@@ -240,7 +240,7 @@ test("withdrawing a wake during project startup leaves a passive replacement par
       const old = enqueue("job:old", true)
       if (action === "clear") SessionInbox.clear({ sessionID })
       if (action === "remove") SessionInbox.remove({ sessionID, itemID: old.item.id })
-      if (action === "background") SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "job:" })
+      if (action === "background") SessionInbox.removePendingRequests({ sessionID, matches: id => id.startsWith("job:") })
       const replacement = enqueue("later", false)
       await SessionInboxRunner.waitForDrainForTest(sessionID)
       expect(SessionInbox.view(sessionID)).toMatchObject({

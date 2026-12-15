@@ -373,6 +373,59 @@ test("cancelling concurrent batch waits delivers the completed child's original 
   } })
 }, 120_000)
 
+test("waiting for a resumed child keeps its earlier unclaimed handoff in the parent inbox", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const stream = startControlledStreamingServer((_, step) => ({ text: `Review ${step} delivered.` }))
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    await Instance.provide({ directory, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant", title: "Successive reviews" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const origin = await SessionPrompt.prompt({
+        sessionID: parentID, agent: "coding", author: "user", noReply: true,
+        model: { providerID: model.providerID, modelID: model.id },
+        parts: [{ type: "text", text: "Collect both reviews." }],
+      })
+      const delegate = await DelegateAgentTool.init()
+      const context = () => ({
+        ...makeDelegateCtx(parentID, directory, model, Identifier.ascending("call")), messageID: origin.info.id,
+      })
+      const owner = SessionPromptState.start(parentID, directory)
+      if (!owner) throw new Error("Expected the parent to own this turn")
+      try {
+        const pending = async (count: number) => {
+          const limit = AbortSignal.timeout(30_000)
+          while (SessionInbox.state(parentID).nextTurn.length < count) {
+            limit.throwIfAborted()
+            await Bun.sleep(15)
+          }
+          return SessionInbox.state(parentID).nextTurn
+        }
+        const started = await delegate.execute({ instruction: "Compare ticket prices.", background: true }, context())
+        const session_id = JSON.parse(started.output).session_id as string
+        const [first] = await pending(1)
+        const resumed = await delegate.execute({
+          action: "resume", session_id, instruction: "Review reimbursement.", background: true,
+        }, context())
+        expect(JSON.parse(resumed.output)).toMatchObject({ session_id, status: "running" })
+        const [, second] = await pending(2)
+        const receipt = await delegate.execute({ action: "wait", session_id, wait_ms: 0 }, context())
+        const result = JSON.parse(receipt.output)
+        expect(result).toMatchObject({ kind: "terminal_success", session_id, handoff: "Review 2 delivered." })
+        expect(second!.requestID).toBe(`subagent-settled:${session_id}:${result.final_message_id}`)
+        expect(SessionInbox.state(parentID).nextTurn).toMatchObject([{
+          id: first!.id, requestID: first!.requestID, textPreview: expect.stringContaining("Review 1 delivered."),
+        }])
+      } finally {
+        await SessionPromptState.finish(parentID, owner, directory)
+      }
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
+
 test("older live and settled children keep their exact status beyond the recent history window", async () => {
   await using project = await memoryDirectory()
   const directory = project.path

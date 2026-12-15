@@ -902,19 +902,18 @@ export namespace SessionInbox {
     return result
   }
 
-  export function removePendingByRequestPrefix(input: {
+  export function removePendingRequests(input: {
     sessionID: string
-    requestPrefix: string
+    matches: (requestID: string, source: SourceKind) => boolean
   }): { removedCount: number; view: View } {
-    const prefix = input.requestPrefix.trim()
-    if (!prefix) return { removedCount: 0, view: view(input.sessionID) }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
       const queue = readPositions(db, input.sessionID)
       const originals = readOriginals(db, queue)
-      const matching = [...queue.nextTurn, ...queue.nextStep].filter(
-        (entry) => originals.get(entry.id)?.request_id?.startsWith(prefix),
-      )
+      const matching = [...queue.nextTurn, ...queue.nextStep].filter(entry => {
+        const item = originals.get(entry.id)
+        return item?.request_id && input.matches(item.request_id, item.source_kind)
+      })
       for (const entry of matching) {
         appendEvent(db, queue, "removed", { itemID: entry.id })
       }

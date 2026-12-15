@@ -200,11 +200,19 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           expect(afterProc.nextTurn[0]?.editable).toBe(false)
           expect(afterProc.nextTurn[0]?.textPreview).toContain("24 pass, 0 fail")
 
+          const followUp = SessionInbox.enqueue({
+            sessionID: parent.id,
+            requestID: `${afterProc.nextTurn[0]!.requestID}-followup`,
+            parts: [{ type: "text", text: "Explain the test result." }],
+          })
           const procTool = await ProcessTool.init()
           const ctx = await makeToolCtx(parent.id, ["process"], assistantID)
           const readRes = await procTool.execute({ action: "output", process_id: bgID }, ctx)
           expect(readRes.output).toContain("status: exited")
           expect(latestEvent()).toMatchObject({ kind: "removed", payload: { itemID: afterProc.nextTurn[0]!.id } })
+          expect(SessionInbox.state(parent.id).nextTurn).toMatchObject([{
+            id: followUp.item.id, sourceKind: "user", textPreview: "Explain the test result.",
+          }])
         } finally {
           await SessionPromptState.finish(parent.id, owner, proj.path)
         }

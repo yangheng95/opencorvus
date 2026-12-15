@@ -72,23 +72,29 @@ function boundedPreview(raw: string | undefined, maxChars = 1200): string | unde
 }
 
 export namespace BackgroundWakeup {
-  export function subagentRequestPrefix(childSessionID: string): string {
+  function subagentRequestPrefix(childSessionID: string): string {
     return `${SUBAGENT_WAKE_PREFIX}${childSessionID}:`
   }
 
-  export function processRequestPrefix(processID: string): string {
-    if (processID.startsWith("shell:")) {
-      const shellID = processID.slice("shell:".length).trim()
-      return `${SHELL_WAKE_PREFIX}${shellID}:`
-    }
-    return `${PROCESS_WAKE_PREFIX}${processID}`
+  function subagentRequestID(run: ManagedSubagentRunSnapshot): string {
+    return subagentRequestPrefix(run.sessionID) + (run.finalMessageID ?? run.endedAt ?? run.startedAt)
+  }
+
+  export function retireCollectedSubagentWakes(sessionID: string, runs: readonly ManagedSubagentRunSnapshot[]) {
+    const collected = new Set(runs.filter(run => run.status === "completed" || run.status === "error").map(subagentRequestID))
+    if (!collected.size) return
+    SessionInbox.removePendingRequests({
+      sessionID,
+      matches: (id, source) => source === "subagent" && collected.has(id),
+    })
   }
 
   export function retirePendingSubagentWake(parentSessionID: string, childSessionID: string): void {
     try {
-      SessionInbox.removePendingByRequestPrefix({
+      const prefix = subagentRequestPrefix(childSessionID)
+      SessionInbox.removePendingRequests({
         sessionID: parentSessionID,
-        requestPrefix: subagentRequestPrefix(childSessionID),
+        matches: (id, source) => source === "subagent" && id.startsWith(prefix),
       })
     } catch {
       // Non-fatal cleanup if session was concurrently removed.
@@ -97,9 +103,12 @@ export namespace BackgroundWakeup {
 
   export function retirePendingProcessWake(sessionID: string, processID: string): void {
     try {
-      SessionInbox.removePendingByRequestPrefix({
+      const shell = processID.startsWith("shell:") ? processID.slice("shell:".length).trim() : undefined
+      SessionInbox.removePendingRequests({
         sessionID,
-        requestPrefix: processRequestPrefix(processID),
+        matches: (id, source) => source === "tool_context" && (shell !== undefined
+          ? id.startsWith(`${SHELL_WAKE_PREFIX}${shell}:`)
+          : id === PROCESS_WAKE_PREFIX + processID),
       })
     } catch {
       // Non-fatal cleanup if session was concurrently removed.
@@ -129,8 +138,7 @@ export namespace BackgroundWakeup {
         if (!turnAuthority) return
 
         const wtSummary = await inspectSubagentWorktree(input.delegation).catch(() => undefined)
-        const settleToken = input.snapshot.finalMessageID ?? String(input.snapshot.endedAt ?? input.snapshot.startedAt)
-        const requestID = `${subagentRequestPrefix(input.snapshot.sessionID)}${settleToken}`
+        const requestID = subagentRequestID(input.snapshot)
 
         const lines: string[] = [
           `<background_subagent_settled session_id="${input.snapshot.sessionID}" agent="${input.snapshot.agent}" status="${input.snapshot.status}">`,

@@ -13,8 +13,6 @@ export async function waitManagedSubagents(input: Parameters<typeof SubagentRunt
     const summary = await inspectSubagentWorktree(children[index]!.delegation)
     if (summary) worktrees[run.sessionID] = summary
   }))
-  for (const run of waited.snapshots) {
-    if (run.status !== "running") BackgroundWakeup.retirePendingSubagentWake(input.parentSessionID, run.sessionID)
-  }
+  BackgroundWakeup.retireCollectedSubagentWakes(input.parentSessionID, waited.snapshots)
   return { ...waited, worktrees }
 }
