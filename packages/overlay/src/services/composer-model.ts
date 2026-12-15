@@ -19,7 +19,7 @@ export type ComposerModelProjectionResult =
   | { status: "failed"; error: unknown }
   | { status: "retired" }
 
-let composerModelProjectionGeneration = 0
+let modelProjection: AbortController | undefined
 let composerModelSelectionGeneration = 0
 
 function normalizedModel(value: unknown): string {
@@ -70,14 +70,17 @@ function activeTargetMatches(target: ComposerModelSessionTarget): boolean {
   return !!active && targetKey(active) === targetKey(target)
 }
 
-function beginComposerModelProjection(): number {
-  composerModelProjectionGeneration += 1
-  return composerModelProjectionGeneration
+function beginComposerModelProjection(): AbortSignal {
+  const previous = modelProjection
+  const current = new AbortController()
+  modelProjection = current
+  previous?.abort(new DOMException("Composer model projection superseded", "AbortError"))
+  return current.signal
 }
 
-function ownsComposerModelProjection(generation: number, target: ComposerModelSessionTarget): boolean {
+function ownsComposerModelProjection(signal: AbortSignal, target: ComposerModelSessionTarget): boolean {
   return (
-    generation === composerModelProjectionGeneration &&
+    !signal.aborted &&
     activeTargetMatches(target) &&
     (!target.authority || isApiAuthorityCurrent(target.authority))
   )
@@ -135,17 +138,22 @@ export async function projectComposerModelFromSession(
   target: ComposerModelSessionTarget,
   ownsResponse: () => boolean,
 ): Promise<ComposerModelProjectionResult> {
-  target = { ...target, authority: target.authority ?? captureApiAuthority() }
-  const generation = beginComposerModelProjection()
+  const authority = target.authority ?? captureApiAuthority()
+  target = { ...target, authority }
+  if (!ownsResponse() || !activeTargetMatches(target) || !isApiAuthorityCurrent(authority)) {
+    return { status: "retired" }
+  }
+  const signal = beginComposerModelProjection()
   const selectionEpoch = boardStore.selectEpoch
   const owns = () =>
-    boardStore.selectEpoch === selectionEpoch && ownsResponse() && ownsComposerModelProjection(generation, target)
+    boardStore.selectEpoch === selectionEpoch && ownsResponse() && ownsComposerModelProjection(signal, target)
   if (!owns()) return { status: "retired" }
   const issue = appStore.composerModelIssue
   if (issue) setAppStore("composerModelIssue", { error: issue.error, retrying: true })
   let result: Exclude<ComposerModelProjectionResult, { status: "retired" }>
   try {
-    const saved = await getSessionConfig(target)
+    // Keep the read alive for its owner, including while a busy server is still validating the project.
+    const saved = await getSessionConfig(target, signal)
     result = { status: "ready", model: normalizedModel(saved.config.model) }
   } catch (error) {
     result = { status: "failed", error }
@@ -188,7 +196,7 @@ export async function selectComposerModel(model: string): Promise<void> {
   if (boardStore.selectedSource && !target) {
     throw new Error("selectComposerModel: selected root Session is not resolved")
   }
-  const generation = beginComposerModelProjection()
+  const signal = beginComposerModelProjection()
   const selectionGeneration = ++composerModelSelectionGeneration
   setAppStore("composerModel", selected)
   setAppStore("composerModelIssue", previousIssue)
@@ -201,14 +209,14 @@ export async function selectComposerModel(model: string): Promise<void> {
       diff: { model: selected },
     })
     savedModel = normalizedModel(saved.config.model)
-    if (ownsComposerModelProjection(generation, target)) {
+    if (ownsComposerModelProjection(signal, target)) {
       batch(() => {
         setAppStore("composerModel", savedModel)
         setAppStore("composerModelIssue", null)
       })
     }
   } catch (error) {
-    if (ownsComposerModelProjection(generation, target)) {
+    if (ownsComposerModelProjection(signal, target)) {
       batch(() => {
         setAppStore("composerModel", previous)
         setAppStore("composerModelIssue", previousIssue)

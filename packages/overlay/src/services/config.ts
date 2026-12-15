@@ -325,14 +325,14 @@ function directoryScopedPath(path: string, directory: string, label: string): st
   return `${path}?${params.toString()}`
 }
 
-export async function getSessionConfig(input: SessionConfigRequest): Promise<SessionConfigResponse> {
+export async function getSessionConfig(input: SessionConfigRequest, signal?: AbortSignal): Promise<SessionConfigResponse> {
   // A Session stream may reconnect before the periodic health observation.
   // This read resolves through its actual transport and captured authority.
   const sessionID = input.sessionID.trim()
   if (!sessionID) throw new Error("getSessionConfig: sessionID is required")
   return await apiJson(
     directoryScopedPath(`session/${encodeURIComponent(sessionID)}/config`, input.directory, "getSessionConfig"),
-    { authority: input.authority },
+    { authority: input.authority, signal },
   )
 }
 

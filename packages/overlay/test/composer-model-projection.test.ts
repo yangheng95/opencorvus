@@ -9,6 +9,7 @@ import {
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import {
   HOST_CAPABILITIES,
+  transportRequestSignal,
   type HostTransport,
   type TransportRequest,
   type TransportResponse,
@@ -103,6 +104,29 @@ test("canonical ready configuration publishes its model and clears the issue", a
   expect(await project()).toEqual({ status: "ready", model: "openai/ready" })
   expect(appStore.composerModel).toBe("openai/ready")
   expect(appStore.composerModelIssue).toBeNull()
+})
+
+test("a fresh configuration read cancels the superseded transport and publishes the current model", async () => {
+  let started!: (signal: AbortSignal) => void
+  const entered = new Promise<AbortSignal>((resolve) => {
+    started = resolve
+  })
+  responder = (request) => {
+    const signal = transportRequestSignal(request)
+    if (!signal) throw new Error("Expected a projection-owned request signal")
+    started(signal)
+    return new Promise<TransportResponse>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+    })
+  }
+  const initial = project()
+  const signal = await entered
+  responder = async () => ready("openai/current")
+  expect(await refreshActiveComposerModelFromSession()).toEqual({ status: "ready", model: "openai/current" })
+  expect(signal.reason).toBeInstanceOf(DOMException)
+  expect(signal.reason.name).toBe("AbortError")
+  expect(await initial).toEqual({ status: "retired" })
+  expect(appStore.composerModel).toBe("openai/current")
 })
 
 test("reconnected configuration reads its actual transport while the health observation is still offline", async () => {
