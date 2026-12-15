@@ -1,6 +1,8 @@
 import { resolver } from "hono-openapi"
 import z from "zod"
 import { SkillMarket } from "../skill/market"
+import { MissionSessionAuthorityError } from "../mission/public-session-authority"
+import { IncompleteSessionForkError, TaskBoundSessionForkError } from "../session/fork-errors"
 import { ExpertSquadCatalogCursorInvalidError, ExpertSquadCatalogRevisionConflictError } from "../expert-squad/catalog-cursor"
 
 function namedErrorSchema(name: string) {
@@ -191,6 +193,19 @@ export function namedErrorResponse(description: string, first: string, ...rest: 
       },
     },
   }
+}
+
+export const SessionForkConflict = {
+  description: "The target reply is unfinished or the source is owned by a Task or Mission",
+  content: {
+    "application/json": {
+      schema: resolver(z.union([
+        MissionSessionAuthorityError.Schema,
+        TaskBoundSessionForkError.Schema,
+        IncompleteSessionForkError.Schema,
+      ])),
+    },
+  },
 }
 
 export function badRequestOrNamedErrorResponse(description: string, first: string, ...rest: string[]) {

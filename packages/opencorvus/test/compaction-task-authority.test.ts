@@ -1,4 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
+import path from "node:path"
+import { readFile, writeFile } from "node:fs/promises"
+import { SessionRewind } from "@/session/rewind"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -299,6 +303,29 @@ test("reconstructs descriptor-backed Task evidence as independent side history",
     },
   })
 })
+
+test("combined rewind preserves a Task worker's committed file when copying its execution is rejected", async () => {
+  await using project = await memoryProject("task-rewind-ownership")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { worker, taskID } = await workerHistory()
+    const sessionID = worker.id
+    const [initial, latest] = await Session.messages({ sessionID })
+    const filePath = path.join(project.path, "evidence.txt")
+    await writeFile(filePath, "committed")
+    try {
+      await FileCheckpoints.record({
+        sessionID, messageID: latest!.info.id, tool: "edit",
+        files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from("prior"), afterBytes: Buffer.from("committed") }],
+      })
+      await expect(SessionRewind.rewindAndFork({
+        sessionID, targetMessageID: initial!.info.id, applyFiles: true, forkConversation: true,
+      })).rejects.toMatchObject({ name: "TaskBoundSessionForkError", data: { sessionID, taskID } })
+      expect(await readFile(filePath, "utf8")).toBe("committed")
+    } finally {
+      await FileCheckpoints.clearSession(sessionID)
+    }
+  } })
+}, 60_000)
 
 for (const kind of ["root", "worker"] as const)
   for (const compacted of [false, true]) {

@@ -3028,6 +3028,15 @@ export type IrcChannelConfig = {
   tls?: boolean
 }
 
+export type IncompleteSessionForkError = {
+  data: {
+    message: string
+    messageID: string
+    sessionID: string
+  }
+  name: "IncompleteSessionForkError"
+}
+
 export type InteractiveArtifactPart = {
   artifactID: string
   id: string
@@ -4230,6 +4239,35 @@ export type MessageOutputLengthError = {
     message?: string
   }
   name: "MessageOutputLengthError"
+}
+
+export type MissionSessionAuthorityError = {
+  data: {
+    canonicalOperation:
+      | "mission.wake"
+      | "mission.createDraft"
+      | "mission.abort"
+      | "mission.delete"
+      | "mission.setArchived"
+    message: string
+    missionID?: string
+    operation:
+      | "session.create"
+      | "session.fork"
+      | "session.prompt"
+      | "session.prompt_async"
+      | "session.init"
+      | "session.summarize"
+      | "session.command"
+      | "session.shell"
+      | "session.abort"
+      | "session.delete"
+      | "session.archive"
+      | "task_queue.prompt"
+      | "task_queue.compaction"
+    sessionID?: string
+  }
+  name: "MissionSessionAuthorityError"
 }
 
 export type Model = {
@@ -6135,6 +6173,15 @@ export type SessionResolvedQuestion = {
   type: "question.replied" | "question.rejected" | "question.expired" | "question.abandoned"
 }
 
+export type SessionRewindApplyError = {
+  data: {
+    forkedSessionID: string
+    message: string
+    sessionID: string
+  }
+  name: "SessionRewindApplyError"
+}
+
 export type SessionStatus =
   | {
       type: "idle"
@@ -6386,6 +6433,15 @@ export type SynologyChatChannelConfig = {
 
 export type SystemTerminalOpenResponse = {
   ok: boolean
+}
+
+export type TaskBoundSessionForkError = {
+  data: {
+    message: string
+    sessionID: string
+    taskID: string
+  }
+  name: "TaskBoundSessionForkError"
 }
 
 export type TaskMessageUserInfo = {
@@ -22116,21 +22172,9 @@ export type GatewayControlActionData = {
 
 export type GatewayControlActionErrors = {
   /**
-   * The source execution identity is owned by its Task or Mission
+   * The target reply is unfinished or the source is owned by a Task or Mission
    */
-  409:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "MissionSessionAuthorityError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "TaskBoundSessionForkError"
-      }
+  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
 }
 
 export type GatewayControlActionError = GatewayControlActionErrors[keyof GatewayControlActionErrors]
@@ -32057,21 +32101,9 @@ export type SessionForkErrors = {
         name: "LogFileNotFoundError"
       }
   /**
-   * The source execution identity is owned by its Task or Mission
+   * The target reply is unfinished or the source is owned by a Task or Mission
    */
-  409:
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "MissionSessionAuthorityError"
-      }
-    | {
-        data: {
-          [key: string]: unknown
-        }
-        name: "TaskBoundSessionForkError"
-      }
+  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
 }
 
 export type SessionForkError = SessionForkErrors[keyof SessionForkErrors]
@@ -33400,6 +33432,14 @@ export type SessionRewindErrors = {
         }
         name: "LogFileNotFoundError"
       }
+  /**
+   * The target reply is unfinished or the source is owned by a Task or Mission
+   */
+  409: MissionSessionAuthorityError | TaskBoundSessionForkError | IncompleteSessionForkError
+  /**
+   * File rewind failed
+   */
+  500: SessionRewindApplyError | SnapshotIntegrityError | UnknownError
 }
 
 export type SessionRewindError = SessionRewindErrors[keyof SessionRewindErrors]

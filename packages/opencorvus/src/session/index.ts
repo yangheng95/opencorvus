@@ -66,6 +66,7 @@ import type { Provider } from "@/provider/provider"
 import { CapabilityRules } from "@/capability/rules"
 import { iife } from "@/util/iife"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { IncompleteSessionForkError, TaskBoundSessionForkError } from "./fork-errors"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import * as PartStorage from "./part-storage"
 import { withKeyedLock } from "@/util/lock"
@@ -499,11 +500,6 @@ export namespace Session {
     },
   )
 
-  export const TaskBoundSessionForkError = NamedError.create(
-    "TaskBoundSessionForkError",
-    z.object({ message: z.string(), sessionID: Identifier.schema("session"), taskID: Identifier.schema("task") }),
-  )
-
   export const fork = fn(
     z.object({
       sessionID: Identifier.schema("session"),
@@ -580,9 +576,11 @@ export namespace Session {
           targetMsg.info.role === "assistant" &&
           (targetMsg.info.finish === "unknown" || targetMsg.info.time.completed === undefined)
         ) {
-          throw new Error(
-            `Cannot fork through incomplete assistant message ${input.throughMessageID}; wait for completion, abort the turn, or fork before its user message.`,
-          )
+          throw new IncompleteSessionForkError({
+            sessionID: input.sessionID,
+            messageID: input.throughMessageID,
+            message: `Assistant message ${input.throughMessageID} is incomplete. Wait for completion, abort the turn, or fork before its user message.`,
+          })
         }
         const acceptedInputs = new Set(
           msgs.slice(0, targetIndex + 1).flatMap((msg) =>

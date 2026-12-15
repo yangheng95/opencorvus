@@ -47,7 +47,7 @@ import { EngineService, SessionDeleteResult } from "@/task-api"
 import { Snapshot } from "@/snapshot"
 import { Command } from "@/command"
 import { Log } from "../../util/log"
-import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
+import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse, SessionForkConflict } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { sessionAbortPeer } from "../native-control-peer"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
@@ -105,6 +105,7 @@ import { Identifier } from "@/id/id"
 import { SessionContext } from "@/session/context"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { SessionRewind } from "@/session/rewind"
+import { SessionRewindApplyError } from "@/session/fork-errors"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
 import { bridgePeerMessage, bridgePeerPart, projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import {
@@ -1957,11 +1958,7 @@ export const SessionRoutes = lazy(() =>
           200: { description: "200", content: { "application/json": { schema: resolver(Session.Info) } } },
           400: SessionCopyBadRequest,
           ...errors(404),
-          409: namedErrorResponse(
-            "The source execution identity is owned by its Task or Mission",
-            "MissionSessionAuthorityError",
-            "TaskBoundSessionForkError",
-          ),
+          409: SessionForkConflict,
         },
       }),
       validator(
@@ -2622,6 +2619,19 @@ export const SessionRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          409: SessionForkConflict,
+          500: {
+            description: "File rewind failed",
+            content: {
+              "application/json": {
+                schema: resolver(z.union([
+                  SessionRewindApplyError.Schema,
+                  Snapshot.SnapshotIntegrityError.Schema,
+                  NamedError.Unknown.Schema,
+                ])),
+              },
+            },
+          },
         },
       }),
       validator(

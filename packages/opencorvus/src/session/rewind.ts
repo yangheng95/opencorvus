@@ -2,12 +2,14 @@ import fs from "node:fs"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { NotFoundError } from "@/storage/db"
 import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
+import { SessionRewindApplyError } from "./fork-errors"
 
 const SessionRewindResultSchema = z.object({
   sessionID: z.string(),
@@ -39,7 +41,7 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   const messages = await Session.messages({ sessionID })
   const targetIndex = messages.findIndex((msg) => msg.info.id === targetMessageID)
   if (targetIndex === -1) {
-    throw new Error(`Target message ${targetMessageID} does not exist in Session ${sessionID}`)
+    throw new NotFoundError({ message: `Message not found in session ${sessionID}: ${targetMessageID}` })
   }
 
   const after = messages.slice(targetIndex + 1)
@@ -106,19 +108,33 @@ async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly s
   }
 }
 
-async function applyRewindPlan(plan: SessionRewindPlan): Promise<{ applied: boolean; skippedFiles: string[] }> {
+async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Session.Info>) {
   const { worktree } = ProjectInstanceContext.use()
   const paths = [...new Set(plan.patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
-  const snapshot = paths.length ? {
-    paths,
-    apply: async () => {
-      const result = await Snapshot.revert(plan.patches, "if-unchanged")
-      await refreshRevertedFileTimes(plan.sessionID, result.revertedFiles.map(file => path.resolve(worktree, file)))
-      return result
-    },
-  } : undefined
-  const { revertedFiles, skippedFiles } = await FileCheckpoints.revert(plan.sessionID, plan.checkpoints, snapshot)
-  return { applied: revertedFiles.length > 0, skippedFiles }
+  const restore = paths.length ? await Snapshot.prepareRevert(plan.patches, "if-unchanged") : undefined
+  let forkedSession: Session.Info | undefined
+  try {
+    const { revertedFiles, skippedFiles } = await FileCheckpoints.revert(plan.sessionID, plan.checkpoints, {
+      paths,
+      async apply() {
+        // The Git trees and checkpoint bytes are verified. Only the real copy
+        // transaction can admit this boundary and its current execution owner.
+        forkedSession = await fork?.()
+        if (!restore) return
+        const result = await restore()
+        await refreshRevertedFileTimes(plan.sessionID, result.revertedFiles.map(file => path.resolve(worktree, file)))
+        return result
+      },
+    })
+    return { applied: revertedFiles.length > 0, skippedFiles, forkedSession }
+  } catch (cause) {
+    if (!forkedSession) throw cause
+    throw new SessionRewindApplyError({
+      sessionID: plan.sessionID,
+      forkedSessionID: forkedSession.id,
+      message: `Session ${forkedSession.id} was created. File rewind failed and may be partial. Inspect the workspace before retrying without a new fork.`,
+    }, { cause })
+  }
 }
 
 async function rewindFiles(
@@ -137,12 +153,12 @@ async function rewindAndFork(input: {
   forkConversation?: boolean
 }) {
   const plan = await preview(input.sessionID, input.targetMessageID)
-  const outcome = input.applyFiles === true ? await applyRewindPlan(plan) : { applied: false, skippedFiles: [] }
-  const filesReverted = outcome.applied
-  const forkedSession =
-    input.forkConversation === true
-      ? await Session.fork({ sessionID: input.sessionID, throughMessageID: input.targetMessageID })
-      : undefined
+  const fork = input.forkConversation
+    ? () => Session.fork({ sessionID: input.sessionID, throughMessageID: input.targetMessageID })
+    : undefined
+  const { applied, skippedFiles, forkedSession } = input.applyFiles
+    ? await applyRewindPlan(plan, fork)
+    : { applied: false, skippedFiles: [], forkedSession: await fork?.() }
   return {
     sessionID: plan.sessionID,
     targetMessageID: plan.targetMessageID,
@@ -150,8 +166,8 @@ async function rewindAndFork(input: {
     patchCount: plan.patchCount,
     checkpointCount: plan.checkpointCount,
     affectedFiles: plan.affectedFiles,
-    ...(outcome.skippedFiles.length > 0 ? { skippedFiles: outcome.skippedFiles } : {}),
-    filesReverted,
+    ...(skippedFiles.length ? { skippedFiles } : {}),
+    filesReverted: applied,
     ...(forkedSession ? { forkedSession } : {}),
   }
 }

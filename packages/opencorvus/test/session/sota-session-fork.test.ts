@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import {
@@ -14,6 +14,7 @@ import { persistedPriorSessionRevealedCapabilities } from "../../src/capability/
 import { createRightSidebarConversationSession } from "../../src/chat/session"
 import { Identifier } from "../../src/id/id"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
+import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { SessionEventLog } from "../../src/session/event-log"
@@ -26,6 +27,8 @@ import { SessionTable } from "../../src/session/session.sql"
 import { TodoStore } from "../../src/session/todo-store"
 import { ToolContextPruning } from "../../src/session/tool-context-pruning"
 import { Snapshot } from "../../src/snapshot"
+import { FileCheckpoints } from "../../src/snapshot/checkpoint"
+import { Global } from "../../src/global"
 import { snapshotStep } from "../fixture/snapshot-step"
 import { Database, eq } from "../../src/storage/db"
 import { EngineService } from "../../src/task-api"
@@ -141,6 +144,106 @@ function makeAssistantMessage(
 }
 
 describe("SOTA Session Fork contracts", () => {
+  test("combined rewind preserves the workspace when the fork boundary is incomplete", async () => {
+    await using project = await memoryProject("rewind-incomplete")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Incomplete boundary" })
+      const initial = makeUserMessage(sessionID, "start", 100)
+      const pending = makeAssistantMessage(sessionID, initial.info.id, "partial", { created: 200, finish: "unknown" })
+      const later = makeUserMessage(sessionID, "later", 300)
+      for (const message of [initial, pending, later]) await Session.persistMessage(message)
+      const tracked = path.join(project.path, "original.txt")
+      await writeFile(tracked, "first")
+      const before = await Snapshot.trackRequired()
+      await writeFile(tracked, "later")
+      const last = makeAssistantMessage(sessionID, later.info.id, "done", { created: 400 })
+      last.parts.push(...(await snapshotStep(sessionID, last.info.id, before)))
+      await Session.persistMessage(last)
+      const deleted = path.join(project.path, "deleted", "nested.txt")
+      try {
+        await FileCheckpoints.record({
+          sessionID, messageID: last.info.id, tool: "apply_patch",
+          files: [{ filePath: deleted, existedBefore: true, beforeBytes: Buffer.from("deleted content") }],
+        })
+        const entries = (await readdir(project.path)).sort()
+        const input = { sessionID, targetMessageID: pending.info.id, applyFiles: true }
+        await expect(SessionRewind.rewindAndFork({ ...input, forkConversation: true })).rejects.toMatchObject({
+          name: "IncompleteSessionForkError", data: { sessionID, messageID: pending.info.id },
+        })
+        expect(await readFile(tracked, "utf8")).toBe("later")
+        expect((await readdir(project.path)).sort()).toEqual(entries)
+        expect(await SessionRewind.rewindAndFork(input)).toMatchObject({ filesReverted: true, patchCount: 1 })
+        expect(await readFile(tracked, "utf8")).toBe("first")
+        expect(await readFile(deleted, "utf8")).toBe("deleted content")
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 90_000)
+
+  test("combined rewind identifies a committed fork when checkout fails and supports a files-only retry", async () => {
+    await using project = await memoryProject("rewind-locked-index")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Locked snapshot" })
+      const start = makeUserMessage(sessionID, "start", 100)
+      const later = makeAssistantMessage(sessionID, start.info.id, "done", { created: 200 })
+      const file = path.join(project.path, "report.txt")
+      await writeFile(file, "original")
+      const before = await Snapshot.trackRequired()
+      await writeFile(file, "written")
+      later.parts.push(...(await snapshotStep(sessionID, later.info.id, before)))
+      await Session.persistMessage(start)
+      await Session.persistMessage(later)
+      const input = { sessionID, targetMessageID: start.info.id, applyFiles: true }
+      const lock = path.join(ProjectRuntimePaths.snapshotCacheRoot(Instance.project.worktree, Instance.project.id), "index.lock")
+      await writeFile(lock, "held", { flag: "wx" })
+      try {
+        const result = await SessionRewind.rewindAndFork({ ...input, forkConversation: true }).catch((error: unknown) => error)
+        const [fork] = await Session.forks(sessionID)
+        expect(result).toMatchObject({
+          name: "SessionRewindApplyError", data: { sessionID, forkedSessionID: fork!.id },
+        })
+        expect(await readFile(file, "utf8")).toBe("written")
+      } finally {
+        await unlink(lock)
+      }
+      expect(await SessionRewind.rewindAndFork(input)).toMatchObject({ filesReverted: true })
+      expect(await readFile(file, "utf8")).toBe("original")
+      expect(await Session.forks(sessionID)).toHaveLength(1)
+    } })
+  }, 90_000)
+
+  test("combined rewind checks the backup before creating the requested fork", async () => {
+    await using project = await memoryProject("rewind-verified-backup")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Recoverable history" })
+      const start = makeUserMessage(sessionID, "start", 100)
+      const later = makeAssistantMessage(sessionID, start.info.id, "done", { created: 200 })
+      await Session.persistMessage(start)
+      await Session.persistMessage(later)
+      const filePath = path.join(project.path, "result.txt")
+      await writeFile(filePath, "new")
+      try {
+        const record = await FileCheckpoints.record({
+          sessionID, messageID: later.info.id, tool: "edit",
+          files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from("old"), afterBytes: Buffer.from("new") }],
+        })
+        const blob = path.join(Global.Path.data, "checkpoints", sessionID, "blobs", record!.files[0]!.beforeHash!)
+        const input = { sessionID, targetMessageID: start.info.id, applyFiles: true, forkConversation: true }
+        await writeFile(blob, "bad")
+        await expect(SessionRewind.rewindAndFork(input)).rejects.toMatchObject({ name: "FileCheckpointIntegrityError" })
+        expect(await readFile(filePath, "utf8")).toBe("new")
+        await writeFile(blob, "old")
+        const result = await SessionRewind.rewindAndFork(input)
+        expect(result.filesReverted).toBe(true)
+        expect((await Session.forks(sessionID)).map(fork => fork.id)).toEqual([result.forkedSession!.id])
+        expect(await readFile(filePath, "utf8")).toBe("old")
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 60_000)
+
   test("purpose='fork' creates an independent root conversation preserving experience, config, numbering, and timeline isolation while purpose='subagent' keeps execution parentID", async () => {
     await using project = await memoryProject("sota-fork-root-vs-subagent")
     const headers = {

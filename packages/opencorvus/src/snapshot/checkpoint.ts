@@ -9,7 +9,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
 import { Log } from "@/util/log"
-import { hasPlainParents } from "./rewind-target"
+import { existingRewindDirectory } from "./rewind-target"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
@@ -214,10 +214,11 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
-async function currentHash(filePath: string) {
-  if (!(await hasPlainParents(filePath))) return null
+async function observeTarget(filePath: string) {
+  const directory = await existingRewindDirectory(filePath)
+  if (!directory) return
   const bytes = await smallRegularFile(filePath)
-  return bytes && sha256(bytes)
+  if (bytes !== null) return { directory, hash: bytes && sha256(bytes) }
 }
 
 type PreparedChange = {
@@ -231,7 +232,7 @@ type RevertResult = { revertedFiles: string[]; skippedFiles: string[] }
 async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
-  snapshot?: { paths: string[]; apply: () => Promise<RevertResult> },
+  operation?: { paths: string[]; apply: () => Promise<RevertResult | undefined> },
 ): Promise<RevertResult> {
   sessionCheckpointRoot(sessionID)
   const changes = new Map<string, { first: FileCheckpointEntry; after?: string; continuous: boolean }>()
@@ -261,9 +262,9 @@ async function revertCheckpoints(
           skippedFiles.push(filePath)
           continue
         }
-        const current = await currentHash(filePath)
-        if (current === first.beforeHash) continue
-        if (current !== after) {
+        const current = await observeTarget(filePath)
+        if (current && current.hash === first.beforeHash) continue
+        if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue
         }
@@ -274,9 +275,7 @@ async function revertCheckpoints(
           if (!bytes || sha256(bytes) !== first.beforeHash) {
             throw new FileCheckpointIntegrityError(`Missing or damaged checkpoint blob: ${first.beforeHash}`)
           }
-          const dir = path.dirname(filePath)
-          const temp = path.join(dir, `.oc-revert-${randomUUID()}.tmp`)
-          await mkdir(dir, { recursive: true })
+          const temp = path.join(current.directory, `.oc-revert-${randomUUID()}.tmp`)
           const key = FileTime.revisionKey(filePath)
           const handle = await open(temp, "wx")
           try {
@@ -287,16 +286,19 @@ async function revertCheckpoints(
           }
         }
       }
-      const result = await snapshot?.apply()
+      const result = await operation?.apply()
       const revertedFiles = result?.revertedFiles ?? []
       if (result) skippedFiles.push(...result.skippedFiles)
       for (const change of prepared) {
         const { filePath, after, replace } = change
-        if ((await currentHash(filePath)) !== after) {
+        const current = await observeTarget(filePath)
+        if (!current || current.hash !== after) {
           skippedFiles.push(filePath)
           continue
         }
         if (replace) {
+          const dir = path.dirname(filePath)
+          if (dir !== current.directory) await mkdir(dir, { recursive: true })
           await Filesystem.renameAfterTransientContention(replace.temp, filePath)
           delete change.replace
           if (hasInstance) FileTime.recordRevision(sessionID, replace.key, replace.revision)
@@ -316,7 +318,7 @@ async function revertCheckpoints(
 
   // All writers take file locks before registering the session checkpoint.
   const apply = () => changes.size ? withSessionWriteLock(sessionID, revert) : revert()
-  const targets = [...changes.keys(), ...(snapshot?.paths ?? [])]
+  const targets = [...changes.keys(), ...(operation?.paths ?? [])]
   return hasInstance ? FileTime.withLocks(targets, apply) : apply()
 }
 

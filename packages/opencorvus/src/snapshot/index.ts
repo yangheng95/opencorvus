@@ -12,7 +12,7 @@ import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { hostGit as runGit, gitProcessArgs, type GitOptions, type GitResult } from "../util/git"
 import { stageGitSourceEntries } from "../util/git-source-stage"
 import { Process } from "../util/process"
-import { hasPlainParents } from "./rewind-target"
+import { existingRewindDirectory } from "./rewind-target"
 import {
   EMPTY_TREE_HASH as _EMPTY_TREE_HASH,
   EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT as _EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT,
@@ -200,6 +200,11 @@ export namespace Snapshot {
   }
 
   export async function revert(patches: StepPatch[], mode: "exact" | "if-unchanged" = "exact") {
+    const apply = await prepareRevert(patches, mode)
+    return apply()
+  }
+
+  export async function prepareRevert(patches: StepPatch[], mode: "exact" | "if-unchanged") {
     const git = gitdir()
     await ensureGitDir(git)
     const changes = new Map<string, Change>()
@@ -224,6 +229,10 @@ export namespace Snapshot {
       }
     }
 
+    return () => applyRevert(git, changes, mode)
+  }
+
+  async function applyRevert(git: string, changes: Map<string, Change>, mode: "exact" | "if-unchanged") {
     const revertedFiles: string[] = []
     const skippedFiles: string[] = []
     for (const batch of chunks([...changes.values()])) {
@@ -574,7 +583,7 @@ export namespace Snapshot {
     const directories = new Set<string>()
     for (const { file } of changes) {
       const absolute = path.join(root, file)
-      if (!(await hasPlainParents(absolute, directories))) {
+      if (!(await existingRewindDirectory(absolute, directories))) {
         entries.set(file, null)
         continue
       }

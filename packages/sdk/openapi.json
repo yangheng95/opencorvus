@@ -10538,6 +10538,41 @@
         },
         "type": "object"
       },
+      "IncompleteSessionForkError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "messageID": {
+                "format": "starts_with",
+                "pattern": "^msg.*",
+                "type": "string"
+              },
+              "sessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "messageID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "IncompleteSessionForkError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "InteractiveArtifactPart": {
         "additionalProperties": false,
         "properties": {
@@ -14976,6 +15011,67 @@
           },
           "name": {
             "const": "MessageOutputLengthError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
+      "MissionSessionAuthorityError": {
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "canonicalOperation": {
+                "enum": [
+                  "mission.wake",
+                  "mission.createDraft",
+                  "mission.abort",
+                  "mission.delete",
+                  "mission.setArchived"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "missionID": {
+                "type": "string"
+              },
+              "operation": {
+                "enum": [
+                  "session.create",
+                  "session.fork",
+                  "session.prompt",
+                  "session.prompt_async",
+                  "session.init",
+                  "session.summarize",
+                  "session.command",
+                  "session.shell",
+                  "session.abort",
+                  "session.delete",
+                  "session.archive",
+                  "task_queue.prompt",
+                  "task_queue.compaction"
+                ],
+                "type": "string"
+              },
+              "sessionID": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "operation",
+              "canonicalOperation"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "MissionSessionAuthorityError",
             "type": "string"
           }
         },
@@ -21660,6 +21756,40 @@
         ],
         "type": "object"
       },
+      "SessionRewindApplyError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "forkedSessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "sessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "forkedSessionID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "SessionRewindApplyError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "SessionStatus": {
         "anyOf": [
           {
@@ -22435,6 +22565,40 @@
         },
         "required": [
           "ok"
+        ],
+        "type": "object"
+      },
+      "TaskBoundSessionForkError": {
+        "properties": {
+          "data": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "sessionID": {
+                "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              },
+              "taskID": {
+                "pattern": "^tsk_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "sessionID",
+              "taskID"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "TaskBoundSessionForkError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
         ],
         "type": "object"
       },
@@ -82166,50 +82330,19 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "properties": {
-                        "data": {
-                          "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "MissionSessionAuthorityError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/MissionSessionAuthorityError"
                     },
                     {
-                      "properties": {
-                        "data": {
-                          "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "TaskBoundSessionForkError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/TaskBoundSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IncompleteSessionForkError"
                     }
                   ]
                 }
               }
             },
-            "description": "The source execution identity is owned by its Task or Mission"
+            "description": "The target reply is unfinished or the source is owned by a Task or Mission"
           }
         },
         "summary": "Run gateway control action",
@@ -112315,50 +112448,19 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "properties": {
-                        "data": {
-                          "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "MissionSessionAuthorityError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/MissionSessionAuthorityError"
                     },
                     {
-                      "properties": {
-                        "data": {
-                          "additionalProperties": {},
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "name": {
-                          "const": "TaskBoundSessionForkError",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "data"
-                      ],
-                      "type": "object"
+                      "$ref": "#/components/schemas/TaskBoundSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IncompleteSessionForkError"
                     }
                   ]
                 }
               }
             },
-            "description": "The source execution identity is owned by its Task or Mission"
+            "description": "The target reply is unfinished or the source is owned by a Task or Mission"
           }
         },
         "summary": "Fork session",
@@ -115822,6 +115924,46 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MissionSessionAuthorityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TaskBoundSessionForkError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IncompleteSessionForkError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The target reply is unfinished or the source is owned by a Task or Mission"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionRewindApplyError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SnapshotIntegrityError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UnknownError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "File rewind failed"
           }
         },
         "summary": "Preview or apply session file rewind and conversation fork",
