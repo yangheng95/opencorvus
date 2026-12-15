@@ -428,7 +428,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       }
       const sandboxFingerprint = Sandbox.policyFingerprint(sandboxPolicy, { executionCapsuleActive })
       const existingPersistentShell = params.shell_id
-        ? PersistentShellRegistry.list(ctx.sessionID).find((item) => item.shellID === params.shell_id)
+        ? PersistentShellRegistry.find(ctx.sessionID, `shell:${params.shell_id}`)
         : undefined
       const sandboxPolicyDrifted = Boolean(
         existingPersistentShell && existingPersistentShell.sandboxFingerprint !== sandboxFingerprint,
@@ -633,51 +633,24 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               })
             },
           })
-          const shellPid = PersistentShellRegistry.list(ctx.sessionID).find((item) => item.shellID === shellID)?.pid ?? null
-          if (res.backgrounded) {
+          const { pid, stopped: stop } = res
+          const processRef = res.backgrounded ? `shell:${res.shellID}` : null
+          const resultMetadata = [`persistent shell_id: ${res.shellID}`]
+          if (processRef) {
             liveOutput.detach()
-            const processRef = `shell:${shellID}`
-            const handoffMetadata: string[] = [
-              `persistent shell_id: ${shellID}`,
+            const status = res.yielded
+              ? `command yielded to background after ${params.yield_time_ms} ms and continues running`
+              : "bash tool returned while command continues running"
+            resultMetadata.push(
               `background process_id: ${processRef}`,
-              res.yielded
-                ? `command yielded to background after ${params.yield_time_ms} ms and continues running in persistent shell (pid=${shellPid ?? "unknown"}, next_cursor=${res.nextCursor ?? 0})`
-                : `bash tool returned while command continues running in persistent shell (pid=${shellPid ?? "unknown"}, next_cursor=${res.nextCursor ?? 0})`,
-              `use the 'process' tool with action='output' (wait_ms, cursor=${res.nextCursor ?? 0}) or action='stop' and process_id='${processRef}'`,
-            ]
-            if (sandboxPolicyDrifted) {
-              handoffMetadata.push(`persistent shell '${shellID}' reset due to sandbox policy change`)
-            }
-            const formattedHandoff = shellResultOutput(
-              res.stdout || res.stderr ? JSON.stringify({ stdout: res.stdout, stderr: res.stderr }, null, 2) : "",
-              null,
-              handoffMetadata,
+              `${status} in persistent shell (pid=${pid ?? "unknown"}, next_cursor=${res.nextCursor})`,
+              `use the 'process' tool with action='output' (wait_ms, cursor=${res.nextCursor}) or action='stop' and process_id='${processRef}'`,
             )
-            return {
-              title: params.description,
-              metadata: {
-                refused: false as boolean,
-                command: params.command,
-                output: shellMetadataOutput(formattedHandoff),
-                output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
-                exit: null as number | null,
-                pid: shellPid,
-                process_id: processRef as string | null,
-                background: true,
-                yielded: res.yielded === true,
-                tty: false,
-                shell_id: shellID as string | null,
-                description: params.description,
-              },
-              output: formattedHandoff,
-            }
+          } else {
+            liveOutput.end()
+            if ((!stop || stop.kind === "exit") && res.cwd) await scope.checkDirectory(res.cwd)
+            resultMetadata.push(`persistent shell cwd: ${res.cwd}`)
           }
-          liveOutput.end()
-          const stop = res.stopped
-          if ((!stop || stop.kind === "exit") && res.cwd) {
-            await scope.checkDirectory(res.cwd)
-          }
-          const resultMetadata: string[] = [`persistent shell_id: ${shellID}`, `persistent shell cwd: ${res.cwd}`]
           if (sandboxPolicyDrifted) {
             resultMetadata.push(`persistent shell '${shellID}' reset due to sandbox policy change`)
           }
@@ -707,12 +680,12 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               output: shellMetadataOutput(formattedOutput),
               output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
               exit: res.exitCode,
-              pid: shellPid,
-              process_id: null as string | null,
-              background: false,
-              yielded: false,
+              pid,
+              process_id: processRef,
+              background: res.backgrounded,
+              yielded: res.yielded,
               tty: false,
-              shell_id: shellID as string | null,
+              shell_id: res.shellID,
               ...(stop ? { stoppedPersistentShellID: shellID } : {}),
               description: params.description,
             },

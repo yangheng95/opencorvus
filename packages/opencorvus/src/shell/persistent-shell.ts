@@ -59,10 +59,11 @@ export interface PersistentShellExecuteResult {
   readonly exitCode: number | null
   readonly cwd: string
   readonly shellID: string
+  readonly pid: number | null
   readonly stopped?: FrameStop
-  readonly yielded?: boolean
-  readonly backgrounded?: boolean
-  readonly nextCursor?: number
+  readonly yielded: boolean
+  readonly backgrounded: boolean
+  readonly nextCursor: number
 }
 
 export interface PersistentShellReadResult {
@@ -713,6 +714,7 @@ function startFrameOnEntry(
     entry.idleTimer = undefined
   }
 
+  const worker = { shellID: entry.shellID, pid: entry.supervisor.pid ?? null }
   const token = randomUUID().replace(/-/g, "")
   const outMarkerPrefix = `\n__OC_OUT_${token}__:`
   const errMarker = `\n__OC_ERR_${token}__\n`
@@ -852,7 +854,7 @@ function startFrameOnEntry(
         stderr: snapshotEmittedStream("stderr"),
         exitCode: null,
         cwd: entry.cwd,
-        shellID: entry.shellID,
+        ...worker,
         yielded: wasYield,
         backgrounded: true,
         nextCursor: entry.bufferStartCursor + entry.retainedChars,
@@ -920,7 +922,7 @@ function startFrameOnEntry(
             stderr: stderrDone ? cleanStderr : formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr"),
             exitCode: parsedExitCode,
             cwd: parsedPwd,
-            shellID: entry.shellID,
+            ...worker,
             stopped: stop,
             yielded: false,
             backgrounded: false,

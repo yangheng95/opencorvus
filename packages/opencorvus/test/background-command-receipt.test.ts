@@ -245,7 +245,8 @@ test("cancelling a queued shell input preserves its predecessor and the same wor
     await expect(bash.execute({ ...run("echo cancelled"), reset_shell: true }, cancelled)).rejects.toBe(reason)
     const hold = waitForReleaseCommand(worker!.shell)
     const yielded = await bash.execute({ ...run(hold), yield_time_ms: 100, timeout: 30_000 }, ctx)
-    expect(yielded.metadata).toMatchObject({ background: true, process_id: "shell:" + shellID })
+    expect(yielded.metadata).toMatchObject({ background: true, process_id: "shell:" + shellID, pid: worker!.pid })
+    expect(yielded.output).toContain(`continues running in persistent shell (pid=${worker!.pid}, next_cursor=`)
     try {
       const expired = await bash.execute({ ...run("echo expired"), timeout: 100 }, ctx).catch(error => error)
       expect(expired).toMatchObject({ name: "TimeoutError" })
@@ -258,6 +259,8 @@ test("cancelling a queued shell input preserves its predecessor and the same wor
     expect(PersistentShellRegistry.find(ctx.sessionID, shellID)).toMatchObject({
       pid: worker!.pid, commandCount: 4, lastExitCode: 0,
     })
+    const finished = await bash.execute(run("exit 7"), ctx)
+    expect(finished.metadata).toMatchObject({ exit: 7, pid: worker!.pid, stoppedPersistentShellID: shellID })
   } })
 })
 
@@ -328,7 +331,8 @@ test.each([
     const controller = new AbortController()
     const bash = await BashTool.init()
     const shell_id = "cause"
-    await bash.execute({ shell_id, command: "echo ready", description: "Warm up worker" }, ctx)
+    const ready = await bash.execute({ shell_id, command: "echo ready", description: "Warm up worker" }, ctx)
+    expect(ready.metadata.pid).toEqual(expect.any(Number))
     let retiring: Promise<void> | undefined
     const result = await bash.execute({
       shell_id, command: command("hold.cjs"), description: "Observe first stop cause", timeout: cause === "timer" ? 3000 : 15_000,
@@ -342,7 +346,7 @@ test.each([
       },
     })
     await retiring
-    expect(result.metadata).toMatchObject({ shell_id, exit: null, stoppedPersistentShellID: shell_id })
+    expect(result.metadata).toMatchObject({ shell_id, exit: null, pid: ready.metadata.pid, stoppedPersistentShellID: shell_id })
     expect(result.output).toContain("ENTERED")
     expect(result.output).toContain(message)
   } })
@@ -385,7 +389,9 @@ test("a queued persistent command reports the published deadline to the next mod
       const first = await (await BashTool.init()).execute({
         command: hold, description: "Hold the same shell until the next tool has a deadline", shell_id, yield_time_ms: 100,
       }, ctx)
-      expect(first.metadata).toMatchObject({ background: true, process_id: "shell:" + shell_id })
+      const owner = PersistentShellRegistry.find(ctx.sessionID, shell_id)!.pid
+      expect(owner).toEqual(expect.any(Number))
+      expect(first.metadata).toMatchObject({ background: true, process_id: "shell:" + shell_id, pid: owner })
       let release: Promise<void> | undefined
       const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, event => {
         const part = event.properties.part
@@ -411,11 +417,14 @@ test("a queued persistent command reports the published deadline to the next mod
         deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
       })
       expect(await fs.readFile(path.join(project.path, "entered.flag"), "utf8")).toBe("started")
+      const current = PersistentShellRegistry.find(ctx.sessionID, shell_id)!
+      expect(current.commandCount).toBe(1)
+      expect(current.pid).toEqual(expect.any(Number))
       expect(tools.find(part => part.callID === "retry")?.state).toMatchObject({
-        status: "completed", metadata: { exit: 0, shell_id }, output: expect.stringContaining("restarted"),
+        status: "completed", metadata: { exit: 0, shell_id, pid: current.pid }, output: expect.stringContaining("restarted"),
       })
       expect(queued.state).toMatchObject({
-        status: "completed", metadata: { stoppedPersistentShellID: shell_id, exit: null },
+        status: "completed", metadata: { stoppedPersistentShellID: shell_id, exit: null, pid: owner },
         output: expect.stringContaining("execution deadline expired during persistent shell command"),
       })
       const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
