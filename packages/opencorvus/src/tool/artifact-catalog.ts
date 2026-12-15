@@ -27,7 +27,7 @@ import z from "zod"
 import {
   artifactCatalogAuthority,
   readTaskArtifact,
-  searchTaskArtifacts,
+  createTaskArtifactSearchBatch,
   publishExpertArtifact,
   type ArtifactReadResult,
 } from "@/artifact-catalog"
@@ -278,7 +278,9 @@ function taskIDForToolSession(sessionID: string, toolName: string): string {
   return taskID
 }
 
-function transportSearchPage(page: Awaited<ReturnType<typeof searchTaskArtifacts>>) {
+type CatalogSearch = ReturnType<typeof createTaskArtifactSearchBatch>
+
+function transportSearchPage(page: Awaited<ReturnType<CatalogSearch>>) {
   return ArtifactSearchReferenceTransportPageSchema.parse({
     entries: page.entries.map((entry) => ({
       ...entry,
@@ -294,12 +296,16 @@ function transportSearchPage(page: Awaited<ReturnType<typeof searchTaskArtifacts
   })
 }
 
-async function boundedSearchResult(input: { taskID: string; search: ArtifactSearchInput }, maxOutputBytes?: number) {
+async function boundedSearchResult(
+  input: { taskID: string; search: ArtifactSearchInput },
+  query: CatalogSearch,
+  maxOutputBytes: number,
+) {
   const { page, output } = await boundedArtifactPage(
     input.search.limit,
     async (limit) =>
       transportSearchPage(
-        await searchTaskArtifacts({
+        await query({
           authority: artifactCatalogAuthority(input.taskID),
           search: { ...input.search, limit },
         }),
@@ -327,9 +333,10 @@ function resultForSearch(page: ReturnType<typeof transportSearchPage>, output: s
 }
 
 function searchArtifactBatch(taskID: string, queries: ArtifactSearchInput[]) {
+  const query = createTaskArtifactSearchBatch()
   return artifactSearchBatch(
     queries,
-    (search, budget) => boundedSearchResult({ taskID, search }, budget),
+    (search, budget) => boundedSearchResult({ taskID, search }, query, budget),
     (_query, page) => (page.next_cursor ? { cursor: page.next_cursor } : undefined),
   )
 }

@@ -348,6 +348,7 @@ function panelStructuredOutput(value: unknown, context: string): string {
 }
 
 async function panelTaskArtifactPage(
+  query: ReturnType<typeof EngineService.createArtifactCatalogSearchBatch>,
   taskID: string,
   input: Omit<z.input<typeof ArtifactSearchInputSchema>, "limit"> & {
     observation: TaskArtifactObservation
@@ -365,7 +366,7 @@ async function panelTaskArtifactPage(
     PANEL_ARTIFACT_PAGE_INITIAL_LIMIT,
     async (limit) => {
       assertCurrentObservation()
-      return EngineService.searchArtifactCatalog(taskID, { ...search, limit })
+      return query(taskID, { ...search, limit })
     },
     (page) =>
       JSON.stringify(
@@ -1165,10 +1166,12 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             })
           }
         }
+        const queryCatalog = EngineService.createArtifactCatalogSearchBatch()
         const result = await artifactSearchBatch(
           params.queries,
           async ({ taskID, ...search }, maxOutputBytes) => ({
             output: await panelTaskArtifactPage(
+              queryCatalog,
               taskID,
               {
                 ...search,

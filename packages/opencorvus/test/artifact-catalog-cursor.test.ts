@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { Lock } from "../src/util/lock"
 import { EngineArtifactEnvelopeSchema } from "@opencorvus-ai/plugin"
 import { createHash } from "node:crypto"
 import { writeFile } from "node:fs/promises"
@@ -136,6 +137,70 @@ function forgeCursorWithRecomputedPublicDigest(cursor: string) {
 }
 
 describe("Artifact catalog cursor", () => {
+  test("one tool batch verifies the snapshot catalog once and the next sees newly published files", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { taskID, session } = await createCatalogTask()
+        await publishCatalogFile(taskID, session.id)
+        const { execute } = createArtifactSearchAiTool(taskID)
+        if (!execute) throw new Error("Missing artifact_search execution boundary")
+        const queries = ["metrics.json", "metrics", "json", "resources", "metric", ".json"].map((text) => ({
+          query: { mode: "substring" as const, text },
+          kinds: ["task_artifact_resource"],
+          version_scope: "current" as const,
+          limit: 25,
+        }))
+        const run = async (toolCallId: string) => {
+          const response = await execute(
+            { queries },
+            {
+              toolCallId,
+              messages: [],
+              abortSignal: new AbortController().signal,
+              opencorvus: { sessionID: session.id },
+            } as never,
+          )
+          return JSON.parse(response.output) as { results: { value: { filtered_total: number } }[] }
+        }
+        const locks = spyOn(Lock, "read")
+        try {
+          const first = await run("first-search")
+          expect(first.results.map((row) => row.value.filtered_total)).toEqual([1, 1, 1, 1, 1, 1])
+          expect(locks.mock.calls.filter(([key]) => key.endsWith(taskID))).toHaveLength(1)
+          await publishCatalogFile(taskID, session.id)
+          locks.mockClear()
+          const second = await run("second-search")
+          expect(second.results.map((row) => row.value.filtered_total)).toEqual([2, 2, 2, 2, 2, 2])
+          expect(locks.mock.calls.filter(([key]) => key.endsWith(taskID))).toHaveLength(1)
+        } finally {
+          locks.mockRestore()
+        }
+      },
+    })
+  }, 120_000)
+
+  test("a Mission search batch keeps each task's verified resource set separate", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const left = await createCatalogTask()
+        const right = await createCatalogTask()
+        await publishCatalogFile(left.taskID, left.session.id)
+        await publishCatalogFile(right.taskID, right.session.id)
+        const query = EngineService.createArtifactCatalogSearchBatch()
+        for (const { taskID } of [left, right, left]) {
+          const page = await query(taskID, { kinds: ["task_artifact_resource"], version_scope: "current" })
+          expect(page.entries).toMatchObject([
+            { locator: { source: "task_artifact_resource", ref: { snapshot: { task_id: taskID } } } },
+          ])
+        }
+      },
+    })
+  }, 120_000)
+
   test("turn delivery preserves page order and reports a damaged provider alongside intact entries", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -145,9 +210,10 @@ describe("Artifact catalog cursor", () => {
         for (let index = 0; index < 101; index++) publishCursorArtifact(taskID, index)
         await publishCatalogFile(taskID, session.id)
         const search = { version_scope: "all", sort: "newest", limit: 100 } as const
-        const first = await EngineService.searchArtifactCatalog(taskID, search)
+        const query = EngineService.createArtifactCatalogSearchBatch()
+        const first = await query(taskID, search)
         expect(first.entries).toHaveLength(100)
-        const second = await EngineService.searchArtifactCatalog(taskID, { ...search, cursor: first.next_cursor! })
+        const second = await query(taskID, { ...search, cursor: first.next_cursor! })
         expect(second.entries.length).toBeGreaterThanOrEqual(3)
         const catalog = await EngineService.readArtifactCatalog(taskID)
         expect(catalog.catalogComplete).toBe(true)

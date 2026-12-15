@@ -1178,7 +1178,9 @@ type TaskArtifactSearch = {
   search: ArtifactSearchRequest
 }
 
-async function prepareArtifactSearch(input: TaskArtifactSearch) {
+type VerifiedSnapshots = Map<string, TaskArtifactSnapshotRecord[]>
+
+async function prepareArtifactSearch(input: TaskArtifactSearch, verified?: VerifiedSnapshots) {
   const parsed = normalizedSearchInput(ArtifactSearchInputSchema.parse(input.search))
   const filterSHA256 = filterDigest(parsed)
   const scopeSHA256 = authorityDigest(input.authority)
@@ -1212,6 +1214,36 @@ async function prepareArtifactSearch(input: TaskArtifactSearch) {
   let resourceReferenceRows: readonly EngineCatalogRow[] | undefined
   const loadResourceReferenceRows = () =>
     (resourceReferenceRows ??= loadCatalogEngineRows().filter((row) => row.resourceCount > 0))
+  const loadSnapshots = async () => {
+    // Only reuse a completed, reference-checked read within this tool invocation.
+    // Cursor bounds and membership checks still apply to each query below.
+    const key = JSON.stringify([
+      scopeSHA256,
+      input.authority.projectDirectory,
+      engineCatalogRevisionUpper,
+      parsed.version_scope,
+    ])
+    const existing = verified?.get(key)
+    if (existing) return existing
+    const snapshots = await withTaskArtifactSnapshotCatalog(input.authority, (records) => {
+      const referenced = referencedEngineResourceSnapshots(loadResourceReferenceRows())
+      const committed = new Set(records.map((record) => snapshotIdentityKey(record.identity)))
+      for (const [identityKey, identity] of referenced) {
+        if (!committed.has(identityKey)) {
+          throw new Error(
+            `Task Artifact catalog is missing referenced snapshot ${identity.snapshot_id} with its exact identity`,
+          )
+        }
+      }
+      return records.filter((record) =>
+        record.manifest.snapshot_kind === "catalog"
+          ? parsed.version_scope !== "historical"
+          : referenced.has(snapshotIdentityKey(record.identity)),
+      )
+    })
+    verified?.set(key, snapshots)
+    return snapshots
+  }
   const providerResults = await Promise.all(
     activeSources.map(async (source) => {
       try {
@@ -1224,22 +1256,7 @@ async function prepareArtifactSearch(input: TaskArtifactSearch) {
           : ({
               source,
               engine: [],
-              snapshots: await withTaskArtifactSnapshotCatalog(input.authority, (records) => {
-                const referenced = referencedEngineResourceSnapshots(loadResourceReferenceRows())
-                const committed = new Set(records.map((record) => snapshotIdentityKey(record.identity)))
-                for (const [key, identity] of referenced) {
-                  if (!committed.has(key)) {
-                    throw new Error(
-                      `Task Artifact catalog is missing referenced snapshot ${identity.snapshot_id} with its exact identity`,
-                    )
-                  }
-                }
-                return records.filter((record) =>
-                  record.manifest.snapshot_kind === "catalog"
-                    ? parsed.version_scope !== "historical"
-                    : referenced.has(snapshotIdentityKey(record.identity)),
-                )
-              }),
+              snapshots: await loadSnapshots(),
             } as const)
       } catch (cause) {
         const rawMessage = cause instanceof Error ? cause.message : String(cause)
@@ -1355,10 +1372,19 @@ export async function readTaskArtifactCatalog(authority: TaskArtifactReadAuthori
   }
 }
 
-export async function searchTaskArtifacts(input: TaskArtifactSearch): Promise<ArtifactSearchPage> {
+export function createTaskArtifactSearchBatch() {
+  const verified: VerifiedSnapshots = new Map()
+  return (input: TaskArtifactSearch) => searchArtifactPage(input, verified)
+}
+
+export function searchTaskArtifacts(input: TaskArtifactSearch) {
+  return searchArtifactPage(input)
+}
+
+async function searchArtifactPage(input: TaskArtifactSearch, verified?: VerifiedSnapshots): Promise<ArtifactSearchPage> {
   const {
     parsed, cursor, requestedSources, membershipDriftErrors, stableCandidates, structuredFiltered, filtered, cursorState,
-  } = await prepareArtifactSearch(input)
+  } = await prepareArtifactSearch(input, verified)
   const { catalogTotal, filteredTotal, providerErrors } = cursorState
   const afterIndex = cursor
     ? filtered.findIndex(

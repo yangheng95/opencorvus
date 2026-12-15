@@ -299,7 +299,12 @@ import {
 } from "@/engine/task-creation-contract"
 import { PersistedTaskCreationCreator } from "@/engine/task-creation-creator"
 import { expertSquadPackageRevisionBinding } from "@/engine/expert-squad-package-revision-binding"
-import { artifactCatalogAuthority, readTaskArtifact, readTaskArtifactCatalog, searchTaskArtifacts } from "@/artifact-catalog"
+import {
+  artifactCatalogAuthority,
+  createTaskArtifactSearchBatch,
+  readTaskArtifact,
+  readTaskArtifactCatalog,
+} from "@/artifact-catalog"
 import {
   ArtifactReadInputSchema,
   ArtifactReadLocatorSchema,
@@ -2147,12 +2152,12 @@ export namespace EngineService {
     return readTaskArtifactCatalog(artifactCatalogAuthority(taskID))
   }
 
-  export async function searchArtifactCatalog(taskID: string, search: ArtifactSearchRequest) {
-    requireTaskInCurrentProject(taskID)
-    return searchTaskArtifacts({
-      authority: artifactCatalogAuthority(taskID),
-      search,
-    })
+  export function createArtifactCatalogSearchBatch() {
+    const query = createTaskArtifactSearchBatch()
+    return async (taskID: string, search: ArtifactSearchRequest) => {
+      requireTaskInCurrentProject(taskID)
+      return query({ authority: artifactCatalogAuthority(taskID), search })
+    }
   }
 
   export function requireMissionArtifactSource(
