@@ -1,4 +1,5 @@
 import { Message } from "./message"
+import { ExecutionCancellationError, isOperatorSessionStop } from "./prompt/cancellation"
 import { MessageStore } from "./message-store"
 import { TOOL_RESULT_CONTROL_METADATA_KEY, toolResultControl } from "./tool-result-control"
 import { MessageTable } from "./session.sql"
@@ -107,6 +108,22 @@ export function isCompletedReplyToUserMessage(
     message.info.finish !== "error" &&
     message.info.error === undefined
   )
+}
+
+/** An operator stop settles this input even if it arrives while a peer is executing it. */
+export function operatorStopForReply(reply: Message.WithParts | undefined) {
+  if (reply?.info.role !== "assistant" || !Message.AbortedError.isInstance(reply.info.error)) return
+  const origin = reply.info.error.data.cancellation
+  if (origin && isOperatorSessionStop(origin, reply.info.sessionID)) return origin
+}
+
+export function throwIfOperatorStoppedReply(reply: Message.WithParts | undefined) {
+  const origin = operatorStopForReply(reply)
+  if (origin) {
+    throw new ExecutionCancellationError({
+      sessionID: origin.targetSessionID, source: "session_prompt", origin, message: origin.reason,
+    })
+  }
 }
 
 const replyInput = alias(MessageTable, "reply_input_message")

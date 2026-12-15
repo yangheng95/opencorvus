@@ -435,7 +435,8 @@ Control按原Session/user Message与规范完成reply恢复，再复用原buildR
 
 公开提示与命令的同身份重试、会话主循环与 Scheduler 共用 `session/completed-reply` 的存储判定。
 重放在同一读事务内按会话定位原用户输入，只加载时间与编号顺序在其后的最新匹配回复。
-已失败输入的重试使用同一受理关系，按最后一次失败后是否已有更新用户消息判定冲突。受理集合来自
+操作员直接停止本会话时，同一身份的公开请求交还原中止答复。重放期间才收到停止时还须核对原停止请求编号。
+其他失败输入的重试使用同一受理关系，按最后一次失败后是否已有更新用户消息判定冲突。受理集合来自
 `acceptedInputMessageIDs`（历史缺省为parent），普通tool-calls只是步骤完成；只有真实
 completed Tool outcome携带规范park/handoff control才是该类步骤的最终回复。summary、
 缺finish及失败回复不能当成功。持久单项读取、Project discovery与unanswered分页共同

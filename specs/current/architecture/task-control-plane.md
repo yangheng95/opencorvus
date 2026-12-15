@@ -507,9 +507,10 @@ prompt cleanup continues under the same runtime owner.
 
 A direct operator stop on the target Session supersedes its current Automation
 Run. The typed cancellation retains the exact Session and source through wake
-completion. A retry of that persisted wake checks the settled reply accepting
-its input Message, so an owner replacement can settle the same stop before
-entering the model loop. Only the stopped target receives the terminal
+completion. A retry checks the settled reply accepting its input Message
+before resuming, while waiting for a peer and again on local admission.
+If the operator stops the peer, the waiting process retains the original
+cancellation request and reason. Only the stopped target receives the terminal
 superseded disposition. Remaining targets settle independently, transient
 failures retain their retry schedule and a later Fire has its own identity.
 Project retirement, Mission closure, Task waits and process interruptions

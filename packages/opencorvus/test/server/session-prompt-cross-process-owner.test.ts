@@ -6,7 +6,7 @@ import { Database as BunDatabase } from "bun:sqlite"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { observeRuntimeProcessOccurrence } from "../../src/runtime/process-occurrence"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { startControlledStreamingProvider as startStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 function readPromptOwner(runtime: string, sessionID: string) {
@@ -909,7 +909,7 @@ describe("durable cross-process Session prompt ownership", () => {
   test("a peer takes over only after the exact owner process dies", async () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
     if (!processRoot) throw new Error("Cross-process prompt takeover test requires the repository test runtime")
-    await using project = await memoryProject()
+    await using project = await memoryDirectory()
     const runtime = await createManagedTemporaryDirectory(processRoot, "session-prompt-takeover-runtime-")
     const barrier = await createManagedTemporaryDirectory(processRoot, "session-prompt-takeover-barrier-")
     const provider = startStreamingProvider()

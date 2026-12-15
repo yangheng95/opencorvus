@@ -105,6 +105,7 @@ import {
   completedReplyToUserMessage,
   isCompletedReplyToUserMessage,
   isSettledReplyToUserMessage,
+  throwIfOperatorStoppedReply,
 } from "./completed-reply"
 import { SessionRuntimeContext } from "./runtime-context"
 import {
@@ -474,6 +475,11 @@ export namespace SessionLoop {
     try {
       while (true) {
         input.signal?.throwIfAborted()
+        // A retiring owner publishes its reply before release. Read that reply
+        // after observing turnover, before deciding whether to acquire locally.
+        const current = SessionPromptOwner.current(input.sessionID)
+        const peerActive = current && current.generation === input.authority.generation &&
+          SessionPromptOwner.observation(current) !== "dead_or_reused"
         if (input.resultMode === "summary" && input.summarySourceMessageID && input.summaryControlID) {
           const summary = await settledSummaryForControl({
             sessionID: input.sessionID,
@@ -488,6 +494,7 @@ export namespace SessionLoop {
               settled.info.role === "assistant" &&
               (settled.info.finish === "error" || settled.info.error !== undefined)
             ) {
+              throwIfOperatorStoppedReply(settled)
               if (!input.retryFailedReply) {
                 throw new SessionPromptReplyError(input.sessionID, settled.info.id, settled.info.error)
               }
@@ -504,14 +511,7 @@ export namespace SessionLoop {
             }
           }
         }
-        const current = SessionPromptOwner.current(input.sessionID)
-        if (
-          !current ||
-          current.generation !== input.authority.generation ||
-          SessionPromptOwner.observation(current) === "dead_or_reused"
-        ) {
-          return { type: "retry" }
-        }
+        if (!peerActive) return { type: "retry" }
         await awaitWithAbort(waiter.waitNext(), input.signal)
       }
     } finally {
@@ -1366,6 +1366,9 @@ export namespace SessionLoop {
       if (joined.type === "result") return joined.message
     }
     const { abort, startedOwner, firstResult } = admitted
+    // Replay and cancellation can reject the attachment while admission is
+    // still awaiting cleanup. Callers receive the original promise or error.
+    void firstResult.catch(() => undefined)
     const hasContinuationWork = (
       result?: Message.WithParts,
       mode: "reply" | "summary" = "reply",
@@ -1415,12 +1418,15 @@ export namespace SessionLoop {
         }
       }
       if (input.reply_to_message_id) {
+        const retry = input.retry_failed_reply === true
         const persistedReply = await completedReplyToUserMessage(
           sessionID,
           input.reply_to_message_id,
-          startedOwner && input.retry_failed_reply !== true,
+          startedOwner || retry,
         )
-        if (persistedReply) {
+        // The prior owner can finish between the peer's last read and local admission.
+        if (retry) throwIfOperatorStoppedReply(persistedReply)
+        if (persistedReply && (!retry || isCompletedReplyToUserMessage(persistedReply, input.reply_to_message_id))) {
           consumeRuntimeContractTurn(sessionID)
           if (startedOwner) {
             if (!publishTerminalResult(persistedReply, "reply")) {
@@ -1432,7 +1438,7 @@ export namespace SessionLoop {
             flushCallbacks(sessionID, persistedReply, directory, "reply")
           }
         }
-        if (input.retry_failed_reply === true) {
+        if (retry) {
           const advancedFailure = advancedFailedReplyID(sessionID, input.reply_to_message_id)
           if (advancedFailure) {
             const replayError = new FailedReplyReplayAdvancedError({
@@ -1472,7 +1478,6 @@ export namespace SessionLoop {
           input.summary_control_id,
         )
       }
-      await firstResult.catch(() => undefined)
       throw error
     }
 

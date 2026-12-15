@@ -9,6 +9,7 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionWake } from "@/session/wake"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
 import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
@@ -41,11 +42,21 @@ try {
         declareNativeTaskProcessDeployment()
         const wake = SessionWake.resumePersistedWakeWithReceipt({ directory, sessionID, messageID })
         await wake.activation
-        const outcome = await wake.completion
-        if (!outcome.ok) throw new Error(outcome.error)
         const reader = Bun.stdin.stream().getReader()
         try {
-          await reader.read()
+          const command = await reader.read()
+          if (command.done) {
+            const outcome = await wake.completion
+            if (!outcome.ok) throw new Error(outcome.error)
+          } else {
+            const stop = await SessionHarnessDriver.open(sessionID).submit({
+              type: "interrupt", reason: "Operator stopped the peer request",
+            })
+            const outcome = await wake.completion
+            if (outcome.ok || outcome.cancellation?.requestID !== stop.submissionID) {
+              throw new Error("Peer completion must retain the original operator request")
+            }
+          }
         } finally {
           reader.releaseLock()
           await SessionPromptState.release(sessionID, directory)

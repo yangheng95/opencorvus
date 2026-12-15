@@ -22,13 +22,8 @@ import {
 } from "@/chat/session"
 import z from "zod"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
-import {
-  ExecutionCancellationError,
-  type ExecutionCancellationOrigin,
-  isExecutionCancellationError,
-  isOperatorSessionStop,
-} from "./prompt/cancellation"
-import { completedReplyToUserMessage, isCompletedReplyToUserMessage } from "./completed-reply"
+import { type ExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
+import { completedReplyToUserMessage, isCompletedReplyToUserMessage, throwIfOperatorStoppedReply } from "./completed-reply"
 import { Message } from "./message"
 import { ProjectMemory } from "@/memory/project-memory"
 import type { Database } from "@/storage/db"
@@ -49,13 +44,13 @@ import { SessionWakeReason } from "./wake-reason"
  */
 export namespace SessionWake {
   const log = Log.create({ service: "session.wake" })
-  type WakeLoopExecutor = (input: {
+  type PersistedWake = Pick<WakeInput, "signal" | "ownerPreflight" | "ownerLifecycle"> & {
     sessionID: string
     messageID: string
     directory: string
-    signal: AbortSignal
     retryFailedReply?: boolean
-  }) => Promise<void>
+  }
+  type WakeLoopExecutor = (input: PersistedWake & { signal: AbortSignal }) => Promise<void>
   let wakeLoopExecutorForTest: WakeLoopExecutor | undefined
   let beforeWakeLoopActivationForTest: (() => void | Promise<void>) | undefined
 
@@ -299,7 +294,7 @@ export namespace SessionWake {
         signal: input.signal,
         fn: () => undefined,
       })
-      const started = startPersistedWakeLoop({
+      const started = resumePersistedWakeWithReceipt({
         sessionID,
         messageID: message.info.id,
         directory,
@@ -312,39 +307,11 @@ export namespace SessionWake {
     })
   }
 
-  export function resumePersistedWake(input: {
-    sessionID: string
-    messageID: string
-    directory: string
-    signal?: AbortSignal
-    retryFailedReply?: boolean
-    ownerPreflight?: (db: Database.TxOrDb) => void
-    ownerLifecycle?: (owner: AbortSignal) => Disposable
-  }): Promise<WakeCompletion> {
-    return startPersistedWakeLoop(input).completion
+  export function resumePersistedWake(input: PersistedWake): Promise<WakeCompletion> {
+    return resumePersistedWakeWithReceipt(input).completion
   }
 
-  export function resumePersistedWakeWithReceipt(input: {
-    sessionID: string
-    messageID: string
-    directory: string
-    signal?: AbortSignal
-    retryFailedReply?: boolean
-    ownerPreflight?: (db: Database.TxOrDb) => void
-    ownerLifecycle?: (owner: AbortSignal) => Disposable
-  }): Pick<WakeReceipt, "activation" | "completion"> {
-    return startPersistedWakeLoop(input)
-  }
-
-  function startPersistedWakeLoop(input: {
-    sessionID: string
-    messageID: string
-    directory: string
-    signal?: AbortSignal
-    retryFailedReply?: boolean
-    ownerPreflight?: (db: Database.TxOrDb) => void
-    ownerLifecycle?: (owner: AbortSignal) => Disposable
-  }): Pick<WakeReceipt, "activation" | "completion"> {
+  export function resumePersistedWakeWithReceipt(input: PersistedWake): Pick<WakeReceipt, "activation" | "completion"> {
     input.signal?.throwIfAborted()
     const reply = Promise.withResolvers<WakeCompletion>()
     const activation = Promise.withResolvers<WakeActivation>()
@@ -396,14 +363,8 @@ export namespace SessionWake {
     return { activation: activation.promise, completion: reply.promise }
   }
 
-  async function executeWakeLoop(input: {
-    sessionID: string
-    messageID: string
-    directory: string
+  async function executeWakeLoop(input: PersistedWake & {
     signal: AbortSignal
-    retryFailedReply?: boolean
-    ownerPreflight?: (db: Database.TxOrDb) => void
-    ownerLifecycle?: (owner: AbortSignal) => Disposable
     activated: (fact: WakeActivation) => void
     replySettled: (result: WakeCompletion) => void
   }): Promise<void> {
@@ -415,15 +376,7 @@ export namespace SessionWake {
         // A process can exit after the stopped reply was persisted and before
         // the scheduler committed the target receipt. Check this exact input.
         if (input.retryFailedReply) {
-          const prior = await completedReplyToUserMessage(input.sessionID, input.messageID, true)
-          if (prior?.info.role === "assistant" && Message.AbortedError.isInstance(prior.info.error)) {
-            const cancellation = prior.info.error.data.cancellation
-            if (cancellation && isOperatorSessionStop(cancellation, input.sessionID)) {
-              throw new ExecutionCancellationError({
-                sessionID: input.sessionID, source: "session_prompt", origin: cancellation, message: cancellation.reason,
-              })
-            }
-          }
+          throwIfOperatorStoppedReply(await completedReplyToUserMessage(input.sessionID, input.messageID, true))
           input.signal.throwIfAborted()
         }
         let localOwner: AbortSignal | undefined

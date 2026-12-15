@@ -51,7 +51,7 @@ import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors
 import { requestID as resolveRequestID } from "../error-handler"
 import { sessionAbortPeer } from "../native-control-peer"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
-import { completedReplyToUserMessage, isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { completedReplyToUserMessage, isCompletedReplyToUserMessage, operatorStopForReply } from "@/session/completed-reply"
 import { ProjectMemory } from "@/memory/project-memory"
 import { NotFoundError } from "../../storage/db"
 import { lazy } from "../../util/lazy"
@@ -500,8 +500,8 @@ async function executePublicSessionExecution(input: {
  * recovery any process can perform.
  */
 async function convergePromptTurn(sessionID: string, messageID: string): Promise<Message.WithParts> {
-  const completed = await completedReplyToUserMessage(sessionID, messageID, false)
-  if (completed) return completed
+  const prior = await completedReplyToUserMessage(sessionID, messageID, true)
+  if (prior && (isCompletedReplyToUserMessage(prior, messageID) || operatorStopForReply(prior))) return prior
   const session = await Session.get(sessionID)
   try {
     return await SessionContext.provide(session, () =>
@@ -516,6 +516,10 @@ async function convergePromptTurn(sessionID: string, messageID: string): Promise
       }),
     )
   } catch (error) {
+    if (isExecutionCancellationError(error) && error.sessionID === sessionID) {
+      const reply = await completedReplyToUserMessage(sessionID, messageID, true)
+      if (reply && operatorStopForReply(reply)?.requestID === error.origin.requestID) return reply
+    }
     if (!SessionLoop.FailedReplyReplayAdvancedError.isInstance(error as Error)) throw error
     const advanced = error as { data: { failedAssistantMessageID: string } }
     throw new PublicSessionPromptIdentityConflictError({

@@ -89,7 +89,7 @@ async function publishFromPeer(directory: string, sessionID: string, messageID: 
   expect(code, diagnostic).toBe(0)
 }
 
-test("a peer reply settles its wake while another waiter cancels only its own wait", async () => {
+test.each(["complete", "interrupt"] as const)("a peer reply settles the exact wake on %s", async (action) => {
   await using project = await memoryDirectory()
   const provider = startControlledStreamingProvider()
   const model = { providerID: "local-peer-wake", modelID: "session-prompt-owner-model" }
@@ -111,14 +111,53 @@ test("a peer reply settles its wake while another waiter cancels only its own wa
           startup.throwIfAborted()
           await Bun.sleep(25)
         }
-        async function observe(signal?: AbortSignal) {
+        async function observe(signal?: AbortSignal, retryFailedReply = false) {
           const admitted = Promise.withResolvers<number | undefined>()
           const receipt = SessionWake.resumePersistedWakeWithReceipt({
-            sessionID, messageID, directory: project.path, signal,
+            sessionID, messageID, directory: project.path, signal, retryFailedReply,
             ownerPreflight: db => admitted.resolve(SessionPromptOwner.currentInTransaction(db, sessionID)?.owner_pid),
           })
           expect(await awaitWithAbort(admitted.promise, startup)).toBe(peer.pid)
           return receipt
+        }
+        if (action === "interrupt") {
+          const waiting = await observe()
+          const retry = await observe(undefined, true)
+          peer.stdin.write("interrupt")
+          await peer.stdin.flush()
+          const releaseRetries = setInterval(() => {
+            for (const request of provider.promptRequests().slice(1)) request.release()
+          }, 50)
+          try {
+            const results = await awaitWithAbort(
+              Promise.all([waiting.completion, retry.completion]), AbortSignal.timeout(30_000),
+            )
+            const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
+            const assistant = replies[0]?.info
+            if (assistant?.role !== "assistant" || assistant.error?.name !== "MessageAbortedError") {
+              throw new Error("Expected a persisted operator cancellation")
+            }
+            const cancellation = assistant.error.data.cancellation
+            expect(cancellation).toMatchObject({ source: "session.abort", actor: "user", targetSessionID: sessionID })
+            const expected = { ok: false, error: "Operator stopped the peer request", cancellation }
+            expect(results).toEqual([expected, expected])
+            for (const receipt of [waiting, retry]) {
+              await expect(receipt.activation).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
+            }
+            expect(await SessionWake.resumePersistedWake({
+              sessionID, messageID, directory: project.path, retryFailedReply: true,
+            })).toEqual(expected)
+            // Exercise local admission after the prior process has released the Session.
+            await awaitWithAbort(peer.exited, AbortSignal.timeout(30_000))
+            await expect(SessionPrompt.loop({
+              sessionID, reply_to_message_id: messageID, retry_failed_reply: true,
+            })).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
+            expect(replies.map(row => row.info)).toMatchObject([{ parentID: messageID, finish: "error" }])
+            expect(provider.promptRequests()).toHaveLength(1)
+          } finally {
+            clearInterval(releaseRetries)
+          }
+          return
         }
         const controller = new AbortController()
         const interrupted = await observe(controller.signal)
@@ -140,9 +179,10 @@ test("a peer reply settles its wake while another waiter cancels only its own wa
       } finally {
         for (const request of provider.requests) request.release()
         peer.stdin.end()
+        await SessionPromptState.release(sessionID, project.path)
         await peer.exited
+        expect(peer.exitCode, await diagnostic).toBe(0)
       }
-      expect(peer.exitCode, await diagnostic).toBe(0)
     } })
   } finally {
     await provider.server.stop(true)

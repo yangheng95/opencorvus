@@ -16,7 +16,9 @@ import { SessionProcessor } from "../../src/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageTable } from "../../src/session/session.sql"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { awaitWithAbort } from "@/util/abort"
 
 const model = { providerID: "test", modelID: "direct-session-prompt" }
 
@@ -262,6 +264,53 @@ describe("direct Session prompt identity", () => {
       },
     })
   }, 60_000)
+
+  test("replays the stopped assistant for the same public input after an operator abort", async () => {
+    await using project = await memoryDirectory()
+    const provider = startControlledStreamingProvider()
+    const model = { providerID: "local-stop-replay", modelID: "session-prompt-owner-model" }
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stop and retry" })
+        const app = new Hono().route("/session", SessionRoutes())
+        app.onError(serverErrorResponse)
+        const messageID = Identifier.ascending("message")
+        const send = () => app.request(`/session/${sessionID}/message`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ messageID, model, agent: "coding", parts: [{ type: "text", text: "Report the result." }] }),
+        })
+        try {
+          const first = Promise.resolve(send())
+          const startup = AbortSignal.timeout(45_000)
+          while (!provider.promptRequests().length) {
+            startup.throwIfAborted()
+            await Bun.sleep(25)
+          }
+          const abort = await app.request(`/session/${sessionID}/abort`, { method: "POST" })
+          expect([abort.status, await abort.json()]).toEqual([200, true])
+          const reply = await first
+          const original = await reply.json() as { info: { id: string } }
+          expect(reply.status).toBe(200)
+          expect(original.info).toMatchObject({
+            role: "assistant", parentID: messageID, finish: "error",
+            error: { name: "MessageAbortedError", data: { cancellation: { source: "session.abort", targetSessionID: sessionID } } },
+          })
+          const replay = await awaitWithAbort(Promise.resolve(send()), AbortSignal.timeout(30_000))
+          expect(replay.status).toBe(200)
+          expect(await replay.json()).toEqual(original)
+          expect((await Session.messages({ sessionID })).map(message => message.info.id)).toEqual([messageID, original.info.id])
+          expect(provider.promptRequests()).toHaveLength(1)
+        } finally {
+          for (const request of provider.requests) request.release()
+          await SessionPromptState.release(sessionID, project.path)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
 
   test("retries one persisted failed reply under the same public input identity", async () => {
     await using project = await memoryProject()
