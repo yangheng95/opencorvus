@@ -13,7 +13,7 @@ import { File } from "../file"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
 import { FileTime } from "../file/time"
-import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Filesystem } from "../util/filesystem"
 
@@ -165,12 +165,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     let metadata = { files: [] as ReturnType<typeof comparison>[], diff: "" }
     const comparedFiles: ReturnType<typeof comparison>[] = []
     const formatting: string[] = []
-    const checkpointEntries: Array<{
-      filePath: string
-      existedBefore: boolean
-      beforeBytes?: Uint8Array
-      afterBytes?: Uint8Array
-    }> = []
+    const checkpointEntries: FileCheckpointChange[] = []
     const lspTargets: Array<{ filePath: string; content: string }> = []
     const allLockPaths = [...new Set(fileChanges.flatMap((c) => (c.movePath ? [c.filePath, c.movePath] : [c.filePath])))]
 
@@ -179,7 +174,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     // mutations in reverse order before rethrowing so the workspace never splits.
     const pendingEditedEvents: string[] = []
     const pendingWatcherEvents: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
-    await FileTime.withLocks(allLockPaths, async () => {
+    const checkpointWarning = await FileTime.withLocks(allLockPaths, async () => {
         ctx.abort.throwIfAborted()
         for (const target of allLockPaths) await File.assertEditableTarget(target)
         for (const change of fileChanges) {
@@ -326,14 +321,12 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         for (const update of pendingWatcherEvents) {
           await Bus.publish(FileWatcher.Event.Updated, update)
         }
-        if (checkpointEntries.length > 0) {
-          await FileCheckpoints.record({
-            sessionID: ctx.sessionID,
-            messageID: ctx.messageID,
-            tool: "apply_patch",
-            files: checkpointEntries,
-          }).catch(() => undefined)
-        }
+        return FileCheckpoints.recordCommitted({
+          sessionID: ctx.sessionID,
+          messageID: ctx.messageID,
+          tool: "apply_patch",
+          files: checkpointEntries,
+        })
       })
 
     const lspFeedback = (
@@ -365,7 +358,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     return {
       title: header,
       metadata,
-      output: [header, diffSnippet, ...formatting, ...lspFeedback].filter(Boolean).join("\n\n"),
+      output: [checkpointWarning, header, diffSnippet, ...formatting, ...lspFeedback].filter(Boolean).join("\n\n"),
     }
   },
 })

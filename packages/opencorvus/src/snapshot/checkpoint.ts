@@ -8,6 +8,7 @@ import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { Lock } from "@/util/lock"
+import { Log } from "@/util/log"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
 const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
@@ -127,17 +128,21 @@ async function pruneUnreferencedBlobs(sessionID: string, records: readonly FileC
   }
 }
 
-async function recordFileCheckpoint(input: {
+export type FileCheckpointChange = {
+  filePath: string
+  existedBefore: boolean
+  beforeBytes?: Uint8Array
+  afterBytes?: Uint8Array
+}
+
+interface CheckpointInput {
   sessionID: string
   messageID: string
   tool: string
-  files: ReadonlyArray<{
-    filePath: string
-    existedBefore: boolean
-    beforeBytes?: Uint8Array
-    afterBytes?: Uint8Array
-  }>
-}): Promise<FileCheckpointRecord | undefined> {
+  files: readonly FileCheckpointChange[]
+}
+
+async function recordFileCheckpoint(input: CheckpointInput): Promise<FileCheckpointRecord | undefined> {
   if (!input.sessionID || !input.messageID || input.files.length === 0) return undefined
   return withSessionWriteLock(input.sessionID, async () => {
     const existing = await readManifest(input.sessionID)
@@ -171,6 +176,27 @@ async function recordFileCheckpoint(input: {
     }
     return record
   })
+}
+
+/** A checkpoint failure after a file commit must not turn the completed mutation into a retry. */
+async function recordCommitted(input: CheckpointInput, changedFiles = input.files.length): Promise<string | undefined> {
+  if (changedFiles === 0) return
+  try {
+    const saved = await recordFileCheckpoint(input)
+    if (!saved || saved.files.length !== changedFiles || saved.files.some((file, index) =>
+      (file.existedBefore && !file.beforeHash) || (input.files[index]!.afterBytes && !file.afterHash)
+    )) {
+      return "Rewind checkpoint incomplete. Some changed files could not be backed up."
+    }
+  } catch (error) {
+    Log.Default.warn("checkpoint unavailable after file commit", {
+      sessionID: input.sessionID, messageID: input.messageID, tool: input.tool,
+      reason: error instanceof Error ? error.name : "UnknownError",
+    })
+    return error instanceof FileCheckpointIntegrityError
+      ? "Rewind checkpoint unavailable. The session checkpoint history failed validation."
+      : "Rewind checkpoint unavailable. The changes were saved but their backup could not be recorded."
+  }
 }
 
 async function listSessionCheckpoints(sessionID: string): Promise<FileCheckpointRecord[]> {
@@ -298,7 +324,9 @@ async function clearSessionCheckpoints(sessionID: string): Promise<void> {
 
 export const FileCheckpoints = {
   MAX_CHECKPOINTS_PER_SESSION,
+  MAX_SINGLE_FILE_BYTES,
   record: recordFileCheckpoint,
+  recordCommitted,
   list: listSessionCheckpoints,
   forMessages: checkpointsForMessages,
   revert: revertCheckpoints,

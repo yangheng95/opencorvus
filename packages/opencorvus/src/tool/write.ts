@@ -176,7 +176,7 @@ export const WriteTool = Tool.define("write", {
         event: exists ? "change" : "add",
       })
       FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
-      await FileCheckpoints.record({
+      const checkpointWarning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
         tool: "write",
@@ -188,8 +188,8 @@ export const WriteTool = Tool.define("write", {
             afterBytes: committedBytes,
           },
         ],
-      }).catch(() => undefined)
-      return { exists, attachment, previousSource, textChange, formatting, finalContentForLsp }
+      })
+      return { exists, attachment, previousSource, textChange, formatting, finalContentForLsp, checkpointWarning }
     })
 
     const lspDiagnostics =
@@ -213,6 +213,7 @@ export const WriteTool = Tool.define("write", {
       },
       output: [
         written.attachment ? "Wrote attachment file successfully." : "Wrote file successfully.",
+        written.checkpointWarning,
         written.formatting,
         lspDiagnostics,
       ]

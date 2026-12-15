@@ -106,7 +106,7 @@ export const EditTool = Tool.define("edit", {
     let contentNew = ""
     let formatting = ""
     let status: "added" | "modified" = "modified"
-    await FileTime.withLock(filePath, async () => {
+    const checkpointWarning = await FileTime.withLock(filePath, async () => {
       await File.assertEditableTarget(filePath)
       if (hunks.length === 1 && hunks[0]!.oldString === "") {
         const creationContent = hunks[0]!.newString
@@ -147,13 +147,12 @@ export const EditTool = Tool.define("edit", {
           event: "add",
         })
         FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
-        await FileCheckpoints.record({
+        return FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
           tool: "edit",
           files: [{ filePath, existedBefore: false, afterBytes }],
-        }).catch(() => undefined)
-        return
+        })
       }
 
       const stats = await files.stat(filePath).catch(() => undefined)
@@ -208,12 +207,12 @@ export const EditTool = Tool.define("edit", {
         event: "change",
       })
       FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
-      await FileCheckpoints.record({
+      return FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,
         tool: "edit",
         files: [{ filePath, existedBefore: true, beforeBytes, afterBytes }],
-      }).catch(() => undefined)
+      })
     })
 
     const lspDiagnostics = await LspManager.postEditDiagnostics({
@@ -241,7 +240,7 @@ export const EditTool = Tool.define("edit", {
       title: `${path.relative(Instance.worktree, filePath)}`,
       // When a configured formatter rewrote the file, `formatting` already provides the authoritative
       // unified diff from submitted -> committed text; avoid emitting two overlapping unified patches.
-      output: ["Edit applied successfully.", formatting || diffSnippet, lspDiagnostics].filter(Boolean).join("\n\n"),
+      output: ["Edit applied successfully.", checkpointWarning, formatting || diffSnippet, lspDiagnostics].filter(Boolean).join("\n\n"),
     }
   },
 })

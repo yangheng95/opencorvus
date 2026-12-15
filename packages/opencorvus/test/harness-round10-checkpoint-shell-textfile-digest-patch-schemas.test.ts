@@ -9,6 +9,7 @@ import { SessionRewind } from "@/session/rewind"
 import { Identifier } from "@/id/id"
 import { FileTime } from "@/file/time"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry, type PersistentShellSpawnInput } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -17,6 +18,8 @@ import { canonicalDigestSource, canonicalWireSha256 } from "@/util/canonical-dig
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { MAX_INLINE_DIFF_CHARS } from "@/tool/text-change"
 import { WriteTool } from "@/tool/write"
+import { EditTool } from "@/tool/edit"
+import { applyManagedSubagent, createSubagentWorktree, removeSubagentWorktree } from "@/session/subagent-worktree"
 import { WebFetchTool } from "@/tool/webfetch"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
@@ -312,6 +315,96 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
       }
     } })
   }, 30_000)
+
+  test("saved changes keep their successful tool result and explain an unavailable rewind checkpoint", async () => {
+    await using project = await memoryProject("checkpoint-feedback")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Checkpoint warning" })
+      const manifest = path.join(Global.Path.data, "checkpoints", sessionID, "manifest.json")
+      await fs.mkdir(path.dirname(manifest), { recursive: true })
+      await fs.writeFile(manifest, "{")
+      const filePath = path.join(project.path, "notes.txt")
+      const ctx = () => toolContext(sessionID, ["write", "edit", "apply_patch"])
+      const writer = await WriteTool.init(), editor = await EditTool.init(), patcher = await ApplyPatchTool.init()
+      try {
+        const result = await writer.execute({ filePath, content: "original\n" }, ctx())
+        expect(result.output).toBe("Wrote file successfully.\n\nRewind checkpoint unavailable. The session checkpoint history failed validation.")
+        const edit = await editor.execute({ filePath, oldString: "original", newString: "second" }, ctx())
+        const create = await editor.execute({ filePath: path.join(project.path, "new.txt"), oldString: "", newString: "new" }, ctx())
+        const patch = await patcher.execute({ patchText: [
+          "*** Begin Patch", "*** Update File: notes.txt", "@@", "-second", "+third", "*** End Patch",
+        ].join("\n") }, ctx())
+        for (const step of [edit, create, patch]) expect(step.output).toContain("Rewind checkpoint unavailable.")
+        expect(await fs.readFile(filePath, "utf8")).toBe("third\n")
+        expect(await fs.readFile(manifest, "utf8")).toBe("{")
+        await FileCheckpoints.clearSession(sessionID)
+        expect((await writer.execute({ filePath, content: "fourth\n" }, ctx())).output).toBe("Wrote file successfully.")
+        expect((await FileCheckpoints.list(sessionID)).map(record => record.tool)).toEqual(["write"])
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 30_000)
+
+  test("a file larger than the checkpoint budget is saved with an explicit recovery warning", async () => {
+    await using project = await memoryProject("checkpoint-size-warning")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Large attachment" })
+      try {
+        const bytes = Buffer.alloc(FileCheckpoints.MAX_SINGLE_FILE_BYTES + 1, 0x5a)
+        const source = await AttachmentStore.write(Instance.project.id, bytes, "application/octet-stream", "large.bin")
+        const filePath = path.join(project.path, "large.bin")
+        const writer = await WriteTool.init()
+        const result = await writer.execute({ filePath, attachmentUrl: source.url }, toolContext(sessionID, ["write"]))
+        expect(result.output).toBe("Wrote attachment file successfully.\n\nRewind checkpoint incomplete. Some changed files could not be backed up.")
+        expect((await fs.readFile(filePath)).equals(bytes)).toBe(true)
+        const saved = await FileCheckpoints.list(sessionID)
+        expect((await FileCheckpoints.revert(sessionID, saved)).skippedFiles).toEqual([filePath])
+      } finally {
+        await FileCheckpoints.clearSession(sessionID)
+      }
+    } })
+  }, 30_000)
+
+  test("an applied worktree reports checkpoint damage while retaining the parent message revision", async () => {
+    await using project = await memoryProject("checkpoint-applied-worktree")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Parent" })
+      const wt = await createSubagentWorktree(project.path)
+      try {
+        const child = await Session.create({
+          kind: "assistant", parentID: parent.id, title: "Worker",
+          metadata: { delegation: {
+            kind: "session-local", worktreeIsolation: true, worktreeState: "active",
+            worktreeDirectory: wt.worktreeDir, baseWorktree: wt.baseWorktree, baseHead: wt.baseHead,
+            worktreeBaselineDigests: wt.baselineDigests, worktreeParentBaselineDigests: wt.parentBaselineDigests,
+          } },
+        })
+        const msg = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: parent.id, role: "user", author: "user",
+          agent: "coding", model: { providerID: "test", modelID: "apply" }, time: { created: 1 },
+        })
+        const manifest = path.join(Global.Path.data, "checkpoints", parent.id, "manifest.json")
+        await fs.mkdir(path.dirname(manifest), { recursive: true })
+        await fs.writeFile(manifest, "{")
+        await fs.writeFile(path.join(wt.worktreeDir, "deliver.txt"), "saved")
+        const result = await applyManagedSubagent({
+          parentSessionID: parent.id, sessionID: child.id, messageID: msg.id, cleanup: false,
+        })
+        expect(result).toMatchObject({
+          applied: true, applied_files: ["deliver.txt"], worktree_path: wt.worktreeDir,
+          checkpoint_warning: "Rewind checkpoint unavailable. The session checkpoint history failed validation.",
+        })
+        const file = path.join(project.path, "deliver.txt")
+        expect(await fs.readFile(file, "utf8")).toBe("saved")
+        const fork = await Session.fork({ sessionID: parent.id, throughMessageID: msg.id })
+        FileTime.assert(fork.id, file, Buffer.from("saved"))
+      } finally {
+        await FileCheckpoints.clearSession(parent.id)
+        await removeSubagentWorktree(project.path, wt.worktreeDir)
+      }
+    } })
+  }, 60_000)
 
   test("R10-2: BackgroundProcessRegistry enforces global MAX_TOTAL_ENTRIES and preserves exact ring-buffer bytes, cursors & surrogate pairs", async () => {
     await using project = await memoryProject("round10-bg-registry-ring-cap")

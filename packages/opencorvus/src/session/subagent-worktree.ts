@@ -14,7 +14,7 @@ import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from
 import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
-import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -116,6 +116,7 @@ export interface SubagentApplyReceipt {
   readonly applied: boolean
   readonly session_id: string
   readonly status: ManagedSubagentRunSnapshot["status"]
+  readonly checkpoint_warning?: string
   readonly applied_files: readonly string[]
   readonly deleted_files: readonly string[]
   readonly conflicts: readonly SubagentApplyConflict[]
@@ -1004,6 +1005,7 @@ export async function applyManagedSubagent(input: {
     }
   }
 
+  let checkpointWarning: string | undefined
   const appliedFiles: string[] = []
   const deletedFiles: string[] = []
   const conflicts = await FileTime.withLocks(
@@ -1038,18 +1040,13 @@ export async function applyManagedSubagent(input: {
         return detectedConflicts
       }
 
-      const checkpointFiles: Array<{
-        filePath: string
-        existedBefore: boolean
-        beforeBytes?: Uint8Array
-        afterBytes?: Uint8Array
-      }> = []
+      const checkpointFiles: FileCheckpointChange[] = []
 
       for (const op of ops) {
         const beforeStat = await fs.lstat(op.targetAbs).catch(() => undefined)
         const existedBefore = Boolean(beforeStat)
         const beforeBytes =
-          beforeStat?.isFile() && beforeStat.size <= 10 * 1024 * 1024
+          beforeStat?.isFile() && beforeStat.size <= FileCheckpoints.MAX_SINGLE_FILE_BYTES
             ? await fs.readFile(op.targetAbs).catch(() => undefined)
             : undefined
 
@@ -1074,25 +1071,22 @@ export async function applyManagedSubagent(input: {
           } else {
             const afterBytes = await fs.readFile(op.sourceAbs)
             await fs.writeFile(op.targetAbs, afterBytes)
-            FileTime.read(input.parentSessionID, op.targetAbs, afterBytes)
+            FileTime.read(input.parentSessionID, op.targetAbs, afterBytes, input.messageID)
             appliedFiles.push(op.relPath)
-            checkpointFiles.push({
-              filePath: op.targetAbs,
-              existedBefore,
-              ...(beforeBytes ? { beforeBytes } : {}),
-              ...(afterBytes.byteLength <= 10 * 1024 * 1024 ? { afterBytes } : {}),
-            })
+            if (afterBytes.byteLength <= FileCheckpoints.MAX_SINGLE_FILE_BYTES) {
+              checkpointFiles.push({ filePath: op.targetAbs, existedBefore, beforeBytes, afterBytes })
+            }
           }
         }
       }
 
-      if (input.messageID && checkpointFiles.length > 0) {
-        await FileCheckpoints.record({
+      if (input.messageID) {
+        checkpointWarning = await FileCheckpoints.recordCommitted({
           sessionID: input.parentSessionID,
           messageID: input.messageID,
           tool: "delegate_agent",
           files: checkpointFiles,
-        })
+        }, appliedFiles.length + deletedFiles.length)
       }
       return []
     },
@@ -1144,6 +1138,7 @@ export async function applyManagedSubagent(input: {
     applied: true,
     session_id: child.id,
     status: settledStatus,
+    ...(checkpointWarning && { checkpoint_warning: checkpointWarning }),
     applied_files: appliedFiles,
     deleted_files: deletedFiles,
     conflicts: [],
