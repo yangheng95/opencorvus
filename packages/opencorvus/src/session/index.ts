@@ -942,7 +942,7 @@ export namespace Session {
                 inheritWindow(window)
                 window = checkpoint.id
               }
-              persistMessageBundleRows(clone, undefined, undefined, undefined, { preserveCreated: true, copiedTools })
+              persistMessageBundleRows(clone, undefined, undefined, undefined, { copiedTools })
             }
           }
           inheritWindow(window)
@@ -1935,38 +1935,49 @@ export namespace Session {
     return latest ? Math.max(requested, latest.timeCreated + 1) : requested
   }
 
+  function assertMessageOwner(msg: Message.Info, owner?: { sessionID: string }) {
+    if (owner && owner.sessionID !== msg.sessionID) {
+      throw new MessageOccurrenceClaimConflictError(msg.sessionID, msg.id, owner.sessionID)
+    }
+  }
+
   function upsertMessageRow(
     msg: Message.Info,
     options: {
       publishCreated: boolean
-      publishUpdated: boolean
-      preserveCreated?: true
+      publishUpdated: boolean | "changed"
+      preserveCreated?: boolean
       inputContext?: readonly Message.TextPart[]
     },
-    commit?: (db: Database.TxOrDb) => void,
+    commitAcceptance?: (db: Database.TxOrDb) => void,
   ): Message.VisibleInfo {
     let persisted: Message.VisibleInfo | undefined
     Database.immediateTransaction((db) => {
       assertSessionDeletionAdmissionInTransaction(db, msg.sessionID)
       const existing = db
-        .select({ time_created: MessageTable.time_created, data: MessageTable.data })
+        .select({ sessionID: MessageTable.session_id, time_created: MessageTable.time_created, data: MessageTable.data })
         .from(MessageTable)
         .where(eq(MessageTable.id, msg.id))
         .get()
+      assertMessageOwner(msg, existing)
       const persistedCreated = existing?.time_created ?? (options.preserveCreated
         ? msg.time.created
         : nextMessageCreatedInTransaction(db, msg.sessionID, msg.time.created))
       const persistedMessage = MessageStore.messageWithPersistedCreated(msg, persistedCreated)
+      const { id, sessionID, ...data } = persistedMessage
+      const changed = !existing || !jsonEquivalent(existing.data, data)
       let allowAcceptedActivitySettlement = false
       if (existing) {
         const prior = Message.Info.parse({
           ...existing.data,
           id: msg.id,
-          sessionID: msg.sessionID,
+          sessionID: existing.sessionID,
         })
+        if (prior.role !== persistedMessage.role) {
+          throw new ImmutableContentError(`Message ${msg.id} cannot change role`, "immutable_message")
+        }
         if (prior.role === "assistant" && prior.time.completed !== undefined) {
-          const { id: _id, sessionID: _sessionID, ...nextData } = persistedMessage
-          if (!jsonEquivalent(existing.data, nextData)) {
+          if (changed) {
             throw new Error(`Completed assistant Message ${msg.id} is immutable`)
           }
           persisted = MessageStore.messageWithPersistedCreated(prior, existing.time_created)
@@ -1974,6 +1985,9 @@ export namespace Session {
           return
         }
         if (prior.role === "assistant" && persistedMessage.role === "assistant") {
+          if (!isDeepStrictEqual(Message.acceptedInputMessageIDs(prior), Message.acceptedInputMessageIDs(persistedMessage))) {
+            throw new ImmutableContentError(`Assistant Message ${msg.id} cannot change its accepted inputs`, "immutable_message")
+          }
           allowAcceptedActivitySettlement =
             prior.time.completed === undefined && persistedMessage.time.completed !== undefined
           const effectBound = Boolean(prior.activationID) || Boolean(
@@ -1988,22 +2002,14 @@ export namespace Session {
               .get(),
           )
           const priorIdentity = {
-            sessionID: prior.sessionID,
-            role: prior.role,
             author: prior.author,
-            parentID: prior.parentID,
-            acceptedInputMessageIDs: Message.acceptedInputMessageIDs(prior),
             activationID: prior.activationID,
             agent: prior.agent,
             modelID: prior.modelID,
             providerID: prior.providerID,
           }
           const nextIdentity = {
-            sessionID: persistedMessage.sessionID,
-            role: persistedMessage.role,
             author: persistedMessage.author,
-            parentID: persistedMessage.parentID,
-            acceptedInputMessageIDs: Message.acceptedInputMessageIDs(persistedMessage),
             activationID: persistedMessage.activationID,
             agent: persistedMessage.agent,
             modelID: persistedMessage.modelID,
@@ -2013,8 +2019,7 @@ export namespace Session {
             throw new Error(`Assistant Message ${msg.id} effect causal/model identity is immutable`)
           }
         }
-        const { id: _id, sessionID: _sessionID, ...nextData } = persistedMessage
-        if (!jsonEquivalent(existing.data, nextData) && prior.role === "user") {
+        if (changed && prior.role === "user") {
           assertTaskRootMessageMutable(db, msg.id)
         }
       }
@@ -2044,16 +2049,12 @@ export namespace Session {
       }
       persisted = persistedMessage
       const time_created = persistedMessage.time.created
-      const { id, sessionID, ...data } = persistedMessage
-      db.insert(MessageTable)
-        .values({
-          id,
-          session_id: sessionID,
-          time_created,
-          data,
-        })
-        .onConflictDoUpdate({ target: MessageTable.id, set: { data } })
-        .run()
+      if (changed) {
+        db.insert(MessageTable)
+          .values({ id, session_id: sessionID, time_created, data })
+          .onConflictDoUpdate({ target: MessageTable.id, set: { data } })
+          .run()
+      }
       if (!existing && persistedMessage.role === "user") {
         SessionEventLog.appendInTransaction(db, {
           sessionID,
@@ -2100,14 +2101,17 @@ export namespace Session {
           timeCreated: persistedMessage.time.completed ?? time_created,
         })
       }
-      commit?.(db)
+      if (persistedMessage.role === "assistant" && (!existing || commitAcceptance)) {
+        checkReplyInputs(db, persistedMessage, Boolean(commitAcceptance))
+      }
+      commitAcceptance?.(db)
       if (persistedMessage.role === "assistant" && persistedMessage.time.completed !== undefined) {
         PermissionAuthority.retireMessageContinuations({ sessionID, messageID: id })
       }
       if (options.publishCreated && !existing) {
         Bus.publishOwnedInTransaction(Message.Event.Created, { info: persistedMessage })
       }
-      if (options.publishUpdated) {
+      if (options.publishUpdated === true || (options.publishUpdated === "changed" && changed)) {
         Bus.publishOwnedInTransaction(Message.Event.Updated, { info: persistedMessage })
       }
     })
@@ -2188,24 +2192,30 @@ export namespace Session {
     if (!acceptedInputMessageIDs) {
       throw new Error(`New assistant Message ${msg.id} is missing its accepted input Message identities`)
     }
-    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true, inputContext }, (db) => {
-      for (const messageID of acceptedInputMessageIDs) {
-        const row = db
-          .select({ data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
-          .from(MessageTable)
-          .where(eq(MessageTable.id, messageID))
-          .get()
-        if (!row || row.sessionID !== msg.sessionID) {
-          throw new Error(`Assistant Message ${msg.id} accepted missing Session input ${messageID}`)
-        }
-        const input = Message.Info.parse({ ...row.data, id: messageID, sessionID: row.sessionID })
-        if (input.role !== "user") {
-          throw new Error(`Assistant Message ${msg.id} accepted non-user Message ${messageID}`)
-        }
+    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true, inputContext }, commit)
+  }
+
+  function checkReplyInputs(db: Database.TxOrDb, msg: Message.Assistant, consume: boolean) {
+    for (const messageID of Message.acceptedInputMessageIDs(msg)) {
+      const row = db
+        .select({ data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(eq(MessageTable.id, messageID))
+        .get()
+      // A partial history may reference an earlier input outside the snapshot.
+      // An explicit acceptance batch must resolve every input.
+      if (!row && !msg.acceptedInputMessageIDs) continue
+      if (!row || row.sessionID !== msg.sessionID) {
+        throw new HostProcessingFaultError(`Assistant Message ${msg.id} accepted missing Session input ${messageID}`)
+      }
+      if (row.data.role !== "user") {
+        throw new HostProcessingFaultError(`Assistant Message ${msg.id} accepted non-user Message ${messageID}`)
+      }
+      if (consume) {
+        const input = Message.User.parse({ ...row.data, id: messageID, sessionID: row.sessionID })
         MessageStore.clearPendingDeliveryInTransaction(db, input, row)
       }
-      commit(db)
-    })
+    }
   }
 
   /** Persist one assistant Turn and consume its accepted delivery batch atomically. */
@@ -2326,12 +2336,74 @@ export namespace Session {
     return { ...assistant, time }
   }
 
+  function assertPartOwner(info: Message.Info, part: Message.Part) {
+    if (part.sessionID !== info.sessionID || part.messageID !== info.id) {
+      throw new HostProcessingFaultError(`Part ${part.id} does not belong to Message ${info.id}`)
+    }
+  }
+
+  /**
+   * A new bundle needs a parent row before its parts. An existing assistant
+   * needs its last streamed values before completion freezes those parts.
+   * Late tool sources and checkpoints still require their own commit owners.
+   */
+  function writeMessageContent(
+    db: Database.TxOrDb,
+    { info, parts }: Pick<PersistMessageInput, "info" | "parts">,
+    options: {
+      publish: boolean
+      beforeVisibilityEffects?: () => void
+      copiedTools?: ReadonlyMap<string, CopiedToolFacts>
+    },
+  ) {
+    const existing = db.select({ sessionID: MessageTable.session_id })
+      .from(MessageTable).where(eq(MessageTable.id, info.id)).get()
+    assertMessageOwner(info, existing)
+    const writtenParts: Message.Part[] = []
+    const write = (part: Message.Part) => {
+      assertPartOwner(info, part)
+      const written = updatePartRow(part, { publish: false, copiedTool: options.copiedTools?.get(part.id) }, db)
+      if (written.wrotePart && options.publish) writtenParts.push(written.outputPart)
+    }
+    const completing = existing && info.role === "assistant" && info.time.completed !== undefined
+    const streamFirst = (part: Message.Part) => completing && (part.type === "text" || part.type === "reasoning")
+    if (completing) for (const part of parts) if (streamFirst(part)) write(part)
+
+    const initial = existing ? info : initialMessageForPartWrite(info)
+    if (existing) options.beforeVisibilityEffects?.()
+    const stored = upsertMessageRow(initial, {
+      publishCreated: false,
+      publishUpdated: existing && options.publish ? "changed" : false,
+      preserveCreated: options.copiedTools !== undefined,
+    })
+    const visible = initial === info ? stored : MessageStore.messageWithPersistedCreated(info, stored.time.created)
+    if (!existing && options.publish) {
+      options.beforeVisibilityEffects?.()
+      Bus.publishOwnedInTransaction(Message.Event.Created, { info: visible })
+    }
+    const context = !existing && options.publish && !options.copiedTools
+      ? SessionRuntimeContext.buildUserMessagePartsInTransaction(db, { info: visible, parts })
+      : []
+    for (const part of parts) if (!streamFirst(part)) write(part)
+    for (const part of context) write(part)
+    if (initial !== info) upsertMessageRow(info, { publishCreated: false, publishUpdated: false })
+    if (options.publish) {
+      if (!existing) Bus.publishOwnedInTransaction(Message.Event.Updated, { info: visible })
+      for (const part of writtenParts) {
+        Bus.publishOwnedInTransaction(Message.Event.PartUpdated, {
+          orderKey: visible.orderKey, part: part as Message.VisiblePart,
+        })
+      }
+      if (!existing) ProjectMemory.captureMessageInTransaction(db, { info: visible, parts })
+    }
+  }
+
   function persistMessageBundleRows(
     input: PersistMessageInput,
     commit?: () => void,
     beforeVisibilityEffects?: () => void,
     preflightBundle?: () => void,
-    options?: { preserveCreated: true; copiedTools: ReadonlyMap<string, CopiedToolFacts> },
+    options?: { copiedTools: ReadonlyMap<string, CopiedToolFacts> },
   ) {
     for (const control of input.controls ?? []) {
       if (control.sessionID !== input.info.sessionID) {
@@ -2345,43 +2417,7 @@ export namespace Session {
       // deletion fence. Both guards run before the bundle is persisted.
       preflightBundle?.()
       assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
-      const existing = db
-        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, input.info.id))
-        .get()
-      const initialInfo = existing ? input.info : initialMessageForPartWrite(input.info)
-      const initialPersisted = upsertMessageRow(initialInfo, {
-        publishCreated: false,
-        publishUpdated: false,
-        preserveCreated: options?.preserveCreated,
-      })
-      beforeVisibilityEffects?.()
-      if (!existing) {
-        const createdInfo = MessageStore.messageWithPersistedCreated(input.info, initialPersisted.time.created)
-        Bus.publishOwnedInTransaction(Message.Event.Created, { info: createdInfo })
-      }
-      const finalPersistedInitialInfo = MessageStore.messageWithPersistedCreated(input.info, initialPersisted.time.created)
-      const runtimeContextParts = existing || options?.preserveCreated
-        ? []
-        : SessionRuntimeContext.buildUserMessagePartsInTransaction(db, {
-            info: finalPersistedInitialInfo,
-            parts: input.parts,
-          })
-      const writtenParts: Message.Part[] = []
-      for (const part of [...input.parts, ...runtimeContextParts]) {
-        const written = updatePartRow(part, { publish: false, copiedTool: options?.copiedTools.get(part.id) })
-        if (written.wrotePart) writtenParts.push(written.outputPart)
-      }
-      const finalPersisted = upsertMessageRow(input.info, { publishCreated: false, publishUpdated: true })
-      const messageOrderKey = finalPersisted.orderKey
-      for (const part of writtenParts) {
-        Bus.publishOwnedInTransaction(Message.Event.PartUpdated, {
-          orderKey: messageOrderKey,
-          part: part as Message.VisiblePart,
-        })
-      }
-      if (!existing) ProjectMemory.captureMessageInTransaction(db, { info: finalPersisted, parts: input.parts })
+      writeMessageContent(db, input, { publish: true, beforeVisibilityEffects, copiedTools: options?.copiedTools })
       for (const control of input.controls ?? []) SessionControl.createInTransaction(db, control)
       for (const patch of input.metadataPatches ?? []) mergeMetadataInTransaction(db, patch)
       if (input.touchSessionID) touch(input.touchSessionID)
@@ -2979,16 +3015,15 @@ export namespace Session {
         return
       }
       if (existingToolRequest) throw new ImmutableContentError(`Part identity ${id} is occupied by an immutable Tool request fact`, "immutable_tool_request")
-      const parentData = message.data as { role?: string }
-      if (parentData.role === "user") assertTaskRootMessageMutable(db, messageID)
       const canonicalOrderKey = timelinePartOrderKey({ id, timeCreated: existingPart?.timeCreated ?? time })
       assertProvidedPartOrderKey(canonicalOrderKey)
       outputPart = {
         ...part,
         orderKey: canonicalOrderKey,
       } as Message.Part
-      if (existingPart && JSON.stringify(existingPart.data) === JSON.stringify(data)) return
+      if (existingPart && jsonEquivalent(existingPart.data, data)) return
       const parent = message.data as { role?: string; time?: { completed?: number } }
+      if (parent.role === "user") assertTaskRootMessageMutable(db, messageID)
       if (parent.role === "assistant" && parent.time?.completed !== undefined) {
         const isCheckpointAppend =
           options.completedCompactionCheckpoint === true &&
@@ -3153,9 +3188,7 @@ export namespace Session {
   ): { info: Message.VisibleInfo; part: Message.Part } {
     const info = Message.Info.parse(input.info)
     const part = Message.Part.parse(input.part)
-    if (part.sessionID !== info.sessionID || part.messageID !== info.id) {
-      throw new Error(`Part ${part.id} does not belong to Message ${info.id}`)
-    }
+    assertPartOwner(info, part)
     let persistedInfo!: Message.VisibleInfo
     let persistedPart!: Message.Part
     Database.immediateTransaction((db) => {
@@ -3229,7 +3262,16 @@ export namespace Session {
       Database.immediateTransaction((db) => {
         Project.assertDurableAdmissionOpen(db, input.info.projectID)
         assertSessionDeletionAdmissionInTransaction(db, input.info.id)
-        if (input.info.parentID) assertSessionDeletionAdmissionInTransaction(db, input.info.parentID)
+        const { id, projectID, parentID } = input.info
+        if (parentID) {
+          assertSessionDeletionAdmissionInTransaction(db, parentID)
+          readLiveInTransaction(db, { sessionID: parentID, projectID })
+        }
+        const owner = db.select({ projectID: SessionTable.project_id, parentID: SessionTable.parent_id })
+          .from(SessionTable).where(eq(SessionTable.id, id)).get()
+        if (owner && (owner.projectID !== projectID || owner.parentID !== (parentID ?? null))) {
+          throw new HostProcessingFaultError(`Session snapshot ${id} cannot change its project or parent`)
+        }
         const sessionRow = toRow(input.info)
         const { id: _sessionID, ...sessionSet } = sessionRow
         db.insert(SessionTable)
@@ -3238,23 +3280,12 @@ export namespace Session {
           .run()
 
         for (const msg of input.messages) {
-          const { orderKey: _messageOrderKey, ...messageInfo } = {
-            ...msg.info,
-            sessionID: input.info.id,
-          } as Message.Info & { orderKey?: string }
-          const existing = db.select({ id: MessageTable.id }).from(MessageTable)
-            .where(eq(MessageTable.id, messageInfo.id)).get()
-          const initialInfo = existing ? messageInfo : initialMessageForPartWrite(messageInfo)
-          upsertMessageRow(initialInfo, { publishCreated: false, publishUpdated: false })
-          for (const part of msg.parts) {
-            const { orderKey: _partOrderKey, ...partInfo } = {
-              ...part,
-              messageID: messageInfo.id,
-              sessionID: input.info.id,
-            } as Message.Part & { orderKey?: string }
-            updatePartRow(partInfo as Message.Part, { publish: false })
+          if (msg.info.sessionID !== id) {
+            throw new HostProcessingFaultError(`Message ${msg.info.id} does not belong to snapshot Session ${id}`)
           }
-          upsertMessageRow(messageInfo, { publishCreated: false, publishUpdated: false })
+          const { orderKey: _messageOrderKey, ...info } = msg.info
+          const parts = msg.parts.map(({ orderKey: _partOrderKey, ...part }) => part)
+          writeMessageContent(db, { info, parts }, { publish: false })
         }
       })
     },

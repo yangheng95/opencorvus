@@ -6,6 +6,7 @@ import { Session } from "@/session"
 import type { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -108,6 +109,10 @@ test("freezes every user Part in an accepted multi-Message reply batch", async (
         { id: capture.id, text: capture.text, metadata: capture.metadata },
       ])
 
+      const accepted = await read()
+      expect(await Session.persistMessage(accepted)).toEqual(accepted)
+      await expect(Session.updateMessage({ ...reply, acceptedInputMessageIDs: [second.id] }))
+        .rejects.toMatchObject({ code: "immutable_message" })
       const error = `Task-root causal Message ${first.id} is immutable`
       await expect(
         Session.updatePartData({ partID: firstPartID, data: { type: "text", text: "Changed task." } }),
@@ -126,4 +131,67 @@ test("freezes every user Part in an accepted multi-Message reply batch", async (
       ).rejects.toThrow(error)
     },
   })
+})
+
+test("message identity, input ownership and snapshot ancestry survive conflicting writers", async () => {
+  await using source = await memoryProject("message-ownership-a")
+  await using destination = await memoryProject("message-ownership-b")
+  const origin = await Instance.provide({
+    directory: source.path, fn: () => Session.create({ kind: "assistant", title: "Origin" }),
+  })
+  await Instance.provide({ directory: destination.path, fn: async () => {
+    const target = await Session.create({ kind: "assistant", title: "Destination" })
+    const sibling = await Session.create({ kind: "assistant", title: "Sibling" })
+    const draft = (sessionID: string): Message.User => ({
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user",
+      time: { created: Date.now() }, agent: "chat", model: { providerID: "local", modelID: "test" },
+    })
+    const user = await Session.updateMessage(draft(target.id))
+    const other = draft(sibling.id)
+    const text: Message.TextPart = {
+      type: "text", id: Identifier.ascending("part"), sessionID: target.id, messageID: user.id, text: "Original",
+    }
+    await Session.updatePart(text)
+    const collision = { ...user, sessionID: sibling.id, agent: "work" }
+    for (const write of [
+      () => Session.updateMessage(collision),
+      () => Session.saveMessage(collision),
+      () => Session.persistMessage({ info: collision, parts: [] }),
+      () => Session.importSnapshot({ info: sibling, messages: [{ info: collision, parts: [] }] }),
+    ]) {
+      await expect(write()).rejects.toMatchObject({
+        name: "MessageOccurrenceClaimConflictError", sessionID: sibling.id, messageID: user.id, existingSessionID: target.id,
+      })
+    }
+    const wrongPart = { ...text, text: "Replaced" }
+    for (const info of [other, draft(target.id)]) {
+      await expect(Session.persistMessage({ info, parts: [wrongPart] })).rejects.toThrow(
+        `Part ${text.id} does not belong to Message ${info.id}`,
+      )
+    }
+    await expect(Session.importSnapshot({
+      info: { ...target, title: "Partial import" }, messages: [
+        { info: draft(target.id), parts: [] }, { info: other, parts: [] },
+      ],
+    })).rejects.toThrow(`Message ${other.id} does not belong to snapshot Session ${target.id}`)
+    await expect(Session.importSnapshot({
+      info: { ...origin, projectID: target.projectID, directory: target.directory }, messages: [],
+    })).rejects.toThrow(`Session snapshot ${origin.id} cannot change its project or parent`)
+    const assistant: Message.Assistant = {
+      id: Identifier.ascending("message"), sessionID: sibling.id, role: "assistant", author: "chat", agent: "chat",
+      parentID: user.id, time: { created: Date.now() }, providerID: "local", modelID: "test",
+      path: { cwd: destination.path, root: destination.path }, cost: 0,
+      tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }
+    await expect(Session.updateMessage(assistant)).rejects.toThrow(
+      `Assistant Message ${assistant.id} accepted missing Session input ${user.id}`,
+    )
+    Database.close()
+    expect(await Session.get(origin.id)).toMatchObject({ projectID: origin.projectID, title: "Origin" })
+    expect(await Session.get(target.id)).toMatchObject({ projectID: target.projectID, title: "Destination" })
+    expect(await Session.messages({ sessionID: target.id })).toMatchObject([{ info: user, parts: [text] }])
+    expect(await Session.updatePart({ ...text, text: "Owner edit" })).toMatchObject({ ...text, text: "Owner edit" })
+    const recovered = await Session.persistMessage({ info: other, parts: [] })
+    expect((await Session.messages({ sessionID: sibling.id })).map((m) => m.info.id)).toEqual([recovered.info.id])
+  } })
 })
