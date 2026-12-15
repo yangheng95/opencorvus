@@ -9,6 +9,7 @@ import { Instance } from "../src/project/instance"
 import { Sandbox } from "../src/sandbox"
 import { Session } from "../src/session"
 import { SessionRewind } from "../src/session/rewind"
+import { createSubagentWorktree, removeSubagentWorktree } from "../src/session/subagent-worktree"
 import { MessageTable } from "../src/session/session.sql"
 import { Database, eq } from "../src/storage/db"
 import { Snapshot } from "../src/snapshot"
@@ -305,6 +306,66 @@ describe("Round 32 sandbox and session rewind hardening", () => {
       await FileCheckpoints.clearSession(request.sessionID)
     }
   }, 60_000)
+
+  test("SessionRewind binds Git and checkpoint targets to the session's own linked worktree", async () => {
+    await using project = await memoryProject("rewind-linked-owner")
+    const parent = await Instance.provide({ directory: project.path, fn: () =>
+      Session.create({ kind: "assistant", title: "Parent" }),
+    })
+    const { worktreeDir } = await createSubagentWorktree(project.path)
+    const shared = (dir: string) => path.join(dir, "shared.txt")
+    const local = path.join(worktreeDir, "local.txt")
+    const contents = () => Promise.all([shared(project.path), shared(worktreeDir), local].map(file => readFile(file, "utf8")))
+    let sessionID: string | undefined
+    try {
+      const request = await Instance.provide({ directory: worktreeDir, fn: async () => {
+        const child = await Session.create({ kind: "assistant", parentID: parent.id, title: "Linked worktree" })
+        expect(child.projectID).toBe(parent.projectID)
+        sessionID = child.id
+        const target = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+          model: { providerID: "test", modelID: "rewind" }, time: { created: 1 },
+        })
+        const messageID = Identifier.ascending("message")
+        await Session.updateMessage({
+          id: messageID, sessionID, parentID: target.id, role: "assistant", author: "coding", agent: "coding",
+          providerID: "test", modelID: "test", path: { cwd: worktreeDir, root: worktreeDir },
+          cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: 2 }, finish: "stop",
+        })
+        await writeFile(shared(worktreeDir), "original")
+        await writeFile(local, "first")
+        const before = await Snapshot.trackRequired()
+        await writeFile(shared(worktreeDir), "matching")
+        for (const part of await snapshotStep(sessionID, messageID, before)) await Session.updatePart(part)
+        await writeFile(local, "last")
+        await FileCheckpoints.record({
+          sessionID, messageID, tool: "edit",
+          files: [{ filePath: local, existedBefore: true, beforeBytes: Buffer.from("first"), afterBytes: Buffer.from("last") }],
+        })
+        return { sessionID, targetMessageID: target.id, applyFiles: true }
+      } })
+      await Instance.disposeAll()
+      await writeFile(shared(project.path), "matching")
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const missing = { name: "NotFoundError" }
+        await expect(SessionRewind.rewindAndFork({ ...request, forkConversation: true })).rejects.toMatchObject(missing)
+        await expect(SessionRewind.preview(request.sessionID, request.targetMessageID)).rejects.toMatchObject(missing)
+        await expect(SessionRewind.rewindFiles(request.sessionID, request.targetMessageID)).rejects.toMatchObject(missing)
+        expect(await contents()).toEqual(["matching", "matching", "last"])
+      } })
+      await Instance.provide({ directory: worktreeDir, fn: async () => {
+        expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
+          filesReverted: true, affectedFiles: [local, "shared.txt"].sort(),
+        })
+        expect(await contents()).toEqual(["matching", "original", "first"])
+      } })
+    } finally {
+      await Instance.disposeAll()
+      if (sessionID) await FileCheckpoints.clearSession(sessionID)
+      await removeSubagentWorktree(project.path, worktreeDir)
+    }
+  }, 120_000)
 
   test("SessionRewind uses persisted message order for equal timestamps", async () => {
     await using project = await memoryProject("rewind-history-order")

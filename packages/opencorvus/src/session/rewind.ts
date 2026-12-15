@@ -5,6 +5,7 @@ import z from "zod"
 import { NotFoundError } from "@/storage/db"
 import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
+import { Project } from "@/project/project"
 import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord, type RewindFile } from "@/snapshot/checkpoint"
 import { requireTimelineEntityOrderKey } from "@/timeline/order"
@@ -36,8 +37,12 @@ interface SessionRewindPlan {
 }
 
 async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
-  const { project, worktree } = ProjectInstanceContext.use()
-  await Session.assertLineageInProject({ sessionID, projectID: project.id })
+  const { project, directory, worktree } = ProjectInstanceContext.use()
+  const session = await Session.assertLineageInProject({ sessionID, projectID: project.id })
+  // Linked worktrees share the project and Git objects, but not the files or their locks.
+  if (!Project.samePath(session.directory, directory)) {
+    throw new NotFoundError({ message: `Session not found in this directory: ${sessionID}` })
+  }
   // Preserve the store's (time_created, id) order, also used by Session.fork.
   const messages = await Session.messages({ sessionID })
   const targetIndex = messages.findIndex((msg) => msg.info.id === targetMessageID)
