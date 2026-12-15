@@ -1282,21 +1282,15 @@ async function writeInput(input: {
   )
 }
 
-async function reset(sessionID: string, shellID: string): Promise<boolean> {
+async function stop(sessionID: string, identifier: string | number): Promise<string | undefined> {
+  const entry = findEntry(sessionID, identifier)
+  if (!entry) return
   const s = registryState()
-  const normalizedID = shellID.startsWith("shell:") ? shellID.slice("shell:".length).trim() : shellID.trim()
-  const key = shellKey(sessionID, normalizedID)
-  const current = s.byKey.get(key)
-  if (current && current.busy && !current.closed) {
-    await destroyShellEntry(s, current, "explicit reset")
-    return true
-  }
-  return serializeKeyOperation(s, key, async () => {
-    const entry = s.byKey.get(key)
-    if (!entry) return false
-    await destroyShellEntry(s, entry, "explicit reset")
-    return true
-  })
+  // A queued reset can replace this name. Only stop the worker we resolved.
+  const close = () => destroyShellEntry(s, entry, "process tool stop")
+  if (entry.busy) await close()
+  else await serializeKeyOperation(s, entry.key, close)
+  return entry.shellID
 }
 
 async function disposeSession(sessionID: string): Promise<void> {
@@ -1341,7 +1335,7 @@ export const PersistentShellRegistry = {
   hasBusyInSessions,
   readOutput,
   writeInput,
-  reset,
+  stop,
   disposeSession,
   disposeAll,
   detectPersistentShellFlavor,

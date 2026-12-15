@@ -487,7 +487,7 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
     })
   }, 20_000)
 
-  test("R10-3: PersistentShellRegistry enforces global MAX_TOTAL_SHELLS cap, bounds >700KiB stdout via hysteresis, and serializes reset", async () => {
+  test("R10-3: PersistentShellRegistry enforces global MAX_TOTAL_SHELLS cap, bounds >700KiB stdout via hysteresis, and stops the selected worker", async () => {
     await using project = await memoryProject("round10-persistent-shell-global-cap")
     await Instance.provide({
       directory: project.path,
@@ -515,9 +515,6 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
             expect(res.exitCode).toBe(0)
             expect(res.stdout).toContain(`ping_${i}`)
           }
-          expect(PersistentShellRegistry.list("ses_r10_ps_0")).toHaveLength(0)
-          expect(PersistentShellRegistry.list("ses_r10_ps_1")).toHaveLength(0)
-          expect(PersistentShellRegistry.list("ses_r10_ps_2")).toHaveLength(0)
           expect(PersistentShellRegistry.list("ses_r10_ps_3")).toHaveLength(1)
           expect(PersistentShellRegistry.list(`ses_r10_ps_${total - 1}`)).toHaveLength(1)
           expect(events).toEqual(["terminated:1", "terminated:2", "terminated:3"])
@@ -535,9 +532,20 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
           expect(large.stdout).toContain("bytes truncated from earlier persistent shell stdout")
           expect(large.stdout.length).toBeLessThan(512 * 1024 + 256)
 
-          // 3. Reset serializes cleanly and returns true when present, false once closed.
-          expect(await PersistentShellRegistry.reset("ses_r10_ps_large", "large")).toBe(true)
-          expect(await PersistentShellRegistry.reset("ses_r10_ps_large", "large")).toBe(false)
+          // A stop queued behind a replacement still belongs to the worker it observed.
+          const [replacement, stopped] = await Promise.all([
+            PersistentShellRegistry.execute({
+              sessionID: "ses_r10_ps_large", shellID: "large", reset: true, command: "replacement",
+              timeoutMs: 5_000, abort: new AbortController().signal, spawnInput: baseSpawn,
+            }),
+            PersistentShellRegistry.stop("ses_r10_ps_large", "large"),
+          ])
+          expect(stopped).toBe("large")
+          expect(events.at(-1)).toBe(`terminated:${total + 1}`)
+          expect(replacement.stdout).toContain(`ok:${total + 2}:replacement`)
+          expect(PersistentShellRegistry.list("ses_r10_ps_large")).toMatchObject([
+            { shellID: "large", pid: 90_000 + total + 2, commandCount: 1 },
+          ])
         } finally {
           await PersistentShellRegistry.disposeAll("r10 test cleanup")
         }

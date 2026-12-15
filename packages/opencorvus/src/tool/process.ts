@@ -13,14 +13,21 @@ function exitLabel(snapshot: BackgroundProcessSnapshot) {
   return snapshot.exitCode ?? (snapshot.status === "running" ? "running" : "unavailable")
 }
 
+function processTarget(sessionID: string, identifier: string | number) {
+  const name = typeof identifier === "string" ? identifier.trim() : ""
+  if (name.startsWith("shell:")) return { shell: name.slice("shell:".length).trim() }
+  return { background: BackgroundProcessRegistry.find(sessionID, identifier) }
+}
+
 function livePollProgress(sessionID: string, args: unknown): string | undefined {
   if (!args || typeof args !== "object" || Array.isArray(args)) return
   const record = args as Record<string, unknown>
   if (record.action === "output") {
     const processID = record.process_id
     if (typeof processID !== "string" && typeof processID !== "number") return
-    const entry = BackgroundProcessRegistry.find(sessionID, processID)
-    if (entry?.status === "running") {
+    const { background: entry } = processTarget(sessionID, processID)
+    if (entry) {
+      if (entry.status !== "running") return
       // Include the absolute cursor even when the retained ring is full.
       return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.retainedChars])
     }
@@ -149,52 +156,23 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
     }
 
+    const { background, shell } = processTarget(ctx.sessionID, params.process_id)
+    const missing = () => new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
     if (params.action === "output" || params.action === "input") {
-      const explicitShellPrefix = typeof params.process_id === "string" && params.process_id.startsWith("shell:")
-      const readFromBg = () =>
-        params.action === "output"
-          ? BackgroundProcessRegistry.readOutput({
-              sessionID: ctx.sessionID,
-              processID: params.process_id,
-              cursor: params.cursor,
-              maxChars: params.max_chars,
-              waitMs: params.wait_ms,
-              abort: ctx.abort,
-            })
-          : BackgroundProcessRegistry.writeInput({
-              sessionID: ctx.sessionID,
-              processID: params.process_id,
-              data: params.input,
-              eof: params.eof,
-              waitMs: params.wait_ms ?? 1_000,
-              maxChars: params.max_chars,
-              abort: ctx.abort,
-            })
-      const readFromPersistentShell = () =>
-        params.action === "output"
-          ? PersistentShellRegistry.readOutput({
-              sessionID: ctx.sessionID,
-              shellID: params.process_id,
-              cursor: params.cursor,
-              maxChars: params.max_chars,
-              waitMs: params.wait_ms,
-              abort: ctx.abort,
-            })
-          : PersistentShellRegistry.writeInput({
-              sessionID: ctx.sessionID,
-              shellID: params.process_id,
-              data: params.input,
-              eof: params.eof,
-              waitMs: params.wait_ms ?? 1_000,
-              maxChars: params.max_chars,
-              abort: ctx.abort,
-            })
-      const result = explicitShellPrefix
-        ? await readFromPersistentShell()
-        : ((await readFromBg()) ?? (await readFromPersistentShell()))
-      if (!result) {
-        throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
+      const options = { sessionID: ctx.sessionID, maxChars: params.max_chars, abort: ctx.abort }
+      let result
+      if (params.action === "output") {
+        const page = { ...options, cursor: params.cursor, waitMs: params.wait_ms }
+        result = background
+          ? await BackgroundProcessRegistry.readOutput({ ...page, processID: background.id })
+          : await PersistentShellRegistry.readOutput({ ...page, shellID: params.process_id })
+      } else {
+        const input = { ...options, data: params.input, eof: params.eof, waitMs: params.wait_ms ?? 1_000 }
+        result = background
+          ? await BackgroundProcessRegistry.writeInput({ ...input, processID: background.id })
+          : await PersistentShellRegistry.writeInput({ ...input, shellID: params.process_id })
       }
+      if (!result) throw missing()
       const { output, ...metadata } = result
       const { snapshot } = metadata
       if (snapshot.status !== "running") {
@@ -230,38 +208,22 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
     }
 
-    if (typeof params.process_id === "string" && params.process_id.startsWith("shell:")) {
-      const shellID = params.process_id.slice("shell:".length).trim()
-      if (!shellID || !(await PersistentShellRegistry.reset(ctx.sessionID, shellID))) {
-        throw new Error(`Persistent shell '${shellID || params.process_id}' was not found in session ${ctx.sessionID}.`)
+    if (!background) {
+      const shellID = await PersistentShellRegistry.stop(ctx.sessionID, params.process_id)
+      if (!shellID) {
+        if (shell === undefined) throw missing()
+        throw new Error(`Persistent shell '${shell || params.process_id}' was not found in session ${ctx.sessionID}.`)
       }
       BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, `shell:${shellID}`)
       return {
         title: `Stopped shell:${shellID}`,
         output: `Stopped persistent shell shell:${shellID}.`,
-        metadata: {
-          stoppedPersistentShellID: shellID,
-        },
+        metadata: { stoppedPersistentShellID: shellID },
       }
     }
 
-    const stopped = await BackgroundProcessRegistry.stop({
-      sessionID: ctx.sessionID,
-      processID: params.process_id,
-    })
-    if (!stopped) {
-      if (typeof params.process_id === "string" && (await PersistentShellRegistry.reset(ctx.sessionID, params.process_id))) {
-        BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, `shell:${params.process_id}`)
-        return {
-          title: `Stopped shell:${params.process_id}`,
-          output: `Stopped persistent shell shell:${params.process_id}.`,
-          metadata: {
-            stoppedPersistentShellID: params.process_id,
-          },
-        }
-      }
-      throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
-    }
+    const stopped = await BackgroundProcessRegistry.stop({ sessionID: ctx.sessionID, processID: background.id })
+    if (!stopped) throw missing()
     const { snapshot } = stopped
     BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, snapshot.id)
     const exited = snapshot.status === "exited"

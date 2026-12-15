@@ -372,12 +372,30 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
         expect(listed.metadata.persistentShells?.[0]?.commandCount).toBe(2)
         expect(listed.output).toContain("shell:sota-shell")
 
+        const pid = listed.metadata.persistentShells?.[0]?.pid
+        if (typeof pid !== "number") throw new Error("The persistent worker needs its physical process ID")
+        const observed = await procTool.execute(
+          { action: "output", process_id: pid }, makeCtx("call_proc_output"),
+        )
+        expect(observed.metadata.snapshot).toMatchObject({ id: "shell:sota-shell", pid, sessionID: session.id })
+        const other = await Session.create({ kind: "assistant", title: "Independent process scope" })
+        await expect(procTool.execute({ action: "stop", process_id: pid }, {
+          ...makeCtx("call_foreign_stop"), sessionID: other.id, executionAuthority: await conversationAuthority(other.id),
+        })).rejects.toThrow(`Background process '${pid}' was not found in session ${other.id}.`)
         const stopped = await procTool.execute(
-          { action: "stop", process_id: "shell:sota-shell" },
-          makeCtx("call_proc_stop"),
+          { action: "stop", process_id: pid }, makeCtx("call_proc_stop"),
         )
         expect(stopped.metadata.stoppedPersistentShellID).toBe("sota-shell")
-        expect(PersistentShellRegistry.list(session.id)).toHaveLength(0)
+        const reopened = await bash.execute(
+          { shell_id: "sota-shell", command: "echo restarted", description: "Start a fresh shell" },
+          makeCtx("call_proc_reopen"),
+        )
+        expect(reopened.metadata.exit).toBe(0)
+        expect(PersistentShellRegistry.list(session.id)).toMatchObject([{ shellID: "sota-shell", commandCount: 1 }])
+        const named = await procTool.execute(
+          { action: "stop", process_id: "shell:sota-shell" }, makeCtx("call_named_stop"),
+        )
+        expect(named.metadata.stoppedPersistentShellID).toBe("sota-shell")
 
         // Explicitly exercise native PowerShell (`pwsh` / `powershell`) persistent worker when available on host
         const psExe = which("pwsh") ?? (process.platform === "win32" ? which("powershell") : null)
