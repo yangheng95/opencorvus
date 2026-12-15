@@ -34,6 +34,7 @@ export namespace Truncate {
     direction?: "head" | "tail" | "both"
     /** Ordered sample in a JSON header separated from the observed body by a blank line. */
     samplePath?: readonly [string, ...string[]]
+    summarize?: (outputPath?: string) => string
     sessionID?: string
     executionAuthority?: SessionExecutionAuthority
   }
@@ -265,20 +266,21 @@ export namespace Truncate {
     return best ? [best, ...lines.slice(end)] : lines
   }
 
-  function buildHeadTailPreview(input: {
+  export function headTailPreview(text: string, input: {
     recoverable?: boolean
     samplePath?: Options["samplePath"]
-    lines: readonly string[]
-    totalBytes: number
-    maxLines: number
+    maxLines?: number
     maxBytes: number
   }): string {
-    const { totalBytes, maxLines, maxBytes } = input
+    const { maxLines = MAX_LINES, maxBytes } = input
+    const totalBytes = Buffer.byteLength(text)
+    const original = text.split("\n")
+    if (totalBytes <= maxBytes && original.length <= maxLines) return text
     const headByteBudget = Math.floor(maxBytes * 0.4)
     const headLineBudget = maxLines === 1 ? 0 : Math.max(1, Math.floor(maxLines * 0.4))
     const lines = input.samplePath && headLineBudget > 2
-      ? fitReceiptSample(input.lines, input.samplePath, headLineBudget, headByteBudget)
-      : input.lines
+      ? fitReceiptSample(original, input.samplePath, headLineBudget, headByteBudget)
+      : original
     let headText = ""
     let tailText = ""
     let headConsumedLines = 0
@@ -286,7 +288,7 @@ export namespace Truncate {
 
     // If reducing the sample was sufficient, keep the entire observation
     // together and put the omission notice after its closing boundary.
-    const reduced = lines !== input.lines && lines.length <= maxLines ? lines.join("\n") : undefined
+    const reduced = lines !== original && lines.length <= maxLines ? lines.join("\n") : undefined
     if (reduced !== undefined && Buffer.byteLength(reduced) <= maxBytes) {
       headText = reduced
       headConsumedLines = lines.length
@@ -354,8 +356,8 @@ export namespace Truncate {
 
     const keptBytes = Buffer.byteLength(headText, "utf8") + Buffer.byteLength(tailText, "utf8")
     const omittedBytes = Math.max(0, totalBytes - keptBytes)
-    const omittedLines = Math.max(0, input.lines.length - (headConsumedLines + tailConsumedLines))
-    const counts = `${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${input.lines.length} lines`
+    const omittedLines = Math.max(0, original.length - (headConsumedLines + tailConsumedLines))
+    const counts = `${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${original.length} lines`
     const notice = input.recoverable
       ? `...truncated (${counts})...`
       : `...truncated (${counts}; active execution surface cannot read a saved copy — narrow your query, filter, or range if you need the omitted middle)...`
@@ -391,12 +393,12 @@ export namespace Truncate {
       return { content: text, truncated: false }
     }
 
-    const lines = text.split("\n")
-    const headTailPreview = (recoverable: boolean) =>
-      buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes, recoverable, samplePath: options.samplePath })
+    const both = (recoverable: boolean) =>
+      headTailPreview(text, { maxLines, maxBytes, recoverable, samplePath: options.samplePath })
+    const unsaved = (): Result => ({ content: options.summarize ? options.summarize() : both(false), truncated: true })
 
     if (!surface || !hasRecoveryTool(surface)) {
-      return { content: headTailPreview(false), truncated: true }
+      return unsaved()
     }
 
     const id = Identifier.ascending("tool")
@@ -417,17 +419,18 @@ export namespace Truncate {
     })
     const filepath = path.join(directory, id)
     if (CapabilityRules.evaluate("read", filepath, surface.permission).action === "deny") {
-      return { content: headTailPreview(false), truncated: true }
+      return unsaved()
     }
 
     await Filesystem.write(filepath, text)
+    if (options.summarize) return { content: options.summarize(filepath), truncated: true, outputPath: filepath }
 
     const hint = toolOutputRecoveryHint(filepath)
     if (direction === "both") {
-      const preview = headTailPreview(true)
-      return { content: `${preview}\n\n${hint}`, truncated: true, outputPath: filepath }
+      return { content: `${both(true)}\n\n${hint}`, truncated: true, outputPath: filepath }
     }
 
+    const lines = text.split("\n")
     const out: string[] = []
     let i = 0
     let bytes = 0

@@ -229,6 +229,82 @@ test.each([false, true])("competing resumes commit the accepted child input and 
   }
 }, 90_000)
 
+test("an oversized handoff keeps its child and final message through direct delivery, restart and archive", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const handoff = "Review opened.\n" + "行程核对 🧾 ".repeat(4000) + "\nReview closed."
+  const delivered: string[] = []
+  let page = ""
+  let filePath: string
+  let session_id: string
+  const stream = startControlledStreamingServer((body, step) => {
+    if (step === 1) return { toolCalls: [{ id: "request", name: "delegate_agent", args: { instruction: "Review itinerary." } }] }
+    if (step === 2) return { text: handoff }
+    if (step === 4) return { toolCalls: [{ id: "again", name: "delegate_agent", args: { action: "wait", session_id } }] }
+    const messages = body.messages as { role: string; content: string }[]
+    const content = messages.findLast(message => message.role === "tool")?.content ?? ""
+    if (step === 6) page = content
+    else delivered.push(content)
+    if (step === 5) {
+      return { toolCalls: [{ id: "original", name: "read", args: { filePath } }] }
+    }
+    return { text: "Review received." }
+  })
+  const prompt = (sessionID: string, text: string) => SessionPrompt.prompt({
+    sessionID, agent: "coding", author: "user", model, parts: [{ type: "text", text }],
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const parentID = await Instance.provide({ directory, fn: async () => {
+      const parent = await Session.create({
+        kind: "assistant", title: "Single review", permission: [{ permission: "read", pattern: "*", action: "allow" }],
+      })
+      await prompt(parent.id, "Review my itinerary.")
+      return parent.id
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const [child] = SubagentRuntime.listManagedRuns(parentID)
+      session_id = child!.sessionID
+      const reply = (await Session.messages({ sessionID: session_id })).at(-1)!
+      expect(reply.parts.filter(part => part.type === "text").map(part => part.text)).toEqual([handoff])
+      const identity = { kind: "terminal_success", session_id, final_message_id: reply.info.id }
+      filePath = JSON.parse(delivered[0]!).full_output_path
+      await prompt(parentID, "Collect this review again.")
+      expect(page).toContain("Review opened.")
+      expect(page).toMatch(/Use offset=1, column=\d+ to continue/)
+      const restored = await Session.create({ kind: "assistant", title: "Imported review" })
+      await SessionEventLog.importJsonl(restored.id, await SessionEventLog.exportJsonl(parentID))
+      const preview = { ...identity, truncated: true, handoff_preview: expect.stringMatching(/^Review opened\.[\s\S]+Review closed\.$/) }
+      for (const content of delivered) expect(JSON.parse(content)).toMatchObject(preview)
+      for (const sessionID of [parentID, restored.id]) {
+        const records = (await Session.messages({ sessionID })).flatMap(turn => turn.parts)
+          .filter(part => part.type === "tool" && part.tool === "delegate_agent")
+        expect(records).toHaveLength(2)
+        for (const part of records) {
+          if (part.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a completed review")
+          const report = JSON.parse(part.state.output)
+          expect(report).toEqual({ ...preview, full_output_path: part.state.metadata.outputPath })
+          expect(JSON.parse(await readFile(report.full_output_path, "utf8"))).toEqual({ ...identity, handoff })
+        }
+      }
+      const delegate = await DelegateAgentTool.init()
+      const ctx = makeDelegateCtx(parentID, directory, await Provider.getModel(model.providerID, model.modelID), Identifier.ascending("call"))
+      const wait = { action: "wait" as const, session_id }
+      const restricted = await delegate.execute(wait, { ...ctx, executionSurface: Tool.executionSurface(["delegate_agent"], []) })
+      expect(JSON.parse(restricted.output)).toEqual({ ...preview, full_output_path: null })
+      const script = await RunScriptTool.init()
+      const raw = await script.execute({
+        code: `return JSON.parse((await tools.delegate_agent(${JSON.stringify(wait)})).output).handoff.length`,
+      }, { ...ctx, callID: Identifier.ascending("call") })
+      expect(raw.output).toBe(`Result:\n${handoff.length}`)
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 180_000)
+
 test("a reopened parent can list long reviews in one model turn and collect each exact handoff", async () => {
   await using project = await memoryDirectory()
   const directory = project.path
@@ -1411,6 +1487,28 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           expect((protoCancel.detail?.worktree as { commits: unknown[] }).commits).toHaveLength(1)
           expect(fsSync.existsSync(worktreePath)).toBe(true)
 
+          // A short handoff can exceed the budget solely through the actual commit inventory.
+          const subject = "Generated release notes. ".repeat(2400).trim()
+          const messageFile = path.join(project.path, "commit-message.txt")
+          await writeFile(messageFile, subject)
+          await hostGit(
+            ["-c", "user.name=Subagent", "-c", "user.email=sub@example.com", "commit", "--allow-empty", "-F", messageFile],
+            { cwd: worktreePath },
+          )
+          const oversized = await delegate.execute(
+            { action: "wait", session_id: spawned.session_id },
+            makeDelegateCtx(parent.id, project.path, model, "call_wait_inventory"),
+          )
+          const summary = JSON.parse(oversized.output)
+          expect(summary).toMatchObject({
+            kind: "terminal_success", session_id: spawned.session_id, final_message_id: result.final_message_id,
+            truncated: true, handoff_preview: "Created feature.ts in isolated worktree.",
+            worktree: { state: "active", worktree_path: worktreePath, has_changes: true, cleaned_up: false },
+          })
+          const original = JSON.parse(await readFile(summary.full_output_path, "utf8"))
+          expect(original.worktree.commits.map((commit: { subject: string }) => commit.subject).sort())
+            .toEqual([subject, "feat: add feature.ts"])
+
           // HarnessProtocol subagent discard explicitly reclaims the worktree and records discarded commits/files
           const protoDiscard = await driver.submit({
             type: "subagent",
@@ -1418,7 +1516,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
             sessionID: spawned.session_id,
           })
           expect(protoDiscard.detail?.worktreeCleanedUp).toBe(true)
-          expect((protoDiscard.detail?.discardedCommits as unknown[]).length).toBe(1)
+          expect(protoDiscard.detail?.discardedCommits).toHaveLength(2)
           expect(protoDiscard.detail?.discardedFiles).toContain("feature.ts")
           expect((await Session.get(spawned.session_id)).metadata).toMatchObject({ delegation: { worktreeState: "discarded" } })
 

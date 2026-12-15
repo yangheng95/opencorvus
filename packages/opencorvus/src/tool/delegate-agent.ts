@@ -23,6 +23,7 @@ import {
   SubagentWorktreeSummarySchema,
   type SessionLocalDelegationMetadata,
   type SubagentWorktreeState,
+  type SubagentWorktreeSummary,
 } from "@/session/subagent-worktree"
 import { deriveTitle } from "@/title/derive"
 import {
@@ -32,6 +33,7 @@ import {
 } from "@/work/harness"
 import z from "zod"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
+import { LIVE_OUTPUT_PREVIEW_BYTES } from "./live-metadata-sink"
 import { Tool } from "./tool"
 import { Truncate } from "./truncation"
 
@@ -46,7 +48,7 @@ const DelegateAgentParameters = z
     action: z
       .enum(["spawn", "resume", "wait", "cancel", "discard", "apply", "list"])
       .optional()
-      .describe("Default 'spawn'. Use 'list' for status and 'wait' for results. For large batches read full_output_path or wait by individual session_id."),
+      .describe("Default 'spawn'. Use 'list' for status and 'wait' for results. For truncated results read full_output_path when available or wait by individual session_id for a batch."),
     instruction: z
       .string()
       .trim()
@@ -283,6 +285,36 @@ function subscribeLiveChildProgress(input: {
   })
 }
 
+function completedSubagentResult(
+  parent: Pick<DelegateAgentMetadata, "parentSessionID" | "agent">,
+  child: { id: string; title: string },
+  finalMessageID: string,
+  handoff: string,
+  worktree?: SubagentWorktreeSummary,
+) {
+  const identity = { kind: "terminal_success", session_id: child.id, final_message_id: finalMessageID }
+  return {
+    title: child.title,
+    metadata: {
+      childSessionID: child.id,
+      parentSessionID: parent.parentSessionID,
+      agent: parent.agent,
+      ...(worktree ? { isolation: "worktree" as const, worktreeDirectory: worktree.worktree_path } : {}),
+    },
+    output: JSON.stringify(DelegateAgentOutcomeSchema.parse({ ...identity, handoff, worktree })),
+    summarize: (file?: string) => JSON.stringify({
+      ...identity,
+      truncated: true,
+      full_output_path: file ?? null,
+      handoff_preview: Truncate.headTailPreview(handoff, { maxBytes: LIVE_OUTPUT_PREVIEW_BYTES, recoverable: !!file }),
+      ...(worktree && { worktree: {
+        isolation: worktree.isolation, state: worktree.state, worktree_path: worktree.worktree_path,
+        has_changes: worktree.has_changes, cleaned_up: worktree.cleaned_up, base_head_unknown: worktree.base_head_unknown,
+      } }),
+    }),
+  }
+}
+
 async function settleManagedSubagentRun(input: {
   parentSessionID: string
   parentDirectory: string
@@ -293,7 +325,7 @@ async function settleManagedSubagentRun(input: {
   backgroundController?: AbortController
   worktreeDirectory?: string
   publishMetadata: (payload: { title?: string; metadata?: DelegateAgentMetadata }) => void
-}): Promise<{ title: string; metadata: DelegateAgentMetadata; output: string }> {
+}) {
   const delegation = readSessionDelegationMetadata(input.handle.session)
   const registered = SubagentRuntime.registerManagedRun({
     parentSessionID: input.parentSessionID,
@@ -363,28 +395,10 @@ async function settleManagedSubagentRun(input: {
     unsubProgress()
   }
 
-  const wtSummary = await inspectSubagentWorktree(delegation)
-  return {
-    title: outcome.session.title,
-    metadata: {
-      childSessionID: outcome.session.id,
-      parentSessionID: input.parentSessionID,
-      agent: input.agent,
-      ...(wtSummary ? { isolation: "worktree" as const, worktreeDirectory: wtSummary.worktree_path } : {}),
-    },
-    output: JSON.stringify(
-      DelegateAgentOutcomeSchema.parse({
-        kind: "terminal_success",
-        session_id: outcome.session.id,
-        final_message_id: outcome.finalMessageID,
-        handoff: outcome.handoff,
-        ...(wtSummary ? { worktree: wtSummary } : {}),
-      }),
-    ),
-  }
+  return completedSubagentResult(input, outcome.session, outcome.finalMessageID, outcome.handoff, await inspectSubagentWorktree(delegation))
 }
 
-export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, async init => ({
+export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
     "Manage session-local child agents (`spawn`|`resume`|`wait`|`cancel`|`apply`|`discard`|`list`). Supports `read_only`, `isolation:'worktree'`, `fork_context`, `background`, `model`; `apply` merges isolated worktree edits cleanly, `cancel` keeps worktree, `discard` deletes it.",
   parameters: DelegateAgentParameters,
@@ -428,25 +442,10 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       if (waited.snapshots.length === 1 && waited.snapshots[0]?.status === "completed") {
         const single = waited.snapshots[0]
         if (single.finalMessageID && single.handoff) {
-          const wtSummary = waited.worktrees[single.sessionID]
-          return {
-            title: single.title,
-            metadata: {
-              childSessionID: single.sessionID,
-              parentSessionID: parent.id,
-              agent: ctx.agent,
-              ...(wtSummary ? { isolation: "worktree" as const, worktreeDirectory: wtSummary.worktree_path } : {}),
-            },
-            output: JSON.stringify(
-              DelegateAgentOutcomeSchema.parse({
-                kind: "terminal_success",
-                session_id: single.sessionID,
-                final_message_id: single.finalMessageID,
-                handoff: single.handoff,
-                ...(wtSummary ? { worktree: wtSummary } : {}),
-              }),
-            ),
-          }
+          return completedSubagentResult(
+            { parentSessionID: parent.id, agent: ctx.agent }, { id: single.sessionID, title: single.title },
+            single.finalMessageID, single.handoff, waited.worktrees[single.sessionID],
+          )
         }
       }
       const header = {
@@ -464,17 +463,14 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       const title = waited.allSettled
         ? `Subagents settled (${waited.snapshots.length})`
         : `Subagents running (${waited.snapshots.filter(s => s.status === "running").length}/${waited.snapshots.length})`
-      const metadata: DelegateAgentMetadata = { parentSessionID: parent.id, agent: ctx.agent, allSettled: waited.allSettled, timedOut: waited.timedOut }
-      if (init?.resultConsumer === "script" || waited.snapshots.length === 1) return { title, metadata, output }
-      const preview = await Truncate.output(output, { sessionID: parent.id, executionAuthority }, ctx.executionSurface)
-      if (!preview.truncated) return { title, metadata: { ...metadata, truncated: false }, output }
       return {
         title,
-        metadata: { ...metadata, truncated: true, ...(preview.outputPath && { outputPath: preview.outputPath }) },
-        output: JSON.stringify({
+        metadata: { parentSessionID: parent.id, agent: ctx.agent, allSettled: waited.allSettled, timedOut: waited.timedOut },
+        output,
+        summarize: (file?: string) => JSON.stringify({
           ...header,
           truncated: true,
-          full_output_path: preview.outputPath ?? null,
+          full_output_path: file ?? null,
           subagents: waited.snapshots.map(({ sessionID, status, finalMessageID }) => ({ sessionID, status, finalMessageID })),
         }),
       }
@@ -697,4 +693,4 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       publishMetadata: (payload) => ctx.metadata(payload),
     })
   },
-}))
+})

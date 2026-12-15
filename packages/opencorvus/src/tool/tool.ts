@@ -77,6 +77,8 @@ export namespace Tool {
         title: string
         metadata: M
         output: string
+        /** Producer-owned summary for oversized structured results. Consumed before delivery. */
+        summarize?: Truncate.Options["summarize"]
         /** Host-only paths from completed reads, consumed after the outer preview. */
         observedFiles?: string[]
         /** Captured with the page. Publish only when its consumer can receive it. */
@@ -148,6 +150,8 @@ export namespace Tool {
           }
           // Producer-owned pages keep their own cursor. A script consumes the
           // actual payload, and its final result gets the model preview once.
+          const summarize = result.summarize
+          if (summarize) delete result.summarize
           const script = initCtx?.resultConsumer === "script"
           if (script) {
             if (result.metadata.truncated === undefined) result.metadata = { ...result.metadata, truncated: false }
@@ -159,6 +163,7 @@ export namespace Tool {
                 executionAuthority: ctx.executionAuthority,
                 direction: toolInfo.previewDirection,
                 samplePath: toolInfo.previewSamplePath,
+                summarize,
               },
               ctx.executionSurface,
             )
