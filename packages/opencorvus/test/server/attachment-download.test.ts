@@ -92,7 +92,7 @@ test("image generation reports its named HTTP failure while original bytes and s
           expect(response.headers.get("x-opencorvus-request-id")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
           let failure: unknown
           try {
-            await AttachmentStore.imageRendition(Instance.project.id, path.basename(reference.url), variant)
+            await AttachmentStore.readRepresentation(Instance.project.id, path.basename(reference.url), variant)
           } catch (error) {
             failure = error
           }
@@ -110,13 +110,14 @@ test("image generation reports its named HTTP failure while original bytes and s
         const healthy = await AttachmentStore.write(Instance.project.id, healthyBytes, "image/png", "healthy.png")
         const healthyPath = AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(healthy.url))
         if (!healthyPath) throw new Error("Expected the current project's canonical image path")
-        await fs.writeFile(path.join(path.dirname(healthyPath), ".derived"), "owned storage failure input")
+        await fs.writeFile(healthyPath, Buffer.alloc(healthyBytes.length))
         const storageFailure = await fetch(new URL(`${healthy.url}?variant=image-preview`, server.url))
         expect({ status: storageFailure.status, body: await storageFailure.json() }).toEqual({
           status: 500,
           body: { name: "UnknownError", data: { message: "Internal server error. See x-opencorvus-request-id for diagnostics." } },
         })
         expect(storageFailure.headers.get("x-opencorvus-request-id")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+        await AttachmentStore.write(Instance.project.id, healthyBytes, healthy.mime, healthy.filename)
         const healthyOriginal = await fetch(new URL(healthy.url, server.url))
         expect({ status: healthyOriginal.status, bytes: Buffer.from(await healthyOriginal.arrayBuffer()) }).toEqual({ status: 200, bytes: healthyBytes })
       } finally {
@@ -125,6 +126,57 @@ test("image generation reports its named HTTP failure while original bytes and s
     },
   })
 })
+
+test("every image variant rechecks the original before using a prepared response", async () => {
+  await using project = await memoryProject("verified-renditions")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const app = new Hono().onError(serverErrorResponse).route("/attachment", AttachmentRoutes())
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      fetch: (request) => Instance.provide({ directory: project.path, fn: () => app.fetch(request) }),
+    })
+    try {
+      const projectID = Instance.project.id
+      const raster = (background: string) =>
+        sharp({ create: { width: 48, height: 32, channels: 3, background } }).png({ compressionLevel: 0 }).toBuffer()
+      const red = await raster("#ff0000"), blue = await raster("#0000ff")
+      expect(red.length).toBe(blue.length)
+      const source = await AttachmentStore.write(projectID, red, "image/png", "report.png")
+      const name = path.basename(source.url)
+      const absolute = AttachmentStore.resolveAbsolute(projectID, name)!
+      const get = (variant: string) => fetch(new URL(`${source.url}?variant=${variant}`, server.url))
+      const thumbnail = AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
+      const preview = AttachmentStore.IMAGE_PREVIEW_VARIANT
+      const warm = await get(thumbnail)
+      expect(warm.status).toBe(200)
+      const thumbnailBytes = Buffer.from(await warm.arrayBuffer())
+
+      await fs.writeFile(absolute, blue)
+      for (const variant of [thumbnail, preview, "image-display"]) {
+        const response = await get(variant)
+        expect(response.status).toBe(500)
+        expect(await response.json()).toMatchObject({ name: "UnknownError" })
+      }
+
+      await AttachmentStore.write(projectID, red, source.mime, source.filename)
+      const restored = await get(preview)
+      expect([restored.status, restored.headers.get("content-type")]).toEqual([200, "image/webp"])
+      const body = Buffer.from(await restored.arrayBuffer())
+      expect(Number(restored.headers.get("content-length"))).toBe(body.length)
+      const control = await AttachmentStore.write(projectID, red, source.mime, "same-original.dat")
+      const controlResponse = await fetch(new URL(`${control.url}?variant=${preview}`, server.url))
+      expect(controlResponse.status).toBe(200)
+      expect(body).toEqual(Buffer.from(await controlResponse.arrayBuffer()))
+      expect(Buffer.from(await (await get(thumbnail)).arrayBuffer())).toEqual(thumbnailBytes)
+      const [a, b] = await Promise.all([0, 1].map(() => AttachmentStore.readRepresentation(projectID, name, preview)))
+      expect(a).toBeInstanceOf(Blob)
+      expect(a).toBe(b)
+      expect(await AttachmentStore.readVerifiedReference({ projectID, url: source.url })).toEqual({ reference: source, bytes: red })
+    } finally {
+      await server.stop(true)
+    }
+  } })
+}, 30_000)
 
 test("concurrent thumbnail decodes preserve both error identities and the next healthy image", async () => {
   await using project = await memoryProject()
@@ -136,7 +188,7 @@ test("concurrent thumbnail decodes preserve both error identities and the next h
       AttachmentStore.write(projectID, Buffer.from("plain text"), "image/png", "label.png"),
     ])
     const variant = AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
-    const render = (file: AttachmentStore.Reference) => AttachmentStore.imageRendition(projectID, path.basename(file.url), variant)
+    const render = (file: AttachmentStore.Reference) => AttachmentStore.readRepresentation(projectID, path.basename(file.url), variant)
     const expected = broken.map(({ url }) => ({
       name: "AttachmentImageRenditionError",
       data: { url, variant, message: "Unable to generate an image rendition from this attachment." },
@@ -151,7 +203,8 @@ test("concurrent thumbnail decodes preserve both error identities and the next h
       })).toEqual(expected)
     }
     const healthy = await render(await AttachmentStore.write(projectID, png, "image/png", "healthy.png"))
-    const { width, height, format } = await sharp(await fs.readFile(healthy.abs)).metadata()
+    if (!(healthy instanceof Blob)) throw new Error("Expected thumbnail bytes")
+    const { width, height, format } = await sharp(Buffer.from(await healthy.arrayBuffer())).metadata()
     expect({ width, height, format }).toEqual({ width: 96, height: 48, format: "webp" })
   } })
 })

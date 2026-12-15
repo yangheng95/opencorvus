@@ -71,24 +71,6 @@ function attachmentHeaders(name: string, reference: AttachmentStore.Reference, b
   return headers
 }
 
-function imageRenditionHeaders(size: number) {
-  return {
-    "content-type": AttachmentStore.IMAGE_RENDITION_MIME,
-    "content-length": String(size),
-    "cache-control": "public, max-age=31536000, immutable",
-    "x-content-type-options": "nosniff",
-  }
-}
-
-async function imageRenditionResponse(projectID: string, name: string, variant: AttachmentStore.ImageRenditionVariant) {
-  const rendition = await AttachmentStore.imageRendition(projectID, name, variant)
-  const body = await fs.readFile(rendition.abs)
-  return new Response(body as unknown as BodyInit, {
-    status: 200,
-    headers: imageRenditionHeaders(rendition.size),
-  })
-}
-
 function isMissingPathError(error: unknown): boolean {
   const code = error && typeof error === "object" ? (error as { code?: unknown }).code : undefined
   return code === "ENOENT" || code === "ENOTDIR"
@@ -209,9 +191,7 @@ export const AttachmentRoutes = lazy(() =>
         const name = c.req.param("name")
         if (!projectID || !name || name.includes("/") || name.includes("\\")) return c.text("Not found", 404)
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
-        if (!abs) return c.text("Not found", 404)
-        const info = await statFileOrMissing(abs)
-        if (!info || !info.isFile()) return c.text("Not found", 404)
+        if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
         const snapshot = await AttachmentStore.readVerifiedReference({
           projectID, url: `/attachment/${projectID}/${name}`,
         })
@@ -255,25 +235,23 @@ export const AttachmentRoutes = lazy(() =>
         }
         const { variant = "", download } = c.req.valid("query")
         if (download !== undefined && variant) return c.json({ message: "Named downloads require the original attachment, without an image variant" }, 400)
-        if (variant && variant !== ATTACHMENT_IMAGE_DISPLAY_VARIANT) {
-          if (variant !== AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT && variant !== AttachmentStore.IMAGE_PREVIEW_VARIANT) return c.text("Not found", 404)
-          const sourceAbs = AttachmentStore.resolveAbsolute(projectID, name)
-          if (!sourceAbs) return c.text("Not found", 404)
-          const sourceInfo = await statFileOrMissing(sourceAbs)
-          if (!sourceInfo || !sourceInfo.isFile()) return c.text("Not found", 404)
-          return imageRenditionResponse(projectID, name, variant)
-        }
+        if (
+          variant !== "" && variant !== ATTACHMENT_IMAGE_DISPLAY_VARIANT &&
+          variant !== AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT &&
+          variant !== AttachmentStore.IMAGE_PREVIEW_VARIANT
+        ) return c.text("Not found", 404)
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
-        if (!abs) return c.text("Not found", 404)
-        const info = await statFileOrMissing(abs)
-        if (!info || !info.isFile()) return c.text("Not found", 404)
-        const snapshot = await AttachmentStore.readVerifiedReference({
-          projectID,
-          url: `/attachment/${projectID}/${name}`,
-        })
-        if (variant === ATTACHMENT_IMAGE_DISPLAY_VARIANT &&
-          snapshot.reference.mime.split(";", 1)[0]!.trim().toLowerCase() === "image/svg+xml") {
-          return imageRenditionResponse(projectID, name, AttachmentStore.IMAGE_PREVIEW_VARIANT)
+        if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
+        const snapshot = await AttachmentStore.readRepresentation(projectID, name, variant)
+        if (snapshot instanceof Blob) {
+          return new Response(snapshot, {
+            headers: {
+              "content-type": snapshot.type,
+              "content-length": String(snapshot.size),
+              "cache-control": "public, max-age=31536000, immutable",
+              "x-content-type-options": "nosniff",
+            },
+          })
         }
         return new Response(snapshot.bytes as unknown as BodyInit, {
           status: 200,

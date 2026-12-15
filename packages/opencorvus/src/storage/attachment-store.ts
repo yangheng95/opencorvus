@@ -7,8 +7,10 @@ import {
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Filesystem } from "@/util/filesystem"
+import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import {
   DIRECTORY_REFERENCE_MIME,
+  ATTACHMENT_IMAGE_DISPLAY_VARIANT,
   ATTACHMENT_IMAGE_PREVIEW_VARIANT as SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT,
   SCREENSHOT_BROWSER_THUMBNAIL_VARIANT as SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT,
 } from "@opencorvus-ai/transport-protocol"
@@ -159,7 +161,7 @@ export namespace AttachmentStore {
   export const MAX_LOCAL_FILE_ATTACHMENT_BYTES = 50 * 1024 * 1024
   export const SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
   export const IMAGE_PREVIEW_VARIANT = SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT
-  export const IMAGE_RENDITION_MIME = "image/webp"
+  const IMAGE_RENDITION_MIME = "image/webp"
   const IMAGE_RENDITION_PROFILES = {
     [SCREENSHOT_BROWSER_THUMBNAIL_VARIANT]: { width: 360, height: 240, webp: { quality: 78, effort: 4 } },
     [IMAGE_PREVIEW_VARIANT]: { width: 4096, height: 4096, webp: { lossless: true, effort: 4 } },
@@ -630,75 +632,44 @@ export namespace AttachmentStore {
     return (await readVerifiedReference(input)).reference
   }
 
-  export interface DerivedAttachment {
-    name: string
-    abs: string
-    mime: string
-    size: number
-  }
+  const preparedRendition = createPreparedImageCache<Blob>((image) => image.size)
 
-  function derivedImageName(name: string, variant: ImageRenditionVariant): string {
-    if (!name || /[/\\?#]/.test(name)) {
-      throw new Error(`AttachmentStore.imageRendition: invalid attachment name ${name}`)
+  /** All representations start with a fresh verified original, including cache hits. */
+  export async function readRepresentation(
+    projectID: string,
+    name: string,
+    variant: ImageRenditionVariant | typeof ATTACHMENT_IMAGE_DISPLAY_VARIANT | "",
+  ) {
+    const original = await readVerifiedReference({ projectID, url: `${ROUTE_PREFIX}/${projectID}/${name}` })
+    if (!variant) return original
+    if (variant === ATTACHMENT_IMAGE_DISPLAY_VARIANT) {
+      if (mediaTypeOf(original.reference.mime) !== "image/svg+xml") return original
+      variant = IMAGE_PREVIEW_VARIANT
     }
-    const ext = path.extname(name)
-    const stem = ext ? name.slice(0, -ext.length) : name
-    if (!stem) throw new Error(`AttachmentStore.imageRendition: invalid attachment name ${name}`)
-    return `${stem}.${variant}.webp`
-  }
 
-  export async function imageRendition(projectID: string, name: string, variant: ImageRenditionVariant): Promise<DerivedAttachment> {
+    const key = JSON.stringify([currentDatabaseNamespace(), original.reference.url, variant])
     const profile = IMAGE_RENDITION_PROFILES[variant]
-    const sourceAbs = resolveAbsolute(projectID, name)
-    if (!sourceAbs) throw new Error(`attachment ${projectID}/${name} is not resolvable`)
-    const sourceStat = await fs.stat(sourceAbs)
-    if (!sourceStat.isFile()) throw new Error(`attachment ${projectID}/${name} is not a file`)
-
-    const derivedName = derivedImageName(name, variant)
-    const derivedDir = path.join(path.dirname(sourceAbs), ".derived", variant)
-    const derivedAbs = path.join(derivedDir, derivedName)
-    const existing = await fs.stat(derivedAbs).catch(() => null)
-    if (existing?.isFile()) {
-      return {
-        name: derivedName,
-        abs: derivedAbs,
-        mime: IMAGE_RENDITION_MIME,
-        size: existing.size,
+    return preparedRendition(key, async () => {
+      try {
+        const image = await sharp(original.bytes, { failOn: "error" })
+          .rotate()
+          .resize({
+            width: profile.width,
+            height: profile.height,
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .webp(profile.webp)
+          .toBuffer()
+        return new Blob([image], { type: IMAGE_RENDITION_MIME })
+      } catch (cause) {
+        throw new ImageRenditionError({
+          url: original.reference.url,
+          variant,
+          message: "Unable to generate an image rendition from this attachment.",
+        }, { cause })
       }
-    }
-
-    let bytes: Buffer
-    try {
-      bytes = await sharp(sourceAbs, { failOn: "error" })
-        .rotate()
-        .resize({
-          width: profile.width,
-          height: profile.height,
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .webp(profile.webp)
-        .toBuffer()
-    } catch (cause) {
-      throw new ImageRenditionError({
-        url: `${ROUTE_PREFIX}/${projectID}/${name}`,
-        variant,
-        message: "Unable to generate an image rendition from this attachment.",
-      }, { cause })
-    }
-
-    await fs.mkdir(derivedDir, { recursive: true })
-    await fs.writeFile(derivedAbs, bytes, { flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
-      if (hasNodeErrorCode(error, "EEXIST")) return
-      throw error
     })
-    const info = await fs.stat(derivedAbs)
-    return {
-      name: derivedName,
-      abs: derivedAbs,
-      mime: IMAGE_RENDITION_MIME,
-      size: info.size,
-    }
   }
 
   /** A staged attachment — the result of copying a content-addressed task

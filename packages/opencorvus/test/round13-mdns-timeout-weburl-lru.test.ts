@@ -2,6 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test"
 import { createMDNSPublisher, type MDNSBackend } from "../src/server/mdns"
 import { AwaitTimeoutError, withTimeout } from "../src/util/await-with-timeout"
 import { LruCache } from "../src/util/lru-cache"
+import { createPreparedImageCache } from "../src/util/prepared-image-cache"
 import { isHttpWebpageUrl } from "../src/util/web-url"
 
 const silentLogger = {
@@ -235,6 +236,27 @@ describe("Round 13: util/web-url strict HTTP(S) validation contract", () => {
       dataScheme: false,
     })
   })
+})
+
+test("prepared images share active work, evict by byte cost and retry a failed preparation", async () => {
+  const cache = createPreparedImageCache<{ bytes: number }>((image) => image.bytes)
+  const pending = Promise.withResolvers<{ bytes: number }>()
+  const first = cache("image", () => pending.promise)
+  const shared = cache("image", async () => ({ bytes: 20 }))
+  const image = { bytes: 16 * 1024 * 1024 }
+  pending.resolve(image)
+  expect(await first).toBe(image)
+  expect(await shared).toBe(image)
+  const replacement = { bytes: 17 * 1024 * 1024 }
+  expect(await cache("new", async () => replacement)).toBe(replacement)
+  const refreshed = { bytes: 100 }
+  expect(await cache("image", async () => refreshed)).toBe(refreshed)
+  const oversized = { bytes: 32 * 1024 * 1024 + 1 }
+  expect(await cache("large", async () => oversized)).toBe(oversized)
+  expect(await cache("large", async () => refreshed)).toBe(refreshed)
+  expect(await cache("new", async () => refreshed)).toBe(replacement)
+  await expect(cache("retry", async () => { throw new Error("decode failed") })).rejects.toThrow("decode failed")
+  expect(await cache("retry", async () => refreshed)).toBe(refreshed)
 })
 
 describe("Round 13: util/lru-cache eviction contract", () => {

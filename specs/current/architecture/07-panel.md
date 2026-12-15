@@ -1010,14 +1010,21 @@ AttachmentStore's single image-rendition pipeline and namespace cache with the
 unchanged `screenshot-browser-thumbnail` profile. Raster display returns the
 verified original bytes and dimensions, including sources larger than 4096 pixels;
 filename suffixes do not select a rendition. Originals and metadata remain
-the canonical bytes; derived images are disposable representations. FilePart
-also owns composer thumbnail presentation, using the same image reader.
+the canonical bytes. Every request verifies the original before using a cached
+rendition. Generation consumes the bytes from that same read. The server keeps
+immutable WebP blobs in a process-local cache keyed by database namespace,
+canonical source URL and profile. Preview and thumbnail jobs share at most 16
+entries and 32 MiB of retained results. Concurrent requests reuse an active job.
+Failures and oversized results leave the cache after the job settles. Restarting
+the process discards its cache. FilePart also owns composer thumbnail presentation
+and uses the same image reader.
 Failures inside the shared image-generation pipeline return the named
 `AttachmentImageRenditionError` with HTTP 500, canonical source URL, the selected
 rendition profile and a stable explanation. An SVG `image-display` request selects
 `image-preview`, which is the profile reported by that error. The original native cause remains in server
 diagnostics; public data contains no native message or physical path. Generation
-includes sharp's own source reading and does not classify the input as corrupt.
+covers sharp processing of the verified bytes. Storage and integrity failures
+retain the attachment storage error contract.
 Failed history thumbnails show a named warning with a separate original
 download action. The warning opens the same preview diagnostic and retry
 popover used by the composer. Full media views keep inline error feedback.

@@ -2,7 +2,7 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
-import { LruCache } from "@/util/lru-cache"
+import { createPreparedImageCache } from "@/util/prepared-image-cache"
 import z from "zod"
 import {
   attachmentNameFromUrl,
@@ -1013,14 +1013,10 @@ export namespace Message {
     }
   }
 
-  const PREPARED_TOOL_IMAGE_CACHE_BYTES = 32 * 1024 * 1024
-  const MAX_PREPARED_TOOL_IMAGES = 16
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
-  const preparedToolImages = new LruCache<string, PreparedImages | Promise<PreparedImages>>(MAX_PREPARED_TOOL_IMAGES)
-
-  function preparedImageBytes(images: PreparedImages | Promise<PreparedImages>): number {
-    return Array.isArray(images) ? images.reduce((sum, image) => sum + image.bytes.length, 0) : 0
-  }
+  const preparedToolImages = createPreparedImageCache<PreparedImages>(
+    (images) => images.reduce((sum, image) => sum + image.bytes.length, 0),
+  )
 
   async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
@@ -1028,20 +1024,7 @@ export namespace Message {
     const input = { mime: attachment.mime, bytes: attachment.bytes, source: attachment.filename ?? attachment.safeReference }
     if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelToolImage(input)
     const key = JSON.stringify([attachment.safeReference, attachment.mime, attachment.filename])
-    const existing = preparedToolImages.get(key)
-    if (existing) return existing
-    const pending = prepareModelToolImage(input)
-    preparedToolImages.set(key, pending)
-    try {
-      const images = await pending
-      if (preparedToolImages.peek(key) === pending && preparedImageBytes(images) <= PREPARED_TOOL_IMAGE_CACHE_BYTES) {
-        preparedToolImages.set(key, images)
-        preparedToolImages.trimToWeight(PREPARED_TOOL_IMAGE_CACHE_BYTES, preparedImageBytes)
-      }
-      return images
-    } finally {
-      if (preparedToolImages.peek(key) === pending) preparedToolImages.delete(key)
-    }
+    return preparedToolImages(key, () => prepareModelToolImage(input))
   }
 
   function unwrapToolModelOutputArgs(args: unknown): unknown {
