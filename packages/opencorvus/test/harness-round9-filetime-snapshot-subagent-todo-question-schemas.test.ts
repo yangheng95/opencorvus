@@ -236,9 +236,21 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
           })
         }
 
+        const sibling = await Session.create({
+          kind: "assistant", parentID: parent.id, title: "Queued child", metadata: child.metadata,
+        })
+        const other = await Session.create({ kind: "assistant", title: "Other owner" })
+        const peer = await Session.create({
+          kind: "assistant", parentID: other.id, title: "Resumed child", metadata: child.metadata,
+        })
         const listed = SubagentRuntime.listManagedRuns(parent.id)
-        expect(listed).toHaveLength(1)
-        expect(listed[0]).toMatchObject({
+        expect(listed.map((run) => run.sessionID)).toEqual([sibling.id, child.id])
+        expect(SubagentRuntime.listManagedRuns(other.id).map((run) => run.sessionID)).toEqual([peer.id])
+        const waited = await SubagentRuntime.waitManagedRuns({
+          parentSessionID: parent.id, sessionIDs: [child.id, sibling.id, child.id], waitMs: 0,
+        })
+        expect(waited).toEqual({ allSettled: true, timedOut: false, snapshots: [listed[1], listed[0]] })
+        expect(listed[1]).toMatchObject({
           sessionID: child.id,
           parentSessionID: parent.id,
           status: "completed",

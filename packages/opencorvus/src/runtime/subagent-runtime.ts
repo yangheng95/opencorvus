@@ -802,7 +802,7 @@ export namespace SubagentRuntime {
     targetSessionIDs?: readonly string[],
   ): ManagedSubagentRunSnapshot[] {
     if (targetSessionIDs?.length === 0) return []
-    const activeProjectID = ProjectInstanceContext.tryUse()?.project.id
+    const activeProjectID = ProjectInstanceContext.use().project.id
     try {
       return Database.transaction((db) => {
         const startedAt = sql<number>`coalesce(${delegatedInput.time_created}, ${SessionTable.time_created})`
@@ -840,7 +840,9 @@ export namespace SubagentRuntime {
           )`))
           .where(and(
             eq(SessionTable.parent_id, parentSessionID),
-            activeProjectID ? eq(SessionTable.project_id, activeProjectID) : undefined,
+            // Siblings normally share a project. Prefer the selective parent or
+            // child key without relaxing project ownership or forcing an index.
+            sql`likely(${eq(SessionTable.project_id, activeProjectID)})`,
             targetSessionIDs ? inArray(SessionTable.id, [...targetSessionIDs]) : undefined,
             sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
             sql`NOT EXISTS (
