@@ -129,12 +129,16 @@ async function pruneUnreferencedBlobs(sessionID: string, records: readonly FileC
   }
 }
 
+// A large write has a known endpoint even when its bytes cannot be backed up.
+function afterImage(afterBytes: Uint8Array) {
+  return afterBytes.byteLength > MAX_SINGLE_FILE_BYTES ? { oversizedAfterHash: sha256(afterBytes) } : { afterBytes }
+}
+
 export type FileCheckpointChange = {
   filePath: string
   existedBefore: boolean
   beforeBytes?: Uint8Array
-  afterBytes?: Uint8Array
-}
+} & ({ afterBytes?: Uint8Array; oversizedAfterHash?: never } | { afterBytes?: never; oversizedAfterHash: string })
 
 interface CheckpointInput {
   sessionID: string
@@ -143,16 +147,19 @@ interface CheckpointInput {
   files: readonly FileCheckpointChange[]
 }
 
-async function recordFileCheckpoint(input: CheckpointInput): Promise<FileCheckpointRecord | undefined> {
+async function saveCheckpoint(input: CheckpointInput) {
   if (!input.sessionID || !input.messageID || input.files.length === 0) return undefined
   return withSessionWriteLock(input.sessionID, async () => {
     const existing = await readManifest(input.sessionID)
     const entries: FileCheckpointEntry[] = []
+    let incomplete = false
     for (const file of input.files) {
       const absPath = path.resolve(file.filePath)
       const beforeHash =
         file.existedBefore && file.beforeBytes ? await storeBlob(input.sessionID, file.beforeBytes) : undefined
-      const afterHash = file.afterBytes ? await storeBlob(input.sessionID, file.afterBytes) : undefined
+      const after = file.afterBytes ? afterImage(file.afterBytes) : file
+      const afterHash = after.afterBytes ? await storeBlob(input.sessionID, after.afterBytes) : after.oversizedAfterHash
+      if ((file.existedBefore && !beforeHash) || after.oversizedAfterHash) incomplete = true
       entries.push({
         filePath: absPath,
         existedBefore: file.existedBefore,
@@ -175,18 +182,20 @@ async function recordFileCheckpoint(input: CheckpointInput): Promise<FileCheckpo
     if (pruned) {
       await pruneUnreferencedBlobs(input.sessionID, bounded)
     }
-    return record
+    return { record, incomplete }
   })
+}
+
+async function recordFileCheckpoint(input: CheckpointInput) {
+  return (await saveCheckpoint(input))?.record
 }
 
 /** A checkpoint failure after a file commit must not turn the completed mutation into a retry. */
 async function recordCommitted(input: CheckpointInput, changedFiles = input.files.length): Promise<string | undefined> {
   if (changedFiles === 0) return
   try {
-    const saved = await recordFileCheckpoint(input)
-    if (!saved || saved.files.length !== changedFiles || saved.files.some((file, index) =>
-      (file.existedBefore && !file.beforeHash) || (input.files[index]!.afterBytes && !file.afterHash)
-    )) {
+    const saved = await saveCheckpoint(input)
+    if (!saved || saved.record.files.length !== changedFiles || saved.incomplete) {
       return "Rewind checkpoint incomplete. Some changed files could not be backed up."
     }
   } catch (error) {
@@ -332,6 +341,7 @@ async function clearSessionCheckpoints(sessionID: string): Promise<void> {
 export const FileCheckpoints = {
   MAX_CHECKPOINTS_PER_SESSION,
   MAX_SINGLE_FILE_BYTES,
+  afterImage,
   record: recordFileCheckpoint,
   recordCommitted,
   list: listSessionCheckpoints,

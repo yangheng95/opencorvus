@@ -354,12 +354,23 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
         const bytes = Buffer.alloc(FileCheckpoints.MAX_SINGLE_FILE_BYTES + 1, 0x5a)
         const source = await AttachmentStore.write(Instance.project.id, bytes, "application/octet-stream", "large.bin")
         const filePath = path.join(project.path, "large.bin")
+        const prior = Buffer.from("original")
+        const original = await AttachmentStore.write(Instance.project.id, prior, "application/octet-stream", "prior.bin")
+        await fs.writeFile(filePath, prior)
         const writer = await WriteTool.init()
-        const result = await writer.execute({ filePath, attachmentUrl: source.url }, toolContext(sessionID, ["write"]))
+        const result = await writer.execute(
+          { filePath, attachmentUrl: source.url, expectedAttachmentUrl: original.url },
+          toolContext(sessionID, ["write"]),
+        )
         expect(result.output).toBe("Wrote attachment file successfully.\n\nRewind checkpoint incomplete. Some changed files could not be backed up.")
         expect((await fs.readFile(filePath)).equals(bytes)).toBe(true)
         const saved = await FileCheckpoints.list(sessionID)
         expect((await FileCheckpoints.revert(sessionID, saved)).skippedFiles).toEqual([filePath])
+        await fs.unlink(filePath)
+        expect(await FileCheckpoints.revert(sessionID, await FileCheckpoints.list(sessionID))).toEqual({
+          revertedFiles: [], skippedFiles: [filePath],
+        })
+        await expect(fs.stat(filePath)).rejects.toMatchObject({ code: "ENOENT" })
       } finally {
         await FileCheckpoints.clearSession(sessionID)
       }

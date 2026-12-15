@@ -874,9 +874,7 @@ export async function applyManagedSubagent(input: {
             await fs.writeFile(op.targetAbs, afterBytes)
             FileTime.read(input.parentSessionID, op.targetAbs, afterBytes, input.messageID)
             appliedFiles.push(op.relPath)
-            if (afterBytes.byteLength <= FileCheckpoints.MAX_SINGLE_FILE_BYTES) {
-              checkpointFiles.push({ filePath: op.targetAbs, existedBefore, beforeBytes, afterBytes })
-            }
+            checkpointFiles.push({ filePath: op.targetAbs, existedBefore, beforeBytes, ...FileCheckpoints.afterImage(afterBytes) })
           }
         }
       }
