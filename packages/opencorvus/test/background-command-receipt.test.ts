@@ -116,6 +116,46 @@ async function writeRunning(directory: string) {
     "process.stdout.write('BACKGROUND_READY\\n'); setInterval(() => {}, 1000);\n")
 }
 
+test("concurrent persistent shell starts reserve session capacity until the worker is registered", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { sessionID } = await context()
+    const limit = PersistentShellRegistry.MAX_SHELLS_PER_SESSION
+    const ready = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    let held = 0
+    const open = (shellID: string, pause: boolean) => PersistentShellRegistry.execute({
+      sessionID, shellID, command: "echo ready", timeoutMs: 15_000, abort: new AbortController().signal,
+      spawnInput: {
+        shell: Shell.preferred(), cwd: project.path, env: process.env,
+        async spawn(options) {
+          const worker = await ProcessSupervisor.spawnHostShell(options)
+          if (pause) {
+            if (++held === limit) ready.resolve()
+            await release.promise
+          }
+          return worker
+        },
+      },
+    })
+    const starting = Array.from({ length: limit }, (_, index) => open("worker-" + index, true))
+    const all = Promise.all(starting)
+    void all.catch(ready.reject)
+    let overflow
+    try {
+      await ready.promise
+      overflow = await open("next", false).catch(error => error.message)
+    } finally {
+      release.resolve()
+    }
+    expect((await all).map(item => item.stdout.trim())).toEqual(Array(limit).fill("ready"))
+    expect(overflow).toBe(`Session ${sessionID} already has ${limit} active persistent shells; reset or close one before opening 'next'.`)
+    expect(await PersistentShellRegistry.stop(sessionID, "worker-0")).toBe("worker-0")
+    expect((await open("next", false)).exitCode).toBe(0)
+    expect(PersistentShellRegistry.list(sessionID)).toHaveLength(limit)
+  } })
+})
+
 test.each(["session", "registry"] as const)("retiring a %s settles a physical cold start and its waiting successor", async scope => {
   await using project = await memoryDirectory()
   await Instance.provide({ directory: project.path, fn: async () => {

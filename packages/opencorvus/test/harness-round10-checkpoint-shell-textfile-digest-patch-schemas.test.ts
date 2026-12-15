@@ -23,7 +23,7 @@ import { applyManagedSubagent, createSubagentWorktree, removeSubagentWorktree } 
 import { WebFetchTool } from "@/tool/webfetch"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
@@ -486,6 +486,25 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
       },
     })
   }, 20_000)
+
+  test("concurrent shell starts in different sessions reserve one registry slot each", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const limit = PersistentShellRegistry.MAX_TOTAL_SHELLS
+      const spawn = createFakePersistentShellSpawn([])
+      const start = (i: number) => PersistentShellRegistry.execute({
+        sessionID: "ses_cold_" + i, shellID: "shared", command: "echo ready",
+        timeoutMs: 5_000, abort: new AbortController().signal,
+        spawnInput: { shell: "/bin/bash", cwd: project.path, env: process.env, spawn },
+      }).then(result => result.exitCode, error => error.message)
+      const results = await Promise.all(Array.from({ length: limit + 1 }, (_, i) => start(i)))
+      expect(results).toEqual([...Array(limit).fill(0),
+        `Persistent shell registry already has ${limit} active shells across sessions; wait for one to finish or reset an existing shell before opening 'shared'.`,
+      ])
+      expect(await start(limit)).toBe(0)
+      expect(PersistentShellRegistry.list("ses_cold_" + limit)).toMatchObject([{ shellID: "shared", commandCount: 1 }])
+    } })
+  })
 
   test("R10-3: PersistentShellRegistry enforces global MAX_TOTAL_SHELLS cap, bounds >700KiB stdout via hysteresis, and stops the selected worker", async () => {
     await using project = await memoryProject("round10-persistent-shell-global-cap")

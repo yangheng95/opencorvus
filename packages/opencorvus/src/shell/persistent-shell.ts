@@ -133,6 +133,7 @@ interface PersistentShellRegistryState {
   keyQueues: Map<string, {
     sessionID: string
     permits: FifoPermitPool
+    starting: boolean
     controller: AbortController
     drained: ReturnType<typeof Promise.withResolvers<void>>
   }>
@@ -502,6 +503,7 @@ async function serializeKeyOperation<T>(
     queue = {
       sessionID: owner.sessionID,
       permits: new FifoPermitPool(1),
+      starting: false,
       controller: new AbortController(),
       drained: Promise.withResolvers<void>(),
     }
@@ -558,31 +560,50 @@ async function ensurePersistentShell(
   if (existing) await destroyShellEntry(s, existing, "replaced closed shell")
 
   signal.throwIfAborted()
-  const entries = [...s.byKey.values()].filter((entry) => entry.sessionID === sessionID)
-  if (entries.length >= MAX_SHELLS_PER_SESSION) {
-    const idleCandidate = entries.filter((entry) => !entry.busy).sort(evictionOrder)[0]
-    if (!idleCandidate) {
-      throw new Error(
-        `Session ${sessionID} already has ${MAX_SHELLS_PER_SESSION} active persistent shells; reset or close one before opening '${shellID}'.`,
-      )
-    }
-    await destroyShellEntry(s, idleCandidate, "session shell cap eviction")
+  const entries = [...s.byKey.values()]
+  const local = entries.filter((entry) => entry.sessionID === sessionID)
+  let total = entries.length
+  let owned = local.length
+  for (const [other, queue] of s.keyQueues) {
+    if (!queue.starting || s.byKey.has(other)) continue
+    total++
+    if (queue.sessionID === sessionID) owned++
   }
-
-  signal.throwIfAborted()
-  if (s.byKey.size >= MAX_TOTAL_SHELLS) {
-    const globalIdleCandidate = [...s.byKey.values()]
-      .filter((item) => !item.busy)
+  const sessionFull = owned >= MAX_SHELLS_PER_SESSION
+  let evict: ManagedPersistentShell | undefined
+  if (sessionFull || total >= MAX_TOTAL_SHELLS) {
+    evict = (sessionFull ? local : entries)
+      .filter((entry) => entry.closed || (!entry.busy && !s.keyQueues.has(entry.key)))
       .sort(evictionOrder)[0]
-    if (!globalIdleCandidate) {
+    if (!evict) {
       throw new Error(
-        `Persistent shell registry already has ${MAX_TOTAL_SHELLS} active shells across sessions; wait for one to finish or reset an existing shell before opening '${shellID}'.`,
+        sessionFull
+          ? `Session ${sessionID} already has ${MAX_SHELLS_PER_SESSION} active persistent shells; reset or close one before opening '${shellID}'.`
+          : `Persistent shell registry already has ${MAX_TOTAL_SHELLS} active shells across sessions; wait for one to finish or reset an existing shell before opening '${shellID}'.`,
       )
     }
-    await destroyShellEntry(s, globalIdleCandidate, "global shell cap eviction")
   }
 
-  signal.throwIfAborted()
+  // Reserve before either physical cleanup or startup yields to another key.
+  const queue = s.keyQueues.get(key)!
+  queue.starting = true
+  try {
+    if (evict) await destroyShellEntry(s, evict, sessionFull ? "session shell cap eviction" : "global shell cap eviction")
+    signal.throwIfAborted()
+    return await startPersistentShell(s, sessionID, shellID, spawnInput, signal)
+  } finally {
+    queue.starting = false
+  }
+}
+
+async function startPersistentShell(
+  s: PersistentShellRegistryState,
+  sessionID: string,
+  shellID: string,
+  spawnInput: PersistentShellSpawnInput,
+  signal: AbortSignal,
+): Promise<ManagedPersistentShell> {
+  const key = shellKey(sessionID, shellID)
   const flavor = detectPersistentShellFlavor(spawnInput.shell)
   const rawWorker =
     flavor === "powershell" ? buildPersistentPowerShellWorkerScript() : buildPersistentPosixWorkerScript()
