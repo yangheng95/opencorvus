@@ -40,10 +40,6 @@ export namespace ConfigPaths {
     return canonical
   }
 
-  function boundary(directory: string, worktree: string) {
-    return worktree
-  }
-
   export function projectFile(directory: string) {
     return path.join(directory, ".opencorvus", CANONICAL_FILE_NAME)
   }
@@ -65,22 +61,22 @@ export namespace ConfigPaths {
     return canonical
   }
 
-  export async function directories(directory: string, worktree: string) {
-    const projectDirectories = !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG
+  export function discovery() {
+    return { project: !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG, extra: Flag.OPENCORVUS_CONFIG_DIR }
+  }
+
+  export async function directories(directory: string, worktree: string, sources: ReturnType<typeof discovery>) {
+    const projectDirectories = sources.project
       ? await Array.fromAsync(
           Filesystem.up({
             targets: [".opencorvus"],
             start: directory,
-            stop: boundary(directory, worktree),
+            stop: worktree,
           }),
         )
       : []
 
-    return [
-      Global.Path.config,
-      ...projectDirectories.toReversed(),
-      ...(Flag.OPENCORVUS_CONFIG_DIR ? [Flag.OPENCORVUS_CONFIG_DIR] : []),
-    ]
+    return [Global.Path.config, ...projectDirectories.toReversed(), ...(sources.extra ? [sources.extra] : [])]
   }
 
   export function fileInDirectory(dir: string, name: string) {

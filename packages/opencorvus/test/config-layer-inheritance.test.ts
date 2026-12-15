@@ -19,7 +19,7 @@ import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { SkillManager } from "@/skill/manager"
 import { removeProvider } from "@/provider/removal"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const globalFile = path.join(Global.Path.config, ConfigPaths.CANONICAL_FILE_NAME)
 const baseline = {
@@ -33,18 +33,21 @@ const baseline = {
     profiles: { public: { label: "Public", command: "powershell", args: ["-NoProfile"], env: { MODE: "public" } } },
   },
 }
-const priorInline = process.env.OPENCORVUS_CONFIG_CONTENT
-const priorConfigDir = process.env.OPENCORVUS_CONFIG_DIR
+const originalEnvironment = {
+  OPENCORVUS_CONFIG_CONTENT: process.env.OPENCORVUS_CONFIG_CONTENT,
+  OPENCORVUS_CONFIG_DIR: process.env.OPENCORVUS_CONFIG_DIR,
+  OPENCORVUS_DISABLE_PROJECT_CONFIG: process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG,
+}
 beforeEach(async () => {
   await fs.mkdir(Global.Path.config, { recursive: true })
   await fs.writeFile(globalFile, JSON.stringify(baseline))
   Config.global.reset()
 })
 afterEach(async () => {
-  if (priorInline === undefined) delete process.env.OPENCORVUS_CONFIG_CONTENT
-  else process.env.OPENCORVUS_CONFIG_CONTENT = priorInline
-  if (priorConfigDir === undefined) delete process.env.OPENCORVUS_CONFIG_DIR
-  else process.env.OPENCORVUS_CONFIG_DIR = priorConfigDir
+  for (const [key, value] of Object.entries(originalEnvironment)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
   await Instance.disposeAll()
   await resetMemoryDatabase()
   await fs.rm(globalFile, { force: true })
@@ -124,22 +127,68 @@ describe.serial("declared configuration layers and effective defaults", () => {
     } })
   }, 30_000)
 
+  test("live project reads follow discovery and explicit configuration directory changes", async () => {
+    await using project = await memoryDirectory()
+    await fs.writeFile(globalFile, JSON.stringify({ ...baseline, username: "global" }))
+    await source(project.path, { username: "project", permission_mode: "full_access" })
+    const extra = path.join(project.path, "extra")
+    await fs.mkdir(extra)
+    await fs.writeFile(path.join(extra, ConfigPaths.CANONICAL_FILE_NAME), JSON.stringify({ username: "explicit" }))
+    process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "0"
+    await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+      const read = async () => {
+        const current = await Config.get()
+        return [current.username, current.permission_mode]
+      }
+      const values = [await read()]
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
+      values.push(await read())
+      expect((await Config.getProject()).username).toBe("project")
+      const disabled = await Config.snapshotForProject(project.path)
+      expect([disabled.username, disabled.permission_mode]).toEqual(["global", "ask"])
+      process.env.OPENCORVUS_CONFIG_DIR = extra
+      expect(await Config.directories()).toEqual([Global.Path.config, extra])
+      values.push(await read())
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "0"
+      values.push(await read())
+      delete process.env.OPENCORVUS_CONFIG_DIR
+      values.push(await read())
+      expect(values).toEqual([
+        ["project", "full_access"],
+        ["global", "ask"],
+        ["explicit", "ask"],
+        ["explicit", "full_access"],
+        ["project", "full_access"],
+      ])
+    } })
+  })
+
+  test("project discovery changed during a load is reflected in its first published value", async () => {
+    await using project = await memoryDirectory()
+    const file = await source(project.path, { permission_mode: "full_access" })
+    const priorHook = Config.TestHooks.afterSourceSnapshotParsed
+    try {
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "0"
+      Config.TestHooks.afterSourceSnapshotParsed = async input => {
+        if (input.path === file) process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
+      }
+      const config = await Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.get() })
+      expect(config.permission_mode).toBe("ask")
+    } finally {
+      Config.TestHooks.afterSourceSnapshotParsed = priorHook
+    }
+  })
+
   test("management reads keep the authored connection when runtime project settings are disabled", async () => {
     await using project = await memoryProject()
     const reports = { type: "local" as const, command: ["reports"], enabled: false }
     const shared = { type: "local" as const, command: ["shared"], enabled: false }
     await source(project.path, { mcp: { reports } })
-    const previous = process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG
-    try {
-      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
-      const owned = await Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.getProject() })
-      expect(owned.mcp).toEqual({ reports })
-      const runtime = await Config.snapshotForProject(project.path, { mcp: { shared } })
-      expect(runtime.mcp).toEqual({ shared })
-    } finally {
-      if (previous === undefined) delete process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG
-      else process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = previous
-    }
+    process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
+    const owned = await Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.getProject() })
+    expect(owned.mcp).toEqual({ reports })
+    const runtime = await Config.snapshotForProject(project.path, { mcp: { shared } })
+    expect(runtime.mcp).toEqual({ shared })
   })
 
   test("same-name external MCP commands survive an unrelated project edit", async () => {

@@ -380,7 +380,8 @@ export namespace Config {
     }
     const directory = options.directory ?? ProjectInstanceContext.use().directory
     const worktree = options.worktree ?? ProjectInstanceContext.use().worktree
-    const canonicalProjectFile = !Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG
+    const discovery = ConfigPaths.discovery()
+    const canonicalProjectFile = discovery.project
       ? await ConfigPaths.assertCanonicalProject(directory, worktree)
       : undefined
     const auth = await Auth.all()
@@ -473,11 +474,11 @@ export namespace Config {
       ...(result.experimental ?? {}),
     }
 
-    const directories = await ConfigPaths.directories(directory, worktree)
+    const directories = await ConfigPaths.directories(directory, worktree, discovery)
 
     // .opencorvus directory config overrides (project and global) config sources.
-    if (Flag.OPENCORVUS_CONFIG_DIR) {
-      log.debug("loading config from OPENCORVUS_CONFIG_DIR", { path: Flag.OPENCORVUS_CONFIG_DIR })
+    if (discovery.extra) {
+      log.debug("loading config from OPENCORVUS_CONFIG_DIR", { path: discovery.extra })
     }
 
     type DependencyOutcome = { ok: true } | { ok: false; error: unknown }
@@ -488,7 +489,7 @@ export namespace Config {
       const isExactProjectConfigDir =
         canonicalProjectFile !== undefined &&
         Filesystem.resolve(dir) === Filesystem.resolve(path.dirname(canonicalProjectFile))
-      const isNonProjectConfigDir = dir === Flag.OPENCORVUS_CONFIG_DIR || dir === Global.Path.config
+      const isNonProjectConfigDir = dir === discovery.extra || dir === Global.Path.config
       // The global file was already merged before the custom-file layer.
       // Keep its directory for resources without promoting its values again.
       const isGlobalConfigDir =
@@ -586,17 +587,21 @@ export namespace Config {
     return {
       config: result,
       projectSource,
+      discovery,
       directories,
       deps,
       sourceRevisions: [...sourceRevisions.values()].sort((left, right) => left.path.localeCompare(right.path)),
     }
   }
 
+  async function projectSourcesAreCurrent(state: LoadedState): Promise<boolean> {
+    return isDeepStrictEqual(state.discovery, ConfigPaths.discovery()) && sourceRevisionsAreCurrent(state.sourceRevisions)
+  }
+
   async function loadState(options: LoadStateOptions = {}): Promise<LoadedState> {
     while (true) {
       const loaded = await SkillReadDiagnostics.phase("config.load", () => loadStateOnce(options))
-      if (await SkillReadDiagnostics.phase("config.verify", () => sourceRevisionsAreCurrent(loaded.sourceRevisions)))
-        return loaded
+      if (await SkillReadDiagnostics.phase("config.verify", () => projectSourcesAreCurrent(loaded))) return loaded
     }
   }
 
@@ -617,22 +622,11 @@ export namespace Config {
     await stateSource.resetAll()
   }
 
-  export const state = Object.assign(
-    () =>
-      withConfigGenerationRead(async () => {
-        await using _lifecycleOwner = await Lock.read("config-peer-state-lifecycle")
-        return SkillReadDiagnostics.readState("config", stateSource)
-      }),
-    {
-      async reset() {
-        await resetProjectState()
-      },
-      async resetAll() {
-        await resetAllProjectStates()
-      },
-      inspectAll: () => stateSource.inspectAll(),
-    },
-  )
+  export const state = Object.assign(currentProjectState, {
+    reset: resetProjectState,
+    resetAll: resetAllProjectStates,
+    inspectAll: stateSource.inspectAll,
+  })
 
   export async function waitForDependencies() {
     const deps = await state().then((x) => x.deps)
@@ -2420,7 +2414,7 @@ export namespace Config {
     await TestHooks.afterProjectConfigAdmission?.({ directory })
     const cached = await SkillReadDiagnostics.readState("config", stateSource)
     ensurePeerConvergenceMonitor()
-    if (await sourceRevisionsAreCurrent(cached.sourceRevisions)) {
+    if (await projectSourcesAreCurrent(cached)) {
       loadedProjectConfigs.add(Filesystem.resolve(directory))
       queueCurrentConfigAfterPending(directory, cached.config)
       schedulePendingPeerTransition(directory)
@@ -2428,7 +2422,7 @@ export namespace Config {
     }
     await using _owner = await Lock.write(`config-source-cache:${Filesystem.normalizePath(directory)}`)
     const owned = await SkillReadDiagnostics.readState("config", stateSource)
-    if (await sourceRevisionsAreCurrent(owned.sourceRevisions)) {
+    if (await projectSourcesAreCurrent(owned)) {
       loadedProjectConfigs.add(Filesystem.resolve(directory))
       queueCurrentConfigAfterPending(directory, owned.config)
       schedulePendingPeerTransition(directory)
