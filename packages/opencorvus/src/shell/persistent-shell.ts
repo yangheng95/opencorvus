@@ -107,7 +107,7 @@ interface ManagedPersistentShell {
   busy: boolean
   closed: boolean
   lastExitCode: number | null
-  lastCommand: string
+  lastCommand: { text: string; startedAt: number }
   readonly output: ProcessOutput
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
@@ -269,13 +269,13 @@ function toShellProcessSnapshot(entry: ManagedPersistentShell): BackgroundProces
     id: `shell:${entry.shellID}`,
     sessionID: entry.sessionID,
     pid: entry.supervisor.pid ?? null,
-    command: entry.lastCommand || entry.shell,
+    command: entry.lastCommand.text,
     description: `persistent shell ${entry.shellID}`,
     cwd: entry.cwd,
     tty: false,
     status: entry.closed ? "stopped" : entry.busy ? "running" : "exited",
     exitCode: entry.busy ? null : entry.lastExitCode,
-    startedAt: entry.createdAt,
+    startedAt: entry.lastCommand.startedAt,
     endedAt: entry.busy ? null : entry.lastUsedAt,
     outputBytes: entry.output.outputBytes,
     retainedBytes: entry.output.retainedBytes,
@@ -511,7 +511,7 @@ async function startPersistentShell(
     busy: false,
     closed: false,
     lastExitCode: null,
-    lastCommand: "",
+    lastCommand: { text: spawnInput.shell, startedAt: now },
     output: new ProcessOutput(),
   }
 
@@ -577,7 +577,7 @@ function startFrameOnEntry(
 
   entry.busy = true
   entry.lastUsedAt = Date.now()
-  entry.lastCommand = input.command
+  entry.lastCommand = { text: input.command, startedAt: entry.lastUsedAt }
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
     entry.idleTimer = undefined
@@ -1062,7 +1062,8 @@ async function writeInput(input: {
   if (!entry) return undefined
   if (entry.busy) {
     throw new Error(
-      `Persistent shell 'shell:${entry.shellID}' is currently executing an active command frame (command stdin is isolated from the persistent control pipe). Call process(action='output', process_id='shell:${entry.shellID}', wait_ms=15000) to wait for completion, or action='stop' to reset it.`,
+      `Persistent shell 'shell:${entry.shellID}' is busy. Input starts a new command only when the shell is idle. ` +
+        `To wait for new output, call process(action='output', process_id='shell:${entry.shellID}', cursor=${entry.output.end}, wait_ms=15000).`,
     )
   }
   const s = registryState()

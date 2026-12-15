@@ -94,7 +94,7 @@ const ProcessParams = z.discriminatedUnion("action", [
     .object({
       action: z.literal("input"),
       process_id: z.union([z.string().min(1), z.number().int().positive()]),
-      input: z.string().describe("UTF-8 stdin (include '\\n')"),
+      input: z.string().describe("Process stdin (include '\\n') or a new command for an idle persistent shell"),
       eof: z.boolean().optional(),
       wait_ms: waitMs,
       max_chars: maxChars,
@@ -110,7 +110,7 @@ const ProcessParams = z.discriminatedUnion("action", [
 
 export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata>("process", {
   description:
-    "List, stream output from, send stdin to, or stop session background processes (`bash(background: true)`) and persistent shells (`shell:<shell_id>`).",
+    "List, read output, send input or stop a session background process or persistent shell (`shell:<shell_id>`).",
   parameters: ProcessParams,
   repeatCallPolicy({ sessionID, toolName, args }) {
     if (args && typeof args === "object" && "action" in args && args.action === "input") {
@@ -188,30 +188,33 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
       const elapsedMs = Math.max(0, (snapshot.endedAt ?? Date.now()) - snapshot.startedAt)
       const input = params.action === "input"
+      const running = snapshot.status === "running"
+      const shellState = running ? "busy" : snapshot.canAcceptInput ? "idle" : "closed"
       const header = [
         `process_id: ${snapshot.id}`,
         `pid: ${snapshot.pid ?? "unknown"}`,
         `tty: ${snapshot.tty}`,
-        `status: ${snapshot.status}`,
+        background ? `status: ${snapshot.status}` : `shell_state: ${shellState} | command_status: ${snapshot.status}`,
         `exit_code: ${exitLabel(snapshot)}`,
-        ...(input ? [`stdin_open: ${snapshot.canAcceptInput}`] : []),
+        ...(input && background ? [`stdin_open: ${snapshot.canAcceptInput}`] : []),
         `next_cursor: ${metadata.nextCursor}`,
         `has_more: ${metadata.hasMore}`,
         `elapsed_ms: ${elapsedMs}`,
         ...(metadata.truncated ? ["note: earlier output rolled out of ring buffer"] : []),
       ].join(" | ")
-      const running = snapshot.status === "running"
-      const emptyNote = running
-        ? `(${input ? "stdin written, " : ""}no new output yet. To wait, use action="output" with ` +
+      let body = output ? redactInlinePayloads(output) : "(no new output)"
+      if (!output && running) {
+        const sent = input ? (background ? "stdin written, " : "command started, ") : ""
+        body = `(${sent}no new output yet. To wait, use action="output" with ` +
           `process_id=${JSON.stringify(snapshot.id)}, cursor=${metadata.nextCursor} and wait_ms=${PROCESS_WAIT_MAX_MS}.)`
-        : input
-          ? "(stdin written; process settled with no additional output)"
-          : "(no new output)"
-      const safeOutput = output ? redactInlinePayloads(output) : ""
+      } else if (!output && input) {
+        if (background) body = "(stdin written; process settled with no additional output)"
+        else body = snapshot.canAcceptInput ? "(command completed with no output)" : "(shell closed with no additional output)"
+      }
       return {
         title: `${input ? "Input" : "Output"} ${snapshot.id}`,
-        output: `${header}\n\n${safeOutput || emptyNote}`,
-        metadata: { ...metadata, pageChars: safeOutput.length },
+        output: `${header}\n\n${body}`,
+        metadata: { ...metadata, pageChars: output ? body.length : 0 },
       }
     }
 

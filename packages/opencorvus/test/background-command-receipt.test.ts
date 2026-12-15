@@ -248,6 +248,9 @@ test("cancelling a queued shell input preserves its predecessor and the same wor
     expect(yielded.metadata).toMatchObject({ background: true, process_id: "shell:" + shellID, pid: worker!.pid })
     expect(yielded.output).toContain(`continues running in persistent shell (pid=${worker!.pid}, next_cursor=`)
     try {
+      const active = await proc.execute({ action: "output", process_id: "shell:" + shellID }, ctx)
+      await expect(proc.execute({ action: "input", process_id: "shell:" + shellID, input: "echo busy" }, ctx))
+        .rejects.toThrow(`process_id='shell:${shellID}', cursor=${active.metadata.nextCursor}, wait_ms=15000`)
       const expired = await bash.execute({ ...run("echo expired"), timeout: 100 }, ctx).catch(error => error)
       expect(expired).toMatchObject({ name: "TimeoutError" })
       expect(PersistentShellRegistry.find(ctx.sessionID, shellID)).toMatchObject({ pid: worker!.pid, busy: true })
@@ -285,8 +288,12 @@ test("persistent input keeps each queued command and the last page on the origin
     const body = (text: string) => text.slice(text.indexOf("\n\n") + 2)
     expect((body(first.output) + body(tail.output)).trimEnd()).toBe(payload)
     expect(tail.metadata).toMatchObject({ hasMore: false, snapshot: { status: "stopped" } })
+    expect(tail.output).toContain("shell_state: closed | command_status: stopped")
 
     await open()
+    const silent = await proc.execute({ action: "input", process_id, input: "cd .", wait_ms: 10_000 }, ctx)
+    expect(silent.metadata.snapshot).toMatchObject({ command: "cd .", status: "exited", exitCode: 0, canAcceptInput: true })
+    expect(body(silent.output)).toBe("(command completed with no output)")
     const queued = await Promise.all(["first", "second"].map(data => PersistentShellRegistry.writeInput({
       sessionID: ctx.sessionID, shellID, data: "echo " + data, waitMs: 10_000,
     })))
@@ -304,6 +311,7 @@ test("persistent input keeps each queued command and the last page on the origin
       action: "input", process_id, input: delay + "; echo delivered", eof: true, wait_ms: 50,
     }, ctx)
     expect(pending.metadata.snapshot?.status).toBe("running")
+    expect(pending.output).toContain("shell_state: busy | command_status: running")
     const deadline = performance.now() + 10_000
     let completed = pending
     let received = ""
@@ -580,8 +588,8 @@ test("a skipped live list delivers usable output polling instructions to the nex
 test("reopened process lists recover active jobs and shells after their launch messages leave the window", async () => {
   await using project = await memoryDirectory()
   await writeRunning(project.path)
-  await withProcessProvider(project.path, async (_provider, calls) => {
-    const { sessionID, job } = await Instance.provide({ directory: project.path, fn: async () => {
+  await withProcessProvider(project.path, async (provider, calls) => {
+    const { sessionID, job, invokedAt, endedAt } = await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const ctx = await context()
       const bash = await BashTool.init()
@@ -606,6 +614,7 @@ test("reopened process lists recover active jobs and shells after their launch m
       }
       const before = PersistentShellRegistry.find(ctx.sessionID, "idle")!
       await fs.mkdir(path.join(project.path, "silent"))
+      const invokedAt = Date.now()
       const changed = await bash.execute({ command: "cd silent", shell_id: "idle", description: "Move without output" }, ctx)
       expect(changed.metadata).toMatchObject({ exit: 0, output_bytes: 0 })
       const after = PersistentShellRegistry.find(ctx.sessionID, "idle")!
@@ -623,7 +632,7 @@ test("reopened process lists recover active jobs and shells after their launch m
       await SessionHarnessDriver.open(ctx.sessionID).submit({
         type: "user_turn", text: "Report the job before and after stopping it", agent: "coding", model: processModel, wait: true,
       })
-      return { sessionID: ctx.sessionID, job }
+      return { sessionID: ctx.sessionID, job, invokedAt, endedAt: after.lastUsedAt }
     } })
     await Instance.disposeAll()
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -631,6 +640,16 @@ test("reopened process lists recover active jobs and shells after their launch m
       const window = (...ids: string[]) => history.filter(message => message.parts.some(part =>
         part.type === "tool" && part.tool === "process" && ids.includes(part.callID),
       ))
+      const idle = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "idle")
+      if (idle?.type !== "tool" || idle.state.status !== "completed") throw new Error("Expected a completed shell read")
+      const snapshot = idle.state.metadata.snapshot as { startedAt: number; endedAt: number }
+      expect(snapshot).toMatchObject({ command: "cd silent", endedAt, exitCode: 0, canAcceptInput: true })
+      expect(snapshot.startedAt).toBeGreaterThanOrEqual(invokedAt)
+      expect(snapshot.startedAt).toBeLessThanOrEqual(endedAt)
+      expect(idle.state.output).toContain("shell_state: idle | command_status: exited | exit_code: 0")
+      expect(idle.state.output).toContain(`elapsed_ms: ${endedAt - snapshot.startedAt}`)
+      const next = provider.promptRequests()[2]!.body as { messages: { role: string; content: string }[] }
+      expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(idle.state.output)
       const lists = window("before", "after")
       expect(lists.map(message => message.parts.find(part => part.type === "tool"))).toMatchObject(
         ["running", "stopped"].map(status => ({
