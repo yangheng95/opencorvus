@@ -1044,6 +1044,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   并返回同一filediff比较合同；等待锁后取消的调用先返回真实AbortError。FileTime读取记录与
   锁键复用Filesystem.normalizeForCompare及normalizePath，Windows大小写别名共享同一身份，
   不修改用户实际文件名。该锁仍按当前Project Instance隔离，不声明约束外部文件写入器。
+  FileTime 在项目实例内按最近使用顺序保留至多 256 个会话，每个会话至多 2048 个文件。
+  有消息归属的观察随版本保存其消息标识。与消息同时截取文件观察，在同目录分叉提交后
+  按新标识登记。完整分叉继承当时的观察，旁聊、只含已完成轮次及带消息边界的分叉
+  只继承实际复制消息所对应的版本。若该版本已被覆盖或淘汰，全文写入须先重新读取。
   FileTime只保存各Session实际读取/提交的完整字节revision，不再记录wall-clock读时间或
   采用mtime容差。ReadTool、Task codebase成功读取与本地二进制上下文捕获登记它们实际
   返回/发布的同一个Buffer；范围错误和捕获失败不登记。write/edit通过当前Task/host

@@ -15,6 +15,11 @@ export class LruCache<K, V> {
     return this.values.size
   }
 
+  /** Oldest first, without promoting the entries being copied. */
+  entries() {
+    return this.values.entries()
+  }
+
   peek(key: K): V | undefined {
     return this.values.get(key)
   }

@@ -223,6 +223,45 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
     })
   }, 30_000)
 
+  test("file reads follow the exact message boundary across consecutive session forks", async () => {
+    await using project = await memoryProject("fork-observed-message")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Bounded reads" })
+      const reader = await ReadTool.init(), writer = await WriteTool.init()
+      const observe = async (name: string, created: number) => {
+        const message = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: parent.id, role: "user", author: "user",
+          agent: "coding", model: { providerID: "test", modelID: "copy" }, time: { created },
+        })
+        const filePath = path.join(project.path, name)
+        await fs.writeFile(filePath, name)
+        await reader.execute({ filePath }, await makeToolCtx(parent.id, ["read"], message.id))
+        return { id: message.id, filePath, revision: FileTime.get(parent.id, filePath) }
+      }
+      const first = await observe("first.txt", 1)
+      const last = await observe("last.txt", 2)
+      const before = await Session.fork({ sessionID: parent.id, messageID: last.id })
+      const through = await Session.fork({ sessionID: parent.id, throughMessageID: first.id })
+      const [copied] = await Session.messages({ sessionID: through.id })
+      const nested = await Session.fork({ sessionID: through.id, throughMessageID: copied!.info.id })
+      for (const child of [before, through, nested]) {
+        expect(FileTime.get(child.id, first.filePath)).toBe(first.revision)
+        const ctx = await makeToolCtx(child.id, ["write"])
+        await expect(writer.execute({ filePath: last.filePath, content: "replace" }, ctx)).rejects.toThrow("You must read file")
+      }
+      const settled = await Session.fork({ sessionID: parent.id, settledOnly: true })
+      const side = await Session.fork({ sessionID: parent.id, purpose: "side-chat" })
+      for (const child of [settled, side]) {
+        const ctx = await makeToolCtx(child.id, ["write"])
+        await expect(writer.execute({ filePath: first.filePath, content: "replace" }, ctx)).rejects.toThrow("You must read file")
+      }
+      const ctx = await makeToolCtx(nested.id, ["write"])
+      await writer.execute({ filePath: first.filePath, content: "allowed" }, ctx)
+      expect(await fs.readFile(first.filePath, "utf8")).toBe("allowed")
+      expect(await fs.readFile(last.filePath, "utf8")).toBe("last.txt")
+    } })
+  }, 30_000)
+
   test("P0-3: historical latched micro-compaction receipts project deterministically while unlatched history remains untouched for append-only KV cache stability", async () => {
     await using project = await memoryProject("p0-3-append-only-kv-stability")
     await Instance.provide({

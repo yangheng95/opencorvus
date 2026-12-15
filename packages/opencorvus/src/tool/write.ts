@@ -151,7 +151,7 @@ export const WriteTool = Tool.define("write", {
         } catch (writeError) {
           if (exists) {
             await files.writeFile(filepath, beforeBytes).catch(() => undefined)
-            FileTime.read(ctx.sessionID, filepath, beforeBytes)
+            FileTime.read(ctx.sessionID, filepath, beforeBytes, ctx.messageID)
           } else {
             await files.rm(filepath).catch(() => undefined)
           }
@@ -170,7 +170,7 @@ export const WriteTool = Tool.define("write", {
         file: filepath,
         event: exists ? "change" : "add",
       })
-      FileTime.read(ctx.sessionID, filepath, committedBytes)
+      FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
       await FileCheckpoints.record({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,

@@ -43,25 +43,65 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
       directory: project.path,
       fn: async () => {
         const hotSession = "ses_r9_hot"
-        FileTime.read(hotSession, target, bytes)
-        expect(FileTime.get(hotSession, target)).toBeDefined()
+        const revision = FileTime.read(hotSession, target, bytes)
+        expect(FileTime.get(hotSession, target)).toBe(revision)
 
         for (let i = 0; i < 300; i += 1) {
           FileTime.read(`ses_r9_ephemeral_${i}`, target, bytes)
           if (i % 100 === 0) {
-            expect(FileTime.get(hotSession, target)).toBeDefined()
+            FileTime.assert(hotSession, target, bytes)
           }
         }
-        // Hot session survived >256 ephemeral siblings due to true LRU refresh.
-        expect(FileTime.assert(hotSession, target, bytes)).toBeUndefined()
-        expect(FileTime.state().read.size).toBeLessThanOrEqual(FileTime.MAX_FILE_TIME_SESSIONS)
-
-        // clearSession immediately removes the tracked session.
+        expect(FileTime.get(hotSession, target)).toBe(revision)
+        expect(FileTime.state().read.size).toBe(FileTime.MAX_FILE_TIME_SESSIONS)
         FileTime.clearSession(hotSession)
-        expect(FileTime.get(hotSession, target)).toBeUndefined()
+        expect(FileTime.state().read.size).toBe(FileTime.MAX_FILE_TIME_SESSIONS - 1)
+        expect(() => FileTime.assert(hotSession, target, bytes)).toThrow("You must read file")
       },
     })
   })
+
+  test("file revision checks promote active files before per-session eviction", async () => {
+    await using project = await memoryProject("filetime-file-bound")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const owner = Identifier.ascending("session")
+      const bytes = Buffer.from("local revision")
+      const target = (n: number) => path.join(project.path, `entry-${n}.txt`)
+      const active = FileTime.read(owner, target(0), bytes)
+      for (let n = 1; n < FileTime.MAX_FILES_PER_SESSION; n++) FileTime.read(owner, target(n), bytes)
+      FileTime.assertUnmodifiedIfObserved(owner, target(0), bytes)
+      const last = FileTime.read(owner, target(FileTime.MAX_FILES_PER_SESSION), bytes)
+      expect(FileTime.state().read.get(owner)?.size).toBe(FileTime.MAX_FILES_PER_SESSION)
+      expect(FileTime.get(owner, target(0))).toBe(active)
+      expect(FileTime.get(owner, target(FileTime.MAX_FILES_PER_SESSION))).toBe(last)
+      expect(() => FileTime.assert(owner, target(1), bytes)).toThrow("You must read file")
+    } })
+  }, 30_000)
+
+  test("forking the oldest session preserves the observation budget and independent revisions", async () => {
+    await using project = await memoryProject("filetime-fork-bound")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "Read versions" })
+      const file = path.join(project.path, "notes.txt")
+      const bytes = Buffer.from("revision one")
+      await fs.writeFile(file, bytes)
+      const revision = FileTime.read(source.id, file, bytes)
+      for (let index = 1; index < FileTime.MAX_FILE_TIME_SESSIONS; index++) {
+        FileTime.read(`ses_old_${index}`, file, bytes)
+      }
+      const children = []
+      for (let index = 0; index < 3; index++) children.push(await Session.fork({ sessionID: source.id }))
+      expect(FileTime.state().read.size).toBe(FileTime.MAX_FILE_TIME_SESSIONS)
+      expect(children.map((child) => FileTime.get(child.id, file))).toEqual([revision, revision, revision])
+      const next = Buffer.from("revision two")
+      await fs.writeFile(file, next)
+      const changed = FileTime.read(children[0]!.id, file, next)
+      expect(FileTime.get(children[0]!.id, file)).toBe(changed)
+      expect(FileTime.get(source.id, file)).toBe(revision)
+      expect(() => FileTime.assert("ses_old_1", file, bytes)).toThrow("You must read file")
+      expect(FileTime.get("ses_old_4", file)).toBe(revision)
+    } })
+  }, 30_000)
 
   test("R9-2: Process.readBytes enforces maxBytes and Snapshot handles binary blobs + repeated atomic exclude sync", async () => {
     // 1. Process.readBytes enforces maxBytes bound while streaming chunks.

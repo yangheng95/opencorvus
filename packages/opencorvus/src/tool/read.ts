@@ -70,10 +70,11 @@ async function readObservedTextPage(input: {
   column?: number
   limit: number
   maxBytes?: number
-}): Promise<{ page: TextFilePage; revision: string }> {
+}): Promise<{ page: TextFilePage; key: string; revision: string }> {
   const { ctx, files, filepath, streamText, original, ...window } = input
   const verifier = original && AttachmentStore.createContentVerifier(original)
-  const hasher = createContentRevisionHasher(FileTime.revisionKey(filepath))
+  const key = FileTime.revisionKey(filepath)
+  const hasher = createContentRevisionHasher(key)
   function observe(chunk: Uint8Array) {
     hasher.update(chunk)
     verifier?.update(chunk)
@@ -88,7 +89,7 @@ async function readObservedTextPage(input: {
     page = readTextFilePageContent(bytes, window, filepath, original?.mime)
   }
   verifier?.finish()
-  return { page, revision: hasher.digest() }
+  return { page, key, revision: hasher.digest() }
 }
 
 /**
@@ -365,7 +366,7 @@ export const ReadTool = Tool.define("read", {
       entries.forEach(checkImageRegion)
       const fsAdapter = executionFiles(ctx)
       const sections: string[] = []
-      const observations: { filepath: string; revision: string }[] = []
+      const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
       const previewParts: string[] = []
       const sources: ReturnType<typeof fileSource>[] = []
@@ -436,7 +437,7 @@ export const ReadTool = Tool.define("read", {
           }))
           continue
         }
-        const { page, revision } = await readObservedTextPage({
+        const { page, key, revision } = await readObservedTextPage({
           ctx,
           files: entryFiles,
           filepath,
@@ -458,7 +459,7 @@ export const ReadTool = Tool.define("read", {
         sections.push(block)
         const snippet = redactInlinePayloads(page.raw.slice(0, 5).join("\n"))
         previewParts.push(`${entryTitle} (${page.lines}/${page.totalLines} lines)`)
-        observations.push({ filepath, revision })
+        observations.push({ key, revision })
         sources.push(
           fileSource({
             path: filepath,
@@ -487,7 +488,7 @@ export const ReadTool = Tool.define("read", {
         : { readType: "text", offset: 1, lines: totalReadLines, totalLines: totalSourceLines })
       // A later hard failure discards the whole batch. Commit only the
       // observed revisions of a settled batch, without retaining file bytes.
-      const revisions = observations.map(({ filepath, revision }) => FileTime.recordRevision(ctx.sessionID, filepath, revision))
+      const revisions = observations.map(({ key, revision }) => FileTime.recordRevision(ctx.sessionID, key, revision, ctx.messageID))
       return {
         title,
         output: redactInlinePayloads(sections.join("\n\n")),
@@ -583,7 +584,7 @@ export const ReadTool = Tool.define("read", {
         sources: [fileSource(source)],
       }
     }
-    const { page, revision } = await readObservedTextPage({
+    const { page, key, revision } = await readObservedTextPage({
       ctx,
       files,
       filepath,
@@ -595,7 +596,7 @@ export const ReadTool = Tool.define("read", {
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
-    FileTime.recordRevision(ctx.sessionID, filepath, revision)
+    FileTime.recordRevision(ctx.sessionID, key, revision, ctx.messageID)
 
     return {
       title,

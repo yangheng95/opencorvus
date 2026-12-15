@@ -1,5 +1,6 @@
 import { createInstanceState } from "../project/instance-state"
 import { Log } from "../util/log"
+import { LruCache } from "../util/lru-cache"
 import { Flag } from "../flag/flag"
 import { Filesystem } from "../util/filesystem"
 import { contentRevision, FileWriteConflictError } from "./content-revision"
@@ -9,7 +10,9 @@ export namespace FileTime {
   export const MAX_FILE_TIME_SESSIONS = 256
   export const MAX_FILES_PER_SESSION = 2_048
 
-  function fileKey(file: string) {
+  type Observation = Readonly<{ revision: string; messageID?: string }>
+
+  export function revisionKey(file: string) {
     return Filesystem.normalizeForCompare(Filesystem.normalizePath(file))
   }
   // Per-session observed byte revisions plus per-file write locks.
@@ -18,7 +21,7 @@ export namespace FileTime {
   // so concurrent writes to the same file are serialized.
   export const state = createInstanceState(
     () => {
-      const read = new Map<string, Map<string, string>>()
+      const read = new LruCache<string, LruCache<string, Observation>>(MAX_FILE_TIME_SESSIONS)
       const locks = new Map<string, Promise<void>>()
       return {
         read,
@@ -38,89 +41,57 @@ export namespace FileTime {
     }
   }
 
-  /**
-   * Copy observed file revisions from `sourceSessionID` to `targetSessionID`
-   * within the current Instance (and optionally re-record matching relative
-   * files inside `targetDirectory` when forking into an isolated worktree).
-   */
-  export function copySession(sourceSessionID: string, targetSessionID: string) {
-    if (!sourceSessionID || !targetSessionID || sourceSessionID === targetSessionID) return
-    const { read } = state()
-    const sourceFiles = read.get(sourceSessionID)
-    if (!sourceFiles || sourceFiles.size === 0) return
-    if (read.size >= MAX_FILE_TIME_SESSIONS && !read.has(targetSessionID)) {
-      const oldestSession = read.keys().next().value
-      if (oldestSession !== undefined && oldestSession !== sourceSessionID) {
-        read.delete(oldestSession)
-      }
-    }
-    read.set(targetSessionID, new Map(sourceFiles))
+  /** Capture at the same point as the message snapshot, before asynchronous fork preparation. */
+  export function forkSnapshot(sessionID: string) {
+    return Array.from(state().read.get(sessionID)?.entries() ?? [])
   }
 
-  export function observedKeys(sessionID: string): string[] {
-    const sessionFiles = state().read.get(sessionID)
-    return sessionFiles ? [...sessionFiles.keys()] : []
+  export function inherit(input: {
+    sessionID: string
+    observations: ReturnType<typeof forkSnapshot>
+    messageIDs: ReadonlyMap<string, string>
+    full: boolean
+  }) {
+    const files = new LruCache<string, Observation>(MAX_FILES_PER_SESSION)
+    for (const [key, observed] of input.observations) {
+      const messageID = observed.messageID && input.messageIDs.get(observed.messageID)
+      if (!input.full && !messageID) continue
+      files.set(key, { revision: observed.revision, messageID })
+    }
+    if (files.size) state().read.set(input.sessionID, files)
   }
 
   export function forget(sessionID: string, file: string) {
     const { read } = state()
     const sessionFiles = read.get(sessionID)
     if (!sessionFiles) return
-    sessionFiles.delete(fileKey(file))
+    sessionFiles.delete(revisionKey(file))
     if (sessionFiles.size === 0) read.delete(sessionID)
   }
 
-  export function revisionKey(file: string) {
-    return fileKey(file)
-  }
-
-  export function recordRevision(sessionID: string, file: string, revision: string) {
-    log.info("read", { sessionID, file })
+  export function recordRevision(sessionID: string, key: string, revision: string, messageID?: string) {
+    log.info("read", { sessionID, file: key })
     const { read } = state()
-    let sessionFiles = read.get(sessionID)
-    if (sessionFiles) {
-      read.delete(sessionID)
-    } else {
-      if (read.size >= MAX_FILE_TIME_SESSIONS) {
-        const oldestSession = read.keys().next().value
-        if (oldestSession !== undefined) read.delete(oldestSession)
-      }
-      sessionFiles = new Map<string, string>()
+    let files = read.get(sessionID)
+    if (!files) {
+      files = new LruCache<string, Observation>(MAX_FILES_PER_SESSION)
+      read.set(sessionID, files)
     }
-    read.set(sessionID, sessionFiles)
-    const key = fileKey(file)
-    if (sessionFiles.has(key)) {
-      sessionFiles.delete(key)
-    } else if (sessionFiles.size >= MAX_FILES_PER_SESSION) {
-      const oldestFile = sessionFiles.keys().next().value
-      if (oldestFile !== undefined) sessionFiles.delete(oldestFile)
-    }
-    sessionFiles.set(key, revision)
+    files.set(key, { revision, messageID })
     return revision
   }
 
-  export function read(sessionID: string, file: string, bytes: Uint8Array) {
-    return recordRevision(sessionID, file, contentRevision(fileKey(file), bytes))
+  export function read(sessionID: string, file: string, bytes: Uint8Array, messageID?: string) {
+    const key = revisionKey(file)
+    return recordRevision(sessionID, key, contentRevision(key, bytes), messageID)
   }
 
   export function get(sessionID: string, file: string) {
-    const { read } = state()
-    const sessionFiles = read.get(sessionID)
-    if (!sessionFiles) return undefined
-    // Refresh session recency for true LRU eviction.
-    read.delete(sessionID)
-    read.set(sessionID, sessionFiles)
-    const key = fileKey(file)
-    const revision = sessionFiles.get(key)
-    if (revision !== undefined) {
-      sessionFiles.delete(key)
-      sessionFiles.set(key, revision)
-    }
-    return revision
+    return state().read.get(sessionID)?.get(revisionKey(file))?.revision
   }
 
   export async function withLock<T>(filepath: string, fn: () => Promise<T>): Promise<T> {
-    filepath = fileKey(filepath)
+    filepath = revisionKey(filepath)
     const current = state()
     const currentLock = current.locks.get(filepath) ?? Promise.resolve()
     let release: () => void = () => {}
@@ -141,24 +112,22 @@ export namespace FileTime {
   }
 
   export function withLocks<T>(filepaths: readonly string[], fn: () => Promise<T>): Promise<T> {
-    const keys = [...new Set(filepaths.map(fileKey))].sort()
+    const keys = [...new Set(filepaths.map(revisionKey))].sort()
     const acquire = (index: number): Promise<T> =>
       index === keys.length ? fn() : withLock(keys[index], () => acquire(index + 1))
     return acquire(0)
   }
 
-  export function assert(sessionID: string, filepath: string, bytes: Uint8Array) {
-    if (Flag.OPENCORVUS_DISABLE_FILETIME_CHECK === true) {
-      return
-    }
-
+  function checkRevision(sessionID: string, filepath: string, bytes: Uint8Array, required: boolean) {
+    if (Flag.OPENCORVUS_DISABLE_FILETIME_CHECK === true) return
     filepath = Filesystem.normalizePath(filepath)
     const key = Filesystem.normalizeForCompare(filepath)
-    const { read } = state()
-    const sessionFiles = read.get(sessionID)
-    const observed = sessionFiles?.get(key)
-    if (!observed) throw new Error(`You must read file ${filepath} before overwriting it. Use the Read tool first`)
-    if (observed !== contentRevision(key, bytes)) {
+    const observed = state().read.get(sessionID)?.get(key)
+    if (!observed) {
+      if (required) throw new Error(`You must read file ${filepath} before overwriting it. Use the Read tool first`)
+      return
+    }
+    if (observed.revision !== contentRevision(key, bytes)) {
       throw new FileWriteConflictError({
         path: filepath,
         message: `File ${filepath} has been modified since it was last read. Please read the file again before modifying it.`,
@@ -166,27 +135,12 @@ export namespace FileTime {
     }
   }
 
-  /**
-   * Optimistic concurrency check for context-verifying edit primitives (`edit`,
-   * `apply_patch`): rejects stale edits with `FileWriteConflictError` whenever
-   * this session previously observed a different byte revision of `filepath`,
-   * while permitting direct context-anchored edits after restarts, LRU eviction,
-   * forked transcripts, or `search_code` / `git diff` localization.
-   */
-  export function assertUnmodifiedIfObserved(sessionID: string, filepath: string, bytes: Uint8Array) {
-    if (Flag.OPENCORVUS_DISABLE_FILETIME_CHECK === true) {
-      return
-    }
+  export function assert(sessionID: string, filepath: string, bytes: Uint8Array) {
+    checkRevision(sessionID, filepath, bytes, true)
+  }
 
-    filepath = Filesystem.normalizePath(filepath)
-    const key = Filesystem.normalizeForCompare(filepath)
-    const observed = state().read.get(sessionID)?.get(key)
-    if (!observed) return
-    if (observed !== contentRevision(key, bytes)) {
-      throw new FileWriteConflictError({
-        path: filepath,
-        message: `File ${filepath} has been modified since it was last read. Please read the file again before modifying it.`,
-      })
-    }
+  /** Context-anchored edits can start without a prior read, but must respect a known revision. */
+  export function assertUnmodifiedIfObserved(sessionID: string, filepath: string, bytes: Uint8Array) {
+    checkRevision(sessionID, filepath, bytes, false)
   }
 }

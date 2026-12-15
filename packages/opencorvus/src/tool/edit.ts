@@ -146,7 +146,7 @@ export const EditTool = Tool.define("edit", {
           file: filePath,
           event: "add",
         })
-        FileTime.read(ctx.sessionID, filePath, afterBytes)
+        FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
         await FileCheckpoints.record({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,
@@ -195,7 +195,7 @@ export const EditTool = Tool.define("edit", {
         }
       } catch (editError) {
         await files.writeFile(filePath, beforeBytes).catch(() => undefined)
-        FileTime.read(ctx.sessionID, filePath, beforeBytes)
+        FileTime.read(ctx.sessionID, filePath, beforeBytes, ctx.messageID)
         throw editError
       }
       formatting = formattingFeedback(filePath, submitted, contentNew)
@@ -207,7 +207,7 @@ export const EditTool = Tool.define("edit", {
         file: filePath,
         event: "change",
       })
-      FileTime.read(ctx.sessionID, filePath, afterBytes)
+      FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
       await FileCheckpoints.record({
         sessionID: ctx.sessionID,
         messageID: ctx.messageID,

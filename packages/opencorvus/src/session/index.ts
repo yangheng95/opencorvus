@@ -555,7 +555,11 @@ export namespace Session {
 
       const snapshot = Database.transaction((db) => {
         const { messages, tools } = MessageStore.forkSnapshot(db, input.sessionID)
-        return { messages: SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, messages), tools }
+        return {
+          messages: SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, messages),
+          tools,
+          observations: FileTime.forkSnapshot(original.id),
+        }
       })
       let msgs = snapshot.messages
       if (side || input.settledOnly === true) {
@@ -992,7 +996,12 @@ export namespace Session {
           return session
         })
         if (Project.samePath(forkedSession.directory, original.directory)) {
-          FileTime.copySession(original.id, forkedSession.id)
+          FileTime.inherit({
+            sessionID: forkedSession.id,
+            observations: snapshot.observations,
+            messageIDs: idMap,
+            full: !side && boundaryMode === "full",
+          })
         }
         return forkedSession
       } catch (error) {

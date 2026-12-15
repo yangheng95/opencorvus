@@ -219,7 +219,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                   const restoreBytes = change.oldBytes
                   rollbacks.push(async () => {
                     await taskFileHost.writeFile(change.filePath, restoreBytes)
-                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes)
+                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes, ctx.messageID)
                   })
                 }
                 updates.push({ file: change.filePath, event: "change" })
@@ -240,7 +240,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                     rollbacks.push(async () => {
                       await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
                       await taskFileHost.writeFile(change.filePath, restoreBytes)
-                      FileTime.read(ctx.sessionID, change.filePath, restoreBytes)
+                      FileTime.read(ctx.sessionID, change.filePath, restoreBytes, ctx.messageID)
                     })
                   }
                   updates.push({ file: change.filePath, event: "unlink" })
@@ -255,7 +255,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
                   rollbacks.push(async () => {
                     await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
                     await taskFileHost.writeFile(change.filePath, restoreBytes)
-                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes)
+                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes, ctx.messageID)
                   })
                 }
                 updates.push({ file: change.filePath, event: "unlink" })
@@ -268,7 +268,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               const committed = afterBytes.toString("utf-8")
               formatting.push(formattingFeedback(edited, change.newContent, committed))
               change.newContent = committed
-              FileTime.read(ctx.sessionID, edited, afterBytes)
+              FileTime.read(ctx.sessionID, edited, afterBytes, ctx.messageID)
               if (change.type === "move" && change.movePath) {
                 checkpointEntries.push({
                   filePath: change.filePath,

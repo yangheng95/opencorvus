@@ -653,7 +653,7 @@ export async function materializeUserMessage(
                   part.mime,
                   part.filename!,
                 )
-                FileTime.read(input.sessionID, filepath, bytes)
+                FileTime.read(input.sessionID, filepath, bytes, info.id)
                 return [
                   ...localFileContextParts(contextOwner, "file", { filePath: filepath }),
                   {
