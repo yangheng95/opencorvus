@@ -240,6 +240,71 @@ test("P1-2: subagent worktree syncs parent edits and protects a mixed batch unti
   } })
 }, 120_000)
 
+test("large worktree inventories retain the actual cancel, conflict, apply and discard decisions", async () => {
+  await using project = await memoryProject("inventory")
+  const root = project.path
+  await Instance.provide({ directory: root, fn: async () => {
+    const wt = await createSubagentWorktree(root)
+    try {
+      const owner = await createOwners(wt)
+      const executionAuthority = await conversationAuthority(owner.parentSessionID)
+      const delegate = await DelegateAgentTool.init()
+      const session_id = owner.sessionID
+      const execute = (action: "cancel" | "apply" | "discard") => delegate.execute(
+        { action, session_id, ...(action === "apply" && { cleanup: false }) },
+        {
+          sessionID: owner.parentSessionID, messageID: Identifier.ascending("message"), agent: "coding",
+          abort: owner.signal, messages: [], executionAuthority,
+          executionSurface: Tool.executionSurface(["delegate_agent", "read"], []), metadata() {},
+        },
+      )
+      const names = Array.from({ length: 240 }, (_, index) => `${"清单".repeat(36)}-${String(index).padStart(3, "0")}.txt`)
+      const write = (directory: string, text: string) =>
+        Promise.all(names.map(name => fs.writeFile(path.join(directory, name), text)))
+      await write(wt.worktreeDir, "Reviewed")
+      const cancelled = await execute("cancel")
+      await write(root, "Owner draft")
+      const conflict = await execute("apply")
+      expect(await fs.readFile(path.join(root, names[0]!), "utf8")).toBe("Owner draft")
+      await Promise.all(names.map(name => fs.rm(path.join(root, name))))
+      const applied = await execute("apply")
+      await write(wt.worktreeDir, "Later unsubmitted changes")
+      const discarded = await execute("discard")
+      expect((await Session.get(session_id)).metadata).toMatchObject({ delegation: { worktreeState: "discarded" } })
+      expect(await Promise.all(names.map(name => fs.readFile(path.join(root, name), "utf8"))))
+        .toEqual(names.map(() => "Reviewed"))
+
+      async function check(result: typeof applied, summary: Record<string, unknown>) {
+        const preview = JSON.parse(result.output)
+        expect(preview).toMatchObject({ session_id, truncated: true, ...summary })
+        expect(result.metadata).toMatchObject({ truncated: true, outputPath: preview.full_output_path })
+        return JSON.parse(await fs.readFile(preview.full_output_path, "utf8"))
+      }
+      const kept = await check(cancelled, {
+        kind: "cancelled", cancelled: false, already_settled: true,
+        worktree: { state: "active", has_changes: true, changed_file_count: names.length },
+      })
+      expect(kept.worktree.changed_files).toEqual(names)
+      const blocked = await check(conflict, {
+        kind: "apply_conflict", applied: false, conflict_count: names.length, first_conflict: { path: names[0] },
+        worktree_cleaned_up: false, worktree_path: wt.worktreeDir,
+      })
+      expect(blocked.conflicts.map((item: { path: string }) => item.path)).toEqual(names)
+      const merged = await check(applied, {
+        kind: "applied", applied: true, applied_file_count: names.length, deleted_file_count: 0,
+        worktree_cleaned_up: false, worktree_path: wt.worktreeDir,
+      })
+      expect(merged.applied_files).toEqual(names)
+      const removed = await check(discarded, {
+        kind: "discarded", discarded_file_count: names.length, discarded_commit_count: 0, worktree_cleaned_up: true,
+      })
+      expect(removed.discarded_files).toEqual(names)
+    } finally {
+      if (await fs.stat(wt.worktreeDir).catch(() => undefined)) await removeSubagentWorktree(root, wt.worktreeDir)
+    }
+  } })
+}, 240_000)
+
 test("a retained worktree publishes a middle-byte edit with the same file size and timestamp", async () => {
   await using project = await memoryProject("retained-large-file")
   await Instance.provide({ directory: project.path, fn: async () => {

@@ -14,8 +14,14 @@ export function toolOutputRecoveryHint(file: string) {
 export function readSubagentReport(output: string) {
   try {
     const receipt = JSON.parse(output)
-    if (receipt?.kind === "terminal_success" && typeof receipt.session_id === "string" && typeof receipt.final_message_id === "string") {
-      return receipt as { kind: "terminal_success"; truncated?: unknown; full_output_path?: unknown }
+    if (typeof receipt?.session_id === "string" &&
+        ((receipt.kind === "terminal_success" && typeof receipt.final_message_id === "string") ||
+          receipt.kind === "cancelled" || receipt.kind === "discarded" || receipt.kind === "applied" || receipt.kind === "apply_conflict")) {
+      return receipt as {
+        kind: "terminal_success" | "cancelled" | "discarded" | "applied" | "apply_conflict"
+        truncated?: unknown
+        full_output_path?: unknown
+      }
     }
     if (receipt?.kind !== "subagent_list" && receipt?.kind !== "wait_pending" && receipt?.kind !== "wait_settled") return
     if (!Array.isArray(receipt.subagents)) return
