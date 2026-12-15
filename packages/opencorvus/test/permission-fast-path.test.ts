@@ -9,6 +9,7 @@ import { PermissionAuthority } from "../src/permission/authority"
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "../src/permission/permission.sql"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import { SessionEventLog } from "../src/session/event-log"
 import { Database, eq } from "../src/storage/db"
 import { BashTool } from "../src/tool/bash"
 import { Tool } from "../src/tool/tool"
@@ -125,6 +126,54 @@ describe("permission fast/slow dual execution path", () => {
         Database.use(db => validateCurrentPermissionLedger(db))
       },
     })
+  })
+
+  test("a matching allow uses the same policy owner for inline and protocol execution", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const filePath = path.join(project.path, "policy.txt")
+      const session = await Session.create({ kind: "assistant", title: "Policy precedence" })
+      const replies: string[] = []
+      const stop = Bus.subscribe(PermissionAuthority.Event.Replied, ({ properties }) => {
+        replies.push(`${properties.actorID} ${properties.decision} ${properties.autoReply}`)
+      })
+      try {
+        for (const mode of ["full_access", "ask"] as const) {
+          await Config.updateProjectPatch({ permission_mode: mode, permission_rules: { allow: ["Write"] } })
+          for (const providerKind of ["builtin", "mcp"] as const) {
+            const label = `${mode}-${providerKind}`
+            const input = {
+              ...invocation(session.id, label, { filePath, content: label }),
+              toolName: "write", providerKind,
+              ...(providerKind === "mcp" ? { providerID: "local-writer", providerDigest: "local-writer-v1" } : {}),
+            }
+            await PermissionAuthority.authorizeAndExecute(input, async () => {
+              await fs.appendFile(filePath, label + "\n")
+              return label
+            })
+          }
+        }
+        const history = await PermissionAuthority.history()
+        const decisions = SessionEventLog.list(session.id).filter(event => event.kind === "permission_decision")
+        expect({
+          file: await fs.readFile(filePath, "utf8"),
+          actors: history.filter(row => row.event_type === "allowed_once").reverse().map(row => row.actor_id),
+          events: decisions.map(({ payload }) => [payload.mode, payload.actor_id, payload.decision]),
+          replies,
+        }).toEqual({
+          file: "full_access-builtin\nfull_access-mcp\nask-builtin\nask-mcp\n",
+          actors: ["full-access-policy", "full-access-policy", "permission-rule-policy", "permission-rule-policy"],
+          events: [
+            ["full_access", "full-access-policy", "allow_once"], ["full_access", "full-access-policy", "allow_once"],
+            ["ask", "permission-rule-policy", "allow_once"], ["ask", "permission-rule-policy", "allow_once"],
+          ],
+          replies: ["permission-rule-policy allow_once true", "permission-rule-policy allow_once true"],
+        })
+        Database.use(validateCurrentPermissionLedger)
+      } finally {
+        stop()
+      }
+    } })
   })
 
   test("ask mode with a static allow rule records the automatic decision and retirement", async () => {

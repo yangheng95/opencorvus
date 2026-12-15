@@ -561,16 +561,9 @@ export namespace PermissionAuthority {
 
   function appendPermissionDecisionEventInTransaction(
     db: Database.TxOrDb,
-    input: {
-      request: Request
-      ledgerEventID: string
-      eventType: "allowed_once" | "grant_created" | "grant_used" | "denied" | "cancelled" | "stale"
-      decision: string
-      decisionScope?: string | null
-      actorID?: string | null
-      reason?: string | null
-      timeCreated?: number
-    },
+    request: Request,
+    row: typeof PermissionLedgerTable.$inferInsert,
+    decision: Decision | "cancelled" | "stale",
   ): void {
     // Only project onto `session_event` when the owning Session exists and has
     // not recorded `session.deleted`; historical permission ledger rows outlive
@@ -581,7 +574,7 @@ export namespace PermissionAuthority {
       .from(SessionTable)
       .where(
         and(
-          eq(SessionTable.id, input.request.sessionID),
+          eq(SessionTable.id, request.sessionID),
           sql`NOT EXISTS (
             SELECT 1 FROM protocol_event
             WHERE aggregate_type = 'session'
@@ -593,21 +586,21 @@ export namespace PermissionAuthority {
       .get()
     if (!activeSession) return
     SessionEventLog.appendInTransaction(db, {
-      sessionID: input.request.sessionID,
+      sessionID: request.sessionID,
       kind: "permission_decision",
-      refID: input.request.id,
-      timeCreated: input.timeCreated,
+      refID: request.id,
+      timeCreated: row.time_created,
       payload: {
-        request_id: input.request.id,
-        ledger_event_id: input.ledgerEventID,
-        event_type: input.eventType,
-        tool: input.request.toolName,
-        decision: input.decision,
-        ...(input.decisionScope ? { decision_scope: input.decisionScope } : {}),
-        ...(input.actorID ? { actor_id: input.actorID } : {}),
-        effect_class: input.request.effectClass,
-        mode: input.request.mode,
-        ...(input.reason ? { reason: input.reason } : {}),
+        request_id: request.id,
+        ledger_event_id: row.id,
+        event_type: row.event_type,
+        tool: request.toolName,
+        decision,
+        ...(row.decision_scope ? { decision_scope: row.decision_scope } : {}),
+        ...(row.actor_id ? { actor_id: row.actor_id } : {}),
+        effect_class: request.effectClass,
+        mode: request.mode,
+        ...(row.reason ? { reason: row.reason } : {}),
       },
     })
   }
@@ -627,16 +620,8 @@ export namespace PermissionAuthority {
     if (inserted && facts.authority.id !== inserted.id)
       throw new PermissionLedgerIntegrityError("decision_slot_conflict", request.id, [inserted.id, facts.authority.id])
     if (inserted) {
-      appendPermissionDecisionEventInTransaction(db, {
-        request,
-        ledgerEventID: inserted.id,
-        eventType,
-        decision: eventType === "cancelled" || eventType === "stale" ? eventType : facts.decision,
-        decisionScope: inserted.decision_scope,
-        actorID: inserted.actor_id,
-        reason: inserted.reason,
-        timeCreated: inserted.time_created,
-      })
+      appendPermissionDecisionEventInTransaction(db, request, inserted,
+        eventType === "cancelled" || eventType === "stale" ? eventType : facts.decision)
     }
     return { settled: facts.authority, won: Boolean(inserted), decision: facts.decision }
   }
@@ -1018,11 +1003,39 @@ export namespace PermissionAuthority {
     return false
   }
 
+  type InvocationPolicy = {
+    rule: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>
+    escalationRequiresApproval: boolean
+    workspaceAutoAdmitted: boolean
+  }
+
+  // Execution durability does not affect which policy authorized the call.
+  function automaticDecision(mode: Mode, policy: InvocationPolicy) {
+    const { rule } = policy
+    if (rule.decision === "deny") return {
+      event_type: "denied", actor_id: "permission-rule-policy", decision_scope: "invocation", reason: rule.reason,
+    } as const
+    if (policy.escalationRequiresApproval) return
+    if (mode === "full_access") return { event_type: "allowed_once", actor_id: "full-access-policy" } as const
+    if (rule.decision === "allow") return {
+      event_type: "allowed_once", actor_id: "permission-rule-policy", decision_scope: "invocation", reason: rule.reason,
+    } as const
+    if (policy.workspaceAutoAdmitted) return {
+      event_type: "allowed_once", actor_id: "workspace-auto-policy", decision_scope: "invocation",
+      reason: "Workspace-auto policy admitted non-destructive workspace operation",
+    } as const
+  }
+
+  function publishAutomaticReply(request: Request, actorID: string, decision: Decision) {
+    if (actorID === "full-access-policy" || actorID === "workspace-auto-policy") return
+    return Bus.publishOwnedInTransaction(Event.Replied, {
+      sessionID: request.sessionID, requestID: request.id, decision, actorID, autoReply: true,
+    })
+  }
+
   async function authorize(
     candidate: Request,
-    ruleOutcome: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>,
-    escalationRequiresApproval: boolean,
-    workspaceAutoAdmitted: boolean,
+    policy: InvocationPolicy,
     signal?: AbortSignal,
   ): Promise<{ request: Request; authority: LedgerRow }> {
     let publication: Bus.Publication | undefined
@@ -1034,12 +1047,9 @@ export namespace PermissionAuthority {
         throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
       if (facts?.authority) return { request, authority: facts.authority }
 
-      const fullAccess = !escalationRequiresApproval && request.mode === "full_access"
-      const ruleAllows = !escalationRequiresApproval && ruleOutcome.decision === "allow"
-      const ruleDenies = ruleOutcome.decision === "deny"
+      const automatic = automaticDecision(request.mode, policy)
       const hookDenial = !facts && checked?.denial
-      const automatic = fullAccess || ruleAllows || ruleDenies || workspaceAutoAdmitted
-      const grant = !automatic && !hookDenial && ruleOutcome.decision !== "ask" ? activeGrant(db, request) : undefined
+      const grant = !automatic && !hookDenial && policy.rule.decision !== "ask" ? activeGrant(db, request) : undefined
       if (!facts) {
         // A requested row is immediately actionable by other processes. Publish
         // it only after the synchronous hooks have finished, or with a decision.
@@ -1051,36 +1061,18 @@ export namespace PermissionAuthority {
         }))
       }
 
-      function settle(
-        event: "denied" | "allowed_once" | "grant_used",
-        details: { actor_id: string; reason?: string; decision_scope?: LedgerRow["decision_scope"]; source_event_id?: string },
-        notify: boolean,
-      ) {
-        const { settled, won, decision } = settleDecisionInTransaction(db, request, event, details)
-        if (won && notify) publication = Bus.publishOwnedInTransaction(Event.Replied, {
-          sessionID: request.sessionID, requestID: request.id, decision, actorID: details.actor_id, autoReply: true,
-        })
-        return { request, authority: settled }
-      }
-
-      if (hookDenial) return settle("denied", {
-        actor_id: "permission-request-hook", decision_scope: "invocation", reason: hookDenial,
-      }, true)
-      if (ruleDenies) return settle("denied", {
-        actor_id: "permission-rule-policy", decision_scope: "invocation", reason: ruleOutcome.reason,
-      }, true)
-      if (fullAccess) return settle("allowed_once", { actor_id: "full-access-policy" }, false)
-      if (ruleAllows) return settle("allowed_once", {
-        actor_id: "permission-rule-policy", decision_scope: "invocation", reason: ruleOutcome.reason,
-      }, true)
-      if (workspaceAutoAdmitted) return settle("allowed_once", {
-        actor_id: "workspace-auto-policy", decision_scope: "invocation",
-        reason: "Workspace-auto policy admitted non-destructive workspace operation",
-      }, false)
-      if (grant) return settle("grant_used", {
-        source_event_id: grant.id, decision_scope: grant.decision_scope, actor_id: "saved-grant-policy",
-      }, true)
-      return { request, authority: undefined }
+      const proposal = hookDenial ? {
+        event_type: "denied" as const, actor_id: "permission-request-hook", decision_scope: "invocation" as const,
+        reason: hookDenial,
+      } : automatic ?? (grant && {
+        event_type: "grant_used" as const, source_event_id: grant.id, decision_scope: grant.decision_scope,
+        actor_id: "saved-grant-policy",
+      })
+      if (!proposal) return { request, authority: undefined }
+      const { event_type, ...details } = proposal
+      const { settled, won, decision } = settleDecisionInTransaction(db, request, event_type, details)
+      if (won) publication = publishAutomaticReply(request, details.actor_id, decision)
+      return { request, authority: settled }
     })
 
     // Serialize only admission for this identity. Never hold a transaction
@@ -1279,30 +1271,23 @@ export namespace PermissionAuthority {
         })
       : { decision: "none" as const }
 
-    const workspaceAutoAdmitted =
-      ruleOutcome.decision === "none" &&
-      isWorkspaceAutoAdmitted(request, {
-        config: currentConfig,
-        escalationRequiresApproval,
-      })
+    const invocationPolicy: InvocationPolicy = {
+      rule: ruleOutcome,
+      escalationRequiresApproval,
+      workspaceAutoAdmitted: ruleOutcome.decision === "none" &&
+        isWorkspaceAutoAdmitted(request, { config: currentConfig, escalationRequiresApproval }),
+    }
+    const automatic = automaticDecision(request.mode, invocationPolicy)
 
-    // Fast path: non-blocking inline policy decisions (`full_access`,
-    // `workspace_auto` workspace-confined safe operations, or static
-    // `permission_rules` `allow`/`deny`) for non-MCP tools outside
-    // `exactContinuation` recovery commit their complete immutable audit trail
-    // in ONE single SQLite transaction — skipping `control_leases`, renewal
-    // timers, `execution_started`/`execution_succeeded`, and
-    // `permission_execution_result` result-blob serialization.
-    const canUseFastPath =
+    // Fresh inline decisions commit their complete audit in one transaction.
+    // Protocol tasks and exact recovery retain the durable execution path.
+    if (
+      automatic &&
       !expectedRequestID &&
       !input.requiresMcpExecutionContext &&
       request.providerKind !== "mcp" &&
-      request.providerKind !== "mcp_app" &&
-      (ruleOutcome.decision === "deny" ||
-        (!escalationRequiresApproval &&
-          (request.mode === "full_access" || ruleOutcome.decision === "allow" || workspaceAutoAdmitted)))
-
-    if (canUseFastPath) {
+      request.providerKind !== "mcp_app"
+    ) {
       let publication: Bus.Publication | undefined
       const fastOutcome = Database.immediateTransaction((db) => {
         const existing = db
@@ -1311,7 +1296,7 @@ export namespace PermissionAuthority {
           .where(and(eq(PermissionLedgerTable.request_id, request.id), eq(PermissionLedgerTable.event_type, "requested")))
           .get()
         // Re-reading a local observation is the only repeatable inline operation.
-        if (existing && request.effectClass === "read_local" && ruleOutcome.decision !== "deny") {
+        if (existing && request.effectClass === "read_local" && automatic.event_type === "allowed_once") {
           const facts = readPermissionRequestFacts(db, request.id)
           if (facts?.authority && !facts.start && facts.decision === "allow_once" &&
             facts.retirement?.source_event_id === facts.authority.id) {
@@ -1330,101 +1315,18 @@ export namespace PermissionAuthority {
             time_created: now,
           })
           .run()
-        if (ruleOutcome.decision === "deny") {
-          const deniedEventID = ledgerEventID()
-          db.insert(PermissionLedgerTable)
-            .values({
-              id: deniedEventID,
-              request_id: request.id,
-              event_type: "denied",
-              decision_scope: "invocation",
-              decision_slot: request.id,
-              actor_id: "permission-rule-policy",
-              reason: ruleOutcome.reason,
-              time_created: now,
-            })
-            .run()
-          appendPermissionDecisionEventInTransaction(db, {
-            request,
-            ledgerEventID: deniedEventID,
-            eventType: "denied",
-            decision: "deny",
-            decisionScope: "invocation",
-            actorID: "permission-rule-policy",
-            reason: ruleOutcome.reason,
-            timeCreated: now,
-          })
-          publication = Bus.publishOwnedInTransaction(Event.Replied, {
-            sessionID: request.sessionID,
-            requestID: request.id,
-            decision: "deny",
-            actorID: "permission-rule-policy",
-            autoReply: true,
-          })
-          return { kind: "denied" as const, reason: ruleOutcome.reason }
-        }
-        const isRuleAllow = ruleOutcome.decision === "allow"
-        const isWorkspaceAuto = !isRuleAllow && workspaceAutoAdmitted
-        const decisionEventID = ledgerEventID()
-        const fastActorID = isRuleAllow
-          ? "permission-rule-policy"
-          : isWorkspaceAuto
-            ? "workspace-auto-policy"
-            : "full-access-policy"
-        const fastReason = isRuleAllow
-          ? ruleOutcome.reason
-          : isWorkspaceAuto
-            ? "Workspace-auto policy admitted non-destructive workspace operation"
-            : undefined
-        db.insert(PermissionLedgerTable)
-          .values({
-            id: decisionEventID,
-            request_id: request.id,
-            event_type: "allowed_once",
-            decision_slot: request.id,
-            ...(isRuleAllow || isWorkspaceAuto
-              ? {
-                  decision_scope: "invocation" as const,
-                  actor_id: fastActorID,
-                  reason: fastReason,
-                }
-              : { actor_id: fastActorID }),
-            time_created: now,
-          })
-          .run()
-        appendPermissionDecisionEventInTransaction(db, {
-          request,
-          ledgerEventID: decisionEventID,
-          eventType: "allowed_once",
-          decision: "allow_once",
-          decisionScope: isRuleAllow || isWorkspaceAuto ? "invocation" : undefined,
-          actorID: fastActorID,
-          reason: fastReason,
-          timeCreated: now,
-        })
-        if (isRuleAllow) {
-          publication = Bus.publishOwnedInTransaction(Event.Replied, {
-            sessionID: request.sessionID,
-            requestID: request.id,
-            decision: "allow_once",
-            actorID: "permission-rule-policy",
-            autoReply: true,
-          })
-        }
-        db.insert(PermissionLedgerTable)
-          .values({
-            id: ledgerEventID(),
-            request_id: request.id,
-            event_type: "stale",
-            source_event_id: decisionEventID,
-            reason: isRuleAllow
-              ? "Permission rule inline execution admitted without blocking continuation"
-              : isWorkspaceAuto
-                ? "Workspace-auto inline execution admitted without blocking continuation"
-                : "Full-access inline execution admitted without blocking continuation",
-            time_created: now,
-          })
-          .run()
+        const row = { ...automatic, id: ledgerEventID(), request_id: request.id, decision_slot: request.id, time_created: now }
+        db.insert(PermissionLedgerTable).values(row).run()
+        const decision = automatic.event_type === "denied" ? "deny" : "allow_once"
+        appendPermissionDecisionEventInTransaction(db, request, row, decision)
+        publication = publishAutomaticReply(request, automatic.actor_id, decision)
+        if (automatic.event_type === "denied") return { kind: "denied" as const, reason: automatic.reason }
+        const source = automatic.actor_id === "permission-rule-policy" ? "Permission rule"
+          : automatic.actor_id === "workspace-auto-policy" ? "Workspace-auto" : "Full-access"
+        db.insert(PermissionLedgerTable).values({
+          id: ledgerEventID(), request_id: request.id, event_type: "stale", source_event_id: row.id,
+          reason: `${source} inline execution admitted without blocking continuation`, time_created: now,
+        }).run()
         return { kind: "allowed" as const }
       })
       if (publication) await publication.retry()
@@ -1434,9 +1336,7 @@ export namespace PermissionAuthority {
 
     const attempt = attemptID(request.id)
     assertAttemptIdentity(request, attempt)
-    const { request: owner, authority } = await authorize(
-      request, ruleOutcome, escalationRequiresApproval, workspaceAutoAdmitted, signal,
-    )
+    const { request: owner, authority } = await authorize(request, invocationPolicy, signal)
     request = owner
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
