@@ -4,7 +4,7 @@ import path from "node:path"
 import { StringDecoder } from "node:string_decoder"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
-import { BASH_BACKGROUND_READINESS_MAX_MS } from "./timeout"
+import { BASH_BACKGROUND_READINESS_MAX_MS, PROCESS_WAIT_MAX_MS } from "./timeout"
 import type { BackgroundProcessSnapshot } from "./background-registry"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
@@ -1209,7 +1209,7 @@ async function readOutput(input: {
       `Persistent shell 'shell:${entry.shellID}' cursor ${requestedCursor} exceeds current output end ${end} (retained range ${entry.bufferStartCursor}–${end}).`,
     )
   }
-  const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
+  const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, PROCESS_WAIT_MAX_MS))
   if (waitMs > 0 && entry.busy && requestedCursor === end && !input.abort?.aborted) {
     await new Promise<void>((resolve) => {
       const done = () => {
@@ -1277,7 +1277,7 @@ async function writeInput(input: {
       const frame = startFrameOnEntry(s, entry, {
         command: input.data.replace(/\r?\n$/, ""),
         timeoutMs: DEFAULT_IDLE_LEASE_MS,
-        yieldTimeMs: Math.max(50, Math.min(input.waitMs ?? 1_000, 30_000)),
+        yieldTimeMs: Math.max(50, Math.min(input.waitMs ?? 1_000, PROCESS_WAIT_MAX_MS)),
         eof: input.eof,
         abort,
       })

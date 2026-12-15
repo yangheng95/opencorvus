@@ -436,7 +436,7 @@ describe("repeated Tool call runs across assistant turns", () => {
       // Live background process polls allow up to LIVE_PROCESS_POLL_SOFT_THRESHOLD, then soft-warn with wait_ms, then hard-break.
       run = SessionProcessor.createToolLoopState(sessionID)
       const processID = `bg_two_tier_${Date.now()}`
-      const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
+      const pollInput = processInit.parameters.parse({ action: "output", process_id: processID, wait_ms: 30_000 })
       BackgroundProcessRegistry.register({
         id: processID,
         sessionID,
@@ -458,6 +458,10 @@ describe("repeated Tool call runs across assistant turns", () => {
           .every((d) => d.action === "soft_warn" && d.message?.includes("wait_ms")),
       ).toBe(true)
       expect(pollDecisions.at(-1)?.action).toBe("hard_break")
+      for (const decision of pollDecisions.slice(LIVE_PROCESS_POLL_SOFT_THRESHOLD)) {
+        expect(decision.message).toContain("next_cursor as cursor")
+        expect(decision.message).toContain("wait_ms waits up to 30000 ms")
+      }
     } finally {
       await BackgroundProcessRegistry.disposeSession(sessionID)
     }

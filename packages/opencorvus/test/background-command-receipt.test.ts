@@ -308,6 +308,59 @@ test("persistent input keeps each queued command and the last page on the origin
   } })
 })
 
+test("a skipped live list delivers usable output polling instructions to the next model step", async () => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  const model = { providerID: "local-process", modelID: "session-prompt-owner-model" }
+  const calls: { id: string; name: string; arguments: Record<string, unknown> }[] = []
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const started = await (await BashTool.init()).execute({
+        command: command("running.cjs"), description: "Observe a stable process list", background: true,
+      }, ctx)
+      const process_id = started.metadata.process_id!
+      const tool = await ProcessTool.init()
+      const ready = await tool.execute({ action: "output", process_id, wait_ms: 10_000 }, ctx)
+      expect(ready.output).toContain("BACKGROUND_READY")
+      const invalid = tool.parameters.safeParse({ action: "list", wait_ms: 15_000 })
+      expect(invalid.error?.issues).toMatchObject([{ code: "unrecognized_keys", keys: ["wait_ms"] }])
+      const polls = LIVE_PROCESS_POLL_SOFT_THRESHOLD + 1
+      for (let i = 1; i <= polls; i++) calls.push({ id: `list_${i}`, name: "process", arguments: { action: "list" } })
+      calls.push(
+        { id: "follow", name: "process", arguments: { action: "output", process_id, wait_ms: 30_000 } },
+        { id: "tail", name: "process", arguments: { action: "output", process_id, cursor: ready.metadata.nextCursor } },
+        { id: "stop", name: "process", arguments: { action: "stop", process_id } },
+      )
+      await SessionHarnessDriver.open(ctx.sessionID).submit({
+        type: "user_turn", text: "Observe the active job, read its output and stop it.", agent: "coding", model, wait: true,
+      })
+      const history = await Session.messages({ sessionID: ctx.sessionID })
+      const tools = history.flatMap(message => message.parts.filter(part => part.type === "tool"))
+      const warning = tools.find(part => part.callID === `list_${polls}`)?.state
+      expect(warning).toMatchObject({ status: "error", metadata: { repeat_call_guard: { action: "soft_warn", count: polls } } })
+      if (warning?.status !== "error") throw new Error("Expected a persisted process polling warning")
+      const request = provider.promptRequests()[polls]!.body as { messages: { role: string; content: string }[] }
+      expect(request.messages.findLast(m => m.role === "tool")?.content).toContain(warning.failure.message)
+      expect(tools.find(part => part.callID === "follow")?.state).toMatchObject({
+        status: "completed", output: expect.stringContaining("BACKGROUND_READY"),
+        metadata: { nextCursor: ready.metadata.nextCursor, snapshot: { id: process_id, status: "running" } },
+      })
+      expect(tools.find(part => part.callID === "tail")?.state).toMatchObject({
+        status: "completed", metadata: { pageChars: 0, hasMore: false },
+        output: expect.stringContaining(`process_id="${process_id}", cursor=${ready.metadata.nextCursor} and wait_ms=30000`),
+      })
+      expect(warning.failure.message).toContain('action="output" with the process_id')
+      expect(warning.failure.message).toContain("next_cursor as cursor")
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
 test("reopened process lists recover active jobs and shells after their launch messages leave the window", async () => {
   await using project = await memoryDirectory()
   await writeRunning(project.path)

@@ -3,6 +3,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { Filesystem } from "@/util/filesystem"
 import { splitsSurrogatePair } from "@/util/utf8"
+import { PROCESS_WAIT_MAX_MS } from "./timeout"
 
 export interface BackgroundProcessSnapshot {
   id: string
@@ -428,7 +429,7 @@ async function readOutput(input: {
       `Background process '${entry.id}' cursor ${requestedCursor} exceeds current output end ${end} (retained range ${entry.bufferStartCursor}–${end}).`,
     )
   }
-  const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
+  const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, PROCESS_WAIT_MAX_MS))
 
   if (
     waitMs > 0 &&
@@ -493,7 +494,7 @@ async function writeInput(input: {
   const beforeCursor = entry.bufferStartCursor + entry.retainedChars
   await entry.writeInputFn(input.data, { eof: input.eof })
   if (input.eof) entry.stdinClosed = true
-  const totalWaitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
+  const totalWaitMs = Math.max(0, Math.min(input.waitMs ?? 0, PROCESS_WAIT_MAX_MS))
   if (entry.tty && totalWaitMs > 0) {
     // Pseudo-terminals echo written keystrokes immediately in small chunks before
     // the child process executes the line and writes its actual response. Coalesce

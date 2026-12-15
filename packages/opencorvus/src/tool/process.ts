@@ -2,6 +2,7 @@ import path from "node:path"
 import z from "zod"
 import { Tool } from "./tool"
 import { BackgroundWakeup } from "@/session/background-wakeup"
+import { PROCESS_WAIT_MAX_MS } from "@/shell/timeout"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
 import { PersistentShellRegistry, type PersistentShellSnapshot } from "@/shell/persistent-shell"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -67,6 +68,11 @@ interface ProcessToolMetadata {
   truncated?: boolean
 }
 
+const waitMs = z.coerce.number().int().min(0).max(PROCESS_WAIT_MAX_MS).optional()
+const followOutput =
+  'Use action="output" with the process_id you want to follow. Pass the last next_cursor as cursor. ' +
+  `At the end of the stream, wait_ms waits up to ${PROCESS_WAIT_MAX_MS} ms for new output.`
+
 const ProcessParams = z.discriminatedUnion("action", [
   z
     .object({
@@ -79,7 +85,7 @@ const ProcessParams = z.discriminatedUnion("action", [
       process_id: z.union([z.string().min(1), z.number().int().positive()]),
       cursor: z.coerce.number().int().nonnegative().optional(),
       max_chars: z.coerce.number().int().min(256).max(65_536).optional(),
-      wait_ms: z.coerce.number().int().min(0).max(30_000).optional().describe("Wait ms at EOF (prefer 15000-30000)"),
+      wait_ms: waitMs.describe(`Wait at the end of output (prefer 15000-${PROCESS_WAIT_MAX_MS} ms)`),
     })
     .strict(),
   z
@@ -88,7 +94,7 @@ const ProcessParams = z.discriminatedUnion("action", [
       process_id: z.union([z.string().min(1), z.number().int().positive()]),
       input: z.string().describe("UTF-8 stdin (include '\\n')"),
       eof: z.boolean().optional(),
-      wait_ms: z.coerce.number().int().min(0).max(30_000).optional(),
+      wait_ms: waitMs,
       max_chars: z.coerce.number().int().min(256).max(65_536).optional(),
     })
     .strict(),
@@ -124,12 +130,10 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       hardThreshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
       liveProcessPoll: true,
       softWarningMessage: (count) =>
-        `${toolName} was polled ${count} times in a row while the background process is still running; execution was skipped for this call. ` +
-        `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung. ` +
-        `Continuing identical tight polls past ${LIVE_PROCESS_POLL_HARD_THRESHOLD} calls will halt this turn.`,
+        `${toolName} poll ${count} was skipped because no progress was observed. ${followOutput} ` +
+        `More than ${LIVE_PROCESS_POLL_HARD_THRESHOLD} unchanged polls will halt this turn.`,
       hardBreakerMessage: (count) =>
-        `${toolName} was polled ${count} times in a row while the background process is still running. ` +
-        `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung.`,
+        `This turn stopped after ${count} ${toolName} polls without progress. ${followOutput}`,
     }
   },
   async execute(params, ctx) {
@@ -195,12 +199,11 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         ...(metadata.truncated ? ["note: earlier output rolled out of ring buffer"] : []),
       ].join(" | ")
       const running = snapshot.status === "running"
-      const emptyNote = input
-        ? running
-          ? "(stdin written; no new output within wait_ms — call action='output' with wait_ms if more output is expected)"
-          : "(stdin written; process settled with no additional output)"
-        : running
-          ? "(no new output yet; process is still running — pass wait_ms 15000–30000 to wait efficiently)"
+      const emptyNote = running
+        ? `(${input ? "stdin written, " : ""}no new output yet. To wait, use action="output" with ` +
+          `process_id=${JSON.stringify(snapshot.id)}, cursor=${metadata.nextCursor} and wait_ms=${PROCESS_WAIT_MAX_MS}.)`
+        : input
+          ? "(stdin written; process settled with no additional output)"
           : "(no new output)"
       const safeOutput = output ? redactInlinePayloads(output) : ""
       return {
