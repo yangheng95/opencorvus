@@ -66,11 +66,11 @@ test.each([
   expect(convert(data)).toMatchObject({ stopReason, usage: { totalTokens: 101 } })
 })
 
-test("a hard failure retains precedence over the stream's output limit", () => {
+test.each(["length", "content-filter"])("a hard failure retains precedence over %s", finish => {
   const data = reply()
   if (data.info.role !== "assistant") throw Error("Assistant fixture required")
   data.info.error = new Message.APIError({ message: "Actual provider failure", isRetryable: false }).toObject()
-  data.info.finish = "length"
+  data.info.finish = finish
   expect(errorOf(() => convert(data))).toMatchObject({
     code: -32603,
     data: { ...identity, finalMessageID: data.info.id, error: data.info.error },

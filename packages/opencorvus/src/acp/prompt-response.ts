@@ -39,25 +39,15 @@ export function acpPromptResponse(input: {
   let stopReason: StopReason
   if (msg.error && Message.AbortedError.isInstance(msg.error)) {
     stopReason = "cancelled"
-  } else if (msg.error && Message.OutputLengthError.isInstance(msg.error)) {
+  } else if (msg.error ? Message.OutputLengthError.isInstance(msg.error) : msg.finish === "length") {
     stopReason = "max_tokens"
-  } else if (!msg.error && msg.finish === "length") {
-    stopReason = "max_tokens"
+  } else if (!msg.error && msg.finish === "content-filter") {
+    stopReason = "refusal"
   } else {
     // Preserve hard failures even if the stream also reported a stop reason.
     const hardError = buildHardErrorFromFinalMessage({ kind: "assistant", agentName: msg.agent, finalMessage: reply })
     if (hardError) throw RequestError.internalError(diagnostic, hardError.message)
-    switch (msg.finish) {
-      case "content-filter":
-        stopReason = "refusal"
-        break
-      case "stop":
-      case "tool-calls":
-        stopReason = "end_turn"
-        break
-      default:
-        throw RequestError.internalError(diagnostic, `OpenCorvus returned an unsupported finish reason: ${msg.finish}`)
-    }
+    stopReason = "end_turn"
   }
   return {
     stopReason,

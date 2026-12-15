@@ -10,7 +10,8 @@ import { SessionPrompt } from "@/session/prompt"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
 import { SessionStatus } from "@/session/status"
 import { timelineOrderKey } from "@/timeline/order"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -54,6 +55,63 @@ function fakeAssistantReply(input: {
 }
 
 describe("SubagentRuntime unified seam", () => {
+  test.each([
+    ["stop", "stop", "completed"],
+    ["content_filter", "content-filter", "error"],
+    ["interrupted", "other", "error"],
+    ["missing", "error", "error"],
+  ] as const)("a streamed child ending with %s has the same outcome after restart", async (raw, finish, expected) => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const text = "Reviewed the first receipt."
+    const provider = startControlledStreamingProvider({
+      autoRelease: true, finishReasons: [raw === "missing" ? null : raw], promptDeltas: [{ content: text }],
+    })
+    try {
+      const model = { providerID: "local-review", modelID: "session-prompt-owner-model" }
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const result = await Instance.provide({ directory, fn: async () => {
+        const parent = await Session.create({ kind: "assistant", title: "Review owner" })
+        const child = await SubagentRuntime.spawn({
+          directory, parentID: parent.id, parentSessionID: parent.id, title: "Review receipts",
+          metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+          agent: "coding", model, promptText: "Review the receipts.", dispatchStopHook: false,
+          fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
+        })
+        const outcome = await SubagentRuntime.awaitResult(child).then(
+          run => ({ status: "completed", handoff: run.handoff }),
+          error => ({ status: "error", error: error.message }),
+        )
+        const sessionID = child.session.id
+        const reply = (await Session.messages({ sessionID })).findLast(({ info }) => info.role === "assistant")!
+        expect(reply.info).toMatchObject({ parentID: child.inputMessageID, finish, time: { completed: expect.any(Number) } })
+        expect(reply.parts.filter(part => part.type === "text").map(part => part.text)).toEqual([text])
+        return { parentSessionID: parent.id, sessionID, finalMessageID: reply.info.id, outcome, live: SessionStatus.get(sessionID) }
+      } })
+      await Instance.disposeAll()
+      const restored = await Instance.provide({ directory, fn: async () => {
+        const runs = await SubagentRuntime.waitManagedRuns({
+          parentSessionID: result.parentSessionID, sessionIDs: [result.sessionID], waitMs: 0,
+        })
+        return runs.snapshots[0]
+      } })
+      expect({ live: result.live, direct: result.outcome, restored }).toMatchObject({
+        live: { type: "terminal", reason: expected, final_message_id: result.finalMessageID },
+        direct: { status: expected },
+        restored: { status: expected, sessionID: result.sessionID, finalMessageID: result.finalMessageID },
+      })
+      if (expected === "completed") {
+        expect(result.outcome).toEqual({ status: expected, handoff: text })
+        expect(restored?.handoff).toBe(text)
+      } else {
+        expect(result.outcome).toMatchObject({ error: restored?.error })
+        expect(restored?.error).toContain(finish === "error" ? "LLM error" : `incomplete response (${finish})`)
+      }
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test("spawn, resume, and fork execute child turns and settle terminal status cleanly", async () => {
     await using project = await memoryProject()
     await Instance.provide({

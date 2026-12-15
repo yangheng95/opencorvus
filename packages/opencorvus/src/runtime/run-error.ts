@@ -29,10 +29,12 @@ export function buildHardErrorFromFinalMessage(input: {
     const errMessage = (err as { data?: { message?: string } }).data?.message ?? errName
     return new AgentRunError(kind, `LLM error during ${agentName}: ${errName}: ${errMessage}`, { cause: err })
   }
-  if (finalMessage.info.finish === "error") {
+  const finish = finalMessage.info.finish
+  if (finish === "stop" || finish === "tool-calls") return null
+  if (finish === "error") {
     return new AgentRunError(kind, `LLM error during ${agentName}: error finish has no recorded diagnostic`)
   }
-  if (finalMessage.info.finish === "length") {
+  if (finish === "length") {
     const outputLengthMessage =
       input.effectiveOutputLimit === undefined
         ? "The model response exceeded its output limit."
@@ -51,5 +53,5 @@ export function buildHardErrorFromFinalMessage(input: {
       { cause: outputLengthError },
     )
   }
-  return null
+  return new AgentRunError(kind, `LLM error during ${agentName}: incomplete response (${finish || "unknown"})`)
 }

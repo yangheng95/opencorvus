@@ -40,6 +40,8 @@ test("Scheduler and delegated recovery share the Session completed-step, typed-c
         { name: "normal-stop", finish: "stop", expected: "succeeded" },
         { name: "empty-handoff", finish: "stop", text: "  ", expected: "succeeded", managed: "error" },
         { name: "output-limit", finish: "length", expected: "succeeded", managed: "error" },
+        { name: "filtered", finish: "content-filter", expected: "succeeded", managed: "error", batch: true },
+        { name: "unrecognized", finish: "other", expected: "succeeded", managed: "error" },
         { name: "error-finish", finish: "error", expected: "settled_failure" },
         { name: "provider-error", finish: "error", error: { name: "UnknownError", data: { message: "Provider failed" } }, expected: "settled_failure" },
         { name: "interrupted-process", finish: "error", error: { name: "ProcessExecutionInterruptedError", data: { message: "Original process ended" } }, expected: "settled_failure", recovery: "needs_recovery", managed: "aborted" },

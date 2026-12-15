@@ -2,6 +2,17 @@ import { expect, test } from "bun:test"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "../src/runtime/run-error"
 
 for (const kind of ["assistant", "delegated-worker", "orchestrator"] as const) {
+  test.each(["content-filter", "other", "unknown"])(`${kind} reports an incomplete %s response`, finish => {
+    expect(buildHardErrorFromFinalMessage({
+      kind,
+      agentName: "reviewer",
+      finalMessage: { info: { role: "assistant", finish } },
+    })).toMatchObject({
+      name: "AgentRunError", kind,
+      message: `[${kind}] LLM error during reviewer: incomplete response (${finish})`,
+    })
+  })
+
   test(`${kind} preserves the canonical Provider failure and its cause`, () => {
     const error = { name: "UnknownError", data: { message: "Provider stream overloaded" } }
     const result = buildHardErrorFromFinalMessage({
