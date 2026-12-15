@@ -212,7 +212,7 @@
 - **根因修复方案（零持久影子缓存、100% 保留全部安全与完整性不变量）**：
   1. `packages/opencorvus/src/conversation/turn-artifacts.ts`：在单次 `projectMissionTurnArtifacts` 请求投影内预建一次 `transcriptByID` 与按 `userMessageID` 索引的可见助手消息表，按 `taskID` 去重 `findTask(taskID)` 与已结算子任务的 `missionSettledTaskDeliverables(taskID)` Promise（同一请求内同一 `taskID` 只执行一次 `readArtifactCatalog` 与 `projectDeclaredTurnOutputs`，停止态 `stopped` 结算仍保持空交付语义）；
   2. `packages/opencorvus/src/task-artifact/store.ts`：重构 `listCommittedSnapshotRecordsUnlocked` 与 `listReservedPublicationSequences`——在单次目录枚举入口与出口执行 `validateScope()`，对共享的 `snapshotsRoot` 执行一次祖先链 `assertManagedDirectoryPath` 与 `fs.realpath(scope.projectDirectory)`，随后并行校验各快照子目录真实路径归属、单次 `readRegularFile` 读取并校验 `manifest.json`（保留 `nlink === 1n`、`sameFileIdentity` 前后核对、规范 JSON 字节全等、SHA-256 摘要、`project_id`/`task_id`/`snapshot_id` 身份及 `assertSnapshotRootEntries` 目录项完整性校验），彻底消除对同一 `manifest.json` 的第二次磁盘重读、重复祖先 `lstat` 与 $4N$ 次冗余 `requireTask` 查询；
-  3. **基准复测与聚焦正向契约验证**：在 Arm A 真实数据库快照与 `.opencorvus` 目录上重跑同一 16 步计时探针，第 13 步 `projectMissionTurnArtifacts` 耗时从 **`19,420.7 ms` 骤降至 `958.4 ms`（提速 `20.3` 倍）**，热态完整 `/conversation` 水合降至 `~1.8 s`；`conversation-turn-declared-outputs.test.ts`（`6/6` 通过，`31` 项断言，验证同子任务多轮 `task.settled` 仅触发 `1` 次 `readArtifactCatalog` 且 `task.stop.settled` 精确投影空交付原因）与 `conversation-artifact-read.test.ts`（`12/12` 通过，`200` 项断言）、`typecheck`、`docs:check`、`check:architecture-index` 全部通过。
+  3. **基准复测、聚焦正向契约与在线生产实证**：在 Arm A 真实数据库快照与 `.opencorvus` 目录上重跑同一 16 步计时探针，第 13 步 `projectMissionTurnArtifacts` 耗时从 **`19,420.7 ms` 骤降至 `958.4 ms`（离线探针提速 `20.3` 倍）**；`conversation-turn-declared-outputs.test.ts`（`6/6` 通过，`31` 项断言，验证同子任务多轮 `task.settled` 仅触发 `1` 次 `readArtifactCatalog` 且 `task.stop.settled` 精确投影空交付原因）与 `conversation-artifact-read.test.ts`（`12/12` 通过，`200` 项断言）、`typecheck`、`docs:check`、`check:architecture-index` 全部通过（已提交 `0bd068417` 并合入 `origin/main`）。在 T+465m 热重启 `127.0.0.1:15124` 后在线实测 Arm A `GET /session/ses_h0pGtk9W5JlpEHroP1L0/conversation`（响应体 `1.29 MB`，`21` 个已提交快照，`3` 轮结算产物），热态耗时从修复前的 **`249,103 ms` 骤降至 `957–1,083.4 ms`（在线实测提速 `229.9` 倍）**，可见桌面 `1440×900` 界面秒级完整渲染全部 Mission 进展卡片与模型状态栏。
 
 ### 5.3 周期巡检遥测与阶段对比记录
 
@@ -321,6 +321,27 @@
 | **累计词元与 KV Cache** | `93.70M` 总词元（**KV Cache 命中率升至 `95.35%`**，`compactions = 4`） | `61.57M` 总词元（**KV Cache 命中率升至 `98.73%`**，`compactions = 1`） |
 | **科研工程实质进展** | **第 1 组完整 41,000 步 Track A 实训（`convection-adam-s345-lr1e-04`）于 `23:55:15` 正式落盘**（`final.npz` `166.8 KB`、`attempts.jsonl` `41,000` 行、`execution.json` 与 `restart.pt` 全部写盘并通过专家校验，正在无缝进入下一配置）！ | 已完成 `2` 组完整 41,000 步配置并通过 `6.11e-16` 纯 NumPy 独立审计；**第 3 组 `convection-hybrid-s345-lr1e-04` 已推进至 `24,060 / 41,000` 步（`58.7%`）**（`track_a_npz_count = 6`，`web/index.html` 已就位） |
 | **可见桌面 GUI 复核与 Bug #6 热部署准备** | `1440×900` 真实窗口左侧树清晰显示 `arm-a-mission` 的 `Run Registered ...` 旋转推进与底部 `Today 155M tok · Cache hit 97%`，同时未加载修复的旧进程再次印证点击 Arm A Mission 会触发 Bug #6 阻塞 `Loading conversation`；Bug #6 修复已完成单测与基准验证（`20.3x` 提速），待提交推送并在 Arm B 第 3 组检查点落盘窗口合并最新 `packages/overlay` 热重启 `15124` 实证 `< 2s` 秒开 | 同窗口 `arm-b-chat` 会话树与在线状态正常 |
+
+#### T+420m（满 7.0 小时）巡检（2026-12-16 00:24 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | `127.0.0.1:15124` 正常；SQLite `203.71 MB`（WAL `33.59 MB` 连续 5.5 小时零膨胀）；GPU **`78%`** / 显存 `4,677 MiB`（剩余 `27,514 MiB`） / `46°C` / `147.27 W` | 同左 |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`，M2 执行专家完成首组快照发布 `published_snapshots_count = 20` 并通过 `send_mailbox_message` 回报后，立即启动第 2 组二阶配置） | `active`（`turnsAccepted = 146`，`last_message_age_sec = 7.5 s`，3 分钟有界监督稳定运行） |
+| **会话与轮次数** | `11` 个会话 / `529` 助手轮 / `682` 成功工具调用（零新增错误） | `7` 个会话 / `558` 助手轮 / `690` 成功工具调用（零新增错误） |
+| **累计词元与第 7 小时 KV Cache** | `94.54M` 总词元（**7 小时累计 KV Cache 命中率 `95.38%`**，`compactions = 4`） | `63.88M` 总词元（**7 小时累计 KV Cache 命中率 `98.76%`**，`compactions = 1`） |
+| **科研工程实质进展** | 第 1 组 `convection-adam-s345-lr1e-04`（`41,000` 步）已完训发布，第 2 组 `convection-lbfgs-s345-lrnone` 已推进至 **`4,186 / 41,000` 步** | 第 3 组 `convection-hybrid-s345-lr1e-04` 推进至 **`30,611 / 41,000` 步（`74.7%`）**，中间训练损失降至 `1.96e-5`（界面诚实区分中间值与终审值） |
+
+#### T+450m（7.5 小时）巡检与 T+465m 零损耗热重启生产实证（2026-12-16 00:54–01:14 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务与资源健康** | SQLite `212.60 MB → 215.82 MB`（WAL 恒定 `33.59 MB`）；T+465m 待 Arm B 第 3 组 `final.npz` 与 `execution.json` 原子写盘后优雅切换至新服务实例（`task-1867`，加载 Bug #1–#6 与最新 `packages/overlay`） | 同左 |
+| **Bug #5 / Bug #6 在线生产实证** | ① **Bug #5 实证通过**：常驻可见 GUI 保持连接下热重启 `15124`，启动日志**零** `closed instance cache lease` 报错，且含运行中子任务的 Mission 在 **4 秒内自动恢复活跃工具调用**（对比修复前停滞 `1,388 s`）；② **Bug #6 实证通过**：`1.29 MB` 响应体（含 `21` 个快照与 `3` 轮结算产物）的在线 `GET /session/:id/conversation` 耗时从 **`249,103 ms` 降至 `957–1,083.4 ms`（提速 `229.9` 倍）** | `/conversation`（`701 KB`）在线水合仅 **`194.8 ms`**；重启后 **2.8 秒内自动恢复**持续目标主循环 |
+| **跨进程断点续跑（Crash Recovery）生产实证** | 第 2 组 `convection-lbfgs-s345-lrnone` 已推进过 `10,968 / 41,000` 步（具备实时 `restart.pt`），重启后子任务编排器 `ses_-zUM7u1ZUzz2952MzS1O` 立即通过 `artifact_search` / `artifact_select` 接管续跑 | **第 3 组 `convection-hybrid-s345-lr1e-04` 完整 `41,000` 步完训并通过独立审计（累计 `3 / 28` 组完成，`track_a_npz_count = 8`）**！热重启后新 worker 自动校验第 4 组 `reaction-adam-s345-lr1e-03` 的 `state.pt`（`1,250` 步持久检查点），**仅重放未落盘的 `177` 步即无缝续跑至 `1,404 / 41,000` 步** |
+| **会话 / 压缩 / KV Cache** | `11` 个会话 / `565` 助手轮 / **`compactions = 5`（平稳跨越 5 次上下文压缩）** / `99.61M` 总词元（**KV Cache 命中率 `94.77%`**） | `7` 个会话 / `585` 助手轮 / `compactions = 1` / `68.16M` 总词元（**KV Cache 命中率 `98.57%`–`98.79%`**） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | **首次秒开完整渲染 Arm A 长程 Mission 主会话（`snap-arm-a-8s.png`）**：清晰显示 `Work · Mission · Full access · openai/gpt-6.2-sol`、`Running` 徽标、首组 `41,000` 步 `82,000` 次目标求值汇报及 `Active · 16 turns 72 steps · Loaded 7.8M tok · Cache hit 87% · ~177K` 状态栏 | 完整渲染第 3 组独立终审通过与第 4 组跨重启仅重放 `177` 步精准续训汇报（`snap-bug6-verified-arm-b.png`），底部 `Active · 163 turns 495 steps · Cache hit 98% · ~167K` |
+
 
 
 
