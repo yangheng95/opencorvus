@@ -3,6 +3,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
 import { PromptCatalog } from "@/config/prompt-catalog"
+import { createContinuousGoal, readContinuousGoal, resolveGoalOwner, updateContinuousGoal } from "@/continuous-goal/store"
 import { activeCapabilityGuidanceSectionIDs, renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
 import { SOFTWARE_ENGINEERING_DISCIPLINE } from "@/prompt/fragments/software-engineering-discipline"
 import { Instance } from "@/project/instance"
@@ -195,7 +196,7 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
 
   test("delivers slim, tool-accurate prompts to a real local streaming provider for both cli-minimal and work", async () => {
     await using project = await memoryProject("p1-streaming-prompt-check")
-    const captured: Array<{ label: string; system: string; tools: string[] }> = []
+    const captured: Array<{ label: string; system: string; tools: string[]; updateGoal?: string }> = []
     let currentLabel = "cli-minimal"
 
     const server = Bun.serve({
@@ -204,14 +205,15 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
       async fetch(req) {
         const body = (await req.json()) as {
           messages?: Array<{ role: string; content: unknown }>
-          tools?: Array<{ function?: { name?: string }; name?: string }>
+          tools?: Array<{ function?: { name?: string; description?: string }; name?: string }>
         }
         const system = (body.messages ?? [])
           .filter((msg) => msg.role === "system")
           .map((msg) => (typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content)))
           .join("\n\n")
         const tools = (body.tools ?? []).map((t) => t.function?.name ?? t.name ?? "").filter(Boolean).sort()
-        captured.push({ label: currentLabel, system, tools })
+        const updateGoal = body.tools?.find(t => t.function?.name === "update_continuous_goal")?.function?.description
+        captured.push({ label: currentLabel, system, tools, updateGoal })
         return new Response(
           [
             `data: ${JSON.stringify({
@@ -289,16 +291,33 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
         directory: project.path,
         fn: async () => {
           const workSession = await Session.create({ kind: "assistant", title: "Work prompt check" })
+          const owner = resolveGoalOwner({ kind: "chat", id: workSession.id })
+          const goal = createContinuousGoal(owner, { requestID: "create", objective: "Reconcile weekly sales" }, "user")
+          const paused = updateContinuousGoal(owner, {
+            requestID: "pause", goalID: goal.id, expectedRevision: goal.revision, status: "paused", reason: "user_paused",
+          }, "user")
           await SessionPrompt.prompt({
             sessionID: workSession.id,
             author: "user",
             agent: "work",
+            tools: { get_continuous_goal: false },
             model: { providerID: "local-p3", modelID: "test-coder" },
             parts: [{ type: "text", text: "Say ok." }],
           })
 
           const minimalReq = captured.find((c) => c.label === "cli-minimal")!
           const workReq = captured.find((c) => c.label === "work")!
+          expect(readContinuousGoal(owner)).toMatchObject({ status: "paused", revision: paused.revision, turnsAccepted: 0 })
+          expect(workReq.system).toContain("Paused. Keep this objective as background only.")
+          expect({
+            goalTools: workReq.tools.filter(name => name.endsWith("_continuous_goal")),
+            update: workReq.updateGoal?.split(". ")[0],
+            handoff: workReq.system.split("# Mission handoff\n\n")[1]?.split("\n")[0],
+          }).toEqual({
+            goalTools: ["create_continuous_goal", "update_continuous_goal"],
+            update: "Use the current goal ID and revision",
+            handoff: "Call the directly available `panel_wake_mission` only when the user explicitly requests Mission. Keep the visible confirmation.",
+          })
 
           expect(minimalReq.tools).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
           expect(minimalReq.system).toContain("`list` (directory tree)")

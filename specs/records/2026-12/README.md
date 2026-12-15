@@ -16,6 +16,8 @@
 
 - [Harness 行为一致性与持续问题挖掘](2026-12-14-harness-semantic-contracts.md)
 
+- [Harness 十二项复核与目标指令一致性](2026-12-15-harness-goal-guidance.md)
+
 - [Harness P0/P1/P2 深度收敛与直觉化治理方案（单轮微压缩修复、同前缀压缩与重启连续性、会话级单调能力暴露、队列/工具清单/编辑格式化对齐、`AgentLoop` 扁平化、`task_plan`/记忆瘦身、`HarnessPort` 路由统一与 Windows 原生内核受限令牌沙箱）](2026-12-14-harness-p0-p1-p2-deep-convergence.md)
 
 - [Harness 直觉化收敛与深度减法重构方案（消除处理器内联幽灵双循环、微压缩预准入落盘收口、`HarnessPort` 实时增量流、压缩单通道系统提示装配、`ExtensionHost` 真消费与 `capability_search` 解耦/前向编辑工具选择/Windows 降级沙箱写重定向守卫）](2026-12-14-harness-convergence-and-intuitiveness-overhaul.md)

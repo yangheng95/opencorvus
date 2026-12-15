@@ -178,13 +178,10 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
       ? "the directly available `panel_wake_mission`"
       : "`panel_wake_mission`"
     if (input.hasConversationContinuousGoal) {
+      // The goal block owns execution intent, including pauses and budget limits.
       sections.push({
         id: "mission-handoff",
-        text: [
-          "# Mission handoff",
-          "",
-          `This conversation already owns an unresolved Continuous Goal, so execute long-running, multi-step, and benchmark/debug work directly in this conversation rather than proactively recommending Mission. Call ${availability} only when the user explicitly asks to use, start, or route the request to Mission, keeping its visible confirmation.`,
-        ].join("\n"),
+        text: `# Mission handoff\n\nCall ${availability} only when the user explicitly requests Mission. Keep the visible confirmation.`,
       })
     } else if (input.agentID === "chat") {
       sections.push({

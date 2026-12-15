@@ -24,7 +24,7 @@ const descriptors = {
   update_continuous_goal: {
     parameters: ContinuousGoalUpdate.omit({ requestID: true }),
     description:
-      "Use the revision from get_continuous_goal. Complete with evidence or block with an external dependency and unmet work. Pause, resume or change limits only on explicit request. Task and Mission completion are separate.",
+      "Use the current goal ID and revision. Complete with evidence or block with an external dependency and unmet work. Pause, resume or change limits only on explicit request. Task and Mission completion are separate.",
   },
 }
 

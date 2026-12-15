@@ -18,6 +18,10 @@ Minimal profiles can carry objective and status without advertising unavailable
 actions. Only active goals direct new automatic work.
 Paused, blocked and budget-limited goals supply their status and the conditions
 for continuing. Completed goals leave the execution context.
+For an unresolved conversation goal, the Chat and Work Mission handoff guidance
+only describes explicit user requests and confirmation. The goal block alone
+directs execution. Updates require the current goal identity and revision even
+when the current request disables the goal reader.
 
 GET/POST/PATCH /continuous-goal/:kind/:ownerID uses the same project-scoped store.
 kind is chat, task or mission. ownerID is a Task ID for task and the canonical Session
