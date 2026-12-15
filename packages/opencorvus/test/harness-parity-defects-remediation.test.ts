@@ -423,6 +423,9 @@ describe("harness parity defects remediation", () => {
       ["process", { action: "list" }, false],
       ["memory", { action: "search", query: "foo" }, false],
       ["delegate_agent", { instruction: "inspect" }, false],
+      ["delegate_agent", { action: "wait", session_id: "child" }, false],
+      ["skill_market", { action: "inspect", id: "candidate" }, false],
+      ["memory", { action: "delete", id: "note" }, true],
       ["run_script", { code: "return 1" }, false],
       ["webfetch", { url: "https://example.com" }, false],
     ]
@@ -589,15 +592,28 @@ describe("harness parity defects remediation", () => {
           messages: [userMsg],
           config,
           assistant: assistantInfo,
-          activeLocalRefs: ["work_artifact_validate"],
+          activeLocalRefs: ["work_artifact_validate", "edit"],
           includeMcpTools: false,
         })
+        expect(resolved.edit).toBeDefined()
+        expect(toolExecutionModeOf(resolved.apply_patch as object, { patchText: "patch" })).toBe("serialized")
         expect(toolExecutionModeOf(resolved.read as object, { filePath: "a.ts" })).toBe("ordinary")
         expect(toolExecutionModeOf(resolved.edit as object, { filePath: "a.ts", oldString: "a", newString: "b" })).toBe(
           "serialized",
         )
         expect(toolExecutionModeOf(resolved.bash as object, { command: "echo ok" })).toBe("serialized")
         expect(resolved.work_artifact_validate).toBeDefined()
+        const localWrites = [
+          ["delegate_agent", { action: "apply", session_id: "child" }, "write_local"],
+          ["skill_market", { action: "install", id: "candidate" }, "write_local"],
+          ["browser_act", { actions: [{ kind: "download" }] }, "write_local"],
+          ["browser_act", { actions: [{ kind: "upload" }, { kind: "download" }] }, "credential_release"],
+        ] as const
+        for (const [toolName, args, effectClass] of localWrites) {
+          const permission = await permissionDescriptor({ providerKind: "builtin", providerID: toolName, toolName, args })
+          expect({ toolName, effect: permission?.effectClass, serialized: isWorkspaceSerializedBuiltin(toolName, args) })
+            .toEqual({ toolName, effect: effectClass, serialized: true })
+        }
         const validate = resolved.work_artifact_validate as object
         const document = { profile: "office.document@1", source_url: "attachment://project/brief.docx" }
         const workbook = { profile: "office.spreadsheet@1", source_url: "attachment://project/sales.xlsx" }

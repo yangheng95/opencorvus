@@ -229,6 +229,60 @@ test.each([false, true])("competing resumes commit the accepted child input and 
   }
 }, 90_000)
 
+test("the parent reads an applied worktree revision in the same model step", async () => {
+  await using project = await memoryProject("ordered-delegation")
+  const directory = project.path
+  const filePath = "review.txt"
+  const approved = "Approved by the reviewer."
+  let childID = ""
+  let delivered: unknown
+  const stream = startControlledStreamingServer((body, step) => {
+    if (step === 1) return { toolCalls: [
+      { id: "call_draft", name: "read", args: { filePath } },
+      { id: "call_approve", name: "write", args: { filePath, content: approved } },
+    ] }
+    if (step === 2) return { text: "Finished the review." }
+    if (step === 3) return { toolCalls: [
+      { id: "call_apply", name: "delegate_agent", args: { action: "apply", session_id: childID } },
+      { id: "call_verify", name: "read", args: { filePath } },
+    ] }
+    const messages = body.messages as Array<{ role: string; tool_call_id?: string; content?: unknown }>
+    delivered = messages.find(message => message.role === "tool" && message.tool_call_id === "call_verify")?.content
+    return { text: "Reviewed the applied file." }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    await writeFile(path.join(directory, filePath), "Draft awaiting review.")
+    await Instance.provide({ directory, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Review owner" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const delegate = await DelegateAgentTool.init()
+      const child = await delegate.execute({
+        isolation: "worktree", instruction: "Approve the draft.",
+      }, makeDelegateCtx(parent.id, directory, model, Identifier.ascending("call")))
+      const review = JSON.parse(child.output)
+      expect(review).toMatchObject({ kind: "terminal_success", worktree: { changed_files: [filePath] } })
+      childID = review.session_id
+      await SessionPrompt.prompt({
+        sessionID: parent.id, agent: "coding", author: "user", model: { providerID: model.providerID, modelID: model.id },
+        parts: [{ type: "text", text: "Apply the review and inspect the resulting file." }],
+      })
+      const turns = await Session.messages({ sessionID: parent.id })
+      const parts = turns.flatMap(turn => turn.parts).filter(part => part.type === "tool")
+      const applied = parts.find(part => part.callID === "call_apply")
+      const read = parts.find(part => part.callID === "call_verify")
+      expect(applied?.state).toMatchObject({ status: "completed", output: expect.stringContaining('"applied"') })
+      expect(await readFile(path.join(directory, filePath), "utf8")).toBe(approved)
+      expect({ saved: read?.state, delivered }).toMatchObject({
+        saved: { status: "completed", output: expect.stringContaining(approved) },
+        delivered: expect.stringContaining(approved),
+      })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 180_000)
+
 test("a model can correct conflicting wait targets in the same turn and collect the real handoff", async () => {
   await using project = await memoryDirectory()
   const directory = project.path

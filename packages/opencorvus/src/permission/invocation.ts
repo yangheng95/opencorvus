@@ -129,6 +129,17 @@ export function isSpeculativeStreamReadOnlyBuiltin(
   }
 }
 
+/** Actions that add a local write to a tool whose default effect is different.
+ * A mixed action can need both serialized execution and a stronger permission. */
+function hasLocalWriteAction(toolName: string, args: unknown): boolean {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false
+  const input = args as Record<string, unknown>
+  if (toolName === "delegate_agent") return input.action === "apply"
+  if (toolName === "skill_market") return input.action === "install"
+  return toolName === "browser_act" && Array.isArray(input.actions) &&
+    input.actions.some(item => item?.kind === "download")
+}
+
 /**
  * Single source of truth for whether a built-in Tool invocation is guaranteed
  * not to mutate the project workspace (used to skip unnecessary Git snapshots
@@ -148,8 +159,7 @@ export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boo
   const action =
     args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>).action : undefined
   if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(toolName)?.has(action)) return true
-  if (toolName === "skill_market" && action !== "install") return true
-  return false
+  return toolName === "skill_market" && !hasLocalWriteAction(toolName, args)
 }
 
 const BUILTIN_EFFECTS: ReadonlyMap<string, PermissionEffectClass> = MANIFEST_BUILTIN_EFFECTS
@@ -173,7 +183,7 @@ export function isWorkspaceSerializedBuiltin(toolName: string, args: unknown): b
   const manifest = getBuiltinToolManifest(toolName)
   if (manifest?.workspaceSerialized !== undefined) return manifest.workspaceSerialized
   const effect = BUILTIN_EFFECTS.get(toolName)
-  return effect === "write_local" || effect === "process"
+  return effect === "write_local" || effect === "process" || hasLocalWriteAction(toolName, args)
 }
 
 export type InvocationPermissionDescriptor = Readonly<{
@@ -647,12 +657,7 @@ export async function permissionDescriptor(input: {
     ) {
       effectClass = "destructive"
     }
-    if (
-      (input.toolName === "skill_market" && action === "install") ||
-      (input.toolName === "delegate_agent" && action === "apply")
-    ) {
-      effectClass = "write_local"
-    }
+    if (hasLocalWriteAction(input.toolName, input.args)) effectClass = "write_local"
     if (input.toolName === "browser_session") {
       const storageOp = (input.args as Record<string, unknown>).storage_op
       if (action === "storage" && storageOp === "export") effectClass = "credential_release"
@@ -665,15 +670,11 @@ export async function permissionDescriptor(input: {
       const kinds = actions.map((item) => String(item?.kind ?? ""))
       if (kinds.includes("upload")) {
         effectClass = "credential_release"
-      } else if (kinds.includes("download")) {
-        effectClass = "write_local"
       } else if (
         kinds.length > 0 &&
         kinds.every((k) => k === "navigate" || k === "back" || k === "forward" || k === "reload" || k === "wait" || k === "scroll")
       ) {
         effectClass = "network_read"
-      } else {
-        effectClass = "external_effect"
       }
     }
     if (input.toolName === "browser_eval") {
