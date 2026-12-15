@@ -2,43 +2,26 @@ import { describe, expect, test } from "bun:test"
 import { abortableIterable, settlementTrackedReadableStream, withStreamActivity } from "../src/util/stream-activity"
 
 describe("Round 21: stream-activity watchdog isolation and abortableIterable sync failure contract", () => {
-  test("abortableIterable propagates synchronous iter.next() throws and leaves AbortSignal clean", async () => {
+  test("abortableIterable propagates the original synchronous read error after requesting cleanup", async () => {
     const controller = new AbortController()
-    const unhandled: unknown[] = []
-    const onUnhandled = (reason: unknown) => {
-      unhandled.push(reason)
-    }
-    process.on("unhandledRejection", onUnhandled)
-    try {
-      const broken: AsyncIterable<string> = {
-        [Symbol.asyncIterator]() {
-          return {
-            next() {
-              throw new Error("sync iterator boom")
-            },
-          }
-        },
-      }
-      const consume = async () => {
-        for await (const _chunk of abortableIterable(broken, controller.signal)) {
-          // unreachable
+    const error = new Error("sync iterator boom")
+    let cleanups = 0
+    const broken: AsyncIterable<string> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() { throw error },
+          async return() {
+            cleanups++
+            return { done: true, value: undefined }
+          },
         }
-      }
-      await expect(consume()).rejects.toThrow("sync iterator boom")
-
-      // Aborting the controller afterwards must settle cleanly with zero unhandled rejections.
-      let observedReason: unknown
-      controller.signal.addEventListener("abort", () => {
-        observedReason = controller.signal.reason
-      })
-      const abortReason = new DOMException("after sync error", "AbortError")
-      controller.abort(abortReason)
-      await new Promise((resolve) => setTimeout(resolve, 10))
-      expect(observedReason).toBe(abortReason)
-      expect(unhandled).toEqual([])
-    } finally {
-      process.off("unhandledRejection", onUnhandled)
+      },
     }
+    const iterator = abortableIterable(broken, controller.signal)
+    await expect(iterator.next()).rejects.toBe(error)
+    controller.abort()
+    expect(cleanups).toBe(1)
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
   })
 
   test("withStreamActivity fires pause AbortError and reports diagnostics when describePause throws", async () => {

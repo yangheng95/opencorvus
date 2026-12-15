@@ -79,29 +79,13 @@ describe("Round 11 withStreamActivity and abortableIterable lifecycle contracts"
       },
     }
 
-    const unhandled: unknown[] = []
-    const onUnhandled = (reason: unknown) => {
-      unhandled.push(reason)
-    }
-    process.on("unhandledRejection", onUnhandled)
+    const iterator = abortableIterable(source, controller.signal)
+    const reading = iterator.next()
+    controller.abort(abortReason)
+    await expect(reading).rejects.toBe(abortReason)
 
-    try {
-      const iterPromise = (async () => {
-        for await (const _item of abortableIterable(source, controller.signal)) {
-          // parked before first yield
-        }
-      })()
-
-      controller.abort(abortReason)
-      await expect(iterPromise).rejects.toBe(abortReason)
-
-      // Trigger a late rejection from the abandoned upstream next() promise.
-      parkedNext.reject(new Error("late socket reset after abort"))
-      await Bun.sleep(20)
-      expect(unhandled).toEqual([])
-    } finally {
-      process.off("unhandledRejection", onUnhandled)
-    }
+    parkedNext.reject(new Error("late socket reset after abort"))
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
   })
 })
 

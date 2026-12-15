@@ -69,7 +69,6 @@ import {
   artifactProvenanceFactHighWatermarkForSession,
   artifactProvenanceForSession,
 } from "@/agent/artifact-read-facts"
-import { abortableIterable, withStreamActivity } from "@/util/stream-activity"
 import { CapabilityRules } from "@/capability/rules"
 import { ToolRegistry } from "@/tool/registry"
 import { SkillTool } from "@/tool/skill"

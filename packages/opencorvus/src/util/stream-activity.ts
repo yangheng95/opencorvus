@@ -264,56 +264,37 @@ export function activityTrackedReadableStream<T>(options: ActivityTrackedReadabl
   })
 }
 
-/**
- * Race every `next()` of an async iterable against an `AbortSignal` so the
- * iterator throws as soon as the signal aborts — even when the underlying
- * source has parked on a network read that doesn't honour signal abort
- * (Bun fetch + AI SDK readers exhibit this: AbortController.abort() closes
- * the connection but does not reject an already-pending reader.read()
- * promise, so the consumer's `for await` hangs forever).
- *
- * Pairs with `withStreamActivity` — the monitor's combined signal flips, this
- * wrapper guarantees the consumer's loop actually exits with the
- * AbortError. Requests upstream cleanup via `iter.return?.()` so
- * provider-side resources (response body, fetch socket) can be released,
- * but does not await that untrusted cleanup promise: some provider iterators
- * park `return()` on the same network read as `next()`, and awaiting it would
- * turn a completed cancellation back into an indefinitely pending one.
- */
 const STREAM_EVENT_LOOP_YIELD_INTERVAL = 256
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
+/** Keep a parked provider read or close interruptible. An ordinary close
+ * joins upstream cleanup, while cancellation retains the owner's reason. */
 export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: AbortSignal): AsyncGenerator<T> {
-  if (signal.aborted) throw signal.reason
+  signal.throwIfAborted()
   const iter = source[Symbol.asyncIterator]()
   let chunksSinceEventLoopYield = 0
-  let onAbort: (() => void) | undefined
-  const abortPromise = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal.reason)
-    signal.addEventListener("abort", onAbort, { once: true })
-  })
-  // Prevent unhandled-rejection warnings if `signal` aborts while the consumer
-  // is between `yield` and the next `Promise.race`; awaiting `Promise.race`
-  // still observes the exact rejection with `signal.reason`.
-  void abortPromise.catch(() => undefined)
+  // Racing every read against one pending promise retains one reaction per
+  // chunk. A single listener only needs to address the current operation.
+  let rejectPending: ((reason: unknown) => void) | undefined
+  const onAbort = () => rejectPending?.(signal.reason)
+  const wait = (operation: Promise<IteratorResult<T>>) =>
+    new Promise<IteratorResult<T>>((resolve, reject) => {
+      rejectPending = reject
+      // next() or return() may have synchronously aborted the signal.
+      if (signal.aborted) onAbort()
+      operation.then(resolve, reject)
+    })
+
+  signal.addEventListener("abort", onAbort, { once: true })
   try {
     while (true) {
-      if (signal.aborted) throw signal.reason
-      const nextPromise = iter.next()
-      if (signal.aborted) {
-        void nextPromise.catch(() => undefined)
-        throw signal.reason
-      }
-      let result: IteratorResult<T>
-      try {
-        result = await Promise.race([nextPromise, abortPromise])
-      } catch (error) {
-        if (signal.aborted) void nextPromise.catch(() => undefined)
-        throw error
-      }
+      signal.throwIfAborted()
+      const result = await wait(iter.next())
+      rejectPending = undefined
+      signal.throwIfAborted()
       if (result.done) return
       yield result.value
 
@@ -327,16 +308,14 @@ export async function* abortableIterable<T>(source: AsyncIterable<T>, signal: Ab
       }
     }
   } finally {
-    if (onAbort) signal.removeEventListener("abort", onAbort)
     try {
       const cleanup = iter.return?.()
-      if (cleanup) {
-        if (signal.aborted) void Promise.resolve(cleanup).catch(() => undefined)
-        else await cleanup
-      }
+      if (cleanup) await wait(cleanup)
     } catch {
       /* upstream already torn down */
     }
+    signal.removeEventListener("abort", onAbort)
+    signal.throwIfAborted()
   }
 }
 

@@ -41,40 +41,44 @@ describe("abortableIterable cancellation settlement", () => {
     expect(cleanupRequests).toBe(1)
   })
 
-  test("completes an ordinary consumer close after upstream cleanup completes", async () => {
+  test.each(["normal", "cancelled"] as const)("%s close while upstream cleanup is pending", async (mode) => {
+    const controller = new AbortController()
+    const started = Promise.withResolvers<void>()
+    const cleanup = Promise.withResolvers<IteratorResult<string>>()
     const events: string[] = []
-    let reportCleanupStarted!: () => void
-    const cleanupStarted = new Promise<void>((resolve) => {
-      reportCleanupStarted = resolve
-    })
-    let completeCleanup!: () => void
     const source: AsyncIterable<string> = {
       [Symbol.asyncIterator]() {
         return {
           next: async () => ({ done: false as const, value: "provider value" }),
-          return: () =>
-            new Promise<IteratorResult<string>>((resolve) => {
-              completeCleanup = () => {
-                events.push("upstream cleanup completed")
-                resolve({ done: true, value: undefined })
-              }
-              reportCleanupStarted()
-            }),
+          return() {
+            events.push("cleanup started")
+            started.resolve()
+            return cleanup.promise.then(result => {
+              events.push("upstream closed")
+              return result
+            })
+          },
         }
       },
     }
-    const iterator = abortableIterable(source, new AbortController().signal)
-
+    const iterator = abortableIterable(source, controller.signal)
     expect(await iterator.next()).toEqual({ done: false, value: "provider value" })
-    const closed = iterator.return(undefined).then((result) => {
-      events.push("wrapper close completed")
+    const closed = iterator.return(undefined).then(result => {
+      events.push("wrapper closed")
       return result
     })
-    await cleanupStarted
-    completeCleanup()
-
+    await started.promise
+    if (mode === "cancelled") {
+      const reason = new DOMException("cancel during cleanup", "AbortError")
+      controller.abort(reason)
+      await expect(closed).rejects.toBe(reason)
+      cleanup.reject(new Error("socket closed after cancellation"))
+      expect(await iterator.next()).toEqual({ done: true, value: undefined })
+      return
+    }
+    cleanup.resolve({ done: true, value: undefined })
     expect(await closed).toEqual({ done: true, value: undefined })
-    expect(events).toEqual(["upstream cleanup completed", "wrapper close completed"])
+    expect(events).toEqual(["cleanup started", "upstream closed", "wrapper closed"])
   })
 })
 
