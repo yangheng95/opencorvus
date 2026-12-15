@@ -64,6 +64,27 @@ test("saved Git trees establish both sides of text and binary comparisons", asyn
   })
 })
 
+test("a snapshot reverts long literal paths in order while preserving later edits", async () => {
+  await using directory = await tmpdir({ git: true })
+  await Instance.provide({ directory: directory.path, fn: async () => {
+    const names = Array.from({ length: 190 }, (_, i) => `${"review [draft] ".repeat(11)}${String(i).padStart(3, "0")}-note.txt`)
+    const at = (name: string) => path.join(directory.path, name)
+    const write = (prefix: string) => Promise.all(names.map((name, i) => fs.writeFile(at(name), prefix + i)))
+    await write("original ")
+    const before = await Snapshot.trackRequired()
+    await write("updated ")
+    const after = await Snapshot.trackRequired()
+    const patch = await Snapshot.patch(before, after)
+    expect(patch.files).toHaveLength(names.length)
+    await fs.writeFile(at(names[120]!), "Edited later")
+    const result = await Snapshot.revert([{ ...patch, after }], "if-unchanged")
+    expect(result.skippedFiles).toEqual([names[120]])
+    expect(result.revertedFiles).toEqual(names.filter((_, i) => i !== 120))
+    expect(await Promise.all(names.map(name => fs.readFile(at(name), "utf8"))))
+      .toEqual(names.map((_, i) => i === 120 ? "Edited later" : "original " + i))
+  } })
+}, 240_000)
+
 test("private snapshots preserve file bytes, enforce exclusions and protect later line ending edits", async () => {
   await using directory = await tmpdir({ git: true })
   await Instance.provide({

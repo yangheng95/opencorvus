@@ -17,7 +17,7 @@ import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
-import { hostGit } from "@/util/git"
+import { gitPathBatches, hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { decodeUtf8Prefix } from "@/util/utf8"
@@ -273,13 +273,19 @@ async function worktreePaths(cwd: string, baseHead: string, selected?: string[])
   // Full scans exclude shared dependencies. A conflict check must also see
   // ignored files that now occupy one of the exact destinations.
   const flags = selected ? ["--literal-pathspecs"] : []
-  const specs = selected ?? [".", ...SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)]
+  const batches = selected
+    ? [...gitPathBatches(selected, file => file)]
+    : [[".", ...SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)]]
   async function list(args: string[]) {
-    const result = await hostGit([...flags, ...args, "--", ...specs], { cwd })
-    if (result.exitCode !== 0) {
-      throw new Error(`Cannot enumerate worktree changes with git ${args[0]}: ${result.stderr.toString().trim()}`)
+    const records: string[] = []
+    for (const specs of batches) {
+      const result = await hostGit([...flags, ...args, "--", ...specs], { cwd })
+      if (result.exitCode !== 0) {
+        throw new Error(`Cannot enumerate worktree changes with git ${args[0]}: ${result.stderr.toString().trim()}`)
+      }
+      for (const record of result.text().split("\0")) if (record) records.push(record)
     }
-    return result.text().split("\0").filter(Boolean)
+    return records
   }
   const [tracked, others] = await Promise.all([
     list(["diff", "--no-renames", "--name-status", "-z", baseHead]),
@@ -584,13 +590,21 @@ export async function inspectSubagentWorktree(
   const untrackedFiles = changes.filter((entry) => entry.untracked).map((entry) => entry.path)
   const trackedChangedFiles = changes.filter((entry) => !entry.untracked).map((entry) => entry.path)
 
+  async function readTrackedDiff() {
+    let text = ""
+    for (const files of gitPathBatches(trackedChangedFiles, file => file)) {
+      const result = await hostGit(
+        ["--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-renames", baseHead ?? "HEAD", "--", ...files],
+        { cwd: worktreeDir, timeoutProfile: "default" },
+      )
+      if (result.exitCode !== 0) throw new Error(`Cannot read worktree diff: ${result.stderr.toString().trim()}`)
+      text += result.text()
+      if (text.length > MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS) break
+    }
+    return text.trim()
+  }
   const [trackedDiff, untrackedDiff] = await Promise.all([
-    trackedChangedFiles.length > 0
-      ? hostGit(
-          ["--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-renames", baseHead ?? "HEAD", "--", ...trackedChangedFiles],
-          { cwd: worktreeDir, timeoutProfile: "default" },
-        ).then((res) => res.text().trim())
-      : Promise.resolve(""),
+    readTrackedDiff(),
     untrackedFiles.length > 0 ? readUntrackedFilePreviews(worktreeDir, untrackedFiles) : Promise.resolve(""),
   ])
   const diffChunks = [trackedDiff, untrackedDiff].filter(Boolean)

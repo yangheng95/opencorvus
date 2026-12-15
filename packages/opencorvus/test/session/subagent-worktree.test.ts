@@ -151,6 +151,9 @@ test("committed renames keep both literal paths across inspection, retained appl
       expect((await inspect())?.changed_files).toEqual([])
       expect(await apply()).toMatchObject({ kind: "applied", applied_files: [], deleted_files: [], worktree_path: cwd })
       await fs.writeFile(path.join(cwd, renamed), "Second draft\n")
+      await git(cwd, "config", "--local", "diff.external", "git unavailable-diff-driver")
+      await expect(inspect()).rejects.toThrow("Cannot read worktree diff:")
+      await git(cwd, "config", "--local", "--unset", "diff.external")
       const revision = await inspect()
       expect(revision?.changed_files).toEqual([renamed])
       expect(revision?.diff_preview).toContain("Second draft")
@@ -258,10 +261,15 @@ test("large worktree inventories retain the actual cancel, conflict, apply and d
           executionSurface: Tool.executionSurface(["delegate_agent", "read"], []), metadata() {},
         },
       )
-      const names = Array.from({ length: 240 }, (_, index) => `${"清单".repeat(36)}-${String(index).padStart(3, "0")}.txt`)
+      const folder = "清单".repeat(30)
+      const names = Array.from({ length: 190 }, (_, index) =>
+        `${folder}/${"literal [group] ".repeat(7)}${String(index).padStart(3, "0")}.txt`)
+      for (const directory of [root, wt.worktreeDir]) await fs.mkdir(path.join(directory, folder))
       const write = (directory: string, text: string) =>
         Promise.all(names.map(name => fs.writeFile(path.join(directory, name), text)))
       await write(wt.worktreeDir, "Reviewed")
+      await git(wt.worktreeDir, "add", "--", folder)
+      await git(wt.worktreeDir, "-c", "user.name=Editor", "-c", "user.email=test@example.com", "commit", "-m", "Reviewed files")
       const cancelled = await execute("cancel")
       await write(root, "Owner draft")
       const conflict = await execute("apply")
@@ -296,7 +304,7 @@ test("large worktree inventories retain the actual cancel, conflict, apply and d
       })
       expect(merged.applied_files).toEqual(names)
       const removed = await check(discarded, {
-        kind: "discarded", discarded_file_count: names.length, discarded_commit_count: 0, worktree_cleaned_up: true,
+        kind: "discarded", discarded_file_count: names.length, discarded_commit_count: 1, worktree_cleaned_up: true,
       })
       expect(removed.discarded_files).toEqual(names)
     } finally {

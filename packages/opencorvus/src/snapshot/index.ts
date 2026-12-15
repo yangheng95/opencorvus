@@ -10,7 +10,7 @@ import { ProjectInstanceContext } from "../project/instance-context"
 import { Project } from "../project/project"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { Filesystem } from "../util/filesystem"
-import { hostGit as runGit, type GitResult } from "../util/git"
+import { gitPathBatches, hostGit as runGit, type GitResult } from "../util/git"
 import { inspectGitBlobs, parseTreeDiff, treeDiffArgs, type GitTreeChange, type GitTreeEntry as TreeEntry } from "../util/git-tree"
 import { LruCache } from "../util/lru-cache"
 import { stageGitSourceEntries } from "../util/git-source-stage"
@@ -54,6 +54,7 @@ export namespace Snapshot {
     process.env.OPENCORVUS_SNAPSHOT_CORE_SYMLINKS || (process.platform === "win32" ? "false" : "true")
   const pendingGitDirs = new Map<string, Promise<void>>()
   const MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES = 64 * 1024 * 1024
+  const MAX_SNAPSHOT_PATHS = 200
   const resolvedExcludePaths = new LruCache<string, string>(256)
 
   function currentProject() {
@@ -218,7 +219,8 @@ export namespace Snapshot {
     })
     // Reserve space for cat-file headers and two full-size objects per path.
     const batchSize = Math.floor((MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES - 4096) / (2 * MAX_SINGLE_FILE_BYTES))
-    for (const batch of chunks(steps, batchSize)) {
+    for (let offset = 0; offset < steps.length; offset += batchSize) {
+      const batch = steps.slice(offset, offset + batchSize)
       const blobs = await read(batch)
       const digest = (entry?: TreeEntry) => {
         if (!entry) return undefined
@@ -265,7 +267,7 @@ export namespace Snapshot {
   async function applyRevert(git: string, changes: Map<string, Change>, mode: "exact" | "if-unchanged") {
     const revertedFiles: string[] = []
     const skippedFiles: string[] = []
-    for (const batch of chunks([...changes.values()])) {
+    for (const batch of gitPathBatches(changes.values(), change => change.file, MAX_SNAPSHOT_PATHS)) {
       const live = mode === "if-unchanged" ? await worktreeEntries(git, batch) : undefined
       const eligible = batch.filter(({ file, before, after, continuous }) => {
         if (live) {
@@ -534,8 +536,7 @@ export namespace Snapshot {
 
   async function treeObjects(git: string, hash: string, files: string[]) {
     const objects = new Map<string, TreeEntry>()
-    if (files.length === 0) return objects
-    for (const chunk of chunks(files)) {
+    for (const chunk of gitPathBatches(files, file => file, MAX_SNAPSHOT_PATHS)) {
       const text = await gitText(
         runGit(
           [...snapshotArgs(git), "--literal-pathspecs", "ls-tree", "-r", "-z", hash, "--", ...chunk],
@@ -555,10 +556,6 @@ export namespace Snapshot {
       }
     }
     return objects
-  }
-
-  function* chunks<T>(items: T[], size = 200) {
-    for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size)
   }
 
   // Each capture or live comparison stages into its own temporary index.

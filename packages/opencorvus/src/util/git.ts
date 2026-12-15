@@ -50,6 +50,27 @@ export function gitProcessArgs(args: string[], executable = "git"): string[] {
   return [executable, ...GIT_PROCESS_CONFIG, ...args]
 }
 
+// Windows allows 32,767 characters for the whole command. Reserve room for
+// Git, its options and repository roots. UTF-8 bytes also bound UTF-16 units.
+const PATH_ARGUMENT_BYTES = 24 * 1024
+
+/** Only for independent literal paths. Keep each command's fixed arguments together. */
+export function* gitPathBatches<T>(items: Iterable<T>, pathOf: (item: T) => string, maxItems = Infinity) {
+  let batch: T[] = []
+  let bytes = 0
+  for (const item of items) {
+    const cost = Buffer.byteLength(pathOf(item)) + 3 // separator and possible surrounding quotes
+    if (batch.length && (batch.length >= maxItems || bytes + cost > PATH_ARGUMENT_BYTES)) {
+      yield batch
+      batch = []
+      bytes = 0
+    }
+    batch.push(item)
+    bytes += cost
+  }
+  if (batch.length) yield batch
+}
+
 /**
  * Pure resolver: which deadline applies given the caller's options? Exposed
  * separately so tests can pin profile dispatch without launching a process.
