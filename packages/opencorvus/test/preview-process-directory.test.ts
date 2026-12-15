@@ -6,6 +6,8 @@ import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
+import { resolveBrowserPreviewTarget } from "@/browser-preview/target"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Session } from "@/session"
 import { BrowserPreviewTool } from "@/tool/browser-preview"
 import { Tool } from "@/tool/tool"
@@ -32,12 +34,11 @@ test.each([undefined, "nested"])("a build preview resolves workdir %s from its s
   await writeFile(path.join(serviceDirectory, "service.ts"), `
     const server = Bun.serve({
       hostname: "127.0.0.1", port: 0,
-      fetch(request) {
-        if (new URL(request.url).pathname === "/cwd") setTimeout(() => server.stop(), 20)
+      fetch() {
         return new Response(process.cwd())
       },
     })
-    setTimeout(() => process.exit(0), 15000).unref()
+    setTimeout(() => process.exit(0), 60000).unref()
     console.log(server.url.href)
   `)
   await Instance.provide({
@@ -50,6 +51,7 @@ test.each([undefined, "nested"])("a build preview resolves workdir %s from its s
         command: "bun service.ts",
         workdir,
         timeout: 10000,
+        leaseTimeout: 45000,
         viewports: [{ id: "desktop", labelKey: "Desktop", width: 1280, height: 800 }],
       }, {
         sessionID: session.id,
@@ -67,6 +69,13 @@ test.each([undefined, "nested"])("a build preview resolves workdir %s from its s
       expect(result.metadata.targetStatus).toBe("ready")
       const response = await fetch(new URL("/cwd", result.metadata.targetUrl!), { signal: AbortSignal.timeout(3000) })
       expect(await realpath(await response.text())).toBe(await realpath(serviceDirectory))
+      await ProcessSupervisor.withTaskCheckpointLease(taskID, async () => {})
+      const target = await resolveBrowserPreviewTarget({ taskID, projectRoot: primary.path })
+      expect(target).toMatchObject({ id: result.metadata.targetID, url: result.metadata.targetUrl, status: "failed" })
+      expect(JSON.parse(result.output)).toMatchObject({
+        process_id: expect.stringMatching(/^bg_/),
+        lifetime: { maxLeaseMs: 45000, endsAtTaskCheckpoint: true },
+      })
     },
   })
 }, 30000)

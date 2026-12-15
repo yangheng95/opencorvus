@@ -53,6 +53,12 @@ export async function refreshConnectionWorkspace(authority = captureApiAuthority
     isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch && boardStore.selectedSource === source
   setBoardStore("taskSwitching", !!source)
   try {
+    // The fresh snapshot owns this selection until its stream resumes at the
+    // returned cursor. A retry from the old stream would cancel that snapshot.
+    if (source) {
+      retireSelectedTaskRecovery()
+      stopSSE()
+    }
     startWorkLedgerSSE()
     await reloadProjectScope({ authority, restoreWorkspace: false })
     if (!owns()) return

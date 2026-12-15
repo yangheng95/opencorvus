@@ -2619,7 +2619,7 @@
   "browser_preview.comment.send": "Use in composer",
   "browser_preview.comment.source": "Source",
   "browser_preview.comment.target": "Target",
-  "browser_preview.empty.failed": "The saved preview address is unreachable. Check that the preview server is running, then retry.",
+  "browser_preview.empty.failed": "The saved preview address is unreachable. Task checkpoints stop temporary preview servers. Retry once the server is running.",
   "browser_preview.target_read_failed": "Could not read the preview target.",
   "browser_preview.target_read_status": "Read failed",
   "browser_preview.empty.evidence_failed": "Saved preview evidence failed to load.",

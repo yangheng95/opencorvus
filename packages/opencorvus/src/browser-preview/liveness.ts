@@ -10,14 +10,9 @@ const PREVIEW_TARGET_REACHABILITY_TIMEOUT_MS = 5_000
  */
 const PREVIEW_TARGET_PROBE_DEADLINE_MS = 10_000
 const PREVIEW_TARGET_REACHABILITY_INTERVAL_MS = 250
-const PREVIEW_TARGET_LIVENESS_CACHE_TTL_MS = 3_000
-const PREVIEW_TARGET_LIVENESS_CACHE_MAX_ENTRIES = 256
-
-type LivenessCacheEntry =
-  | { state: "pending"; promise: Promise<boolean> }
-  | { state: "settled"; reachable: boolean; checkedAt: number }
-
-const livenessCache = new LruCache<string, LivenessCacheEntry>(PREVIEW_TARGET_LIVENESS_CACHE_MAX_ENTRIES)
+// A Task checkpoint can stop a service immediately after a successful probe.
+// Only concurrent readers of the same execution scope can share a check.
+const pendingProbes = new LruCache<string, Promise<boolean>>(256)
 
 function canonicalProbeUrl(raw: string): string {
   const url = new URL(raw)
@@ -36,33 +31,18 @@ export function isLoopbackBrowserPreviewUrl(raw: string): boolean {
 
 export async function isBrowserPreviewTargetVisible(input: {
   url: string
-  now?: number
   taskID?: string
   cwd?: string
 }): Promise<boolean> {
   if (!isLoopbackBrowserPreviewUrl(input.url)) return true
-  const now = input.now ?? Date.now()
   const url = canonicalProbeUrl(input.url)
-  const key = input.taskID ? `${input.taskID}:${url}` : `host:${url}`
-  const cached = livenessCache.get(key)
-  if (cached?.state === "pending") return cached.promise
-  if (cached?.state === "settled") {
-    if (now - cached.checkedAt <= PREVIEW_TARGET_LIVENESS_CACHE_TTL_MS) return cached.reachable
-    livenessCache.delete(key)
-  }
-
-  let pending: Extract<LivenessCacheEntry, { state: "pending" }>
-  const promise = probeBrowserPreviewUrl(url, { taskID: input.taskID, cwd: input.cwd }).then((reachable) => {
-    if (livenessCache.peek(key) === pending) {
-      livenessCache.set(key, { state: "settled", reachable, checkedAt: input.now ?? Date.now() })
-    }
-    return reachable
-  }).catch((error) => {
-    if (livenessCache.peek(key) === pending) livenessCache.delete(key)
-    throw error
+  const key = JSON.stringify([input.taskID, input.cwd, url])
+  const pending = pendingProbes.get(key)
+  if (pending) return pending
+  const promise = probeBrowserPreviewUrl(url, input).finally(() => {
+    if (pendingProbes.peek(key) === promise) pendingProbes.delete(key)
   })
-  pending = { state: "pending", promise }
-  livenessCache.set(key, pending)
+  pendingProbes.set(key, promise)
   return promise
 }
 

@@ -271,12 +271,15 @@ export async function checkConnection(options: CheckConnectionOptions = {}): Pro
   if (!options.background || !appStore.connected) setConnectionStatus("connecting")
 
   const attempts = managed ? 8 : 1
+  // A busy server can take longer than the startup probe to answer during
+  // replay. Use the normal transport deadline for an already online web client.
+  const onlineWebProbe = options.background && !managed && appStore.connected
   let lastError: unknown
 
   for (let i = 0; i < attempts; i++) {
     try {
       const health = await apiJson<GlobalHealthResponse>("global/health", {
-        signal: AbortSignal.timeout(5000),
+        signal: onlineWebProbe ? undefined : AbortSignal.timeout(5000),
         authority,
       })
       if (!isApiAuthorityCurrent(authority)) return false

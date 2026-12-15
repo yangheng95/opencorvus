@@ -34,7 +34,7 @@ import {
 } from "./tree-writer"
 import { refreshConversationTurnArtifacts } from "./conversation"
 import { publishSubagentConversationUpdate } from "./subagent-conversation"
-import { isBrowserPreviewUpdateEvent, observeBrowserPreviewUpdateEvent } from "./browser-preview"
+import { bumpBrowserPreviewRevision, isBrowserPreviewUpdateEvent, observeBrowserPreviewUpdateEvent } from "./browser-preview"
 import { bumpFileWorkbenchRevision } from "./file-workbench"
 import { conversationEventOwner, isBoardInvalidatingEventType, isRouterConsumedNoopEventType } from "./event-policy"
 import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
@@ -505,6 +505,8 @@ export function handleEventStreamEvent(event: any, recovery: SelectedTaskRecover
     (type === "task.settled" || type === "task.stop.settled") &&
     eventTaskID(event) === activeTaskID()
   ) {
+    // Checkpoints can retire a preview process without changing its saved URL.
+    bumpBrowserPreviewRevision()
     void refreshConversationTurnArtifacts().catch((error) => {
       if (!isApiAuthorityCurrent(authority) || epoch !== boardStore.selectEpoch) return
       console.error("[sse] Task turn Artifact refresh failed", error)
@@ -604,13 +606,20 @@ export function handleTaskListNotification(
     // invalidates their catalog.
     markExpertSquadCatalogStale()
   }
+  // The list carries hints, not conversation payloads. During hydration the
+  // old sequence is not a valid gap detector. The selected stream will replay
+  // any changes after the new snapshot, including events arriving mid-read.
+  const taskID = eventTaskID(event)
+  if (boardStore.taskSwitching && taskID && taskID === activeTaskID()) {
+    scheduleTasksCompat(BOARD_EVENT_DEBOUNCE)
+    return
+  }
   if (type === "task.replay_expired") {
-    if (activeTaskID()) {
-      scheduleSelectedTaskRecovery(recovery, "task.replay_expired", activeTaskID())
+    if (taskID && taskID === activeTaskID()) {
+      scheduleSelectedTaskRecovery(recovery, "task.replay_expired", taskID)
     }
     return
   }
-  const taskID = eventTaskID(event)
   const sequence = eventSequence(event)
   if (isBrowserPreviewUpdateEvent(event)) {
     let advanced = false

@@ -2619,7 +2619,7 @@
   "browser_preview.comment.send": "用于输入框",
   "browser_preview.comment.source": "来源",
   "browser_preview.comment.target": "目标",
-  "browser_preview.empty.failed": "无法访问保存的预览地址。请确认预览服务正在运行，然后重试。",
+  "browser_preview.empty.failed": "无法访问保存的预览地址。任务保存检查点时会停止临时预览服务。请在服务启动后重试。",
   "browser_preview.target_read_failed": "无法读取预览目标。",
   "browser_preview.target_read_status": "读取失败",
   "browser_preview.empty.evidence_failed": "已保存的预览证据加载失败。",

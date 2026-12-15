@@ -14,6 +14,7 @@ import { BashTool, resolveShellWorkdir } from "./bash"
 import { BrowserPreviewToolID } from "./browser-preview-tool-ids"
 import { Tool } from "./tool"
 import { taskExecutionID } from "./execution-files"
+import { DEFAULT_BASH_BACKGROUND_LEASE_MS } from "@/shell/timeout"
 
 const DEFAULT_PREVIEW_SERVICE_DESCRIPTION = "Start browser preview service"
 const DEFAULT_PREVIEW_TARGET_STARTUP_WAIT_MS = 45_000
@@ -55,14 +56,14 @@ export const BrowserPreviewToolParameters = z.object({
   timeout: z.number().describe("Optional startup readiness wait in milliseconds before this tool returns.").optional(),
   leaseTimeout: z
     .number()
-    .describe("Optional background service lease in milliseconds. Defaults to the bash background lease.")
+    .describe("Maximum service lifetime in milliseconds. A Task checkpoint, cancellation, or shutdown can end it sooner.")
     .optional(),
   description: z.string().describe("Optional concise label for the service startup command.").optional(),
 })
 export type BrowserPreviewToolParameters = z.infer<typeof BrowserPreviewToolParameters>
 
 const BrowserPreviewToolDescription =
-  "Explicitly start a long-lived frontend preview service for the current task and save the resulting task-scoped browser preview target. Reuses the bash process supervisor and browser_preview_target artifacts; use this when a real running app must back the Preview panel or downstream visual evidence. This is the only tool path that may infer preview URLs from service startup output; ordinary command output does not update preview targets."
+  "Start a temporary frontend preview for the current Task and save its URL for the Preview panel. Task checkpoints stop supervised processes, including this service. A saved URL records a target, not a deployment or a guarantee of availability after completion. Only this tool infers preview URLs from startup output."
 
 const BrowserPreviewToolStaticDefinition = {
   description: BrowserPreviewToolDescription,
@@ -179,6 +180,11 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         taskID,
         command: params.command,
         pid: typeof startup.metadata.pid === "number" ? startup.metadata.pid : null,
+        process_id: startup.metadata.process_id,
+        lifetime: {
+          maxLeaseMs: params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS,
+          endsAtTaskCheckpoint: true,
+        },
         background: startup.metadata.background === true,
         target: {
           id: target.id,
@@ -194,7 +200,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           ...(startupTargets.length === 0 && !target.diagnostics.includes(noStartupTargetDiagnostic)
             ? [noStartupTargetDiagnostic]
             : []),
-          "Overlay Preview opens from the task-scoped browser_preview_target artifact.",
+          "The saved target can outlive the process. A Task checkpoint stops the service even if lease time remains.",
         ],
       }
 
@@ -205,7 +211,9 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           command: params.command,
           output: startup.metadata.output,
           pid: payload.pid,
-          background: true as const,
+          background: payload.background,
+          process_id: payload.process_id,
+          lifetime: payload.lifetime,
           targetID: target.id,
           targetUrl: target.url,
           targetStatus: target.status,
