@@ -11,8 +11,10 @@ import { Instance } from "@/project/instance"
 import { Question } from "@/question"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
+import { SessionCompaction } from "@/session/compaction"
 import { TodoStore } from "@/session/todo-store"
 import { Snapshot } from "@/snapshot"
+import { Database, DatabaseEffectAdmissionClosedError } from "@/storage/db"
 import { BashTool } from "@/tool/bash"
 import { CapabilitySearchTool } from "@/tool/capability-search"
 import { EditTool } from "@/tool/edit"
@@ -243,6 +245,24 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
         const peer = await Session.create({
           kind: "assistant", parentID: other.id, title: "Resumed child", metadata: child.metadata,
         })
+        const ledger = () => SessionCompaction.extractDeterministicExecutionLedger({ sessionID: parent.id, selectedHead: [] })
+        {
+          using settlement = await Database.acquireEffectSettlementGate(5_000)
+          const queries = [
+            () => SubagentRuntime.listManagedRuns(parent.id),
+            () => SubagentRuntime.getManagedRun(parent.id, child.id),
+            () => SubagentRuntime.waitManagedRuns({ parentSessionID: parent.id, sessionIDs: [child.id, sibling.id], waitMs: 0 }),
+            () => SubagentRuntime.cancelManagedRun({ parentSessionID: parent.id, sessionID: child.id }),
+            ledger,
+          ]
+          const observed = await Promise.allSettled(queries.map(async (read) => read()))
+          expect(observed).toEqual(queries.map(() => ({
+            status: "rejected", reason: expect.any(DatabaseEffectAdmissionClosedError),
+          })))
+        }
+        expect(ledger().managedSubagents.map(run => [run.sessionID, run.status])).toEqual([
+          [sibling.id, "aborted"], [child.id, "completed"],
+        ])
         const listed = SubagentRuntime.listManagedRuns(parent.id)
         expect(listed.map((run) => run.sessionID)).toEqual([sibling.id, child.id])
         expect(SubagentRuntime.listManagedRuns(other.id).map((run) => run.sessionID)).toEqual([peer.id])

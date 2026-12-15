@@ -239,3 +239,13 @@
 - 延续总 Recall、第十四、十九、二十轮的持久读取与重开记录。已查 02-data、03-control、运行时结算与存储失败处置、12 月 14 日委派基线和本月数据库检查点与重试记录。全仓查 readPersistedManagedRuns、listManagedRuns、getManagedRun、waitManagedRuns、cancelManagedRun、extractDeterministicExecutionLedger、acquireEffectSettlementGate、DatabaseEffectAdmissionClosedError 和数据库访问边界。核对 server、db、子代理运行时、delegate_agent、工作树、SessionHarnessDriver、loop、compaction、runtime-execution-settlement 和 R9-3 双父级恢复。无委托。
 - 持久查询把事务的所有失败记录为警告再返回空数组，上层列表看似成功、单项返回空、等待和取消另报未找到。压缩再吞一次错误。第二十轮移除主循环捕获仍无法收到下层失败，因而可能宣告丢失或发布缺项摘要。普通会话、Task、Mission、委派的直接、批量、串并行、重试、取消与重开按现有项目、父子身份和执行轮次处理。实际服务交接只允许已受理数据库工作继续。真实服务在进入子代理调用前还可能先读到会话或工作树所有权错误，本轮单独验证查询边界，不能推断每种外层请求都会走到此处。
 - 用隔离项目和真实持久子会话，调用服务交接所用的数据库结算入口暂停新读取，检查列表、单项、等待、取消及压缩账本的实际错误。释放后按编号核实同一交接与首次未完成状态。删除把失败转换为空结果的两处捕获，直接保留存储原有类型、原因和操作归属，保持空目标短路及内存句柄、正常无结果、所有权和恢复规则。风险是显式抛错影响摘要与交接收尾，复核处理方和聚焦回归。无新增配置、替代查询、权限、数据库变更或界面改动。
+- R9-3 在真实三轮落盘子会话、另一未完成同父项和不同父项都已存在后，取得服务运行时本身使用的 Database.acquireEffectSettlementGate。原实现的五项结果依次为成功空列表、成功 undefined、未找到、未找到、成功空账本。移除读取和账本两层吞错后，五项均精确拒绝为 DatabaseEffectAdmissionClosedError。释放后账本按原编号返回 aborted 和 completed，批量等待与显式取消仍能取得最新交接和续跑结果。按忽略缩进的差异复核查询语句、模型及错误映射原样保留，生产净减 20 行。
+- R9-3 双父级与存储拒绝一项 8 断言、R3-6 晚完成与重开一项 4 断言、确定性账本与分块压缩一项 16 断言、超窗及分叉和压缩重开三项 20 断言、双项目一项 1 断言、原运行时数据库交接与持久唤醒三项 7 断言，共 10 项 56 断言通过。未损坏真实数据库，未用伪造存储错误模拟持有者。下一步沿第二十一轮未覆盖的超长交接检查模型侧列表。
+
+- 后端类型、文档 370 项和架构索引 20 篇及范围差异通过。上一轮 fd757b3d3 按 d97270f22 合并复核后启动普通推送。
+
+## 第二十四轮 Recall 与方案，让列表独立于交接正文大小
+
+- 延续总 Recall 和第二十一轮预览风险。已查 03-control、04-extensions、12 月 12 日等待状态、14 日 wave2、15 日长程实验单项成功与批量等待修复。全仓查 subagent_list、wait_pending、wait_settled、ManagedSubagentRunSnapshot、listManagedRuns、delegate_agent 的参数、状态与交接调用、工具声明、展示消费和既有回归。对照 [DeepSeek Harness 的子代理目录和结果归属](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/subagent) 及 [Codex 的列表、等待接口](https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/handlers/multi_agents_spec.rs)。保留本仓库的已结束可见性、显式等待和既有交接方式。无委托。
+- 工具列表直接序列化完整 ManagedSubagentRunSnapshot，其中每个已完成子代理都携带整段 handoff，失败项可有长错误详情。两个分别小于预览上限的结果相加即可超过通用工具 50 × 1024 字节限制，导致模型为了解状态重复接收正文并且难以解析，多轮查询持续放大。本地清单、等待、工作树、压缩、后台唤醒与主循环对账各自消费不同粒度。对话三类角色共用工具；Task、Mission 和其他调用按原有执行权限及接口边界。列表未消费等待或撤销后台通知，串并行与重开均需按原父子编号取回交接。状态缺失及大批量等待另行追查。
+- 用实际流式委派写入两份较长但各自可完整交付的结果，重开后由父会话在真实模型回合调用列表，复核下一次请求与落盘工具状态、身份、结果编号，再按编号逐项等待并逐字核实原交接。模型侧列表仅投影状态和身份信息，交接正文与错误详情归等待，声明同步说明。保留通用工具预览与保存机制、原生运行时和操作协议完整信息，不引入旁路标记或新预算。风险包括既有调用者依赖列表全文、超长错误、多项目泄漏及多项等待消费时机。无界面、凭据、数据库格式、准入或唤醒规则调整。

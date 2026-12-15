@@ -1003,24 +1003,13 @@ export namespace SessionCompaction {
       lastExitCode: sh.lastExitCode ?? null,
     }))
 
-    let managedSubagents: Array<{
-      sessionID: string
-      agentID: string
-      status: string
-      title?: string
-      readOnly?: boolean
-    }> = []
-    try {
-      managedSubagents = SubagentRuntime.listManagedRuns(input.sessionID).map((run) => ({
-        sessionID: run.sessionID,
-        agentID: run.agent,
-        status: run.status,
-        title: sliceUtf16(run.title, 0, 120),
-        readOnly: run.readOnly,
-      }))
-    } catch {
-      managedSubagents = []
-    }
+    const managedSubagents = SubagentRuntime.listManagedRuns(input.sessionID).map((run) => ({
+      sessionID: run.sessionID,
+      agentID: run.agent,
+      status: run.status,
+      title: sliceUtf16(run.title, 0, 120),
+      readOnly: run.readOnly,
+    }))
 
     const filesRead: Array<DeterministicExecutionLedger["filesRead"][number]> = []
     let skip = readCounts.size - fileLimit

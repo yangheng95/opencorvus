@@ -804,120 +804,111 @@ export namespace SubagentRuntime {
   ): ManagedSubagentRunSnapshot[] {
     if (targetSessionIDs?.length === 0) return []
     const activeProjectID = ProjectInstanceContext.use().project.id
-    try {
-      return Database.transaction((db) => {
-        const startedAt = sql<number>`coalesce(${delegatedInput.time_created}, ${SessionTable.time_created})`
-        const rows = db
-          .select({
-            id: SessionTable.id,
-            title: SessionTable.title,
-            kind: SessionTable.kind,
-            metadata: SessionTable.metadata,
-            updatedAt: SessionTable.time_updated,
-            startedAt,
-            input: delegatedInput.data,
-            replyID: delegatedReply.id,
-            reply: delegatedReply.data,
-          })
-          .from(SessionTable)
-          // A fork can be committed before the delegate writes its first local input.
-          .leftJoin(delegatedInput, eq(delegatedInput.id, sql`(
-            SELECT m.id FROM message AS m
-            WHERE m.session_id = ${SessionTable.id} AND json_extract(m.data, '$.role') = 'user'
-              AND json_type(m.data, '$.copySources') IS NULL
-            ORDER BY m.time_created DESC, m.id DESC LIMIT 1
-          )`))
-          .leftJoin(delegatedReply, eq(delegatedReply.id, sql`(
-            SELECT m.id FROM message AS m
-            WHERE m.session_id = ${SessionTable.id}
-              AND (m.time_created, m.id) > (${delegatedInput.time_created}, ${delegatedInput.id})
-              AND ${completedReplyPredicateSql({
-                data: sql`m.data`,
-                messageID: sql`m.id`,
-                userMessageID: sql`${delegatedInput.id}`,
-                includeFailedReply: true,
-              })}
-            ORDER BY m.time_created DESC, m.id DESC LIMIT 1
-          )`))
-          .where(and(
-            eq(SessionTable.parent_id, parentSessionID),
-            // Siblings normally share a project. Prefer the selective parent or
-            // child key without relaxing project ownership or forcing an index.
-            sql`likely(${eq(SessionTable.project_id, activeProjectID)})`,
-            targetSessionIDs ? inArray(SessionTable.id, [...targetSessionIDs]) : undefined,
-            sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
-            sql`NOT EXISTS (
-              SELECT 1 FROM protocol_event
-              WHERE aggregate_type = 'session' AND aggregate_id = ${SessionTable.id} AND type = 'session.deleted'
-            )`,
-          ))
-          .orderBy(desc(startedAt), desc(SessionTable.id))
-          .limit(targetSessionIDs?.length ?? MAX_MANAGED_RUNS_PER_PARENT)
-          .all()
-
-        const replyIDs = rows.flatMap((row) => row.replyID ? [row.replyID] : [])
-        const chunks = new Map<string, string[]>()
-        if (replyIDs.length) {
-          // Restrict the lookup by reply ID. A type predicate can scan every text part in the database.
-          const parts = db
-            .select({
-              id: PartTable.message_id,
-              text: sql<string | null>`CASE WHEN json_extract(${PartTable.data}, '$.type') = 'text'
-                THEN json_extract(${PartTable.data}, '$.text') END`,
-            })
-            .from(PartTable)
-            .where(inArray(PartTable.message_id, replyIDs))
-            .orderBy(asc(PartTable.message_id), asc(PartTable.time_created), asc(PartTable.id))
-            .all()
-          for (const { id, text } of parts) {
-            if (text === null) continue
-            const bucket = chunks.get(id)
-            if (bucket) bucket.push(text)
-            else chunks.set(id, [text])
-          }
-        }
-
-        return rows.map((row): ManagedSubagentRunSnapshot => {
-          const delegation = (row.metadata?.delegation ?? {}) as Record<string, unknown>
-          const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
-          const reply = row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
-          const agent = reply?.agent ?? user?.agent ??
-            (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim() ? delegation.parentAgent : "coding")
-          const model = reply
-            ? { providerID: reply.providerID, modelID: reply.modelID }
-            : user?.model ?? parseDelegationModel(delegation.model) ?? { providerID: "unknown", modelID: "unknown" }
-          const run = {
-            sessionID: row.id,
-            parentSessionID,
-            title: row.title,
-            agent,
-            model,
-            readOnly: delegation.readOnly === true,
-            forked: delegation.forked === true,
-            startedAt: row.startedAt,
-            endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
-          }
-          if (!reply || !row.replyID) {
-            return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
-          }
-          if (Message.AbortedError.isInstance(reply.error) || Message.ProcessExecutionInterruptedError.isInstance(reply.error)) {
-            return { ...run, status: "aborted", error: reply.error.data.message }
-          }
-          const failure = buildHardErrorFromFinalMessage({ kind: row.kind, agentName: agent, finalMessage: { info: reply } })
-          if (failure) return { ...run, status: "error", error: failure.message }
-          const handoff = handoffText(chunks.get(row.replyID) ?? [])
-          if (!handoff) return { ...run, status: "error", error: emptyHandoffError(row.kind, agent).message }
-          return { ...run, status: "completed", finalMessageID: row.replyID, handoff }
+    return Database.transaction((db) => {
+      const startedAt = sql<number>`coalesce(${delegatedInput.time_created}, ${SessionTable.time_created})`
+      const rows = db
+        .select({
+          id: SessionTable.id,
+          title: SessionTable.title,
+          kind: SessionTable.kind,
+          metadata: SessionTable.metadata,
+          updatedAt: SessionTable.time_updated,
+          startedAt,
+          input: delegatedInput.data,
+          replyID: delegatedReply.id,
+          reply: delegatedReply.data,
         })
+        .from(SessionTable)
+        // A fork can be committed before the delegate writes its first local input.
+        .leftJoin(delegatedInput, eq(delegatedInput.id, sql`(
+          SELECT m.id FROM message AS m
+          WHERE m.session_id = ${SessionTable.id} AND json_extract(m.data, '$.role') = 'user'
+            AND json_type(m.data, '$.copySources') IS NULL
+          ORDER BY m.time_created DESC, m.id DESC LIMIT 1
+        )`))
+        .leftJoin(delegatedReply, eq(delegatedReply.id, sql`(
+          SELECT m.id FROM message AS m
+          WHERE m.session_id = ${SessionTable.id}
+            AND (m.time_created, m.id) > (${delegatedInput.time_created}, ${delegatedInput.id})
+            AND ${completedReplyPredicateSql({
+              data: sql`m.data`,
+              messageID: sql`m.id`,
+              userMessageID: sql`${delegatedInput.id}`,
+              includeFailedReply: true,
+            })}
+          ORDER BY m.time_created DESC, m.id DESC LIMIT 1
+        )`))
+        .where(and(
+          eq(SessionTable.parent_id, parentSessionID),
+          // Siblings normally share a project. Prefer the selective parent or
+          // child key without relaxing project ownership or forcing an index.
+          sql`likely(${eq(SessionTable.project_id, activeProjectID)})`,
+          targetSessionIDs ? inArray(SessionTable.id, [...targetSessionIDs]) : undefined,
+          sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
+          sql`NOT EXISTS (
+            SELECT 1 FROM protocol_event
+            WHERE aggregate_type = 'session' AND aggregate_id = ${SessionTable.id} AND type = 'session.deleted'
+          )`,
+        ))
+        .orderBy(desc(startedAt), desc(SessionTable.id))
+        .limit(targetSessionIDs?.length ?? MAX_MANAGED_RUNS_PER_PARENT)
+        .all()
+
+      const replyIDs = rows.flatMap((row) => row.replyID ? [row.replyID] : [])
+      const chunks = new Map<string, string[]>()
+      if (replyIDs.length) {
+        // Restrict the lookup by reply ID. A type predicate can scan every text part in the database.
+        const parts = db
+          .select({
+            id: PartTable.message_id,
+            text: sql<string | null>`CASE WHEN json_extract(${PartTable.data}, '$.type') = 'text'
+              THEN json_extract(${PartTable.data}, '$.text') END`,
+          })
+          .from(PartTable)
+          .where(inArray(PartTable.message_id, replyIDs))
+          .orderBy(asc(PartTable.message_id), asc(PartTable.time_created), asc(PartTable.id))
+          .all()
+        for (const { id, text } of parts) {
+          if (text === null) continue
+          const bucket = chunks.get(id)
+          if (bucket) bucket.push(text)
+          else chunks.set(id, [text])
+        }
+      }
+
+      return rows.map((row): ManagedSubagentRunSnapshot => {
+        const delegation = (row.metadata?.delegation ?? {}) as Record<string, unknown>
+        const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
+        const reply = row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
+        const agent = reply?.agent ?? user?.agent ??
+          (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim() ? delegation.parentAgent : "coding")
+        const model = reply
+          ? { providerID: reply.providerID, modelID: reply.modelID }
+          : user?.model ?? parseDelegationModel(delegation.model) ?? { providerID: "unknown", modelID: "unknown" }
+        const run = {
+          sessionID: row.id,
+          parentSessionID,
+          title: row.title,
+          agent,
+          model,
+          readOnly: delegation.readOnly === true,
+          forked: delegation.forked === true,
+          startedAt: row.startedAt,
+          endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
+        }
+        if (!reply || !row.replyID) {
+          return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
+        }
+        if (Message.AbortedError.isInstance(reply.error) || Message.ProcessExecutionInterruptedError.isInstance(reply.error)) {
+          return { ...run, status: "aborted", error: reply.error.data.message }
+        }
+        const failure = buildHardErrorFromFinalMessage({ kind: row.kind, agentName: agent, finalMessage: { info: reply } })
+        if (failure) return { ...run, status: "error", error: failure.message }
+        const handoff = handoffText(chunks.get(row.replyID) ?? [])
+        if (!handoff) return { ...run, status: "error", error: emptyHandoffError(row.kind, agent).message }
+        return { ...run, status: "completed", finalMessageID: row.replyID, handoff }
       })
-    } catch (error) {
-      log.warn("failed to read persisted managed subagent runs", {
-        parentSessionID,
-        ...(targetSessionIDs ? { targetSessionIDs } : {}),
-        error: error instanceof Error ? error.message : String(error),
-      })
-      return []
-    }
+    })
   }
 
   export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {
