@@ -303,7 +303,9 @@ Message IDs. A later dispatch does not revoke an earlier terminal worker
 Message whose evidence remains material. The
 first read also returns a bounded, redacted page of real text and Tool Message/Part
 identities from the same Session, the same accepted input parent and no later
-than each selected final in persisted `(time,id)` order. A compact reference
+than each selected final in persisted `(time,id)` order. The final's position
+in the Session transcript bounds the inventory, references, and chunk reads.
+Equal timestamps use the database's identifier order across locales. A compact reference
 `causal_part_reference_index` lists every causal Part's exact Message/Part identity,
 `part_type` and redacted short text or input preview when its serialized size fits
 the declared bound; `complete=false` and `part_count` explicitly mark an oversized

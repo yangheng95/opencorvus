@@ -24,14 +24,7 @@ describe("read_agent_message causal evidence projection", () => {
     expect(ReadAgentMessageInputSchema.parse({ sources, evidence_reads: reads.slice(0, 3) }).evidence_reads?.map((read) => read.limit)).toEqual([8000, 8000, 8000])
   })
 
-  test("pages every causal Part and fences equal-time messages by persisted identity", () => {
-    const boundary = { time: { created: 100 }, id: "msg_m" }
-    const candidates = [{ time: { created: 100 }, id: "msg_a" }, boundary, { time: { created: 100 }, id: "msg_z" }]
-    expect(candidates.filter((candidate) => ReadAgentMessageTestHooks.orderedBeforeOrAt(candidate, boundary))).toEqual([
-      candidates[0]!,
-      boundary,
-    ])
-
+  test("pages every causal Part by its exact persisted identity", () => {
     const entries = Array.from({ length: 33 }, (_, index) => ({ message_id: "msg_shared", part_id: `part_${String(index).padStart(2, "0")}` }))
     const visited: string[] = []
     let before: (typeof entries)[number] | undefined

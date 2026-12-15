@@ -16,7 +16,7 @@ import { panelLeafToolID } from "@/panel/action-ids"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
-import { PartTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { MessageTable, PartTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { readAgentMessages, TaskEvidenceSourceError } from "@/tool/read-agent-message"
 import { Tool } from "@/tool/tool"
 import { PanelLeafTools } from "@/tool/panel"
@@ -138,7 +138,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       })
       const workerFinal = await Session.updateMessage({
         ...assistantBase,
-        id: Identifier.ascending("message"),
+        id: "msg_gMfinal",
         time: { created: now + 4 },
       })
       await Session.updatePart({
@@ -153,6 +153,26 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         time: { ...workerFinal.time, completed: now + 5 },
         finish: "stop",
       })
+      // Preserved history can share a timestamp. These IDs reverse both
+      // sides of the final when sorted as words instead of stored keys.
+      const earlier = { message_id: "msg_Zearlier", part_id: Identifier.ascending("part"), text: "Checked source rows." }
+      const later = { message_id: "msg_gaLater", part_id: Identifier.ascending("part"), text: "Later follow-up." }
+      for (const row of [later, earlier]) {
+        const { sessionID, ...assistant } = assistantBase
+        const created = workerFinal.time.created
+        Database.use(db => db.insert(MessageTable).values({
+          id: row.message_id, session_id: sessionID, time_created: created, data: { ...assistant, time: { created } },
+        }).run())
+        await Session.updatePart({
+          id: row.part_id, sessionID, messageID: row.message_id, type: "text", text: row.text,
+        })
+        await Session.updateMessage({
+          ...assistantBase, id: row.message_id, time: { created, completed: created + 1 }, finish: "tool-calls",
+        })
+      }
+      const history = await Session.messages({ sessionID: worker.id })
+      expect(history.slice(-3).map(item => item.info.id)).toEqual([earlier.message_id, workerFinal.id, later.message_id])
+
       const lineage = recordTestDispatchLineage(
         {
           origin: createDispatchLineageOrigin({
@@ -392,7 +412,20 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         taskID,
         task_observation: observationAnchor,
         messages: [{ message_id: workerFinal.id, text: [expect.stringContaining("eligible candidate")] }],
-        causal_part_message_inventory: [{ message_id: toolMessage.id }, { message_id: workerFinal.id }],
+        causal_part_message_inventory: [
+          { message_id: toolMessage.id },
+          { message_id: earlier.message_id, part_facts: [{ part_id: earlier.part_id, text_preview: earlier.text }] },
+          { message_id: workerFinal.id },
+        ],
+      })
+      const readText = (row: typeof earlier) => executeRead({
+        ...selected, mode: "reads_only",
+        evidence_reads: [{ message_id: row.message_id, part_id: row.part_id, field: "text" }],
+      }, `read-${row.message_id}`)
+      expect((await readText(earlier)).evidence_reads[0].content).toBe(earlier.text)
+      await expect(readText(later)).rejects.toMatchObject({
+        code: "TASK_EVIDENCE_SOURCE_INVALID",
+        message: `Evidence Part ${later.part_id} of Message ${later.message_id} is not causal to the selected sources`,
       })
       const digest = await executeRead({ ...selected, mode: "digest" }, "read-failed-worker-digest")
       const evidence = await executeRead(

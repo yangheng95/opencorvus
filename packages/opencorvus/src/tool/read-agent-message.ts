@@ -123,16 +123,6 @@ const EvidenceRead = z
   })
   .strict()
 
-function orderedBeforeOrAt(
-  candidate: { time: { created: number }; id: string },
-  boundary: { time: { created: number }; id: string },
-) {
-  return (
-    candidate.time.created < boundary.time.created ||
-    (candidate.time.created === boundary.time.created && candidate.id.localeCompare(boundary.id) <= 0)
-  )
-}
-
 function safeInputPreview(input: unknown, limit = TOOL_INPUT_PREVIEW_CHARS) {
   const serialized = JSON.stringify(input) ?? "null"
   const redacted = JSON.stringify(ProviderError.redactSensitiveProviderValue(input)) ?? "null"
@@ -289,7 +279,6 @@ function compactDigestText(fullText: string): {
 }
 
 export const ReadAgentMessageTestHooks = Object.freeze({
-  orderedBeforeOrAt,
   safeInputPreview,
   safeTextPreview,
   compactDigestText,
@@ -511,13 +500,17 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     }
   >()
   for (const selection of selections) {
-    const occurrenceMessages = (await Session.messages({ sessionID: selection.session_id }))
+    const history = await Session.messages({ sessionID: selection.session_id })
+    // Session.messages already follows the database's (time_created, id) order.
+    // Dispatch origins use the exact tool step boundary instead of a report.
+    const last = selection.origin ? history.length - 1 : history.findIndex(item => item.info.id === selection.message_id)
+    if (last < 0) throw new TaskEvidenceSourceError(`Message ${selection.message_id} is missing from its Session history`)
+    const occurrenceMessages = history
       .filter(
-        (candidate) =>
+        (candidate, index) =>
+          index <= last &&
           candidate.info.role === "assistant" &&
-          (selection.origin ||
-            (candidate.info.parentID === selection.message.info.parentID &&
-              orderedBeforeOrAt(candidate.info, selection.message.info))),
+          (selection.origin || candidate.info.parentID === selection.message.info.parentID),
       )
       .map((candidate) => ({
         ...candidate,
@@ -527,9 +520,6 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
             : part.type === "tool" || (part.type === "text" && candidate.info.agent === selection.message.info.agent),
         ),
       }))
-      .sort(
-        (left, right) => left.info.time.created - right.info.time.created || left.info.id.localeCompare(right.info.id),
-      )
     const toolsUsed = new Set<string>()
     const failedTools: Array<{ message_id: string; part_id: string; tool_name: string }> = []
     let totalCalls = 0
