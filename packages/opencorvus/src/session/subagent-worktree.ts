@@ -27,8 +27,6 @@ const MAX_WORKTREE_DIFF_PREVIEW_CHARS = 16_000
 const MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS = MAX_WORKTREE_DIFF_PREVIEW_CHARS * 8
 const MAX_UNTRACKED_FILE_PREVIEW_CHARS = 2_000
 const MAX_UNTRACKED_PREVIEW_READ_BYTES = 8 * 1024
-const MAX_WORKTREE_STREAM_HASH_BYTES = 16 * 1024 * 1024
-const WORKTREE_LARGE_FILE_SAMPLE_BYTES = 64 * 1024
 const WORKTREE_HASH_CONCURRENCY = 8
 const SHARED_DEPENDENCY_DIRS = ["node_modules", ".venv"] as const
 
@@ -190,55 +188,20 @@ interface WorktreeStatusEntry {
 }
 
 async function computeWorktreeFileDigest(absPath: string): Promise<string> {
-  let stat: fsSync.Stats
-  try {
-    stat = await fs.lstat(absPath)
-  } catch {
-    return "<deleted>"
-  }
+  const stat = await fs.lstat(absPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+  if (!stat) return "<deleted>"
   if (stat.isSymbolicLink()) {
-    try {
-      const target = await fs.readlink(absPath)
-      return `symlink:${createHash("sha256").update(target).digest("hex")}`
-    } catch {
-      return "<deleted>"
-    }
+    const target = await fs.readlink(absPath)
+    return `symlink:${createHash("sha256").update(target).digest("hex")}`
   }
   if (stat.isDirectory()) return "<dir>"
   if (!stat.isFile()) return "<special>"
 
-  if (stat.size <= MAX_WORKTREE_STREAM_HASH_BYTES) {
-    return new Promise<string>((resolve) => {
-      const hash = createHash("sha256")
-      const stream = fsSync.createReadStream(absPath, { highWaterMark: 64 * 1024 })
-      stream.on("data", (chunk) => {
-        hash.update(chunk)
-      })
-      stream.on("end", () => resolve(hash.digest("hex")))
-      stream.on("error", () => resolve("<deleted>"))
-    })
-  }
-
-  // Bound RAM and I/O for oversized build/media artifacts (>16 MiB) using a
-  // deterministic head + tail sample combined with file size and mtime.
-  let handle: fs.FileHandle | undefined
-  try {
-    handle = await fs.open(absPath, "r")
-    const head = Buffer.allocUnsafe(WORKTREE_LARGE_FILE_SAMPLE_BYTES)
-    const tail = Buffer.allocUnsafe(WORKTREE_LARGE_FILE_SAMPLE_BYTES)
-    const headRead = await handle.read(head, 0, head.length, 0)
-    const tailOffset = Math.max(0, stat.size - WORKTREE_LARGE_FILE_SAMPLE_BYTES)
-    const tailRead = await handle.read(tail, 0, tail.length, tailOffset)
-    const hash = createHash("sha256")
-    hash.update(`large:${stat.size}:${Math.trunc(stat.mtimeMs)}:`)
-    hash.update(head.subarray(0, headRead.bytesRead))
-    hash.update(tail.subarray(0, tailRead.bytesRead))
-    return `large:${stat.size}:${hash.digest("hex")}`
-  } catch {
-    return "<deleted>"
-  } finally {
-    await handle?.close().catch(() => undefined)
-  }
+  const hash = createHash("sha256")
+  for await (const chunk of fsSync.createReadStream(absPath)) hash.update(chunk)
+  return hash.digest("hex")
 }
 
 function isSharedDependencyRelPath(relPath: string): boolean {
@@ -872,11 +835,15 @@ export async function applyManagedSubagent(input: {
       // The writer ahead of us can change a clean path while we wait for its lock.
       const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
+      const pending: PendingApplyOp[] = []
       for (const op of ops) {
         const current = await computeWorktreeFileDigest(op.targetAbs)
         if (current === op.worktreeDigest) continue
         const known = Object.hasOwn(parentBaselineDigests, op.relPath)
-        if (known ? current === parentBaselineDigests[op.relPath] : !changed?.has(op.relPath)) continue
+        if (known ? current === parentBaselineDigests[op.relPath] : !changed?.has(op.relPath)) {
+          pending.push(op)
+          continue
+        }
         detectedConflicts.push({
           path: op.relPath,
           reason: current === "<deleted>"
@@ -894,7 +861,7 @@ export async function applyManagedSubagent(input: {
 
       const checkpointFiles: FileCheckpointChange[] = []
 
-      for (const op of ops) {
+      for (const op of pending) {
         const beforeStat = await fs.lstat(op.targetAbs).catch(() => undefined)
         const existedBefore = Boolean(beforeStat)
         const beforeBytes =
@@ -932,13 +899,13 @@ export async function applyManagedSubagent(input: {
         }
       }
 
-      if (input.messageID && ops.length) {
+      if (input.messageID && pending.length) {
         checkpointWarning = await FileCheckpoints.recordCommitted({
           sessionID: input.parentSessionID,
           messageID: input.messageID,
           tool: "delegate_agent",
           files: checkpointFiles,
-        }, appliedFiles.length + deletedFiles.length)
+        }, pending.length)
       }
       return []
     },

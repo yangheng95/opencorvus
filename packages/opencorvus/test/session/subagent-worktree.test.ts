@@ -100,6 +100,7 @@ test("P1-2: subagent worktree syncs parent edits and protects a mixed batch unti
   await fs.writeFile(path.join(root, ".gitignore"), "node_modules/\n")
   await fs.writeFile(tracked, "v1")
   await fs.writeFile(obsolete, "Original")
+  await fs.writeFile(path.join(root, "retired.txt"), "Retire this")
   await git(root, "add", ".")
   await git(root, "commit", "-m", "Seed tracked files")
   await fs.writeFile(tracked, "Parent edits")
@@ -135,17 +136,60 @@ test("P1-2: subagent worktree syncs parent edits and protects a mixed batch unti
       await expect(fs.stat(path.join(root, "added.ts"))).rejects.toMatchObject({ code: "ENOENT" })
 
       await fs.writeFile(tracked, "Parent edits")
-      expect(await applyManagedSubagent({ ...owner, messageID: Identifier.ascending("message") })).toMatchObject({
-        kind: "applied", applied_files: ["added.ts", "tracked.txt"], deleted_files: ["obsolete.txt"], worktree_cleaned_up: true,
+      for (const dir of [root, cwd]) {
+        await fs.writeFile(path.join(dir, "agreed.txt"), "Published independently")
+        await fs.rm(path.join(dir, "retired.txt"))
+      }
+      const agreed = path.join(root, "agreed.txt")
+      await fs.utimes(agreed, 1_700_000_000, 1_700_000_000)
+      const receipt = await applyManagedSubagent({ ...owner, messageID: Identifier.ascending("message") })
+      expect({
+        receipt,
+        modified: (await fs.stat(agreed)).mtimeMs,
+        checkpoints: (await FileCheckpoints.list(owner.parentSessionID)).map((row) => row.files.map((f) => path.basename(f.filePath))),
+      }).toMatchObject({
+        receipt: {
+          kind: "applied", applied_files: ["added.ts", "tracked.txt"], deleted_files: ["obsolete.txt"], worktree_cleaned_up: true,
+        },
+        modified: 1_700_000_000_000,
+        checkpoints: [["added.ts", "obsolete.txt", "tracked.txt"]],
       })
       expect(await fs.readFile(tracked, "utf8")).toBe("Child edits")
       expect(await fs.readFile(path.join(root, "added.ts"), "utf8")).toBe("export const added = true")
       await expect(fs.stat(obsolete)).rejects.toMatchObject({ code: "ENOENT" })
       expect(await fs.readFile(path.join(root, dependency), "utf8")).toBe("module.exports = 42")
       FileTime.assert(owner.parentSessionID, tracked, Buffer.from("Child edits"))
-      expect(await FileCheckpoints.list(owner.parentSessionID)).toHaveLength(1)
     } finally {
       if (await fs.stat(cwd).catch(() => undefined)) await removeSubagentWorktree(root, cwd)
+    }
+  } })
+}, 120_000)
+
+test("a retained worktree publishes a middle-byte edit with the same file size and timestamp", async () => {
+  await using project = await memoryProject("retained-large-file")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const wt = await createSubagentWorktree(project.path)
+    try {
+      const owner = await createOwners(wt)
+      const file = "payload.bin"
+      const child = path.join(wt.worktreeDir, file)
+      const parent = path.join(project.path, file)
+      const bytes = Buffer.alloc(17 * 1024 * 1024)
+      const middle = bytes.length / 2
+      for (const value of [17, 42]) {
+        bytes[middle] = value
+        await fs.writeFile(child, bytes)
+        await fs.utimes(child, 1_700_000_000, 1_700_000_000)
+        const summary = await inspectSubagentWorktree(readSessionDelegationMetadata(await Session.get(owner.sessionID)))
+        const receipt = await applyManagedSubagent({ ...owner, cleanup: false })
+        const published = await fs.readFile(parent)
+        expect({
+          changed: summary?.changed_files, applied: receipt.applied_files,
+          length: published.length, value: published[middle],
+        }).toEqual({ changed: [file], applied: [file], length: bytes.length, value })
+      }
+    } finally {
+      await removeSubagentWorktree(project.path, wt.worktreeDir)
     }
   } })
 }, 120_000)
