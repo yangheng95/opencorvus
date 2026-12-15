@@ -593,9 +593,12 @@ function hasRunningInSessions(sessionIDs: ReadonlySet<string>): boolean {
   return false
 }
 
-async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
-  const s = registryState.peek(currentRegistryScopeKey())
-  if (s) await disposeRegistryState(s, reason)
+function bindDisposeAll(reason = "explicit disposeAll") {
+  const scope = currentRegistryScopeKey()
+  return async () => {
+    const s = registryState.peek(scope)
+    if (s) await disposeRegistryState(s, reason)
+  }
 }
 
 export const BackgroundProcessRegistry = {
@@ -611,5 +614,6 @@ export const BackgroundProcessRegistry = {
   writeInput,
   stop,
   disposeSession,
-  disposeAll,
+  bindDisposeAll,
+  disposeAll: (reason?: string) => bindDisposeAll(reason)(),
 }

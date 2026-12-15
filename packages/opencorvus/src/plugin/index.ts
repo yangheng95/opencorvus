@@ -736,6 +736,8 @@ export namespace Plugin {
         id: "builtin:shell-runtime",
         kind: "subsystem",
         register(ctx) {
+          const closeShells = PersistentShellRegistry.bindDisposeAll("extension-host disposed")
+          const closeBackground = BackgroundProcessRegistry.bindDisposeAll("extension-host disposed")
           ctx.registerService(
             "builtin:shell-runtime",
             Object.freeze({
@@ -744,10 +746,7 @@ export namespace Plugin {
             }),
           )
           ctx.onDispose(async () => {
-            await Promise.allSettled([
-              PersistentShellRegistry.disposeAll("extension-host disposed"),
-              BackgroundProcessRegistry.disposeAll("extension-host disposed"),
-            ])
+            await Promise.allSettled([closeShells(), closeBackground()])
           })
         },
       })

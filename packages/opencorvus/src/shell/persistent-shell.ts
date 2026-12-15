@@ -1317,9 +1317,12 @@ function hasBusyInSessions(sessionIDs: ReadonlySet<string>): boolean {
   return false
 }
 
-function disposeAll(reason = "explicit disposeAll") {
-  const s = registryState.peek(currentScopeKey())
-  return s ? disposeInState(s, reason) : Promise.resolve()
+function bindDisposeAll(reason = "explicit disposeAll") {
+  const scope = currentScopeKey()
+  return () => {
+    const s = registryState.peek(scope)
+    return s ? disposeInState(s, reason) : Promise.resolve()
+  }
 }
 
 export const PersistentShellRegistry = {
@@ -1333,7 +1336,8 @@ export const PersistentShellRegistry = {
   writeInput,
   stop,
   disposeSession,
-  disposeAll,
+  bindDisposeAll,
+  disposeAll: (reason?: string) => bindDisposeAll(reason)(),
   detectPersistentShellFlavor,
   isPersistentShellSupported,
   isPosixPersistentShellSupported,

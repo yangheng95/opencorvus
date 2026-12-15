@@ -13,7 +13,11 @@ import {
   resolveRuntimeProfile,
   UnknownRuntimeProfileError,
 } from "@/runtime/extension-host"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { Shell } from "@/shell/shell"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const originalProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
 
@@ -207,6 +211,52 @@ describe("ExtensionHost reversible container and Runtime Profiles", () => {
       expect(reads).toEqual(["tool.execute.before", "tool.execute.after"])
     } })
   })
+
+  test("unregistering the shell service in a different project retires its original processes", async () => {
+    await using owner = await memoryDirectory()
+    await using caller = await memoryDirectory()
+    const sessionID = "ses_shared"
+    const stopped: string[] = []
+    const released: string[] = []
+    const start = async () => {
+      const cwd = Instance.directory
+      const command = "setTimeout(() => {}, 120000)"
+      const child = await ProcessSupervisor.spawnHostCommand({ executable: process.execPath, args: ["-e", command], cwd })
+      BackgroundProcessRegistry.register({
+        id: "bg_shared", sessionID, pid: child.pid, command, description: "Wait for service teardown", cwd,
+        async stop() {
+          await child.terminate()
+          await child.settled
+          stopped.push(cwd)
+          return child.exited
+        },
+      })
+      const result = await PersistentShellRegistry.execute({
+        sessionID, shellID: "worker", command: "echo ready", timeoutMs: 15_000, abort: new AbortController().signal,
+        spawnInput: {
+          shell: Shell.preferred(), cwd, env: process.env, spawn: ProcessSupervisor.spawnHostShell,
+          async closeResources() { released.push(cwd) },
+        },
+      })
+      expect(result.stdout.trim()).toBe("ready")
+      return child.pid
+    }
+    const host = await Instance.provide({ directory: owner.path, fn: async () => {
+      const host = await Plugin.extensionHost()
+      await start()
+      return host
+    } })
+    await Instance.provide({ directory: caller.path, fn: async () => {
+      const pid = await start()
+      expect(await host.unregister("builtin:shell-runtime")).toBe(true)
+      expect({ stopped, released }).toEqual({ stopped: [owner.path], released: [owner.path] })
+      expect(BackgroundProcessRegistry.find(sessionID, "bg_shared")).toMatchObject({ pid, status: "running" })
+      expect(PersistentShellRegistry.find(sessionID, "worker")).toMatchObject({ commandCount: 1, lastExitCode: 0 })
+    } })
+    await Instance.disposeAll()
+    expect(stopped).toEqual([owner.path, caller.path])
+    expect(released).toEqual([owner.path, caller.path])
+  }, 60_000)
 
   test("Plugin converges onto a per-Instance ExtensionHost that disposes cleanly on Instance.dispose", async () => {
     await using project = await memoryProject()
