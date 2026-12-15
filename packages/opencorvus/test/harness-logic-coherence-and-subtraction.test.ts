@@ -26,6 +26,7 @@ import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { InstructionPrompt } from "@/session/instruction"
+import { SessionPrompt } from "@/session/prompt"
 import type { Message } from "@/session/message"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { SessionRuntimeContext } from "@/session/runtime-context"
@@ -37,8 +38,8 @@ import { bindToolExecutionMode } from "@/tool/execution-mode"
 import { Tool } from "@/tool/tool"
 import { executeWebFetch } from "@/tool/webfetch"
 import { Filesystem } from "@/util/filesystem"
-import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function makeModel(contextLimit = 20_000) {
   return {
@@ -372,6 +373,65 @@ describe("Harness Logic Coherence and Subtraction", () => {
         },
       })
     } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("disabled project discovery keeps global instructions and the exact requested rule page on the wire", async () => {
+    await using project = await memoryDirectory()
+    await using config = await memoryDirectory()
+    const nested = path.join(project.path, "feature")
+    const rule = path.join(nested, "AGENTS.md")
+    const globalRule = path.join(config.path, "AGENTS.md")
+    await fs.mkdir(nested)
+    await fs.writeFile(globalRule, "Follow the published review checklist.")
+    await fs.writeFile(path.join(project.path, "AGENTS.md"), "Local workspace rules")
+    await fs.writeFile(rule, "# Feature notes\n@guide.md")
+    await fs.writeFile(path.join(nested, "guide.md"), "Workspace-specific instructions")
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [{ id: "read_page", name: "read", arguments: { filePath: rule, limit: 1 } }],
+    })
+    const model = { providerID: "local-page", modelID: "controlled" }
+    const previous = {
+      OPENCORVUS_DISABLE_PROJECT_CONFIG: process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG,
+      OPENCORVUS_CONFIG_DIR: process.env.OPENCORVUS_CONFIG_DIR,
+      OPENCORVUS_CONFIG_CONTENT: process.env.OPENCORVUS_CONFIG_CONTENT,
+    }
+    try {
+      process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "1"
+      process.env.OPENCORVUS_CONFIG_DIR = config.path
+      process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({
+        model: `${model.providerID}/${model.modelID}`,
+        provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) },
+      })
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Explicit rule page" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: "Read the first line of feature/AGENTS.md." }],
+        })
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        expect(await InstructionPrompt.sessionSystem(session.id)).toEqual([
+          `Instructions from: ${globalRule}\nFollow the published review checklist.`,
+        ])
+        const followup = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        const page = [
+          `<path>${rule}</path>`, "<type>file</type>", "<content>", "1: # Feature notes", "",
+          "(Showing lines 1-1 of 2. Use offset=2 to continue.)", "</content>",
+        ].join("\n")
+        expect(followup.messages.find((m) => m.role === "system")?.content).toContain("Follow the published review checklist.")
+        expect(followup.messages.find((m) => m.role === "tool")?.content).toBe(page)
+        const parts = (await Session.messages({ sessionID: session.id })).flatMap((m) => m.parts)
+        expect(parts.find((part) => part.type === "tool")).toMatchObject({
+          callID: "read_page", state: { status: "completed", output: page, metadata: { loaded: [] } },
+        })
+      } })
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
       await provider.server.stop(true)
     }
   }, 90_000)

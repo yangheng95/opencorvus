@@ -45,25 +45,29 @@ async function findNamedFile(dir: string, filenames: readonly string[] = FILES) 
   }
 }
 
-function ancestorDirectoriesRootToLeaf(start: string, stop?: string): string[] {
-  const resolvedStart = path.resolve(start)
-  if (stop && !Filesystem.contains(stop, resolvedStart)) {
-    // Linked worktrees or sandboxes outside `stop` stay bounded to their own
-    // directory root instead of walking all the way up to the filesystem root.
-    return [resolvedStart]
-  }
+// The system prefix owns the working directory and its ancestors. A file
+// observation extends it only with directories below that boundary.
+function projectInstructionDirectories(file?: string): string[] {
+  if (Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) return []
+  const directory = path.resolve(Instance.directory)
+  const system = file === undefined
+  const start = system ? directory : path.dirname(path.resolve(file))
+  const boundary = system
+    ? Filesystem.contains(Instance.project.worktree, directory) ? Instance.project.worktree : Instance.worktree
+    : directory
+  if (!Filesystem.contains(boundary, start)) return system ? [start] : []
+
   const dirs: string[] = []
-  let current = resolvedStart
-  const stopKey = stop ? Filesystem.normalizeForCompare(stop) : undefined
-  while (true) {
+  const root = Filesystem.normalizeForCompare(boundary)
+  let current = start
+  while (Filesystem.normalizeForCompare(current) !== root) {
     dirs.push(current)
-    if (stopKey !== undefined && Filesystem.normalizeForCompare(current) === stopKey) break
     const parent = path.dirname(current)
-    if (parent === current) break
+    if (parent === current) return system ? [start] : []
     current = parent
   }
-  dirs.reverse()
-  return dirs
+  if (system) dirs.push(current)
+  return dirs.reverse()
 }
 
 async function firstGlobalInstructionFile(): Promise<string | undefined> {
@@ -135,16 +139,9 @@ export namespace InstructionPrompt {
     const globalFile = await firstGlobalInstructionFile()
     if (globalFile) addPath(globalFile)
 
-    if (!Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
-      // Walk canonical root -> cwd directory cascade so deeper local instructions
-      // deterministically extend and override shallower workspace rules.
-      const workspaceBoundary = Filesystem.contains(Instance.project.worktree, Instance.directory)
-        ? Instance.project.worktree
-        : Instance.worktree
-      for (const dir of ancestorDirectoriesRootToLeaf(Instance.directory, workspaceBoundary)) {
-        const selected = await find(dir)
-        if (selected) addPath(selected)
-      }
+    for (const dir of projectInstructionDirectories()) {
+      const selected = await find(dir)
+      if (selected) addPath(selected)
     }
 
     if (config.instructions) {
@@ -309,19 +306,9 @@ export namespace InstructionPrompt {
   }
 
   export async function resolve(ctx: ReadContext, files: string | readonly string[]) {
-    const root = path.resolve(Instance.directory)
-    const rootKey = Filesystem.normalizeForCompare(root)
     const candidateDirs = new Set<string>()
     for (const file of typeof files === "string" ? [files] : files) {
-      const dirs: string[] = []
-      let current = path.dirname(path.resolve(file))
-      while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
-        dirs.push(current)
-        const parent = path.dirname(current)
-        if (parent === current) break
-        current = parent
-      }
-      for (const dir of dirs.reverse()) candidateDirs.add(dir)
+      for (const dir of projectInstructionDirectories(file)) candidateDirs.add(dir)
     }
     if (candidateDirs.size === 0) return []
     const { claims, sessions } = state()
