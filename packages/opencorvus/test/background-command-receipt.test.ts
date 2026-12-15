@@ -370,6 +370,53 @@ async function withProcessProvider(
   }
 }
 
+test("live persistent output keeps complete characters in both streams and the persisted process page", async () => {
+  await using project = await memoryDirectory()
+  const streams = { stdout: "🙂".repeat(1024), stderr: "🪶".repeat(1024) + "!" }
+  const bytes = Buffer.byteLength(streams.stdout + streams.stderr)
+  await fs.writeFile(path.join(project.path, "stream.cjs"), [
+    `process.stdout.write(${JSON.stringify(streams.stdout)})`,
+    `process.stderr.write(${JSON.stringify(streams.stderr)})`,
+    "const timer = setInterval(() => { if (require('node:fs').existsSync('release.flag')) clearInterval(timer) }, 25)",
+  ].join("\n"))
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const ctx = await context()
+      const live = { stdout: "", stderr: "" }
+      let combined = ""
+      let release: Promise<void> | undefined
+      const result = await (await BashTool.init()).execute({
+        shell_id: "symbols", command: command("stream.cjs"), description: "Observe both Unicode streams", timeout: 20_000,
+      }, {
+        ...ctx, extra: {
+          bashOutputObserver({ stream, chunk }: { stream: keyof typeof streams; chunk: string }) {
+            live[stream] += chunk
+            combined += chunk
+            if (live.stdout && live.stderr) {
+              release ??= fs.writeFile(path.join(project.path, "release.flag"), "go")
+            }
+          },
+        },
+      })
+      await release
+      expect(result.metadata).toMatchObject({ exit: 0, output_bytes: bytes })
+      calls.push({ name: "process", id: "symbols", arguments: { action: "output", process_id: "shell:symbols" } })
+      await SessionHarnessDriver.open(ctx.sessionID).submit({
+        type: "user_turn", text: "Read the two output streams.", agent: "coding", model: processModel, wait: true,
+      })
+      const history = await Session.messages({ sessionID: ctx.sessionID })
+      const page = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "symbols")
+      expect(page).toMatchObject({ state: { status: "completed", metadata: {
+        nextCursor: streams.stdout.length + streams.stderr.length, snapshot: { outputBytes: bytes, retainedBytes: bytes },
+      } } })
+      expect(live).toEqual(streams)
+      const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+      expect(next.messages.findLast(message => message.role === "tool")?.content.split("\n\n").at(-1)).toBe(combined)
+    } })
+  })
+}, 90_000)
+
 test("a queued persistent command reports the published deadline to the next model step", async () => {
   await using project = await memoryDirectory()
   const shell_id = "deadline"

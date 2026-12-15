@@ -9,7 +9,7 @@ import type { BackgroundProcessSnapshot } from "./background-registry"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
 import { FifoPermitPool } from "@/util/queue"
-import { splitsSurrogatePair } from "@/util/utf8"
+import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import { ProcessSupervisor } from "./process-supervisor"
 
 const log = Log.create({ service: "persistent-shell" })
@@ -762,26 +762,17 @@ function startFrameOnEntry(
       : body
 
   const flushSafeLivePrefix = (stream: "stdout" | "stderr") => {
-    if (stream === "stdout" && !stdoutDone) {
-      // Hold back enough tail characters so partial marker bytes never leak into live preview.
-      const safeEndCursor = stdoutBufStart + stdoutBuf.length - (outMarkerPrefix.length + 512)
-      if (safeEndCursor > stdoutEmittedCursor) {
-        const fromLocal = Math.max(0, stdoutEmittedCursor - stdoutBufStart)
-        const toLocal = Math.max(fromLocal, safeEndCursor - stdoutBufStart)
-        const delta = stdoutBuf.slice(fromLocal, toLocal)
-        stdoutEmittedCursor = stdoutBufStart + toLocal
-        emitCleanDelta("stdout", delta)
-      }
-    } else if (stream === "stderr" && !stderrDone) {
-      const safeEndCursor = stderrBufStart + stderrBuf.length - (errMarkerMaxLen + 16)
-      if (safeEndCursor > stderrEmittedCursor) {
-        const fromLocal = Math.max(0, stderrEmittedCursor - stderrBufStart)
-        const toLocal = Math.max(fromLocal, safeEndCursor - stderrBufStart)
-        const delta = stderrBuf.slice(fromLocal, toLocal)
-        stderrEmittedCursor = stderrBufStart + toLocal
-        emitCleanDelta("stderr", delta)
-      }
-    }
+    const stdout = stream === "stdout"
+    if (stdout ? stdoutDone : stderrDone) return
+    const text = stdout ? stdoutBuf : stderrBuf
+    const start = stdout ? stdoutEmittedCursor - stdoutBufStart : stderrEmittedCursor - stderrBufStart
+    // Keep the pending marker and any split character for the next chunk.
+    const end = text.length - (stdout ? outMarkerPrefix.length + 512 : errMarkerMaxLen + 16)
+    if (end <= start) return
+    const delta = sliceUtf16(text, start, end)
+    if (stdout) stdoutEmittedCursor += delta.length
+    else stderrEmittedCursor += delta.length
+    emitCleanDelta(stream, delta)
   }
 
   const clampTailToRetainedCap = (
