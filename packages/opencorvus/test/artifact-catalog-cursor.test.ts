@@ -157,7 +157,14 @@ describe("Artifact catalog cursor", () => {
         const root = ProjectRuntimePaths.taskArtifactRoot(project.path, taskID)
         await writeFile(path.join(root, "snapshots", "broken.txt"), "invalid snapshot", { flag: "wx" })
         const partial = await EngineService.readArtifactCatalog(taskID)
-        expect(partial).toEqual({
+        const resource = catalog.entries.find((entry) => entry.locator.source === "task_artifact_resource")?.locator
+        if (resource?.source !== "task_artifact_resource") throw new Error("Missing published resource")
+        expect(catalog.resourcesForSnapshot(resource.ref.snapshot)).toEqual([resource.ref])
+        expect(() => partial.resourcesForSnapshot(resource.ref.snapshot)).toThrow(
+          `Task ${taskID} catalog is missing exact snapshot ${resource.ref.snapshot.snapshot_id}`,
+        )
+        expect(partial).toMatchObject({
+          taskID,
           entries: catalog.entries.filter((entry) => entry.source === "engine_artifact"),
           catalogComplete: false,
           providerErrors: [{

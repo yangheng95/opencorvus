@@ -10,9 +10,7 @@ import { TaskArtifactRefSchema, type TaskArtifactRef } from "@opencorvus-ai/plug
 import { EngineService } from "@/task-api"
 import { conversationMessageHasDisplay, type ConversationView } from "./view"
 import { ConversationTurnArtifactSummary } from "@/engine/model"
-import { artifactCatalogAuthority } from "@/artifact-catalog"
 import { requireEngineArtifactByLocator } from "@/engine/engine-artifact-version-facts"
-import { readTaskArtifactSnapshotManifest, taskArtifactSnapshotResourceRefs } from "@/task-artifact/store"
 import { engineArtifactUsesTransportEnvelope } from "@/engine/artifact-catalog-metadata"
 import type { EngineArtifactKind } from "@/engine/engine.sql"
 import { SchedulerMessagePayload } from "@/protocol/schema"
@@ -72,19 +70,13 @@ function resourceIdentity(resource: TaskArtifactRef): string {
 
 type DeclaredTurnOutput = z.infer<typeof ConversationTurnArtifactSummary>["declaredOutputs"][number]
 
-export async function projectDeclaredTurnOutputs(input: {
-  taskID: string
+export function projectDeclaredTurnOutputs(input: {
+  catalog: Awaited<ReturnType<typeof EngineService.readArtifactCatalog>>
   locators: readonly ArtifactReadLocator[]
-  entries: readonly ArtifactCatalogEntry[]
-}): Promise<DeclaredTurnOutput[]> {
+}): DeclaredTurnOutput[] {
   if (input.locators.length === 0) return []
-  const authority = artifactCatalogAuthority(input.taskID)
-  const entryByIdentity = new Map(
-    input.entries.flatMap((entry) => {
-      const identity = locatorIdentity(entry.locator)
-      return identity ? [[identity, entry] as const] : []
-    }),
-  )
+  const { catalog } = input
+  const entries = resolveCompletionArtifactEntries(catalog.taskID, input.locators, catalog.entries)
   const outputs: DeclaredTurnOutput[] = []
 
   const appendResources = (input: {
@@ -103,13 +95,10 @@ export async function projectDeclaredTurnOutputs(input: {
     })
   }
 
-  for (const locator of input.locators) {
-    const identity = locatorIdentity(locator)
-    const entry = identity ? entryByIdentity.get(identity) : undefined
-    if (!entry) throw new Error(`Task ${input.taskID} declared output is missing from its exact Artifact catalog`)
-
+  for (const entry of entries) {
+    const locator = entry.locator
     if (locator.source === "engine_artifact") {
-      const row = requireEngineArtifactByLocator({ taskID: input.taskID, locator })
+      const row = requireEngineArtifactByLocator({ taskID: catalog.taskID, locator })
       if (!engineArtifactUsesTransportEnvelope(row.kind)) {
         continue
       }
@@ -119,7 +108,7 @@ export async function projectDeclaredTurnOutputs(input: {
           entry.schema_diagnostic ||
           (envelope.success ? "Artifact catalog rejected the typed envelope identity" : envelope.error.message)
         throw new Error(
-          `Task ${input.taskID} selected Engine Artifact ${locator.artifact_id} is not a valid current transport envelope: ${diagnostic}`,
+          `Task ${catalog.taskID} selected Engine Artifact ${locator.artifact_id} is not a valid current transport envelope: ${diagnostic}`,
         )
       }
       if (envelope.data.resources.length === 0) {
@@ -134,24 +123,17 @@ export async function projectDeclaredTurnOutputs(input: {
       continue
     }
 
-    const snapshot = locator.source === "task_artifact_snapshot" ? locator.snapshot : locator.ref.snapshot
-    const record = await readTaskArtifactSnapshotManifest({ ...authority, snapshot })
-    const resources = taskArtifactSnapshotResourceRefs(record)
-    const producer = ArtifactProducerSchema.parse(record.manifest.producer)
+    const producer = ArtifactProducerSchema.parse(entry.producer)
     if (locator.source === "task_artifact_resource") {
-      const selectedIdentity = resourceIdentity(locator.ref)
-      const exact = resources.find((resource) => resourceIdentity(resource) === selectedIdentity)
-      if (!exact) {
-        throw new Error(`Task ${input.taskID} declared resource ${locator.ref.tree}/${locator.ref.path} is not exact`)
-      }
       appendResources({
         declarationLocator: locator,
         label: entry.label || locator.ref.path,
         producer,
-        resources: [exact],
+        resources: [locator.ref],
       })
       continue
     }
+    const resources = catalog.resourcesForSnapshot(locator.snapshot)
     appendResources({ declarationLocator: locator, label: entry.label || entry.kind, producer, resources })
   }
 
@@ -177,7 +159,7 @@ async function missionTaskDelivery(wake: MissionChildTaskResultWake) {
   if (wake.taskStatus === "stopped") {
     return {
       wake,
-      locators: [] as ArtifactReadLocator[],
+      declaredOutputs: [] as DeclaredTurnOutput[],
       entries: [] as ArtifactCatalogEntry[],
       catalogComplete: true,
       providerErrors: [] as Array<{ source: "engine_artifact" | "task_artifact"; message: string }>,
@@ -188,7 +170,7 @@ async function missionTaskDelivery(wake: MissionChildTaskResultWake) {
   const locators = entries.map((entry) => entry.locator)
   return {
     wake,
-    locators,
+    declaredOutputs: projectDeclaredTurnOutputs({ catalog, locators }),
     entries,
     catalogComplete: catalog.catalogComplete,
     providerErrors: catalog.providerErrors,
@@ -280,11 +262,7 @@ export async function projectMissionTurnArtifacts(input: { transcript: readonly 
           status: delivery.wake.taskStatus,
           ...(delivery.wake.reason ? { reason: delivery.wake.reason } : {}),
         },
-        declaredOutputs: await projectDeclaredTurnOutputs({
-          taskID: delivery.wake.taskID,
-          locators: delivery.locators,
-          entries: delivery.entries,
-        }),
+        declaredOutputs: delivery.declaredOutputs,
         entries: delivery.entries,
         catalogComplete: delivery.catalogComplete,
         providerErrors: delivery.providerErrors,
@@ -365,11 +343,7 @@ export async function projectTaskTurnArtifacts(input: {
           title: task.title,
           status: "settled",
         },
-        declaredOutputs: await projectDeclaredTurnOutputs({
-          taskID: task.id,
-          locators,
-          entries: turnEntries,
-        }),
+        declaredOutputs: projectDeclaredTurnOutputs({ catalog, locators }),
         entries: turnEntries,
         catalogComplete: catalog.catalogComplete,
         providerErrors: catalog.providerErrors,

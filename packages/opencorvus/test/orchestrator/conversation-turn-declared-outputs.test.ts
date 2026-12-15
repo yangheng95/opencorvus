@@ -5,6 +5,7 @@ import {
   artifactCatalogAuthority,
   exactEngineArtifactLocator,
   readTaskArtifact,
+  readTaskArtifactCatalog,
   searchTaskArtifacts,
 } from "../../src/artifact-catalog"
 import { projectDeclaredTurnOutputs, resolveCompletionArtifactEntries } from "../../src/conversation/turn-artifacts"
@@ -174,6 +175,30 @@ describe("Conversation Agent-declared output projection", () => {
     })
   })
 
+  test("projects ordered resources and whole snapshots from the same verified publication", async () => {
+    await using project = await memoryProject()
+    const task = await taskFixture(project.path)
+    const publication = await publishResourceBatch(task.scope, "reports", 3)
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const authority = artifactCatalogAuthority(task.taskID)
+        const catalog = await readTaskArtifactCatalog(authority)
+        const first = publication.artifacts[0]!
+        const last = publication.artifacts[2]!
+        const locators = [
+          { source: "task_artifact_resource", ref: last },
+          { source: "task_artifact_snapshot", snapshot: publication.snapshot },
+          { source: "task_artifact_resource", ref: first },
+        ] as const
+        const outputs = projectDeclaredTurnOutputs({ catalog, locators })
+        expect(outputs.map((output) => output.declarationLocator)).toEqual(locators)
+        expect(outputs.map((output) => output.resources)).toEqual([[last], publication.artifacts, [first]])
+        expect(outputs.map((output) => output.producer)).toEqual(locators.map(() => publication.manifest.producer))
+      },
+    })
+  })
+
   test("preserves every selected producer declaration when their exact resources repeat", async () => {
     await using project = await memoryProject()
     const task = await taskFixture(project.path)
@@ -227,16 +252,9 @@ describe("Conversation Agent-declared output projection", () => {
     const outputs = await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const page = await searchTaskArtifacts({
-          authority: artifactCatalogAuthority(task.taskID),
-          search: { version_scope: "all", sort: "oldest", limit: 100 },
-        })
+        const catalog = await readTaskArtifactCatalog(artifactCatalogAuthority(task.taskID))
         const locators = [...engineLocators, snapshotLocator]
-        return projectDeclaredTurnOutputs({
-          taskID: task.taskID,
-          locators,
-          entries: resolveCompletionArtifactEntries(task.taskID, locators, page.entries),
-        })
+        return projectDeclaredTurnOutputs({ catalog, locators })
       },
     })
 
@@ -315,10 +333,7 @@ describe("Conversation Agent-declared output projection", () => {
       directory: project.path,
       fn: async () => {
         const authority = artifactCatalogAuthority(task.taskID)
-        const page = await searchTaskArtifacts({
-          authority,
-          search: { version_scope: "all", sort: "oldest", limit: 100 },
-        })
+        const catalog = await readTaskArtifactCatalog(authority)
         const resourcePage = await searchTaskArtifacts({
           authority,
           search: {
@@ -356,13 +371,9 @@ describe("Conversation Agent-declared output projection", () => {
           text: "export const result = true\n",
         })
         const locators = [resourceLocator, structuredLocator, rawCoreLocator]
-        const entries = resolveCompletionArtifactEntries(task.taskID, locators, page.entries)
+        const entries = resolveCompletionArtifactEntries(task.taskID, locators, catalog.entries)
         expect(entries.map((entry) => entry.locator)).toEqual(locators)
-        return projectDeclaredTurnOutputs({
-          taskID: task.taskID,
-          locators,
-          entries,
-        })
+        return projectDeclaredTurnOutputs({ catalog, locators })
       },
     })
 
@@ -393,15 +404,8 @@ describe("Conversation Agent-declared output projection", () => {
     const projection = Instance.provide({
       directory: project.path,
       fn: async () => {
-        const page = await searchTaskArtifacts({
-          authority: artifactCatalogAuthority(task.taskID),
-          search: { version_scope: "all", sort: "oldest", limit: 100 },
-        })
-        return projectDeclaredTurnOutputs({
-          taskID: task.taskID,
-          locators: [locator],
-          entries: resolveCompletionArtifactEntries(task.taskID, [locator], page.entries),
-        })
+        const catalog = await readTaskArtifactCatalog(artifactCatalogAuthority(task.taskID))
+        return projectDeclaredTurnOutputs({ catalog, locators: [locator] })
       },
     })
 

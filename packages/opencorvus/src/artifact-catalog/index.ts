@@ -125,6 +125,7 @@ function compareCodeUnits(left: string, right: string): number {
 
 type CatalogCandidate = Readonly<{
   entry: ArtifactCatalogEntry
+  snapshotResources?: readonly TaskArtifactRef[]
   exactLabel: string
   stableID: string
   identitySearchText: string
@@ -687,8 +688,7 @@ function sortedMediaTypes(resources: readonly TaskArtifactRef[]): string[] {
   return [...new Set(resources.map((resource) => resource.media_type))].sort(compareCodeUnits)
 }
 
-function snapshotCandidate(record: TaskArtifactSnapshotRecord): CatalogCandidate {
-  const resources = taskArtifactSnapshotResourceRefs(record)
+function snapshotCandidate(record: TaskArtifactSnapshotRecord, resources: readonly TaskArtifactRef[]): CatalogCandidate {
   const mediaTypes = sortedMediaTypes(resources)
   const label = boundedCatalogText(`Task Artifact snapshot ${record.identity.snapshot_id}`, CATALOG_LABEL_PREVIEW_CHARS)
   const entry: ArtifactCatalogEntry = {
@@ -733,6 +733,7 @@ function snapshotCandidate(record: TaskArtifactSnapshotRecord): CatalogCandidate
   const searchable = boundedCatalogText(fullSearchable, 32 * 1024)
   return {
     entry,
+    snapshotResources: resources,
     exactLabel: label.value,
     stableID: `${record.identity.snapshot_id}\u0000${record.manifest.publication_sequence}\u0000${record.identity.manifest_sha256}`,
     identitySearchText: `${record.identity.snapshot_id}\n${record.identity.manifest_sha256}`
@@ -798,8 +799,9 @@ function resourceCandidate(record: TaskArtifactSnapshotRecord, resource: TaskArt
 }
 
 function snapshotCandidates(record: TaskArtifactSnapshotRecord): CatalogCandidate[] {
-  const resources = taskArtifactSnapshotResourceRefs(record).map((resource) => resourceCandidate(record, resource))
-  return record.manifest.snapshot_kind === "catalog" ? [snapshotCandidate(record), ...resources] : resources
+  const refs = taskArtifactSnapshotResourceRefs(record)
+  const resources = refs.map((resource) => resourceCandidate(record, resource))
+  return record.manifest.snapshot_kind === "catalog" ? [snapshotCandidate(record, refs), ...resources] : resources
 }
 
 const MATCH_MODE_RANK: Record<NonNullable<ArtifactCatalogEntry["match"]>["tier"], number> = {
@@ -1333,7 +1335,20 @@ export async function readTaskArtifactCatalog(authority: TaskArtifactReadAuthori
     authority,
     search: { version_scope: "all", sort: "newest" },
   })
+  // Retain manifest order from this verified read. Catalog sort order differs from file order.
+  const snapshots = new Map<string, readonly TaskArtifactRef[]>()
+  for (const { entry, snapshotResources } of filtered) {
+    if (entry.locator.source === "task_artifact_snapshot" && snapshotResources) {
+      snapshots.set(snapshotIdentityKey(entry.locator.snapshot), snapshotResources)
+    }
+  }
   return {
+    taskID: authority.taskID,
+    resourcesForSnapshot(snapshot: TaskArtifactRef["snapshot"]) {
+      const resources = snapshots.get(snapshotIdentityKey(snapshot))
+      if (!resources) throw new Error(`Task ${authority.taskID} catalog is missing exact snapshot ${snapshot.snapshot_id}`)
+      return resources
+    },
     entries: filtered.map((candidate) => ArtifactCatalogEntrySchema.parse(candidate.entry)),
     catalogComplete: cursorState.providerErrors.length === 0,
     providerErrors: cursorState.providerErrors,
