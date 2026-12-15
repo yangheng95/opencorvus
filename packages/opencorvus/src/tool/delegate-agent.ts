@@ -3,6 +3,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
+import { SubagentSessionIDSchema, SubagentSessionIDsSchema, validateSubagentTargets } from "@/runtime/harness-protocol"
 import { SubagentRuntime, type SubagentRunHandle, type SubagentTurnExecutionInput } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
@@ -55,18 +56,12 @@ const DelegateAgentParameters = z
       .min(1)
       .optional()
       .describe("Brief for spawn or follow-up for resume"),
-    session_id: z
-      .string()
-      .trim()
-      .min(1)
+    session_id: SubagentSessionIDSchema
       .optional()
-      .describe("Child session ID (resume/wait/cancel/discard/apply)"),
-    session_ids: z
-      .array(z.string().trim().min(1))
-      .min(1)
-      .max(16)
+      .describe("One child for resume, wait, cancel, discard or apply. For wait choose this or session_ids."),
+    session_ids: SubagentSessionIDsSchema
       .optional()
-      .describe("Batch child session IDs for wait"),
+      .describe("Batch wait only. Supply instead of session_id."),
     read_only: z
       .boolean()
       .optional()
@@ -111,20 +106,7 @@ const DelegateAgentParameters = z
         message: `instruction is required when action is '${action}'`,
       })
     }
-    if ((action === "resume" || action === "cancel" || action === "discard" || action === "apply") && !value.session_id) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["session_id"],
-        message: `session_id is required when action is '${action}'`,
-      })
-    }
-    if (action === "wait" && !value.session_id && (!value.session_ids || value.session_ids.length === 0)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["session_id"],
-        message: "session_id or session_ids is required when action is 'wait'",
-      })
-    }
+    validateSubagentTargets(ctx, action, value.session_id, value.session_ids, ["session_id", "session_ids"])
     if (value.isolation !== undefined && action !== "spawn") {
       ctx.addIssue({
         code: "custom",

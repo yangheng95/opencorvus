@@ -437,13 +437,9 @@ export namespace SessionHarnessDriver {
               }
             }
             if (op.action === "wait") {
-              const targets = op.sessionIDs ?? (op.sessionID ? [op.sessionID] : [])
-              if (targets.length === 0) {
-                throw new Error("HarnessOp 'subagent' with action='wait' requires sessionID or sessionIDs")
-              }
               const { worktrees, ...waited } = await waitManagedSubagents({
                 parentSessionID: sessionID,
-                sessionIDs: targets,
+                sessionIDs: op.sessionIDs ?? [op.sessionID!],
                 waitMs: op.waitMs,
                 signal: options?.signal,
               })
@@ -460,12 +456,9 @@ export namespace SessionHarnessDriver {
               }
             }
             if (op.action === "discard") {
-              if (!op.sessionID) {
-                throw new Error("HarnessOp 'subagent' with action='discard' requires sessionID")
-              }
               const discarded = await discardManagedSubagent({
                 parentSessionID: sessionID,
-                sessionID: op.sessionID,
+                sessionID: op.sessionID!,
                 reason: `Discarded via HarnessProtocol subagent(action="discard") by parent session ${sessionID}`,
               })
               return {
@@ -484,12 +477,9 @@ export namespace SessionHarnessDriver {
                 },
               }
             }
-            if (!op.sessionID) {
-              throw new Error("HarnessOp 'subagent' with action='cancel' requires sessionID")
-            }
             const cancelled = await cancelManagedSubagent({
               parentSessionID: sessionID,
-              sessionID: op.sessionID,
+              sessionID: op.sessionID!,
               reason: `Interrupted via HarnessProtocol subagent(action="cancel") by parent session ${sessionID}`,
             })
             return {

@@ -26,6 +26,31 @@ export const HarnessUserInputSchema = z
   })
   .strict()
 
+export const SubagentSessionIDSchema = z.string().trim().min(1)
+export const SubagentSessionIDsSchema = z.array(SubagentSessionIDSchema).min(1).max(16)
+
+export function validateSubagentTargets(
+  ctx: z.RefinementCtx,
+  action: string,
+  id: string | undefined,
+  ids: string[] | undefined,
+  [single, batch]: [string, string] = ["sessionID", "sessionIDs"],
+) {
+  const invalid = (field: string, message: string) => ctx.addIssue({ code: "custom", path: [field], message })
+  if (action === "wait") {
+    if (Boolean(id) === Boolean(ids)) {
+      invalid(ids ? batch : single, `Specify exactly one of ${single} or ${batch} for wait`)
+    }
+    return
+  }
+  if (ids) invalid(batch, `${batch} can only be specified for wait`)
+  if (action === "spawn" || action === "list") {
+    if (id) invalid(single, `${single} cannot be specified for ${action}`)
+  } else if (!id) {
+    invalid(single, `${single} is required when action is '${action}'`)
+  }
+}
+
 export const HarnessOpSchema = z
   .discriminatedUnion("type", [
     z
@@ -113,13 +138,14 @@ export const HarnessOpSchema = z
         type: z.literal("subagent"),
         submissionID: z.string().min(1).optional(),
         action: z.enum(["list", "wait", "cancel", "discard"]),
-        sessionID: z.string().min(1).optional(),
-        sessionIDs: z.array(z.string().min(1)).min(1).max(16).optional(),
+        sessionID: SubagentSessionIDSchema.optional(),
+        sessionIDs: SubagentSessionIDsSchema.optional(),
         waitMs: z.number().int().min(0).max(120_000).optional(),
       })
       .strict(),
   ])
   .superRefine((op, ctx) => {
+    if (op.type === "subagent") validateSubagentTargets(ctx, op.action, op.sessionID, op.sessionIDs)
     if (op.type === "user_turn" && !op.text && (!op.parts || op.parts.length === 0)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

@@ -229,6 +229,53 @@ test.each([false, true])("competing resumes commit the accepted child input and 
   }
 }, 90_000)
 
+test("a model can correct conflicting wait targets in the same turn and collect the real handoff", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const target = { providerID: "local-p1", modelID: "coder" }
+  let session_id: string
+  const delivered: string[] = []
+  const stream = startControlledStreamingServer((body, step) => {
+    if (step === 1) return { text: "Ticket checked." }
+    if (step === 2) return { toolCalls: [{
+      id: "ambiguous", name: "delegate_agent", args: { action: "wait", session_id, session_ids: [session_id] },
+    }] }
+    const messages = body.messages as { role: string; content: string }[]
+    delivered.push(messages.findLast(message => message.role === "tool")?.content ?? "")
+    if (step === 3) return { toolCalls: [{ id: "corrected", name: "delegate_agent", args: { action: "wait", session_id } }] }
+    return { text: "Ticket review received." }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    await Instance.provide({ directory, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review target" })
+      const delegate = await DelegateAgentTool.init()
+      const model = await Provider.getModel(target.providerID, target.modelID)
+      const ctx = () => makeDelegateCtx(sessionID, directory, model, Identifier.ascending("call"))
+      const child = JSON.parse((await delegate.execute({ instruction: "Check the ticket." }, ctx())).output)
+      session_id = child.session_id
+      await SessionPrompt.prompt({
+        sessionID, agent: "coding", author: "user", model: target, parts: [{ type: "text", text: "Collect the review." }],
+      })
+      expect(delivered[0]).toContain("Specify exactly one of session_id or session_ids for wait")
+      expect(JSON.parse(delivered[1]!)).toEqual(child)
+      const port = SessionHarnessDriver.open(sessionID)
+      await expect(port.submit({ type: "subagent", action: "cancel", sessionID: session_id, sessionIDs: [session_id] }))
+        .rejects.toMatchObject({ issues: [{ code: "custom", path: ["sessionIDs"], message: "sessionIDs can only be specified for wait" }] })
+      await expect(port.submit({ type: "subagent", action: "wait" }))
+        .rejects.toMatchObject({ issues: [{ code: "custom", path: ["sessionID"], message: "Specify exactly one of sessionID or sessionIDs for wait" }] })
+      await expect(delegate.execute({ action: "list", session_id }, ctx())).rejects.toThrow("session_id cannot be specified for list")
+      await expect(delegate.execute({ action: "resume", instruction: "Recheck." }, ctx())).rejects.toThrow("session_id is required")
+      const observed = await port.submit({ type: "subagent", action: "wait", sessionIDs: [` ${session_id} `, session_id] })
+      expect(observed.detail).toMatchObject({
+        allSettled: true, snapshots: [{ sessionID: session_id, finalMessageID: child.final_message_id, handoff: "Ticket checked." }],
+      })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
+
 test("an oversized handoff keeps its child and final message through direct delivery, restart and archive", async () => {
   await using project = await memoryDirectory()
   const directory = project.path
@@ -491,7 +538,20 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       }
       const wake = AbortSignal.timeout(5_000)
       while (!SessionInbox.state(parentID).nextTurn.length && !wake.aborted) await Bun.sleep(15)
+      const [tool, protocol] = await Promise.allSettled([
+        delegate.execute({ action: "wait", session_id: hotel, session_ids: [train], wait_ms: 0 }, context()),
+        port.submit({ type: "subagent", action: "wait", sessionID: hotel, sessionIDs: [train], waitMs: 0 }),
+      ])
       const pending = SessionInbox.state(parentID)
+      expect({
+        tool: tool.status === "rejected" ? tool.reason.message : JSON.parse(tool.value.output),
+        protocol: protocol.status === "rejected" ? protocol.reason.issues : protocol.value.detail,
+        pending: pending.nextTurn.map(item => item.requestID),
+      }).toEqual({
+        tool: expect.stringContaining("Specify exactly one of session_id or session_ids for wait"),
+        protocol: [{ code: "custom", path: ["sessionIDs"], message: "Specify exactly one of sessionID or sessionIDs for wait" }],
+        pending: [`subagent-settled:${train}:${settled.finalMessageID}`],
+      })
       const claimed = await port.submit({ type: "subagent", action: "wait", sessionIDs: [train, hotel, train], waitMs: 0 })
       const afterClaim = SessionInbox.state(parentID)
       const collected = await delegate.execute({ action: "wait", session_id: train }, context())
