@@ -54,3 +54,51 @@ test("literal imports are discoverable beside computed expressions and report fa
   expect(graph.failures.get("maybe.js")).toBe(missing)
   expect(graph.failures.get("../outside.js")).toBeInstanceOf(TypeError)
 })
+
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("module assets share image identities from inline and nested scopes in %s", async directory => {
+  const graph = await projectModules([
+    { source: "new URL('../图/窄%20屏.jpg?v=3', import.meta.url); import './src/catalog.js'" },
+  ], { directory, path: "gallery/index.html" }, async path => {
+    if (path === "gallery/src/catalog.js") return [
+      "export const same = new URL(`../../图/窄 屏.jpg`, import.meta.url)",
+      "export { other } from './detail.js'",
+      "const pin = new URL('../../图/mark.svg#left', /* base */ import.meta.url)",
+    ].join("\n")
+    return "export const other = new URL('../../图/mark.svg#right', import.meta.url)"
+  })
+  expect([...graph.images.values()]).toEqual([
+    { path: "图/窄 屏.jpg", fragment: "" },
+    { path: "图/mark.svg", fragment: "#left" },
+    { path: "图/mark.svg", fragment: "#right" },
+  ])
+  expect(graph.modules.size).toBe(2)
+})
+
+test("static image constructors follow lexical scope, file type and literal escape semantics", async () => {
+  const source = [
+    "function custom(URL) { return new URL('./local.jpg', import.meta.url) }",
+    "const C = class URL { image = new URL('./local-class.png', import.meta.url) }",
+    "const note = \"new URL('./text.png', import.meta.url)\"",
+    "const route = new URL('./lookup.json', import.meta.url)",
+    "const pick = name => new URL(`./${name}.png`, import.meta.url)",
+    "const remote = new URL('https://example.org/image.jpg', import.meta.url)",
+    "export const choose = () => new URL('./全景\\u002c宽.JPG', import.meta.url)",
+  ].join("\n")
+  const graph = await projectModules([
+    { source: "import * as URL from 'url-library'; new URL('bound.png', import.meta.url)" },
+    { source },
+  ], { directory: "/work", path: "gallery/view.js" }, async () => source)
+  expect([...graph.images.values()]).toEqual([{ path: "gallery/全景,宽.JPG", fragment: "" }])
+  expect(graph.roots.filter(Boolean).length).toBe(2)
+})
+
+test("invalid project images keep their diagnostics alongside valid assets", async () => {
+  const source = [
+    "const cover = new URL('../outside.jpg', import.meta.url)",
+    "const detail = new URL('img/detail.webp', import.meta.url)",
+  ].join("\n")
+  const graph = await projectModules([{ src: "./catalog.mjs" }], { directory: "/work", path: "index.html" }, async () => source)
+  expect(graph.failures.get("../outside.jpg")).toBeInstanceOf(TypeError)
+  expect([...graph.images.values()]).toEqual([undefined, { path: "img/detail.webp", fragment: "" }])
+  expect(graph.modules.size).toBe(1)
+})

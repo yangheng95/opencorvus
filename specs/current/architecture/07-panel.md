@@ -1941,8 +1941,14 @@ on demand. Queries and fragments distinguish module instances while file
 reads use the project path. Missing modules are reported alongside the page.
 When a page remains available, resource diagnostics scroll independently
 so opening the details keeps the preview visible.
-Computed imports and resources constructed from import.meta.url are outside
-this static resolver.
+For static image literals in `new URL("./photo.jpg", import.meta.url)`,
+resolve from the declaring module and put the image address in the same
+import map. Only replace the first argument in the preview with an
+`import.meta.resolve` call. Preserve the URL object, share a single entry
+across repeated references and keep distinct image fragments. A missing
+image still yields a valid URL and a localized diagnostic. Computed paths,
+locally bound URL constructors, non-image resources and computed imports
+remain outside this static resolver.
 The reader shares each file read within one render, tracks those paths for
 disk checks and cancels outstanding reads when replaced. Failed reads name
 the resource and expose a localized retry. Missing images allow the remaining

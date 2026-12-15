@@ -7,6 +7,8 @@ import { projectModules, type ModuleEntry } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
+// A trailing comma would be consumed as a srcset candidate separator.
+const UNAVAILABLE_IMAGE = "data:,unavailable"
 type Replacement = { start: number; end: number; value: Promise<string>; style?: "inline" | "link" }
 
 // Literal markup surrounds each independently replaceable stylesheet. Script
@@ -128,9 +130,17 @@ export async function projectHtml(input: {
 
   function missingImage(path: string, cause: unknown) {
     missing.set(path, new ProjectAssetError(path, cause))
-    // Keep alt text available without requesting the host's URL. A srcset
-    // parser consumes a trailing comma as a candidate separator.
-    return "data:,unavailable"
+    return UNAVAILABLE_IMAGE
+  }
+
+  async function imageUrl({ path, fragment }: { path: string; fragment: string }) {
+    try {
+      const file = await read(path)
+      if (file.encoding !== "base64" || !file.mimeType?.startsWith("image/")) throw new TypeError("Unsupported preview resource")
+      return "data:" + file.mimeType + ";base64," + file.content + fragment
+    } catch (cause) {
+      return missingImage(path, cause)
+    }
   }
 
   function resource(reference: string, kind: AssetKind, owner: string, imports: string[] = []): Promise<string> | undefined {
@@ -142,7 +152,8 @@ export async function projectHtml(input: {
       return Promise.reject(new ProjectAssetError(reference, cause))
     }
     if (!resolved) return
-    const { path, fragment } = resolved
+    if (kind === "image") return imageUrl(resolved)
+    const { path } = resolved
     if (imports.includes(path)) return Promise.reject(new ProjectAssetError(path, new Error("Circular stylesheet import")))
     if (kind === "script") {
       return script(path).then(source => textUrl("javascript", source), cause => { throw new ProjectAssetError(path, cause) })
@@ -151,14 +162,10 @@ export async function projectHtml(input: {
       return Promise.reject(new ProjectAssetError(path, new TypeError("Expected a static web resource")))
     }
     return read(path).then(async (file) => {
-      if (kind === "image" && file.encoding === "base64" && file.mimeType?.startsWith("image/")) {
-        return "data:" + file.mimeType + ";base64," + file.content + fragment
-      }
-      if (kind === "image" || file.type !== "text" || file.encoding) throw new TypeError("Unsupported preview resource")
+      if (file.type !== "text" || file.encoding) throw new TypeError("Unsupported preview resource")
       const css = await resolveAssets(file.content, "stylesheet", path, [...imports, path])
       return textUrl("css", css)
     }).catch((cause) => {
-      if (kind === "image") return missingImage(path, cause)
       throw cause instanceof ProjectAssetError ? cause : new ProjectAssetError(path, cause)
     })
   }
@@ -290,13 +297,18 @@ export async function projectHtml(input: {
   if (scripts.length) {
     const graph = projectModules(scripts.map(s => s.entry), { directory, path: owner }, script)
     const first = scripts[0]!.tag
-    spans.push({ start: first, end: first, value: graph.then(({ modules, failures }) => {
+    spans.push({ start: first, end: first, value: graph.then(async ({ modules, images, failures }) => {
       for (const [path, cause] of failures) missing.set(path, new ProjectAssetError(path, cause))
-      if (!modules.size) return ""
+      if (!modules.size && !images.size) return ""
       // Distinct URLs keep byte-identical files from sharing one module instance.
       const imports: Record<string, string> = {}
       for (const [id, source] of modules) imports[id] = textUrl("javascript", source) + "#" + id
-      return '<script type="importmap">' + JSON.stringify({ imports }) + '</script>'
+      // Keep one copy in the map instead of embedding image bytes inside
+      // each base64-encoded module. Preserve key order across disk checks.
+      const assets = await Promise.all(Array.from(images, async ([id, asset]) =>
+        [id, asset ? await imageUrl(asset) : UNAVAILABLE_IMAGE] as const))
+      for (const [id, url] of assets) imports[id] = url
+      return '<script type="importmap">' + JSON.stringify({ imports }).replaceAll("<", "\\u003c") + '</script>'
     }) })
     for (const [index, { entry, start, end }] of scripts.entries()) {
       spans.push({ start, end, value: graph.then(({ roots }) => {

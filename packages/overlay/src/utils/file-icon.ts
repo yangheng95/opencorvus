@@ -1,20 +1,5 @@
 import type { IconName } from "../components/ui/Icon"
-
-const IMAGE_EXTENSIONS = new Set([
-  "png",
-  "jpg",
-  "jpeg",
-  "gif",
-  "webp",
-  "svg",
-  "bmp",
-  "ico",
-  "avif",
-  "tif",
-  "tiff",
-  "heic",
-  "heif",
-])
+import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 const MARKUP_EXTENSIONS = new Set(["html", "htm", "xhtml", "xml", "xsl", "xslt", "rss", "atom"])
 
@@ -94,15 +79,6 @@ const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "mkv", "avi", "m4v", "wm
 const MODEL_3D_EXTENSIONS = new Set(["glb", "gltf", "obj", "stl", "fbx", "usdz", "ply", "3mf"])
 
 const DATABASE_EXTENSIONS = new Set(["db", "sqlite", "sqlite3", "duckdb", "mdb"])
-
-function normalizedExtension(path?: string | null): string {
-  const raw = String(path || "").trim()
-  if (!raw) return ""
-  const base = raw.split(/[\\/]/).at(-1) || ""
-  const dot = base.lastIndexOf(".")
-  if (dot <= 0 || dot === base.length - 1) return ""
-  return base.slice(dot + 1).toLowerCase()
-}
 
 /**
  * Single-source semantic file-type icon resolver backed by the overlay's

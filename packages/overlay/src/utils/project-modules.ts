@@ -1,4 +1,5 @@
 import { projectWebResource } from "./server-path"
+import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 export type ModuleEntry = { src: string } | { source: string }
 
@@ -13,55 +14,75 @@ export async function projectModules(
   const ids = new Map<string, string>()
   const pending: { id: string; path: string }[] = []
   const modules = new Map<string, string>()
+  const images = new Map<string, ReturnType<typeof projectWebResource>>()
   const failures = new Map<string, unknown>()
 
-  function register(reference: string, owner: string) {
+  function register(reference: string, owner: string, kind: "script" | "image" = "script") {
     let resource: ReturnType<typeof projectWebResource>
     try {
       resource = projectWebResource(reference, { directory: document.directory, path: owner })
     } catch (cause) {
+      if (kind === "image" && !IMAGE_EXTENSIONS.has(normalizedExtension(reference.split(/[?#]/, 1)[0]))) return
       failures.set(reference, cause)
-      return "@opencorvus/preview/invalid"
+      const id = "@opencorvus/preview/invalid-" + kind
+      if (kind === "image") images.set(id, undefined)
+      return id
     }
     if (!resource) return
     const { path } = resource
-    // Query and fragment affect module identity, but never the file read.
-    const suffix = reference.trim().match(/[?#].*$/)?.[0] ?? ""
-    const key = path + "\0" + suffix
+    if (kind === "image" && !IMAGE_EXTENSIONS.has(normalizedExtension(path))) return
+    // Script variants have distinct module identities. Images share the
+    // file bytes even across cache-busting queries, but keep SVG fragments.
+    const suffix = kind === "image" ? resource.fragment : reference.trim().match(/[?#].*$/)?.[0] ?? ""
+    const key = kind + "\0" + path + "\0" + suffix
     const existing = ids.get(key)
     if (existing) return existing
     const id = "@opencorvus/preview/" + ids.size
     ids.set(key, id)
-    pending.push({ id, path })
+    if (kind === "image") images.set(id, resource)
+    else pending.push({ id, path })
     return id
   }
 
-  function link(source: string, path: string) {
-    const parts: string[] = []
-    let offset = 0
-    for (const item of parse(source, path)[0]) {
+  async function link(source: string, path: string) {
+    const imports = parse(source, path)[0]
+    const spans: { start: number; end: number; value: string }[] = []
+    if (imports.some(item => item.type === "import-meta")) {
+      const { moduleImageReferences } = await import("./module-image-references")
+      for (const ref of moduleImageReferences(source)) {
+        const id = register(ref.url, path, "image")
+        if (id) spans.push({ start: ref.start, end: ref.end, value: `import.meta.resolve(${JSON.stringify(id)})` })
+      }
+    }
+    for (const item of imports) {
       if (item.type === "import-meta" || (item.type === "dynamic" && item.glob)) continue
       const name = item.specifier
       if (!name || !(name.startsWith("./") || name.startsWith("../"))) continue
       const id = register(name, path)
       if (!id) continue
       // Dynamic spans include quotes. Static imports and re-exports exclude them.
-      parts.push(source.slice(offset, item.start), item.type === "dynamic" ? JSON.stringify(id) : id)
-      offset = item.end
+      spans.push({ start: item.start, end: item.end, value: item.type === "dynamic" ? JSON.stringify(id) : id })
+    }
+    if (!spans.length) return source
+    const parts: string[] = []
+    let offset = 0
+    for (const span of spans.sort((a, b) => a.start - b.start)) {
+      parts.push(source.slice(offset, span.start), span.value)
+      offset = span.end
     }
     parts.push(source.slice(offset))
     return parts.join("")
   }
 
-  const roots = entries.map(entry => {
-    if ("src" in entry) return register(entry.src, document.path)
+  const roots: (string | undefined)[] = []
+  for (const entry of entries) {
     try {
-      return link(entry.source, document.path)
+      roots.push("src" in entry ? register(entry.src, document.path) : await link(entry.source, document.path))
     } catch (cause) {
       failures.set(document.path, cause)
-      return entry.source
+      roots.push(undefined)
     }
-  })
+  }
 
   // Register before descending so cyclic imports share an ID. Process results
   // in declaration order so read timing cannot change the generated document.
@@ -76,11 +97,11 @@ export async function projectModules(
         continue
       }
       try {
-        modules.set(id, link(file.value, path))
+        modules.set(id, await link(file.value, path))
       } catch (cause) {
         failures.set(path, cause)
       }
     }
   }
-  return { roots, modules, failures }
+  return { roots, modules, images, failures }
 }
