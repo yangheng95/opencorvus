@@ -353,6 +353,17 @@
 | **科研工程实质进展** | 第 1 组 `41,000` 步完训；**第 2 组 `convection-lbfgs-s345-lrnone` 无损跨重启推进至 `12,870 / 41,000` 步（`31.4%`）**（`published_snapshots_count = 22`） | 前 **3 组 `41,000` 步（`123,000` 步总接受更新）全部完训并通过独立审计**；**第 4 组 `reaction-adam-s345-lr1e-03` 14 分钟内疾速推进至 `20,992 / 41,000` 步（`51.2%`）**（`track_a_npz_count = 8`，`web/index.html` 已就位） |
 | **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 16 秒内完成双臂自动切换与完整渲染抓拍（`snap-t480m-arm-a.png`）：`Work · Mission · openai/gpt-6.2-sol` 秒开无卡顿 | `snap-t480m-arm-b.png` 清晰显示第 4 组实时步数审验与 `167 turns 505 steps · Loaded 9.1M tok` 状态条 |
 
+#### T+510m（8.5 小时）巡检（2026-12-16 01:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储健康** | `127.0.0.1:15124`（`PID 24072`）RSS `1,058.35 MB`；SQLite `224.48 MB`（WAL 连续 7.0 小时恒定 `33.59 MB`）；GPU **`88%`** / 显存 `4,294 MiB`（余 `27,897 MiB`） / `46°C` / `150.42 W` | 同左 |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`，执行专家活跃推进第 2 组二阶强 Wolfe L-BFGS 并新增至 `24` 个已发布产物快照，热重启后零新增错误） | `active`（`turnsAccepted = 164`，30 分钟内仅增 `5` 轮有界监督、仅耗 `3.39M` 词元，热重启后零新增错误） |
+| **会话与轮次数** | `11` 个会话 / `588` 助手轮 / `769` 成功工具调用（零新增失败） | `7` 个会话 / `617` 助手轮 / `787` 成功工具调用（零新增失败） |
+| **累计词元与 KV Cache** | `104.15M` 总词元，跨越 `5` 次上下文压缩后 **KV Cache 命中率回升至 `94.81%`** | `73.75M` 总词元，**KV Cache 命中率回升至 `98.65%`** |
+| **科研工程实质进展** | 第 1 组 `41,000` 步完训；**第 2 组 `convection-lbfgs-s345-lrnone` 推进至 `17,583 / 41,000` 步（`42.9%`）**（`published_snapshots_count = 24`） | **第 4 组 `reaction-adam-s345-lr1e-03`（`41,000` 步）完训落盘并通过独立审计（累计 `4 / 28` 组完成，`track_a_npz_count = 10`）**；**第 5 组 `reaction-lbfgs-s345-lrnone` 已推进至 `4,550 / 41,000` 步（`11.1%`）**，并显式识别保护了 `arm-a-mission` 独立工作区的同行 GPU 进程 |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 14 秒完成双臂切换抓拍；`snap-t510m-arm-a.png` 秒开显示 `Work · Mission · Full access · openai/gpt-6.2-sol` | `snap-t510m-arm-b.png` 同样清晰展示 `openai/gpt-6.2-sol` 模型胶丸、`4 of 28 runs complete` 汇报及 `172 turns 523 steps · Cache hit 98% · ~184K` 状态栏 |
+
 
 
 
