@@ -46,15 +46,17 @@ function request(sessionID: string, action: "command" | "init", body: Record<str
 describe("public Session command identity", () => {
   test("a replayed command keeps one expanded input with literal arguments and its declared file", async () => {
     await withCommandProject(async provider => {
-      const filename = "declared source.txt"
+      const argument = "declared source.txt"
+      const filename = "notes.." + argument
       const contents = "Contents of the declared command file."
+      await writeFile(path.join(Instance.directory, "notes"), "Other project notes.\n")
       await writeFile(path.join(Instance.directory, filename), contents + "\n")
       await writeFile(path.join(Instance.directory, "sample.txt"), "Example file.\n")
       const preface = "> ~~~txt\n> @sample.txt\n> ~~~\n\nOne unmatched ` marker. "
       await Config.updateProjectPatch({
         command: {
           "replay-probe": {
-            template: preface + "Read @$1 now. Details <$2>. Entire <$ARGUMENTS>.",
+            template: preface + "Read @notes..$1 now. Details <$2>. Entire <$ARGUMENTS>.",
             agent: "chat",
           },
         },
@@ -62,7 +64,7 @@ describe("public Session command identity", () => {
       const session = await Session.create({ kind: "assistant", title: "Command replay identity" })
       const messageID = Identifier.ascending("message")
       const details = "Keep $$ and $& with $ARGUMENTS"
-      const argumentsText = `"${filename}" ${details}`
+      const argumentsText = `"${argument}" ${details}`
       const expanded = preface + `Read @${filename} now. Details <${details}>. Entire <${argumentsText}>.`
       let preparations = 0
       const host = await Plugin.extensionHost()

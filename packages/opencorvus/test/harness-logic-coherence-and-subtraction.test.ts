@@ -257,6 +257,13 @@ describe("Harness Logic Coherence and Subtraction", () => {
       .toEqual(expected.map(name => [name, text.indexOf("@" + name)]))
   })
 
+  test("dotted declarations retain complete path segments, command parameters and sentence boundaries", () => {
+    const text = "Use @../../shared..policy.md. Compare @./.settings, @a/b/../../$1 and @folder\\..\\..\\file.txt. @. @.. @a/b/.."
+    expect(ConfigMarkdown.files(text).map(match => match[1])).toEqual([
+      "../../shared..policy.md", "./.settings", "a/b/../../$1", "folder\\..\\..\\file.txt", ".", "..", "a/b/..",
+    ])
+  })
+
   test("Pillar 3 & E2E: HarnessOpSchema enforces honest user_turn fields and SessionHarnessDriver wait:false streams a real multi-step tool turn end-to-end", async () => {
     const rejectedDeadSystem = HarnessOpSchema.safeParse({
       type: "user_turn",
@@ -278,12 +285,14 @@ describe("Harness Logic Coherence and Subtraction", () => {
     const subdirAgentsPath = path.join(subdir, "AGENTS.md")
     const targetFilePath = path.join(subdir, "notes.txt")
     const guidePath = path.join(subdir, "guide.md")
+    const sharedPath = path.join(project.path, "shared..policy.md")
     await fs.writeFile(subdirAgentsPath, [
       "# Feature A", "SUBDIR_SENTINEL_RULE: Always check feature-a invariants.",
       "~~~md", "~~~example", "@sample.md", "~~~", "One unmatched ` before @guide.md", "",
     ].join("\n"))
     await fs.writeFile(path.join(subdir, "sample.md"), "Example text only.\n")
-    await fs.writeFile(guidePath, "Verify the input totals before reporting.\n")
+    await fs.writeFile(guidePath, "Verify the input totals before reporting.\nSee @../../shared..policy.md.\n")
+    await fs.writeFile(sharedPath, "Report the currency next to each total.\n")
     await fs.writeFile(targetFilePath, "feature-a payload line 1\n")
 
     const provider = startControlledStreamingProvider({
@@ -366,6 +375,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           expect(result?.content).toContain("feature-a payload line 1")
           expect(result?.content).toContain("SUBDIR_SENTINEL_RULE")
           expect(result?.content).toContain("Verify the input totals before reporting.")
+          expect(result?.content).toContain("Report the currency next to each total.")
 
           expect(collectedEvents.length).toBeGreaterThanOrEqual(2)
           for (let i = 1; i < collectedEvents.length; i += 1) {
@@ -382,7 +392,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           const tools = messages.flatMap(m => m.parts).filter(p => p.type === "tool")
           expect(tools).toMatchObject([
             { callID: "constructor", tool: "read", state: { status: "completed", output: result?.content,
-              metadata: { loaded: [subdirAgentsPath, guidePath], instructionStart: expect.any(Number) } } },
+              metadata: { loaded: [subdirAgentsPath, guidePath, sharedPath], instructionStart: expect.any(Number) } } },
           ])
           const assistantText = messages
             .filter((m) => m.info.role === "assistant")

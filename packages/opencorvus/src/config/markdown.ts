@@ -5,10 +5,12 @@ import { Filesystem } from "../util/filesystem"
 import { parseFrontmatter, stringifyFrontmatter } from "../util/frontmatter"
 
 export namespace ConfigMarkdown {
-  export const FILE_REGEX = /(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)/g
+  // Dots inside names belong to the path. A trailing period is punctuation
+  // unless the final path component is itself "." or "..".
+  export const FILE_REGEX = /(?<![\w`])@((?:[^\s`,]*[\\/])?\.{1,2}(?=[\s`,]|$)|[^\s`,]*[^\s`,.])/g
 
   export function files(template: string) {
-    const references = Array.from(template.matchAll(FILE_REGEX)).filter(match => match[1])
+    const references = Array.from(template.matchAll(FILE_REGEX))
     if (!references.length) return references
 
     // Keep matches in the original template. Micromark skips a leading BOM
