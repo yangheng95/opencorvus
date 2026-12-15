@@ -112,8 +112,7 @@ export function missionGoalTaskRoots(owner: GoalOwner) {
 
 export function goalScopeSessionIDs(
   owner: GoalOwner,
-  candidates?: "execution" | "execution_or_inbox",
-  background?: ReadonlySet<string>,
+  candidates?: { background: ReadonlySet<string> },
 ): string[] {
   const roots = [owner.sessionID]
   if (owner.kind === "mission") {
@@ -125,10 +124,10 @@ export function goalScopeSessionIDs(
     // Filter after traversal: an idle ancestor can have an active or queued descendant.
     const filter = candidates && or(
       SessionPromptOwner.executionCandidate(db, sql`scope.id`),
-      candidates === "execution_or_inbox"
-        ? sql`EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id)`
+      sql`EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id)`,
+      candidates.background.size
+        ? sql`scope.id IN (SELECT value FROM json_each(${JSON.stringify([...candidates.background])}))`
         : undefined,
-      background?.size ? sql`scope.id IN (SELECT value FROM json_each(${JSON.stringify([...background])}))` : undefined,
     )
     const tree = projectSessionTreeSql(sql`
       SELECT id, project_id FROM session WHERE project_id=${owner.projectID}

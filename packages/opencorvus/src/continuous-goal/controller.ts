@@ -145,14 +145,24 @@ export function goalContinuationFrontier(
   goal?: ContinuousGoalView,
   options?: { now?: number },
 ): string | undefined {
-  const background = owner.kind === "task" ? undefined : new Set([
+  return inspectGoalFrontier(owner, goal, options).frontier
+}
+
+function inspectGoalFrontier(owner: GoalOwner, goal?: ContinuousGoalView, options?: { now?: number }) {
+  const background = new Set(owner.kind === "task" ? [] : [
     ...BackgroundProcessRegistry.runningSessionIDs(),
     ...PersistentShellRegistry.busySessionIDs(),
   ])
-  const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox", background)
+  const scopeIDs = goalScopeSessionIDs(owner, { background })
+  // A queued input in one session must not hide an executing sibling during recovery.
+  if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id))) return { running: true }
   // A claimed input still belongs to the user while its message is being prepared.
-  if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id, { includeClaim: true })))
-    return undefined
+  if (scopeIDs.some((id) => SessionInbox.hasPending(id, { includeClaim: true }))) return { running: false }
+  const supervised = scopeIDs.some((id) => background.has(id))
+  return { frontier: idleGoalFrontier(owner, goal, supervised, options?.now) }
+}
+
+function idleGoalFrontier(owner: GoalOwner, goal: ContinuousGoalView | undefined, supervised: boolean, now = Date.now()) {
   if (owner.kind === "task") {
     if ((pendingInteractionCounts([owner.id]).get(owner.id) ?? 0) > 0) return undefined
     if (listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length) return undefined
@@ -189,7 +199,6 @@ export function goalContinuationFrontier(
   const info = assistant && Message.Assistant.parse({ ...assistant.data, id: assistant.id, sessionID: assistant.session_id })
   const retryableFailure = isRetryableTransientAssistantFailure(info)
   if (info && ((info.finish === "stop" && !info.error) || retryableFailure)) {
-    const now = options?.now ?? Date.now()
     if (retryableFailure) {
       const streak = consecutiveRetryableAssistantFailures(owner.sessionID, goal?.updatedAt)
       if (streak > MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES) return undefined
@@ -206,7 +215,7 @@ export function goalContinuationFrontier(
       info.time.completed !== undefined &&
       (!goal || info.time.completed >= goal.updatedAt) &&
       now - info.time.completed < BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS &&
-      scopeIDs.some(id => background?.has(id))
+      supervised
     ) {
       return undefined
     }
@@ -391,11 +400,11 @@ function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecut
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
   if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
-  const frontier = goalContinuationFrontier(owner, goal)
+  const { frontier, running } = inspectGoalFrontier(owner, goal)
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
     if (MessageStore.latestPosition(owner.sessionID, "user")?.id === identity.messageID) {
-      if (goalScopeSessionIDs(owner, "execution").some((id) => SessionPromptOwner.activeExecution(id))) return { outcome: "running" }
+      if (running) return { outcome: "running" }
       if (owner.kind !== "task") {
         // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.
         const wake = { sessionID: owner.sessionID, messageID: identity.messageID }

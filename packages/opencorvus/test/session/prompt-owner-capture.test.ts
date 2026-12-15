@@ -94,7 +94,7 @@ test("one prompt generation keeps its exact input across steps, standby, handoff
           observation: "exact_live",
           inputMessageID: first.id,
         })
-        expect(goalScopeSessionIDs(goal, "execution")).toEqual([sessionID])
+        expect(goalScopeSessionIDs(goal, { background: new Set() })).toEqual([sessionID])
         const assistant = await Session.beginAssistantReply({
           id: Identifier.ascending("message"),
           sessionID,

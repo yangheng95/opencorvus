@@ -166,7 +166,9 @@ turn budget only once. A different input or a stale goal still fails admission.
 The global scan groups the latest explicitly active goal owners by their Session
 directory. It checks those owners under independent Project identity, using the
 same read-only reconciliation plan as delivery. Each plan reads goal and latest
-continuation from the same event sequence. It releases that identity
+continuation from the same event sequence. A single scope traversal checks for
+live execution before queued input, so a queue in one session cannot mask an
+executing descendant when evaluating an accepted turn. It releases that identity
 lease before initializing runtime capabilities, and initializes only directories with
 an actionable new or previously accepted continuation, or whose active Task goal or
 active Mission goal with a running child Task currently lacks an initialized Task-control

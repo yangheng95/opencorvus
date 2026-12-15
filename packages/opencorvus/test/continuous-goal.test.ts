@@ -158,7 +158,7 @@ describe("durable continuous goal contracts", () => {
         expect(goalScopeSessionIDs(owner).sort()).toEqual(expected)
         const ledger = listConversationAgentSessionsForSessionTree({ projectID: root.projectID, sessionID: root.id })
         expect(ledger.map(row => row.sessionID).sort()).toEqual(expected)
-        expect(goalScopeSessionIDs(owner, "execution_or_inbox", new Set([other.id, leaf.id]))).toEqual([leaf.id])
+        expect(goalScopeSessionIDs(owner, { background: new Set([other.id, leaf.id]) })).toEqual([leaf.id])
 
         const hold = SessionPromptOwner.acquire({ sessionID: leaf.id, projectID: leaf.projectID, directory: project.path })
         if (!hold.acquired) throw new Error("Could not acquire the grandchild")
@@ -175,7 +175,7 @@ describe("durable continuous goal contracts", () => {
             ...model, path: { cwd: project.path, root: project.path }, time: { created: Date.now() }, cost: 0,
             tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
           })
-          expect(goalScopeSessionIDs(owner, "execution")).toEqual([leaf.id])
+          expect(goalScopeSessionIDs(owner, { background: new Set() })).toEqual([leaf.id])
           expect(await reconcileContinuousGoal(owner)).toBe("waiting")
           await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
           expect(goalContinuationFrontier(owner)).toBe("start")
@@ -184,7 +184,7 @@ describe("durable continuous goal contracts", () => {
         }
 
         SessionInbox.enqueue({ sessionID: leaf.id, parts: [{ type: "text", text: "Child follow-up" }] })
-        expect(goalScopeSessionIDs(owner, "execution_or_inbox")).toEqual([leaf.id])
+        expect(goalScopeSessionIDs(owner, { background: new Set() })).toEqual([leaf.id])
         expect(await reconcileContinuousGoal(owner)).toBe("waiting")
         expect(SessionInbox.clear({ sessionID: leaf.id }).removedCount).toBe(1)
         expect(goalContinuationFrontier(owner)).toBe("start")
@@ -274,6 +274,7 @@ describe("durable continuous goal contracts", () => {
           limit.throwIfAborted()
           await Bun.sleep(25)
         }
+        expect(await reconcileContinuousGoal(owner)).toBe("running")
         const stop = await SessionHarnessDriver.open(sessionID).submit({ type: "interrupt", reason: "Stop for review" })
         await SessionPromptState.release(sessionID, directory)
         expect(operatorInputStop(sessionID, first.messageID)).toMatchObject({ requestID: stop.submissionID, actor: "user" })
@@ -522,6 +523,24 @@ describe("durable continuous goal contracts", () => {
               })
             })
           expect(await selected()).toEqual(ready)
+          const child = await Session.create({ kind: "assistant", parentID: owner.sessionID })
+          const input = await Session.updateMessage({
+            id: Identifier.ascending("message"), sessionID: child.id, role: "user", author: "user",
+            agent: "chat", time: { created: Date.now() }, model: { providerID: "contract-provider", modelID: "contract-model" },
+          })
+          const queued = SessionInbox.enqueue({
+            sessionID: owner.sessionID, parts: [{ type: "text", text: "A new decision" }],
+          }, { wakeup: false })
+          const signal = SessionPromptState.start(child.id, project.path)!
+          try {
+            SessionPromptState.beginExecutionOccurrence(child.id, input.id, signal)
+            expect(await reconcileContinuousGoal(owner)).toBe("running")
+            expect(await selected()).toEqual([`${anchor.kind}:${anchor.id}`])
+          } finally {
+            await SessionPromptState.release(child.id, project.path)
+          }
+          expect(await selected()).toEqual(ready)
+          SessionInbox.remove({ sessionID: owner.sessionID, itemID: queued.item.id })
           if (kind !== "task") {
             const reply = {
               sessionID: owner.sessionID,
