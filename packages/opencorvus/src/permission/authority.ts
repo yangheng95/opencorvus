@@ -552,13 +552,6 @@ export namespace PermissionAuthority {
     )
   }
 
-  function decisionFromRow(row: LedgerRow): Decision {
-    const facts = Database.use(db => readPermissionRequestFacts(db, row.request_id))
-    if (!facts?.authority || facts.authority.id !== row.id)
-      throw new PermissionLedgerIntegrityError("decision_kind_invalid", row.request_id, [row.id])
-    return facts.decision
-  }
-
   function appendPermissionDecisionEventInTransaction(
     db: Database.TxOrDb,
     request: Request,
@@ -652,12 +645,12 @@ export namespace PermissionAuthority {
     status: "cancelled" | "stale",
     extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
     owner = { projectID: Instance.project.id, directory: Instance.directory },
-  ): Promise<{ settled: LedgerRow; won: boolean }> {
+  ) {
     const result = Database.immediateTransaction((db) => settlePendingTerminationInTransaction(
       db, request, status, extra, owner, "caller",
     ))
     if (result.publication) await Bus.deliverIfActive(result.publication)
-    return { settled: result.settled, won: result.won }
+    return result
   }
 
   function releaseWaiters(registry: Map<string, Set<Waiter>>, requestID: string): number {
@@ -693,6 +686,17 @@ export namespace PermissionAuthority {
       },
     })
     return released ?? 0
+  }
+
+  async function deliverDecision(publication: Bus.Publication | undefined, pending?: Request) {
+    let released = 0
+    try {
+      if (publication) await publication.retry()
+    } finally {
+      // The decision is committed even if an observer fails during delivery.
+      if (pending) released = await releaseDecisionWaiters(pending)
+    }
+    return released
   }
 
   function assertSessionDeletionDeadline(deadline: number | undefined, label: string): void {
@@ -737,13 +741,16 @@ export namespace PermissionAuthority {
       if (outcome) return { outcome }
       if ("owner" in wait) {
         task ??= currentTaskForAttempt(attempt)
-        if (!task) throw new OutcomeUnknownError(attempt)
-        const lease = acquireEffectLease(attempt, wait.owner, task)
-        if (lease) return { lease }
+        // Every contender can wait for the original receipt. Only an exact
+        // protocol task can transfer execution to another owner.
+        if (task) {
+          const lease = acquireEffectLease(attempt, wait.owner, task)
+          if (lease) return { lease }
+        }
       }
       const remaining = Math.min(end, deletionDeadline ?? end) - Date.now()
       if (remaining <= 0) {
-        if ("owner" in wait) throw new AwaitTimeoutError(`MCP execution ${attempt} settlement or handback`, EFFECT_WAIT_MS)
+        if ("owner" in wait) throw new AwaitTimeoutError(`Permission execution ${attempt} settlement`, EFFECT_WAIT_MS)
         throw new SessionDeletionRuntimeNotSettledError(`Permission execution ${attempt} did not settle before Session deletion`)
       }
 
@@ -1039,6 +1046,7 @@ export namespace PermissionAuthority {
     signal?: AbortSignal,
   ): Promise<{ request: Request; authority: LedgerRow }> {
     let publication: Bus.Publication | undefined
+    let pending: Request | undefined
     const decide = (checked?: { denial?: string }) => Database.immediateTransaction(db => {
       signal?.throwIfAborted()
       const facts = readInvocationFacts(db, candidate)
@@ -1071,7 +1079,10 @@ export namespace PermissionAuthority {
       if (!proposal) return { request, authority: undefined }
       const { event_type, ...details } = proposal
       const { settled, won, decision } = settleDecisionInTransaction(db, request, event_type, details)
-      if (won) publication = publishAutomaticReply(request, details.actor_id, decision)
+      if (won) {
+        pending = facts?.request
+        publication = publishAutomaticReply(request, details.actor_id, decision)
+      }
       return { request, authority: settled }
     })
 
@@ -1086,7 +1097,7 @@ export namespace PermissionAuthority {
       reservation.cancel()
     }
     if (!admission) throw new PermissionLedgerIntegrityError("request_owner_missing", candidate.id)
-    if (publication) await publication.retry()
+    if (publication || pending) await deliverDecision(publication, pending)
     const { request } = admission
     if (!admission.authority) await waitForDecision(request, signal)
     const authority = admission.authority ?? decisionFor(request.id)
@@ -1432,31 +1443,25 @@ export namespace PermissionAuthority {
     const eventType =
       input.decision === "deny" ? "denied" : input.decision === "allow_once" ? "allowed_once" : "grant_created"
     let publication: Bus.Publication | undefined
-    const { settled, won: wonDecision } = Database.immediateTransaction(db => {
-      const decision = settleDecisionInTransaction(db, request, eventType, {
+    const { settled, won, decision } = Database.immediateTransaction(db => {
+      const result = settleDecisionInTransaction(db, request, eventType, {
         decision_scope: input.decision === "allow_task" ? "task" : input.decision === "allow_project" ? "project" : "invocation",
         actor_id: input.actorID, reason: input.message,
       })
-      if (decision.won) {
+      if (result.won) {
         publication = Bus.publishOwnedInTransaction(Event.Replied, {
-          sessionID: request.sessionID, requestID: request.id, decision: decisionFromRow(decision.settled),
+          sessionID: request.sessionID, requestID: request.id, decision: result.decision,
           actorID: input.actorID, autoReply: input.userInput ? false : input.autoReply,
           ...(input.userInput ? { userInput: input.userInput } : {}),
         })
       }
-      return decision
+      return result
     })
-    if (publication) await publication.retry()
-
-    const waiterCount = await releaseDecisionWaiters(request)
-    if (wonDecision && !["denied", "cancelled", "stale"].includes(settled.event_type) && waiterCount === 0) {
+    const waiterCount = await deliverDecision(publication, request)
+    if (won && decision !== "deny" && waiterCount === 0) {
       await resumeRequest(request)
     }
-    return Resolution.parse({
-      request,
-      decision: decisionFromRow(settled),
-      eventID: settled.id,
-    })
+    return Resolution.parse({ request, decision, eventID: settled.id })
   }
 
   export const reply = fn(Reply, replyValidated)
@@ -1770,13 +1775,13 @@ export namespace PermissionAuthority {
   export async function settleStale(requestIDValue: string, reason: string, actorID = "system"): Promise<Resolution> {
     const { request, authority, decision } = requireRequestFacts(requestIDValue)
     if (authority) return Resolution.parse({ request, decision, eventID: authority.id })
-    const { settled } = await settlePendingTermination(request, "stale", {
+    const result = await settlePendingTermination(request, "stale", {
       decision_scope: "invocation",
       actor_id: actorID,
       reason,
     })
     await releaseDecisionWaiters(request)
-    return Resolution.parse({ request, decision: decisionFromRow(settled), eventID: settled.id })
+    return Resolution.parse({ request, decision: result.decision, eventID: result.settled.id })
   }
 
   export const reconcileExecution = fn(Reconciliation, async (input) =>

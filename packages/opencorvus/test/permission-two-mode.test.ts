@@ -24,15 +24,16 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionDeletionCleanupTestHooks } from "@/session/deletion-cleanup"
 import { ToolPartOutcomeTable } from "@/session/session.sql"
 import { Database, and, desc, eq } from "@/storage/db"
+import { withTimeout } from "@/util/await-with-timeout"
 import { EngineControlActivationLeaseGrantTable } from "@/engine/engine.sql"
 import { acquireControlLease, ControlLeaseFenceLostError, currentControlLease, releaseControlLease } from "@/engine/control-lease"
 import { observeProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { randomUUID } from "node:crypto"
-import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
+import { appendFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { ReadTool } from "@/tool/read"
@@ -97,12 +98,18 @@ describe("permission execution physical owners", () => {
         const admitted = currentEffect(started.attempt_id!)
         expect(admitted.lease.owner_occurrence_id).toBe(currentRuntimeOccurrenceID())
         expect(observeProcessLiveness(admitted.lease.owner_occurrence_id)).toBe("exact_live")
+        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => "other"))
+          .rejects.toMatchObject({
+            name: "AwaitTimeoutError", label: `Permission execution ${started.attempt_id} settlement`, ms: 10_000,
+          })
         PermissionAuthority.reconcileInterruptedAttempts()
         expect((await PermissionAuthority.history()).map((row) => row.event_type)).toEqual([
           "execution_started", "allowed_once", "requested",
         ])
         release.resolve()
         expect(await execution).toEqual({ output: "Exact live effect result" })
+        expect(await PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => "other"))
+          .toEqual({ output: "Exact live effect result" })
         const settled = currentEffect(started.attempt_id!)
         expect({ id: settled.lease.id, owner: settled.lease.owner_occurrence_id, grant: settled.grant }).toEqual({
           id: admitted.lease.id, owner: admitted.lease.owner_occurrence_id, grant: admitted.grant,
@@ -594,6 +601,60 @@ describe("two-mode permission authority", () => {
         },
       })
     }, 30_000)
+  }
+
+  for (const source of ["allow", "deny", "grant", "operator"] as const) {
+    test(`a decision wakes the original approval waiter on exact reentry (${source})`, async () => {
+      await using project = await memoryDirectory()
+      await Instance.provide({ directory: project.path, fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const session = await Session.create({ kind: "assistant", title: "Re-enter pending approval" })
+        const filePath = path.join(project.path, "receipt.txt")
+        await writeFile(filePath, "reviewed\n")
+        const input = {
+          ...invocation(session.id, "pending", { filePath, content: "applied" }), toolName: "write",
+        }
+        const controller = new AbortController()
+        const run = (signal?: AbortSignal) => PermissionAuthority.authorizeAndExecute(input, async () => {
+          await appendFile(filePath, "applied\n")
+          return readFile(filePath, "utf8")
+        }, signal).catch(error => {
+          if (error instanceof PermissionAuthority.RejectedError) return { denied: error.requestID }
+          throw error
+        })
+        const first = await nextRequest(() => run(controller.signal))
+        try {
+          if (source === "grant") {
+            const other = path.join(project.path, "notes.txt")
+            const seed = await nextRequest(() => PermissionAuthority.authorizeAndExecute({
+              ...invocation(session.id, "notes", { filePath: other, content: "notes" }), toolName: "write",
+            }, () => writeFile(other, "notes")))
+            await PermissionAuthority.reply({ requestID: seed.request.id, decision: "allow_project", actorID: "operator" })
+            await seed.execution
+          } else if (source !== "operator") {
+            await Config.updateProjectPatch({ permission_rules: { [source]: ["Write"] } })
+          }
+          const sibling = source === "operator" ? await nextRequest(() => run(controller.signal)) : undefined
+          if (sibling) {
+            expect(sibling.request).toStrictEqual(first.request)
+            await PermissionAuthority.reply({ requestID: first.request.id, decision: "allow_once", actorID: "operator" })
+          }
+          const repeated = await (sibling?.execution ?? run())
+          const original = await withTimeout(first.execution, 5000, "Original approval waiter after settlement")
+          const ledger = (await PermissionAuthority.history()).filter(row => row.request_id === first.request.id)
+          const expected = source === "deny" ? { denied: first.request.id } : "reviewed\napplied\n"
+          expect({ original, repeated, file: await readFile(filePath, "utf8"), ledger: ledger.map(row => row.event_type) }).toEqual({
+            original: expected, repeated: expected, file: source === "deny" ? "reviewed\n" : expected,
+            ledger: source === "deny" ? ["denied", "requested"]
+              : ["execution_succeeded", "execution_started", source === "grant" ? "grant_used" : "allowed_once", "requested"],
+          })
+          Database.use(validateCurrentPermissionLedger)
+        } finally {
+          controller.abort()
+          await Promise.allSettled([first.execution])
+        }
+      } })
+    })
   }
 
   test("cancelling one approval waiter keeps the same request available to its live sibling", async () => {
