@@ -639,7 +639,7 @@
   "chat.part_error_message": "Persisted part {{id}} could not be rendered as a valid message part.",
   "chat.part_error_unknown": "A persisted message part could not be rendered as a valid message part.",
   "chat.sources": "Sources",
-  "chat.sources_count_hint": "These are sources that were read or referenced. File changes are counted separately.",
+  "chat.sources_count_hint": "Sources and file changes are counted separately.",
   "chat.more_source": "Show {{count}} more source",
   "chat.more_sources": "Show {{count}} more sources",
   "chat.collapse_source_count": "Hide {{count}} additional source",

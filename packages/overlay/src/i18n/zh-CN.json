@@ -639,7 +639,7 @@
   "chat.part_error_message": "持久化片段 {{id}} 无法按有效消息片段渲染。",
   "chat.part_error_unknown": "一个持久化消息片段无法按有效消息片段渲染。",
   "chat.sources": "来源",
-  "chat.sources_count_hint": "这里列出读取或引用的资料，文件修改数量另计。",
+  "chat.sources_count_hint": "来源和文件改动分别计数。",
   "chat.more_source": "展开其余 {{count}} 条来源",
   "chat.more_sources": "展开其余 {{count}} 条来源",
   "chat.collapse_source_count": "收起其余 {{count}} 条来源",

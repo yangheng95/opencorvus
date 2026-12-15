@@ -1,5 +1,5 @@
 import { Key } from "@solid-primitives/keyed"
-import { Match, Show, Switch, createSignal, onCleanup, onMount, untrack } from "solid-js"
+import { Match, Show, Switch, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { boardStore, selectedTaskDirectory } from "../store/board"
 import { openFileReference, openSourceFileEditor } from "../services/file-workbench"
 import { shortRelativePath } from "../utils/tool"
@@ -619,9 +619,10 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
     })
   }
   const locations = () => props.sources.map(sourceLocation).filter(Boolean)
+  const formatCount = (value: number) => new Intl.NumberFormat(localeTag()).format(value)
   const clipboard = createClipboardCopy({
     text: () => locations().join("\n"),
-    label: () => t("chat.sources_copy_locations", { count: locations().length }),
+    label: () => t("chat.sources_copy_locations", { count: formatCount(locations().length) }),
     diagnosticID: "source-locations",
   })
   const key = () => {
@@ -629,12 +630,25 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
     return `sources:${first?.sessionID || ""}:${first?.messageID || ""}:${first?.sourceId || ""}`
   }
   const expanded = () => cardExpanded(key(), false)
+  const [showReturn, setShowReturn] = createSignal(false)
+  createEffect(() => {
+    if (props.sources.length < 2 || !expanded()) return
+    // Long groups and expanded excerpts can scroll the summary out of reach.
+    const observer = new IntersectionObserver(entries => {
+      setShowReturn(!entries[entries.length - 1].isIntersecting)
+    })
+    observer.observe(trigger)
+    onCleanup(() => {
+      observer.disconnect()
+      setShowReturn(false)
+    })
+  })
   const toggleLabel = () => {
     const singular = props.sources.length === 2
     const label = expanded()
       ? singular ? "chat.collapse_source_count" : "chat.collapse_sources_count"
       : singular ? "chat.more_source" : "chat.more_sources"
-    return t(label, { count: props.sources.length - 1 })
+    return t(label, { count: formatCount(props.sources.length - 1) })
   }
   return (
     <div ref={group} class="msg-sources" role="group" aria-label={t("chat.sources")} data-ui="message-sources"
@@ -672,27 +686,28 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
                 )}
               </Key>
             </Disclosure.Content>
-            <p class="msg-sources__hint">{t("chat.sources_count_hint")}</p>
-            <div class="msg-sources__actions">
-              <Button
-                type="button"
-                variant="outline"
-                size="mini"
-                tone="neutral"
-                onClick={(event) => {
-                  pauseAutoScrollForReading(event.currentTarget)
-                  setCardExpanded(key(), false)
-                  trigger.focus({ preventScroll: true })
-                  group.scrollIntoView({ block: "nearest", inline: "nearest" })
-                }}
-              >
-                <Icon name="chevron-up" size="compact" />
-                {t("chat.collapse_sources")}
-              </Button>
-              <Show when={locations().length > 1}>
+            <div class="msg-sources__footer">
+              <Show when={showReturn()}>
                 <Button
                   type="button"
                   variant="outline"
+                  size="mini"
+                  tone="neutral"
+                  onClick={(event) => {
+                    pauseAutoScrollForReading(event.currentTarget)
+                    setCardExpanded(key(), false)
+                    trigger.focus({ preventScroll: true })
+                    group.scrollIntoView({ block: "nearest", inline: "nearest" })
+                  }}
+                >
+                  <Icon name="chevron-up" size="compact" />
+                  {t("chat.collapse_sources")}
+                </Button>
+              </Show>
+              <Show when={locations().length > 1}>
+                <Button
+                  type="button"
+                  variant="ghost"
                   size="mini"
                   tone="neutral"
                   aria-disabled={clipboard.pending() || undefined}
@@ -707,6 +722,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
                   {clipboard.label()}
                 </Button>
               </Show>
+              <span class="msg-sources__hint">{t("chat.sources_count_hint")}</span>
             </div>
             <Show when={clipboard.failure()}>
               {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}

@@ -198,14 +198,18 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     restoration = {
       kind: "position", top: restoreTop, layoutRoot: region,
       resolveTop() {
-        if (!region.contains(trigger) || trigger.getAttribute("aria-expanded") !== "true" ||
+        // A native summary exposes its state on the parent details. Buttons
+        // expose the same state directly through aria-expanded.
+        const expanded = trigger.matches('details[open] > summary, [aria-expanded="true"]')
+        if (!region.contains(trigger) || !expanded ||
           !ownsTranscriptInput(trigger) || !region.clientWidth) {
           retirePositionRestore()
           return null
         }
         const offset = transcriptReadingOffset(el, region)
         const delta = region.getBoundingClientRect().top - el.getBoundingClientRect().top - offset
-        return el.scrollTop + Math.max(0, delta)
+        // At the live edge, list growth can push the start above the viewport.
+        return Math.max(0, el.scrollTop + delta)
       },
       onRestoreSettled: (restored) => { if (restored) opts.onPositionRestored?.() },
     }
