@@ -229,11 +229,24 @@ describe("tool-result attachment provider projection", () => {
         expect(result).toMatchObject({
           type: "content",
           value: [
-            { type: "text", text: `Image read successfully\n\n[model-image-input] Tool attachment 1 "${filename}" -> image 1; ref=${ref.url}` },
+            { type: "text", text: `Image read successfully\n\n[model-image-input] Tool attachment 1 "${filename}" -> image 1; ref=${ref.url}; upright 12x12 px` },
             { type: "image-data", mediaType: "image/png", data: bytes.toString("base64") },
           ],
         })
       }
+    } })
+  })
+
+  test("binds shared decode failures to each current attachment name", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({ directory: tmp.path, fn: async () => {
+      const ref = await AttachmentStore.write(Instance.project.id, Buffer.from("broken"), "image/png", "broken.png")
+      const names = ["left.png", "right.png"]
+      const result = await Message.toolResultToModelOutput({
+        attachments: names.map((filename) => ({ ...ref, filename })),
+      }, openAIModel)
+      if (result.type !== "text") throw new Error("Expected text-only diagnostics for all-invalid images")
+      expect(result.value.match(/Image unavailable: "[^"]+"/g)).toEqual(names.map((name) => `Image unavailable: "${name}"`))
     } })
   })
 
@@ -255,7 +268,7 @@ describe("tool-result attachment provider projection", () => {
         if (output.type !== "content") throw new Error("Expected tool media")
         const [note, ...images] = output.value
         if (note?.type !== "text") throw new Error("Expected image resize notes")
-        expect(note.text).toContain(`Resized ${filename} for model input`)
+        expect(note.text).toContain(`Tool attachment 1 "${filename}" -> image 1; ref=${first.ref.url}; upright 1800x900 px; sent 1448x724`)
         return Promise.all(images.map(async (image) => {
           if (image.type !== "image-data") throw new Error("Expected image-data")
           const pixel = await sharp(Buffer.from(image.data, "base64")).resize(1, 1).removeAlpha().raw().toBuffer()

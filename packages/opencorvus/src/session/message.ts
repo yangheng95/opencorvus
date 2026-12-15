@@ -1023,8 +1023,13 @@ export namespace Message {
     // reaching this point. The canonical URL includes both project and digest.
     const input = { mime: attachment.mime, bytes: attachment.bytes, source: attachment.filename ?? attachment.safeReference }
     if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelToolImage(input)
-    const key = JSON.stringify([attachment.safeReference, attachment.mime, attachment.filename])
-    return preparedToolImages(key, () => prepareModelToolImage(input))
+    const key = JSON.stringify([attachment.safeReference, attachment.mime])
+    try {
+      return await preparedToolImages(key, () => prepareModelToolImage({ ...input, source: attachment.safeReference }))
+    } catch (error) {
+      if (!(error instanceof ModelImagePreparationError)) throw error
+      throw new ModelImagePreparationError(input.source, input.mime, error.cause)
+    }
   }
 
   function unwrapToolModelOutputArgs(args: unknown): unknown {
@@ -1103,7 +1108,7 @@ export namespace Message {
 
     const encodedAttachments = await Promise.all(
       transports.map(
-        async ({ attachment, transport }): Promise<{ parts: ToolResultAttachmentContentPart[]; note?: string }> => {
+        async ({ attachment, transport }): Promise<{ parts: ToolResultAttachmentContentPart[]; geometry?: string; note?: string }> => {
           if (transport.contentType === "unsupported") return { parts: [] }
           if (transport.contentType === "file-data") {
             return {
@@ -1128,7 +1133,7 @@ export namespace Message {
               mediaType: image.mime,
               data: image.bytes.toString("base64"),
             })),
-            note: images[0]?.note,
+            geometry: images[0]?.note,
           }
         },
       ),
@@ -1145,11 +1150,12 @@ export namespace Message {
       // A single image in a mixed file read still needs its verified
       // locator when a subsequent tool embeds the original.
       const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
-      if (rawAttachments.length > 1 || ref) {
+      if (rawAttachments.length > 1 || ref || entry.geometry) {
         const count = entry.parts.length
         const range = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
         const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
-        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}`)
+        const geometry = entry.geometry ? `; ${entry.geometry}` : ""
+        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}${geometry}`)
         nextImage += count
       }
       if (entry.note) imageNotes.push(entry.note)

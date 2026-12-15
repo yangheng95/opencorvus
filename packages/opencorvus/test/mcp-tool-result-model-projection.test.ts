@@ -96,7 +96,7 @@ for (const is_error of [false, true]) {
         const actual = result(encoded)
         if (actual.type !== "content") throw Error("Expected the original typed rich content")
         const reference = materialized.attachments[0]!
-        const locator = `[model-image-input] Tool attachment 1 -> image 1; ref=${reference.url}`
+        const locator = `[model-image-input] Tool attachment 1 -> image 1; ref=${reference.url}; upright 1x1 px`
         const body = [text, locator].filter(Boolean).join("\n\n")
         const chars = Array.from(body).length
         const retained = pruned ? ToolContextPruning.marker(version, chars, chars) : body

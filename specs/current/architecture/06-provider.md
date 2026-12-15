@@ -763,7 +763,8 @@ verification, data URL validation and model input limits keep their own errors.
 Tool-result replay reads the verified canonical bytes and metadata together on
 each projection. Only after verification can a prepared tool image be reused.
 The process-local least-recently-used cache keys by project-scoped content
-address, declared media type and source filename. At most 16 entries can be
+address and declared media type. Filenames and decode diagnostics are
+bound to each caller after shared preparation. At most 16 entries can be
 resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
 results are evicted first when the budget is exceeded. Concurrent callers
 share preparation while a key is resident. A failed preparation or a single
@@ -779,7 +780,11 @@ reports the reading direction and overlap. All panels of one file stay
 adjacent in the original attachment order, count toward the media budget
 individually and share one cache entry subject to the combined byte limit.
 Single-image interfaces and stored originals retain their existing shape.
-For results with multiple attachments or one canonical image, the projection pairs each supported
+Each prepared tool image reports the upright source width and height before
+white-margin trimming. Crops and panels map zero-based, half-open horizontal
+and vertical source intervals to actual encoded dimensions in reading order.
+For a region returned by a tool the source here is the returned bitmap.
+For results with multiple attachments or one prepared or canonical image, the projection pairs each supported
 image's original one-based tool attachment position with the corresponding
 one-based image range, or marks it unavailable. File and text blocks do not
 advance the image counter. Canonical source references distinguish same-name

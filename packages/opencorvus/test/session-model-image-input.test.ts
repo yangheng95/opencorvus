@@ -67,6 +67,39 @@ describe("model image input preparation", () => {
     expect([...await sharp(image.bytes).removeAlpha().raw().toBuffer()]).toEqual([0, 0, 255, 255, 0, 0])
   })
 
+  test("maps asymmetrical margins to upright source intervals in every EXIF orientation", async () => {
+    const pixels = Buffer.alloc(90 * 60 * 3, 255)
+    for (let y = 6; y < 41; y++) pixels.fill(20, (90 * y + 11) * 3, (90 * y + 54) * 3)
+    const origins = [[11, 6], [36, 6], [36, 19], [11, 19], [6, 11], [19, 11], [19, 36], [6, 36]] as const
+    for (const [index, [x, y]] of origins.entries()) {
+      const bytes = await sharp(pixels, { raw: { width: 90, height: 60, channels: 3 } })
+        .png().withMetadata({ orientation: index + 1 }).toBuffer()
+      const [image] = await prepareModelToolImage({ mime: "image/png", bytes, source: "trim.png" })
+      const [width, height] = index < 4 ? [43, 35] : [35, 43]
+      expect(await sharp(image!.bytes).metadata()).toMatchObject({ width, height })
+      expect(image!.note).toContain(`upright ${index < 4 ? "90x60" : "60x90"} px`)
+      expect(image!.note).toContain(`x[${x},${x + width}) y[${y},${y + height}) -> ${width}x${height}`)
+    }
+  })
+
+  test.each([true, false])("keeps the source origin and actual encoded panel sizes after trimming (vertical=%s)", async (vertical) => {
+    const width = vertical ? 100 : 1000
+    const height = vertical ? 1000 : 100
+    const bytes = await sharp({ create: { width, height, channels: 3, background: "#2545ab" } })
+      .extend({ left: 7, top: 13, right: 13, bottom: 47, background: "white" }).png().toBuffer()
+    const parts = await prepareModelToolImage({ mime: "image/png", bytes, source: "strip.png", maxPixels: 16_000 })
+    const views = vertical
+      ? ["x[7,107) y[13,268) -> 79x201", "x[7,107) y[258,518) -> 78x203",
+        "x[7,107) y[508,768) -> 78x203", "x[7,107) y[758,1013) -> 79x201"]
+      : ["x[7,262) y[13,113) -> 201x79", "x[252,512) y[13,113) -> 203x78",
+        "x[502,762) y[13,113) -> 203x78", "x[752,1007) y[13,113) -> 201x79"]
+    expect(parts[0]!.note).toContain(views.join(" | "))
+    expect(parts.map(({ bytes }) => {
+      const { width, height } = readModelImageDimensions(bytes)!
+      return `${width}x${height}`
+    })).toEqual(views.map((view) => view.split(" -> ")[1]))
+  })
+
   test("keeps the visible order of a rotated long image from the first panel to the last", async () => {
     const bars = [40, 90, 140, 190].map((red, index) =>
       `<rect x="${index * 256}" width="256" height="128" fill="rgb(${red},30,20)"/>`,

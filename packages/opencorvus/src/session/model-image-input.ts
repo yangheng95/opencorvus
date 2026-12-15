@@ -175,15 +175,21 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     ? longImageRegions(dimensions, modelImageInputTargetDimensions({ ...dimensions, ...limits }).scale)
     : []
   const notes: string[] = []
-  if (normalized.note) notes.push(normalized.note)
-  if (crop) {
+  // Tool pixels can be reused under different filenames. Describe their
+  // geometry once, leaving labels and result positions to the caller.
+  const views: string[] = []
+  if (allowPanels) {
+    notes.push(`upright ${crop?.originalWidth ?? dimensions.width}x${crop?.originalHeight ?? dimensions.height} px`)
+    if (normalized.note) notes.push(`converted from ${input.mime} to ${normalized.mime}`)
+    if (regions.length) {
+      const direction = dimensions.height > dimensions.width ? "top to bottom" : "left to right"
+      notes.push(`${regions.length} overlapping panels, ${direction}`)
+    }
+  } else if (normalized.note) notes.push(normalized.note)
+  if (crop && !allowPanels) {
     notes.push(
       `[model-image-input] Cropped blank margins for ${input.source}: original ${crop.originalWidth}x${crop.originalHeight}, model input ${crop.width}x${crop.height}. Original attachment remains unchanged.`,
     )
-  }
-  if (regions.length) {
-    const direction = dimensions.height > dimensions.width ? "top to bottom" : "left to right"
-    notes.push(`[model-image-input] ${input.source}: ${regions.length} overlapping panels, ${direction}, from one original. Adjacent edges repeat.`)
   }
   const parts: PreparedModelImageInput[] = []
   // Process one region at a time so a long document doesn't multiply peak decoder memory.
@@ -195,7 +201,15 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     const output = resized?.bytes ?? bytes
     const resize = resized?.resize
     assertModelImageInputWithinLimits({ mime: normalized.mime, bytes: output, source: input.source, ...limits }, crop)
-    if (resize && !region) {
+    const sent = resized?.dimensions ?? dimensions
+    if (allowPanels && (crop || region)) {
+      const x = (region?.left ?? 0) - (crop?.trimOffsetLeft ?? 0)
+      const y = (region?.top ?? 0) - (crop?.trimOffsetTop ?? 0)
+      const { width, height } = region ?? dimensions
+      views.push(`x[${x},${x + width}) y[${y},${y + height}) -> ${sent.width}x${sent.height}`)
+    } else if (allowPanels && resize) {
+      notes.push(`sent ${sent.width}x${sent.height}`)
+    } else if (resize) {
       notes.push(
         `[model-image-input] Resized ${input.source} for model input: ${resize.inputWidth}x${resize.inputHeight} to ${resize.width}x${resize.height} (${resize.scale.toFixed(4)}x scale, max ${resize.maxDimension}px, pixel budget ${resize.maxPixels}). Original attachment remains unchanged.`,
       )
@@ -203,12 +217,13 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     parts.push({
       mime: normalized.mime,
       bytes: output,
-      dimensions: resized?.dimensions ?? dimensions,
+      dimensions: sent,
       ...(crop ? { crop } : {}),
       ...(resize ? { resize } : {}),
-      ...(parts.length === 0 && notes.length ? { note: notes.join("\n") } : {}),
     })
   }
+  if (views.length) notes.push(`upright bounds (zero-based) -> sent WxH: ${views.join(" | ")}`)
+  if (notes.length) parts[0]!.note = notes.join(allowPanels ? "; " : "\n")
   return parts
 }
 
@@ -245,14 +260,19 @@ async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelIm
       `(${width}x${height}) for provider input. Original attachment remains unchanged.`
   }
   if (cropped) {
+    // Sharp trims in stored pixel coordinates before applying EXIF. Swap
+    // axes first, then reflect each interval about the upright image edge.
+    const orientation = metadata.orientation ?? 1
+    const swap = orientation >= 5 && orientation <= 8
+    const x = (swap ? info.trimOffsetTop : info.trimOffsetLeft) ?? 0
+    const y = (swap ? info.trimOffsetLeft : info.trimOffsetTop) ?? 0
     result.crop = {
       originalWidth: width,
       originalHeight: height,
       width: info.width,
       height: info.height,
-      // Sharp's trim offsets are in the stored pixel coordinates.
-      ...(!orient && typeof info.trimOffsetLeft === "number" ? { trimOffsetLeft: info.trimOffsetLeft } : {}),
-      ...(!orient && typeof info.trimOffsetTop === "number" ? { trimOffsetTop: info.trimOffsetTop } : {}),
+      trimOffsetLeft: [2, 3, 6, 7].includes(orientation) ? info.width - width - x : x,
+      trimOffsetTop: [3, 4, 7, 8].includes(orientation) ? info.height - height - y : y,
     }
   }
   return result
