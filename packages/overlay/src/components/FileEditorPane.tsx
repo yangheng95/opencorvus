@@ -822,6 +822,13 @@ export function FileEditorPane(props: {
     untrack(() => {
       const identity = identityOf(file)
       if (identity === activeTargetIdentity && contentAuthority && isApiAuthorityCurrent(contentAuthority)) {
+        // Keep the live project preview mounted while the same file is
+        // re-read. The existing disk check owns pending reads and draft races.
+        if (file && !file.sourceAbsolutePath && !file.attachment && htmlFile() && previewVisible() &&
+            !dirty() && observed !== loadedObservationKey()) {
+          setPendingDiskCheck({ file, authority })
+          return
+        }
         if (dirty() || saving() || reloading() || downloading() || admissionActive) return
         if (content() && observed === loadedObservationKey()) return
       }

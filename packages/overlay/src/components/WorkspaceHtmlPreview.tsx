@@ -1,7 +1,14 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
-import { PROJECT_PAGE_LINK, ProjectAssetError, projectHtml } from "../services/project-html"
+import {
+  PROJECT_PAGE_LINK,
+  PROJECT_STYLE_PORT,
+  ProjectAssetError,
+  previewDocument,
+  projectHtml,
+  type ProjectMarkup,
+} from "../services/project-html"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
@@ -21,6 +28,52 @@ export function WorkspaceHtmlPreview(props: {
   const [retry, setRetry] = createSignal(0)
   let owner: FileEditorTarget | undefined
   let frame: HTMLIFrameElement | undefined
+  let displayed: ProjectMarkup | undefined
+  let revision = 0
+  let channel: MessagePort | undefined
+
+  function replaceDocument(page?: ProjectMarkup) {
+    channel?.close()
+    channel = undefined
+    displayed = page
+    revision++
+    setDocument(page && previewDocument(page, revision))
+  }
+
+  function present(page: ProjectMarkup) {
+    const previous = displayed
+    if (previous && previous.literals.length === page.literals.length &&
+        previous.literals.every((text, i) => text === page.literals[i])) {
+      const changes = page.styles.flatMap((value, i) => value === previous.styles[i] ? [] : [[i, value]])
+      if (!changes.length) return
+      if (channel) {
+        channel.postMessage(changes)
+        displayed = page
+        return
+      }
+    }
+    replaceDocument(page)
+  }
+
+  const connect = (event: MessageEvent) => {
+    if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
+        event.data?.type !== PROJECT_STYLE_PORT || event.data.revision !== revision ||
+        !displayed?.styles.length || channel || event.ports.length !== 1) return
+    const port = event.ports[0]!
+    channel = port
+    port.onmessage = ({ data }) => {
+      if (channel !== port) return
+      port.close()
+      channel = undefined
+      if (data === "detached") replaceDocument(displayed)
+    }
+  }
+  window.addEventListener("message", connect)
+  onCleanup(() => {
+    window.removeEventListener("message", connect)
+    channel?.close()
+    channel = undefined
+  })
 
   createEffect(() => {
     const { target, authority, draft, paths } = props
@@ -32,10 +85,11 @@ export function WorkspaceHtmlPreview(props: {
       controller.abort()
       paths.clear()
     })
-    if (target !== owner) setDocument(undefined)
+    if (target.directory !== owner?.directory || target.path !== owner.path) replaceDocument()
     owner = target
     setFailure(undefined)
     if (target.sourceAbsolutePath || target.attachment) {
+      if (displayed) replaceDocument()
       setDocument(draft)
       return
     }
@@ -74,10 +128,10 @@ export function WorkspaceHtmlPreview(props: {
           cause: errors.length === 1 ? errors[0]!.cause : new AggregateError(errors),
         })
       }
-      setDocument(result.html)
+      present(result.markup)
     }, cause => {
       if (!current()) return
-      setDocument(undefined)
+      replaceDocument()
       setFailure(cause instanceof ProjectAssetError ? { names: [cause.path], cause: cause.cause } : { names: [target.path], cause })
     })
   })

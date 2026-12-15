@@ -6,7 +6,11 @@ import { projectModules, type ModuleEntry } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
-type Replacement = { start: number; end: number; value: Promise<string> }
+type Replacement = { start: number; end: number; value: Promise<string>; style?: "inline" | "link" }
+
+// Literal markup surrounds each independently replaceable stylesheet. Script
+// text, resolved modules, media and all other markup stay in the literals.
+export type ProjectMarkup = { literals: string[]; styles: string[] }
 
 export class ProjectAssetError extends Error {
   constructor(readonly path: string, cause: unknown) {
@@ -15,6 +19,40 @@ export class ProjectAssetError extends Error {
 }
 
 export const PROJECT_PAGE_LINK = "opencorvus-project-page"
+export const PROJECT_STYLE_PORT = "opencorvus-project-styles"
+
+export function previewDocument(page: ProjectMarkup, revision: number) {
+  const { literals, styles } = page
+  if (!styles.length) return literals[0]!
+  // The frame creates the channel. A subsequent navigation of the frame
+  // cannot inherit the receiving port or read another project's styles.
+  return literals.map((text, index) => text + (styles[index] ?? "")).join("") + `<script>
+    (() => {
+      const nodes = Array.from({ length: ${styles.length} }, (_, i) =>
+        document.querySelector('[data-oc-project-style="' + i + '"]'))
+      if (nodes.some(node => !node || !node.matches("style, link[rel~=stylesheet]"))) return
+      const { port1, port2 } = new MessageChannel()
+      port1.onmessage = ({ data }) => {
+        if (nodes.some(node => !node.isConnected)) {
+          port1.postMessage("detached")
+          port1.close()
+          return
+        }
+        for (const [index, value] of data) {
+          const node = nodes[index]
+          if (node.localName === "style") node.textContent = value
+          else node.href = value
+        }
+      }
+      addEventListener("pagehide", () => {
+        port1.postMessage("retired")
+        port1.close()
+      }, { once: true })
+      parent.postMessage({ type: "${PROJECT_STYLE_PORT}", revision: ${revision} },
+        ${JSON.stringify(location.origin)}, [port2])
+    })()
+  </script>`
+}
 
 // An opaque sandbox cannot delegate a click through the parent DOM. Send only
 // an index into this preview's static links, never a path or a host command.
@@ -31,18 +69,29 @@ function pageNavigation() {
 
 // Patch just the authored URL spans. Parsing and serializing the entire document
 // would change the user's script text, whitespace and error recovery.
-async function replaceSpans(text: string, spans: Replacement[]): Promise<string> {
-  if (!spans.length) return text
+async function replaceSpans(text: string, spans: Replacement[]): Promise<ProjectMarkup> {
+  if (!spans.length) return { literals: [text], styles: [] }
   spans.sort((a, b) => a.start - b.start)
   const values = await Promise.all(spans.map(span => span.value))
+  const literals: string[] = []
+  const styles: string[] = []
   const parts: string[] = []
   let offset = 0
   for (const [i, span] of spans.entries()) {
-    parts.push(text.slice(offset, span.start), values[i]!)
+    parts.push(text.slice(offset, span.start))
+    if (span.style) {
+      const marker = `data-oc-project-style="${styles.length}"`
+      parts.push(span.style === "link" ? `${marker} href="` : ` ${marker}>`)
+      literals.push(parts.join(""))
+      parts.length = 0
+      styles.push(values[i]!)
+      if (span.style === "link") parts.push('"')
+    } else parts.push(values[i]!)
     offset = span.end
   }
   parts.push(text.slice(offset))
-  return parts.join("")
+  literals.push(parts.join(""))
+  return { literals, styles }
 }
 
 function textUrl(type: string, value: string) {
@@ -109,7 +158,7 @@ export async function projectHtml(input: {
     })
   }
 
-  function stylesheet(css: string, owner: string, imports: string[]) {
+  async function stylesheet(css: string, owner: string, imports: string[]) {
     const spans: Replacement[] = []
     cssParser.parse(css).iterate({
       enter(ref) {
@@ -125,7 +174,7 @@ export async function projectHtml(input: {
         if (value) spans.push({ start: ref.from, end: ref.to, value: value.then(uri => JSON.stringify(uri)) })
       },
     })
-    return replaceSpans(css, spans)
+    return (await replaceSpans(css, spans)).literals[0]!
   }
 
   const document = parse(html, { sourceCodeLocationInfo: true })
@@ -140,7 +189,7 @@ export async function projectHtml(input: {
   let owner = input.path
   if (href && !/^[?#]/.test(href)) {
     const resolved = projectWebResource(href.endsWith("/") ? href + "index.html" : href, input)
-    if (!resolved) return { html, pages, missing }
+    if (!resolved) return { markup: { literals: [html], styles: [] }, pages, missing }
     owner = resolved.path
   }
 
@@ -157,7 +206,8 @@ export async function projectHtml(input: {
       const value = resource(url, kind, owner)
       if (value) spans.push({
         start: range.startOffset, end: range.endOffset,
-        value: value.then(uri => name + '="' + uri + '"'),
+        style: kind === "style" ? "link" : undefined,
+        value: kind === "style" ? value : value.then(uri => name + '="' + uri + '"'),
       })
     }
     switch (node.tagName) {
@@ -204,7 +254,9 @@ export async function projectHtml(input: {
       case "style":
         if (location.startTag && location.endTag) {
           const start = location.startTag.endOffset, end = location.endTag.startOffset
-          spans.push({ start, end, value: stylesheet(html.slice(start, end), owner, []) })
+          // Include the opening tag's final ">" so only the preview copy
+          // receives the slot marker. The author's stylesheet stays intact.
+          spans.push({ start: start - 1, end, style: "inline", value: stylesheet(html.slice(start, end), owner, []) })
         }
         break
     }
@@ -230,6 +282,7 @@ export async function projectHtml(input: {
       }) })
     }
   }
-  const result = await replaceSpans(html, spans)
-  return { html: pages.length ? result + pageNavigation() : result, pages, missing }
+  const markup = await replaceSpans(html, spans)
+  if (pages.length) markup.literals[markup.styles.length] += pageNavigation()
+  return { markup, pages, missing }
 }

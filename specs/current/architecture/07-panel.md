@@ -1933,7 +1933,19 @@ this static resolver.
 The reader shares each file read within one render, tracks those paths for
 disk checks and cancels outstanding reads when replaced. Failed reads name
 the resource and expose a localized retry. Missing images allow the remaining
-document to be read. Relative HTML page links are indexed by the accepted
+document to be read.
+
+An automatic disk check keeps an open project HTML preview mounted while
+re-reading the same resource. When the resolved markup outside inline style
+blocks and local stylesheet URLs is identical, update only the changed
+styles over the active document's message channel. This includes CSS imports
+and assets resolved within a stylesheet. Keep the running document's filters,
+form input, disclosure state and scroll position in the document itself.
+Replacing the page or its scripts loads the new document. The workbench
+does not copy application state between documents or grant same-origin access.
+The style channel belongs to one preview document and is retired on replacement.
+
+Relative HTML page links are indexed by the accepted
 preview. Only its focused sandbox can request one of these entries through
 the workbench's file navigation, unsaved-draft and document return flow.
 The parent resolves the index and owns the project path. Standalone attachments, absolute
