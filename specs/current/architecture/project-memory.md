@@ -840,6 +840,17 @@ The result comes from the recorded observation, independent of the current file,
 script output and conversation text. A reference
 identifies the historical resource. The normal attachment reader resolves its
 current availability. Search remains a lightweight text and label projection.
+
+For a canonical stored original, `locator` identifies the recorded endpoint as
+`attachment:<partID>/<role>/<position>`. For a file Part, use `file/0`. A
+generic tool `result` uses its original media position before filtering.
+For `original`, `region`, `before` and `after`, the position is the recorded
+zero-based file index. Paging cannot renumber these positions. The locator
+is an input to single and batch reads and to either attachment field of
+a write. Resolve it against the same visible Project history at the time
+of use, requiring exactly one eligible reference. The URL remains the
+canonical identity for links, verified storage access and write receipts.
+No prefix matching or separate alias store is involved.
 The response byte limit applies to whole references. Follow a message's
 `nextAttachmentOffset` with `attachmentOffset` and its `messageID` to continue
 that list independently of the text offset. `attachmentRefCount` records the

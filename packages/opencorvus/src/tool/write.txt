@@ -1,4 +1,5 @@
 Write UTF-8 text (`content`) or exact project attachment bytes (`attachmentUrl`) to `filePath`.
 - For a new file use `attachmentUrl` alone with the path. An existing destination raises `FileConflictError`.
-- To replace an existing image or binary file, read it first. Supply both `expectedAttachmentUrl` (the destination's current original) and `attachmentUrl` (the new original). Copy complete project URLs, never cropped detail URLs. Missing or changed destinations raise `FileWriteConflictError`.
+- To replace an existing image or binary file, read it first. Supply both `expectedAttachmentUrl` (the destination's current original) and `attachmentUrl` (the new original). Missing or changed destinations raise `FileWriteConflictError`.
+- Both fields accept an exact `attachmentRefs[].locator` from history_context or a complete project URL. Use the locator for historical originals. Keep before/after roles distinct and use the original for full-size copies.
 - For text, read existing files first. Invalid UTF-8 returns `INVALID_TEXT_ENCODING`. Prefer the active incremental editor for existing text files.

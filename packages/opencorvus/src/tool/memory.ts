@@ -72,7 +72,7 @@ export const MemoryTool = Tool.define("memory", {
       messageID: z.string().min(1),
       targetOffset: z.coerce.number().int().optional(),
       attachmentOffset: z.coerce.number().int().nonnegative().optional().describe(
-        "history_context returns project attachmentRefs. Match partID and zero-based fileIndex for before/after writes or original/region reads. Read by url. Continue with nextAttachmentOffset.",
+        "history_context returns project attachmentRefs. Match partID, role and zero-based fileIndex. Use locator directly for read.filePath and write.attachmentUrl or expectedAttachmentUrl. Use url for links. Continue with nextAttachmentOffset.",
       ),
       before: z.coerce.number().int().min(0).max(10).optional(),
       after: z.coerce.number().int().min(0).max(10).optional(),

@@ -627,6 +627,7 @@ export const ReadTool = Tool.define("read", {
  * canonical metadata only after admitting the physical path's permissions.
  *
  * Accepted forms:
+ *   - An exact project history attachmentRefs locator, resolved from its Part.
  *   - `/attachment/<projectID>/<sha>.<ext>`  — canonical URL emitted by
  *     AttachmentStore.write (served by AttachmentRoutes).
  *   - `attachment://<sha>.<ext>` or `attachment:<sha>.<ext>` — shorthand that

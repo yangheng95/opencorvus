@@ -16,6 +16,7 @@ import { ReadTool } from "@/tool/read"
 import { WriteTool } from "@/tool/write"
 import { RunScriptTool } from "@/tool/run-script"
 import { CapabilityRules } from "@/capability/rules"
+import { readAttachmentRuleScope } from "@/permission/invocation"
 import { Tool } from "@/tool/tool"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -420,8 +421,20 @@ test("history_context binds original project files and same-name tool results to
       ])
       const refs = page.messages[1]!.attachmentRefs!
       expect(refs.map((item) => item.url)).toEqual([before.url, after.url])
+      const upload = page.messages[0]!.attachmentRefs![0]!
+      expect(upload.locator).toBe(`attachment:${upload.partID}/file/0`)
+      expect(ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID)).toBe(before.url)
+      expect(refs[1]!.locator).toBe(`attachment:${refs[1]!.partID}/result/3`)
+      const original = AttachmentStore.resolveReadLocator(after.url, projectID)!
+      expect(await readAttachmentRuleScope({ files: [refs[1]!.locator] })).toEqual({ resource: { paths: [original.path] } })
+      expect(() => ConversationHistory.resolveAttachmentLocator(upload.locator!, "prj_elsewhere"))
+        .toThrow("Historical attachment unavailable in this project")
       const file = AttachmentStore.nameFromUrl(refs[1]!.url)!
       expect((await AttachmentStore.read(file.projectID, file.name))?.toString()).toBe("Dock 8")
+      await Session.removeMessage({ sessionID: source.id, messageID: result })
+      expect(() => AttachmentStore.resolveReadLocator(refs[1]!.locator!, projectID))
+        .toThrow("Historical attachment unavailable in this project")
+      expect(ConversationHistory.resolveAttachmentLocator(upload.locator!, projectID)).toBe(before.url)
     },
   })
 })
@@ -469,6 +482,23 @@ test("history retains each native replacement and script write at its original f
     expect(await fs.readFile(path.join(project.path, filePath))).toEqual(Buffer.from([1, 0, 2]))
     const original = await AttachmentStore.readVerifiedReference({ projectID, url: page.messages[1]!.attachmentRefs![1]!.url })
     expect(original.bytes).toEqual(Buffer.from([2, 0, 1, 3]))
+    const [before, after] = page.messages[1]!.attachmentRefs!
+    const scriptBefore = page.messages[2]!.attachmentRefs![0]!
+    expect(before!.locator).toBe(`attachment:${before!.partID}/before/0`)
+    expect(scriptBefore.locator).toBe(`attachment:${scriptBefore.partID}/before/1`)
+    const other: Tool.Context = {
+      ...ctx, sessionID: reader.id,
+      executionAuthority: { kind: "conversation", sessionID: reader.id, projectID, directory: project.path },
+    }
+    const copy = "copy.bin"
+    await write.execute({ filePath: copy, attachmentUrl: before!.locator! }, other)
+    const replacement = await write.execute({
+      filePath: copy, attachmentUrl: scriptBefore.locator!, expectedAttachmentUrl: before!.locator!,
+    }, other)
+    expect(replacement.metadata).toMatchObject({ previousSource: { url: a.url }, source: { url: b.url } })
+    expect(await fs.readFile(path.join(project.path, copy))).toEqual(original.bytes)
+    await expect(write.execute({ filePath: copy, attachmentUrl: after!.locator!, expectedAttachmentUrl: before!.locator! }, other))
+      .rejects.toMatchObject({ name: "FileWriteConflictError" })
   } })
 }, 30_000)
 
@@ -506,6 +536,11 @@ test("history associates a crop with its original and preserves the input index 
       [{ role: "original", fileIndex: 0, url }, { role: "region", fileIndex: 2, url: detailUrl },
         { role: "original", fileIndex: 2, url }],
     ])
+    const [fullRef, crop, original] = page!.messages[2]!.attachmentRefs!
+    const reread = await read.execute({ files: [crop!.locator!, { filePath: original!.locator! }, fullRef!.locator!] }, ctx)
+    expect(reread.attachments!.map(item => item.url)).toEqual([detailUrl, url, url])
+    expect(() => ConversationHistory.resolveAttachmentLocator(`attachment:${crop!.partID}/original/1`, projectID))
+      .toThrow("Historical attachment unavailable in this project")
   } })
 }, 30_000)
 
@@ -560,6 +595,7 @@ test("a long tool attachment list pages whole references independently of the te
         }
       } while (offset !== null)
       expect(received.map(({ filename, url }) => [filename, url])).toEqual(files.map((file) => [file.filename, file.url]))
+      expect(ConversationHistory.resolveAttachmentLocator(received.at(-1)!.locator!, projectID)).toBe(files.at(-1)!.url)
     },
   })
 })

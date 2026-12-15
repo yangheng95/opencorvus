@@ -69,6 +69,11 @@ test("strict model and native writes require the complete stored image address",
       })
       expect(validate({ operation: complete })).toBe(true)
       expect(await prepared.validate!({ operation: complete })).toEqual({ success: true, value: complete })
+      const part = Identifier.ascending("part")
+      const historical = { filePath, attachmentUrl: `attachment:${part}/before/1`, expectedAttachmentUrl: `attachment:${part}/after/1` }
+      expect(validate({ operation: historical })).toBe(true)
+      expect(await prepared.validate!({ operation: historical })).toEqual({ success: true, value: historical })
+      expect(() => AttachmentStore.resolveReadLocator(partial.attachmentUrl, Instance.project.id)).toThrow("complete 64-character")
       const result = await writer.execute(complete, ctx)
       expect(result.metadata.source).toEqual(source)
       expect(await fs.readFile(filePath)).toEqual(bytes)

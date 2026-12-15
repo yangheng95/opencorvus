@@ -32,7 +32,8 @@ import { Log } from "@/util/log"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { withKeyedLock } from "@/util/lock"
 import { interactionRowsInTransaction, projectInteractionRowInTransaction } from "@/engine/store"
-import { ATTACHMENT_ROUTE_PREFIX, attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { ATTACHMENT_ROUTE_PREFIX, ATTACHMENT_WRITE_URL_PATTERN, attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
+import { ConversationHistory } from "@/memory/conversation-history"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
@@ -825,9 +826,12 @@ export namespace AttachmentStore {
 
   /** Single and batch file reads share this locator with permission classification. */
   export function resolveReadLocator(raw: string, projectID: string) {
-    const trimmed = raw.trim()
+    const trimmed = ConversationHistory.resolveAttachmentLocator(raw.trim(), projectID)
     const located = nameFromUrl(trimmed)
     if (located) {
+      if (!ATTACHMENT_WRITE_URL_PATTERN.test(trimmed)) {
+        throw new Error("Use the attachmentRefs locator or the original project URL with its complete 64-character content ID and extension.")
+      }
       const abs = resolveAbsolute(located.projectID, located.name)
       if (!abs) throw new Error(`attachment ${trimmed} not found in project ${located.projectID}`)
       return { path: abs, ...located }

@@ -13,18 +13,19 @@ import { formattingFeedback, toolFileDiff } from "./text-change"
 import { assertExternalDirectory, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
+import { ConversationHistory } from "../memory/conversation-history"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Format } from "../format"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
 
-const originalUrl = z.string().regex(
-  ATTACHMENT_WRITE_URL_PATTERN,
-  "Copy the original attachment URL with its complete 64-character content ID and extension.",
+const originalReference = z.string().regex(
+  new RegExp(ATTACHMENT_WRITE_URL_PATTERN.source + "|" + ConversationHistory.attachmentLocatorPattern.source),
+  "Use the attachmentRefs locator or the original attachment URL with its complete 64-character content ID and extension.",
 )
 const saveAttachment = z.strictObject({
-  attachmentUrl: originalUrl.describe("Exact project attachment URL from the original ref or source.url, including all 64 lowercase hexadecimal digits and the extension"),
+  attachmentUrl: originalReference.describe("Original attachmentRefs locator from history_context or exact project attachment URL from source.url"),
   filePath: z.string().describe("New destination file path (FileConflictError if existing)"),
 })
 
@@ -73,7 +74,7 @@ export const WriteTool = Tool.define("write", {
     saveAttachment,
     saveAttachment.extend({
       filePath: z.string().describe("Existing destination file to replace"),
-      expectedAttachmentUrl: originalUrl.describe("Current destination's original attachment URL from read, before replacement. Must match its bytes."),
+      expectedAttachmentUrl: originalReference.describe("Locator or URL of the current destination's original. Must match its bytes before replacement."),
     }),
   ]),
   async execute(params, ctx) {
@@ -107,11 +108,15 @@ export const WriteTool = Tool.define("write", {
         const conflict = () => new File.ConflictError({ path: filepath, message: `File already exists: ${filepath}` })
         const projectID = Tool.requireExecutionAuthority(ctx).projectID
         if (!expected && exists) throw conflict()
-        const snapshot = await AttachmentStore.readVerifiedReference({ projectID, url: params.attachmentUrl })
+        const snapshot = await AttachmentStore.readVerifiedReference({
+          projectID, url: ConversationHistory.resolveAttachmentLocator(params.attachmentUrl, projectID),
+        })
         ctx.abort.throwIfAborted()
         if (expected) {
           if (!stat?.isFile()) throw replacementConflict(filepath)
-          const original = await AttachmentStore.readVerifiedReference({ projectID, url: expected })
+          const original = await AttachmentStore.readVerifiedReference({
+            projectID, url: ConversationHistory.resolveAttachmentLocator(expected, projectID),
+          })
           ctx.abort.throwIfAborted()
           if (stat.size !== original.bytes.length) throw replacementConflict(filepath)
           await replaceAttachment(files, filepath, stat.mode, original.bytes, snapshot.bytes, ctx.abort)

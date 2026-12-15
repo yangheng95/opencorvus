@@ -1,4 +1,4 @@
-Read a local file, directory, or project attachment (`/attachment/<projectID>/<sha>.<ext>` or `attachment:<sha>.<ext>`).
+Read a local file, directory, or project attachment. For history_context use the exact `attachmentRefs[].locator` as a path, including in batches. Stored originals also accept `/attachment/<projectID>/<sha>.<ext>` or `attachment:<sha>.<ext>`.
 - Prefer workspace-relative paths. Batch-read 1-16 workspace targets via `files: ["a.ts", { filePath: "b.ts", offset: 1, limit: 200 }]` (shared 2000-line/50 KB budget; records edit revisions). Use `filePath` for external paths or `asAttachment: true`.
 - Missing workspace paths keep their input positions in mixed results (`<type>missing</type>`, zero-based `metadata.missingIndexes`). They consume no attachment numbers. If all paths are missing the call fails.
 - Pagination: 1-based `offset`, `limit` (default 2000 lines, 50 KB cap), 1-based UTF-16 `column` (2000-unit window). Strict UTF-8/UTF-16 BOM validation (NUL in non-UTF-16 text returns a binary error).
