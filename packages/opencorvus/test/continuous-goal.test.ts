@@ -35,6 +35,7 @@ import {
   goalOwnerForAgent,
   goalOwnerBoundary,
   captureContinuousGoalUsage,
+  continuousGoalPromptContext,
   continuousGoalSystem,
   inheritedContinuousGoal,
   goalScopeSessionIDs,
@@ -1170,6 +1171,24 @@ describe("durable continuous goal contracts", () => {
           revision: paused.revision,
           status: "paused",
           reason: "user_pause",
+        })
+
+        expect(continuousGoalPromptContext(session.id).hasConversationContinuousGoal).toBe(true)
+        const completed = updateContinuousGoal(
+          owner,
+          {
+            requestID: "complete-1",
+            goalID: created.id,
+            expectedRevision: paused.revision,
+            status: "complete",
+            reason: "All milestones verified on disk",
+          },
+          "user",
+        )
+        expect(completed.status).toBe("complete")
+        expect(continuousGoalPromptContext(session.id)).toEqual({
+          blocks: [],
+          hasConversationContinuousGoal: false,
         })
       },
     })

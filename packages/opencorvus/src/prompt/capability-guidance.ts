@@ -18,6 +18,7 @@ export interface CapabilityBoundGuidanceInput {
   readonly agentID: string
   readonly permanentToolIDs: readonly string[]
   readonly deferredToolIDs?: readonly string[]
+  readonly hasConversationContinuousGoal?: boolean
 }
 
 const FILE_READS = {
@@ -176,7 +177,16 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
     const availability = permanent.has("panel_wake_mission")
       ? "the directly available `panel_wake_mission`"
       : "`panel_wake_mission`"
-    if (input.agentID === "chat") {
+    if (input.hasConversationContinuousGoal) {
+      sections.push({
+        id: "mission-handoff",
+        text: [
+          "# Mission handoff",
+          "",
+          `This conversation already owns an unresolved Continuous Goal, so execute long-running, multi-step, and benchmark/debug work directly in this conversation rather than proactively recommending Mission. Call ${availability} only when the user explicitly asks to use, start, or route the request to Mission, keeping its visible confirmation.`,
+        ].join("\n"),
+      })
+    } else if (input.agentID === "chat") {
       sections.push({
         id: "mission-handoff",
         text: [

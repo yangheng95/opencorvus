@@ -149,6 +149,24 @@ describe("execution authority Tool surfaces", () => {
     expect(
       renderCapabilityBoundGuidance({ agentID: "work", permanentToolIDs: ["panel_wake_mission"] }),
     ).toContain("directly available `panel_wake_mission`")
+    expect(
+      renderCapabilityBoundGuidance({
+        agentID: "chat",
+        permanentToolIDs: ["panel_wake_mission"],
+        hasConversationContinuousGoal: true,
+      }),
+    ).toContain(
+      "This conversation already owns an unresolved Continuous Goal, so execute long-running, multi-step, and benchmark/debug work directly in this conversation rather than proactively recommending Mission. Call the directly available `panel_wake_mission` only when the user explicitly asks to use, start, or route the request to Mission, keeping its visible confirmation.",
+    )
+    expect(
+      renderCapabilityBoundGuidance({
+        agentID: "work",
+        permanentToolIDs: ["panel_wake_mission"],
+        hasConversationContinuousGoal: true,
+      }),
+    ).toContain(
+      "This conversation already owns an unresolved Continuous Goal, so execute long-running, multi-step, and benchmark/debug work directly in this conversation rather than proactively recommending Mission.",
+    )
   })
 
   test("projects durable scheduler communication to both scheduler roles", () => {

@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [超长程（>24 小时）双臂对照实证研究：`Mission + Continuous Goal` vs `Chat + Continuous Goal`](records/2026-12/2026-12-15-ultra-long-horizon-24h-pinn-ab-study.md)
+
 - [官网六项案例独立复跑与对照](records/2026-12/2026-12-15-website-six-cases.md)
 
 - [对标 SOTA Harness 的会话分支（Session Fork）架构设计与端到端实现方案](records/2026-12/2026-12-14-sota-session-fork-design-and-implementation.md)

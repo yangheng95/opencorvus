@@ -2,7 +2,7 @@ import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { sideChatSystem } from "@/chat/side-chat"
-import { captureContinuousGoalUsage, continuousGoalSystem } from "@/continuous-goal/store"
+import { captureContinuousGoalUsage, continuousGoalPromptContext } from "@/continuous-goal/store"
 import { renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
 import { INTERACTIVE_VERIFICATION, VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
@@ -53,6 +53,9 @@ export type ComposeSystemPromptInput = {
 export async function composeSystemPrompt(input: ComposeSystemPromptInput): Promise<string[]> {
   const agent = input.agent
   const completeSystemMode = input.runtimeSystemMode === "complete"
+  // Project memory may cover several sessions. Its model owner supplies accounting and configuration only.
+  const executionSessionID = input.agentID === "memory" ? undefined : input.sessionID
+  const goalContext = continuousGoalPromptContext(executionSessionID, input.capabilitySurface?.permanentToolIDs)
   let providerPrompt: string[]
   if (completeSystemMode) {
     providerPrompt = []
@@ -64,6 +67,7 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
           agentID: input.agentID,
           permanentToolIDs: input.capabilitySurface.permanentToolIDs,
           deferredToolIDs: input.capabilitySurface.deferredToolIDs,
+          hasConversationContinuousGoal: goalContext.hasConversationContinuousGoal,
         })
       : ""
     providerPrompt = [[...coreBlocks, roleBlock, capabilityGuidance].filter(Boolean).join("\n\n")].filter(Boolean)
@@ -85,10 +89,8 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
     }
   })
 
-  // Project memory may cover several sessions. Its model owner supplies accounting and configuration only.
-  const executionSessionID = input.agentID === "memory" ? undefined : input.sessionID
   const sideChatBlocks = await sideChatSystem(executionSessionID)
-  const continuousGoalBlocks = continuousGoalSystem(executionSessionID, input.capabilitySurface?.permanentToolIDs)
+  const continuousGoalBlocks = goalContext.blocks
 
   const composedStable = [
     // use agent prompt otherwise provider prompt, unless caller supplied

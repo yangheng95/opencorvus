@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [超长程（>24 小时）双臂对照实证研究：`Mission + Continuous Goal` vs `Chat + Continuous Goal`](2026-12-15-ultra-long-horizon-24h-pinn-ab-study.md)
+
 - [官网六项案例独立复跑与对照](2026-12-15-website-six-cases.md)
 
 - [基于当前代码重做官网案例、质量对比与缺陷修复方案](2026-12-14-website-cases-redo-and-comparison.md)

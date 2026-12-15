@@ -465,16 +465,21 @@ export function pauseContinuousGoalForArchive(target: { taskID: string } | { ses
   }
 }
 
-export function continuousGoalSystem(sessionID?: string, toolIDs: readonly string[] = []): string[] {
-  if (!sessionID) return []
-  const goal = inheritedContinuousGoal(sessionID)
-  if (!goal) return []
+function renderContinuousGoalSystem(
+  sessionID: string,
+  goal: ContinuousGoalView,
+  toolIDs: readonly string[],
+): string[] {
   const { tokensUsed: _tokensUsed, turnsAccepted: _turnsAccepted, updatedAt: _updatedAt, ...stableGoal } = goal
   const task = goal.owner.kind === "task" ? taskGoalAuthority(sessionID) : undefined
   const owner = goal.owner.kind === "task" ? task?.canManage && task.id === goal.owner.id : goal.sessionID === sessionID
+  const activeOwnerGuidance =
+    goal.owner.kind === "chat"
+      ? "Continue the active objective directly in this conversation within the user's constraints; do not proactively recommend routing it to Mission. Complete only with evidence. Report concrete blockers and unmet work."
+      : "Continue the active objective within the user's constraints. Complete only with evidence. Report concrete blockers and unmet work."
   const guidance = {
     active: owner
-      ? "Continue the active objective within the user's constraints. Complete only with evidence. Report concrete blockers and unmet work."
+      ? activeOwnerGuidance
       : "Work only on the delegated scope and report evidence to the goal owner.",
     paused: "Paused. Keep this objective as background only. Wait for explicit user authorization to resume.",
     blocked: "Blocked. Report the outstanding dependency when relevant. Wait for resolution before continuing.",
@@ -491,6 +496,23 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
     ...(owner && toolIDs.includes("update_continuous_goal")
       ? ["Use update_continuous_goal with the current revision to record completion evidence or an external blocker and the remaining work."] : []),
   ].join("\n")]
+}
+
+export function continuousGoalPromptContext(
+  sessionID?: string,
+  toolIDs: readonly string[] = [],
+): { blocks: string[]; hasConversationContinuousGoal: boolean } {
+  if (!sessionID) return { blocks: [], hasConversationContinuousGoal: false }
+  const goal = inheritedContinuousGoal(sessionID)
+  if (!goal) return { blocks: [], hasConversationContinuousGoal: false }
+  return {
+    blocks: renderContinuousGoalSystem(sessionID, goal, toolIDs),
+    hasConversationContinuousGoal: goal.owner.kind === "chat",
+  }
+}
+
+export function continuousGoalSystem(sessionID?: string, toolIDs: readonly string[] = []): string[] {
+  return continuousGoalPromptContext(sessionID, toolIDs).blocks
 }
 
 /** Capture before streaming. The callback links the exact usage row inside its insertion transaction. */

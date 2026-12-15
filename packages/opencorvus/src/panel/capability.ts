@@ -430,7 +430,7 @@ const PanelCapabilityRegistry = list(
   item({
     action: "wake_mission",
     description:
-      "Recommend a new Mission from right-sidebar Chat or Work when the request clearly needs durable multi-step workflow orchestration. Shows the operator the concrete recommendation reason and starts Mission only after an explicit Yes. Unanswered recommendations remain in the current conversation. Returns a receipt to the caller conversation when the confirmed Mission reaches a terminal status.",
+      "Recommend or start a Mission from right-sidebar Chat or Work when the request needs durable multi-step workflow orchestration and this conversation does not already own an unresolved Continuous Goal (or when the user explicitly requests Mission). Shows a Yes/No confirmation before starting; unanswered requests stay in this conversation.",
     kind: "mutation",
     surfaces: [RIGHT_SIDEBAR_SURFACE],
     params: {
