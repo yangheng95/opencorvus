@@ -97,11 +97,7 @@ export namespace LLM {
     toolsPreResolved?: boolean
     /** Logical pre-join system blocks retained strictly for AgentTrace prompt-composition diagnostics. */
     diagnosticSystem?: string[]
-    /** Optional usage accounting hook supplied explicitly by the owning caller. */
-    onUsageRecorded?: (usageID: string) => void
   }
-
-  export type StreamOutput = ReturnType<typeof streamText<ToolSet>>
 
   export type StreamResult = ReturnType<typeof streamText<ToolSet>>
 
@@ -186,7 +182,6 @@ export namespace LLM {
 
   /** Prepare once; budget inspection and transmission consume this exact request. */
   export async function prepare(input: StreamInput): Promise<PreparedStream> {
-    const onUsageRecorded = input.onUsageRecorded ?? captureSessionUsageHook(input.sessionID)
     const streamRequest = streamRequestIdentity(input)
     const requestID = streamRequest.requestID
     const config = input.config ?? (await EffectiveConfig.effective({ sessionID: input.sessionID }))
@@ -482,7 +477,8 @@ export namespace LLM {
           timeoutMs: false,
           usagePurpose: "session",
           usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },
-          onUsageRecorded,
+          // Admission and retries can outlive the goal seen during preparation.
+          onUsageRecorded: captureSessionUsageHook(input.sessionID),
           headers: requestHeaders,
           maxRetries: input.retries ?? 0,
           stopWhen: input.stopWhen,

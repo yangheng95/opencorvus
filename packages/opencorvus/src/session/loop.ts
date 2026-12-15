@@ -36,7 +36,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
 import { DeclarativeHooks, type StopHookControlOutput } from "@/hooks"
-import { assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
+import { assembleRequestSystemPrompt } from "./prompt-assembler"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { fn } from "@/util/fn"
@@ -1185,7 +1185,6 @@ export namespace SessionLoop {
                   model: input.model,
                   stream: runtimeContract?.stream,
                   runtimeSystemMode,
-                  onUsageRecorded: captureSessionUsageHook(stepInput.sessionID),
                 },
                 { beforeRequest, admit: ensureTurnAdmitted },
               )

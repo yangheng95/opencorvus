@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../src/agent/session-agent-runtime"
 import { Config } from "../src/config/config"
+import { createContinuousGoal, readContinuousGoal, resolveGoalOwner, updateContinuousGoal } from "../src/continuous-goal/store"
 import { Identifier } from "../src/id/id"
 import { Plugin } from "../src/plugin"
 import { Provider } from "../src/provider/provider"
@@ -370,6 +371,54 @@ async function preparedTurn(project: string) {
   }
   return { processor, controller, input, assistant, user, session }
 }
+
+test("a goal created after preparation owns the stream started after admission", async () => {
+  await withProvider({ context: 120_000, output: 16_000, budget: 100_000, threshold: 0.9, usage: 827 },
+    async ({ project, requests }) => {
+      const { processor, input, assistant } = await preparedTurn(project)
+      const owner = resolveGoalOwner({ kind: "chat", id: input.sessionID })
+      await processor.process(input, {
+        beforeRequest: async () => {
+          createContinuousGoal(owner, { requestID: "accepted", objective: "Review the prepared operation" }, "user")
+          return true
+        },
+      })
+      expect(requests).toMatchObject([{ model: target.modelID, stream: true }])
+      const stored = await MessageStore.get({ sessionID: input.sessionID, messageID: assistant.id })
+      expect(stored.info).toMatchObject({ finish: "stop", tokens: { total: 827 } })
+      expect(readContinuousGoal(owner)).toMatchObject({ status: "active", tokensUsed: 827 })
+    })
+}, 90_000)
+
+test("a 503 retry retains its activity and attributes usage to the goal at the second send", async () => {
+  await withProvider({ context: 120_000, output: 16_000, budget: 100_000, threshold: 0.9, usage: 931, overloadAt: 1 },
+    async ({ requests }) => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Usage on retry" })
+      const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
+      const first = createContinuousGoal(owner, { requestID: "first", objective: "Review draft" }, "user")
+      const host = await Plugin.extensionHost()
+      await host.register({
+        id: "test:replace-goal-between-sends", kind: "plugin",
+        register(ctx) {
+          ctx.registerHook("chat.params", () => {
+            if (requests.length !== 1) return
+            updateContinuousGoal(owner, {
+              requestID: "finish", goalID: first.id, expectedRevision: first.revision,
+              status: "complete", reason: "Draft reviewed by the user",
+            }, "user")
+            createContinuousGoal(owner, { requestID: "second", objective: "Review final" }, "user")
+          })
+        },
+      })
+      const reply = await SessionPrompt.prompt({
+        sessionID, agent: "chat", author: "user", model: target, parts: [{ type: "text", text: "Confirm receipt." }],
+      })
+      expect(requests.map(request => request.stream)).toEqual([true, true])
+      expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: 2 }])
+      expect(reply.info).toMatchObject({ finish: "stop", tokens: { total: 931 } })
+      expect(readContinuousGoal(owner)).toMatchObject({ objective: "Review final", tokensUsed: 931 })
+    })
+}, 90_000)
 
 test("recorded usage uses the output reservation and threshold of the request actually sent", async () => {
   await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9, usage: 85_000 },
