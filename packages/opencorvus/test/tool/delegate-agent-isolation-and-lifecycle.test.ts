@@ -11,10 +11,13 @@ import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { Message } from "@/session/message"
+import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptState } from "@/session/prompt/state"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { hostGit } from "@/util/git"
@@ -215,6 +218,74 @@ test.each([false, true])("competing resumes commit the accepted child input and 
     await stream.close()
   }
 }, 90_000)
+
+test("compaction preserves the complete undelivered batch through restart and the next tool step", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const filePath = path.join(directory, "receipt.txt")
+  const queued = Array.from({ length: CompactionRetainedUsers.MAX_MESSAGES + 5 }, (_, i) => ({
+    id: Identifier.ascending("message"),
+    text: i === 0 || i === 10
+      ? `Receipt ${i}. ${"item ".repeat(270)}EUR ${i + 17} due. ${"entry ".repeat(220)}`
+      : `Check receipt ${i}.`,
+  }))
+  const requests: string[][] = []
+  const stream = startControlledStreamingServer((body, step) => {
+    const messages = body.messages as { role: string; content: string }[]
+    requests.push(messages.filter((m) => m.role === "user").map((m) => m.content))
+    if (step === 1) return { text: "Original inventory. ".repeat(1200) }
+    if (step === 2) return { text: "Prior inventory recorded." }
+    if (step === 3) return { toolCalls: [{ id: "inspect_receipt", name: "read", args: { filePath } }] }
+    return { text: "All receipts checked." }
+  })
+  try {
+    await writeFile(filePath, "Signed by receiver.")
+    await writeProviderConfig(directory, await stream.listen())
+    const sessionID = await Instance.provide({ directory, fn: async () => {
+      const { id } = await Session.create({ kind: "assistant", title: "Receipt reconciliation" })
+      await SessionPrompt.prompt({
+        sessionID: id, agent: "coding", author: "user", model, parts: [{ type: "text", text: "List original inventory." }],
+      })
+      await SessionPromptState.release(id, directory)
+      return id
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      for (const { id, text } of queued) {
+        await Session.persistMessage({
+          info: {
+            id, sessionID, role: "user", author: "user", agent: "coding", model,
+            time: { created: Date.now() }, pendingDelivery: true,
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID: id, type: "text", text }],
+        })
+      }
+      const compacted = await SessionHarnessDriver.open(sessionID).submit({ type: "compact", model, wait: true })
+      expect(compacted.detail).toMatchObject({ kind: "manual_summarize", validSummary: true })
+      expect(MessageStore.pendingInputCount(sessionID)).toBe(queued.length)
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const history = await Message.filterCompacted(MessageStore.stream(sessionID))
+      const pending = history.filter((m) => m.info.role === "user" && m.info.pendingDelivery)
+      expect(history.flatMap((m) => m.parts).find((part) => part.type === "compaction"))
+        .toMatchObject({ tail_start_id: queued[0]!.id })
+      expect(pending.map((m) => ({ id: m.info.id, text: m.parts.find((p) => p.type === "text")?.text }))).toEqual(queued)
+      const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: queued.at(-1)!.id })
+      expect(reply.info).toMatchObject({ finish: "stop", acceptedInputMessageIDs: queued.map(({ id }) => id) })
+      const parts = (await Session.messages({ sessionID })).flatMap((m) => m.parts)
+      expect(parts.find((part) => part.type === "tool" && part.callID === "inspect_receipt")).toMatchObject({
+        tool: "read", state: { status: "completed", output: expect.stringContaining("Signed by receiver.") },
+      })
+      expect(requests.slice(2).map((turn) => turn.filter((text) => queued.some((entry) => entry.text === text))))
+        .toEqual([queued.map(({ text }) => text), queued.map(({ text }) => text)])
+      expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
 
 test("a reopened queue finishes its older pending request across a tool step after a newer answer", async () => {
   await using project = await memoryDirectory()

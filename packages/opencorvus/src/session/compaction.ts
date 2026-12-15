@@ -1335,6 +1335,13 @@ export namespace SessionCompaction {
         model: continuationModel,
         overflow: input.overflow === true,
       }))
+    // Queued inputs have not yet been delivered to the answering model.
+    // Preserve the whole batch, including on overflow and repeated folds.
+    const pending = selected.head.findIndex(Message.isPendingInput)
+    if (pending >= 0) {
+      selected.tail_start_id = selected.head[pending]!.info.id
+      selected.head.length = pending
+    }
     if (followingInputIndex >= 0 && selected.head.length > 0) {
       selected.tail_start_id ??= history[followingInputIndex]!.info.id
     }

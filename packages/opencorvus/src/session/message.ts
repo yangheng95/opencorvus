@@ -1586,6 +1586,10 @@ export namespace Message {
     return { messages, toolResults }
   }
 
+  export function isPendingInput(message: WithParts): boolean {
+    return message.info.role === "user" && message.info.pendingDelivery === true && message.info.copySources === undefined
+  }
+
   export function isCompactionTailBoundary(message: Message.WithParts): boolean {
     if (message.info.role === "user") return true
     return (
@@ -1735,21 +1739,36 @@ export namespace Message {
       const chronological = [...sources.values()].reverse()
       const positions = new Map(chronological.map((message, index) => [message.info.id, index]))
       const existing = new Set(result.map((message) => message.info.id))
+      // An input is still needed verbatim when the checkpoint predates its
+      // delivery. The first tool step consumes pendingDelivery atomically.
+      const checkpointPosition = positions.get(marker.info.id)!
+      const deliveredAfter = new Set<string>()
+      const originals: WithParts[] = []
+      for (let i = checkpointPosition + 1; i < chronological.length; i++) {
+        const { info } = chronological[i]!
+        if (info.role !== "assistant" || info.summary || info.copySources) continue
+        for (const id of acceptedInputMessageIDs(info)) deliveredAfter.add(id)
+      }
+      for (let i = 0; i < checkpointPosition; i++) {
+        const source = chronological[i]!
+        if (source.info.role !== "user" || existing.has(source.info.id)) continue
+        if (!isPendingInput(source) && !deliveredAfter.has(source.info.id)) continue
+        originals.push(source)
+        existing.add(source.info.id)
+      }
       const selected = CompactionRetainedUsers.select({
         chronological,
         anchorID: part?.anchor_id,
         cutoffMessageID: marker.info.role === "assistant" ? marker.info.parentID : marker.info.id,
         alreadyIncludedIDs: existing,
       })
-      for (const source of selected) {
-        if (existing.has(source.info.id)) continue
+      for (const source of [...originals, ...selected]) {
         const sourcePosition = positions.get(source.info.id)!
         const summaryPosition = result.findIndex((message) => message.info.id === marker.info.id)
         const next = result.findIndex(
           (message, index) => index > summaryPosition && (positions.get(message.info.id) ?? -1) > sourcePosition,
         )
         result.splice(next < 0 ? result.length : next, 0, source)
-        existing.add(source.info.id)
       }
       // Covered inputs precede their checkpoint; replaying them after it would
       // present the same request as a new instruction to both consumers.

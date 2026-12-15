@@ -115,10 +115,6 @@ export function collectLoopState(msgs: Message.WithParts[], deliver: readonly Me
   return { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens }
 }
 
-export function isPendingDeliveryUserMessage(message: Message.WithParts): boolean {
-  return message.info.role === "user" && message.info.pendingDelivery === true && message.info.copySources === undefined
-}
-
 export function partitionPendingDelivery(
   msgs: Message.WithParts[],
   attachedTargets: ReadonlySet<string>,
@@ -131,7 +127,7 @@ export function partitionPendingDelivery(
   let defer = Boolean(acceptedInputMessageIDs?.length)
   for (let index = 0; index < msgs.length; index++) {
     const message = msgs[index]!
-    if (isPendingDeliveryUserMessage(message)) {
+    if (Message.isPendingInput(message)) {
       if (defer && !acceptedInputMessageIDs?.includes(message.info.id)) {
         visible ??= msgs.slice(0, index)
         continue

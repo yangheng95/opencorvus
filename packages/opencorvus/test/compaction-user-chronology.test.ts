@@ -9,7 +9,7 @@ import { CompactionCoverage } from "../src/session/compaction-coverage"
 import { Message } from "../src/session/message"
 import { MessageStore } from "../src/session/message-store"
 import { Database } from "../src/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 const target = { providerID: "chronology-contract", modelID: "continuation" }
@@ -158,6 +158,42 @@ test("a genuinely subsequent user remains after the completed checkpoint", async
     },
   })
 })
+
+test("a full checkpoint retains pending originals in order through their subsequent admission", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { id: sessionID } = await Session.create({ kind: "assistant", title: "Checkpoint delivery" })
+    const history = await CompactionPolicyCase.history({ target, project: project.path })
+    const anchor = await history.user(sessionID, "Main inventory.")
+    const pending = async (text: string) => {
+      const input = await history.user(sessionID, text)
+      await Session.updateMessage({ ...input, pendingDelivery: true })
+      return input.id
+    }
+    const original = "detail ".repeat(200) + "Preserve all receipts." + "evidence ".repeat(160)
+    const earlier = await pending(original)
+    const source = await history.user(sessionID, "Summarize previous progress.")
+    const during = await pending("Queued before the checkpoint committed.")
+    const summary = await checkpoint(history, sessionID, source.id, anchor.id)
+    const later = await pending("Queued after the checkpoint committed.")
+    const ids = [anchor.id, earlier, source.id, summary.id, during, later]
+    const projected = () => Message.filterCompacted(MessageStore.stream(sessionID))
+    const before = await projected()
+    expect(before.map((m) => m.info.id)).toEqual(ids)
+    expect(before[1]?.parts).toMatchObject([{ type: "text", text: original }])
+    const id = Identifier.ascending("message")
+    await Session.beginAssistantReplyWithCommit({
+      id, sessionID, role: "assistant", agent: "chat", author: "chat",
+      parentID: later, acceptedInputMessageIDs: [earlier, during, later],
+      time: { created: Date.now() }, path: { cwd: project.path, root: project.path },
+      ...target, cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }, () => {})
+    const admitted = await projected()
+    expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+    expect(admitted.map((m) => m.info.id)).toEqual([...ids, id])
+    expect(admitted[1]?.parts).toEqual(before[1]?.parts)
+  } })
+}, 60_000)
 
 test("a user queued during compaction retains its separate pending delivery", async () => {
   await using project = await memoryProject("chronology-queued-input")
