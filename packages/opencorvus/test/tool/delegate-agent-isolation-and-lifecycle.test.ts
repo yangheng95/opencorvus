@@ -15,11 +15,14 @@ import { Message } from "@/session/message"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionControl } from "@/session/control"
+import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
+import { awaitWithAbort } from "@/util/abort"
 import { hostGit } from "@/util/git"
 import { copyFixtureGit, runFixtureGit } from "../fixture/fixture"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -218,6 +221,75 @@ test.each([false, true])("competing resumes commit the accepted child input and 
     await stream.close()
   }
 }, 90_000)
+
+test("queued compaction and an invalid control each settle their own waiter during a real tool turn", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const filePath = path.join(directory, "receipt.txt")
+  const stream = startControlledStreamingServer((_, step) => {
+    if (step === 1) return { toolCalls: [{ id: "find_receipt", name: "read", args: { filePath } }] }
+    if (step === 2) return { text: "Audit verified. ".repeat(140) }
+    if (step === 3) return { text: "Audit done." }
+    return { text: "Recorded follow-up." }
+  })
+  try {
+    await writeFile(filePath, "Receipt ready for review.")
+    await writeProviderConfig(directory, await stream.listen())
+    await Instance.provide({ directory, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Concurrent compaction" })
+      const original = Identifier.ascending("message")
+      const queued = Identifier.ascending("message")
+      const prompt = (messageID: string, text: string) => SessionPrompt.prompt({
+        sessionID, messageID, author: "user", agent: "coding", model, parts: [{ type: "text", text }],
+      })
+      const stepReady = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      const first = SessionLoop.withStepHook(sessionID, async () => {
+        stepReady.resolve()
+        await resume.promise
+      }, () => prompt(original, "Inspect the receipt."))
+      async function attach<T>(run: () => Promise<T>) {
+        const attached = Promise.withResolvers<void>()
+        const result = SessionPromptState.withPromptOwnerCapture(sessionID, () => attached.resolve(), run)
+        await Promise.race([attached.promise, result])
+        return { result }
+      }
+      try {
+        await Promise.race([stepReady.promise, first])
+        const toolStep = (await Session.messages({ sessionID })).at(-1)!.info
+        expect(toolStep).toMatchObject({ role: "assistant", parentID: original, finish: "tool-calls" })
+        const next = await attach(() => prompt(queued, "Record the follow-up."))
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(1)
+        const invalid = SessionControl.create({
+          sessionID, kind: "manual_summarize", payload: { source_user_message_id: toolStep.id },
+        })
+        const rejected = await attach(() => SessionPrompt.loop({
+          sessionID, result_mode: "summary", summary_source_message_id: toolStep.id, summary_control_id: invalid.id,
+        }).catch((error: Error) => ({ name: error.name, message: error.message })))
+        const summary = await attach(() => SessionHarnessDriver.open(sessionID).submit({ type: "compact", wait: true, model }))
+        const control = SessionControl.pending(sessionID).find((c) => c.payload.source_user_message_id === queued)!
+        const results = Promise.all([first, rejected.result, summary.result, next.result])
+        resume.resolve()
+        const [answer, failure, checkpoint, followUp] = await awaitWithAbort(results, AbortSignal.timeout(40_000))
+        expect(answer.info).toMatchObject({ parentID: original, acceptedInputMessageIDs: [original], finish: "stop" })
+        expect(failure).toMatchObject({ name: "SessionPromptSummaryControlError", message: expect.stringContaining(invalid.id) })
+        expect(SessionControl.get(invalid.id)).toMatchObject({ status: "failed" })
+        expect(checkpoint.detail).toMatchObject({ controlID: control.id, validSummary: true })
+        expect(SessionControl.get(control.id)).toMatchObject({
+          status: "consumed", payload: { source_user_message_id: queued, result_summary_message_id: checkpoint.detail?.summaryMessageID },
+        })
+        expect(followUp.info).toMatchObject({ parentID: queued, acceptedInputMessageIDs: [queued], finish: "stop" })
+        expect(SubagentRuntime.extractTextHandoff(followUp)).toBe("Recorded follow-up.")
+      } finally {
+        resume.resolve()
+        await SessionPromptState.release(sessionID, directory)
+      }
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
 
 test("compaction preserves the complete undelivered batch through restart and the next tool step", async () => {
   await using project = await memoryDirectory()

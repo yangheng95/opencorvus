@@ -519,6 +519,13 @@ export namespace SessionLoop {
     }
   }
 
+  function summaryControlFailure(control: SessionControl.Record) {
+    const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
+    const error = new Error(`Session ${control.sessionID} summary control ${control.id} failed${detail}`)
+    error.name = "SessionPromptSummaryControlError"
+    return error
+  }
+
   async function settledSummaryForControl(input: {
     sessionID: string
     sourceMessageID: string
@@ -537,12 +544,7 @@ export namespace SessionLoop {
       )
     }
     if (control.status === "pending") return undefined
-    if (control.status === "failed") {
-      const detail = typeof control.payload.error === "string" ? `: ${control.payload.error}` : ""
-      const error = new Error(`Session ${input.sessionID} summary control ${input.controlID} failed${detail}`)
-      error.name = "SessionPromptSummaryControlError"
-      throw error
-    }
+    if (control.status === "failed") throw summaryControlFailure(control)
     const summaryMessageID = control.payload.result_summary_message_id
     if (typeof summaryMessageID !== "string") {
       throw new Error(`Session ${input.sessionID} summary control ${input.controlID} has no durable result binding`)
@@ -1766,16 +1768,36 @@ export namespace SessionLoop {
                 if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
                 const ownerGeneration = promptOwner.durableOwner.generation
                 activeOwnerGeneration = ownerGeneration
-                const pendingControls = SessionControl.pending(sessionID)
-                for (const control of pendingControls) {
-                  if (isActionableSessionControl(control)) continue
-                  SessionControl.fail({
+                let compaction: { control: SessionControl.Record; sourceUserMessageID: string } | undefined
+                for (const control of SessionControl.pending(sessionID)) {
+                  const actionable = isActionableSessionControl(control)
+                  if (actionable && compaction) continue
+                  const source = control.payload.source_user_message_id
+                  const message = actionable && typeof source === "string"
+                    ? durableMessages.find((item) => item.info.id === source)
+                    : undefined
+                  if (message?.info.role === "user") {
+                    // The source may belong to the next turn. Its control stays
+                    // pending until the same delivery partition admits it.
+                    if (msgs !== durableMessages && !msgs.includes(message)) continue
+                    compaction = { control, sourceUserMessageID: message.info.id }
+                    continue
+                  }
+                  const failed = SessionControl.fail({
                     id: control.id,
                     sessionID,
-                    error: `Unsupported pending session control kind: ${control.kind}`,
+                    error: !actionable
+                      ? `Unsupported pending session control kind: ${control.kind}`
+                      : typeof source !== "string"
+                        ? "compaction control missing source_user_message_id"
+                        : `compaction control source_user_message_id ${source} is not a user message`,
                   })
+                  if (failed) {
+                    SessionPromptState.rejectAttachedCallbacks(
+                      sessionID, summaryControlFailure(failed), directory, "summary", undefined, control.id,
+                    )
+                  }
                 }
-                const controls = pendingControls.filter(isActionableSessionControl)
                 const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
                 activeRunRuntimeContractTurn = runRuntimeContractTurn
                 const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
@@ -1795,7 +1817,7 @@ export namespace SessionLoop {
                       resumeMissionFrom: input.resume_mission_from,
                       ownerGeneration,
                       abort,
-                      hasPendingControls: controls.length > 0,
+                      hasPendingControls: compaction !== undefined,
                       runRuntimeContractTurn,
                     })
                   ) {
@@ -1817,7 +1839,7 @@ export namespace SessionLoop {
                   lastAssistant &&
                   input.retry_failed_reply !== true &&
                   !runRuntimeContractTurn &&
-                  controls.length === 0 &&
+                  !compaction &&
                   isSettledReplyToUserMessage(lastAssistant, lastUser.id) &&
                   !Message.acceptedInputMessageIDs(lastAssistant.info).some((id) => attachedTargets.has(id)) &&
                   hasPendingConversationInbox(session)
@@ -1852,7 +1874,7 @@ export namespace SessionLoop {
                 }
                 if (
                   !runRuntimeContractTurn &&
-                  controls.length === 0 &&
+                  !compaction &&
                   lastAssistant &&
                   isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
                 ) {
@@ -1934,26 +1956,8 @@ export namespace SessionLoop {
                   }).catch((err) => log.error("failed to ensure session title", { error: String(err) }))
                 }
 
-                const compactionControl = controls[0]
-                if (compactionControl) {
-                  const sourceUserMessageID = compactionControl.payload.source_user_message_id
-                  if (typeof sourceUserMessageID !== "string") {
-                    SessionControl.fail({
-                      id: compactionControl.id,
-                      sessionID,
-                      error: "compaction control missing source_user_message_id",
-                    })
-                    return { kind: "continue" }
-                  }
-                  const sourceUserMessage = msgs.find((message) => message.info.id === sourceUserMessageID)?.info
-                  if (!sourceUserMessage || sourceUserMessage.role !== "user") {
-                    SessionControl.fail({
-                      id: compactionControl.id,
-                      sessionID,
-                      error: `compaction control source_user_message_id ${sourceUserMessageID} is not a user message`,
-                    })
-                    return { kind: "continue" }
-                  }
+                if (compaction) {
+                  const { control: compactionControl, sourceUserMessageID } = compaction
                   const completedSummary = completedCompactionForSource(msgs, sourceUserMessageID)
                   if (
                     completedSummary &&
