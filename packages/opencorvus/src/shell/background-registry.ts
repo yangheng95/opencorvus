@@ -374,18 +374,10 @@ async function disposeSession(sessionID: string): Promise<void> {
   )
 }
 
-function hasRunningInSessions(sessionIDs: ReadonlySet<string>): boolean {
-  if (sessionIDs.size === 0) return false
+function* runningSessionIDs() {
   for (const { state } of registryState.inspectAll()) {
-    for (const sessionID of sessionIDs) {
-      const ids = state.bySession.get(sessionID)
-      if (!ids) continue
-      for (const id of ids) {
-        if (state.byID.get(id)?.status === "running") return true
-      }
-    }
+    for (const entry of state.byID.values()) if (entry.status === "running") yield entry.sessionID
   }
-  return false
 }
 
 function bindDisposeAll(reason = "explicit disposeAll") {
@@ -403,7 +395,7 @@ export const BackgroundProcessRegistry = {
   register,
   list,
   find,
-  hasRunningInSessions,
+  runningSessionIDs,
   peekOutput,
   readOutput,
   writeInput,

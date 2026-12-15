@@ -1119,13 +1119,10 @@ function disposeSession(sessionID: string, reason = "session disposed") {
   return s ? disposeInState(s, reason, sessionID) : Promise.resolve()
 }
 
-function hasBusyInSessions(sessionIDs: ReadonlySet<string>): boolean {
+function* busySessionIDs() {
   for (const { state } of registryState.inspectAll()) {
-    for (const queue of state.keyQueues.values()) {
-      if (sessionIDs.has(queue.sessionID)) return true
-    }
+    for (const queue of state.keyQueues.values()) yield queue.sessionID
   }
-  return false
 }
 
 function bindDisposeAll(reason = "explicit disposeAll") {
@@ -1142,7 +1139,7 @@ export const PersistentShellRegistry = {
   execute,
   list,
   find,
-  hasBusyInSessions,
+  busySessionIDs,
   readOutput,
   writeInput,
   stop,

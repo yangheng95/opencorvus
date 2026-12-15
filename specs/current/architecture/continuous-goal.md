@@ -141,6 +141,9 @@ activity and workload validation share a recursive lookup that checks the
 parent and project on each edge and visits overlapping roots once. Continuation checks
 traverse that same tree, then inspect sessions with a prompt owner holding an
 executing input or an unfinished assistant step, or with inbox events.
+For Chat and Mission, this traversal also intersects the scope with the
+current session IDs of running processes and busy shell queues, including
+shells still starting. Each admission checks the current registrations.
 Only the existing live-owner check
 and queue reducer decide whether execution or queued input is pending. When a
 Chat or Mission reply settles after the current Goal revision while an in-memory

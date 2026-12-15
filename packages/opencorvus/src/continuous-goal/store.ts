@@ -110,7 +110,11 @@ export function missionGoalTaskRoots(owner: GoalOwner) {
   return listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
 }
 
-export function goalScopeSessionIDs(owner: GoalOwner, candidates?: "execution" | "execution_or_inbox"): string[] {
+export function goalScopeSessionIDs(
+  owner: GoalOwner,
+  candidates?: "execution" | "execution_or_inbox",
+  background?: ReadonlySet<string>,
+): string[] {
   const roots = [owner.sessionID]
   if (owner.kind === "mission") {
     for (const task of missionGoalTaskRoots(owner)) {
@@ -124,6 +128,7 @@ export function goalScopeSessionIDs(owner: GoalOwner, candidates?: "execution" |
       candidates === "execution_or_inbox"
         ? sql`EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id)`
         : undefined,
+      background?.size ? sql`scope.id IN (SELECT value FROM json_each(${JSON.stringify([...background])}))` : undefined,
     )
     const tree = projectSessionTreeSql(sql`
       SELECT id, project_id FROM session WHERE project_id=${owner.projectID}

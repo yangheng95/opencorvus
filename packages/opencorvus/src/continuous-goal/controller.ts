@@ -121,14 +121,6 @@ function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: nu
   return count
 }
 
-function hasActiveBackgroundProcessInGoalScope(owner: GoalOwner): boolean {
-  const scopeSet = new Set(goalScopeSessionIDs(owner))
-  return (
-    BackgroundProcessRegistry.hasRunningInSessions(scopeSet) ||
-    PersistentShellRegistry.hasBusyInSessions(scopeSet)
-  )
-}
-
 function latestUser(sessionID: string) {
   const row = Database.use((db) =>
     db
@@ -153,7 +145,11 @@ export function goalContinuationFrontier(
   goal?: ContinuousGoalView,
   options?: { now?: number },
 ): string | undefined {
-  const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox")
+  const background = owner.kind === "task" ? undefined : new Set([
+    ...BackgroundProcessRegistry.runningSessionIDs(),
+    ...PersistentShellRegistry.busySessionIDs(),
+  ])
+  const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox", background)
   // A claimed input still belongs to the user while its message is being prepared.
   if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id, { includeClaim: true })))
     return undefined
@@ -210,7 +206,7 @@ export function goalContinuationFrontier(
       info.time.completed !== undefined &&
       (!goal || info.time.completed >= goal.updatedAt) &&
       now - info.time.completed < BACKGROUND_PROCESS_GOAL_SUPERVISION_INTERVAL_MS &&
-      hasActiveBackgroundProcessInGoalScope(owner)
+      scopeIDs.some(id => background?.has(id))
     ) {
       return undefined
     }

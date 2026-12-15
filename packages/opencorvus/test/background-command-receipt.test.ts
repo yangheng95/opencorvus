@@ -194,7 +194,7 @@ test.each(["session", "registry"] as const)("retiring a %s settles a physical co
     const first = start()
     await ready.promise
     const second = start()
-    const busy = PersistentShellRegistry.hasBusyInSessions(new Set([sessionID]))
+    const busy = new Set(PersistentShellRegistry.busySessionIDs()).has(sessionID)
     const retire = () => scope === "session"
       ? PersistentShellRegistry.disposeSession(sessionID)
       : PersistentShellRegistry.disposeAll("registry closed")

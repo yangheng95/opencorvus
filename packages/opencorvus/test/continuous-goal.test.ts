@@ -158,6 +158,7 @@ describe("durable continuous goal contracts", () => {
         expect(goalScopeSessionIDs(owner).sort()).toEqual(expected)
         const ledger = listConversationAgentSessionsForSessionTree({ projectID: root.projectID, sessionID: root.id })
         expect(ledger.map(row => row.sessionID).sort()).toEqual(expected)
+        expect(goalScopeSessionIDs(owner, "execution_or_inbox", new Set([other.id, leaf.id]))).toEqual([leaf.id])
 
         const hold = SessionPromptOwner.acquire({ sessionID: leaf.id, projectID: leaf.projectID, directory: project.path })
         if (!hold.acquired) throw new Error("Could not acquire the grandchild")
@@ -1431,7 +1432,7 @@ describe("durable continuous goal contracts", () => {
 
         try {
           // Within the 3-minute supervision window, continuation yields to reactive exit wakeup.
-          expect(goalContinuationFrontier(owner, goal, { now: completedAt + 5_000 })).toBeUndefined()
+          expect(await reconcileContinuousGoal(owner)).toBe("waiting")
 
           // At the bounded 3-minute supervision interval, supervisory continuation becomes eligible (no daemon deadlock).
           expect(
@@ -1486,7 +1487,7 @@ describe("durable continuous goal contracts", () => {
             time: { created: resumed.updatedAt + 500, completed: completed2At },
             finish: "stop",
           })
-          expect(goalContinuationFrontier(owner, resumed, { now: completed2At + 1_000 })).toBeUndefined()
+          expect(await reconcileContinuousGoal(owner)).toBe("waiting")
           bg.markExited(0)
           expect(goalContinuationFrontier(owner, resumed, { now: completed2At + 1_000 })).toBe(reply2ID)
         } finally {
