@@ -11,7 +11,7 @@ import { Config } from "../config/config"
 import { Bus } from "../bus"
 import { Log } from "../util/log"
 import { BunProc } from "../bun"
-import { Instance } from "../project/instance"
+import { Instance, reenterActiveInstance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { supervisedHostProcessFacade } from "@/util/process-facade"
@@ -826,14 +826,16 @@ export namespace Plugin {
         id: "builtin:declarative-hooks",
         kind: "declarative-hooks",
         register(ctx) {
+          const directory = Instance.directory
           const dispatch: ExtensionHookHandler = async (name, input, output) => {
-            await dispatchRuntimeDeclarativeHook({ name, projectDir: activeHookDirectory(), input, output })
+            await dispatchRuntimeDeclarativeHook({ name, projectDir: directory, input, output })
           }
           for (const name of DeclarativeHooks.PLUGIN_EVENT_NAMES) ctx.registerHook(name, dispatch)
-          const unregisterDispatcher = registerExtensionHostHookDispatcher(Instance.directory, async (hookInput) => {
-            await host.triggerHook(hookInput.name, hookInput.input, hookInput.output)
-          })
-          ctx.onDispose(unregisterDispatcher)
+          ctx.onDispose(registerExtensionHostHookDispatcher(directory, async ({ name, input, output }) => {
+            const deliver = () => host.triggerHook(name, input, output)
+            if (activeHookDirectory() === directory) await deliver()
+            else await reenterActiveInstance({ directory, fn: deliver })
+          }))
         },
       })
     }

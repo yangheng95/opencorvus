@@ -3,7 +3,12 @@ import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../src/config/config"
 import { DeclarativeHooks } from "../src/hooks"
-import { dispatchRuntimeDeclarativeHook, hasRuntimeDeclarativeHooksForEvent } from "../src/hooks/runtime"
+import {
+  activeHookDirectory,
+  dispatchLifecycleHook,
+  dispatchRuntimeDeclarativeHook,
+  hasRuntimeDeclarativeHooksForEvent,
+} from "../src/hooks/runtime"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
 import { Provider } from "../src/provider/provider"
@@ -442,6 +447,53 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     })
     expect(result.feedback).toEqual(['<hook-feedback hook="audit&quot; &lt;tag&gt;&amp;check">\nchecked\n</hook-feedback>'])
   })
+
+  test("registered lifecycle events follow the target host across projects and detached callers", async () => {
+    await using owner = await memoryDirectory()
+    await using caller = await memoryDirectory()
+    await Config.updateGlobalPatch({ trusted_hook_projects: [owner.path, caller.path] })
+    const observations: Array<[string, string | undefined]> = []
+    for (const [label, dir] of [["owner", owner.path], ["caller", caller.path]] as const) {
+      const root = path.join(dir, ".opencorvus")
+      const definition = (kind: string) => JSON.stringify({ hooks: { Notification: [{
+        name: `${label}-${kind}`, command: `${JSON.stringify(process.execPath)} -e "console.log(process.cwd())"`,
+      }] } })
+      await mkdir(root, { recursive: true })
+      await writeFile(path.join(root, "hooks.json"), definition("file"))
+      await writeFile(path.join(root, "opencorvus.jsonc"), definition("inline"))
+      await Instance.provide({ directory: dir, fn: async () => {
+        const host = await Plugin.extensionHost()
+        await host.register({
+          id: "directory-observer",
+          kind: "subsystem",
+          register(ctx) {
+            ctx.registerHook("notification", () => { observations.push([label, activeHookDirectory()]) })
+          },
+        })
+      } })
+    }
+    const notify = async () => {
+      const feedback: string[] = []
+      await dispatchLifecycleHook({
+        projectDir: owner.path, name: "notification", input: { message: "Inspect the active directory" }, output: { feedback },
+      })
+      return feedback
+    }
+    const local = await Instance.provide({ directory: owner.path, fn: notify })
+    const cross = await Instance.provide({ directory: caller.path, fn: async () => ({
+      feedback: await notify(), returnedTo: activeHookDirectory(),
+    }) })
+    const detached = await notify()
+    const expected = ["file", "inline"].map(kind => `<hook-feedback hook="owner-${kind}">\n${owner.path}\n</hook-feedback>`)
+    expect({ local, cross, detached, observations }).toEqual({
+      local: expected, cross: { feedback: expected, returnedTo: caller.path }, detached: expected,
+      observations: [["owner", owner.path], ["owner", owner.path], ["owner", owner.path]],
+    })
+    await Instance.disposeAll()
+    expect(await notify()).toEqual([expected[0]])
+    await Instance.provide({ directory: owner.path, fn: () => Plugin.extensionHost() })
+    expect(await notify()).toEqual(expected)
+  }, 90_000)
 
   test("project discovery controls both trusted hook sources and keeps the global working directory", async () => {
     await using project = await memoryDirectory()
