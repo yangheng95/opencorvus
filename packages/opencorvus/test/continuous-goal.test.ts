@@ -64,7 +64,7 @@ import { serverErrorResponse } from "@/server/error-handler"
 import { ContinuousGoalTools } from "@/tool/continuous-goal"
 import { Tool } from "@/tool/tool"
 import { holdPromptOwner } from "./fixture/session-prompt-owner"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -1348,7 +1348,7 @@ describe("durable continuous goal contracts", () => {
   })
 
   test("goalContinuationFrontier recovers retryable transient APIError frontiers after bounded exponential backoff while settling deterministic errors and capping outage streaks", async () => {
-    await using project = await memoryProject("goal-transient-api-recovery")
+    await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -1360,10 +1360,10 @@ describe("durable continuous goal contracts", () => {
           "user",
         )
 
-        const baseTime = goal.updatedAt
-        const appendFailedPair = async (index: number, isRetryable: boolean, atTime: number) => {
+        const appendFailedTurn = async (index: number, isRetryable: boolean) => {
+          const atTime = Date.now()
           const userID = Identifier.ascending("message")
-          const replyID = Identifier.ascending("message")
+          const stepID = Identifier.ascending("message")
           await Session.updateMessage({
             id: userID,
             sessionID: session.id,
@@ -1371,12 +1371,11 @@ describe("durable continuous goal contracts", () => {
             author: "goal-controller",
             agent: "chat",
             model: { providerID: "contract-provider", modelID: "contract-model" },
-            time: { created: atTime - 10 },
+            time: { created: atTime - 1 },
           })
-          await Session.updateMessage({
-            id: replyID,
+          const assistant = {
             sessionID: session.id,
-            role: "assistant",
+            role: "assistant" as const,
             author: "chat",
             agent: "chat",
             parentID: userID,
@@ -1386,7 +1385,30 @@ describe("durable continuous goal contracts", () => {
             path: { cwd: project.path, root: project.path },
             cost: 0,
             tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-            time: { created: atTime - 5, completed: atTime },
+            time: { created: atTime, completed: atTime },
+          }
+          await Session.persistMessage({
+            info: { ...assistant, id: stepID, time: { created: atTime - 1, completed: atTime }, finish: "tool-calls" },
+            parts: [{
+              id: Identifier.ascending("part"), messageID: stepID, sessionID: session.id,
+              type: "tool", tool: "read", callID: `read-${index}`,
+              state: {
+                status: "completed", title: "progress.txt", input: { filePath: "progress.txt" },
+                output: "Progress saved", metadata: {}, time: { start: atTime - 1, end: atTime },
+              },
+            }],
+          })
+          if (index === 2) {
+            await Session.updateMessage({ ...assistant, id: Identifier.ascending("message"), summary: true, finish: "stop" })
+            await Session.updateMessage({
+              ...assistant, id: Identifier.ascending("message"), finish: "error",
+              error: { name: "ProcessExecutionInterruptedError", data: { message: "Prior process exited" } },
+            })
+          }
+          const replyID = Identifier.ascending("message")
+          await Session.updateMessage({
+            ...assistant,
+            id: replyID,
             finish: "error",
             error: {
               name: "APIError",
@@ -1398,39 +1420,37 @@ describe("durable continuous goal contracts", () => {
               },
             },
           })
-          return { userID, replyID }
+          return { atTime, replyID }
         }
 
-        // First transient ECONNRESET: yields before 30s base backoff, then advances frontier to firstErr.replyID.
-        const firstErr = await appendFailedPair(1, true, baseTime)
-        expect(goalContinuationFrontier(owner, goal, { now: baseTime + 5_000 })).toBeUndefined()
-        expect(
-          goalContinuationFrontier(owner, goal, { now: baseTime + TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS }),
-        ).toBe(firstErr.replyID)
-
-        // Second consecutive transient ECONNRESET: backoff doubles to 60s.
-        const secondTime = baseTime + 1
-        const secondErr = await appendFailedPair(2, true, secondTime)
+        const firstReady = (atTime: number) => {
+          for (const delay of [5_000, 29_999, 30_000, 45_000, 59_999, 60_000]) {
+            const id = goalContinuationFrontier(owner, goal, { now: atTime + delay })
+            if (id) return { delay, id }
+          }
+        }
+        const first = await appendFailedTurn(1, true)
+        expect(firstReady(first.atTime)).toEqual({ delay: 30_000, id: first.replyID })
+        const second = await appendFailedTurn(2, true)
+        Database.close()
+        const secondReady = firstReady(second.atTime)
         expect(transientApiErrorGoalBackoffMs(2)).toBe(TRANSIENT_API_ERROR_GOAL_RECOVERY_BASE_MS * 2)
-        expect(goalContinuationFrontier(owner, goal, { now: secondTime + 45_000 })).toBeUndefined()
-        expect(goalContinuationFrontier(owner, goal, { now: secondTime + 60_000 })).toBe(secondErr.replyID)
+        await appendFailedTurn(3, false)
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
 
-        // Deterministic non-retryable APIError (isRetryable: false) settles immediately without automatic retry.
-        const detTime = secondTime + 1
-        await appendFailedPair(3, false, detTime)
-        expect(goalContinuationFrontier(owner, goal, { now: detTime + 600_000 })).toBeUndefined()
-
-        // Once a streak exceeds MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES, automatic retries stop until explicit resume.
-        let cursor = detTime
-        let lastCapReplyID = ""
+        const failures = []
+        const eligible = []
         for (let i = 1; i <= MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES + 1; i++) {
-          cursor += 1
-          const pair = await appendFailedPair(10 + i, true, cursor)
-          lastCapReplyID = pair.replyID
+          const turn = await appendFailedTurn(10 + i, true)
+          failures.push(turn)
+          const id = goalContinuationFrontier(owner, goal, { now: turn.atTime + 600_000 })
+          if (id) eligible.push(id)
         }
-        expect(goalContinuationFrontier(owner, goal, { now: cursor + 600_000 })).toBeUndefined()
+        expect({ secondReady, eligible }).toEqual({
+          secondReady: { delay: 60_000, id: second.replyID },
+          eligible: failures.slice(0, MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES).map((turn) => turn.replyID),
+        })
 
-        await new Promise((resolve) => setTimeout(resolve, 35))
         const paused = updateContinuousGoal(
           owner,
           {
@@ -1442,7 +1462,6 @@ describe("durable continuous goal contracts", () => {
           },
           "user",
         )
-        await new Promise((resolve) => setTimeout(resolve, 15))
         const resumed = updateContinuousGoal(
           owner,
           {
@@ -1454,8 +1473,9 @@ describe("durable continuous goal contracts", () => {
           },
           "user",
         )
-        expect(resumed.updatedAt).toBeGreaterThan(cursor)
-        expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(lastCapReplyID)
+        const latest = failures.at(-1)!
+        expect(resumed.updatedAt).toBeGreaterThan(latest.atTime)
+        expect(goalContinuationFrontier(owner, resumed, { now: resumed.updatedAt + 10 })).toBe(latest.replyID)
       },
     })
   })

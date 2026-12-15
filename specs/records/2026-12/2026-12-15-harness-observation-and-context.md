@@ -182,3 +182,15 @@
 - iMLC9j 的两个工作树用例在同进程内超过 120 秒，改名用例超时后重开观察到会话已重置。混合应用的 git diff --name-status 在运行器报告结束两个进程后缺少 settled.json。核对 helper 与 ready 的请求 27c42005 一致，监督进程 26792、目标 48504 与测试进程 27144 均已退出。运行器自身的物理与输出结算确认不补充缺失的单进程证明。相同时限、相同 Git 的独立进程重跑，改名、保留并入及实例重开 99.11 秒 12 断言通过。没有改动测试时限和监督器。
 
 - 混合应用独立复验 21.98 秒 15 断言通过。第十三轮六项共 72 个断言，均获得完整成功运行。并行变更另有委派工具测试的总时限调整，本轮未改动该文件。
+
+## 第十四轮 Recall 与持续目标的多步重试
+
+- 按原目标检查主循环、压缩、恢复与连续目标。已读当前 continuous-goal、03-control、12 月 15 日 ultra-long-horizon-24h-pinn-ab-study 瞬态故障决策、eb08acf5f、5b7669f4d、02df2a01c、f29d39f78，复查 controller、store、Session 消息输入归属、completed-reply、session-wake-state、protocol/delivery、mission/process-recovery-facts、SessionWake、continuous-goal 与 scheduler-reply-boundary、tool-result-control-protocol 测试。全仓检索 goalContinuationFrontier、consecutiveRetryableAssistantFailures、MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES、transientApiErrorGoalBackoffMs、assistantAcceptsInputSql、completedAssistantForInput、completedReplyPredicateSql、settledRecoveryReplyPredicateSql。对照 [Codex 执行循环](https://openai.com/index/unrolling-the-codex-agent-loop/)和 [DeepSeek 工具执行流程](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/tool-execution-pipeline.zh.md)区分工具步骤与最终回复。
+- 当前故障假设。每次可重试的接口错误耗尽一轮重试后，持续目标应按同一意图修订内的连续失败次数退避。现有恢复计数在数据库取最近九条已完成助手消息，排除摘要后直接按错误类型计数。普通 tool-calls 也是一条已完成助手消息，同一输入先调用工具再失败，会被误当成两轮，重置失败计数并可能越过八次恢复上限。旧测试每轮仅有一条助手消息。时间比较仍按目标意图更新事件，不能把计量或续跑当成新的修订。另有独立的父消息与输入列表谓词，需与真实消息的批量确认保持一致。
+- 横审全部生产入口。Chat、Mission 同用目标前沿，重启扫描、当前项目计划、交付前再验和唤醒恢复都需遵守同一结算事实。Task 根走独立的入口序列和处置事实，子任务执行、交互等待、停止、收件箱认领、调度和运行中的持久执行所有者继续优先。会话内普通工具和压缩摘要不代表回复终态，已提交等待或移交、业务失败与成功答复有终态，类型化进程中断仍要在原接收轮次恢复。项目隔离沿既有归属，按会话和修订查历史，不新建计数器、模型选择门、调度队列或二次消息。保留初次、重新激活、预算耗尽、后台进程和交互策略。
+- 先在现有正向后端回归写入实际多步骤输入、工具步骤、最终失败并重新开库，观察第一次符合条件的时间、可重试上限和重新激活。采用固定时间观测点和真实管理器返回值，移除仅断言 undefined 的判定与不必要的等待。若证实，按共享的已结算回复边界筛选记录后才限制数量，保留明确控制和中断区别，统一最新输入检查。聚焦回归覆盖调度回复、实际消息、重开、原输入恢复、任务激活、使命恢复和项目隔离。无数据库结构、界面、外部服务或权限调整。
+
+- 首次多步输入被存储契约拒绝，已将工具结束时间设在开始之后。随后红测在真实已提交用户输入、含完整工具部件的步骤、一次摘要和最终 APIError 的历史中，重开数据库后第二次只需 30 秒就符合续跑条件，预期 60 秒。扩展至九轮后，九个失败标识均获准重试，超出同一修订八次恢复的上限。确定性错误的实际协调器结果是 waiting。按实际父用户消息与会话归属关联共享的恢复回复判定，普通工具步骤、摘要和中断排除于计数之外。保留最终错误分类、冷启动、用户新决策、轮次预算与控制回执语义。
+
+- 修改后受控数据库输入在第二轮同时含工具步骤、摘要、明确的进程中断和最终可重试错误。重开后 29,999 毫秒到 30,000 毫秒以及 59,999 毫秒到 60,000 毫秒的边界正确；确定性错误对应 waiting，同一连续故障中八个实际标识获准而后停下，显式恢复后沿用最后回复。正式运行器 continuous-goal 的三类所有者、批量输入、使命冷启动和重试 6 项 51 断言、scheduler-reply-boundary 一项 22 断言通过。另跨项目计量独立通过。后端类型、文档和架构索引检查通过。第十一、十二轮已确认在远端 793a3eed0。
+- 另跑实际本地流式替换目标，进程中的用例已由并行工作改为同一输入双重规划。数据库新旧消息标识与唯一真实请求均已核对，最后一项回执检查一成功、一 revision_conflict。重读 SessionWake 准入、控制器全局扫描与交付、任务根入口和使命重放。一次成功后另一规划者在相同事务前沿再次校验，错误并非重试次数。12 月 15 日 harness-read-delivery 已有同一问题的调查和新用例，仅提交本轮多步重试范围，保留并行编辑，继续追踪该缺口与其他路径复验。

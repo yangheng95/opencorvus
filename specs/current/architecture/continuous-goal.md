@@ -165,8 +165,12 @@ park or handoff settles that input; when a reply settles with a retryable Provid
 `APIError` (`isRetryable: true`, such as transient socket resets or upstream
 overloads that outlasted one turn's retry budget), the frontier becomes eligible
 for a new automatic continuation after bounded exponential backoff (30s base up
-to 300s, capped at eight consecutive transient failures per Goal revision;
-explicit new or resumed Goal revisions reset that streak immediately). Recovery spends no additional automatic turn. Delivery resolves and plans again
+to 300s, with at most eight automatic retries per uninterrupted failure streak).
+The streak counts settled replies in the current Goal revision. Ordinary tool
+steps, summaries and recoverable process interruptions leave it intact.
+A committed park or handoff, a successful reply or a non-retryable failure
+ends the streak. A new or resumed Goal revision resets it immediately.
+Recovery of an already accepted input spends no additional automatic turn. Delivery resolves and plans again
 under the initialized Project; the hint carries no execution or mutation authority.
 Each continuation derives exact Message/Part/control identities and commits its receipt with the real,
 visible goal-controller Message. That participant never impersonates a human.

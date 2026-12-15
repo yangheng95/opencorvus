@@ -19,7 +19,7 @@ export function assistantAcceptsInputSql(input: { data: SQL; userMessageID: SQL 
   )`
 }
 
-function completedAssistantForInput(input: { data: SQL; userMessageID: SQL }): SQL {
+export function completedAssistantForInput(input: { data: SQL; userMessageID: SQL }): SQL {
   return sql`(
     ${assistantAcceptsInputSql(input)}
     AND json_extract(${input.data},'$.time.completed') IS NOT NULL

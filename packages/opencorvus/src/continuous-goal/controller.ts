@@ -1,3 +1,4 @@
+import { alias } from "drizzle-orm/sqlite-core"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { MessageTable } from "@/session/session.sql"
@@ -6,7 +7,11 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionWake } from "@/session/wake"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
+import {
+  completedAssistantForInput,
+  settledRecoveryReplyExistsInTransaction,
+  settledRecoveryReplyPredicateSql,
+} from "@/session/completed-reply"
 import { Scheduler } from "@/scheduler"
 import { Log } from "@/util/log"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
@@ -77,16 +82,23 @@ export function transientApiErrorGoalBackoffMs(consecutiveFailures: number): num
 }
 
 function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: number): number {
+  // Limit settled replies, not the intermediate tool steps of each attempt.
+  const input = alias(MessageTable, "goal_retry_input")
   const rows = Database.use((db) =>
     db
       .select({ data: MessageTable.data, id: MessageTable.id, sessionID: MessageTable.session_id })
       .from(MessageTable)
+      .innerJoin(input, eq(input.id, sql`json_extract(${MessageTable.data}, '$.parentID')`))
       .where(
         and(
           eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role')='assistant'`,
-          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NOT NULL`,
-          sql`json_extract(${MessageTable.data}, '$.summary') IS NOT 1`,
+          eq(input.session_id, sessionID),
+          sql`json_extract(${input.data}, '$.role')='user'`,
+          settledRecoveryReplyPredicateSql({
+            data: sql`${MessageTable.data}`,
+            messageID: sql`${MessageTable.id}`,
+            userMessageID: sql`${input.id}`,
+          }),
         ),
       )
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
@@ -164,11 +176,7 @@ export function goalContinuationFrontier(
       .where(
         and(
           eq(MessageTable.session_id, owner.sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role')='assistant'`,
-          sql`(json_extract(${MessageTable.data}, '$.parentID')=${user.id} OR EXISTS
-      (SELECT 1 FROM json_each(${MessageTable.data}, '$.acceptedInputMessageIDs') WHERE value=${user.id}))`,
-          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NOT NULL`,
-          sql`json_extract(${MessageTable.data}, '$.summary') IS NOT 1`,
+          completedAssistantForInput({ data: sql`${MessageTable.data}`, userMessageID: sql`${user.id}` }),
         ),
       )
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
