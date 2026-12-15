@@ -563,7 +563,8 @@ async function stop(input: {
 }
 
 async function disposeSession(sessionID: string): Promise<void> {
-  const s = registryState()
+  const s = registryState.peek(currentRegistryScopeKey())
+  if (!s) return
   const ids = s.bySession.get(sessionID)
   if (!ids) return
   const entries = [...ids]
@@ -593,7 +594,8 @@ function hasRunningInSessions(sessionIDs: ReadonlySet<string>): boolean {
 }
 
 async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
-  await disposeRegistryState(registryState(), reason)
+  const s = registryState.peek(currentRegistryScopeKey())
+  if (s) await disposeRegistryState(s, reason)
 }
 
 export const BackgroundProcessRegistry = {

@@ -130,8 +130,13 @@ interface ManagedPersistentShell {
 
 interface PersistentShellRegistryState {
   byKey: Map<string, ManagedPersistentShell>
-  bySession: Map<string, Set<string>>
-  keyQueues: Map<string, FifoPermitPool>
+  keyQueues: Map<string, {
+    sessionID: string
+    permits: FifoPermitPool
+    controller: AbortController
+    drained: ReturnType<typeof Promise.withResolvers<void>>
+  }>
+  retiring: Map<string | undefined, Promise<void>>
 }
 
 function currentScopeKey(): string {
@@ -410,12 +415,7 @@ async function destroyShellEntry(
 ): Promise<void> {
   // A finished frame can still have unread pages. Keep its single bounded
   // stream until replacement, capacity eviction or session retirement.
-  if (!retainOutput && s.byKey.get(entry.key) === entry) {
-    s.byKey.delete(entry.key)
-    const ids = s.bySession.get(entry.sessionID)
-    ids?.delete(entry.key)
-    if (ids?.size === 0) s.bySession.delete(entry.sessionID)
-  }
+  if (!retainOutput && s.byKey.get(entry.key) === entry) s.byKey.delete(entry.key)
   if (entry.disposing) return entry.disposing
   entry.closed = true
   notifyShellWaiters(entry)
@@ -454,44 +454,72 @@ async function destroyShellEntry(
   return entry.disposing
 }
 
-async function disposeAllInState(s: PersistentShellRegistryState, reason: string): Promise<void> {
-  const entries = [...s.byKey.values()]
-  s.byKey.clear()
-  s.bySession.clear()
-  // Keep in-flight permits intact so concurrent callers finish serializing
-  // and self-clean via `.finally()` instead of racing past an active cold start.
-  await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, reason)))
+function disposeInState(s: PersistentShellRegistryState, reason: string, sessionID?: string): Promise<void> {
+  const pending = s.retiring.get(undefined) ?? s.retiring.get(sessionID)
+  if (pending) return pending
+  const work = sessionID === undefined ? [...s.retiring.values()] : []
+  const done = Promise.withResolvers<void>()
+  const retirement = done.promise.finally(() => s.retiring.delete(sessionID))
+  s.retiring.set(sessionID, retirement)
+  const error = new DOMException(reason, "AbortError")
+  for (const queue of s.keyQueues.values()) {
+    if (sessionID !== undefined && queue.sessionID !== sessionID) continue
+    queue.controller.abort(error)
+    work.push(queue.drained.promise)
+  }
+  for (const entry of s.byKey.values()) {
+    if (sessionID === undefined || entry.sessionID === sessionID) work.push(destroyShellEntry(s, entry, reason))
+  }
+  void Promise.all(work).then(() => done.resolve(), done.reject)
+  return retirement
 }
 
 const registryState = State.create<PersistentShellRegistryState>(
   currentScopeKey,
   () => ({
     byKey: new Map(),
-    bySession: new Map(),
+    retiring: new Map(),
     keyQueues: new Map(),
   }),
   async (s) => {
-    await disposeAllInState(s, "instance disposed")
+    await disposeInState(s, "instance disposed")
   },
   "persistent-shell-registry",
 )
 
 async function serializeKeyOperation<T>(
   s: PersistentShellRegistryState,
-  key: string,
-  operation: () => Promise<T>,
+  owner: { sessionID: string; shellID: string },
+  operation: (signal: AbortSignal) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const queue = s.keyQueues.get(key) ?? new FifoPermitPool(1)
-  s.keyQueues.set(key, queue)
+  if (s.retiring.has(undefined) || s.retiring.has(owner.sessionID)) {
+    throw new DOMException("Persistent shell session is closing", "AbortError")
+  }
+  const key = shellKey(owner.sessionID, owner.shellID)
+  let queue = s.keyQueues.get(key)
+  if (!queue) {
+    queue = {
+      sessionID: owner.sessionID,
+      permits: new FifoPermitPool(1),
+      controller: new AbortController(),
+      drained: Promise.withResolvers<void>(),
+    }
+    s.keyQueues.set(key, queue)
+  }
+  const lifetime = queue.controller.signal
+  const abort = signal ? AbortSignal.any([signal, lifetime]) : lifetime
   try {
-    return await queue.run(() => {
-      signal?.throwIfAborted()
-      return operation()
-    }, signal)
+    return await queue.permits.run(() => {
+      abort.throwIfAborted()
+      return operation(abort)
+    }, abort)
   } finally {
-    const { active, pending } = queue.snapshot
-    if (!active && !pending && s.keyQueues.get(key) === queue) s.keyQueues.delete(key)
+    const { active, pending } = queue.permits.snapshot
+    if (!active && !pending && s.keyQueues.get(key) === queue) {
+      s.keyQueues.delete(key)
+      queue.drained.resolve()
+    }
   }
 }
 
@@ -530,12 +558,9 @@ async function ensurePersistentShell(
   if (existing) await destroyShellEntry(s, existing, "replaced closed shell")
 
   signal.throwIfAborted()
-  let sessionKeys = s.bySession.get(sessionID)
-  if (sessionKeys && sessionKeys.size >= MAX_SHELLS_PER_SESSION) {
-    const idleCandidate = [...sessionKeys]
-      .map((k) => s.byKey.get(k))
-      .filter((item): item is ManagedPersistentShell => Boolean(item && !item.busy))
-      .sort(evictionOrder)[0]
+  const entries = [...s.byKey.values()].filter((entry) => entry.sessionID === sessionID)
+  if (entries.length >= MAX_SHELLS_PER_SESSION) {
+    const idleCandidate = entries.filter((entry) => !entry.busy).sort(evictionOrder)[0]
     if (!idleCandidate) {
       throw new Error(
         `Session ${sessionID} already has ${MAX_SHELLS_PER_SESSION} active persistent shells; reset or close one before opening '${shellID}'.`,
@@ -627,13 +652,11 @@ async function ensurePersistentShell(
     },
   )
 
-  s.byKey.set(key, entry)
-  sessionKeys = s.bySession.get(sessionID)
-  if (!sessionKeys) {
-    sessionKeys = new Set()
-    s.bySession.set(sessionID, sessionKeys)
+  if (signal.aborted) {
+    await destroyShellEntry(s, entry, "cancelled during shell startup")
+    signal.throwIfAborted()
   }
-  sessionKeys.add(key)
+  s.byKey.set(key, entry)
   armIdleLease(s, entry)
   return entry
 }
@@ -1056,19 +1079,16 @@ async function execute(input: {
   }
   const s = registryState()
   const key = shellKey(input.sessionID, input.shellID)
-  // If an explicit reset is requested while an earlier yielded/background frame is still
-  // running on this shell, destroy the running shell immediately so `keyQueues` drains.
-  if (input.reset) {
-    const running = s.byKey.get(key)
-    if (running && running.busy && !running.closed) {
-      await destroyShellEntry(s, running, "explicit reset_shell")
-    }
-  }
-  // Serialize creation, reset/policy teardown, and frame execution per `(sessionID, shellID)`
-  // while allowing `yieldTimeMs` / `background` callers to return early without releasing
-  // the per-shell frame queue until `frameDone` settles.
-  return await new Promise<PersistentShellExecuteResult>((resolve, reject) => {
-    void serializeKeyOperation(s, key, async () => {
+  // Interrupt a detached frame immediately, but register the new operation
+  // before waiting for cleanup so retirement also owns a pending reset.
+  const running = input.reset ? s.byKey.get(key) : undefined
+  const interrupt = running?.busy && !running.closed ? destroyShellEntry(s, running, "explicit reset_shell") : undefined
+  return new Promise<PersistentShellExecuteResult>((resolve, reject) => {
+    void serializeKeyOperation(s, input, async (abort) => {
+      if (interrupt) {
+        await interrupt
+        abort.throwIfAborted()
+      }
       const existing = s.byKey.get(key)
       const policyDrifted = Boolean(
         existing &&
@@ -1079,8 +1099,8 @@ async function execute(input: {
       if (existing && (input.reset || policyDrifted)) {
         await destroyShellEntry(s, existing, input.reset ? "explicit reset_shell" : "sandbox policy changed")
       }
-      const activeEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput, input.abort)
-      if (input.abort.aborted && activeEntry !== existing) {
+      const activeEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput, abort)
+      if (abort.aborted && activeEntry !== existing) {
         await destroyShellEntry(s, activeEntry, "cancelled during shell startup")
       }
       const frame = startFrameOnEntry(s, activeEntry, {
@@ -1089,7 +1109,7 @@ async function execute(input: {
         timeoutMs: input.timeoutMs,
         yieldTimeMs: input.yieldTimeMs,
         background: input.background,
-        abort: input.abort,
+        abort,
         onOutput: input.onOutput,
         onBackgroundSettled: input.onBackgroundSettled,
       })
@@ -1101,35 +1121,14 @@ async function execute(input: {
 
 function list(sessionID: string): PersistentShellSnapshot[] {
   const s = registryState()
-  const keys = s.bySession.get(sessionID)
-  if (!keys) return []
-  return [...keys]
-    .map((k) => s.byKey.get(k))
-    .filter((entry): entry is ManagedPersistentShell => Boolean(entry && !entry.closed))
+  return [...s.byKey.values()]
+    .filter((entry) => entry.sessionID === sessionID && !entry.closed)
     .sort((a, b) => a.createdAt - b.createdAt)
-    .map((entry) => ({
-      sessionID: entry.sessionID,
-      shellID: entry.shellID,
-      pid: entry.supervisor.pid ?? null,
-      shell: entry.shell,
-      cwd: entry.cwd,
-      ...(entry.sandboxFingerprint !== undefined ? { sandboxFingerprint: entry.sandboxFingerprint } : {}),
-      ...(entry.sandboxBackend !== undefined ? { sandboxBackend: entry.sandboxBackend } : {}),
-      createdAt: entry.createdAt,
-      lastUsedAt: entry.lastUsedAt,
-      commandCount: entry.commandCount,
-      busy: entry.busy,
-      outputBytes: entry.droppedBytes + entry.retainedBytes,
-      bufferStartCursor: entry.bufferStartCursor,
-      retainedChars: entry.retainedChars,
-      lastExitCode: entry.lastExitCode,
-    }))
+    .map(shellSnapshot)
 }
 
 function findEntry(sessionID: string, identifier: string | number, includeClosed = false): ManagedPersistentShell | undefined {
   const s = registryState()
-  const keys = s.bySession.get(sessionID)
-  if (!keys) return undefined
   if (typeof identifier === "string") {
     const trimmed = identifier.trim()
     if (!trimmed) return undefined
@@ -1142,16 +1141,17 @@ function findEntry(sessionID: string, identifier: string | number, includeClosed
     identifier = Number(trimmed)
   }
   if (!Number.isInteger(identifier) || identifier <= 0) return undefined
-  for (const key of [...keys].reverse()) {
-    const candidate = s.byKey.get(key)
-    if (candidate && (!candidate.closed || includeClosed) && candidate.supervisor.pid === identifier) return candidate
-  }
-  return undefined
+  return [...s.byKey.values()].findLast((entry) =>
+    entry.sessionID === sessionID && (!entry.closed || includeClosed) && entry.supervisor.pid === identifier,
+  )
 }
 
 function find(sessionID: string, identifier: string | number): PersistentShellSnapshot | undefined {
   const entry = findEntry(sessionID, identifier)
-  if (!entry) return undefined
+  return entry && shellSnapshot(entry)
+}
+
+function shellSnapshot(entry: ManagedPersistentShell): PersistentShellSnapshot {
   return {
     sessionID: entry.sessionID,
     shellID: entry.shellID,
@@ -1243,7 +1243,7 @@ async function writeInput(input: {
   }
   const s = registryState()
   return new Promise<PersistentShellReadResult>((resolve, reject) => {
-    void serializeKeyOperation(s, entry.key, async () => {
+    void serializeKeyOperation(s, entry, async (abort) => {
       if (entry.closed) {
         throw new Error(`Persistent shell 'shell:${entry.shellID}' closed before input admission.`)
       }
@@ -1258,7 +1258,7 @@ async function writeInput(input: {
         timeoutMs: DEFAULT_IDLE_LEASE_MS,
         yieldTimeMs: Math.max(50, Math.min(input.waitMs ?? 1_000, 30_000)),
         eof: input.eof,
-        abort: input.abort ?? new AbortController().signal,
+        abort,
       })
       try {
         await frame.immediate
@@ -1278,41 +1278,27 @@ async function stop(sessionID: string, identifier: string | number, signal?: Abo
   // A queued reset can replace this name. Only stop the worker we resolved.
   const close = () => destroyShellEntry(s, entry, "process tool stop")
   if (entry.busy) await close()
-  else await serializeKeyOperation(s, entry.key, close, signal)
+  else await serializeKeyOperation(s, entry, close, signal)
   return entry.shellID
 }
 
-async function disposeSession(sessionID: string): Promise<void> {
-  const s = registryState()
-  const keys = s.bySession.get(sessionID)
-  if (!keys) return
-  const entries = [...keys]
-    .map((k) => s.byKey.get(k))
-    .filter((entry): entry is ManagedPersistentShell => Boolean(entry))
-  s.bySession.delete(sessionID)
-  for (const entry of entries) {
-    s.byKey.delete(entry.key)
-  }
-  await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, "session disposed")))
+function disposeSession(sessionID: string, reason = "session disposed") {
+  const s = registryState.peek(currentScopeKey())
+  return s ? disposeInState(s, reason, sessionID) : Promise.resolve()
 }
 
 function hasBusyInSessions(sessionIDs: ReadonlySet<string>): boolean {
-  if (sessionIDs.size === 0) return false
   for (const { state } of registryState.inspectAll()) {
-    for (const sessionID of sessionIDs) {
-      const keys = state.bySession.get(sessionID)
-      if (!keys) continue
-      for (const key of keys) {
-        const entry = state.byKey.get(key)
-        if (entry && entry.busy && !entry.closed) return true
-      }
+    for (const queue of state.keyQueues.values()) {
+      if (sessionIDs.has(queue.sessionID)) return true
     }
   }
   return false
 }
 
-async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
-  await disposeAllInState(registryState(), reason)
+function disposeAll(reason = "explicit disposeAll") {
+  const s = registryState.peek(currentScopeKey())
+  return s ? disposeInState(s, reason) : Promise.resolve()
 }
 
 export const PersistentShellRegistry = {

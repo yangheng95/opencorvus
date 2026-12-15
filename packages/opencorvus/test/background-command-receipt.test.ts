@@ -12,6 +12,7 @@ import { Session } from "@/session"
 import { SessionProcessor } from "@/session/processor"
 import { detectPersistentShellFlavor, PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { Shell } from "@/shell/shell"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
 import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
@@ -114,6 +115,59 @@ async function writeRunning(directory: string) {
   await fs.writeFile(path.join(directory, "running.cjs"),
     "process.stdout.write('BACKGROUND_READY\\n'); setInterval(() => {}, 1000);\n")
 }
+
+test.each(["session", "registry"] as const)("retiring a %s settles a physical cold start and its waiting successor", async scope => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const { sessionID } = ctx
+    const sibling = await context()
+    const bash = await BashTool.init()
+    const probe = { shell_id: "worker", command: "echo fresh", description: "Observe the session worker" }
+    await bash.execute(probe, sibling)
+    const ready = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const events: string[] = []
+    const input = {
+      sessionID, shellID: "worker", command: "echo ready", timeoutMs: 15_000, abort: new AbortController().signal,
+      spawnInput: {
+        shell: Shell.preferred(), cwd: project.path, env: process.env,
+        async spawn(options: Parameters<typeof ProcessSupervisor.spawnHostShell>[0]) {
+          const worker = await ProcessSupervisor.spawnHostShell(options)
+          void worker.exited.then(() => events.push("exited"))
+          ready.resolve()
+          await release.promise
+          return worker
+        },
+        async closeResources() { events.push("released") },
+      },
+    }
+    const start = () => PersistentShellRegistry.execute(input).then(
+      result => result.stdout.trim(), error => error.name,
+    )
+    const first = start()
+    await ready.promise
+    const second = start()
+    const busy = PersistentShellRegistry.hasBusyInSessions(new Set([sessionID]))
+    const retire = () => scope === "session"
+      ? PersistentShellRegistry.disposeSession(sessionID)
+      : PersistentShellRegistry.disposeAll("registry closed")
+    const cleanup = retire().then(() => events.push("retired"))
+    const joined = retire()
+    const late = start()
+    release.resolve()
+    const results = await Promise.all([first, second, late])
+    await Promise.all([cleanup, joined])
+    expect({ busy, results, events }).toEqual({
+      busy: true, results: ["AbortError", "AbortError", "AbortError"], events: ["exited", "released", "retired"],
+    })
+    await bash.execute(probe, sibling)
+    expect(PersistentShellRegistry.find(sibling.sessionID, "worker")?.commandCount).toBe(scope === "session" ? 2 : 1)
+    const again = await bash.execute(probe, ctx)
+    expect(again.output).toContain("fresh")
+    expect(PersistentShellRegistry.find(sessionID, "worker")).toMatchObject({ commandCount: 1, lastExitCode: 0 })
+  } })
+})
 
 test("cancelling a queued shell input preserves its predecessor and the same worker for retry", async () => {
   await using project = await memoryDirectory()
