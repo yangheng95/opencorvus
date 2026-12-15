@@ -21,7 +21,6 @@
  */
 
 import z from "zod"
-import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import { Global } from "@/global"
 import os from "node:os"
@@ -61,9 +60,9 @@ import { Message } from "@/session/message"
 import { BuildFileObservation, type BuildFileObservation as BuildFileObservationData } from "@/snapshot/types"
 import { type BuildTarget } from "./types"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { Database, eq } from "@/storage/db"
+import { MessageStore } from "@/session/message-store"
 import { buildObservationRefName, deleteBuildObservationRefs } from "@/engine/build-observation-ref"
-import { MessageTable, PartTable } from "@/session/session.sql"
+import { Filesystem } from "@/util/filesystem"
 import { MergeBackToolOutputSchema } from "./merge-back-tool-contract"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import {
@@ -103,362 +102,134 @@ import {
 
 const log = Log.create({ service: "build-agent" })
 
-function isFilePartData(
-  value: unknown,
-): value is Omit<Message.FilePart, "id" | "sessionID" | "messageID" | "orderKey"> {
-  if (!value || typeof value !== "object") return false
-  const record = value as Record<string, unknown>
-  return record.type === "file" && typeof record.url === "string" && typeof record.mime === "string"
-}
+type EvidenceFile = Pick<AttachmentStore.Reference, "url" | "mime" | "filename">
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value)
-}
+type RetryEvidence = { file: EvidenceFile; paths: Set<string> }
 
-function isCompletedToolPartData(value: unknown): value is Record<string, unknown> & {
-  state: Record<string, unknown> & { status: "completed" }
-} {
-  if (!isRecord(value)) return false
-  if (value.type !== "tool") return false
-  const state = value.state
-  return isRecord(state) && state.status === "completed"
-}
-
-function hasNodeErrorCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === code
-}
-
-async function pathExists(absPath: string): Promise<boolean> {
-  try {
-    await fs.stat(absPath)
-    return true
-  } catch (error) {
-    if (hasNodeErrorCode(error, "ENOENT")) return false
-    throw error
-  }
-}
-
-async function fileSha256(absPath: string): Promise<string> {
-  const bytes = await fs.readFile(absPath)
-  return createHash("sha256").update(bytes).digest("hex")
-}
-
-function shaFromStoredAttachmentName(name: string): string | undefined {
-  const stem = path.basename(name, path.extname(name))
-  return /^[0-9a-f]{64}$/i.test(stem) ? stem.toLowerCase() : undefined
-}
-
-function contentAddressedStagedFilename(filename: string, sha: string): string {
-  const ext = path.extname(filename)
-  const stem = filename.slice(0, filename.length - ext.length)
-  return `${stem}-${sha.slice(0, 8)}${ext}`
-}
-
-function repairCandidateFilenames(input: {
-  storedName: string
-  filename?: string
-  mime: string
-  sha?: string
-}): string[] {
-  const candidates: string[] = []
-  const push = (name: string | undefined) => {
-    if (!name) return
-    const base = path.basename(name)
-    if (!base || base === "." || base === "..") return
-    if (!candidates.includes(base)) candidates.push(base)
-  }
-  push(input.filename)
-  push(
-    AttachmentStore.displayFilename({
-      filename: input.filename,
-      mime: input.mime,
-      sha: input.sha,
-      index: 0,
-    }),
-  )
-  push(input.storedName)
-  return candidates
-}
-
-function cloneJsonObject<T extends Record<string, unknown>>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T
-}
-
-function parseStructuredToolOutputForPathRefs(value: unknown): unknown {
-  if (typeof value !== "string") return value
-  const trimmed = value.trim()
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined
-  return JSON.parse(trimmed)
-}
-
-function collectToolArtifactPathCandidates(state: Record<string, unknown>): string[] {
-  const candidates: string[] = []
-  const pushAll = (refs: readonly string[]) => {
-    for (const ref of refs) {
-      if (!candidates.includes(ref)) candidates.push(ref)
+function artifactPaths(state: Message.ToolStateCompleted) {
+  const paths = collectRuntimePathRefs(state.metadata)
+  const text = state.output.trimStart()
+  if (text.startsWith("{") || text.startsWith("[")) {
+    try {
+      paths.push(...collectRuntimePathRefs(JSON.parse(text)))
+    } catch (error) {
+      // Plain text such as "[info] ..." can accompany valid structured metadata.
+      if (!(error instanceof SyntaxError)) throw error
     }
   }
-  pushAll(collectRuntimePathRefs(state.metadata))
-  pushAll(collectRuntimePathRefs(parseStructuredToolOutputForPathRefs(state.output)))
-  return candidates
+  return paths
 }
 
-function resolveReplayArtifactCandidate(input: {
-  projectRoot: string
-  worktreeDir: string
-  candidate: string
-}): string | undefined {
-  const raw = input.candidate.trim()
-  if (!raw) return undefined
-  const candidate = raw.startsWith("file://") ? fileURLToPath(raw) : raw
-  const projectRoot = path.resolve(input.projectRoot)
-  const worktreeDir = path.resolve(input.worktreeDir)
-  const withinRoot = (root: string, abs: string) => abs === root || abs.startsWith(root + path.sep)
-  if (path.isAbsolute(candidate)) {
-    const abs = path.resolve(candidate)
-    if (withinRoot(projectRoot, abs) || withinRoot(worktreeDir, abs)) return abs
-    throw new Error(`managed build retry artifact path is outside project/worktree roots: ${input.candidate}`)
-  }
-  const normalized = candidate.replaceAll("\\", "/")
-  if (normalized === ".opencorvus" || normalized.startsWith(".opencorvus/")) {
-    const abs = path.resolve(projectRoot, ...normalized.split("/"))
-    if (!withinRoot(projectRoot, abs)) {
-      throw new Error(`managed build retry artifact path escapes project root: ${input.candidate}`)
-    }
-    return abs
-  }
-  const abs = path.resolve(worktreeDir, ...normalized.split("/"))
-  if (!withinRoot(worktreeDir, abs)) {
-    throw new Error(`managed build retry artifact path escapes build worktree: ${input.candidate}`)
-  }
-  return abs
+async function evidenceSource(raw: string, projectRoot: string, worktree: string) {
+  const candidate = raw.startsWith("file://") ? fileURLToPath(raw) : raw.replaceAll("\\", "/")
+  const root = candidate === ".opencorvus" || candidate.startsWith(".opencorvus/") ? projectRoot : worktree
+  const absolute = path.resolve(root, candidate)
+  const roots = path.isAbsolute(candidate) ? [projectRoot, worktree] : [root]
+  if (!roots.some((dir) => Filesystem.contains(dir, absolute))) return
+  const real = await fs.realpath(absolute)
+  if (!roots.some((dir) => Filesystem.contains(dir, real)) || !(await fs.stat(real)).isFile()) return
+  return AttachmentStore.readBoundedLocalFile(real)
 }
 
-async function resolveManagedRetryArtifactReference(input: {
-  projectRoot: string
-  worktreeDir: string
-  storedName: string
-  sha: string
-  artifactCandidates: readonly string[]
-}): Promise<string> {
-  const tried: string[] = []
-  for (const candidate of input.artifactCandidates) {
-    const abs = resolveReplayArtifactCandidate({
-      projectRoot: input.projectRoot,
-      worktreeDir: input.worktreeDir,
-      candidate,
-    })
-    if (!abs) continue
-    tried.push(abs)
-    if (!(await pathExists(abs))) continue
-    if ((await fileSha256(abs)) !== input.sha) continue
-    return abs
+/** Read persisted facts through the same projection as replay, including split tool outcomes. */
+async function retryEvidence(sessionID: string) {
+  const files = new Map<string, RetryEvidence>()
+  function add(file: EvidenceFile, paths: string[] = []) {
+    if (!AttachmentStore.nameFromUrl(file.url)) return
+    const entry = files.get(file.url) ?? { file, paths: new Set<string>() }
+    for (const candidate of paths) entry.paths.add(candidate)
+    files.set(file.url, entry)
   }
-  throw new Error(
-    "managed build retry cannot repair persisted tool-result attachment: no persisted artifact path matched " +
-      `${input.storedName}; tried ${tried.join(", ") || "<none>"}`,
-  )
-}
-
-async function resolveManagedRetryStagedReference(input: {
-  worktreeDir: string
-  storedName: string
-  filename?: string
-  mime: string
-  sha?: string
-}): Promise<string> {
-  const refsDir = path.join(input.worktreeDir, AttachmentStore.STAGED_REFERENCES_SUBDIR)
-  const tried: string[] = []
-  for (const filename of repairCandidateFilenames(input)) {
-    const stagedNames = [filename]
-    if (input.sha) stagedNames.push(contentAddressedStagedFilename(filename, input.sha))
-    for (const stagedName of stagedNames) {
-      const candidate = path.join(refsDir, stagedName)
-      tried.push(path.relative(input.worktreeDir, candidate))
-      if (!(await pathExists(candidate))) continue
-      if (input.sha && (await fileSha256(candidate)) !== input.sha) continue
-      return candidate
+  for await (const message of MessageStore.stream(sessionID)) {
+    for (const part of message.parts) {
+      if (part.type === "file") add(part)
+      if (part.type !== "tool" || part.state.status !== "completed") continue
+      const screen = part.state.metadata.browser?.screenshot
+      if (!part.state.attachments?.length && !screen) continue
+      const paths = artifactPaths(part.state)
+      for (const file of part.state.attachments ?? []) add(file, paths)
+      if (typeof screen?.attachmentUrl === "string" && typeof screen.mime === "string") {
+        add({ url: screen.attachmentUrl, mime: screen.mime, filename: screen.filename }, paths)
+      }
     }
   }
-  throw new Error(
-    "managed build retry cannot repair persisted file part: no staged reference matched " +
-      `${input.storedName} in ${refsDir}; tried ${tried.join(", ") || "<none>"}`,
-  )
+  return files
 }
 
-async function repairManagedBuildSessionStagedFileParts(input: {
-  sessionID: string
+async function restoreBuildEvidence(
+  projectID: string,
+  url: string,
+  roots: { project: string; worktree: string },
+  previous?: RetryEvidence,
+) {
+  const located = AttachmentStore.nameFromUrl(url)
+  if (!located || located.projectID !== projectID) return false
+  const receipt = await AttachmentStore.readReference(projectID, located.name).catch(() => undefined)
+  const file = receipt ?? previous?.file
+  if (!file) return false
+  const sha = located.name.split(".")[0]!
+  const paths = new Set(previous?.paths)
+  const original = AttachmentStore.resolveAbsolute(projectID, located.name)
+  if (!receipt && original) paths.add(original)
+  for (const name of [...AttachmentStore.stagedFilenames({ ...file, sha }), located.name]) {
+    paths.add(path.join(AttachmentStore.STAGED_REFERENCES_SUBDIR, name))
+  }
+  for (const candidate of paths) {
+    const bytes = await evidenceSource(candidate, roots.project, roots.worktree).catch(() => undefined)
+    if (bytes && await AttachmentStore.restoreReference(projectID, file, bytes)) return true
+  }
+  return false
+}
+
+export async function prepareBuildEvidence(input: {
   projectID: string
   worktreeDir: string
-}): Promise<{ checked: number; repaired: number }> {
-  const project = Project.get(input.projectID)
-  if (!project) throw new Error(`managed build retry cannot repair attachments: project ${input.projectID} not found`)
-  const rows = Database.use((db) =>
-    db
-      .select({
-        id: PartTable.id,
-        data: PartTable.data,
-      })
-      .from(PartTable)
-      .innerJoin(MessageTable, eq(MessageTable.id, PartTable.message_id))
-      .where(eq(MessageTable.session_id, input.sessionID))
-      .all(),
-  )
-  let checked = 0
+  attachmentRefs: readonly string[]
+  retrySessionID?: string
+  ownsWorktree: boolean
+}) {
+  const { projectID, worktreeDir, retrySessionID } = input
+  const staged: AttachmentStore.StagedAttachment[] = []
+  const observations: string[] = []
+  const requested = new Set(input.attachmentRefs.filter((ref) => ref.trim()))
   let repaired = 0
-  const repairAttachment = async (args: {
-    rowID: string
-    label: string
-    attachment: { url: string; mime: string; filename?: string }
-    artifactCandidates?: () => readonly string[]
-    stagedReference: boolean
-  }): Promise<{ attachment: { url: string; mime: string; filename?: string }; repaired: boolean }> => {
-    const located = AttachmentStore.nameFromUrl(args.attachment.url)
-    if (!located) return { attachment: args.attachment, repaired: false }
-    checked++
-    if (located.projectID !== input.projectID) {
-      throw new Error(
-        `managed build retry cannot repair ${args.label} ${args.rowID}: attachment belongs to project ` +
-          `${located.projectID}, expected ${input.projectID}`,
-      )
-    }
-    const canonicalAbs = AttachmentStore.resolveAbsolute(located.projectID, located.name)
-    if (!canonicalAbs) {
-      throw new Error(
-        `managed build retry cannot repair ${args.label} ${args.rowID}: attachment ` +
-          `${located.projectID}/${located.name} is not resolvable`,
-      )
-    }
-    if (await pathExists(canonicalAbs)) return { attachment: args.attachment, repaired: false }
-
-    const expectedSha = shaFromStoredAttachmentName(located.name)
-    if (!expectedSha) {
-      throw new Error(
-        `managed build retry cannot repair ${args.label} ${args.rowID}: attachment name ${located.name} has no sha`,
-      )
-    }
-    const sourceAbs = args.stagedReference
-      ? await resolveManagedRetryStagedReference({
-          worktreeDir: input.worktreeDir,
-          storedName: located.name,
-          filename: args.attachment.filename,
-          mime: args.attachment.mime,
-          sha: expectedSha,
-        })
-      : await resolveManagedRetryArtifactReference({
-          projectRoot: project.worktree,
-          worktreeDir: input.worktreeDir,
-          storedName: located.name,
-          sha: expectedSha,
-          artifactCandidates: args.artifactCandidates?.() ?? [],
-        })
-    const reference = await AttachmentStore.writeFromPath(
-      input.projectID,
-      sourceAbs,
-      args.attachment.mime,
-      args.attachment.filename ?? path.basename(sourceAbs),
-    )
-    if (reference.sha !== expectedSha) {
-      throw new Error(
-        `managed build retry repaired ${args.label} ${args.rowID} from ${sourceAbs} but sha changed: ` +
-          `${reference.sha}, expected ${expectedSha}`,
-      )
-    }
-    return {
-      attachment: {
-        ...args.attachment,
-        url: reference.url,
-        mime: reference.mime,
-        filename: args.attachment.filename ?? reference.filename,
-      },
-      repaired: true,
+  if (retrySessionID) {
+    const session = await Session.getInProject({ sessionID: retrySessionID, projectID })
+    if (session.kind !== "build" || session.directory !== worktreeDir) {
+      throw new Error(`BuildAgent.run: existing session ${session.id} must be a build in ${worktreeDir}`)
     }
   }
+  const retry = retrySessionID && input.ownsWorktree
+  const history = retry ? await retryEvidence(retrySessionID) : undefined
+  const project = retry ? Project.get(projectID) : undefined
+  const roots = project && {
+    project: await fs.realpath(project.worktree),
+    worktree: await fs.realpath(worktreeDir),
+  }
 
-  for (const row of rows) {
-    if (isFilePartData(row.data)) {
-      const result = await repairAttachment({
-        rowID: row.id,
-        label: "persisted file part",
-        attachment: row.data,
-        stagedReference: true,
-      })
-      if (!result.repaired) continue
-      const nextData = {
-        ...row.data,
-        url: result.attachment.url,
-        mime: result.attachment.mime,
-        filename: result.attachment.filename,
+  for (const url of new Set([...requested, ...(history?.keys() ?? [])])) {
+    const previous = history?.get(url)
+    const stage = requested.has(url)
+    const consume = async () => {
+      if (stage) {
+        const items = await AttachmentStore.stageToWorktree(projectID, [{ url }], worktreeDir)
+        staged.push(...items)
+      } else {
+        await AttachmentStore.requireReference({ projectID, url, mime: previous?.file.mime })
       }
-      await Session.updatePartData({ partID: row.id, data: nextData })
-      repaired++
-      continue
     }
-
-    if (!isCompletedToolPartData(row.data)) continue
-    const nextData = cloneJsonObject(row.data)
-    const state = nextData.state
-    const artifactCandidates = () => collectToolArtifactPathCandidates(state)
-    let rowRepaired = false
-    if (Array.isArray(state.attachments)) {
-      const attachments: unknown[] = []
-      for (const item of state.attachments) {
-        if (!isRecord(item) || typeof item.url !== "string" || typeof item.mime !== "string") {
-          attachments.push(item)
-          continue
-        }
-        const result = await repairAttachment({
-          rowID: row.id,
-          label: "tool-result attachment",
-          attachment: {
-            url: item.url,
-            mime: item.mime,
-            filename: typeof item.filename === "string" ? item.filename : undefined,
-          },
-          artifactCandidates,
-          stagedReference: false,
-        })
-        attachments.push({ ...item, ...result.attachment })
-        if (result.repaired) {
-          rowRepaired = true
-          repaired++
-        }
-      }
-      state.attachments = attachments
-    }
-
-    const metadata = state.metadata
-    const browser = isRecord(metadata) && isRecord(metadata.browser) ? metadata.browser : undefined
-    const screenshot = isRecord(browser?.screenshot) ? browser.screenshot : undefined
-    if (screenshot && typeof screenshot.attachmentUrl === "string") {
-      const located = AttachmentStore.nameFromUrl(screenshot.attachmentUrl)
-      const metadataAttachment = {
-        url: screenshot.attachmentUrl,
-        mime: typeof screenshot.mimeType === "string" ? screenshot.mimeType : "image/png",
-        filename: located?.name,
-      }
-      const result = await repairAttachment({
-        rowID: row.id,
-        label: "browser screenshot metadata",
-        attachment: metadataAttachment,
-        artifactCandidates,
-        stagedReference: false,
-      })
-      if (result.repaired) {
-        screenshot.attachmentUrl = result.attachment.url
-        const repairedLocated = AttachmentStore.nameFromUrl(result.attachment.url)
-        const repairedSha = repairedLocated ? shaFromStoredAttachmentName(repairedLocated.name) : undefined
-        if (repairedSha) screenshot.sha = repairedSha
-        rowRepaired = true
+    try {
+      await consume().catch(async (error) => {
+        if (!roots || !(await restoreBuildEvidence(projectID, url, roots, previous))) throw error
+        await consume()
         repaired++
-      }
-    }
-
-    if (rowRepaired) {
-      await Session.updatePartData({ partID: row.id, data: nextData })
+      })
+    } catch (error) {
+      const label = stage ? "staging_error" : "retry_attachment_repair_error"
+      observations.push(`- attachment_ref=${url}; ${label}=${error instanceof Error ? error.message : String(error)}`)
     }
   }
-  return { checked, repaired }
+  return { staged, observations, repaired }
 }
 
 function currentProjectCommitPublication(input: { baselineHead?: string; terminalHead?: string }): {
@@ -631,104 +402,26 @@ export namespace BuildAgent {
         throw new Error("BuildAgent.run: worktree directory was not resolved")
       }
 
-      const existingBuildSession = input.existingSessionID ? await Session.get(input.existingSessionID) : undefined
-      if (existingBuildSession && existingBuildSession.kind !== "build") {
-        throw new Error(
-          `BuildAgent.run: existing session ${existingBuildSession.id} has kind=${existingBuildSession.kind}, expected build`,
-        )
-      }
-      if (existingBuildSession && existingBuildSession.projectID !== task.project_id) {
-        throw new Error(
-          `BuildAgent.run: existing session ${existingBuildSession.id} belongs to project ${existingBuildSession.projectID}, ` +
-            `expected task project ${task.project_id}`,
-        )
-      }
-      if (existingBuildSession && existingBuildSession.directory !== worktreeDir) {
-        throw new Error(
-          `BuildAgent.run: existing session ${existingBuildSession.id} has directory=${existingBuildSession.directory}, expected ${worktreeDir}`,
-        )
-      }
-      const retryingExistingBuildSession = Boolean(input.existingSessionID)
-
       const buildPromptText = () => input.message.text
-      const attachmentRefs = input.message.attachmentRefs.filter(
-        (ref, index, all) => ref.trim().length > 0 && all.indexOf(ref) === index,
-      )
-
-      // Resolve exact canonical attachment refs at the physical consumer, then
-      // stage them into `<worktree>/references/`
-      // so the build agent can pass worktree-local relative paths to tools
-      // whose sandbox checks reject paths outside the worktree. For managed
-      // worktrees, the staged file is also the provider-bound byte source:
-      // SessionPrompt materializes these file:// parts back through
-      // AttachmentStore.writeFromPath, so Build no longer reads the original
-      // content-addressed blob a second time after staging.
-      let stagedAttachments: AttachmentStore.StagedAttachment[] = []
-      const evidenceStagingObservations: string[] = []
-      if (worktreeDir && attachmentRefs.length > 0) {
-        for (const attachmentRef of attachmentRefs) {
-          try {
-            const located = AttachmentStore.nameFromUrl(attachmentRef)
-            if (!located) throw new Error(`attachment ref is not canonical: ${attachmentRef}`)
-            if (located.projectID !== task.project_id) {
-              throw new Error(
-                `attachment ${attachmentRef} belongs to project ${located.projectID}, expected ${task.project_id}`,
-              )
-            }
-            const reference = await AttachmentStore.readReference(located.projectID, located.name)
-            stagedAttachments.push(
-              ...(await AttachmentStore.stageToWorktree(task.project_id, [reference], worktreeDir)),
-            )
-          } catch (err) {
-            evidenceStagingObservations.push(
-              `- attachment_ref=${attachmentRef}; staging_error=${err instanceof Error ? err.message : String(err)}`,
-            )
-          }
-        }
-        if (stagedAttachments.length > 0) {
-          log.info("build agent: staged evidence into worktree references/", {
-            taskID: task.id,
-            count: stagedAttachments.length,
-            worktreeDir,
-          })
-        }
-        if (evidenceStagingObservations.length > 0) {
-          log.warn("build agent: some evidence attachments could not be staged", {
-            taskID: task.id,
-            failures: evidenceStagingObservations.length,
-            worktreeDir,
-          })
-        }
-      }
-      if (retryingExistingBuildSession && ownsWorktree && worktreeDir) {
-        try {
-          const repaired = await repairManagedBuildSessionStagedFileParts({
-            sessionID: buildSessionID,
-            projectID: task.project_id,
-            worktreeDir,
-          })
-          if (repaired.repaired > 0) {
-            log.info("build agent: repaired staged reference file parts for retry replay", {
-              taskID: task.id,
-              sessionID: buildSessionID,
-              repaired: repaired.repaired,
-              checked: repaired.checked,
-              worktreeDir,
-            })
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          evidenceStagingObservations.push(`- retry_attachment_repair_error=${message}`)
-          log.warn("build agent: retry attachment repair produced a visible staging observation", {
-            taskID: task.id,
-            sessionID: buildSessionID,
-            worktreeDir,
-            error: message,
-          })
-        }
+      const { staged: stagedAttachments, observations: evidenceStagingObservations, repaired } =
+        await prepareBuildEvidence({
+          projectID: task.project_id,
+          worktreeDir,
+          attachmentRefs: input.message.attachmentRefs,
+          retrySessionID: input.existingSessionID,
+          ownsWorktree,
+        })
+      if (stagedAttachments.length || evidenceStagingObservations.length || repaired) {
+        log.info("build agent: prepared evidence", {
+          taskID: task.id,
+          sessionID: buildSessionID,
+          staged: stagedAttachments.length,
+          failures: evidenceStagingObservations.length,
+          repaired,
+        })
       }
       const buildUserPartsFn =
-        attachmentRefs.length > 0 || evidenceStagingObservations.length > 0
+        stagedAttachments.length > 0 || evidenceStagingObservations.length > 0
           ? async () => {
               const enrichedText =
                 buildPromptText() +

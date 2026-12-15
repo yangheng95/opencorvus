@@ -1245,6 +1245,14 @@ byte/project 校验发生在 AttachmentStore read/stage、SessionPrompt byte
 materialization 和明确的 storage API 边界。服务重启后从原始 durable facts
 重建消息，不读取 runtime/live aggregate。
 
+Build 将校验时读到的原字节原子写入工作区的 `references/`，同名同内容复用，
+同名异内容按内容地址区分。模型收到可读路径清单及逐项错误，通过工具读取文件。
+重试受管 Build 时，在核对会话、项目与目录后从 MessageStore 读取普通附件和
+已完成工具结果。若原件失效，只允许从当前项目或该工作区实际边界内的持久化来源
+和已暂存文件恢复。候选字节必须匹配原规范地址的完整摘要，由 AttachmentStore
+在原地址发布并保留有效首发元数据。恢复不得改写消息或工具结果。
+缺少可验证来源时报告对应引用及错误，继续处理其余输入。
+
 `filename` 是 display/provenance metadata，不是 byte identity。硬身份校验只能使用
 project URL、`sha`、`mime`、`size` 和实际可读 bytes。
 规范附件引用保留首次发布名称；同字节、同媒体的后续调用可返回自己的显示名称，

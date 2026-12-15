@@ -6,7 +6,7 @@ import {
 } from "@/util/process-lock"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { pathToFileURL } from "node:url"
+import { Filesystem } from "@/util/filesystem"
 import {
   DIRECTORY_REFERENCE_MIME,
   ATTACHMENT_IMAGE_PREVIEW_VARIANT as SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT,
@@ -360,7 +360,8 @@ export namespace AttachmentStore {
     const filename = typeof record.filename === "string" ? record.filename : undefined
     const located = nameFromUrl(url)
     if (
-      sha.length !== 64 ||
+      !/^[0-9a-f]{64}$/.test(sha) ||
+      !input.name.startsWith(`${sha}.`) ||
       !mime ||
       !Number.isFinite(size) ||
       size < 0 ||
@@ -405,10 +406,30 @@ export namespace AttachmentStore {
     displayName?: string | { generatedStem: string },
   ): Promise<Reference> {
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
+    const { name, reference } = describe(projectID, data, mime, displayName)
+    return publish(projectID, name, reference, data)
+  }
+
+  /** Restore only the original resource. A display name may have a different extension. */
+  export async function restoreReference(
+    projectID: string,
+    file: Pick<Reference, "url" | "mime" | "filename">,
+    bytes: Buffer,
+  ): Promise<boolean> {
+    const target = nameFromUrl(file.url)
+    if (!target || target.projectID !== projectID || !file.mime) return false
+    const { reference } = describe(projectID, bytes, file.mime, file.filename)
+    if (!target.name.startsWith(`${reference.sha}.`)) return false
+    const suffix = target.name.slice(reference.sha.length + 1)
+    if (!SAFE_EXTENSION_RE.test(suffix) && suffix !== extensionFor(file.mime)) return false
+    await publish(projectID, target.name, { ...reference, url: file.url }, bytes)
+    return true
+  }
+
+  async function publish(projectID: string, name: string, reference: Reference, data: Buffer): Promise<Reference> {
     const project = Project.get(projectID)
     if (!project) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
-    const { name, reference } = describe(projectID, data, mime, displayName)
-    const { sha } = reference
+    const { sha, mime } = reference
     const dir = storageDir(project.worktree)
     await fs.mkdir(dir, { recursive: true })
     const abs = path.join(dir, name)
@@ -899,151 +920,65 @@ export namespace AttachmentStore {
     originalFilename?: string
   }
 
-  /** Convert staged worktree-local references into prompt file parts.
-   *  Managed Build uses this after stageToWorktree succeeds so provider-bound
-   *  bytes come from the staged file, not a second read of the original
-   *  content-addressed attachment blob. */
-  export function filePartsFromStagedReferences(staged: readonly StagedAttachment[]): InlineFilePart[] {
-    return staged.map((item) => ({
-      type: "file" as const,
-      url: pathToFileURL(item.absPath).href,
-      mime: item.mime,
-      filename: path.basename(item.relPath),
-    }))
-  }
-
   /** Subdirectory under each build worktree where staged user-contract
    *  attachments live. Single source for build-reference staging. */
   export const STAGED_REFERENCES_SUBDIR = "references"
 
-  /**
-   * Copy each selected task attachment into `<worktreeDir>/references/<file>`
-   * so the build agent can pass worktree-LOCAL relative paths to sandboxed
-   * tools that require worktree-local paths.
-   *
-   * This stages every attachment the caller selected for build evidence,
-   * including JSON/text diagnostics. Provider inline support is handled only
-   * by `inlineFileParts`; worktree staging is a file-access contract, not a
-   * multimodal capability filter.
-   *
-   * Why copy not symlink: cross-FS robustness on Windows (symlinks need admin
-   * by default) and content-addressed inputs are small enough that a copy
-   * costs nothing. Existing files with the same content are reused so staging
-   * is idempotent and re-entrant across goal retries. If two different blobs
-   * share a display filename, the later blob is staged under
-   * `<name>-<sha8><ext>`; a pre-existing sha-suffixed path with different
-   * content is a hard collision error.
-   *
-   * Filename policy: prefer the attachment's original `filename` when it's
-   * shell-safe (ASCII alphanumerics + `._-` + spaces preserved as-is — we
-   * only ban shell metacharacters and path separators). Otherwise use
-   * `attachment-<index>-<sha-prefix>.<ext>` so the LLM still gets a stable
-   * reference. CJK filenames pass through (filesystem accepts them; the
-   * sandbox check looks at path containment, not character set).
-   *
-   * Returns the staged metadata in the same order as `attachments`. Empty
-   * input returns `[]` without creating the `references/` directory.
-   */
+  /** The same two names are used for publishing and finding an earlier staged copy. */
+  export function stagedFilenames(input: Pick<Reference, "sha" | "mime" | "filename">, index = 0) {
+    const primary = displayFilename({ ...input, index })
+    return [primary, contentAddressedDisplayFilename(primary, input.sha)] as const
+  }
+
+  /** Publish the verified bytes without reopening a mutable source or overwriting local edits. */
   export async function stageToWorktree(
     projectID: string,
     attachments: readonly AttachmentLike[] | undefined,
     worktreeDir: string,
   ): Promise<StagedAttachment[]> {
-    const selected = attachments ?? []
-    if (selected.length === 0) return []
-
-    const refsDir = path.join(worktreeDir, STAGED_REFERENCES_SUBDIR)
+    if (!attachments?.length) return []
+    const root = await fs.realpath(worktreeDir)
+    const refsDir = path.join(root, STAGED_REFERENCES_SUBDIR)
     await fs.mkdir(refsDir, { recursive: true })
+    if (!Filesystem.contains(root, await fs.realpath(refsDir))) {
+      throw new Error(`Staging directory is outside the build worktree: ${refsDir}`)
+    }
 
     const staged: StagedAttachment[] = []
-    for (let i = 0; i < selected.length; i++) {
-      const a = selected[i]
-      const located = nameFromUrl(String(a.url ?? ""))
-      if (!located) {
-        throw new Error(
-          `AttachmentStore.stageToWorktree: attachment ${a.filename ?? a.sha ?? `#${i}`} has no resolvable url`,
-        )
+    for (const [index, input] of attachments.entries()) {
+      const { reference, bytes } = await readVerifiedReference({ projectID, url: input.url ?? "", mime: input.mime })
+      if (
+        (input.sha !== undefined && input.sha !== reference.sha) ||
+        (input.size !== undefined && input.size !== reference.size)
+      ) {
+        throw new Error(`Attachment identity does not match the published reference: ${reference.url}`)
       }
-      if (located.projectID !== projectID) {
-        throw new Error(
-          `AttachmentStore.stageToWorktree: attachment ${a.filename ?? a.sha ?? `#${i}`} belongs to project ${located.projectID}, expected ${projectID}`,
-        )
+      const originalFilename = input.filename ?? reference.filename
+      const names = stagedFilenames({ ...reference, filename: originalFilename }, index)
+      let filename: string | undefined
+      for (const name of names) {
+        const file = path.join(refsDir, name)
+        if (!(await Filesystem.exists(file)) && await Filesystem.writeAtomicIfAbsent(file, bytes)) {
+          filename = name
+          break
+        }
+        const stat = await fs.lstat(file)
+        if (stat.isFile() && stat.size === bytes.length && (await fs.readFile(file)).equals(bytes)) {
+          filename = name
+          break
+        }
       }
-      const sourceAbs = resolveAbsolute(located.projectID, located.name)
-      if (!sourceAbs) {
-        throw new Error(
-          `AttachmentStore.stageToWorktree: attachment ${located.projectID}/${located.name} not resolvable on disk`,
-        )
+      if (!filename) {
+        throw new Error(`AttachmentStore.stageToWorktree: staged filename collision for ${STAGED_REFERENCES_SUBDIR}/${names[1]}`)
       }
-
-      const filename = displayFilename({
-        filename: a.filename,
-        mime: typeof a.mime === "string" ? a.mime : "",
-        sha: a.sha,
-        index: i,
-      })
-      const destination = await selectStagedDestination(refsDir, filename, sourceAbs)
-      if (!destination.exists) {
-        await fs.copyFile(sourceAbs, destination.absPath)
-      }
-
       staged.push({
-        relPath: `${STAGED_REFERENCES_SUBDIR}/${destination.filename}`,
-        absPath: destination.absPath,
-        mime: typeof a.mime === "string" ? a.mime : "application/octet-stream",
-        originalFilename: a.filename,
+        relPath: `${STAGED_REFERENCES_SUBDIR}/${filename}`,
+        absPath: path.join(refsDir, filename),
+        mime: reference.mime,
+        originalFilename,
       })
     }
     return staged
-  }
-
-  type StagedDestination = {
-    filename: string
-    absPath: string
-    exists: boolean
-  }
-
-  async function selectStagedDestination(
-    refsDir: string,
-    filename: string,
-    sourceAbs: string,
-  ): Promise<StagedDestination> {
-    const primaryAbs = path.join(refsDir, filename)
-    if (!(await pathExists(primaryAbs))) {
-      return { filename, absPath: primaryAbs, exists: false }
-    }
-
-    const sourceSha = await fileSha256(sourceAbs)
-    if ((await fileSha256(primaryAbs)) === sourceSha) {
-      return { filename, absPath: primaryAbs, exists: true }
-    }
-
-    const distinctFilename = contentAddressedDisplayFilename(filename, sourceSha)
-    const distinctAbs = path.join(refsDir, distinctFilename)
-    if (!(await pathExists(distinctAbs))) {
-      return { filename: distinctFilename, absPath: distinctAbs, exists: false }
-    }
-    if ((await fileSha256(distinctAbs)) === sourceSha) {
-      return { filename: distinctFilename, absPath: distinctAbs, exists: true }
-    }
-    throw new Error(
-      `AttachmentStore.stageToWorktree: staged filename collision for ${STAGED_REFERENCES_SUBDIR}/${distinctFilename}`,
-    )
-  }
-
-  async function pathExists(absPath: string): Promise<boolean> {
-    try {
-      await fs.stat(absPath)
-      return true
-    } catch (error) {
-      if (hasNodeErrorCode(error, "ENOENT")) return false
-      throw error
-    }
-  }
-
-  async function fileSha256(absPath: string): Promise<string> {
-    const bytes = await fs.readFile(absPath)
-    return crypto.createHash("sha256").update(bytes).digest("hex")
   }
 
   function contentAddressedDisplayFilename(filename: string, sha: string): string {
