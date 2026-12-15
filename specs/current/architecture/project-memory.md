@@ -815,6 +815,9 @@ at `matchOffset` or subtract space for preceding context down to zero.
 without a preliminary search. The lookup joins that message to its owning
 Session and enforces live Project membership, Session visibility and message
 visibility together. An optional `sessionID` further restricts the match.
+Both history actions describe this field as an exact session filter.
+For a project-wide lookup, providers requiring every key represent the
+omitted filter with JSON null. An empty string fails validation.
 An inaccessible or missing target returns the same not-found result.
 
 A search hit identifies its source as `history:<sessionID>/<messageID>`.

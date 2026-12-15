@@ -11,6 +11,9 @@ import { redactInlinePayloads } from "@/util/inline-base64"
 import { Tool } from "./tool"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
+const historySessionFilter = z.string().min(1).optional().describe(
+  "Optional filter for one exact session. For project-wide lookup, omit this field or use null when the schema requires the key.",
+)
 
 const DESCRIPTION = `Session/Project MEMORY.MD, semantic notes, and redacted history search. Never store secrets (rules belong in AGENTS.md); verify \`authority="historical_evidence_only"\` against current files.
 Organizer updates Project MEMORY.MD automatically; \`write\` saves a separate semantic note.
@@ -62,14 +65,14 @@ export const MemoryTool = Tool.define("memory", {
       query: z.string().min(1),
       maxResults: z.coerce.number().int().min(1).max(20).optional(),
       contextWindow: z.coerce.number().int().min(0).max(3).optional(),
-      sessionID: z.string().min(1).optional(),
+      sessionID: historySessionFilter,
       excludeCurrentSession: z.boolean().optional(),
       includeArchived: z.boolean().optional(),
     }),
     z.object({
       action: z.literal("history_context"),
-      sessionID: z.string().min(1).optional(),
-      messageID: z.string().min(1),
+      messageID: z.string().min(1).describe("An exact project message ID alone locates its owning session and attachmentRefs."),
+      sessionID: historySessionFilter,
       targetOffset: z.coerce.number().int().optional(),
       attachmentOffset: z.coerce.number().int().nonnegative().optional().describe(
         "history_context returns project attachmentRefs. Match partID, role and zero-based fileIndex. Use locator directly for read.filePath and write.attachmentUrl or expectedAttachmentUrl. Use url for links. Continue with nextAttachmentOffset.",

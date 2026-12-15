@@ -5,6 +5,7 @@ import { asSchema, jsonSchema } from "ai"
 import { materializeToolExecutionInput } from "../src/provider/tool-execution-input"
 import { ProviderSchema } from "../src/provider/schema"
 import type { Provider } from "../src/provider/provider"
+import { MemoryTool } from "../src/tool/memory"
 import { ReadTool } from "../src/tool/read"
 import { WorkArtifactAuthorTool, WorkArtifactInspectTool, WorkArtifactValidateTool } from "../src/tool/work-artifact"
 
@@ -142,6 +143,47 @@ test("strict workspace reads retain ordered media paths, an image region and a p
       files: ["汇总.xlsx", "封面.png", { filePath: "明细.jpg", imageRegion }, { filePath: "账本.csv", offset: 2, limit: 4 }],
     },
   })
+})
+
+test("strict history requests distinguish project citations from exact session filters", async () => {
+  const model = {
+    id: "gpt-6.2-sol",
+    providerID: "openai",
+    api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
+  } as Provider.Model
+  const { parameters } = await MemoryTool.init()
+  const prepared = asSchema(ProviderSchema.input(model, parameters))
+  const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+  const scope = expect.objectContaining({
+    anyOf: expect.arrayContaining([
+      expect.objectContaining({ type: "string", minLength: 1, description: expect.stringContaining("use null") }),
+      expect.objectContaining({ type: "null" }),
+    ]),
+  })
+  expect(prepared.jsonSchema).toMatchObject({
+    properties: { operation: { anyOf: expect.arrayContaining([
+      expect.objectContaining({ properties: expect.objectContaining({
+        messageID: expect.objectContaining({ description: expect.stringContaining("alone locates its owning session") }),
+        sessionID: scope,
+      }) }),
+      expect.objectContaining({ properties: expect.objectContaining({ excludeCurrentSession: expect.anything(), sessionID: scope }) }),
+    ]) } },
+  })
+  for (const [request, optional] of [
+    [{ action: "history_context", messageID: "msg_original", attachmentOffset: 2 },
+      { before: null, after: null, targetOffset: null, maxCharsPerMessage: null }],
+    [{ action: "history_search", query: "交班", excludeCurrentSession: true },
+      { maxResults: null, contextWindow: null, includeArchived: null }],
+  ] as const) {
+    for (const sessionID of [null, "ses_source"]) {
+      const wire = { operation: { ...request, ...optional, sessionID } }
+      expect(validate(wire), JSON.stringify(validate.errors)).toBe(true)
+      expect(await prepared.validate!(wire)).toEqual({
+        success: true,
+        value: sessionID === null ? request : { ...request, sessionID },
+      })
+    }
+  }
 })
 
 test("Office source tools materialize named and unnamed flat inputs from the strict provider schema", async () => {
