@@ -283,6 +283,23 @@ export const ActivatedCapability = z
   })
 export type ActivatedCapability = z.infer<typeof ActivatedCapability>
 
+export function activatedCapability(
+  requested: CapabilityRef,
+  executable: CapabilityRef,
+  definition: NormalizedProviderToolDefinition,
+): ActivatedCapability {
+  const { digest, chars, tokens } = measureToolDefinition(definition)
+  return {
+    requested_ref: requested,
+    executable_ref: executable,
+    provider_name: definition.name,
+    definition,
+    definition_digest: digest,
+    payload_chars: chars,
+    payload_tokens: tokens,
+  }
+}
+
 export const CapabilityRevealReceiptV3 = z
   .object({
     schema_version: z.literal(3),
@@ -613,15 +630,14 @@ export function createTurnCapabilityProjection(input: {
   })
 }
 
-export function foldCapabilityRevealReceipts(input: {
+/** Validate the full durable chain even when some tools are no longer available. */
+export function readCapabilityRevealReceipts(input: {
   occurrenceID: string
   parts: readonly Message.Part[]
-  baseDefinition: CapabilityRevealBaseDefinition
-}): CapabilityRevealState {
+}): readonly CapabilityRevealReceiptV3[] {
   const entries = persistedRevealReceiptEntries(input.parts)
   entries.sort((left, right) => left.receipt.revision - right.receipt.revision)
   const callIDs = new Set<string>()
-  const active = new Map<string, ActivatedCapability>()
   let revision = 0
   for (const { part, receipt } of entries) {
     if (receipt.occurrence_id !== input.occurrenceID) {
@@ -645,20 +661,21 @@ export function foldCapabilityRevealReceipts(input: {
         `Capability reveal revision chain expected ${revision + 1}, found ${receipt.revision}.`,
       )
     }
-    for (const activation of receipt.activated) {
-      const encoded = CapabilityRefCodec.encode(activation.requested_ref)
-      if (!active.has(encoded)) {
-        active.set(encoded, activation)
-      }
-    }
-    if (active.size > CAPABILITY_REVEAL_MAX_ACTIVE_REFS) {
-      throw new CorruptCapabilityRevealError(
-        `Capability reveal revision ${receipt.revision} exceeds active-ref budget.`,
-      )
-    }
     revision = receipt.revision
   }
-  const definitions = activeDefinitionState(active, input.baseDefinition)
+  return Object.freeze(entries.map((entry) => entry.receipt))
+}
+
+export function capabilityRevealState(
+  receipts: readonly CapabilityRevealReceiptV3[],
+  baseDefinition: CapabilityRevealBaseDefinition,
+  active: ReadonlyMap<string, ActivatedCapability>,
+): CapabilityRevealState {
+  const revision = receipts.at(-1)?.revision ?? 0
+  if (active.size > CAPABILITY_REVEAL_MAX_ACTIVE_REFS) {
+    throw new CorruptCapabilityRevealError(`Capability reveal revision ${revision} exceeds active-ref budget.`)
+  }
+  const definitions = activeDefinitionState(active, baseDefinition)
   return Object.freeze({
     revision,
     active: new Map(active),
@@ -666,9 +683,28 @@ export function foldCapabilityRevealReceipts(input: {
     payloadChars: definitions.payloadChars,
     payloadTokens: definitions.payloadTokens,
     definitionDigest: definitions.digest,
-    baseDefinition: Object.freeze({ ...parseBaseDefinition(input.baseDefinition) }),
-    receipts: Object.freeze(entries.map((entry) => entry.receipt)),
+    baseDefinition: parseBaseDefinition(baseDefinition),
+    receipts,
   })
+}
+
+export function foldCapabilityRevealReceipts(input: {
+  occurrenceID: string
+  parts: readonly Message.Part[]
+  baseDefinition: CapabilityRevealBaseDefinition
+  project?: (activation: ActivatedCapability, revision: number) => ActivatedCapability | undefined
+}): CapabilityRevealState {
+  const receipts = readCapabilityRevealReceipts(input)
+  const active = new Map<string, ActivatedCapability>()
+  for (const receipt of receipts) {
+    for (const activation of receipt.activated) {
+      const encoded = CapabilityRefCodec.encode(activation.requested_ref)
+      if (active.has(encoded)) continue
+      const current = input.project ? input.project(activation, receipt.revision) : activation
+      if (current) active.set(encoded, current)
+    }
+  }
+  return capabilityRevealState(receipts, input.baseDefinition, active)
 }
 
 export function reduceCapabilityRevealCandidate(input: {

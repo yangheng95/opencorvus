@@ -13,6 +13,7 @@ import {
   createCapabilityDescriptor,
 } from "@/capability/descriptor"
 import { bindHarnessProjection, createHarnessGrantSet } from "@/capability/harness-projection"
+import { capabilityRevealState } from "@/capability/reveal-receipt"
 import { CapabilityRevealConflictError, createCapabilityRevealOwner } from "@/capability/reveal-owner"
 
 type WorkerState = {
@@ -105,15 +106,13 @@ await Instance.provide({
       { catalogRevision: catalog.snapshot.catalog_revision },
     )
     const owner = createCapabilityRevealOwner({
-      projectID: Instance.project.id,
-      model: {} as never,
       occurrenceID: state.occurrenceID,
-      baseDefinition: {
+      initialState: capabilityRevealState([], {
         providerNames: ["capability_search"],
         definitionDigest: "e".repeat(64),
         payloadChars: 120,
         payloadTokens: 30,
-      },
+      }, new Map()),
       async loadLiveCatalog() {
         return { catalog, harness }
       },

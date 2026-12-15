@@ -20,9 +20,11 @@ import { Identifier } from "../../src/id/id"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { SessionProcessor } from "../../src/session/processor"
-import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { missionRoutineNames, resolveTestCapabilityTools } from "../fixture/capability-occurrence"
 import { capabilityRevealBaseDefinitions } from "../../src/capability/reveal-receipt"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
+import { TOOL_SELF_COMMITTED_METADATA_KEY } from "../../src/tool/execution-mode"
+import { routineSurfaceForResolvedTools } from "../../src/tool/surface-resolver"
 import { sourcePackageVersion } from "./capability-grant-fixture"
 
 function scalePackageDefinition(id: string): ExpertSquadPackageDefinition {
@@ -333,49 +335,8 @@ describe("Expert Squad catalog index", () => {
           messages: await Session.messages({ sessionID: mission.id }),
           activeLocalRefs: [],
         })
-        expect(Object.keys(tools).sort()).toEqual([
-          "apply_patch",
-          "bash",
-          "capability_search",
-          "code_intel",
-          "create_continuous_goal",
-          "edit",
-          "external_code_search",
-          "get_continuous_goal",
-          "glob",
-          "memory",
-          "mission_skill",
-          "mission_state",
-          "panel_block_mission",
-          "panel_cancel_task",
-          "panel_complete_mission",
-          "panel_create_task",
-          "panel_expert_squad_inspect",
-          "panel_extend_task_acceptance",
-          "panel_multica_catalog",
-          "panel_query_task",
-          "panel_query_task_artifacts",
-          "panel_read_task_artifact",
-          "panel_read_task_dispatch_evidence",
-          "panel_read_task_message",
-          "panel_respond_interaction",
-          "panel_resume_task",
-          "process",
-          "publish_interactive_artifact",
-          "question",
-          "read",
-          "run_script",
-          "schedule",
-          "scheduler_message",
-          "search_code",
-          "skill_market",
-          "todo",
-          "update_continuous_goal",
-          "wait",
-          "webfetch",
-          "websearch",
-          "write",
-        ])
+        expect(Object.keys(tools).sort()).toEqual(missionRoutineNames)
+        expect([...routineSurfaceForResolvedTools(tools).visibleToolIDs].sort()).toEqual(missionRoutineNames)
         const base = capabilityRevealBaseDefinitions(
           Object.entries(tools).map(([name, tool]) => normalizedProviderToolDefinition(name, tool)),
         )
@@ -418,12 +379,11 @@ describe("Expert Squad catalog index", () => {
           requested_product_pillar: string
           results: Array<Record<string, unknown>>
         }
-        expect(result.metadata.catalog_revision).toMatch(/^[a-f0-9]{64}$/)
-        const {
-          catalog_revision: _catalogRevision,
-          opencorvus_capability_reveal_v3: _receipt,
-          ...metadata
-        } = result.metadata
+        const { opencorvus_capability_reveal_v3: receipt, ...metadata } = result.metadata
+        expect(receipt).toMatchObject({ occurrence_id: assistant.parentID, search_call_id: "call_hundred_held_capability_search" })
+        const routine = { count: missionRoutineNames.length, chars: base.payloadChars, tokens: base.payloadTokens }
+        const empty = { count: 0, chars: 0, tokens: 0 }
+        expect(output.catalog_revision).toBe(occurrence.liveCatalog.snapshot.catalog_revision)
         expect({
           metadata,
           caller: output.caller,
@@ -447,8 +407,11 @@ describe("Expert Squad catalog index", () => {
             result_count: 5,
             reveal_revision: 1,
             active_ref_count: 0,
-            active_payload_chars: expect.any(Number),
-            active_payload_tokens: expect.any(Number),
+            catalog_revision: output.catalog_revision,
+            [TOOL_SELF_COMMITTED_METADATA_KEY]: true,
+            active_payload_chars: routine.chars,
+            active_payload_tokens: routine.tokens,
+            tool_budget: { routine, carried: empty, added: empty, total: routine },
             visible_expert_squad_count: 100,
             held_expert_squad_count: 100,
             product_pillar: "code",
@@ -481,10 +444,6 @@ describe("Expert Squad catalog index", () => {
             resultCount: 1,
           },
         })
-        expect(metadata.active_payload_chars).toBeGreaterThan(0)
-        expect(metadata.active_payload_chars).toBe(base.payloadChars)
-        expect(metadata.active_payload_tokens).toBeGreaterThan(0)
-        expect(metadata.active_payload_tokens).toBe(base.payloadTokens)
       },
     })
   }, 30_000)

@@ -1,6 +1,5 @@
 import { asSchema, type Tool as AITool } from "ai"
 import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm"
-import type { Provider } from "@/provider/provider"
 import { Database } from "@/storage/db"
 import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
@@ -14,16 +13,15 @@ import {
   assertCapabilityToolDefinitionBudget,
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
   priorCapabilitiesFromSearches,
-  ActivatedCapability,
+  activatedCapability,
+  type ActivatedCapability,
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
   foldCapabilityRevealReceipts,
+  readCapabilityRevealReceipts,
   matchesPermanentBaseDefinition,
-  providerToolDefinitionChars,
-  providerToolDefinitionDigest,
-  providerToolDefinitionTokens,
   reduceCapabilityRevealCandidate,
-  type CapabilityRevealBaseDefinition,
+  type CapabilityRevealState,
   type NormalizedProviderToolDefinition,
   type PriorSessionRevealedCapability,
 } from "./reveal-receipt"
@@ -147,39 +145,41 @@ export function exactLiveCapabilityDescriptor(
   return matches[0]!
 }
 
-function assertRevealable(
-  catalog: LiveCapabilityCatalog,
-  requested: CapabilityRef,
-  recovery: string,
-): CapabilityDescriptor {
+function revealableDescriptor(catalog: LiveCapabilityCatalog, requested: CapabilityRef): CapabilityDescriptor | string {
   const encoded = CapabilityRefCodec.encode(requested)
   const index = encodedCatalogIndex(catalog)
   const matches = index.descriptorsByRef.get(encoded)
-  if (!matches || matches.length === 0) {
-    throw new Error(`Capability ${encoded} is not present in the current catalog. ${recovery}`)
-  }
-  if (matches.length !== 1) {
-    throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
-  }
-  const descriptor = matches[0]!
+  if (!matches?.length) return `Capability ${encoded} is not present in the current catalog.`
+  if (matches.length !== 1) throw new Error(`Live catalog publishes ${matches.length} descriptors for ${encoded}.`)
   const view = index.viewsByRef.get(encoded)
-  if (!view || !view.discoverable_by.includes(catalog.snapshot.context.caller)) {
-    throw new Error(`Capability ${encoded} is not discoverable by ${catalog.snapshot.context.caller}. ${recovery}`)
+  if (!view?.discoverable_by.includes(catalog.snapshot.context.caller)) {
+    return `Capability ${encoded} is not discoverable by ${catalog.snapshot.context.caller}.`
   }
   if (view.availability === "denied" || view.availability === "requires_auth" || view.availability === "unavailable") {
-    throw new Error(
-      `Capability ${encoded} is ${view.availability} and cannot be activated. next_owner=${JSON.stringify(view.next_owner)}. ${recovery}`,
-    )
+    return `Capability ${encoded} is ${view.availability} and cannot be activated. next_owner=${JSON.stringify(view.next_owner)}.`
   }
   if (view.next_owner.kind === "open_settings" || view.next_owner.kind === "unavailable") {
-    throw new Error(
-      `Capability ${encoded} has no executable next owner: ${JSON.stringify(view.next_owner)}. ${recovery}`,
-    )
+    return `Capability ${encoded} has no executable next owner: ${JSON.stringify(view.next_owner)}.`
   }
-  return descriptor
+  return matches[0]!
 }
 
-export function hasExecutableCapabilityGrant(
+export function canReplayCapability(
+  catalog: LiveCapabilityCatalog,
+  harness: HarnessProjection,
+  requested: CapabilityRef,
+  executable: CapabilityRef,
+  providerName: string,
+): boolean {
+  if (providerName !== executable.local_ref) return false
+  const descriptor = revealableDescriptor(catalog, requested)
+  return typeof descriptor !== "string" &&
+    descriptor.behavior.kind !== "unavailable" &&
+    CapabilityRefCodec.encode(behaviorExecutableRef(descriptor)) === CapabilityRefCodec.encode(executable) &&
+    hasExecutableCapabilityGrant(catalog, harness, requested, executable)
+}
+
+function hasExecutableCapabilityGrant(
   catalog: LiveCapabilityCatalog,
   harness: HarnessGrantSet | HarnessProjection,
   requested: CapabilityRef,
@@ -348,10 +348,8 @@ function toolPartByID(db: Database.TxOrDb, messageID: string, partID: string): M
 }
 
 export function createCapabilityRevealOwner(input: {
-  projectID: string
-  model: Provider.Model
   occurrenceID: string
-  baseDefinition: CapabilityRevealBaseDefinition
+  initialState: CapabilityRevealState
   loadLiveCatalog: () => Promise<{ catalog: LiveCapabilityCatalog; harness: HarnessProjection }>
   resolveMissionSearchAuthority?: (sessionID: string) => Promise<MissionCapabilitySearchAuthority>
   materialize: (
@@ -360,23 +358,20 @@ export function createCapabilityRevealOwner(input: {
     catalog: LiveCapabilityCatalog,
   ) => Promise<MaterializedExecutable>
 }): CapabilityRevealOwner {
+  const { initialState, occurrenceID } = input
+  const { baseDefinition } = initialState
   return {
     async execute(rawInput, context) {
       const params = CapabilitySearchInput.parse(rawInput)
       const callID = context.callID?.trim()
       if (!callID) throw new Error("capability_search requires a Provider Tool call identity.")
       const assistant = await MessageStore.get({ sessionID: context.sessionID, messageID: context.messageID })
-      if (assistant.info.role !== "assistant" || assistant.info.parentID !== input.occurrenceID) {
-        throw new Error(`Capability search Message ${context.messageID} is outside occurrence ${input.occurrenceID}.`)
+      if (assistant.info.role !== "assistant" || assistant.info.parentID !== occurrenceID) {
+        throw new Error(`Capability search Message ${context.messageID} is outside occurrence ${occurrenceID}.`)
       }
       const parts = await capabilityRevealOccurrenceParts({
         sessionID: context.sessionID,
-        occurrenceID: input.occurrenceID,
-      })
-      const prior = foldCapabilityRevealReceipts({
-        occurrenceID: input.occurrenceID,
-        parts,
-        baseDefinition: input.baseDefinition,
+        occurrenceID,
       })
       const priorCalls = parts.filter(
         (part): part is Message.ToolPart =>
@@ -390,6 +385,7 @@ export function createCapabilityRevealOwner(input: {
       }
       const priorCall = priorCalls[0]
       if (priorCall) {
+        readCapabilityRevealReceipts({ occurrenceID, parts })
         if (priorCall.state.status !== "completed") {
           throw new CorruptCapabilityRevealError(`Capability search call ${callID} is not completed.`)
         }
@@ -408,6 +404,22 @@ export function createCapabilityRevealOwner(input: {
 
       // Live in-memory catalog derivation: reflects hot-reloaded config, MCP, and Skills immediately.
       const { catalog, harness } = await input.loadLiveCatalog()
+      // Reuse only definitions bound on this step. A concurrent search may have
+      // appended receipts since that binding, so retain the full revision chain.
+      const replay = (parts: readonly Message.Part[]) => foldCapabilityRevealReceipts({
+        occurrenceID,
+        parts,
+        baseDefinition,
+        project(activation, revision) {
+          const current = revision <= initialState.revision
+            ? initialState.active.get(CapabilityRefCodec.encode(activation.requested_ref))
+            : activation
+          if (current && canReplayCapability(catalog, harness, current.requested_ref, current.executable_ref, current.provider_name)) {
+            return current
+          }
+        },
+      })
+      const prior = replay(parts)
       const snapshot = catalog.snapshot
       const missionAuthority =
         snapshot.context.caller === "mission" ? await input.resolveMissionSearchAuthority?.(context.sessionID) : undefined
@@ -429,7 +441,7 @@ export function createCapabilityRevealOwner(input: {
       ).length
       const productPillar = missionAuthority?.productPillar ?? params.product_pillar
       const requestedProductPillar = params.product_pillar
-      const recovery = capabilityRecoveryGuidance(input.baseDefinition.providerNames)
+      const recovery = capabilityRecoveryGuidance(baseDefinition.providerNames)
 
       const materializeRequestedRef = async (requestedRef: CapabilityRef) => {
         if (
@@ -439,7 +451,8 @@ export function createCapabilityRevealOwner(input: {
         ) {
           throw new Error("capability_search is the permanent discovery Tool and is not a revealable active leaf.")
         }
-        const descriptor = assertRevealable(catalog, requestedRef, recovery)
+        const descriptor = revealableDescriptor(catalog, requestedRef)
+        if (typeof descriptor === "string") throw new Error(`${descriptor} ${recovery}`)
         const executableRef = behaviorExecutableRef(descriptor)
         assertExecutableGrant(catalog, harness, requestedRef, executableRef, recovery)
         const materialized = await input.materialize(requestedRef, executableRef, catalog)
@@ -449,17 +462,8 @@ export function createCapabilityRevealOwner(input: {
           )
         }
         const definition = normalizedProviderToolDefinition(materialized.providerName, materialized.tool)
-        const payloadChars = providerToolDefinitionChars(definition)
-        const activation = ActivatedCapability.parse({
-          requested_ref: requestedRef,
-          executable_ref: executableRef,
-          provider_name: materialized.providerName,
-          definition,
-          definition_digest: providerToolDefinitionDigest(definition),
-          payload_chars: payloadChars,
-          payload_tokens: providerToolDefinitionTokens(definition),
-        })
-        if (!matchesPermanentBaseDefinition(input.baseDefinition, activation)) {
+        const activation = activatedCapability(requestedRef, executableRef, definition)
+        if (!matchesPermanentBaseDefinition(baseDefinition, activation)) {
           assertCapabilityToolDefinitionBudget(requestedRef, definition)
         }
         return activation
@@ -474,7 +478,7 @@ export function createCapabilityRevealOwner(input: {
         activated = await Promise.all(params.exact_refs.map(materializeRequestedRef))
       } else if (shouldAutoReveal) {
         activated = []
-        const permanentNames = new Set(input.baseDefinition.providerNames)
+        const permanentNames = new Set(baseDefinition.providerNames)
         const activeKeys = new Set(prior.active.keys())
         for (const result of results) {
           if (result.score !== EXACT_CAPABILITY_NAME_SCORE && params.auto_reveal !== true) continue
@@ -495,11 +499,11 @@ export function createCapabilityRevealOwner(input: {
           const executableRef = behaviorExecutableRef(descriptor)
           const encodedExecutable = CapabilityRefCodec.encode(executableRef)
           if (executableRef.kind === "tool" && permanentNames.has(executableRef.local_ref)) continue
-          if (input.baseDefinition.providerExecutableRefs?.[executableRef.local_ref] === encodedExecutable) continue
+          if (baseDefinition.providerExecutableRefs?.[executableRef.local_ref] === encodedExecutable) continue
           if (!hasExecutableCapabilityGrant(catalog, harness, result.ref, executableRef)) continue
           try {
             const activation = await materializeRequestedRef(result.ref)
-            if (matchesPermanentBaseDefinition(input.baseDefinition, activation)) continue
+            if (matchesPermanentBaseDefinition(baseDefinition, activation)) continue
             reduceCapabilityRevealCandidate({
               prior,
               activated: [...activated, activation],
@@ -520,7 +524,7 @@ export function createCapabilityRevealOwner(input: {
       })
       const resultRefs = results.map((result) => result.ref)
       const receipt = createCapabilityRevealReceipt({
-        occurrence_id: input.occurrenceID,
+        occurrence_id: occurrenceID,
         search_call_id: callID,
         prior_revision: prior.revision,
         revision: prior.revision + 1,
@@ -594,7 +598,7 @@ export function createCapabilityRevealOwner(input: {
           .where(and(eq(MessageTable.id, context.messageID), eq(MessageTable.session_id, context.sessionID)))
           .get()
         const messageData = message?.data as { role?: unknown; parentID?: unknown } | undefined
-        if (!message || messageData?.role !== "assistant" || messageData.parentID !== input.occurrenceID) {
+        if (!message || messageData?.role !== "assistant" || messageData.parentID !== occurrenceID) {
           throw new CapabilityRevealConflictError(`Capability occurrence ${context.messageID} changed identity.`)
         }
         const current = toolPartByID(db, context.messageID, context.toolPartID)
@@ -606,7 +610,7 @@ export function createCapabilityRevealOwner(input: {
         if (canonicalJSONValue(current.state.input) !== canonicalJSONValue(params)) {
           throw new CapabilityRevealConflictError(`Capability search ${callID} input changed before reveal commit.`)
         }
-        const currentParts = transactionParts(db, context.sessionID, input.occurrenceID)
+        const currentParts = transactionParts(db, context.sessionID, occurrenceID)
         const openExecutions = currentParts.filter(
           (part) =>
             part.id !== context.toolPartID &&
@@ -621,11 +625,7 @@ export function createCapabilityRevealOwner(input: {
               .join(", ")} are open.`,
           )
         }
-        const currentState = foldCapabilityRevealReceipts({
-          occurrenceID: input.occurrenceID,
-          parts: currentParts,
-          baseDefinition: input.baseDefinition,
-        })
+        const currentState = replay(currentParts)
         if (currentState.revision !== prior.revision) {
           throw new CapabilityRevealConflictError(
             `Capability reveal compare-and-swap expected revision ${prior.revision}, current is ${currentState.revision}.`,

@@ -4,7 +4,11 @@ import path from "node:path"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { CapabilitySearchInput } from "../../src/capability/descriptor"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
+import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
+import {
+  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
+  capabilityRevealBaseDefinitions,
+} from "../../src/capability/reveal-receipt"
 import { Config } from "../../src/config/config"
 import { createTurnToolSurfaceCache } from "../../src/tool/surface-resolver"
 import { Identifier } from "../../src/id/id"
@@ -220,6 +224,60 @@ test("import and fork preserve a completed search under the destination project'
       expect(Object.keys((await occurrence(imported)).resolved.tools)).toEqual([...base, "browser_observe"])
     },
   })
+}, 60_000)
+
+test("same-input replay and subsequent searches account for currently bound tools after grants or settings change", async () => {
+  await using project = await memoryProject("live-occurrence-replay")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const context = await occurrence()
+    const { session, agent, processor, user } = context
+    const core = Object.keys(context.resolved.tools)
+    const grants = context.resolved.occurrence.grants
+    const cache = createTurnToolSurfaceCache()
+    const names = ["browser_session", "computer_session"]
+    const first = await executeSearch(context, "call_both", names, {})
+    const checkStep = async (
+      expected: string[],
+      revision: number,
+      harnessGrants = grants,
+      switches?: Record<string, boolean>,
+    ) => {
+      const tools = await SessionLoop.resolveTools({
+        session, agent, agentID: "coding", processor, model, messages: [], config: await Config.get(),
+        occurrenceID: user.id, harnessGrants, surfaceCache: cache, tools: switches,
+      })
+      expect(Object.keys(tools)).toEqual([...core, ...expected])
+      const projection = SessionLoop.capabilityProjectionForResolvedTools(tools)!
+      const actual = capabilityRevealBaseDefinitions(
+        Object.entries(tools).map(([name, tool]) => normalizedProviderToolDefinition(name, tool)),
+      )
+      expect(projection.active_refs.map((ref) => ref.local_ref).sort()).toEqual([...core, ...expected].sort())
+      expect(projection).toMatchObject({
+        revision, active_payload_chars: actual.payloadChars, active_payload_tokens: actual.payloadTokens,
+      })
+      context.resolved.tools = tools
+      return actual
+    }
+    await checkStep(names, 1)
+    await checkStep(["computer_session"], 1, {
+      ...grants, grants: grants.grants.filter((grant) => grant.ref.local_ref !== "browser_session"),
+    })
+    await checkStep(["browser_session"], 1, grants, { computer_session: false })
+    await Config.updateProjectPatch({ browser: { enabled: false } })
+    const narrowed = await checkStep(["computer_session"], 1)
+    const next = await executeSearch(context, "call_refresh", ["read"], {})
+    expect(JSON.parse(next.result.output)).toMatchObject({
+      reveal_revision: 2,
+      active_refs: [{ local_ref: "computer_session" }],
+      active_payload_chars: narrowed.payloadChars,
+      active_payload_tokens: narrowed.payloadTokens,
+    })
+    expect(await context.resolved.tools.capability_search!.execute!(first.params, first.options)).toEqual(first.result)
+    await Config.updateProjectPatch({ browser: { enabled: true } })
+    cache.clear()
+    Database.close()
+    await checkStep(names, 2)
+  } })
 }, 60_000)
 
 test("cached session tools follow the current native settings and declared shell on each step", async () => {

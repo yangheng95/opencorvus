@@ -1,7 +1,6 @@
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
-import { sessionRuntimeFromNativeAgent, type SessionAgentRuntime } from "@/agent/session-agent-runtime"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { ACP } from "@/acp/agent"
-import { harnessGrantedRefs } from "@/capability/harness-projection"
 import { CAPABILITY_SEARCH_MAX_ITEMS } from "@/capability/descriptor"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
@@ -23,8 +22,7 @@ import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { MCP } from "@/mcp"
-import { RuntimeCapabilityCatalog } from "@/tool/capability-runtime-catalog"
-import { ToolRegistry } from "@/tool/registry"
+import { routineSurfaceForResolvedTools } from "@/tool/surface-resolver"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk/client"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
 import {
@@ -413,58 +411,6 @@ async function writeMcpTaskFixture(file: string, stateFile: string) {
   )
 }
 
-async function resolvePermissionCheckOccurrence(input: {
-  model: Provider.Model
-  config: Config.Info
-  agent: SessionAgentRuntime
-  agentID: string
-  session: Session.Info
-  assistant: Message.Assistant
-  publish: boolean
-}) {
-  const parent = await MessageStore.get({ sessionID: input.session.id, messageID: input.assistant.parentID })
-  const runtimeContract = SessionRuntimeContractStore.get(input.session.id)
-  const grants = await SessionLoop.resolveOccurrenceHarnessGrants({
-    runtimeContract,
-    agentID: input.agentID,
-    session: input.session,
-    agent: input.agent,
-    config: input.config,
-    includeMcpTools: true,
-  })
-  const executableRefs = harnessGrantedRefs(grants, "execute")
-  const registryIDs = executableRefs
-    .filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry")
-    .map((ref) => ref.local_ref)
-  const projectableRegistryIDs = await ToolRegistry.projectableRuntimeToolIDs(
-    { providerID: input.model.providerID, modelID: input.model.api.id },
-    input.agent,
-    input.config,
-    registryIDs,
-  )
-  const executionToolIDs = [
-    ...projectableRegistryIDs,
-    ...executableRefs
-      .filter((ref) => ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry"))
-      .map((ref) => ref.local_ref),
-  ]
-  if (input.publish) {
-    await Session.beginAssistantReply({ ...input.assistant, acceptedInputMessageIDs: [input.assistant.parentID] })
-  }
-  const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
-    config: input.config,
-    sessionID: input.session.id,
-    agentID: input.agentID,
-    executionToolIDs,
-    harnessGrants: grants,
-    permission: [],
-  })
-  return {
-    grants,
-    liveCatalog,
-  }
-}
-
 async function resolveSessionTools(title: string, activeLocalRefs: readonly string[]) {
   markActivity(`resolve:${title}:start`)
   const model = providerModel()
@@ -504,15 +450,15 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
   })
   const abort = new AbortController().signal
   const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-  const occurrence = await resolvePermissionCheckOccurrence({
-    model,
-    config,
-    agent,
+  const harnessGrants = await SessionLoop.resolveOccurrenceHarnessGrants({
+    runtimeContract: SessionRuntimeContractStore.get(session.id),
     agentID: "coding",
     session,
-    assistant,
-    publish: true,
+    agent,
+    config,
+    includeMcpTools: true,
   })
+  await Session.beginAssistantReply({ ...assistant, acceptedInputMessageIDs: [assistant.parentID] })
   const resolve = async () =>
     SessionLoop.resolveTools({
       agent,
@@ -522,16 +468,16 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
       processor,
       messages: await Session.messages({ sessionID: session.id }),
       config,
-      harnessGrants: occurrence.grants,
-      liveCatalog: occurrence.liveCatalog,
+      harnessGrants,
       occurrenceID: assistant.parentID,
     })
   let tools = await resolve()
+  const { catalog } = routineSurfaceForResolvedTools(tools)
   const exactRefs = [...new Set(activeLocalRefs)].map((localRef) => {
-    const matches = occurrence.liveCatalog.snapshot.views.filter(
+    const matches = catalog.snapshot.views.filter(
       (view) =>
         view.descriptor_ref.local_ref === localRef &&
-        view.discoverable_by.includes(occurrence.liveCatalog.snapshot.context.caller) &&
+        view.discoverable_by.includes(catalog.snapshot.context.caller) &&
         view.availability === "visible" &&
         view.next_owner.kind === "call_tool",
     )

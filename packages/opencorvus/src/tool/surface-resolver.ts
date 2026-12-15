@@ -83,7 +83,7 @@ import {
   capabilityRevealOccurrenceParts,
   createCapabilityRevealOwner,
   exactLiveCapabilityDescriptor,
-  hasExecutableCapabilityGrant,
+  canReplayCapability,
   normalizedProviderToolDefinition,
   persistedPriorSessionRevealedCapabilities,
   type CapabilityRevealOwner,
@@ -96,7 +96,10 @@ import {
   capabilityRevealBaseDefinitions,
   carriedToolUsage,
   createTurnCapabilityProjection,
-  foldCapabilityRevealReceipts,
+  activatedCapability,
+  capabilityRevealState,
+  readCapabilityRevealReceipts,
+  type ActivatedCapability,
   priorSessionRevealedCapabilities,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
@@ -150,7 +153,11 @@ interface ResolvedToolSurfaceState {
   skillSurface?: ResolvedSkillSurface
   skillFinalizer?: (availableToolNames: Iterable<string>) => Promise<ResolvedSkillSurface | undefined>
   capabilityProjection?: TurnCapabilityProjectionV3
-  routine?: { permanentRefs: readonly CapabilityRef[]; visibleToolIDs: readonly string[] }
+  routine?: {
+    catalog: LiveCapabilityCatalog
+    permanentRefs: readonly CapabilityRef[]
+    visibleToolIDs: readonly string[]
+  }
 }
 
 const resolvedToolSurfaces = new WeakMap<Record<string, AITool>, ResolvedToolSurfaceState>()
@@ -588,7 +595,6 @@ export type ResolveToolSurfaceInput = {
   messages: Message.WithParts[]
   config: Config.Info
   harnessGrants: HarnessGrantSet
-  liveCatalog?: LiveCapabilityCatalog
   occurrenceID: string
   committedDecision?: string
   committedDecisionAllowsMultiple?: boolean
@@ -662,20 +668,23 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     grants: HarnessGrantSet,
     liveConfig: Config.Info,
   ): Promise<{ catalog: LiveCapabilityCatalog; harness: HarnessProjection; visibleToolIDs: string[] }> => {
-    const execRefs = harnessGrantedRefs(grants, "execute")
-    const projRegIDs = await ToolRegistry.projectableRuntimeToolIDs(
+    const registryIDs: string[] = []
+    const externalIDs: string[] = []
+    for (const ref of harnessGrantedRefs(grants, "execute")) {
+      if (ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry")) {
+        externalIDs.push(ref.local_ref)
+      } else if (ref.kind === "tool") {
+        registryIDs.push(ref.local_ref)
+      }
+    }
+    const projectable = await ToolRegistry.projectableRuntimeToolIDs(
       { modelID: input.model.api.id, providerID: input.model.providerID },
       input.agent,
       liveConfig,
-      execRefs.filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry").map((ref) => ref.local_ref),
+      registryIDs,
     )
     const visibleToolIDs = visibleExecutionToolIDs({
-      toolIDs: [
-        ...new Set([
-          ...projRegIDs,
-          ...execRefs.filter((ref) => ref.owner_ref !== "tool-registry").map((ref) => ref.local_ref),
-        ]),
-      ],
+      toolIDs: [...new Set([...projectable, ...externalIDs])],
       permission: executionPermission,
       switches: input.tools,
     })
@@ -692,37 +701,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return { catalog, harness, visibleToolIDs }
   }
 
-  const initialLive = input.liveCatalog
-    ? await (async () => {
-        const executeRefs = harnessGrantedRefs(input.harnessGrants, "execute")
-        const registryToolIDs: string[] = []
-        const externalToolIDs: string[] = []
-        for (const ref of executeRefs) {
-          if (ref.owner_ref === "tool-registry") {
-            if (ref.kind === "tool") registryToolIDs.push(ref.local_ref)
-          } else {
-            externalToolIDs.push(ref.local_ref)
-          }
-        }
-        const projectableIDs = await ToolRegistry.projectableRuntimeToolIDs(
-          { modelID: input.model.api.id, providerID: input.model.providerID },
-          input.agent,
-          input.config,
-          registryToolIDs,
-        )
-        return {
-          catalog: input.liveCatalog!,
-          harness: bindHarnessProjection(input.harnessGrants, {
-            catalogRevision: input.liveCatalog!.snapshot.catalog_revision,
-          }),
-          visibleToolIDs: visibleExecutionToolIDs({
-            toolIDs: [...projectableIDs, ...externalToolIDs],
-            permission: executionPermission,
-            switches: input.tools,
-          }),
-        }
-      })()
-    : await computeLiveCatalog(input.harnessGrants, input.config)
+  const initialLive = await computeLiveCatalog(input.harnessGrants, input.config)
 
   let currentCatalog = initialLive.catalog
   const executionHarnessProjection = initialLive.harness
@@ -1293,33 +1272,36 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const excludedProfileTools = new Set(runtimeProfile.toolSurface.excludeTools ?? [])
   const visibleOccurrenceToolIDSet = new Set(visibleOccurrenceToolIDs)
   const routineRegistryIDSet = new Set(routineRegistryIDs)
-  const sessionContinuedCapabilities: PriorSessionRevealedCapability[] = []
-  if (routineRegistryIDSet.has(CAPABILITY_SEARCH_TOOL_ID)) {
-    for (const entry of sessionRevealedCarryForward(input)) {
-      if (isSkillLoader(entry.providerName)) continue
-      if (routineRegistryIDSet.has(entry.providerName)) continue
-      if (excludedProfileTools.has(entry.providerName)) continue
-      if (!visibleExecutionToolIDs({
-        toolIDs: [entry.providerName], permission: executionPermission, switches: input.tools,
-      }).length) continue
-      if (!hasExecutableCapabilityGrant(currentCatalog, executionHarnessProjection, entry.requestedRef, entry.executableRef)) {
-        continue
+  const canRestore = ({ requestedRef, executableRef, providerName }: PriorSessionRevealedCapability) => {
+    if (executableRef.kind === "tool" && executableRef.owner_ref === "tool-registry") {
+      if (!visibleOccurrenceToolIDSet.has(providerName) || (projectedRegistryToolIDs && !projectedRegistryToolIDs.has(providerName))) {
+        return false
       }
-      if (
-        entry.executableRef.kind === "tool" &&
-        entry.executableRef.owner_ref === "tool-registry" &&
-        (!visibleOccurrenceToolIDSet.has(entry.executableRef.local_ref) ||
-          (projectedRegistryToolIDs && !projectedRegistryToolIDs.has(entry.executableRef.local_ref)))
-      ) {
-        continue
-      }
-      sessionContinuedCapabilities.push(entry)
-    }
+    } else if (!visibleExecutionToolIDs({
+      toolIDs: [providerName], permission: executionPermission, switches: input.tools,
+    }).length) return false
+    return canReplayCapability(currentCatalog, executionHarnessProjection, requestedRef, executableRef, providerName)
   }
-  const continuedRegistryToolIDs = sessionContinuedCapabilities
-    .filter((entry) => entry.executableRef.kind === "tool" && entry.executableRef.owner_ref === "tool-registry")
+  const searchEnabled = routineRegistryIDSet.has(CAPABILITY_SEARCH_TOOL_ID)
+  const sessionContinuedCapabilities = searchEnabled
+    ? sessionRevealedCarryForward(input).filter((entry) =>
+        !isSkillLoader(entry.providerName) && !routineRegistryIDSet.has(entry.providerName) &&
+        !excludedProfileTools.has(entry.providerName) && canRestore(entry))
+    : []
+  const receipts = searchEnabled ? readCapabilityRevealReceipts({
+    occurrenceID: input.occurrenceID,
+    parts: await capabilityRevealOccurrenceParts({ sessionID: input.session.id, occurrenceID: input.occurrenceID }),
+  }) : []
+  const currentReveals = receipts
+    .flatMap((receipt) => receipt.activated)
+    .map(({ requested_ref, executable_ref, provider_name }) => ({
+      requestedRef: requested_ref, executableRef: executable_ref, providerName: provider_name,
+    }))
+    .filter(canRestore)
+  const restoredRegistryIDs = [...sessionContinuedCapabilities, ...currentReveals]
+    .filter(({ executableRef }) => executableRef.kind === "tool" && executableRef.owner_ref === "tool-registry")
     .map((entry) => entry.executableRef.local_ref)
-  const baseRegistryToolIDs = [...routineRegistryIDs, ...continuedRegistryToolIDs]
+  const baseRegistryToolIDs = [...new Set([...routineRegistryIDs, ...restoredRegistryIDs])]
   const baseToolsCacheKey = input.surfaceCache
     ? JSON.stringify([
         input.occurrenceID,
@@ -1513,49 +1495,44 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       ? normalizedProviderToolDefinition(permanentSkillToolID, tools[permanentSkillToolID]!)
       : undefined
 
-  // Replay both earlier and current turns in activation order. Only carry-over
-  // needs admission here. Current receipts have already spent their allowance.
+  // Restored tools share one allowance and one binding path, in activation order.
   const continuedTools: ReturnType<typeof normalizedProviderToolDefinition>[] = []
   const continuedRefs: CapabilityRef[] = []
   const continuedExecutableRefs: Record<string, string> = {}
   let used: ReturnType<typeof carriedToolUsage>
-  const mountRevealed = async (
-    name: string,
-    ref: CapabilityRef,
-    registry: typeof baseRegistryToolsByID,
-    carried?: CapabilityRef,
-  ) => {
-    if (Object.hasOwn(tools, name)) return
+  const mountedPermanent = permanentRefs.filter((ref) => Object.hasOwn(tools, ref.local_ref))
+  const bound = new Map(mountedPermanent.map((ref) => [ref.local_ref, CapabilityRefCodec.encode(ref)]))
+  const mountRevealed = async ({ providerName: name, requestedRef, executableRef: ref }: PriorSessionRevealedCapability) => {
+    const encoded = CapabilityRefCodec.encode(ref)
+    if (Object.hasOwn(tools, name)) {
+      return bound.get(name) === encoded ? normalizedProviderToolDefinition(name, tools[name]!) : undefined
+    }
     const mount = (source: ProviderToolSource, tool: AITool, bind: () => AITool | undefined) => {
-      if (!carried) return bind()
       const prepared = source === "registry" ? tool : prepareProviderTool({ name, source, model: input.model, tool })
       const definition = normalizedProviderToolDefinition(name, prepared)
-      const next = carriedToolUsage(carried, definition, used)
+      const next = carriedToolUsage(requestedRef, definition, used)
       if (!next || !bind()) return
       used = next
-      continuedTools.push(definition)
-      continuedRefs.push(carried)
-      continuedExecutableRefs[name] = CapabilityRefCodec.encode(ref)
+      bound.set(name, encoded)
+      return definition
     }
     try {
       if (ref.kind === "tool" && ref.owner_ref === "tool-registry") {
-        if (projectedRegistryToolIDs && !projectedRegistryToolIDs.has(ref.local_ref)) return
-        const item = registry.get(ref.local_ref)
+        const item = baseRegistryToolsByID.get(ref.local_ref)
         if (!item) return
         const prepared = prepareRegistryTool(item)
-        mount("registry", prepared, () => mountRegistryTool(item.id, prepared))
-        return
+        return mount("registry", prepared, () => mountRegistryTool(item.id, prepared))
       }
       const extra = (await runtimeToolOwner?.exact(name)) ?? (await materializeExactProjectedExtension(name))
       if (extra) {
-        mount("extra", extra, () => {
+        return mount("extra", extra, () => {
           const prepared = bindExtraTool(name, extra)
           extras[name] = extra
           return prepared
         })
       } else if (ref.kind === "mcp_tool") {
         const raw = await materializeLiveMcp(ref, currentCatalog)
-        mount("mcp", raw, () => bindMcpTool(ref.local_ref, raw))
+        return mount("mcp", raw, () => bindMcpTool(ref.local_ref, raw))
       }
     } catch (error) {
       log.warn("skipping unavailable revealed capability during live surface resolution", {
@@ -1567,7 +1544,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   }
   for (const entry of sessionContinuedCapabilities) {
     if (continuedTools.length >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
-    await mountRevealed(entry.providerName, entry.executableRef, baseRegistryToolsByID, entry.requestedRef)
+    if (Object.hasOwn(tools, entry.providerName)) continue
+    const definition = await mountRevealed(entry)
+    if (!definition) continue
+    continuedTools.push(definition)
+    continuedRefs.push(entry.requestedRef)
+    continuedExecutableRefs[entry.providerName] = CapabilityRefCodec.encode(entry.executableRef)
   }
 
   const searchBaseDefinition = capabilityRevealBaseDefinitions(
@@ -1584,55 +1566,29 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     continuedExecutableRefs,
   )
 
-  // Phase B: Fold monotonic reveal receipts (when capability_search is active on the surface)
-  // and append active extensions in exact activation order.
-  const occurrenceRevealParts = searchDefinition
-    ? await capabilityRevealOccurrenceParts({
-        sessionID: input.session.id,
-        occurrenceID: input.occurrenceID,
-      })
-    : []
-  const revealState = foldCapabilityRevealReceipts({
-    occurrenceID: input.occurrenceID,
-    parts: occurrenceRevealParts,
-    baseDefinition: searchBaseDefinition,
-  })
+  // Phase B: A receipt preserves the original request. Its active definition
+  // and cost come from the tool actually bound for this step.
+  const active = new Map<string, ActivatedCapability>()
+  for (const entry of currentReveals) {
+    if (active.size >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
+    const key = CapabilityRefCodec.encode(entry.requestedRef)
+    if (active.has(key)) continue
+    const definition = await mountRevealed(entry)
+    if (definition) active.set(key, activatedCapability(entry.requestedRef, entry.executableRef, definition))
+  }
+  const revealState = capabilityRevealState(receipts, searchBaseDefinition, active)
   turnCapabilityProjection = createTurnCapabilityProjection({
     occurrenceID: input.occurrenceID,
     harnessProjectionHash: executionHarnessProjection.projection_hash,
     catalogRevision: currentCatalog.snapshot.catalog_revision,
     state: revealState,
-    permanentRefs: [...permanentRefs, ...continuedRefs],
+    permanentRefs: [...mountedPermanent, ...continuedRefs],
   })
   surfaceState.capabilityProjection = turnCapabilityProjection
   surfaceState.routine = {
-    permanentRefs: permanentRefs.filter((ref) => Object.hasOwn(tools, ref.local_ref)),
+    catalog: initialLive.catalog,
+    permanentRefs: mountedPermanent,
     visibleToolIDs: visibleOccurrenceToolIDs.filter((name) => !excludedProfileTools.has(name)),
-  }
-
-  const activeRegistryIDs = revealState.definitions
-    .filter(
-      (activation) =>
-        activation.executable_ref.kind === "tool" &&
-        activation.executable_ref.owner_ref === "tool-registry" &&
-        !Object.hasOwn(tools, activation.provider_name),
-    )
-    .map((activation) => activation.executable_ref.local_ref)
-  const activeRegistryByID = new Map(
-    (
-      await ToolRegistry.exactRuntimeTools(
-        { modelID: input.model.api.id, providerID: input.model.providerID },
-        input.agent,
-        input.agentID,
-        input.config,
-        [...new Set(activeRegistryIDs)],
-        { artifactSnapshotSource },
-      )
-    ).map((item) => [item.id, item]),
-  )
-
-  for (const activation of revealState.definitions) {
-    await mountRevealed(activation.provider_name, activation.executable_ref, activeRegistryByID)
   }
 
   applyToolExecutionPolicy({
@@ -1751,10 +1707,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   }
 
   capabilityRevealOwner = createCapabilityRevealOwner({
-    projectID: Instance.project.id,
-    model: input.model,
     occurrenceID: input.occurrenceID,
-    baseDefinition: searchBaseDefinition,
+    initialState: revealState,
     loadLiveCatalog: async () => {
       const liveSource = input.resolveLiveGrants
         ? await input.resolveLiveGrants()

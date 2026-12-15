@@ -24,7 +24,7 @@ import {
   createCapabilityRevealOwner,
   exactLiveCapabilityDescriptor,
 } from "../../src/capability/reveal-owner"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, foldCapabilityRevealReceipts } from "../../src/capability/reveal-receipt"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, capabilityRevealState, foldCapabilityRevealReceipts } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const SHA_A = "a".repeat(64)
@@ -238,10 +238,8 @@ function revealOwner(input: {
     { catalogRevision: input.snapshot.catalog_revision },
   )
   return createCapabilityRevealOwner({
-    projectID: Instance.project.id,
-    model: {} as never,
     occurrenceID: input.occurrenceID,
-    baseDefinition: PERMANENT_BASE_DEFINITION,
+    initialState: capabilityRevealState([], PERMANENT_BASE_DEFINITION, new Map()),
     async loadLiveCatalog() {
       return { catalog, harness }
     },
@@ -515,10 +513,8 @@ describe("occurrence capability reveal owner", () => {
           { catalogRevision: snapshot.catalog_revision },
         )
         const owner = createCapabilityRevealOwner({
-          projectID: Instance.project.id,
-          model: {} as never,
           occurrenceID: userMessageID,
-          baseDefinition: PERMANENT_BASE_DEFINITION,
+          initialState: capabilityRevealState([], PERMANENT_BASE_DEFINITION, new Map()),
           async loadLiveCatalog() {
             return { catalog, harness }
           },

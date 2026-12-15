@@ -10,19 +10,55 @@ import { MessageStore } from "../../src/session/message-store"
 import type { SessionProcessor } from "../../src/session/processor"
 import { SessionRuntimeContractStore } from "../../src/session/runtime-contract"
 import type { SessionAgentRuntime } from "../../src/agent/session-agent-runtime"
-import { RuntimeCapabilityCatalog } from "../../src/tool/capability-runtime-catalog"
-import { ToolRegistry } from "../../src/tool/registry"
-import { CapabilityRules } from "../../src/capability/rules"
-import { visibleExecutionToolIDs } from "../../src/tool/execution-surface"
+import { routineSurfaceForResolvedTools } from "../../src/tool/surface-resolver"
 import type { ProviderToolNameOwner } from "../../src/tool/provider-name-authority"
 import { jsonSchema, tool, type Tool as AITool } from "ai"
-import { capabilityRevealOccurrenceParts, normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
-import {
-  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
-  capabilityRevealBaseDefinitions,
-  foldCapabilityRevealReceipts,
-} from "../../src/capability/reveal-receipt"
-import { routineToolRefs } from "../../src/capability/routine-tools"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
+
+export const missionRoutineNames = [
+  "apply_patch",
+  "bash",
+  "capability_search",
+  "code_intel",
+  "create_continuous_goal",
+  "edit",
+  "external_code_search",
+  "get_continuous_goal",
+  "glob",
+  "list",
+  "memory",
+  "mission_skill",
+  "mission_state",
+  "panel_block_mission",
+  "panel_cancel_task",
+  "panel_complete_mission",
+  "panel_create_task",
+  "panel_expert_squad_inspect",
+  "panel_extend_task_acceptance",
+  "panel_multica_catalog",
+  "panel_query_task",
+  "panel_query_task_artifacts",
+  "panel_read_task_artifact",
+  "panel_read_task_dispatch_evidence",
+  "panel_read_task_message",
+  "panel_respond_interaction",
+  "panel_resume_task",
+  "process",
+  "publish_interactive_artifact",
+  "question",
+  "read",
+  "run_script",
+  "schedule",
+  "scheduler_message",
+  "search_code",
+  "skill_market",
+  "todo",
+  "update_continuous_goal",
+  "wait",
+  "webfetch",
+  "websearch",
+  "write",
+].sort()
 
 export const workRoutineNames = [
   "capability_search",
@@ -50,18 +86,34 @@ export const workRoutineNames = [
   "skill",
 ]
 
-export async function bindTestCapabilityOccurrence(input: {
+export async function resolveTestCapabilityTools(input: {
   config: Config.Info
   model: Provider.Model
   session: Session.Info
   assistant: Message.Assistant
+  processor: SessionProcessor.Info
   agent: SessionAgentRuntime
   agentID: string
   messages: Message.WithParts[]
-  includeMcpTools?: boolean
+  activeLocalRefs?: readonly string[]
   tools?: Record<string, boolean>
+  includeMcpTools?: boolean
+  extra?: Record<string, unknown>
+  reservedProviderToolNames?: readonly { name: string; owner: ProviderToolNameOwner }[]
   reservedProviderTools?: readonly { name: string; owner: ProviderToolNameOwner; tool: AITool }[]
 }) {
+  const reservedProviderTools =
+    input.reservedProviderTools ??
+    (input.reservedProviderToolNames ?? []).map((reservation) => ({
+      ...reservation,
+      tool: tool({
+        description: `Reserved Provider Tool ${reservation.name}.`,
+        inputSchema: jsonSchema({ type: "object", additionalProperties: false }),
+        async execute() {
+          return { output: "reserved", title: reservation.name, metadata: {} }
+        },
+      }),
+    }))
   const parent = await MessageStore.get({ sessionID: input.session.id, messageID: input.assistant.parentID })
   if (!parent.parts.some((part) => part.type === "text")) {
     await Session.updatePart({
@@ -82,94 +134,7 @@ export async function bindTestCapabilityOccurrence(input: {
     config: input.config,
     includeMcpTools: input.includeMcpTools,
   })
-  const executableRefs = harnessGrantedRefs(grants, "execute")
-  const registryIDs = executableRefs
-    .filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry")
-    .map((ref) => ref.local_ref)
-  const projectableRegistryIDs = await ToolRegistry.projectableRuntimeToolIDs(
-    { providerID: input.model.providerID, modelID: input.model.api.id },
-    input.agent,
-    input.config,
-    registryIDs,
-  )
-  const permission = CapabilityRules.merge(input.agent.permission, input.session.permission)
-  const executionToolIDs = visibleExecutionToolIDs({
-    toolIDs: [
-      ...projectableRegistryIDs,
-      ...executableRefs
-        .filter((ref) => ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry"))
-        .map((ref) => ref.local_ref),
-    ],
-    permission,
-    switches: input.tools,
-  })
-  const occurrenceAssistant = {
-    ...input.assistant,
-    acceptedInputMessageIDs: [input.assistant.parentID],
-  }
-  await Session.beginAssistantReply(occurrenceAssistant)
-  const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
-    config: input.config,
-    sessionID: input.session.id,
-    agentID: input.agentID,
-    executionToolIDs,
-    harnessGrants: grants,
-    permission,
-    toolSwitches: input.tools,
-  })
-  const permanentRefs = routineToolRefs({
-    harness: grants,
-    visibleToolIDs: executionToolIDs,
-  })
-  const harnessProjection = bindHarnessProjection(grants, {
-    catalogRevision: liveCatalog.snapshot.catalog_revision,
-  })
-  return {
-    grants,
-    liveCatalog,
-    permanentRefs,
-    harnessProjection,
-    ref(localRef: string): CapabilityRef {
-      const matches = harnessGrantedRefs(grants, "execute").filter(
-        (ref) => ref.kind !== "capability_set" && ref.local_ref === localRef,
-      )
-      if (matches.length !== 1) {
-        throw new Error(`Test Harness grants ${matches.length} exact refs for ${JSON.stringify(localRef)}.`)
-      }
-      return matches[0]!
-    },
-  }
-}
-
-export async function resolveTestCapabilityTools(input: {
-  config: Config.Info
-  model: Provider.Model
-  session: Session.Info
-  assistant: Message.Assistant
-  processor: SessionProcessor.Info
-  agent: SessionAgentRuntime
-  agentID: string
-  messages: Message.WithParts[]
-  activeLocalRefs?: readonly string[]
-  tools?: Record<string, boolean>
-  includeMcpTools?: boolean
-  extra?: Record<string, unknown>
-  reservedProviderToolNames?: readonly { name: string; owner: ProviderToolNameOwner }[]
-  reservedProviderTools?: readonly { name: string; owner: ProviderToolNameOwner; tool: AITool }[]
-}): Promise<{ tools: Record<string, AITool>; occurrence: Awaited<ReturnType<typeof bindTestCapabilityOccurrence>> }> {
-  const reservedProviderTools =
-    input.reservedProviderTools ??
-    (input.reservedProviderToolNames ?? []).map((reservation) => ({
-      ...reservation,
-      tool: tool({
-        description: `Reserved Provider Tool ${reservation.name}.`,
-        inputSchema: jsonSchema({ type: "object", additionalProperties: false }),
-        async execute() {
-          return { output: "reserved", title: reservation.name, metadata: {} }
-        },
-      }),
-    }))
-  const occurrence = await bindTestCapabilityOccurrence({ ...input, reservedProviderTools })
+  await Session.beginAssistantReply({ ...input.assistant, acceptedInputMessageIDs: [input.assistant.parentID] })
   const resolve = () =>
     SessionLoop.resolveTools({
       agent: input.agent,
@@ -182,38 +147,31 @@ export async function resolveTestCapabilityTools(input: {
       tools: input.tools,
       includeMcpTools: input.includeMcpTools,
       extra: input.extra,
-      harnessGrants: occurrence.grants,
-      liveCatalog: occurrence.liveCatalog,
+      harnessGrants: grants,
       occurrenceID: input.assistant.parentID,
       reservedProviderTools,
     })
   let tools = await resolve()
-  const searchTool = tools.capability_search
-  if (!searchTool) throw new Error("Test occurrence has no capability_search Tool.")
-  const permanentNameSet = new Set([
-    "capability_search",
-    ...occurrence.permanentRefs.map((ref) => ref.local_ref),
-  ])
-  const baseProviderNames = Object.keys(tools).filter(
-    (name) =>
-      permanentNameSet.has(name) && !reservedProviderTools.some((reservation) => reservation.name === name),
-  )
-  const baseDefinition = capabilityRevealBaseDefinitions([
-    ...baseProviderNames.map((name) => normalizedProviderToolDefinition(name, tools[name]!)),
-    ...reservedProviderTools.map((reservation) => normalizedProviderToolDefinition(reservation.name, reservation.tool)),
-  ])
-  const prior = foldCapabilityRevealReceipts({
-    occurrenceID: input.assistant.parentID,
-    parts: await capabilityRevealOccurrenceParts({
-      sessionID: input.session.id,
-      occurrenceID: input.assistant.parentID,
-    }),
-    baseDefinition,
-  })
+  const { catalog: liveCatalog } = routineSurfaceForResolvedTools(tools)
+  const occurrence = {
+    grants,
+    liveCatalog,
+    harnessProjection: bindHarnessProjection(grants, { catalogRevision: liveCatalog.snapshot.catalog_revision }),
+    ref(localRef: string): CapabilityRef {
+      const matches = harnessGrantedRefs(grants, "execute").filter(
+        (ref) => ref.kind !== "capability_set" && ref.local_ref === localRef,
+      )
+      if (matches.length !== 1) {
+        throw new Error(`Test Harness grants ${matches.length} exact refs for ${JSON.stringify(localRef)}.`)
+      }
+      return matches[0]!
+    },
+  }
+  const projection = SessionLoop.capabilityProjectionForResolvedTools(tools)!
+  const active = new Set(projection.active_refs.map(CapabilityRefCodec.encode))
   const activeRefs = [...new Set(input.activeLocalRefs ?? [])]
-    .filter((localRef) => !baseProviderNames.includes(localRef))
     .map((localRef) => occurrence.ref(localRef))
-    .filter((ref) => !prior.active.has(CapabilityRefCodec.encode(ref)))
+    .filter((ref) => !active.has(CapabilityRefCodec.encode(ref)))
   for (let offset = 0; offset < activeRefs.length; offset += CAPABILITY_SEARCH_MAX_ITEMS) {
     const exactRefs = activeRefs.slice(offset, offset + CAPABILITY_SEARCH_MAX_ITEMS)
     const search = tools.capability_search

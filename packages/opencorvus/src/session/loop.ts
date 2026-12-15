@@ -75,7 +75,6 @@ import {
 } from "./runtime-contract-validation"
 import { CapabilityRules } from "@/capability/rules"
 import type { HarnessGrantSet } from "@/capability/harness-projection"
-import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { deferredRoutineToolNames, routineToolPrompt } from "@/capability/routine-tools"
 import {
   bindReservedProviderTool,
@@ -2375,7 +2374,6 @@ export namespace SessionLoop {
     messages: Message.WithParts[]
     config: Config.Info
     harnessGrants: HarnessGrantSet
-    liveCatalog?: LiveCapabilityCatalog
     occurrenceID: string
     reservedProviderTools?: readonly {
       name: string

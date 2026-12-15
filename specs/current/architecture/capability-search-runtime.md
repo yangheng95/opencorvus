@@ -19,7 +19,11 @@ universal executable interface.
    per-turn `capability-catalog.json` disk attachment writes, zero user
    `TextPart.metadata` binding mutations, and zero `StaleCatalogOccurrenceError`
    lockouts when configuration, Skills, or MCP servers are edited or hot-reloaded.
-   `HarnessProjection` binds the live `catalog_revision` in memory.
+   Only executable `tool` and `mcp_tool` references contribute tool names
+   to the catalog context. Skill and server grants keep their own identities.
+   `HarnessProjection` binds the live `catalog_revision` in memory. The
+   resolver exposes that step's catalog alongside its routine tools so
+   permission checks and test callers inspect the same projection.
 4. Revision zero exposes authorized routine tools directly, including the
    production `skill` loader whenever granted to that Conversation or Task
    identity. A name in the input and a prior search are not prerequisites. The
@@ -94,11 +98,12 @@ universal executable interface.
    only items in `enabled` are authorized. `settings()`, `resolveSkillSurface()`,
    and `harnessGrants()` share one single-source resolver, and single-item
    updates touch only the targeted domain.
-5. A completed search ToolPart carries an append-only monotonic reveal receipt
-   (`schema_version: 3`). Extensions activated during an occurrence are
-   strictly appended in activation order after the permanent base tools and are
-   never deactivated or reordered mid-occurrence, preserving the Provider
-   `tools` KV Cache prefix across steps.
+5. A completed search ToolPart carries an append-only reveal receipt
+   (`schema_version: 3`). Each step checks the exact requested and executable
+   identities against the current catalog, grants, permissions and switches.
+   Successfully bound extensions follow the permanent tools in activation
+   order. Stable access preserves the Provider tool prefix. Restoring access
+   restores an eligible tool at its original position within the allowance.
 6. The specialized Tool/MCP/Skill owner and the existing permission authority
    still validate and execute each concrete call. Search is neither approval
    nor execution.
@@ -250,9 +255,11 @@ query.
 The monotonic reveal receipt (`schema_version: 3`) records occurrence/search
 identity, prior and new revision, result refs, activated extension definitions
 in activation order, active refs, and active Provider payload digest/size. Its
-reducer requires a continuous revision chain and preserves monotonic append
-order so previously revealed tools stay at stable prefix positions in the
-Provider `tools` array. Valid receipts remain ordinary visible Tool results.
+reducer validates the full revision chain. The current step measures the
+definitions it successfully binds. Search preparation and transactional
+revision checks use those bindings and account for later receipts in order.
+Replaying an identical completed call returns its original result. A new call
+reports the active references and costs under current access.
 Session forks and full rollout imports rebind each search receipt to the
 copied user occurrence. They preserve the call identity and activation order.
 History reads verify both the owning occurrence and the search call. The
@@ -384,15 +391,16 @@ enforces the identical rule.
   neither. Per-file model operations, a second bundle, a Session cache, and a
   database mirror are not current authorities.
 - The Provider base is derived live per step in deterministic order, with
-  capabilities revealed in earlier turns of the current post-compaction Session
-  epoch monotonically carried forward in their original activation order (subject
+  capabilities from earlier inputs of the same Session and role carried
+  forward across compaction checkpoints in activation order (subject
   to live Harness grants, permissions, profile exclusions, and per-message
   switches and the session allowance). History retains candidate executable
   identities in activation order. Only live definitions that fit are mounted and
   charged. An unavailable or oversized leaf leaves the remaining capacity for
   subsequent candidates. Newly activated extensions append after these tools so
   Byte-0 tool prefixes remain cache-stable across turns and steps without
-  re-searching. Compaction checkpoints naturally reset the active reveal epoch.
+  re-searching. Compaction can shorten the model context while the durable
+  search receipts remain available to the resolver.
   Re-searching an already-active base or carried-forward capability with an
   identical executable ref and normalized definition digest is idempotent.
 - Role grants describe eligible tools. The registry applies the current browser

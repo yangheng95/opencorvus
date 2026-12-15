@@ -15,54 +15,10 @@ import { SessionProcessor } from "../../src/session/processor"
 import { Config } from "../../src/config/config"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { missionRoutineNames, resolveTestCapabilityTools } from "../fixture/capability-occurrence"
 import { MissionStateTool } from "../../src/tool/mission-state"
 import { Tool } from "../../src/tool/tool"
 import { ToolRegistry } from "../../src/tool/registry"
-
-const missionRoutineNames = [
-  "apply_patch",
-  "bash",
-  "capability_search",
-  "code_intel",
-  "create_continuous_goal",
-  "edit",
-  "external_code_search",
-  "get_continuous_goal",
-  "glob",
-  "memory",
-  "mission_skill",
-  "mission_state",
-  "panel_block_mission",
-  "panel_cancel_task",
-  "panel_complete_mission",
-  "panel_create_task",
-  "panel_expert_squad_inspect",
-  "panel_extend_task_acceptance",
-  "panel_multica_catalog",
-  "panel_query_task",
-  "panel_query_task_artifacts",
-  "panel_read_task_artifact",
-  "panel_read_task_dispatch_evidence",
-  "panel_read_task_message",
-  "panel_respond_interaction",
-  "panel_resume_task",
-  "process",
-  "publish_interactive_artifact",
-  "question",
-  "read",
-  "run_script",
-  "schedule",
-  "scheduler_message",
-  "search_code",
-  "skill_market",
-  "todo",
-  "update_continuous_goal",
-  "wait",
-  "webfetch",
-  "websearch",
-  "write",
-].sort()
 
 const model = {
   id: "native-mission-transport-model",
