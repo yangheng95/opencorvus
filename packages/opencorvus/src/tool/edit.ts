@@ -1,14 +1,13 @@
 import z from "zod"
 import * as path from "path"
 import { Tool } from "./tool"
-import { createTwoFilesPatch, diffLines } from "diff"
+import { toolFileDiff } from "./text-change"
 import DESCRIPTION from "./edit.txt"
 import { File } from "../file"
 import { FileWatcher } from "../file/watcher"
 import { Bus } from "../bus"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
-import { Snapshot } from "@/snapshot"
 import { replaceExact } from "@/util/replace-exact"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
@@ -18,8 +17,6 @@ import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
-
-export const MAX_EDIT_INLINE_DIFF_CHARS = 256 * 1024
 
 function normalizeLineEndings(text: string): string {
   return text.replaceAll("\r\n", "\n")
@@ -106,7 +103,6 @@ export const EditTool = Tool.define("edit", {
     const scope = await writeScope(ctx)
     await scope.checkWrite(filePath)
 
-    let diff = ""
     let contentOld = ""
     let contentNew = ""
     let formatting = ""
@@ -227,30 +223,7 @@ export const EditTool = Tool.define("edit", {
       config: scope.config.lsp,
     }).catch(() => "")
 
-    const computeInlineDiff = contentOld.length + contentNew.length <= MAX_EDIT_INLINE_DIFF_CHARS
-    const filediff: Snapshot.FileDiff = {
-      file: filePath,
-      before: computeInlineDiff ? contentOld : "",
-      after: computeInlineDiff ? contentNew : "",
-      status,
-      additions: 0,
-      deletions: 0,
-    }
-    if (computeInlineDiff) {
-      const normalizedOld = normalizeLineEndings(contentOld)
-      const normalizedNew = normalizeLineEndings(contentNew)
-      diff = trimDiff(createTwoFilesPatch(filePath, filePath, normalizedOld, normalizedNew))
-      for (const change of diffLines(normalizedOld, normalizedNew)) {
-        if (change.added) filediff.additions += change.count || 0
-        if (change.removed) filediff.deletions += change.count || 0
-      }
-    } else {
-      const oldLines = contentOld ? contentOld.split("\n").length : 0
-      const newLines = contentNew ? contentNew.split("\n").length : 0
-      filediff.additions = Math.max(0, newLines - oldLines)
-      filediff.deletions = Math.max(0, oldLines - newLines)
-      diff = `[Inline diff omitted for large file (${contentOld.length} -> ${contentNew.length} chars)]`
-    }
+    const { diff, filediff } = toolFileDiff(filePath, contentOld, contentNew, status)
 
     ctx.metadata({
       metadata: {
@@ -300,40 +273,4 @@ export function boundedEditDiffSnippet(diff: string, maxLines = 40, maxChars = 4
     selected.push(`... (${remaining} more diff line${remaining === 1 ? "" : "s"} truncated)`)
   }
   return selected.join("\n")
-}
-
-export function trimDiff(diff: string): string {
-  const lines = diff.split("\n")
-  const contentLines = lines.filter(
-    (line) =>
-      (line.startsWith("+") || line.startsWith("-") || line.startsWith(" ")) &&
-      !line.startsWith("---") &&
-      !line.startsWith("+++"),
-  )
-
-  if (contentLines.length === 0) return diff
-
-  let min = Infinity
-  for (const line of contentLines) {
-    const content = line.slice(1)
-    if (content.trim().length > 0) {
-      const match = content.match(/^(\s*)/)
-      if (match) min = Math.min(min, match[1].length)
-    }
-  }
-  if (min === Infinity || min === 0) return diff
-  const trimmedLines = lines.map((line) => {
-    if (
-      (line.startsWith("+") || line.startsWith("-") || line.startsWith(" ")) &&
-      !line.startsWith("---") &&
-      !line.startsWith("+++")
-    ) {
-      const prefix = line[0]
-      const content = line.slice(1)
-      return prefix + content.slice(min)
-    }
-    return line
-  })
-
-  return trimmedLines.join("\n")
 }

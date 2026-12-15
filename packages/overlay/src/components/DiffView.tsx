@@ -3,7 +3,7 @@
 // ChangesPanel so both the inline file list and the workspace diff preview
 // render the same visuals from a single source.
 
-import { diffLines } from "diff"
+import { diffChars, diffLines } from "diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
 import { localeTag, t, tc } from "../utils/i18n"
@@ -12,7 +12,7 @@ import { openAttachmentPreview } from "../services/attachment-preview"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { compareLineEndings, splitComparisonLines } from "../utils/text-comparison"
-import type { ConversationDeferredToolState } from "@opencorvus-ai/transport-protocol"
+import type { ConversationDeferredToolState, ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
 import { storedFilePresentation } from "./FilePart"
@@ -39,6 +39,7 @@ export type FileChangeReceipt =
   | { sessionID: string; fileIndex: number }
 
 export type FileChangeIncompleteReason =
+  | "excerpt"
   | "missing_endpoints"
   | "saved_session_flags_missing"
   | "path_only"
@@ -75,6 +76,7 @@ export interface FileChange {
   afterObject?: { oid: string; bytes: number } | null
   /** Exact immutable bytes recorded by a single attachment-backed creation. */
   afterAttachment?: StoredAttachmentReference
+  excerpt?: ToolTextExcerpt
 }
 
 interface DiffLine {
@@ -237,7 +239,11 @@ export function DiffView(props: DiffViewProps) {
     <Show
       when={text()}
       fallback={
-        <Show when={recordedFile()} fallback={<div class="diff-empty"><p class="empty-hint">{emptyMessage()}</p></div>}>
+        <Show when={recordedFile()} fallback={
+          <Show when={props.item.excerpt} fallback={<div class="diff-empty"><p class="empty-hint">{emptyMessage()}</p></div>}>
+            {(excerpt) => <TextChangeExcerpt value={excerpt()} />}
+          </Show>
+        }>
           {(file) => <RecordedFileVersion file={file()} />}
         </Show>
       }
@@ -249,6 +255,48 @@ export function DiffView(props: DiffViewProps) {
         </div>
       )}
     </Show>
+  )
+}
+
+function TextChangeExcerpt(props: { value: ToolTextExcerpt }) {
+  const number = (value: number) => value.toLocaleString(localeTag())
+  // Emphasis applies to the visible samples only, never to the reported line counts.
+  const highlights = createMemo(() => {
+    const { before, after } = props.value
+    if (before && after) return diffChars(before, after, { maxEditLength: 128 })
+  })
+  const endings = createMemo(() => compareLineEndings(props.value.before, props.value.after))
+  return (
+    <section class="diff-excerpt">
+      <Show when={props.value.before || props.value.after} fallback={
+        <p class="empty-hint">{t("diff.empty_unchanged")}</p>
+      }>
+        <strong>{t("diff.excerpt_title", { line: number(props.value.firstLine) })}</strong>
+        <span>{t("diff.excerpt_totals", {
+          before: number(props.value.beforeLines), after: number(props.value.afterLines),
+        })}</span>
+        <For each={endings()}>{range =>
+          <span>
+            {number(props.value.firstLine + range.firstLine - 1)}
+            {range.lastLine !== range.firstLine && "–" + number(props.value.firstLine + range.lastLine - 1)}
+            {" · "}{t(lineEndingLabels[range.before ?? "none"])} → {t(lineEndingLabels[range.after ?? "none"])}
+          </span>
+        }</For>
+        <For each={["before", "after"] as const}>{side =>
+          <Show when={props.value[side]}>{sample =>
+            <div data-side={side}>
+              <strong>{t(side === "before" ? "artifact.diff.original" : "artifact.diff.modified")}</strong>
+              <pre>
+                <For each={highlights()} fallback={sample()}>{part => {
+                  if (side === "before" ? part.added : part.removed) return null
+                  return part.added || part.removed ? <mark>{part.value}</mark> : part.value
+                }}</For>
+              </pre>
+            </div>
+          }</Show>
+        }</For>
+      </Show>
+    </section>
   )
 }
 

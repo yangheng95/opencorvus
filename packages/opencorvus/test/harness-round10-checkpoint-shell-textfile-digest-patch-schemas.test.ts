@@ -12,7 +12,8 @@ import { PersistentShellRegistry, type PersistentShellSpawnInput } from "@/shell
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { readTextFilePage, readTextFilePageContent } from "@/tool/text-file"
 import { canonicalDigestSource, canonicalWireSha256 } from "@/util/canonical-digest"
-import { ApplyPatchTool, MAX_PATCH_INLINE_DIFF_CHARS } from "@/tool/apply_patch"
+import { ApplyPatchTool } from "@/tool/apply_patch"
+import { MAX_INLINE_DIFF_CHARS } from "@/tool/text-change"
 import { WriteTool } from "@/tool/write"
 import { WebFetchTool } from "@/tool/webfetch"
 import { TodoTool } from "@/tool/todo"
@@ -344,7 +345,8 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
   test("R10-6 & R10-7: ApplyPatchTool bounds large inline diffs/metadata and slimmed tool descriptions retain core contracts", async () => {
     await using project = await memoryProject("round10-patch-bounds-and-schemas")
     const largeFile = path.join(project.path, "large.txt")
-    const initialBody = `${"0123456789abcdef\n".repeat(Math.ceil((MAX_PATCH_INLINE_DIFF_CHARS + 2048) / 17))}TAIL_LINE\n`
+    const prefixLines = Math.ceil((MAX_INLINE_DIFF_CHARS + 2048) / 17)
+    const initialBody = `${"0123456789abcdef\n".repeat(prefixLines)}TAIL_LINE\n`
     await fs.writeFile(largeFile, initialBody, "utf8")
 
     await Instance.provide({
@@ -367,8 +369,10 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
         expect(await fs.readFile(largeFile, "utf8")).toContain("TAIL_LINE_UPDATED")
         expect(res.metadata.files).toHaveLength(1)
         expect(res.metadata.files[0]!.diff).toContain("Inline diff omitted for large file")
-        expect(res.metadata.files[0]!.before).toBe("")
-        expect(res.metadata.files[0]!.after).toBe("")
+        expect(res.metadata.files[0]).toMatchObject({
+          additions: 1, deletions: 1,
+          excerpt: { firstLine: prefixLines + 1, before: "TAIL_LINE\n", after: "TAIL_LINE_UPDATED\n" },
+        })
 
         const checkpoints = await FileCheckpoints.list(session.id)
         expect(checkpoints.length).toBeGreaterThanOrEqual(1)

@@ -8,7 +8,8 @@ import { Identifier } from "@/id/id"
 import { contentRevision, createContentRevisionHasher, FileWriteConflictError } from "@/file/content-revision"
 import { FileTime } from "@/file/time"
 import { ReadTool } from "@/tool/read"
-import { EditTool, MAX_EDIT_INLINE_DIFF_CHARS } from "@/tool/edit"
+import { EditTool } from "@/tool/edit"
+import { MAX_INLINE_DIFF_CHARS } from "@/tool/text-change"
 import { ShellOutputAccumulator } from "@/shell/output"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "@/tool/live-metadata-sink"
 import { Format } from "@/format"
@@ -88,11 +89,12 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
     })
   }, 20_000)
 
-  test("R11-2: EditTool omits heavy inline Myers diff and persists empty before/after above MAX_EDIT_INLINE_DIFF_CHARS while preserving exact file mutation", async () => {
+  test("R11-2: EditTool records the changed line and exact counts within a large file", async () => {
     await using project = await memoryProject("round11-edit-large-diff-cap")
     const largeFile = path.join(project.path, "huge.ts")
     const smallFile = path.join(project.path, "small.ts")
-    const largeContent = `${"export const line = '0123456789abcdef'\n".repeat(Math.ceil((MAX_EDIT_INLINE_DIFF_CHARS + 2048) / 39))}export const marker = 1\n`
+    const prefixLines = Math.ceil((MAX_INLINE_DIFF_CHARS + 2048) / 39)
+    const largeContent = `${"export const line = '0123456789abcdef'\n".repeat(prefixLines)}export const marker = 1\n`
     await fs.writeFile(largeFile, largeContent, "utf8")
     await fs.writeFile(smallFile, "export const small = 1\n", "utf8")
 
@@ -111,8 +113,10 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
         )
         expect(await fs.readFile(largeFile, "utf8")).toContain("export const marker = 2")
         expect(largeRes.metadata.diff).toContain("Inline diff omitted for large file")
-        expect(largeRes.metadata.filediff.before).toBe("")
-        expect(largeRes.metadata.filediff.after).toBe("")
+        expect(largeRes.metadata.filediff).toMatchObject({
+          additions: 1, deletions: 1,
+          excerpt: { firstLine: prefixLines + 1, before: "export const marker = 1\n", after: "export const marker = 2\n" },
+        })
 
         const smallRes = await editor.execute(
           { filePath: smallFile, oldString: "small = 1", newString: "small = 2" },

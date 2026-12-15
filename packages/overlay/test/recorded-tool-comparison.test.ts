@@ -360,6 +360,33 @@ test("a script change set too large for a path list resolves all ordered origina
   ])
 })
 
+test("large tool changes preserve the recorded line and keep partial comparisons separate", () => {
+  const excerpt = { firstLine: 86, beforeLines: 4510, afterLines: 4510, before: "原图核对\n", after: "原件比对\n" }
+  const row = { filePath: directory + "/index.html", type: "update", additions: 1, deletions: 1, excerpt }
+  const current = { ...part, tool: "run_script", state: { status: "completed", metadata: { files: [row] } } }
+  const [change] = toolFileChangesFromState(current.state, directory, receipt)
+  expect(change).toMatchObject({
+    file: "index.html", isText: true, additions: 1, deletions: 1, excerpt, evidence: { kind: "complete" },
+  })
+  const [group] = reduceToolFileChangeGroups([
+    { part: current, agentID: "coding" },
+    { part: { ...current, id: "prt_second" }, agentID: "coding" },
+  ], [], directory)
+  expect(group.changes[0].evidence).toMatchObject({ kind: "incomplete", reason: "excerpt" })
+})
+
+test("ambiguous empty endpoints report missing evidence and unknown statistics", () => {
+  const state = { status: "completed", metadata: { files: [
+    { filePath: "first.txt", type: "add", before: "", after: "", additions: 4511, deletions: 0 },
+    { filePath: "second.txt", type: "update", before: "", after: "", additions: 0, deletions: 0 },
+  ] } }
+  const changes = toolFileChangesFromState(state, directory, receipt)
+  expect(changes.map(item => item.file)).toEqual(["first.txt", "second.txt"])
+  for (const change of changes) expect(change).toMatchObject({
+    additions: null, deletions: null, evidence: { kind: "incomplete", reason: "missing_endpoints" },
+  })
+})
+
 test("a completed attachment creation projects its exact recorded source and destination filename", async () => {
   globalThis.fetch = Object.assign(async () => Response.json({ ...part, tool: "write", state: attachmentState }), originalFetch)
   const result = await readRecordedToolComparison({ ...receipt, fileIndex: 0 })

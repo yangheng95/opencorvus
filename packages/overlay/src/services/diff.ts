@@ -303,7 +303,7 @@ export async function resolveDiff(
   const matches = group?.changes.filter((change) => change.file === target.filePath) ?? []
   if (matches.length > 1) throw new DiffSelectionError("ambiguous_path")
   const change = matches[0] ?? null
-  if (!change || change.evidence.kind === "incomplete" || hasDiffBody(change) || change.afterAttachment) return change
+  if (!change || change.evidence.kind === "incomplete" || hasDiffBody(change) || change.afterAttachment || change.excerpt) return change
   if (group?.observationKind === "tool_interval" && change.evidence.receipts.length === 1) {
     const receipt = change.evidence.receipts[0]
     if ("partID" in receipt && receipt.directory && receipt.deferredState) {

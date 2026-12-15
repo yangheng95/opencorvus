@@ -22,7 +22,8 @@ import { SearchCodeTool } from "@/tool/grep"
 import { ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { executeWebFetch } from "@/tool/webfetch"
-import { MAX_WRITE_INLINE_DIFF_CHARS, WriteTool } from "@/tool/write"
+import { WriteTool } from "@/tool/write"
+import { MAX_INLINE_DIFF_CHARS } from "@/tool/text-change"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function toolContext(sessionID: string, tools: string[]): Tool.Context {
@@ -172,10 +173,13 @@ describe("Harness Round 5: SearchCode Native Type, Glob True-Newest, Write Rollb
         expect(await fs.readFile(nonUtf8Path)).toEqual(originalNonUtf8)
 
         // 3. Large file write omits heavy inline Myers diff while writing exact bytes.
-        const largeText = "0123456789abcdef\n".repeat(Math.ceil((MAX_WRITE_INLINE_DIFF_CHARS + 1024) / 17))
+        const largeText = "0123456789abcdef\n".repeat(Math.ceil((MAX_INLINE_DIFF_CHARS + 1024) / 17))
         const largeResult = await writer.execute({ filePath: largePath, content: largeText }, ctx)
         expect(await fs.readFile(largePath, "utf8")).toBe(largeText)
         expect(largeResult.metadata.diff).toContain("Inline diff omitted for large file")
+        expect(largeResult.metadata.filediff).toMatchObject({
+          additions: largeText.length / 17, deletions: 0, excerpt: { firstLine: 1, beforeLines: 0 },
+        })
       },
     })
   }, 20_000)

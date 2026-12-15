@@ -1762,7 +1762,7 @@
   "diff.source.immutable_build_interval": "构建比较",
   "diff.source.path_coverage": "受影响的路径",
   "diff.counts_unavailable": "行数未知",
-  "diff.total_counts_unavailable": "总行数不可用",
+  "diff.total_counts_unavailable": "增删合计未知",
   "diff.lines_added": {
     "one": "新增 {{count}} 行",
     "other": "新增 {{count}} 行"
@@ -1773,6 +1773,9 @@
   },
   "diff.counts_unavailable_detail": "此项比较的行数无法确定。打开文件查看已记录的修改。",
   "diff.incomplete.missing_endpoints": "此项修改缺少修改前或修改后的内容。",
+  "diff.incomplete.excerpt": "大文件仅保存变更片段，无法合并对比。",
+  "diff.excerpt_title": "首处变更片段 · 第 {{line}} 行",
+  "diff.excerpt_totals": "文件总行数 {{before}} → {{after}}",
   "diff.incomplete.saved_session_flags_missing": "已保存的修改信息不足，无法提供可靠的文本预览。",
   "diff.incomplete.path_only": "仅记录了受影响的路径。请查看原始工具结果了解详情。",
   "diff.incomplete.deferred": "展开原始工具结果以加载已记录的修改。",
@@ -1814,7 +1817,7 @@
   "diff.select_version": "比较版本",
   "diff.original_changes": "逐次修改",
   "diff.original_change": "第 {{index}} / {{count}} 次修改 · 逐行改动",
-  "diff.original_changes_hint": "缺少完整的合并对比。可在上方阅读当前文件，或展开下方每次修改；行数仅代表该次改动。",
+  "diff.original_changes_hint": "展开各次修改查看对应的增删行数。",
   "diff.open_current_file_hint": "在文件工作台阅读、编辑或下载磁盘上的当前文件；原变更比较保留在此处。",
   "diff.open_current_file_failed": "无法打开当前文件。",
   "diff.show_unchanged": {
@@ -1941,7 +1944,7 @@
     "one": "{{count}} 次修改",
     "other": "{{count}} 次修改"
   },
-  "files.total_counts_unavailable": "无法计算总行数，请查看各条修改记录；同一文件的多次修改不能直接相加。",
+  "files.total_counts_unavailable": "无法合计增删行数，请分别查看各次修改。同一文件的多次修改可能涉及相同的行。",
   "files.recorded_changes_hint": "点击记录查看当时的修改详情。",
   "files.loaded_changes_hint": "当前显示已加载的修改记录。较早消息中可能还有修改，可向上滚动对话继续加载。",
   "files.recorded_comparison_hint": "这里显示已记录的修改；“{{action}}”打开磁盘上的当前内容。",

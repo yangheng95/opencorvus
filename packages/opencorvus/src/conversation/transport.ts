@@ -7,6 +7,7 @@ import {
   attachmentNameFromUrl,
   conversationAttachmentWriteChange,
   conversationToolIdentity,
+  toolTextEvidence,
   mcpToolResultMetadata,
   type ConversationToolFileChange,
 } from "@opencorvus-ai/transport-protocol"
@@ -102,9 +103,6 @@ function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange
     if (
       typeof filePath !== "string" ||
       !filePath.trim() ||
-      typeof row.before !== "string" ||
-      typeof row.after !== "string" ||
-      ![row.additions, row.deletions].every((count) => Number.isSafeInteger(count) && Number(count) >= 0) ||
       (row.movePath !== undefined && (typeof row.movePath !== "string" || !row.movePath.trim()))
     )
       return undefined
@@ -119,13 +117,16 @@ function observedFileChanges(part: Message.ToolPart): ConversationToolFileChange
           : row.type === "update" || row.type === "move"
             ? ("modified" as const)
             : undefined
+    const exact = toolTextEvidence(row) &&
+      [row.additions, row.deletions].every(count => Number.isSafeInteger(count) && Number(count) >= 0)
     changes.push({
       fileIndex,
       filePath,
       ...(typeof row.movePath === "string" ? { movePath: row.movePath } : {}),
       ...(status ? { status } : {}),
-      additions: Number(row.additions),
-      deletions: Number(row.deletions),
+      ...(exact
+        ? { additions: Number(row.additions), deletions: Number(row.deletions) }
+        : { isText: true as const, additions: null, deletions: null }),
     })
   }
   return changes

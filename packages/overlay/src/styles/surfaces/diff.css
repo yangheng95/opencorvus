@@ -208,6 +208,52 @@
   padding: var(--ui-panel-padding-x);
 }
 
+.diff-excerpt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-panel-padding-x);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
+.diff-excerpt > strong {
+  color: var(--text-strong);
+}
+
+.diff-excerpt [data-side] {
+  padding: var(--ui-gap-sm);
+  background: var(--surface-inset);
+  border-radius: var(--oc-radius-medium);
+}
+
+.diff-excerpt [data-side="before"] {
+  --excerpt-accent: var(--diff-del-fg);
+}
+
+.diff-excerpt [data-side="after"] {
+  --excerpt-accent: var(--diff-add-fg);
+}
+
+.diff-excerpt [data-side] strong {
+  color: var(--excerpt-accent);
+}
+
+.diff-excerpt mark {
+  background: color-mix(in srgb, var(--excerpt-accent) 28%, transparent);
+  color: var(--text-strong);
+  font-weight: var(--ui-font-weight-strong);
+  text-decoration: underline var(--excerpt-accent);
+}
+
+.diff-excerpt pre {
+  margin: var(--ui-gap-xs) 0 0;
+  font-family: var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
 .diff-recorded-file {
   display: flex;
   flex-direction: column;

@@ -318,6 +318,10 @@ export function reduceToolFileChangeGroups(
           reason = "deferred"
           break
         }
+        if (previous.change.excerpt || next.change.excerpt) {
+          reason = "excerpt"
+          break
+        }
         const initialCreation = index === 1 && isFileCreation(previous.part, previous.change)
         if (
           previous.change.previousPath !== undefined || next.change.previousPath !== undefined ||

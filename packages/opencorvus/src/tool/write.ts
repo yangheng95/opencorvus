@@ -1,35 +1,22 @@
 import z from "zod"
 import * as path from "path"
 import { Tool } from "./tool"
-import { createTwoFilesPatch, diffLines } from "diff"
 import DESCRIPTION from "./write.txt"
 import { Bus } from "../bus"
 import { File } from "../file"
 import { FileWatcher } from "../file/watcher"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
-import { trimDiff } from "./edit"
+import { toolFileDiff } from "./text-change"
 import { assertExternalDirectory, writeScope } from "./external-directory"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { AttachmentStore } from "../storage/attachment-store"
-import type { FileDiff } from "../snapshot/types"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
-
-export const MAX_WRITE_INLINE_DIFF_CHARS = 256 * 1024
-
-function countLines(text: string): number {
-  if (!text) return 0
-  let count = 1
-  for (let i = 0; i < text.length; i += 1) {
-    if (text.charCodeAt(i) === 10) count += 1
-  }
-  return count
-}
 
 export const WriteTool = Tool.define("write", {
   description: DESCRIPTION,
@@ -68,7 +55,7 @@ export const WriteTool = Tool.define("write", {
       const stat = await files.stat(filepath).catch(() => undefined)
       const exists = Boolean(stat)
       let attachment: AttachmentStore.Reference | undefined
-      let textChange: { diff: string; filediff: FileDiff } | undefined
+      let textChange: ReturnType<typeof toolFileDiff> | undefined
       let formatting = ""
       let committedBytes: Uint8Array
       let priorBytesForCheckpoint: Uint8Array | undefined
@@ -122,27 +109,7 @@ export const WriteTool = Tool.define("write", {
         committedBytes = afterBytes
         finalContentForLsp = contentNew
         formatting = formattingFeedback(filepath, params.content, contentNew)
-        const computeInlineDiff = contentOld.length + contentNew.length <= MAX_WRITE_INLINE_DIFF_CHARS
-        const filediff: FileDiff = {
-          file: filepath,
-          before: computeInlineDiff ? contentOld : "",
-          after: computeInlineDiff ? contentNew : "",
-          status: exists ? "modified" : "added",
-          additions: 0,
-          deletions: 0,
-        }
-        let diff = ""
-        if (computeInlineDiff) {
-          for (const change of diffLines(contentOld, contentNew)) {
-            if (change.added) filediff.additions += change.count || 0
-            if (change.removed) filediff.deletions += change.count || 0
-          }
-          diff = trimDiff(createTwoFilesPatch(filepath, filepath, contentOld, contentNew))
-        } else {
-          filediff.additions = countLines(contentNew)
-          diff = `[Inline diff omitted for large file (${beforeBytes.byteLength} -> ${afterBytes.byteLength} bytes)]`
-        }
-        textChange = { diff, filediff }
+        textChange = toolFileDiff(filepath, contentOld, contentNew, exists ? "modified" : "added")
       }
       await Bus.publish(File.Event.Edited, {
         file: filepath,

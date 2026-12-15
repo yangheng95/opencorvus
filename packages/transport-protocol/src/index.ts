@@ -1025,13 +1025,38 @@ export function conversationToolIdentity(
   return { kind: "patch", count: paths.size, ...(boundedIdentityText(path) ? { path } : {}) }
 }
 
+/** Recorded text excerpts have absolute line numbers, never full version endpoints. */
+export const ToolTextExcerptSchema = z.object({
+  firstLine: z.number().int().positive(),
+  beforeLines: z.number().int().nonnegative(),
+  afterLines: z.number().int().nonnegative(),
+  before: z.string(),
+  after: z.string(),
+}).strict()
+export type ToolTextExcerpt = z.output<typeof ToolTextExcerptSchema>
+
+/** Bounded observations and full readers must agree about the recorded evidence. */
+export function toolTextEvidence(row: Record<string, unknown>) {
+  if (row.excerpt !== undefined) {
+    const parsed = ToolTextExcerptSchema.safeParse(row.excerpt)
+    if (parsed.success) return { kind: "excerpt" as const, excerpt: parsed.data }
+    return
+  }
+  if (typeof row.before !== "string" || typeof row.after !== "string") return
+  // Two empty endpoints are ambiguous in older large edits, including
+  // equal-length substitutions where both reported line deltas were zero.
+  if (row.before === "" && row.after === "" && row.comparisonKind !== "text" &&
+      (row.additions || row.deletions || row.status === "modified" || row.type === "update" || row.type === "move")) return
+  return { kind: "text" as const, before: row.before, after: row.after }
+}
+
 /** Bounded observations of one immutable Tool comparison, not composed worktree totals. */
 export type ConversationToolFileChange = {
   fileIndex: number
   filePath: string
   movePath?: string
   status?: "added" | "deleted" | "modified"
-} & ({ isText?: true; additions: number; deletions: number } | { isText: false; additions: null; deletions: null })
+} & ({ isText?: true; additions: number; deletions: number } | { isText: boolean; additions: null; deletions: null })
 
 /** A create-only attachment write observes exact file bytes, without text endpoints. */
 export function conversationAttachmentWriteChange(value: unknown): ConversationToolFileChange | undefined {
@@ -1077,8 +1102,8 @@ export function conversationToolFileChanges(value: unknown): ConversationToolFil
       row.filePath.trim().length === 0 ||
       (row.movePath !== undefined && (typeof row.movePath !== "string" || row.movePath.trim().length === 0)) ||
       (row.status !== undefined && !["added", "deleted", "modified"].includes(String(row.status))) ||
-      (row.isText === false
-        ? row.additions !== null || row.deletions !== null
+      (row.additions === null && row.deletions === null
+        ? typeof row.isText !== "boolean"
         : (row.isText !== undefined && row.isText !== true) ||
           ![row.additions, row.deletions].every((count) => Number.isSafeInteger(count) && Number(count) >= 0))
     )

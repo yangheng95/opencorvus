@@ -3,6 +3,7 @@ import {
   conversationAttachmentWriteChange,
   conversationDeferredToolState,
   conversationToolFileChanges,
+  toolTextEvidence,
 } from "@opencorvus-ai/transport-protocol"
 import { relativePathFrom } from "./tool"
 import { textComparisonCounts } from "./text-comparison"
@@ -54,13 +55,22 @@ function comparison(
     deletions: null,
     evidence: { kind: "incomplete", reason: "missing_endpoints", receipts },
   }
-  if (typeof raw.before !== "string" || typeof raw.after !== "string") return change
+  const recorded = toolTextEvidence(raw)
+  if (!recorded) return { ...change, isText: true }
+  if (recorded.kind === "excerpt") {
+    const exact = [raw.additions, raw.deletions].every(count => Number.isSafeInteger(count) && count >= 0)
+    return {
+      ...change, isText: true, excerpt: recorded.excerpt,
+      additions: exact ? raw.additions : null, deletions: exact ? raw.deletions : null,
+      evidence: { kind: "complete", receipts },
+    }
+  }
   return {
     ...change,
     isText: true,
-    before: raw.before,
-    after: raw.after,
-    ...textComparisonCounts(raw.before, raw.after),
+    before: recorded.before,
+    after: recorded.after,
+    ...textComparisonCounts(recorded.before, recorded.after),
     evidence: { kind: "complete", receipts },
   }
 }

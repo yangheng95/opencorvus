@@ -253,9 +253,9 @@ function scriptFileChanges(tool: string, metadata: Record<string, unknown>): unk
   }
   const diff = metadata.filediff
   if (!diff || typeof diff !== "object") return []
-  const { file, status, before, after, additions, deletions } = diff as Record<string, unknown>
+  const { file, status, before, after, additions, deletions, excerpt, comparisonKind } = diff as Record<string, unknown>
   const type = status === "added" ? "add" : status === "deleted" ? "delete" : "update"
-  return [{ filePath: file, type, before, after, additions, deletions }]
+  return [{ filePath: file, type, ...(excerpt ? { excerpt } : { comparisonKind, before, after }), additions, deletions }]
 }
 
 async function invokeBridgedTool(

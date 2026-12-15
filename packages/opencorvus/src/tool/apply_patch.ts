@@ -1,13 +1,13 @@
 import z from "zod"
 import * as path from "path"
-import { createTwoFilesPatch, diffLines } from "diff"
+import { toolTextChange } from "./text-change"
 import { Tool } from "./tool"
 import { Bus } from "../bus"
 import { FileWatcher } from "../file/watcher"
 import { Instance } from "../project/instance"
 import { Patch } from "../patch"
 import { assertExternalDirectory, writeScope } from "./external-directory"
-import { boundedEditDiffSnippet, trimDiff } from "./edit"
+import { boundedEditDiffSnippet } from "./edit"
 import DESCRIPTION from "./apply_patch.txt"
 import { File } from "../file"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
@@ -17,8 +17,6 @@ import { FileTime } from "../file/time"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { Filesystem } from "../util/filesystem"
-
-export const MAX_PATCH_INLINE_DIFF_CHARS = 256 * 1024
 
 function resolvePatchTargetPath(rawPath: string): string {
   const normalized = process.platform === "win32" ? Filesystem.windowsPath(rawPath) : rawPath
@@ -154,32 +152,13 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }
 
     function comparison(change: (typeof fileChanges)[number]) {
-      const computeInlineDiff = change.oldContent.length + change.newContent.length <= MAX_PATCH_INLINE_DIFF_CHARS
-      let additions = 0
-      let deletions = 0
-      let diff = ""
-      if (computeInlineDiff) {
-        for (const part of diffLines(change.oldContent, change.newContent)) {
-          if (part.added) additions += part.count || 0
-          if (part.removed) deletions += part.count || 0
-        }
-        diff = trimDiff(createTwoFilesPatch(change.filePath, change.filePath, change.oldContent, change.newContent))
-      } else {
-        const oldLines = change.oldContent ? change.oldContent.split("\n").length : 0
-        const newLines = change.newContent ? change.newContent.split("\n").length : 0
-        additions = Math.max(0, newLines - oldLines)
-        deletions = Math.max(0, oldLines - newLines)
-        diff = `[Inline diff omitted for large file ${change.filePath} (${change.oldContent.length} -> ${change.newContent.length} chars)]`
-      }
+      const { diff, comparison } = toolTextChange(change.filePath, change.oldContent, change.newContent)
       return {
         filePath: change.filePath,
         relativePath: path.relative(Instance.worktree, change.movePath ?? change.filePath).replaceAll("\\", "/"),
         type: change.type,
         diff,
-        before: computeInlineDiff ? change.oldContent : "",
-        after: computeInlineDiff ? change.newContent : "",
-        additions,
-        deletions,
+        ...comparison,
         movePath: change.movePath,
       }
     }

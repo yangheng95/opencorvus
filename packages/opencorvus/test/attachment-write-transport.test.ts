@@ -54,6 +54,17 @@ test("bounded script results preserve mixed native comparisons and report oversi
     { fileIndex: 0, filePath: text.filePath, status: "added", additions: 1, deletions: 0 },
     { ...expected, fileIndex: 1 },
   ])
+  const excerpt = { firstLine: 86, beforeLines: 4510, afterLines: 4510, before: "A", after: "B" }
+  const sizes = bounded([
+    { filePath: "page.html", type: "update", excerpt, additions: 1, deletions: 1 },
+    { filePath: "bulk.txt", type: "update", excerpt, additions: null, deletions: null },
+    { filePath: "old.txt", type: "add", before: "", after: "", additions: 4511, deletions: 0 },
+  ])
+  expect(conversationToolFileChanges(sizes.metadata)).toEqual([
+    { fileIndex: 0, filePath: "page.html", status: "modified", additions: 1, deletions: 1 },
+    { fileIndex: 1, filePath: "bulk.txt", status: "modified", isText: true, additions: null, deletions: null },
+    { fileIndex: 2, filePath: "old.txt", status: "added", isText: true, additions: null, deletions: null },
+  ])
   const many = bounded(Array.from({ length: 100 }, (_, i) => ({ ...metadata, filepath: i + metadata.filepath })))
   expect(many.metadata).toMatchObject({ scriptFileChangeCount: 100 })
   expect(Buffer.byteLength(JSON.stringify(many))).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)

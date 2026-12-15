@@ -12,7 +12,8 @@ import { assertValidDataUrlBase64, decodeDataUrlBase64Bytes } from "../src/sessi
 import { assertRawBase64Payload, decodeRawBase64Payload } from "../src/util/base64"
 import { isTransientTransportErrorCode } from "../src/util/stream-activity"
 import { ProviderTransform } from "../src/provider/transform"
-import { WriteTool, MAX_WRITE_INLINE_DIFF_CHARS } from "../src/tool/write"
+import { WriteTool } from "../src/tool/write"
+import { MAX_INLINE_DIFF_CHARS } from "../src/tool/text-change"
 import { EditTool } from "../src/tool/edit"
 import { SearchCodeTool } from "../src/tool/grep"
 import { FileTime } from "../src/file/time"
@@ -62,17 +63,17 @@ describe("Harness Round 18: Auth Stat Cache, Grep Abort/Single-Pass Redaction, F
             executionAuthority: await conversationAuthority(session.id),
           } as never
 
-          // Write a large file (> MAX_WRITE_INLINE_DIFF_CHARS) to exercise zero-re-read + countLines loop.
+          // A terminal newline closes the last record.
           const largeFile = path.join(tempDir, "large.plainext")
           const lineCount = 5_000
           const linePayload = `${"x".repeat(60)}\n`
           const largeContent = linePayload.repeat(lineCount)
-          expect(largeContent.length).toBeGreaterThan(MAX_WRITE_INLINE_DIFF_CHARS)
+          expect(largeContent.length).toBeGreaterThan(MAX_INLINE_DIFF_CHARS)
 
           const writeTool = await WriteTool.init()
           const writeResult = await writeTool.execute({ filePath: largeFile, content: largeContent }, ctx)
           expect(writeResult.output).toContain("Wrote file successfully.")
-          expect(writeResult.metadata.filediff?.additions).toBe(lineCount + 1)
+          expect(writeResult.metadata.filediff?.additions).toBe(lineCount)
           expect(await fs.readFile(largeFile, "utf8")).toBe(largeContent)
 
           // EditTool create & modify path when no formatter matches.

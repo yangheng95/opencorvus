@@ -1784,6 +1784,12 @@ includes the complete set of file observations or a count indicating that
 Review must fetch the original Part. Mixed text and attachment writes retain
 their individual endpoints. A script still prevents automatic composition
 across its execution because it may perform other operations.
+An oversized text observation retains the original line totals and a
+bounded excerpt around the first change. Show the recorded line number
+and excerpts without treating them as full versions or combining separate
+edits. Unknown deltas remain unknown in the summary and in Review. Two
+empty strings with contradictory counts or ambiguous update evidence
+cannot establish that the recorded versions were identical.
 Single-file Review keeps the same selected diff owner without an inventory or
 filters that cannot change the selection. Multi-file inventories retain their
 search, status filters and independent scrolling.
