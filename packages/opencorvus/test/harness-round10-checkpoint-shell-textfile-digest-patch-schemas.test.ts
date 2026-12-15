@@ -546,6 +546,16 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
           expect(PersistentShellRegistry.list("ses_r10_ps_large")).toMatchObject([
             { shellID: "large", pid: 90_000 + total + 2, commandCount: 1 },
           ])
+          const last = await PersistentShellRegistry.writeInput({
+            sessionID: "ses_r10_ps_large", shellID: "large", data: "final", eof: true,
+          })
+          expect(last?.output.trim()).toBe(`ok:${total + 2}:final`)
+          await PersistentShellRegistry.execute({
+            sessionID: "ses_r10_capacity", shellID: "fresh", command: "ping",
+            timeoutMs: 5_000, abort: new AbortController().signal, spawnInput: baseSpawn,
+          })
+          expect(PersistentShellRegistry.list("ses_r10_ps_4")).toMatchObject([{ pid: 90_005, commandCount: 1 }])
+          expect(events.at(-1)).toBe(`terminated:${total + 2}`)
         } finally {
           await PersistentShellRegistry.disposeAll("r10 test cleanup")
         }

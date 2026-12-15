@@ -10,7 +10,7 @@ import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Session } from "@/session"
 import { SessionProcessor } from "@/session/processor"
-import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { detectPersistentShellFlavor, PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
@@ -114,6 +114,60 @@ async function writeRunning(directory: string) {
   await fs.writeFile(path.join(directory, "running.cjs"),
     "process.stdout.write('BACKGROUND_READY\\n'); setInterval(() => {}, 1000);\n")
 }
+
+test("persistent input keeps each queued command and the last page on the original shell", async () => {
+  await using project = await memoryDirectory()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const shellID = "receipts"
+    const process_id = "shell:" + shellID
+    const bash = await BashTool.init()
+    const proc = await ProcessTool.init()
+    const open = () => bash.execute({ command: "echo ready", shell_id: shellID, description: "Start a shell" }, ctx)
+    await open()
+    const payload = "X".repeat(256) + "LAST"
+    const first = await proc.execute({
+      action: "input", process_id, input: "echo " + payload, eof: true, wait_ms: 10_000, max_chars: 256,
+    }, ctx)
+    expect(first.metadata).toMatchObject({
+      pageChars: 256, hasMore: true, snapshot: { status: "stopped", exitCode: 0, canAcceptInput: false },
+    })
+    const tail = await proc.execute({ action: "output", process_id, cursor: first.metadata.nextCursor }, ctx)
+    const body = (text: string) => text.slice(text.indexOf("\n\n") + 2)
+    expect((body(first.output) + body(tail.output)).trimEnd()).toBe(payload)
+    expect(tail.metadata).toMatchObject({ hasMore: false, snapshot: { status: "stopped" } })
+
+    await open()
+    const queued = await Promise.all(["first", "second"].map(data => PersistentShellRegistry.writeInput({
+      sessionID: ctx.sessionID, shellID, data: "echo " + data, waitMs: 10_000,
+    })))
+    expect(queued.map(page => page?.output.trim())).toEqual(["first", "second"])
+    const exit = await proc.execute({
+      action: "input", process_id, input: "echo final; exit 7", wait_ms: 10_000,
+    }, ctx)
+    expect(body(exit.output).trim()).toBe("final")
+    expect(exit.metadata.snapshot).toMatchObject({ status: "stopped", exitCode: 7 })
+
+    await open()
+    const shell = PersistentShellRegistry.list(ctx.sessionID)[0]!
+    const delay = detectPersistentShellFlavor(shell.shell) === "powershell" ? "Start-Sleep -Milliseconds 500" : "sleep 0.5"
+    const pending = await proc.execute({
+      action: "input", process_id, input: delay + "; echo delivered", eof: true, wait_ms: 50,
+    }, ctx)
+    expect(pending.metadata.snapshot?.status).toBe("running")
+    const deadline = performance.now() + 10_000
+    let completed = pending
+    let received = ""
+    while (completed.metadata.snapshot?.status === "running" && performance.now() < deadline) {
+      completed = await proc.execute({
+        action: "output", process_id, cursor: completed.metadata.nextCursor, wait_ms: 10_000,
+      }, ctx)
+      if (completed.metadata.pageChars) received += body(completed.output)
+    }
+    expect(received.trim()).toBe("delivered")
+    expect(completed.metadata.snapshot).toMatchObject({ status: "stopped", exitCode: 0, canAcceptInput: false })
+  } })
+})
 
 test("reopened process lists recover active jobs and shells after their launch messages leave the window", async () => {
   await using project = await memoryDirectory()

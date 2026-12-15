@@ -405,19 +405,22 @@ async function destroyShellEntry(
   s: PersistentShellRegistryState,
   entry: ManagedPersistentShell,
   reason: string,
+  retainOutput = false,
 ): Promise<void> {
+  // A finished frame can still have unread pages. Keep its single bounded
+  // stream until replacement, capacity eviction or session retirement.
+  if (!retainOutput && s.byKey.get(entry.key) === entry) {
+    s.byKey.delete(entry.key)
+    const ids = s.bySession.get(entry.sessionID)
+    ids?.delete(entry.key)
+    if (ids?.size === 0) s.bySession.delete(entry.sessionID)
+  }
   if (entry.disposing) return entry.disposing
   entry.closed = true
   notifyShellWaiters(entry)
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
     entry.idleTimer = undefined
-  }
-  if (s.byKey.get(entry.key) === entry) {
-    s.byKey.delete(entry.key)
-    const ids = s.bySession.get(entry.sessionID)
-    ids?.delete(entry.key)
-    if (ids?.size === 0) s.bySession.delete(entry.sessionID)
   }
   entry.disposing = (async () => {
     const errors: unknown[] = []
@@ -509,6 +512,10 @@ function normalizeObservedPwd(rawPwd: string, fallbackCwd: string): string {
   return path.isAbsolute(nativePath) ? path.normalize(nativePath) : fallbackCwd
 }
 
+function evictionOrder(a: ManagedPersistentShell, b: ManagedPersistentShell) {
+  return Number(b.closed) - Number(a.closed) || a.lastUsedAt - b.lastUsedAt
+}
+
 async function ensurePersistentShell(
   s: PersistentShellRegistryState,
   sessionID: string,
@@ -517,16 +524,15 @@ async function ensurePersistentShell(
 ): Promise<ManagedPersistentShell> {
   const key = shellKey(sessionID, shellID)
   const existing = s.byKey.get(key)
-  if (existing && !existing.closed) {
-    return existing
-  }
+  if (existing && !existing.closed) return existing
+  if (existing) await destroyShellEntry(s, existing, "replaced closed shell")
 
   let sessionKeys = s.bySession.get(sessionID)
   if (sessionKeys && sessionKeys.size >= MAX_SHELLS_PER_SESSION) {
     const idleCandidate = [...sessionKeys]
       .map((k) => s.byKey.get(k))
       .filter((item): item is ManagedPersistentShell => Boolean(item && !item.busy))
-      .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
+      .sort(evictionOrder)[0]
     if (!idleCandidate) {
       throw new Error(
         `Session ${sessionID} already has ${MAX_SHELLS_PER_SESSION} active persistent shells; reset or close one before opening '${shellID}'.`,
@@ -537,8 +543,8 @@ async function ensurePersistentShell(
 
   if (s.byKey.size >= MAX_TOTAL_SHELLS) {
     const globalIdleCandidate = [...s.byKey.values()]
-      .filter((item) => !item.busy && !item.closed)
-      .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
+      .filter((item) => !item.busy)
+      .sort(evictionOrder)[0]
     if (!globalIdleCandidate) {
       throw new Error(
         `Persistent shell registry already has ${MAX_TOTAL_SHELLS} active shells across sessions; wait for one to finish or reset an existing shell before opening '${shellID}'.`,
@@ -607,12 +613,12 @@ async function ensurePersistentShell(
       if (remErr) entry.activeFrame?.onStderrChunk(remErr)
       entry.closed = true
       entry.activeFrame?.onProcessExit(code)
-      void destroyShellEntry(s, entry, "worker exited")
+      if (!entry.disposing) void destroyShellEntry(s, entry, "worker exited")
     },
     (error) => {
       entry.closed = true
       entry.activeFrame?.onProcessError(error)
-      void destroyShellEntry(s, entry, "worker error")
+      if (!entry.disposing) void destroyShellEntry(s, entry, "worker error")
     },
   )
 
@@ -636,6 +642,7 @@ function startFrameOnEntry(
     timeoutMs: number
     yieldTimeMs?: number
     background?: boolean
+    eof?: boolean
     abort: AbortSignal
     onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
     onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
@@ -822,8 +829,8 @@ function startFrameOnEntry(
 
       const finish = async () => {
         try {
-          if (outcome.destroyReason) {
-            await destroyShellEntry(s, entry, outcome.destroyReason)
+          if (outcome.destroyReason || input.eof) {
+            await destroyShellEntry(s, entry, outcome.destroyReason ?? "eof requested via process input", true)
           } else if (!entry.closed) {
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
@@ -1117,7 +1124,7 @@ function list(sessionID: string): PersistentShellSnapshot[] {
     }))
 }
 
-function findEntry(sessionID: string, identifier: string | number): ManagedPersistentShell | undefined {
+function findEntry(sessionID: string, identifier: string | number, includeClosed = false): ManagedPersistentShell | undefined {
   const s = registryState()
   const keys = s.bySession.get(sessionID)
   if (!keys) return undefined
@@ -1127,7 +1134,7 @@ function findEntry(sessionID: string, identifier: string | number): ManagedPersi
     const shellID = trimmed.startsWith("shell:") ? trimmed.slice("shell:".length).trim() : trimmed
     if (shellID) {
       const exact = s.byKey.get(shellKey(sessionID, shellID))
-      if (exact && !exact.closed) return exact
+      if (exact && (!exact.closed || includeClosed)) return exact
     }
     if (!/^\d+$/.test(trimmed)) return undefined
     identifier = Number(trimmed)
@@ -1135,7 +1142,7 @@ function findEntry(sessionID: string, identifier: string | number): ManagedPersi
   if (!Number.isInteger(identifier) || identifier <= 0) return undefined
   for (const key of [...keys].reverse()) {
     const candidate = s.byKey.get(key)
-    if (candidate && !candidate.closed && candidate.supervisor.pid === identifier) return candidate
+    if (candidate && (!candidate.closed || includeClosed) && candidate.supervisor.pid === identifier) return candidate
   }
   return undefined
 }
@@ -1170,7 +1177,7 @@ async function readOutput(input: {
   waitMs?: number
   abort?: AbortSignal
 }): Promise<PersistentShellReadResult | undefined> {
-  const entry = findEntry(input.sessionID, input.shellID)
+  const entry = findEntry(input.sessionID, input.shellID, true)
   if (!entry) return undefined
   const requestedCursor = Math.max(0, input.cursor ?? 0)
   const end = entry.bufferStartCursor + entry.retainedChars
@@ -1194,11 +1201,15 @@ async function readOutput(input: {
       input.abort?.addEventListener("abort", done, { once: true })
     })
   }
+  return outputPage(entry, requestedCursor, input.maxChars)
+}
+
+function outputPage(entry: ManagedPersistentShell, requestedCursor: number, limit?: number): PersistentShellReadResult {
   const effectiveStart = Math.max(requestedCursor, entry.bufferStartCursor)
   const truncated = requestedCursor < entry.bufferStartCursor
   let sliceStart = Math.max(0, effectiveStart - entry.bufferStartCursor)
   if (splitsSurrogatePairAtShellRing(entry, sliceStart)) sliceStart--
-  const maxChars = Math.max(256, Math.min(input.maxChars ?? MAX_READ_CHARS, MAX_READ_CHARS))
+  const maxChars = Math.max(256, Math.min(limit ?? MAX_READ_CHARS, MAX_READ_CHARS))
   let sliceEnd = Math.min(entry.retainedChars, sliceStart + maxChars)
   if (splitsSurrogatePairAtShellRing(entry, sliceEnd)) sliceEnd--
   const output = sliceShellRingBuffer(entry, sliceStart, sliceEnd)
@@ -1229,57 +1240,32 @@ async function writeInput(input: {
     )
   }
   const s = registryState()
-  if (input.eof === true && input.data.trim().length === 0) {
-    await destroyShellEntry(s, entry, "eof requested via process input")
-    return {
-      snapshot: toShellProcessSnapshot(entry),
-      output: "",
-      nextCursor: entry.bufferStartCursor + entry.retainedChars,
-      hasMore: false,
-      truncated: false,
-    }
-  }
-  const startCursor = entry.bufferStartCursor + entry.retainedChars
-  const commandText = input.data.replace(/\r?\n$/, "")
-  const effectiveWaitMs = Math.max(50, Math.min(input.waitMs ?? 1_000, 30_000))
-  await new Promise<PersistentShellExecuteResult>((resolve, reject) => {
-    let startedImmediate: Promise<PersistentShellExecuteResult> | undefined
+  return new Promise<PersistentShellReadResult>((resolve, reject) => {
     void serializeKeyOperation(s, entry.key, async () => {
       if (entry.closed) {
         throw new Error(`Persistent shell 'shell:${entry.shellID}' closed before input admission.`)
       }
-      const started = startFrameOnEntry(s, entry, {
-        command: commandText,
+      const cursor = entry.bufferStartCursor + entry.retainedChars
+      if (input.eof && input.data.trim().length === 0) {
+        await destroyShellEntry(s, entry, "eof requested via process input")
+        resolve(outputPage(entry, cursor, input.maxChars))
+        return
+      }
+      const frame = startFrameOnEntry(s, entry, {
+        command: input.data.replace(/\r?\n$/, ""),
         timeoutMs: DEFAULT_IDLE_LEASE_MS,
-        yieldTimeMs: effectiveWaitMs,
+        yieldTimeMs: Math.max(50, Math.min(input.waitMs ?? 1_000, 30_000)),
+        eof: input.eof,
         abort: input.abort ?? new AbortController().signal,
       })
-      startedImmediate = started.immediate
-      startedImmediate.then(resolve, reject)
-      await started.frameDone
-    }).catch((err) => {
-      if (!startedImmediate) reject(err)
-    })
+      try {
+        await frame.immediate
+        resolve(outputPage(entry, cursor, input.maxChars))
+      } finally {
+        await frame.frameDone
+      }
+    }).catch(reject)
   })
-  if (input.eof === true && !entry.busy && !entry.closed) {
-    await destroyShellEntry(s, entry, "eof requested via process input")
-  }
-  return (
-    (await readOutput({
-      sessionID: input.sessionID,
-      shellID: entry.shellID,
-      cursor: startCursor,
-      maxChars: input.maxChars,
-      waitMs: 0,
-      abort: input.abort,
-    })) ?? {
-      snapshot: toShellProcessSnapshot(entry),
-      output: "",
-      nextCursor: entry.bufferStartCursor + entry.retainedChars,
-      hasMore: false,
-      truncated: false,
-    }
-  )
 }
 
 async function stop(sessionID: string, identifier: string | number): Promise<string | undefined> {
