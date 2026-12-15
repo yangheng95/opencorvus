@@ -15,6 +15,7 @@ import { Database, and, eq } from "../src/storage/db"
 import { EngineService } from "../src/task-api"
 import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
 import { InstanceBootstrap } from "../src/project/bootstrap"
+import { AttachmentStore } from "../src/storage/attachment-store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -23,6 +24,51 @@ afterEach(async () => {
 })
 
 describe("Task operator message acceptance is one transaction", () => {
+  test("creation and concurrent follow-up retain every canonical URL with its own display name", async () => {
+    await using project = await memoryProject("task-resource-identity")
+    await Instance.provide({
+      directory: project.path,
+      init: InstanceBootstrap,
+      fn: async () => {
+        using runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
+        const bytes = Buffer.from("common text")
+        const publish = (mime: string, filename: string) => AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+        const plain = await publish("text/plain", "published.txt")
+        const markdown = await publish("text/markdown", "document.md")
+        const files = [
+          { url: plain.url, mime: plain.mime, filename: "note.txt" },
+          { url: markdown.url, mime: markdown.mime, filename: "note.md" },
+        ]
+        const create = {
+          request: "Read both formats", productPillar: "code" as const, model: "firmware/gpt-5", promptProfile: "base",
+        }
+        const initial = await EngineService.createTask(
+          { ...create, requestID: "created-with-both", attachments: files }, { actor: "user" },
+        )
+        const taskID = await EngineService.createTask({ ...create, requestID: "follow-up-with-both" }, { actor: "user" })
+        const input = { requestID: "same-bytes", source: "api", text: "Inspect both sources", attachments: files }
+        const [first, replay] = await Promise.all([
+          EngineService.handleTaskMessage(taskID, input),
+          EngineService.handleTaskMessage(taskID, input),
+        ])
+        expect(replay.user_message.info.id).toBe(first.user_message.info.id)
+        expect(first.user_message.parts.filter((part) => part.type === "file")).toMatchObject(files)
+        const expected = files.map((file) => ({
+          ...file, sha: plain.sha, size: bytes.length, source: "user-upload", intent: "task_input",
+        }))
+        expect(requireTask(initial).attachments).toEqual(expected)
+        expect(requireTask(taskID).attachments).toEqual(expected)
+        const renamed = { ...files[0]!, filename: "later.txt" }
+        const next = await EngineService.handleTaskMessage(taskID, {
+          ...input, requestID: "renamed-alias", attachments: [renamed],
+        })
+        expect(next.user_message.parts.filter((part) => part.type === "file")).toMatchObject([renamed])
+        expect(requireTask(taskID).attachments).toEqual(expected)
+        expect(await AttachmentStore.requireReference({ projectID: Instance.project.id, url: plain.url })).toEqual(plain)
+      },
+    })
+  }, 120_000)
+
   test.each(["switch models and continue", ""])("one request commits message, overlay, attachment and reopened ingress together (text: %j)", async (text) => {
     await using project = await memoryProject()
     await Instance.provide({

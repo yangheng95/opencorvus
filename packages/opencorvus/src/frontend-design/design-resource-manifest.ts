@@ -1,4 +1,6 @@
 import { z } from "zod"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
+import type { PromptAttachmentRef } from "@/agent/prompt-projection"
 import { recordEngineArtifact } from "@/engine/artifact"
 import { Identifier } from "@/id/id"
 import { DesignResourceIntentSchema, type DesignResourceIntent } from "@/protocol/design-resource-intent"
@@ -61,13 +63,8 @@ export type DesignResourceFileRef = {
   mime: string
   size: number
   filename?: string
-  label?: string
   intent: DesignResourceIntent
   source: DesignResourceSource
-}
-
-type DesignResourceManifestFileRef = Omit<DesignResourceFileRef, "source"> & {
-  source: "user-upload" | "material" | "browser-preview" | "frontend-design-renderer" | "design-resource-manifest"
 }
 
 const DESIGN_RESOURCE_ORIGIN_BY_SOURCE: Record<DesignResourceSource, DesignResourceOrigin> = {
@@ -135,13 +132,13 @@ function inferOrigin(input: DesignResourceFileRef): DesignResourceOrigin {
 
 function inferDesignResourceKind(input: DesignResourceFileRef): DesignResourceKind {
   if (input.source === "browser-preview") return "browser_preview_evidence"
-  if (input.mime.startsWith("image/")) return "image"
-  if (input.mime === "application/pdf") return "pdf"
-  if (input.mime === "text/html") return "html"
-  if (input.mime === "text/css") return "css"
-  if (input.mime === "application/json") return "json"
-  if (input.mime === "text/markdown") return "markdown"
-  if (input.mime === "text/plain" || input.mime === "text/yaml") return "markdown"
+  const mime = baseMediaType(input.mime)
+  if (mime.startsWith("image/")) return "image"
+  if (mime === "application/pdf") return "pdf"
+  if (mime === "text/html") return "html"
+  if (mime === "text/css") return "css"
+  if (mime === "application/json") return "json"
+  if (mime === "text/markdown" || mime === "text/plain" || mime === "text/yaml") return "markdown"
   throw new Error(
     `unsupported design resource mime '${input.mime}' for ${input.filename ?? input.url}. ` +
       "Materialize it through an explicit design-resource provider before calling frontend_design.",
@@ -193,23 +190,25 @@ export function createDesignResourceManifest(input: {
   })
 }
 
-function fileRefSource(origin: DesignResourceOrigin): DesignResourceManifestFileRef["source"] {
-  if (origin === "browser_preview") return "browser-preview"
-  if (origin === "rendered_design_source") return "frontend-design-renderer"
-  if (origin === "material") return "material"
-  return "design-resource-manifest"
+export function renderedDesignReferenceName(source: string) {
+  return `${source}.reference.png`
 }
 
-export function designResourceManifestFileRefs(manifest: DesignResourceManifest): DesignResourceManifestFileRef[] {
-  return manifest.entries.map((entry) => ({
-    sha: entry.sha256,
-    url: entry.canonical_ref,
-    mime: entry.mime,
-    size: entry.size,
-    ...(entry.region ? { label: entry.region } : {}),
-    intent: entry.intent,
-    source: fileRefSource(entry.origin),
-  }))
+export function designResourceManifestFileRefs(manifest: DesignResourceManifest): PromptAttachmentRef[] {
+  return manifest.entries.map((entry) => {
+    // A rendered row keeps its source's region. Its attachment has its own name.
+    const source = entry.region ?? entry.related_entries[0]
+    const filename = entry.origin === "rendered_design_source" && source
+      ? renderedDesignReferenceName(source)
+      : entry.region
+    return {
+      sha: entry.sha256,
+      url: entry.canonical_ref,
+      mime: entry.mime,
+      size: entry.size,
+      ...(filename ? { filename } : {}),
+    }
+  })
 }
 
 export function recordDesignResourceManifest(input: {

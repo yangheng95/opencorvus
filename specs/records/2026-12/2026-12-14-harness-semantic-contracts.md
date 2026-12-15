@@ -1132,3 +1132,13 @@
 - 修后重跑原图探针。用户回放、直接适配与工具结果均在本项目读出红色像素，错误声明得到媒体冲突，另一项目引用得到项目冲突，等长替换并重开后得到摘要冲突。显式项目按名称读取同样校验原字节。底层显式按项目读取本身不决定调用授权。ACP 使用真实协议、服务及本地流式模型检查用户图片、双项目并行和工具图片即时通知与重载，保留参数化媒体与原资源。未接入外部模型、运行界面或实际浏览器捕获。
 - 交接测试实际传一份正文与一份零字节同名附件，显示名异于首发名并显式索引展示。Mission 和 Work 各自首次受理后并发恢复两次、持久化终态后再恢复、再删除目标。两份原件与控制回执及消息身份完整稳定。进程隔离验证覆盖面板目标、Global Chat 竞争和两处中断、目标续轮连续两次执行者退出、Mission 保持活动执行者及其退出后同进程接管。原组合 500 已修正，原样回归及改变文件组合再验均通过。未重写历史数据，已存在的重复附件不会自动去重。
 - 后端检查分组为附件与投影 78 项 611 断言、ACP 5 项 43 断言、交接和存储 4 项 59 断言、Task/Mission 与 Global Chat 等 17 项 54 断言、进程恢复 3 项 44 断言、独立 Mission 4 项 13 断言、回收与公开资源及 MCP 22 项 162 断言，共 133 项 986 断言。另取其中 16 项重新组合通过 70 断言。类型、文档、架构索引、控制租约与数据库迁移通过。七处生产文件净减 252 行，保留并行的 CLI 读取、通用 read 及界面变更。
+
+## 第一百三十七轮 Recall 与计划：任务追加、资源绑定与可见名称
+
+- 依持续目标从上轮 Task 清单审查进入下轮。566a79326 已推送并核对远端，当前并行 8530fe253；目标文件清洁，未委托。已读 02-data 的 Task/Build、04-extensions、06-provider、创建请求合同、原件存储、Task 声明及事务、接收与全局创建、聊天和 Mission 上传、提示词与设计工具、资源清单、渲染产物投影、任务原子提交、并发写入及适配器测试，复查 ea8ec4fa1、a1ff21fce、9c4f592ca 和 2026-09-08-founder-operations。全仓搜 TaskFileRef、TaskInputFileRef、prepareTaskAttachmentAppends、两个追加和替换入口、EngineService.handleTaskMessage、materializeApiAttachments、materializeUserUploadParts、system_artifacts、resolveAttachmentBindings、DesignResourceManifestFileRef、designResourceManifestFileRefs、attachmentPromptSection、摘要及地址去重和文件名比较。未触及工作区其他变动。
+- 隔离项目创建真实 Task，测试运行器仅接管后台编排，不替代受理和持久化。同一内容以 note.txt 与 note.md 两个不同地址和媒体创建时 Task 有两份。改用并发同请求后续追加，共享同一受理消息，实际消息保存两份但 Task 仅剩 note.txt，按地址查找结果为 true、false。先以 published.txt 首发再以 note.txt 提交，追加清单名称又变回首发名。保持创建时的别名则设计绑定拒绝 metadata is not canonical。后者以临时进程仅为现有私有 resolveAttachmentBindings 增加导出后运行。真实清单对 Text/Plain; charset=utf-8 报不支持，正常 text/plain 保存 typed.txt 但投影到下游为 undefined。
+- 旧并发修复保证在写事务内合并，但追加按摘要丢掉同字节不同资源，且同批逐项查整行再重写。首发名称、调用方显示名与硬身份混淆。设计清单把名称从 region 改到 label，下游又丢弃 label，仅有此一调用。Task 和 Chat/Mission 重复实现用户上传的相同解码与核验。保持既有创建请求和已接受消息身份、历史行、系统产物按 intent 替换、数据库及协议格式。无界面或发布、凭据及迁移需求。
+- 方案复用上传的唯一写入与规范原件读取，Task 保留中性来源标签，后续在消息的原事务读取当前项目行并按完整地址一次合并新增引用。保留同址首次登记显示名和每次消息各自名称。独立写入与设计绑定核验项目、原件、摘要、长度和完整媒体类型，保留当前清单别名。设计清单只在分类时规范化媒体，投影直接生成带名提示引用，移除无人消费的转换。独立验证真实创建和并发追加、相同地址重试、受理回滚、跨进程写入、系统替换、原件损坏、绑定、清单和执行器收到的参数。
+- 复审补充。全仓检索 entry.region、source.region、rendered_design_source、reference.png，派生图片沿用来源名称作为区域，但实际附件名称追加 .reference.png。若直接把 region 作为所有附件名，图片会被标为来源 HTML。把已有生成名称算法与清单投影共用，保留原 region、双向关联、原件及既有存储格式。新增后端纯数据合同验收，不运行或新增界面自动化。
+- 复测原探针。创建及并发追加的 Task 与消息均保留 note.txt、note.md 两个地址和媒体，两条任务绑定查询均为 true。首次存储名 published.txt 保持不变，设计绑定正确读取 note.txt，Text/Plain; charset=utf-8 归入 markdown 且原名、原媒体声明传到下游。另用生产适配器和实际 Task、消息、存储、设计清单核验同长受损原件被拒绝，修复后提供 palette.txt 给分析入口。工作者结果由后端受控参与者生成，未运行真实外部设计模型或网页渲染。派生名称在数据层验证。
+- 任务原子性、原件与设计投影 12 项 41 断言，聊天、Mission、交接、提示选择 9 项 54 断言，跨进程任务并发写入 3 项 93 断言。共 24 项 188 断言通过。类型、文档、架构、控制租约及迁移检查通过。生产 6 文件净减 99 行。没有对旧消息推断意图、补录旧清单或合并历史用户选择。

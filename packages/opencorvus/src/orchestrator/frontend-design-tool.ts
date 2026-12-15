@@ -22,6 +22,7 @@ import { projectRenderableDesignSources } from "@/frontend-design/renderable-sou
 import { Instance } from "@/project/instance"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { verifyTaskFileRef } from "@/engine/task-file-reference"
 import { Log } from "@/util/log"
 import {
   dispatchAdapterContinuationPrompt,
@@ -81,22 +82,7 @@ async function resolveAttachmentBindings(input: {
         `frontend_design attachment binding ${binding.attachment_url} is not attached to task ${input.task.id}`,
       )
     }
-    const located = AttachmentStore.nameFromUrl(binding.attachment_url)
-    if (!located || located.projectID !== input.task.project_id) {
-      throw new Error(
-        `frontend_design attachment binding ${binding.attachment_url} does not belong to project ${input.task.project_id}`,
-      )
-    }
-    const canonical = await AttachmentStore.readReference(located.projectID, located.name)
-    if (
-      canonical.url !== stored.url ||
-      canonical.sha !== stored.sha ||
-      canonical.mime !== stored.mime ||
-      canonical.size !== stored.size ||
-      canonical.filename !== stored.filename
-    ) {
-      throw new Error(`frontend_design attachment binding ${binding.attachment_url} metadata is not canonical`)
-    }
+    const canonical = await verifyTaskFileRef(input.task.project_id, stored)
     resources.push({ ...canonical, intent: binding.intent, source: "user-upload" })
   }
   return resources
@@ -278,15 +264,7 @@ export function createFrontendDesignTool(dependencies: FrontendDesignToolDepende
             continuationPrompt: dispatchAdapterContinuationPrompt(execution),
             dispatchTurn: execution.dispatch.turn,
             taskID,
-            attachments: (designResourceManifest ? designResourceManifestFileRefs(designResourceManifest) : []).map(
-              ({ sha, url, mime, size, filename }) => ({
-                sha,
-                url,
-                mime,
-                size,
-                ...(filename ? { filename } : {}),
-              }),
-            ),
+            attachments: designResourceManifest ? designResourceManifestFileRefs(designResourceManifest) : [],
             parentSessionID: input.agentSessionID,
             signal: execution.signal,
             onStatus: () => {},

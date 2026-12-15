@@ -3,7 +3,6 @@ import { EngineTaskTable } from "@/engine/engine.sql"
 import {
   appendTaskAttachment,
   appendTaskSystemArtifact,
-  prepareTaskAttachmentAppends,
   replaceTaskSystemArtifactByIntent,
 } from "@/engine/task-file-reference"
 import { requireTask } from "@/engine/store"
@@ -141,10 +140,7 @@ test("persists canonical Task file references through their Engine owner", async
       })
       expect(replaced).toEqual([{ ...secondSystem, intent: "design_source", source: "material" }])
 
-      const prepared = await prepareTaskAttachmentAppends(taskID, [
-        { ...inputAttachment, intent: "task_input", source: "user-upload" },
-      ])
-      Database.immediateTransaction((db) => prepared.commitInTransaction(db))
+      await appendTaskAttachment(taskID, { ...inputAttachment, intent: "task_input", source: "user-upload" })
 
       expect(requireTask(taskID)).toMatchObject({
         attachments: [{ ...inputAttachment, intent: "task_input", source: "user-upload" }],

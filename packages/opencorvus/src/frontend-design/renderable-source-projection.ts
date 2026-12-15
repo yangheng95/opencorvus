@@ -5,6 +5,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { Filesystem } from "@/util/filesystem"
 import {
   DesignResourceManifestSchema,
+  renderedDesignReferenceName,
   type DesignResourceEntry,
   type DesignResourceManifest,
 } from "./design-resource-manifest"
@@ -69,7 +70,7 @@ export async function projectRenderableDesignSources(input: {
       input.projectID,
       screenshot,
       "image/png",
-      `${source.region ?? source.id}.reference.png`,
+      renderedDesignReferenceName(source.region ?? source.id),
     )
     derived.push({
       id: renderedID,

@@ -95,7 +95,6 @@ import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionContext } from "@/session/context"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { decodeRawBase64Payload } from "@/session/text-mime"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionStatus } from "@/session/status"
 import { rightSidebarConversationExperience } from "@/chat/identity"
@@ -183,7 +182,8 @@ import {
   type ApplyGoalGraphMutationInput,
 } from "@/engine/persist"
 import { EngineInteraction } from "@/engine/interaction"
-import { prepareTaskAttachmentAppends, type TaskInputFileRef } from "@/engine/task-file-reference"
+import { appendTaskAttachmentsInTransaction, type TaskInputFileRef } from "@/engine/task-file-reference"
+import { materializeUserUploads } from "@/engine/user-upload-parts"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
 import { persistTask } from "@/engine/pipeline"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -280,7 +280,7 @@ import {
   MissionAcceptanceLedgerConflictError,
 } from "@/mission/acceptance-ledger"
 import { MissionTaskResumeReceiptSchema, readMissionTaskResumeReceipt } from "@/mission/acceptance-resume-receipt"
-import { AttachmentStore } from "@/storage/attachment-store"
+import type { AttachmentStore } from "@/storage/attachment-store"
 import { SessionWake } from "@/session/wake"
 import { IntentBundle } from "@/intent/bundle"
 import { taskRootDirectory } from "@/engine/task-directory"
@@ -1430,29 +1430,8 @@ async function materializeApiAttachments(input: {
   label: string
   projectID: string
 }): Promise<TaskInputFileRef[]> {
-  const refs: TaskInputFileRef[] = []
-  for (const attachment of input.attachments ?? []) {
-    const reference =
-      "data" in attachment
-        ? await AttachmentStore.write(
-            input.projectID,
-            decodeRawBase64Payload(attachment.data, `${input.label} ${attachment.filename ?? attachment.mime}`),
-            attachment.mime,
-            attachment.filename,
-          )
-        : await AttachmentStore.requireReference({
-            projectID: input.projectID,
-            url: attachment.url,
-            mime: attachment.mime,
-          })
-    refs.push({
-      ...reference,
-      ...(attachment.filename ? { filename: attachment.filename } : {}),
-      intent: "task_input",
-      source: "user-upload",
-    })
-  }
-  return refs
+  const files = await materializeUserUploads(input)
+  return files.map((file) => ({ ...file, intent: "task_input", source: "user-upload" }))
 }
 
 function applyOperatorGoalMutation(input: { mutation: ApplyGoalGraphMutationInput }) {
@@ -4218,8 +4197,6 @@ export namespace EngineService {
         patch: Config.Overlay.parse(modelPatch),
       })
     }
-    const preparedAttachments =
-      attachmentRefs.length > 0 ? await prepareTaskAttachmentAppends(taskID, attachmentRefs) : undefined
     // The operator Message, overlay, attachment references and
     // exact ingress either commit together or the original receipt wins.
     return response(await appendAndWakeTaskOperatorMessage({
@@ -4232,7 +4209,7 @@ export namespace EngineService {
       explicitModel,
       acceptanceEffects: (db) => {
         preparedOverlay?.commitInTransaction(db)
-        preparedAttachments?.commitInTransaction(db)
+        if (attachmentRefs.length) appendTaskAttachmentsInTransaction(db, taskID, attachmentRefs)
       },
     }))
   }

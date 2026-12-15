@@ -7,6 +7,9 @@ import { describeTask } from "@/engine/describe"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { requireTask } from "@/engine/store"
+import { appendTaskAttachment } from "@/engine/task-file-reference"
+import { AttachmentStore } from "@/storage/attachment-store"
+import fs from "node:fs/promises"
 import type { SelectedWorkflowBinding } from "@/engine/workflow-binding"
 import { listFrontendDesignArtifacts } from "@/frontend-design/artifact"
 import { recordPartialFrontendDesignFacts } from "@/frontend-design/partial-artifact"
@@ -338,6 +341,39 @@ async function executeFrontendDesign(input: {
 }
 
 describe("Frontend Design domain-incomplete settlement", () => {
+  test("the adapter verifies original bytes and hands the worker the requested filename and full media declaration", async () => {
+    await using project = await memoryProject("design-file-identity")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const task = await createTask({ title: "Design binding" })
+        const analysis = await workerTurn({ rootSessionID: task.root.id, taskID: task.taskID, outcome: "partial" })
+        const mime = "Text/Plain; charset=utf-8"
+        const bytes = Buffer.from("Palette: blue")
+        const file = await AttachmentStore.write(Instance.project.id, bytes, mime, "original.txt")
+        const filename = "palette.txt"
+        await appendTaskAttachment(task.taskID, { ...file, filename, intent: "task_input", source: "user-upload" })
+        const adapter = frontendDesignTool({
+          ...task,
+          analyze: async (input) => {
+            expect(input.attachments).toEqual([{ ...file, filename }])
+            return analysis
+          },
+        })
+        const request = {
+          goal_ids: [], mode: "greenfield_original" as const, reason: "Use the supplied palette",
+          attachment_bindings: [{ attachment_url: file.url, intent: "design_source" as const }],
+        }
+        const run = () => adapter.execute!(request, executionContext(task.taskID, analysis.dispatchID))
+        const { projectID, name } = AttachmentStore.nameFromUrl(file.url)!
+        await fs.writeFile(AttachmentStore.resolveAbsolute(projectID, name)!, "Palette: grey")
+        await expect(run()).rejects.toThrow("attachment blob digest does not match canonical metadata")
+        await AttachmentStore.write(projectID, bytes, mime, "original.txt")
+        expect(await run()).toMatchObject({ kind: "domain_incomplete", session_id: analysis.sessionID })
+      },
+    })
+  })
+
   test("real adapter execute persists one partial Artifact and returns its exact non-success locator", async () => {
     await using project = await memoryProject()
     await Instance.provide({
