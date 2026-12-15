@@ -709,7 +709,6 @@ export namespace SessionCompaction {
           messages: input.messages,
           tools: {},
           model: input.model,
-          retries: 0,
           stopWhen: isStepCount(1),
         }),
     })

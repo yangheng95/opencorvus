@@ -44,7 +44,6 @@ export async function ensureTitle(input: { session: Session.Info; history: Messa
         model,
         abort: run.signal,
         sessionID: input.session.id,
-        retries: 0,
         messages,
       }),
   }).catch((err) => log.error("failed to generate title", { error: err }))

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { createOpenAI } from "@ai-sdk/openai"
-import { streamText } from "ai"
+import { streamText } from "@/llm/api"
 import {
   collectLLMText,
   DefaultLLMActivityPolicy,
@@ -18,7 +18,7 @@ const overload = {
   },
 }
 
-test("a metadata-started SDK overload recovers through one activity and two streaming requests", async () => {
+test.each(["provider_overload", "server_5xx"] as const)("%s recovers through one activity and two streaming requests", async (failure) => {
   const requests: Array<{ model: string; stream: boolean }> = []
   const events: LLMActivityEvent[] = []
   const acceptedByConsumer = Promise.withResolvers<void>()
@@ -28,6 +28,9 @@ test("a metadata-started SDK overload recovers through one activity and two stre
     async fetch(request) {
       const input = (await request.json()) as { model: string; stream: boolean }
       requests.push({ model: input.model, stream: input.stream })
+      if (requests.length === 1 && failure === "server_5xx") {
+        return Response.json({ error: { message: "Service unavailable" } }, { status: 503 })
+      }
       const response = {
         id: `resp_overload_${requests.length}`,
         created_at: 1,
@@ -104,7 +107,6 @@ test("a metadata-started SDK overload recovers through one activity and two stre
         stream: streamText({
           model: provider.responses("overload-contract"),
           prompt: "Return the complete answer.",
-          maxRetries: 0,
           abortSignal: run.signal,
           onError: () => {},
         }).fullStream,
@@ -116,7 +118,7 @@ test("a metadata-started SDK overload recovers through one activity and two stre
       { model: "overload-contract", stream: true },
       { model: "overload-contract", stream: true },
     ])
-    expect(events.filter((event) => event.type === "retry")).toMatchObject([{ attempt: 1, cls: "provider_overload" }])
+    expect(events.filter((event) => event.type === "retry")).toMatchObject([{ attempt: 1, cls: failure }])
     expect(events.filter((event) => event.type === "terminal")).toMatchObject([{ outcome: "done", attempts: 2 }])
   } finally {
     acceptedByConsumer.resolve()

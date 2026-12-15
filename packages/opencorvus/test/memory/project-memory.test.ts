@@ -1494,7 +1494,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           })
           expect(result).toMatchObject({ status: "idle", revision: 1 })
           expect(streamCalls).toHaveLength(1)
-          expect(streamCalls[0]).toMatchObject({ agentID: "memory", tools: {}, retries: 0, toolChoice: "none" })
+          expect(streamCalls[0]).toMatchObject({ agentID: "memory", tools: {}, abort: expect.any(AbortSignal), toolChoice: "none" })
           expect(LLM.streamRequestIdentity(streamCalls[0]!).requestID).toBe(pending[0]!.occurrenceID)
           const messages = streamCalls[0]!.messages
           expect(messages.map((message) => message.role)).toEqual(["user", "user"])

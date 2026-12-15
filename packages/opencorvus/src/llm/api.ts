@@ -9,7 +9,6 @@ import {
   type ToolSet,
 } from "ai"
 
-import { Env } from "@/env"
 import { abortableIterable } from "@/util/stream-activity"
 import { createToolCallRepair } from "@/llm/repair-hint"
 import { Log } from "@/util/log"
@@ -37,43 +36,16 @@ export type TextHooks<TOOLS extends ToolSet = ToolSet> = {
   onStepEnd?: GenerateTextOnStepEndCallback<TOOLS>
 }
 
-const DEFAULT_TIMEOUT_MS = 5_000
-
-function timeoutMs(value?: number | false) {
-  if (value === false) return undefined
-  if (typeof value === "number" && value > 0) return value
-  const env = Number.parseInt(Env.get("OPENCORVUS_LLM_TIMEOUT_MS") ?? "", 10)
-  return Number.isFinite(env) && env > 0 ? env : DEFAULT_TIMEOUT_MS
-}
-
-function retries(value?: number) {
-  // Retries are now owned by withLLMActivity (packages/opencorvus/src/llm/activity.ts).
-  // The AI SDK's `maxRetries` is set to 0 here so the SDK does NOT also retry —
-  // double-retry was the cause of confused terminal events / mismatched
-  // attempt counters / quota exhaustion noise across the layered retry stack
-  // (see LLM activity redesign contract). The `value`
-  // parameter is preserved on the input type for forward-compat but is
-  // intentionally ignored — callers that want retries should configure
-  // their LLMActivityPolicy.maxRetries instead.
-  void value
-  return 0
-}
-
-function signal(signal?: AbortSignal, timeout?: number | false) {
-  const ms = timeoutMs(timeout)
-  if (!ms) return signal
-  const next = AbortSignal.timeout(ms)
-  if (!signal) return next
-  return AbortSignal.any([signal, next])
-}
-
 export function streamText<
   TOOLS extends ToolSet = ToolSet,
   STRUCTURED_OUTPUT extends Output.Output = Output.Output<string, string, never>,
 >(
   input: Parameters<typeof streamTextBase<TOOLS, Record<string, unknown>, STRUCTURED_OUTPUT>>[0] & {
-    timeoutMs?: number | false
-    retries?: number
+    // The activity or probe owns the deadline and every physical retry.
+    abortSignal: AbortSignal
+    timeout?: never
+    maxRetries?: never
+    streamRetries?: never
     usagePurpose?: UsagePurpose
     /** Session/Agent that owns this Provider call, so the usage ledger can be grouped by
      *  worker instead of re-derived from transcript timestamps. */
@@ -82,8 +54,6 @@ export function streamText<
   },
 ) {
   const {
-    timeoutMs: timeout,
-    retries: count,
     usagePurpose = "other",
     usageAttribution,
     onUsageRecorded,
@@ -91,7 +61,6 @@ export function streamText<
     onStepEnd: callerOnStepEnd,
     ...rest
   } = input
-  const composed = signal(abortSignal, timeout)
   type StreamTextInput = Parameters<typeof streamTextBase<TOOLS, Record<string, unknown>, STRUCTURED_OUTPUT>>[0]
   type StreamTextInputWithRepair = StreamTextInput & {
     repairToolCall?: ReturnType<typeof createToolCallRepair>
@@ -140,8 +109,9 @@ export function streamText<
     : callerOnStepEnd
   const result = streamTextBase({
     ...restInput,
-    abortSignal: composed,
-    maxRetries: retries(count),
+    abortSignal,
+    // Omit streamRetries. Even zero enables SDK callback-directed retries with onError.
+    maxRetries: 0,
     onStepEnd,
     // Caller-supplied repair wins (none currently); otherwise the single
     // wrapper-level repair covers this call. `tools` is read off the same
@@ -152,17 +122,16 @@ export function streamText<
   // backing reader.read() can park indefinitely on a stalled upstream
   // socket; the abortSignal closes the connection but does not reject the
   // pending read. Wrap each iterable so consumers' for-await loops throw
-  // an AbortError as soon as `composed` flips, no matter what the SDK /
+  // the caller's abort reason as soon as the signal fires, no matter what the SDK /
   // Bun fetch reader does internally. Other properties and getters (text,
   // steps, usage, finishReason, output, response, consumeStream, …) MUST
   // evaluate against `target` (never `receiver`), otherwise AI SDK internal
   // getters invoke `this.stream.getReader()` on our AsyncGenerator wrapper.
-  if (!composed) return result
   return new Proxy(result, {
     get(target, prop) {
-      if (prop === "stream") return abortableIterable(target.stream, composed)
-      if (prop === "textStream") return abortableIterable(target.textStream, composed)
-      if (prop === "fullStream") return abortableIterable(target.fullStream, composed)
+      if (prop === "stream") return abortableIterable(target.stream, abortSignal)
+      if (prop === "textStream") return abortableIterable(target.textStream, abortSignal)
+      if (prop === "fullStream") return abortableIterable(target.fullStream, abortSignal)
       const value = Reflect.get(target, prop, target)
       return typeof value === "function" ? value.bind(target) : value
     },

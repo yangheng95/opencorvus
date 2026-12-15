@@ -145,8 +145,6 @@ export async function streamCommitMessage(input: CommitMessageInput): Promise<st
           providerOptions: ProviderTransform.providerOptions(model, prompt.options),
           messages,
           abortSignal: run.signal,
-          timeoutMs: false,
-          retries: 0,
         }),
     })
     const message = normalizeCommitMessage(raw)

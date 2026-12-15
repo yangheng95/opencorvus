@@ -136,8 +136,6 @@ export function createMetricJudgeRunnerWithDependencies(
         providerOptions: ProviderTransform.providerOptions(model, prompt.options),
         messages: metricJudgeMessages(request),
         abortSignal: activity.signal,
-        timeoutMs: false,
-        retries: 0,
       })
       // The shared streamText wrapper owns cancellation and event-loop fairness.
       for await (const delta of result.textStream) {

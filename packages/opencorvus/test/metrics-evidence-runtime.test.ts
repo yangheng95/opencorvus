@@ -92,7 +92,7 @@ describe("Metric scorer exact evidence runtime", () => {
     ...overrides,
   })
 
-  test("runs the exact provider, model, messages, and zero-retry production judge dependencies", async () => {
+  test("passes the exact provider, model, messages and activity signal to the production judge", async () => {
     const calls: Array<{ name: string; input: unknown }> = []
     const config = { marker: "effective-config" } as never
     const model = { ...streamingModelMetadata, providerID: "exact-provider", id: "exact-model" }
@@ -156,8 +156,7 @@ describe("Metric scorer exact evidence runtime", () => {
     ])
     expect(streamInput).toMatchObject({
       model: language,
-      timeoutMs: false,
-      retries: 0,
+      abortSignal: expect.any(AbortSignal),
       instructions: expect.stringContaining("Evaluate only the immutable data in the user message"),
       messages: [{ role: "user" }],
       providerOptions: { openai: { store: false } },

@@ -3,15 +3,7 @@ import { ProviderLLM } from "@/provider/llm"
 import { Log } from "@/util/log"
 import { Bus } from "@/bus"
 import type { ModelMessage, PrepareStepFunction, StopCondition, Tool, ToolSet } from "ai"
-// Use the wrapped streamText from @/llm/api — its Proxy returns
-// `abortableIterable(stream, composed)`, which is the only thing that
-// rescues a Bun-fetch-backed reader.read() from parking forever when the
-// LLM-activity gate fires its abort signal. Importing the raw "ai" form
-// bypassed the Proxy and silently parked sub-agents (architect, requirements,
-// build) for 14–25 min during alibaba-coding-plan-cn streams (audit §12,
-// 2026-04-30 r5/r6/r7 bench evidence). Rule 8 — single source.
-import { streamText } from "@/llm/api"
-import type { TextHooks } from "@/llm/api"
+import { streamText, type TextHooks } from "@/llm/api"
 import { mergeDeep, pipe } from "remeda"
 import { ProviderTransform } from "@/provider/transform"
 import { EffectiveConfig } from "@/config/effective"
@@ -77,7 +69,6 @@ export namespace LLM {
     messages: ModelMessage[]
     small?: boolean
     tools: Record<string, Tool>
-    retries?: number
     stopWhen?: StopCondition<ToolSet> | Array<StopCondition<ToolSet>>
     /**
      * Optional provider-level tool selection passed through to streamText.
@@ -466,17 +457,11 @@ export namespace LLM {
           instructions,
           maxOutputTokens: params.maxOutputTokens,
           abortSignal: input.abort,
-          // Disable the wrapper's 5 s default soft timeout — every production
-          // caller owns an LLM-activity boundary (the full Session processor or
-          // collectLLMText for text-only helpers) and composes its signal into
-          // `input.abort`. A second timeout here would race that authority.
-          timeoutMs: false,
           usagePurpose: "session",
           usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },
           // Admission and retries can outlive the goal seen during preparation.
           onUsageRecorded: captureSessionUsageHook(input.sessionID),
           headers: requestHeaders,
-          maxRetries: input.retries ?? 0,
           stopWhen: input.stopWhen,
           messages: requestMessages,
           model: ProviderLLM.wrapModel(language, input.model),

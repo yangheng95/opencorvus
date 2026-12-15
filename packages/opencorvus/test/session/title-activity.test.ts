@@ -72,7 +72,7 @@ describe("Session title LLM activity", () => {
     expect(streamSpy.mock.calls[0]![0]).toMatchObject({
       sessionID: session.id,
       model: { providerID: "test", id: "title-model" },
-      retries: 0,
+      abort: expect.any(AbortSignal),
       activity: { id: expect.any(String), attempt: 0 },
     })
     expect(setTitleSpy.mock.calls).toEqual([[{ sessionID: session.id, title: "Bounded title", expectedTitle: session.title }]])

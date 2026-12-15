@@ -74,7 +74,6 @@ export async function rejectLocalStream(input: {
       messages: [{ role: "user", content: "Local request attribution check" }],
       small: true,
       tools: {},
-      retries: 0,
     })
     for await (const chunk of result.stream) {
       /* Consume the actual rejected stream. */

@@ -360,7 +360,6 @@ export namespace ProjectMemoryOrganizer {
             abort: run.signal,
             sessionID,
             config,
-            retries: 0,
             messages,
             toolChoice: "none",
           }),

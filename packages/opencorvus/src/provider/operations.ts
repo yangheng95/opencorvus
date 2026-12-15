@@ -251,7 +251,6 @@ export async function testProviderConnection(
     const stream = streamText({
       model: language,
       usagePurpose: "provider-connectivity",
-      timeoutMs: false,
       ...(isCodexOauth ? {} : { maxOutputTokens: 64 }),
       abortSignal: AbortSignal.timeout(30_000),
       messages: [{ role: "user", content: "Reply with OK." }],

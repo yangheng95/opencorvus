@@ -141,7 +141,7 @@ async function exercise(
                 },
               ],
               providerOptions: { azure: { store } },
-              timeoutMs: 30_000,
+              abortSignal: AbortSignal.timeout(30_000),
             })
             for await (const part of stream.stream) if (part.type === "error") throw part.error
           }

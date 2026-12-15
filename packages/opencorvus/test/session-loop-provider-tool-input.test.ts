@@ -192,7 +192,7 @@ describe("SessionLoop provider Tool execution input", () => {
             requestID: "read-three-files", sessionID: session.id, model,
             agentID: "chat", agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
             messages: [{ role: "user", content: "Read three files." }], tools,
-            system: [], retries: 0, abort: AbortSignal.timeout(15000),
+            system: [], abort: AbortSignal.timeout(15000),
           })
           for await (const part of response.stream) if (part.type === "error") throw part.error
           expect(await response.text).toBe("done")

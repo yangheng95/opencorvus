@@ -125,7 +125,7 @@ for (const format of ["registry-esm", "published-commonjs"] as const) {
                       .languageModel(model.api.id)
               const result = streamText({
                 model: ProviderLLM.wrapModel(language, model),
-                timeoutMs: false,
+                abortSignal: AbortSignal.timeout(30_000),
                 prompt: "Measure the declared local protocol input",
                 ...("callUsage" in scenario
                   ? { providerOptions: { [model.providerID]: { streamOptions: { includeUsage: scenario.callUsage } } } }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { createOpenAI } from "@ai-sdk/openai"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
 
 import { streamText } from "../../src/llm/api"
@@ -44,32 +45,32 @@ describe("shared streamed-call usage ledger", () => {
       fn: async () => {
         const controller = new AbortController()
         const reason = new DOMException("stop parked canonical provider stream", "AbortError")
-        const language = new MockLanguageModelV3({
-          provider: model.providerID,
-          modelId: model.id,
-          async doStream() {
-            return { stream: new ReadableStream() }
+        const received = Promise.withResolvers<unknown>()
+        const reply = Promise.withResolvers<Response>()
+        const server = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          async fetch(request) {
+            received.resolve(await request.json())
+            return reply.promise
           },
         })
-        const result = streamText({
-          model: ProviderLLM.wrapModel(language, model),
-          usagePurpose: "metric-judge",
-          prompt: "park this stream",
-          abortSignal: controller.signal,
-          timeoutMs: false,
-        })
-        const outcome = (async () => {
-          try {
-            for await (const _part of result.stream) {
-              // Provider deliberately never emits its first chunk.
-            }
-          } catch (error) {
-            return { kind: "aborted" as const, error }
-          }
-          return { kind: "completed" as const, error: undefined }
-        })()
-        controller.abort(reason)
-        expect(await outcome).toEqual({ kind: "aborted", error: reason })
+        try {
+          const client = createOpenAI({ baseURL: new URL("v1", server.url).href, apiKey: "local-test" })
+          const result = streamText({
+            model: ProviderLLM.wrapModel(client.chat(model.id), model),
+            usagePurpose: "metric-judge",
+            prompt: "park this stream",
+            abortSignal: controller.signal,
+          })
+          const outcome = Array.fromAsync(result.stream).catch(error => error)
+          expect(await received.promise).toMatchObject({ model: model.id, stream: true })
+          controller.abort(reason)
+          expect(await outcome).toBe(reason)
+        } finally {
+          reply.resolve(new Response())
+          await server.stop(true)
+        }
       },
     })
   })
@@ -107,7 +108,7 @@ describe("shared streamed-call usage ledger", () => {
           model: ProviderLLM.wrapModel(language, model),
           usagePurpose: "metric-judge",
           prompt: "measure this",
-          timeoutMs: false,
+          abortSignal: AbortSignal.timeout(30_000),
         })
         for await (const _part of result.stream) {
           // Exhausting the real stream reaches the shared onStepEnd persistence callback.

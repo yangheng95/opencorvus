@@ -109,7 +109,7 @@ test.each([
               : await Provider.getLanguage(model, { config })
           const result = streamText({
             model: ProviderLLM.wrapModel(language, model),
-            timeoutMs: false,
+            abortSignal: AbortSignal.timeout(30_000),
             instructions: "Preserve this instruction",
             messages: [
               {
