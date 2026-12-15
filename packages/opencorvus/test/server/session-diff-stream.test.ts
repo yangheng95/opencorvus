@@ -93,7 +93,7 @@ async function publishFromPeer(directory: string, sessionID: string, messageID: 
 
 test.each(["complete", "interrupt", "resume", "retry"] as const)("a peer reply settles the exact wake on %s", async (action) => {
   await using project = await memoryDirectory()
-  const controls = { failPromptFrom: action === "retry" ? 1 : undefined }
+  const controls = { autoRelease: false, failPromptFrom: action === "retry" ? 1 : undefined }
   const provider = startControlledStreamingProvider(controls)
   const model = { providerID: "local-peer-wake", modelID: "session-prompt-owner-model" }
   try {
@@ -190,43 +190,37 @@ test.each(["complete", "interrupt", "resume", "retry"] as const)("a peer reply s
         if (action === "interrupt") {
           const waiting = await observe()
           const retry = await observe(undefined, true)
+          controls.autoRelease = true
           peer.stdin.write("interrupt")
           await peer.stdin.flush()
-          const releaseRetries = setInterval(() => {
-            for (const request of provider.promptRequests().slice(1)) request.release()
-          }, 50)
-          try {
-            const results = await awaitWithAbort(
-              Promise.all([waiting.completion, retry.completion]), AbortSignal.timeout(30_000),
-            )
-            const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
-            const assistant = replies[0]?.info
-            if (assistant?.role !== "assistant" || assistant.error?.name !== "MessageAbortedError") {
-              throw new Error("Expected a persisted operator cancellation")
-            }
-            const cancellation = assistant.error.data.cancellation
-            expect(cancellation).toMatchObject({ source: "session.abort", actor: "user", targetSessionID: sessionID })
-            const expected = { ok: false, error: "Operator stopped the peer request", cancellation }
-            expect(results).toEqual([expected, expected])
-            expect(await childResult).toMatchObject({
-              allSettled: true, timedOut: false, snapshots: [{ sessionID, status: "aborted" }],
-            })
-            for (const receipt of [waiting, retry]) {
-              await expect(receipt.activation).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
-            }
-            expect(await SessionWake.resumePersistedWake({
-              sessionID, messageID, directory: project.path, retryFailedReply: true,
-            })).toEqual(expected)
-            // Exercise local admission after the prior process has released the Session.
-            await awaitWithAbort(peer.exited, AbortSignal.timeout(30_000))
-            await expect(SessionPrompt.loop({
-              sessionID, reply_to_message_id: messageID, retry_failed_reply: true,
-            })).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
-            expect(replies.map(row => row.info)).toMatchObject([{ parentID: messageID, finish: "error" }])
-            expect(provider.promptRequests()).toHaveLength(1)
-          } finally {
-            clearInterval(releaseRetries)
+          const results = await awaitWithAbort(
+            Promise.all([waiting.completion, retry.completion]), AbortSignal.timeout(30_000),
+          )
+          const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
+          const assistant = replies[0]?.info
+          if (assistant?.role !== "assistant" || assistant.error?.name !== "MessageAbortedError") {
+            throw new Error("Expected a persisted operator cancellation")
           }
+          const cancellation = assistant.error.data.cancellation
+          expect(cancellation).toMatchObject({ source: "session.abort", actor: "user", targetSessionID: sessionID })
+          const expected = { ok: false, error: "Operator stopped the peer request", cancellation }
+          expect(results).toEqual([expected, expected])
+          expect(await childResult).toMatchObject({
+            allSettled: true, timedOut: false, snapshots: [{ sessionID, status: "aborted" }],
+          })
+          for (const receipt of [waiting, retry]) {
+            await expect(receipt.activation).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
+          }
+          expect(await SessionWake.resumePersistedWake({
+            sessionID, messageID, directory: project.path, retryFailedReply: true,
+          })).toEqual(expected)
+          // Exercise local admission after the prior process has released the Session.
+          await awaitWithAbort(peer.exited, AbortSignal.timeout(30_000))
+          await expect(SessionPrompt.loop({
+            sessionID, reply_to_message_id: messageID, retry_failed_reply: true,
+          })).rejects.toMatchObject({ name: "ExecutionCancellationError", origin: cancellation })
+          expect(replies.map(row => row.info)).toMatchObject([{ parentID: messageID, finish: "error" }])
+          expect(provider.promptRequests()).toHaveLength(1)
           return
         }
         const controller = new AbortController()
@@ -244,21 +238,43 @@ test.each(["complete", "interrupt", "resume", "retry"] as const)("a peer reply s
           status: "running", startedAt: message.info.time.created,
         })
         provider.promptRequests()[0]!.release()
+        // The owner can advance before observers see the first commit. Hold
+        // the real second request so both waits must resolve independently.
+        const advanced = AbortSignal.timeout(30_000)
+        while (provider.promptRequests().length < 2) {
+          if (peer.exitCode !== null) throw new Error(await diagnostic)
+          advanced.throwIfAborted()
+          await Bun.sleep(25)
+        }
+        expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
+          inputMessageID: next.info.id, authority: { owner_pid: peer.pid },
+        })
         const completed = await awaitWithAbort(waiting.completion, AbortSignal.timeout(30_000))
         const activation = await awaitWithAbort(waiting.activation, AbortSignal.timeout(5_000))
         const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
-        expect(replies.map(row => row.info)).toMatchObject([{ parentID: messageID, finish: "stop" }])
+        expect(replies.map(row => row.info)).toMatchObject([
+          { parentID: messageID, finish: "stop" }, { parentID: next.info.id },
+        ])
         expect(await childResult).toMatchObject({
           allSettled: true, timedOut: false,
           snapshots: [{ sessionID, status: "completed", finalMessageID: replies[0]!.info.id, handoff: "provider reply 1" }],
         })
-        expect(provider.promptRequests()).toHaveLength(1)
         expect({ completed, activation, cancelled }).toMatchObject({
           completed: { ok: true },
           activation: { replyMessageID: replies[0]!.info.id },
           cancelled: { ok: false, cancellation: { source: "runtime.prompt_owner", messageID, reason: "Stop waiting for the peer" } },
         })
+        const second = SessionWake.resumePersistedWakeWithReceipt({ sessionID, messageID: next.info.id, directory: project.path })
+        provider.promptRequests()[1]!.release()
+        expect(await awaitWithAbort(second.completion, AbortSignal.timeout(30_000))).toMatchObject({ ok: true })
+        expect(await second.activation).toMatchObject({ replyMessageID: replies[1]!.info.id })
+        const history = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
+        expect(history.map(row => row.info)).toMatchObject([
+          { parentID: messageID, finish: "stop" }, { parentID: next.info.id, finish: "stop" },
+        ])
+        expect(provider.promptRequests()).toHaveLength(2)
       } finally {
+        controls.autoRelease = true
         for (const request of provider.requests) request.release()
         peer.stdin.end()
         await SessionPromptState.release(sessionID, project.path)
