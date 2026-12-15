@@ -23,7 +23,7 @@ export namespace Flag {
   export const OPENCORVUS_GIT_BASH_PATH = process.env["OPENCORVUS_GIT_BASH_PATH"]
   export const OPENCORVUS_CONFIG = process.env["OPENCORVUS_CONFIG"]
   export declare const OPENCORVUS_CONFIG_DIR: string | undefined
-  export const OPENCORVUS_CONFIG_CONTENT = process.env["OPENCORVUS_CONFIG_CONTENT"]
+  export declare const OPENCORVUS_CONFIG_CONTENT: string | undefined
   export const OPENCORVUS_DISABLE_AUTOUPDATE = truthy("OPENCORVUS_DISABLE_AUTOUPDATE")
   export const OPENCORVUS_DISABLE_TERMINAL_TITLE = truthy("OPENCORVUS_DISABLE_TERMINAL_TITLE")
   export const OPENCORVUS_ENABLE_EXPERIMENTAL_MODELS = truthy("OPENCORVUS_ENABLE_EXPERIMENTAL_MODELS")
@@ -109,16 +109,14 @@ Object.defineProperty(Flag, "OPENCORVUS_DISABLE_PROJECT_CONFIG", {
   configurable: false,
 })
 
-// Dynamic getter for OPENCORVUS_CONFIG_DIR
-// This must be evaluated at access time, not module load time,
-// because external tooling may set this env var at runtime
-Object.defineProperty(Flag, "OPENCORVUS_CONFIG_DIR", {
-  get() {
-    return process.env["OPENCORVUS_CONFIG_DIR"]
-  },
-  enumerable: true,
-  configurable: false,
-})
+// Hosts can replace either configuration source after startup.
+for (const name of ["OPENCORVUS_CONFIG_DIR", "OPENCORVUS_CONFIG_CONTENT"]) {
+  Object.defineProperty(Flag, name, {
+    get: () => process.env[name],
+    enumerable: true,
+    configurable: false,
+  })
+}
 
 // Dynamic getter for OPENCORVUS_CLIENT
 // This must be evaluated at access time, not module load time,

@@ -120,9 +120,9 @@ export namespace ConfigPaths {
     })
   }
 
-  type ParseSource = string | { source: string; dir: string }
+  export type ParseSource = string | { source: string; dir: string }
 
-  function source(input: ParseSource) {
+  export function source(input: ParseSource) {
     return typeof input === "string" ? input : input.source
   }
 

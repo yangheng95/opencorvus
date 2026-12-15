@@ -274,7 +274,7 @@ export namespace Config {
   }
 
   type SourceRevision = Readonly<{
-    path: string
+    origin: string | { source: "OPENCORVUS_CONFIG_CONTENT"; dir: string }
     digest: string
     expandedDigest?: string
   }>
@@ -344,17 +344,18 @@ export namespace Config {
     return createHash("sha256").update("opencorvus.config-source.bytes.v1\0").update(text).digest("hex")
   }
 
-  async function readSourceSnapshot(filepath: string): Promise<SourceSnapshot> {
-    const canonical = Filesystem.resolve(filepath)
-    const text = await readFile(canonical)
-    return { revision: { path: canonical, digest: sourceDigest(text) }, text }
+  async function readSourceSnapshot(input: SourceRevision["origin"]): Promise<SourceSnapshot> {
+    const origin = typeof input === "string" ? Filesystem.resolve(input) : input
+    const text = typeof origin === "string" ? await readFile(origin) : Flag[origin.source]
+    return { revision: { origin, digest: sourceDigest(text) }, text }
   }
 
   async function loadSourceSnapshot({ text, revision }: SourceSnapshot, options?: ConfigLoadOptions) {
-    if (!text?.trim()) return { config: {}, revision }
-    const expanded = await ConfigPaths.substitute(text, revision.path)
-    const data = ConfigPaths.parseExpanded(expanded.text, revision.path)
-    const config = await loadParsed(data, { path: revision.path }, options)
+    const { origin } = revision
+    if (!text || (typeof origin === "string" && !text.trim())) return { config: {}, revision }
+    const expanded = await ConfigPaths.substitute(text, origin)
+    const data = ConfigPaths.parseExpanded(expanded.text, ConfigPaths.source(origin))
+    const config = await loadParsed(data, origin, options)
     return {
       config,
       revision: expanded.referenced ? { ...revision, expandedDigest: sourceDigest(expanded.text) } : revision,
@@ -363,11 +364,11 @@ export namespace Config {
 
   async function sourceRevisionsAreCurrent(revisions: readonly SourceRevision[]): Promise<boolean> {
     const current = await Promise.all(revisions.map(async (expected) => {
-      const { text, revision } = await readSourceSnapshot(expected.path)
+      const { text, revision } = await readSourceSnapshot(expected.origin)
       if (revision.digest !== expected.digest) return false
       if (expected.expandedDigest === undefined) return true
       if (text === undefined) return false
-      const expanded = await ConfigPaths.substitute(text, expected.path)
+      const expanded = await ConfigPaths.substitute(text, expected.origin)
       return sourceDigest(expanded.text) === expected.expandedDigest
     }))
     return current.every(Boolean)
@@ -400,16 +401,17 @@ export namespace Config {
         return parseSourceLayer(options.projectFileOverride.config, filepath, fileOptions?.base)
       }
       const snapshot = await readSourceSnapshot(filepath)
-      await TestHooks.afterSourceSnapshotRead?.({ path: snapshot.revision.path })
+      const path = ConfigPaths.source(snapshot.revision.origin)
+      await TestHooks.afterSourceSnapshotRead?.({ path })
       const { config, revision } = await loadSourceSnapshot(snapshot, fileOptions)
-      sourceRevisions.set(revision.path, revision)
-      await TestHooks.afterSourceSnapshotParsed?.({ path: snapshot.revision.path })
+      sourceRevisions.set(path, revision)
+      await TestHooks.afterSourceSnapshotParsed?.({ path })
       return config
     }
 
     if (canonicalProjectFile) {
       const { revision } = await readSourceSnapshot(canonicalProjectFile)
-      sourceRevisions.set(revision.path, revision)
+      sourceRevisions.set(ConfigPaths.source(revision.origin), revision)
     }
 
     // Config loading order (low -> high precedence): https://opencorvus.ai/docs/config#precedence-order
@@ -536,21 +538,11 @@ export namespace Config {
       result.plugin.push(...localPlugins)
     }
 
-    // Inline config content overrides all non-managed config sources.
-    if (process.env.OPENCORVUS_CONFIG_CONTENT) {
-      result = mergeConfigConcatArrays(
-        result,
-        await load(
-          process.env.OPENCORVUS_CONFIG_CONTENT,
-          {
-            dir: directory,
-            source: "OPENCORVUS_CONFIG_CONTENT",
-          },
-          { ...loadOptions, base: result },
-        ),
-      )
-      log.debug("loaded custom config from OPENCORVUS_CONFIG_CONTENT")
-    }
+    // Track absence too, so a running host can add or remove the inline layer.
+    const inline = await readSourceSnapshot({ source: "OPENCORVUS_CONFIG_CONTENT", dir: directory })
+    const layer = await loadSourceSnapshot(inline, { ...loadOptions, base: result })
+    sourceRevisions.set(ConfigPaths.source(layer.revision.origin), layer.revision)
+    if (inline.text) result = mergeConfigConcatArrays(result, layer.config)
 
     // Load managed config files last (highest priority) - enterprise admin-controlled
     // Kept separate from directories array to avoid write operations when installing plugins
@@ -590,7 +582,7 @@ export namespace Config {
       discovery,
       directories,
       deps,
-      sourceRevisions: [...sourceRevisions.values()].sort((left, right) => left.path.localeCompare(right.path)),
+      sourceRevisions: [...sourceRevisions.values()],
     }
   }
 
@@ -2109,15 +2101,15 @@ export namespace Config {
 
   async function loadParsed(
     data: unknown,
-    options: { path: string } | { source: string },
+    origin: ConfigPaths.ParseSource,
     loadOptions?: ConfigLoadOptions,
   ) {
-    const source = "path" in options ? options.path : options.source
+    const source = ConfigPaths.source(origin)
 
     const legacyCaps = migrateLegacyConversationCapabilitiesConfig(data)
     assertProjectOwnedConfigSource(legacyCaps.config, source, loadOptions)
-    if (legacyCaps.migration && "path" in options && loadOptions?.persistMigrations !== false) {
-      await ensureCanonicalConfigMigration(options.path)
+    if (legacyCaps.migration && typeof origin === "string" && loadOptions?.persistMigrations !== false) {
+      await ensureCanonicalConfigMigration(origin)
     }
 
     // Parse this exact snapshot, even if its migration just changed the file.

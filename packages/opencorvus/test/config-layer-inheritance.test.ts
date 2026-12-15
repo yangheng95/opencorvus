@@ -500,6 +500,39 @@ describe.serial("declared configuration layers and effective defaults", () => {
     expect(JSON.parse(await fs.readFile(globalFile, "utf8"))).toEqual({ $schema: "https://opencorvus.ai/config.json" })
   }, 60_000)
 
+  test("live inline configuration follows replacement, relative references and removal", async () => {
+    await using project = await memoryDirectory()
+    const raw = JSON.stringify({ username: "saved", permission_mode: "ask" })
+    const file = await source(project.path, raw)
+    const reference = path.join(project.path, "public.txt")
+    await fs.writeFile(reference, "first")
+    delete process.env.OPENCORVUS_CONFIG_CONTENT
+    await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+      const read = async () => {
+        const { username, permission_mode } = await Config.get()
+        return [username, permission_mode]
+      }
+      const values = [await read()]
+      process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({ username: "{file:public.txt}", permission_mode: "full_access" })
+      values.push(await read())
+      await fs.writeFile(reference, "later")
+      values.push(await read())
+      expect((await Config.snapshotForProject(project.path)).username).toBe("later")
+      process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({ username: "explicit" })
+      values.push(await read())
+      delete process.env.OPENCORVUS_CONFIG_CONTENT
+      values.push(await read())
+      expect(values).toEqual([
+        ["saved", "ask"], ["first", "full_access"], ["later", "full_access"], ["explicit", "ask"], ["saved", "ask"],
+      ])
+      process.env.OPENCORVUS_CONFIG_CONTENT = "{"
+      await expect(Config.get()).rejects.toMatchObject({ name: "ConfigJsonError", data: { path: "OPENCORVUS_CONFIG_CONTENT" } })
+      process.env.OPENCORVUS_CONFIG_CONTENT = JSON.stringify({ username: "repaired" })
+      expect(await read()).toEqual(["repaired", "ask"])
+      expect(await fs.readFile(file, "utf8")).toBe(raw)
+    } })
+  })
+
   test("inline and explicit resource-directory layers merge only their declared nested leaves", async () => {
     await using project = await memoryProject()
     await source(project.path, { username: "project-public" })

@@ -31,6 +31,10 @@ Session/Task 的 `config.changed` 则始终携带精确 `sessionID`，只刷新�
 Windows 的大小写等价与 POSIX 的大小写语义；不另建目录身份或配置来源。project、独立资源、
 inline 和 managed 的覆盖语义保持。
 
+内联配置 `OPENCORVUS_CONFIG_CONTENT` 以项目目录为相对引用基准。运行中新增、替换或移除内联配置，
+以及只更新其引用的文件或环境变量，都会在下次读取时重新解析生效层。内联配置与文件共用来源复核，
+仅文件来源可以执行落盘迁移。
+
 每次加载统一读取项目发现开关 `OPENCORVUS_DISABLE_PROJECT_CONFIG` 和显式目录
 `OPENCORVUS_CONFIG_DIR`。运行配置、技能扫描目录和插件依赖使用同一项目代次。
 首次发布及后续复用都核对这两项来源选择。禁用项目发现后，显式目录与管理读取仍按各自归属生效。
