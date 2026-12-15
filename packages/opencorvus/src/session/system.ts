@@ -306,13 +306,14 @@ export namespace SystemPrompt {
       `## ${label} Policy`,
       "",
       mission
-        ? `Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect \`<available_skills>\` before planning, call \`${toolID}\` with \`query\` to search or exact \`name\` to load full instructions (and \`file\` for relative supporting files; never pass Skill cache paths to \`read\`), and follow loaded contracts without repeating completed acquisitions.`
-        : `Inspect \`<available_skills>\` before planning or tool use. Select Skills by the requested operation. Even when a description mentions every use of a format, saving, copying or moving unchanged bytes is ordinary file handling. Format Skills apply when working on the contents. For applicable workflows, use \`${toolID}\` with \`query\` to search or exact \`name\` to load instructions first. Follow the loaded contract. Use \`file\` for relative supporting files. Never pass Skill cache paths to \`read\`.`,
-      `An explicit user directive \`@${directive}("<exact-name>")\` is mandatory: call \`${toolID}\` with that exact name ${
+        ? "Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect `<available_skills>` before planning."
+        : "Inspect `<available_skills>` before planning or tool use. Select Skills by the requested operation. Saving, copying or moving unchanged bytes is ordinary file handling, even for a named format. Format Skills apply when working on the contents.",
+      `Reuse successful \`${toolID}\` results across follow-ups for the same currently mounted ${label}. Follow the instructions and supporting passages still in context. Before work, load missing or changed material by exact \`name\` and optional \`file\`. Use \`query\` for unknown names. Never pass Skill cache paths to \`read\`.`,
+      `For each new user directive \`@${directive}("<exact-name>")\`, you must call \`${toolID}\` with that exact name ${
         mission
           ? "before planning, writing Mission state, or creating a child Task"
           : "before planning, delegation, or execution"
-      } (never substitute or fake loading; additive with other relevant skills).`,
+      } even if an earlier result is visible. Also follow other relevant skills.`,
       "",
       "<available_skills>",
       ...skillRows,

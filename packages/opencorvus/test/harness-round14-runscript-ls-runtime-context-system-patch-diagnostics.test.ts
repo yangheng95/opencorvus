@@ -260,6 +260,9 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         expect(standardText!).toContain("## Skill Policy")
         expect(standardText!).toContain("Select Skills by the requested operation.")
         expect(standardText!).toContain("Format Skills apply when working on the contents.")
+        expect(standardText!).toContain("Reuse successful `skill` results across follow-ups for the same currently mounted Skill.")
+        expect(standardText!).toContain("load missing or changed material by exact `name` and optional `file`")
+        expect(standardText!).toContain("before planning, delegation, or execution even if an earlier result is visible")
         expect(standardText!).toContain('@skill("<exact-name>")')
         expect(standardText!).toContain("<available_skills>\n- alpha: Alpha flow\n- zeta: Zeta flow\n</available_skills>")
         expect(standardText!.length).toBeLessThan(900)
@@ -270,6 +273,8 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
         })
         expect(missionText).toBeDefined()
         expect(missionText!).toContain("## Mission Skill Policy")
+        expect(missionText!).toContain("Reuse successful `mission_skill` results across follow-ups for the same currently mounted Mission Skill.")
+        expect(missionText!).toContain("before planning, writing Mission state, or creating a child Task even if an earlier result is visible")
         expect(missionText!).toContain('@mission("<exact-name>")')
         expect(missionText!).toContain("<available_skills>\n- brief: Mission brief\n</available_skills>")
 

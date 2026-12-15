@@ -112,6 +112,7 @@ describe("search-native Skill reveal", () => {
         const skill = initial.tools.skill
         if (!skill?.execute) throw new Error("Explicit Skill loader is unavailable in the permanent base")
         expect(skill.description).toStartWith("Load an exact")
+        expect(skill.description).toContain("missing or changed instructions or an explicit directive")
         expect(skill.description).toContain("exact Skill name is already visible in the request")
         expect(skill.description).toEndWith("Top-level calls only. Unavailable inside run_script.")
         expect(initial.tools.bash!.description).toEndWith("Top-level calls only. Unavailable inside run_script.")
