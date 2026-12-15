@@ -1,4 +1,5 @@
 import z from "zod"
+import { ATTACHMENT_WRITE_URL_PATTERN } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
 import { Tool } from "./tool"
 import DESCRIPTION from "./write.txt"
@@ -30,8 +31,8 @@ export const WriteTool = Tool.define("write", {
       .object({
         attachmentUrl: z
           .string()
-          .regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
-          .describe("Canonical /attachment/... URL to save verbatim"),
+          .regex(ATTACHMENT_WRITE_URL_PATTERN, "Copy the original attachment URL with its complete 64-character content ID and extension.")
+          .describe("Exact project attachment URL from the original ref or source.url, including all 64 lowercase hexadecimal digits and the extension"),
         filePath: z
           .string()
           .describe("New destination file path (FileConflictError if existing)"),

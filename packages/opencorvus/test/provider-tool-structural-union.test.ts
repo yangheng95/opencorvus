@@ -117,7 +117,7 @@ test("preserves a real nullable value in a nested discriminated object branch", 
   ).toEqual({ kind: "data", options: { value: null } })
 })
 
-test("strict workspace reads retain ordered media paths and a paged text entry", async () => {
+test("strict workspace reads retain ordered media paths, an image region and a paged text entry", async () => {
   const model = {
     id: "gpt-6.2-sol",
     providerID: "openai",
@@ -126,14 +126,21 @@ test("strict workspace reads retain ordered media paths and a paged text entry",
   const { parameters } = await ReadTool.init()
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+  const imageRegion = { x1: 100, y1: 250, x2: 900, y2: 800, zoom: 2 }
   const value = {
-    filePath: null, asAttachment: null, offset: null, column: null, limit: null,
-    files: ["汇总.xlsx", "封面.png", { filePath: "账本.csv", offset: 2, column: null, limit: 4 }],
+    filePath: null, asAttachment: null, offset: null, column: null, limit: null, imageRegion: null,
+    files: [
+      "汇总.xlsx", "封面.png",
+      { filePath: "明细.jpg", imageRegion, offset: null, column: null, limit: null },
+      { filePath: "账本.csv", imageRegion: null, offset: 2, column: null, limit: 4 },
+    ],
   }
   expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
   expect(await prepared.validate!(value)).toEqual({
     success: true,
-    value: { files: ["汇总.xlsx", "封面.png", { filePath: "账本.csv", offset: 2, limit: 4 }] },
+    value: {
+      files: ["汇总.xlsx", "封面.png", { filePath: "明细.jpg", imageRegion }, { filePath: "账本.csv", offset: 2, limit: 4 }],
+    },
   })
 })
 

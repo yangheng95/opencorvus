@@ -1021,6 +1021,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，
+  模型声明、工具参数与写入回执共享原件地址格式，要求完整的 64 位小写十六进制内容标识及扩展名。
+  不完整地址返回字段错误。格式校验只说明地址形状，实际保存仍须
   通过当前执行 Project 的 verified AttachmentStore 快照取得精确字节，沿用相同路径授权、
   Task 文件绑定和编辑事件。附件保存只创建新目标；既有或并发创建的目标返回 `FileConflictError`。
   通用write的文本分支在现有FileTime文件锁内完成实际before/write/read-back after和事件，

@@ -1,9 +1,12 @@
 import { afterAll, expect, test } from "bun:test"
+import Ajv from "ajv"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../../src/bus"
 import { File } from "../../src/file"
 import { Instance } from "../../src/project/instance"
+import { ProviderSchema } from "../../src/provider/schema"
+import type { Provider } from "../../src/provider/provider"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { WriteTool } from "../../src/tool/write"
@@ -37,6 +40,40 @@ async function context(): Promise<Tool.Context> {
     },
   }
 }
+
+test("strict model and native writes require the complete stored image address", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const ctx = await context()
+      const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><circle r="1"/></svg>')
+      const source = await AttachmentStore.write(Instance.project.id, bytes, "image/svg+xml", "封面.svg")
+      const writer = await WriteTool.init()
+      const model = {
+        id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
+      } as Provider.Model
+      const prepared = ProviderSchema.input(model, writer.parameters)
+      const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+      const filePath = path.join(project.path, "cover.svg")
+      const partial = { filePath, attachmentUrl: source.url.replace(source.sha, source.sha.slice(0, 37) + source.sha.slice(54)) }
+      const complete = { filePath, attachmentUrl: source.url }
+      const failure = await writer.execute(partial, ctx).catch(error => error)
+      validate({ operation: partial })
+      expect({ error: failure.message, schema: validate.errors }).toEqual({
+        error: expect.stringContaining("complete 64-character"),
+        schema: expect.arrayContaining([expect.objectContaining({
+          keyword: "pattern", instancePath: "/operation/attachmentUrl",
+        })]),
+      })
+      expect(validate({ operation: complete })).toBe(true)
+      expect(await prepared.validate!({ operation: complete })).toEqual({ success: true, value: complete })
+      const result = await writer.execute(complete, ctx)
+      expect(result.metadata.source).toEqual(source)
+      expect(await fs.readFile(filePath)).toEqual(bytes)
+    },
+  })
+})
 
 test("write saves exact attachment bytes and publishes the actual local edit", async () => {
   await using project = await memoryProject()
@@ -202,6 +239,7 @@ test("attachment writes use the Task native filesystem authority and exact works
       const textResult = await writer.execute({ filePath: textPath, content: "Task实际文本\n" }, ctx)
       expect(textResult.metadata.filediff).toEqual({
         file: textPath,
+        comparisonKind: "text",
         before: "",
         after: "Task实际文本\n",
         status: "added",
@@ -228,6 +266,7 @@ test("text writes deliver the actual added and overwritten file comparisons", as
       const first = await writer.execute({ filePath, content: "第一行\n第二行\n第三行\n" }, ctx)
       expect(first.metadata.filediff).toEqual({
         file: filePath,
+        comparisonKind: "text",
         before: "",
         after: "第一行\n第二行\n第三行\n",
         status: "added",
@@ -238,6 +277,7 @@ test("text writes deliver the actual added and overwritten file comparisons", as
       const replaced = await writer.execute({ filePath, content: "新正文\n" }, ctx)
       expect(replaced.metadata.filediff).toEqual({
         file: filePath,
+        comparisonKind: "text",
         before: "第一行\n第二行\n第三行\n",
         after: "新正文\n",
         status: "modified",
@@ -366,6 +406,7 @@ test("parallel projects retain their own actual text files and observations", as
       content: `Project ${index}\n`,
       observation: {
         file: path.join(project.path, "same-name.txt"),
+        comparisonKind: "text",
         before: "",
         after: `Project ${index}\n`,
         status: "added",

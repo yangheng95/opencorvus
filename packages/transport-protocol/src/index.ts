@@ -4,6 +4,7 @@
  * lifecycle, settings, and native-command validation from drifting.
  */
 import { z } from "zod"
+import { ATTACHMENT_WRITE_URL_PATTERN } from "./attachment-resource"
 import { mcpToolResultMetadata } from "./mcp-tool-result"
 export * from "./stream-socket"
 export * from "./attachment-resource"
@@ -1077,10 +1078,8 @@ export function conversationAttachmentWriteChange(value: unknown): ConversationT
   if (
     source.size !== metadata.bytes ||
     typeof source.sha !== "string" ||
-    !/^[a-f0-9]{64}$/.test(source.sha) ||
     typeof source.url !== "string" ||
-    !/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/.test(source.url) ||
-    !source.url.slice(source.url.lastIndexOf("/") + 1).startsWith(`${source.sha}.`)
+    ATTACHMENT_WRITE_URL_PATTERN.exec(source.url)?.[1] !== source.sha
   )
     return undefined
   return { fileIndex: 0, filePath: metadata.filepath, status: "added", isText: false, additions: null, deletions: null }

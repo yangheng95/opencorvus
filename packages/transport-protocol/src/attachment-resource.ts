@@ -3,6 +3,9 @@ import { z } from "zod"
 export const ATTACHMENT_ROUTE_PREFIX = "/attachment"
 export const AttachmentDownloadFilenameSchema = z.string().min(1).max(1024)
 
+/** The write tool consumes a stored blob identity. Capture its complete digest for the receipt. */
+export const ATTACHMENT_WRITE_URL_PATTERN = /^\/attachment\/[^/\\?#\s]+\/([a-f0-9]{64})\.[^/\\?#\s]+$/
+
 function isSafeAttachmentSegment(segment: string): boolean {
   return segment !== "." && segment !== ".." && !/[\u0000-\u001f\u007f]/.test(segment)
 }
