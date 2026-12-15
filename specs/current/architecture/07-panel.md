@@ -2385,7 +2385,10 @@ the entire frame, including document edges. Adjacent user Messages can
 share a bubble. Each image strip belongs to exactly one Message and stays
 with its text. When two thumbnails fit, multiple images share the row
 within the bubble's available width and keep their full frame. Mixed
-file types keep their submitted attachment order.
+file types keep their submitted attachment order. Each contiguous run of
+user images forms a wrapping strip in place. Intervening documents retain
+their position and all strips share the message's image navigation and
+attachment numbering. Image-only attachments still precede the prompt.
 Visible queued entries use the stored image thumbnails from their own
 ordered file parts. File-only entries show file names in the preview.
 While editing the message text, keep the count, image previews and other

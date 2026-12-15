@@ -213,6 +213,7 @@ type RuntimeContextRenderRun = {
 }
 type BodyRenderRun =
   | { kind: "source"; parts: ConversationSourcePart[] }
+  | { kind: "images"; parts: MessageFilePart[] }
   | { kind: "part"; parts: any[] }
   | FileContextRenderRun
   | RuntimeContextRenderRun
@@ -236,10 +237,15 @@ function sourceParts(parts: any[]) {
   return parts.filter(isConversationSourcePart)
 }
 
-function bodyRenderRuns(parts: any[]): BodyRenderRun[] {
+function bodyRenderRuns(parts: any[], role: FilePartMessageRole | undefined): BodyRenderRun[] {
   const runs: BodyRenderRun[] = []
   for (const part of parts) {
     const previous = runs.at(-1)
+    if (role === "user" && isImageFilePart(part)) {
+      if (previous?.kind === "images" && previous.parts[0]?.messageID === part.messageID) previous.parts.push(part)
+      else runs.push({ kind: "images", parts: [part] })
+      continue
+    }
     if (isConversationSourcePart(part)) {
       if (previous?.kind === "source") previous.parts.push(part)
       else runs.push({ kind: "source", parts: [part] })
@@ -279,8 +285,12 @@ function bodyRenderRuns(parts: any[]): BodyRenderRun[] {
 
 function BodyParts(props: PartCollectionProps) {
   return (
-    <Index each={bodyRenderRuns(props.parts)}>
+    <Index each={bodyRenderRuns(props.parts, props.fileMessageRole)}>
       {(run) => {
+        const images = () => {
+          const current = run()
+          if (current.kind === "images") return current.parts
+        }
         const fileContext = () => {
           const current = run()
           if (current.kind === "file-context") return current
@@ -293,6 +303,23 @@ function BodyParts(props: PartCollectionProps) {
           <Switch>
             <Match when={run().kind === "source"}>
               <SourceParts sources={sourceParts(run().parts)} contextSources={props.contextSources} />
+            </Match>
+            <Match when={images()}>
+              {(items) => (
+                <div class="chat-bubble__image-strip" data-ui="message-image-attachment-strip">
+                  <For each={items()}>
+                    {(part) => (
+                      <FilePart
+                        part={part}
+                        imageGroup={props.parts}
+                        presentation="thumbnail"
+                        messageRole="user"
+                        displayLabel={props.attachmentLabel(part)}
+                      />
+                    )}
+                  </For>
+                </div>
+              )}
             </Match>
             <Match when={fileContext()}>
               {(context) => (
@@ -614,29 +641,20 @@ function ChronologicalCollapsedParts(props: PartCollectionProps & { runs: Messag
 }
 
 function PartCollection(props: PartCollectionProps) {
-  // A bubble can contain several user messages. Group images only within
-  // their own message, keeping mixed attachments in the submitted order.
-  const images = createMemo(() => {
-    if (props.fileMessageRole !== "user") return []
+  // Only image-only attachments precede the prompt. Mixed attachments stay
+  // in place, with adjacent images sharing a row and the whole message gallery.
+  const body = createMemo(() => {
+    if (props.fileMessageRole !== "user") return props.parts
     const files = props.parts.filter((part) => part.type === "file")
-    return files.every(isImageFilePart) ? files : []
+    if (!files.length || !files.every(isImageFilePart)) return props.parts
+    return [...files, ...props.parts.filter((part) => part.type !== "file")]
   })
-  const body = createMemo(() => images().length ? props.parts.filter((part) => part.type !== "file") : props.parts)
   const runs = createMemo(() => partitionMessagePartRenderRuns(body(), Boolean(props.collapseWorkDetails)))
 
   return (
-    <>
-      <Show when={images().length}>
-        <div class="chat-bubble__image-strip" data-ui="message-image-attachment-strip">
-          <For each={images()}>
-            {(part) => <FilePart part={part} imageGroup={images()} presentation="thumbnail" messageRole="user" displayLabel={props.attachmentLabel(part)} />}
-          </For>
-        </div>
-      </Show>
-      <Show when={Boolean(props.collapseWorkDetails)} fallback={<BodyParts {...props} parts={body()} />}>
-        <ChronologicalCollapsedParts {...props} parts={body()} runs={runs()} />
-      </Show>
-    </>
+    <Show when={Boolean(props.collapseWorkDetails)} fallback={<BodyParts {...props} parts={body()} />}>
+      <ChronologicalCollapsedParts {...props} parts={body()} runs={runs()} />
+    </Show>
   )
 }
 
