@@ -91,17 +91,18 @@ export namespace FileTime {
     return state().read.get(sessionID)?.get(revisionKey(file))?.revision
   }
 
-  export async function withLock<T>(filepath: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  export async function withLock<T>(filepath: string, fn: (queued: boolean) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const key = revisionKey(filepath)
     const { locks } = state()
-    const previous = locks.get(key) ?? Promise.resolve()
+    const predecessor = locks.get(key)
+    const previous = predecessor ?? Promise.resolve()
     const release = Promise.withResolvers<void>()
     const tail = previous.then(() => release.promise)
     locks.set(key, tail)
     try {
       await awaitWithAbort(previous, signal)
       signal?.throwIfAborted()
-      return await fn()
+      return await fn(predecessor !== undefined)
     } finally {
       release.resolve()
       // Cancellation can settle a waiter before its predecessor. Successors
@@ -112,11 +113,11 @@ export namespace FileTime {
     }
   }
 
-  export function withLocks<T>(filepaths: readonly string[], fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  export function withLocks<T>(filepaths: readonly string[], fn: (queued: boolean) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const keys = [...new Set(filepaths.map(revisionKey))].sort()
-    const acquire = (index: number): Promise<T> =>
-      index === keys.length ? fn() : withLock(keys[index], () => acquire(index + 1), signal)
-    return acquire(0)
+    const acquire = (index: number, queued: boolean): Promise<T> =>
+      index === keys.length ? fn(queued) : withLock(keys[index], (waited) => acquire(index + 1, queued || waited), signal)
+    return acquire(0, false)
   }
 
   function checkRevision(sessionID: string, filepath: string, bytes: Uint8Array, required: boolean) {

@@ -726,12 +726,16 @@ export async function applyManagedSubagent(input: {
 }): Promise<SubagentApplyReceipt> {
   input.signal.throwIfAborted()
   const { child, delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
-  const activeRun = SubagentRuntime.getManagedRun(input.parentSessionID, input.sessionID)
-  if (activeRun?.status === "running") {
-    throw new Error(
-      `Subagent session '${input.sessionID}' is still running; call delegate_agent with action='wait' or action='cancel' before applying its worktree.`,
-    )
+  function settledStatus() {
+    const run = SubagentRuntime.getManagedRun(input.parentSessionID, input.sessionID)
+    if (run?.status === "running") {
+      throw new Error(
+        `Subagent session '${input.sessionID}' is still running; call delegate_agent with action='wait' or action='cancel' before applying its worktree.`,
+      )
+    }
+    return run?.status ?? "completed"
   }
+  let status = settledStatus()
   if (delegation.worktreeIsolation !== true) {
     throw new Error(
       `Subagent session '${input.sessionID}' was not spawned with isolation='worktree'; shared-workspace edits are already in place.`,
@@ -767,16 +771,7 @@ export async function applyManagedSubagent(input: {
       : baselineDigests
 
   const changes = await worktreeChanges(worktreeDir, baseHead, baselineDigests)
-  interface PendingApplyOp {
-    readonly relPath: string
-    readonly action: "write" | "delete"
-    readonly sourceAbs: string
-    readonly targetAbs: string
-    readonly worktreeDigest: string
-  }
-  const ops: PendingApplyOp[] = []
-
-  for (const { path: relPath, digest: worktreeDigest } of changes) {
+  const ops = changes.map(({ path: relPath, digest: worktreeDigest }) => {
     const sourceAbs = path.resolve(worktreeDir, relPath)
     const targetAbs = path.resolve(baseWorktree, relPath)
     if (
@@ -789,27 +784,30 @@ export async function applyManagedSubagent(input: {
     if (input.sandboxPolicy) {
       Sandbox.assertFileWriteAllowed(input.sandboxPolicy, targetAbs)
     }
-    ops.push({
-      relPath,
-      action: worktreeDigest === "<deleted>" ? "delete" : "write",
-      sourceAbs,
-      targetAbs,
-      worktreeDigest,
-    })
-  }
-
-  const settledStatus: ManagedSubagentRunSnapshot["status"] = activeRun?.status ?? "completed"
+    return { relPath, sourceAbs, targetAbs, worktreeDigest }
+  })
+  const applied = Object.fromEntries(ops.map((op) => [op.relPath, op.worktreeDigest]))
   const compareToHead = ops.filter((op) => !Object.hasOwn(parentBaselineDigests, op.relPath)).map((op) => op.relPath)
   let checkpointWarning: string | undefined
   const appliedFiles: string[] = []
   const deletedFiles: string[] = []
   const conflicts = await FileTime.withLocks(
     ops.map((op) => op.targetAbs),
-    async () => {
+    async (queued) => {
+      // A queued deletion can become a write, or new files can appear outside
+      // the locked set. Reconcile against the entire proposed child baseline.
+      if (queued) {
+        status = settledStatus()
+        const revised = await worktreeChanges(worktreeDir, baseHead, { ...baselineDigests, ...applied })
+        input.signal.throwIfAborted()
+        if (revised.length) return revised.map(({ path }) => ({
+          path, reason: "Isolated worktree changed while waiting to apply",
+        }))
+      }
       // The writer ahead of us can change a clean path while we wait for its lock.
       const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
-      const pending: PendingApplyOp[] = []
+      const pending: typeof ops = []
       for (const op of ops) {
         const current = await computeWorktreeFileDigest(op.targetAbs)
         if (current === op.worktreeDigest) continue
@@ -843,7 +841,7 @@ export async function applyManagedSubagent(input: {
             ? await fs.readFile(op.targetAbs).catch(() => undefined)
             : undefined
 
-        if (op.action === "delete") {
+        if (op.worktreeDigest === "<deleted>") {
           await fs.rm(op.targetAbs, { force: true })
           FileTime.forget(input.parentSessionID, op.targetAbs)
           deletedFiles.push(op.relPath)
@@ -891,7 +889,7 @@ export async function applyManagedSubagent(input: {
       kind: "apply_conflict",
       applied: false,
       session_id: child.id,
-      status: settledStatus,
+      status,
       applied_files: [],
       deleted_files: [],
       conflicts,
@@ -914,7 +912,6 @@ export async function applyManagedSubagent(input: {
       },
     })
   } else if (ops.length) {
-    const applied = Object.fromEntries(ops.map((op) => [op.relPath, op.worktreeDigest]))
     await Session.mergeMetadata({
       sessionID: child.id,
       patch: {
@@ -931,7 +928,7 @@ export async function applyManagedSubagent(input: {
     kind: "applied",
     applied: true,
     session_id: child.id,
-    status: settledStatus,
+    status,
     ...(checkpointWarning && { checkpoint_warning: checkpointWarning }),
     applied_files: appliedFiles,
     deleted_files: deletedFiles,

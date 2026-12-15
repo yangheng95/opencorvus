@@ -237,25 +237,31 @@ test("a retained worktree publishes a middle-byte edit with the same file size a
   } })
 }, 120_000)
 
-test.each(["conflict", "cancel"])("queued apply preserves both drafts on %s before lock handoff", async (scenario) => {
+test.each(["conflict", "cancel", "child revision"])("queued apply preserves both drafts on %s before lock handoff", async (scenario) => {
   await using project = await memoryProject("worktree-apply-lock")
   await Instance.provide({ directory: project.path, fn: async () => {
     const file = "draft.txt"
     const target = path.join(project.path, file)
-    if (scenario === "cancel") await fs.writeFile(target, "Owner draft")
+    if (scenario !== "conflict") await fs.writeFile(target, "Owner draft")
     const wt = await createSubagentWorktree(project.path)
     try {
       const owner = await createOwners(wt)
       const delegate = await DelegateAgentTool.init()
       const executionAuthority = await conversationAuthority(owner.parentSessionID)
       const controller = new AbortController()
-      await fs.writeFile(path.join(wt.worktreeDir, file), "Child draft")
+      const source = path.join(wt.worktreeDir, file)
+      if (scenario === "child revision") {
+        await fs.rm(source)
+        await fs.writeFile(path.join(wt.worktreeDir, "summary.txt"), "Ready")
+      } else {
+        await fs.writeFile(source, "Child draft")
+      }
       const { outcome } = await FileTime.withLock(target, async () => {
         const key = FileTime.revisionKey(target)
         const { locks } = FileTime.state()
         const held = locks.get(key)
         let settled = false
-        const outcome = delegate.execute({ action: "apply", session_id: owner.sessionID, cleanup: false }, {
+        const outcome = delegate.execute({ action: "apply", session_id: owner.sessionID, cleanup: scenario === "child revision" }, {
           sessionID: owner.parentSessionID, messageID: Identifier.ascending("message"), agent: "coding",
           abort: controller.signal, messages: [], executionAuthority,
           executionSurface: Tool.executionSurface(["delegate_agent"], []), metadata() {},
@@ -269,12 +275,32 @@ test.each(["conflict", "cancel"])("queued apply preserves both drafts on %s befo
         if (scenario === "cancel") {
           controller.abort(new DOMException("Stopped while queued", "AbortError"))
           expect(await Promise.race([outcome, Bun.sleep(1000)])).toMatchObject({ name: "AbortError" })
+        } else if (scenario === "child revision") {
+          await fs.writeFile(source, "Revised after deletion")
+          await fs.writeFile(path.join(wt.worktreeDir, "notes.txt"), "New notes")
         } else {
           await fs.writeFile(target, "Owner draft")
         }
         return { outcome }
       })
       const receipt = await outcome
+      if (scenario === "child revision") {
+        const saved = async () => readSessionDelegationMetadata(await Session.get(owner.sessionID))
+        expect({ receipt, state: (await saved()).worktreeState }).toMatchObject({
+          receipt: { kind: "apply_conflict", conflicts: [{ path: file }, { path: "notes.txt" }], worktree_path: wt.worktreeDir },
+          state: "active",
+        })
+        expect(await fs.readFile(target, "utf8")).toBe("Owner draft")
+        expect(await fs.readFile(source, "utf8")).toBe("Revised after deletion")
+        expect(await applyManagedSubagent({ ...owner, cleanup: false })).toMatchObject({
+          kind: "applied", applied_files: [file, "notes.txt", "summary.txt"],
+        })
+        expect(await fs.readFile(target, "utf8")).toBe("Revised after deletion")
+        expect(await fs.readFile(path.join(project.path, "notes.txt"), "utf8")).toBe("New notes")
+        expect(await fs.readFile(path.join(project.path, "summary.txt"), "utf8")).toBe("Ready")
+        expect((await inspectSubagentWorktree(await saved()))?.changed_files).toEqual([])
+        return
+      }
       expect({ receipt, parent: await fs.readFile(target, "utf8") }).toMatchObject({
         receipt: scenario === "cancel"
           ? { name: "AbortError", message: "Stopped while queued" }
