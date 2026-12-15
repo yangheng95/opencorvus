@@ -819,9 +819,11 @@ export namespace SubagentRuntime {
             reply: delegatedReply.data,
           })
           .from(SessionTable)
+          // A fork can be committed before the delegate writes its first local input.
           .leftJoin(delegatedInput, eq(delegatedInput.id, sql`(
             SELECT m.id FROM message AS m
             WHERE m.session_id = ${SessionTable.id} AND json_extract(m.data, '$.role') = 'user'
+              AND json_type(m.data, '$.copySources') IS NULL
             ORDER BY m.time_created DESC, m.id DESC LIMIT 1
           )`))
           .leftJoin(delegatedReply, eq(delegatedReply.id, sql`(

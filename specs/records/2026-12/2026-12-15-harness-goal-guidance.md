@@ -156,3 +156,11 @@
 - 查询计划复审。在独立诊断中截取八项等待的两条真实查询，EXPLAIN QUERY PLAN 显示消息有会话时间索引，控制使用请求、结果索引，正文却用 part_type_time_idx 按全库文本类型检索再筛消息，父级盘点使用项目索引。第一次诊断在读取完事实后的 SQLite 清理阶段出现 SQLITE_LOCKED，显式结束临时计划语句后复验。按同仓 conversation-history 的分组顺序先按消息编号再按分片时间和编号取正文，核对实际选用索引及结果。
 - 仅改变排序时计划仍按全库类型查找。限制消息编号，在取列时只投影文本，最终八项等待为两次批量读取，正文使用 part_message_time_idx 按 message_id 查找，分片按时间和编号稳定排列。诊断语句显式结束后清理通过，八种原始事实的四种读法均一致。子会话候选仍选 session_project_idx，后续量测大量同项目无关会话的代价。
 - 验收。包内 bun test 使用 --timeout 90000，scheduler-reply-boundary 1 项 27 断言、delegate-agent-isolation-and-lifecycle 按 a reopened parent 过滤 1 项 5 断言、R9-3 和 R3-6 各 1 项 4 断言，原语创建、续跑与分叉 1 项 9 断言，agent-run-error 5 项 8 断言，delegate-agent 按 publishes the exact 和 parallel delegated calls 过滤 8 项 29 断言。共 18 项 86 断言，R3-6 在原上限内 5.88 秒通过，最后两条真实压缩与调度复跑仍通过。包内类型、文档与架构索引通过。运行时及工具合计净减 130 行，通用错误分类器原件迁移。第十三轮首推全部钩子通过后，远端已从 767735e0f 前进至 9920f7f02，服务端拒绝旧引用，已重新拉取和合并，两轮随当前分支共同复核推送。
+
+## 第十五轮 Recall 与计划，分叉副本与本轮委派归属
+
+- 延续总 Recall。第十四轮独立提交 665fcabd3，拉取合并后检查从 fc5a55054 起的八笔提交和各自记录，正在正常推送。独立调查，无委托。沿第十四轮新增的恢复查询追查输入本身是否属于子执行，初判正确性风险高于父级盘点的性能问题，性能留待量测。
+- 已读 02-data、03-control、十二月分叉谱系及第 152 轮关于复制补丁的决策。全仓查 Session.fork、SessionHarnessDriver、SubagentRuntime.fork、createHandle、delegate_agent、copySources、MessageCopyEvidence、撤回、摘要、记忆索引、接受集合、pendingDelivery、SessionWake、SessionPromptOwner 和控制器。真实子代理分叉与普通分叉、侧聊、回退和面板分叉共享复制事务。只有执行子代理有父子边，独立会话无此边。普通分叉和执行分叉受 Task 与 Mission 执行权限约束，独立侧聊只取可结算历史。Task、Mission、普通 Session 的物理唤醒使用自身输入或调度回执，未消费委派恢复列表。重开、等待、取消和压缩共用委派读取。并发父会话和项目各自隔离。
+- 风险为 Session.fork 先原子提交子会话和克隆历史，随后 createHandle 才写本地任务。进程中断、启动失败、父级取消均可留下只有副本的子会话。复制时所有消息有 copySources，即便空来源数组也有该字段，助手 parentID 和受理集合已重绑。标准完成判定会把副本当作对复制输入的有效回复，单靠受理关系不能证明是谁执行。先在真实流式父级完成后分叉，保留这一持久切面，实例销毁后检查列表和等待，再实际续跑及重开验证本地交接。预期原文可读，只有副本时返回中断且身份取自委派。本轮仅约束委派恢复的输入选择，不改变通用历史读取、分叉载荷、权限或持久结构。后续分别复现复制待交付输入是否误获受理、父级盘点是否随无关会话增长。
+- 首次父级直接调用未填 author，按真实 user 入参补齐。修复前实际创建父答复 Parent inventory. 并分叉，重开等待返回 terminal_success 和复制消息的编号与该原文。修改仅在选择本地输入时检查 copySources 字段来源，重开可读复制文本和父级标识，等待明确返回 aborted，按原编号续跑后第二次重开收到 Child audit. 及对应真实消息编号。独立 1 项 6 断言通过，和 a reopened parent、background resume retains 两种模式组合复验 4 项 19 断言通过。类型、文档 370 项与架构索引 20 篇通过。
+- 后续证据。父级含一条尚未交付的持久输入时，实际 fork 与 subagent 的待交付计数和 Harness 快照都为 1，side-chat 为 0，源会话仍为 1。直接附加本地输入时，首次分区仅展示本地输入。下一轮验证后续是否唤醒、如何收敛与隔离接受集合。

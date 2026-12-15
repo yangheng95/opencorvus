@@ -13,6 +13,7 @@ import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionPrompt } from "@/session/prompt"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { hostGit } from "@/util/git"
@@ -208,6 +209,59 @@ test.each([false, true])("competing resumes commit the accepted child input and 
       }, context())).rejects.toBeInstanceOf(Provider.InvalidModelReferenceError)
       const next = await delegate.execute({ action: "resume", session_id, instruction: "Finish the review." }, context())
       expect(JSON.parse(next.output)).toMatchObject({ kind: "terminal_success", session_id, handoff: "Checked request 3." })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
+
+test("a fork interrupted before its first delegated input keeps parent history and recovers its own handoff", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const stream = startControlledStreamingServer((_, step) => ({
+    text: step === 1 ? "Parent inventory." : "Child audit.",
+  }))
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const { parentID, childID } = await Instance.provide({ directory, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Inventory owner" })
+      const answer = await SessionPrompt.prompt({
+        sessionID: parent.id, agent: "coding", author: "user", model, parts: [{ type: "text", text: "Inventory the receipts." }],
+      })
+      expect(SubagentRuntime.extractTextHandoff(answer)).toBe("Parent inventory.")
+      const child = await Session.fork({
+        sessionID: parent.id, purpose: "subagent", title: "Audit receipts",
+        metadata: { delegation: {
+          kind: "session-local", profileID: "delegated-default", parentAgent: "coding",
+          forked: true, model: "local-p1/coder",
+        } },
+      })
+      return { parentID: parent.id, childID: child.id }
+    } })
+    await Instance.disposeAll()
+    const resumed = await Instance.provide({ directory, fn: async () => {
+      const copied = (await Session.messages({ sessionID: childID })).at(-1)!
+      expect(copied.info.copySources?.[0]?.sources[0]?.sessionID).toBe(parentID)
+      expect(SubagentRuntime.extractTextHandoff(copied)).toBe("Parent inventory.")
+      const delegate = await DelegateAgentTool.init()
+      const providerModel = await Provider.getModel(model.providerID, model.modelID)
+      const context = () => makeDelegateCtx(parentID, directory, providerModel, Identifier.ascending("call"))
+      const waited = await delegate.execute({ action: "wait", session_id: childID, wait_ms: 0 }, context())
+      expect(JSON.parse(waited.output)).toMatchObject({
+        kind: "wait_settled", all_settled: true,
+        subagents: [{ sessionID: childID, status: "aborted", forked: true, model, error: "Subagent run interrupted before completion" }],
+      })
+      const finished = await delegate.execute({ action: "resume", session_id: childID, instruction: "Audit the receipts." }, context())
+      const result = JSON.parse(finished.output)
+      expect(result).toMatchObject({ kind: "terminal_success", session_id: childID, handoff: "Child audit." })
+      return result.final_message_id
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      expect(SubagentRuntime.listManagedRuns(parentID)).toMatchObject([{
+        sessionID: childID, status: "completed", model, forked: true, finalMessageID: resumed, handoff: "Child audit.",
+      }])
     } })
   } finally {
     await stream.close()
