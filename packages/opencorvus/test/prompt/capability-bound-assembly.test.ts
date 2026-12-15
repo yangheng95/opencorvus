@@ -84,10 +84,10 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
   })
 
   test("renders Layer 3 capability guidance strictly from the declared Revision-0 tool surface", () => {
-    // 1. Minimal 7-tool edit surface (Claude / DeepSeek / Gemini)
+    // 1. Minimal edit surface (Claude / DeepSeek / Gemini)
     const minimalEditInput = {
       agentID: "coding",
-      permanentToolIDs: ["bash", "edit", "glob", "process", "read", "search_code", "write"],
+      permanentToolIDs: ["bash", "edit", "glob", "list", "process", "read", "search_code", "write"],
       deferredToolIDs: [],
     }
     expect(activeCapabilityGuidanceSectionIDs(minimalEditInput)).toEqual([
@@ -102,12 +102,15 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
       "# Parallel read-only calls",
     ])
     expect(minimalEditRendered).toContain("Use `edit` for file modifications")
-    expect(minimalEditRendered).toContain("Issue independent read-only calls (`read`, `glob`, `search_code`)")
+    expect(minimalEditRendered).toContain("`list` (directory tree)")
+    expect(minimalEditRendered).toContain("Issue independent read-only calls (`read`, `glob`, `search_code`, `list`)")
+    expect(renderCapabilityBoundGuidance({ agentID: "coding", permanentToolIDs: ["list"] }))
+      .toBe("# File tools\n- Use `list` (directory tree).")
 
-    // 2. Minimal 7-tool apply_patch surface (GPT-5 / Codex)
+    // 2. Minimal apply_patch surface (GPT-5 / Codex)
     const minimalPatchRendered = renderCapabilityBoundGuidance({
       agentID: "coding",
-      permanentToolIDs: ["apply_patch", "bash", "glob", "process", "read", "search_code", "write"],
+      permanentToolIDs: ["apply_patch", "bash", "glob", "list", "process", "read", "search_code", "write"],
       deferredToolIDs: [],
     })
     expect(minimalPatchRendered).toContain("Use `apply_patch` for file modifications")
@@ -164,7 +167,7 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
         })
         const config = await Config.get()
         const minimalSurface = {
-          permanentToolIDs: ["bash", "edit", "glob", "process", "read", "search_code", "write"],
+          permanentToolIDs: ["bash", "edit", "glob", "list", "process", "read", "search_code", "write"],
           deferredToolIDs: [],
         }
         for (const role of ["coding", "chat", "work"] as const) {
@@ -257,10 +260,8 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
               },
             },
             model: "local-p3/test-coder",
-            mcp: {
-              browser: { enabled: false },
-              computer: { enabled: false },
-            },
+            browser: { enabled: false },
+            computer: { enabled: false },
           })
         },
       })
@@ -299,7 +300,8 @@ describe("Phase 3: 3-layer prompt assembly, exclusive role identities, and capab
           const minimalReq = captured.find((c) => c.label === "cli-minimal")!
           const workReq = captured.find((c) => c.label === "work")!
 
-          expect(minimalReq.tools).toEqual(["bash", "edit", "glob", "process", "read", "search_code", "write"])
+          expect(minimalReq.tools).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
+          expect(minimalReq.system).toContain("`list` (directory tree)")
           expect(minimalReq.system.length).toBeLessThan(17_000)
           const minimalHeadings = minimalReq.system.split("\n").filter((line) => line.startsWith("# "))
           expect(minimalHeadings).toEqual([

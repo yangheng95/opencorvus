@@ -31,6 +31,7 @@ const conversationEffects = [
   "read",
   "glob",
   "search_code",
+  "list",
   "edit",
   "write",
   "webfetch",

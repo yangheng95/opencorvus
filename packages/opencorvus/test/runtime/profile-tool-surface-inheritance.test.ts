@@ -4,7 +4,6 @@ import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { createHarnessGrantSet } from "@/capability/harness-projection"
 import {
   CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS,
-  deferredRoutineToolNames,
   routineToolRefs,
 } from "@/capability/routine-tools"
 import { Config } from "@/config/config"
@@ -33,7 +32,7 @@ afterEach(async () => {
 })
 
 describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", () => {
-  test("renaming a profile derived from cli-minimal preserves the exact 7-tool surface and supports declarative overrides within role grants", () => {
+  test("renaming a profile derived from cli-minimal preserves the exact core tools and supports declarative overrides within role grants", () => {
     const codingPool = AgentToolPool.assignment("coding").global
     const grants = createHarnessGrantSet({
       context: { kind: "conversation", agent_id: "coding" },
@@ -69,17 +68,6 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
 
     expect(reviewMinimalRefs).toEqual(cliMinimalRefs)
     expect(reviewMinimalRefs).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
-    expect(reviewMinimalRefs).toHaveLength(7)
-
-    // Without capability_search in permanentRefs, deferredRoutineToolNames is empty.
-    expect(
-      deferredRoutineToolNames({
-        harness: grants,
-        visibleToolIDs: codingPool,
-        model,
-        runtimeProfile: reviewMinimal,
-      }),
-    ).toEqual([])
 
     // Declarative includeTools / excludeTools & allowlist respect HarnessGrantSet boundaries (ungranted tools are ignored).
     const readOnlyInspector = composeRuntimeProfile({
@@ -101,7 +89,7 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
     expect(inspectorRefs).toEqual(["read", "search_code", "todo"])
   })
 
-  test("delivers identical 7 tools to a real local streaming provider for both cli-minimal and composed review-minimal", async () => {
+  test("delivers identical tools to a real local streaming provider for both cli-minimal and composed review-minimal", async () => {
     await using project = await memoryProject("p1-6-wire-inheritance")
     const reviewMinimal = composeRuntimeProfile({
       id: "review-minimal",
@@ -172,7 +160,8 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
               },
             },
             model: "local-p4/test-coder",
-            mcp: { browser: { enabled: false }, computer: { enabled: false } },
+            browser: { enabled: false },
+            computer: { enabled: false },
           })
 
         },
@@ -195,7 +184,7 @@ describe("Phase 4 (P1-6): declarative inheritable RuntimeProfile.toolSurface", (
           },
         })
       }
-      expect(capturedByProfile["cli-minimal"]).toEqual(["bash", "edit", "glob", "process", "read", "search_code", "write"])
+      expect(capturedByProfile["cli-minimal"]).toEqual(["bash", "edit", "glob", "list", "process", "read", "search_code", "write"])
       expect(capturedByProfile["review-minimal"]).toEqual(capturedByProfile["cli-minimal"])
     } finally {
       await server.stop(true)

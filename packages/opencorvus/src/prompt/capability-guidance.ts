@@ -20,8 +20,12 @@ export interface CapabilityBoundGuidanceInput {
   readonly deferredToolIDs?: readonly string[]
 }
 
-const FILE_TOOL_IDS = ["read", "glob", "search_code", "edit", "apply_patch", "write"] as const
-const PARALLEL_READ_TOOL_IDS = ["read", "glob", "search_code", "code_intel", "webfetch", "websearch"] as const
+const FILE_READS = {
+  read: "verbatim contents, paginate via `offset`/`limit`",
+  glob: "filenames",
+  search_code: "content",
+  list: "directory tree",
+}
 
 interface RenderedGuidanceSection {
   readonly id: CapabilityGuidanceSectionID
@@ -37,19 +41,15 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   const sections: RenderedGuidanceSection[] = []
 
   // 1. File tools guidance — names strictly the tools present in the active permanent surface.
-  const presentFileTools = FILE_TOOL_IDS.filter((id) => permanent.has(id))
-  if (presentFileTools.length > 0) {
+  const fileReads = Object.entries(FILE_READS).filter(([id]) => permanent.has(id))
+  const editors = ["apply_patch", "edit"].filter((id) => permanent.has(id))
+  const hasWrite = permanent.has("write")
+  if (fileReads.length || editors.length || hasWrite) {
     const lines: string[] = ["# File tools"]
-    const discoveryParts: string[] = []
-    if (permanent.has("glob")) discoveryParts.push("`glob` (filenames)")
-    if (permanent.has("search_code")) discoveryParts.push("`search_code` (content)")
-    if (permanent.has("read")) discoveryParts.push("`read` (verbatim contents, paginate via `offset`/`limit`)")
-    if (discoveryParts.length > 0) {
-      lines.push(`- Use ${discoveryParts.join(", ")}.`)
+    if (fileReads.length) {
+      const reads = fileReads.map(([id, description]) => `\`${id}\` (${description})`)
+      lines.push(`- Use ${reads.join(", ")}.`)
     }
-    const editors = (["apply_patch", "edit"] as const).filter((id) => permanent.has(id))
-    const hasWrite = permanent.has("write")
-    const hasBash = permanent.has("bash")
     if (editors.length > 0 || hasWrite) {
       const editorPhrase =
         editors.length > 0 ? `Use ${editors.map((id) => `\`${id}\``).join(" or ")} for file modifications` : ""
@@ -57,7 +57,7 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
       const combined = [editorPhrase, writePhrase ? (editorPhrase ? `and ${writePhrase}` : `Use ${writePhrase}`) : ""]
         .filter(Boolean)
         .join(", ")
-      if (hasBash) {
+      if (permanent.has("bash")) {
         lines.push(`- Prefer dedicated file tools over shell commands for file operations. ${combined}.`)
       } else {
         lines.push(`- ${combined}.`)
@@ -75,13 +75,16 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   }
 
   // 3. Parallel read-only batching — intersects strictly with active permanent tools
-  const parallelCandidates: string[] = PARALLEL_READ_TOOL_IDS.filter((id) => permanent.has(id)).map((id) => `\`${id}\``)
+  const parallelCandidates = [
+    ...fileReads.map(([id]) => id),
+    ...["code_intel", "webfetch", "websearch"].filter((id) => permanent.has(id)),
+  ].map((id) => `\`${id}\``)
   if (parallelCandidates.length >= 2) {
     sections.push({
       id: "parallel-reads",
       text: [
         "# Parallel read-only calls",
-        `- Issue independent read-only calls (${parallelCandidates.join(", ")}) in parallel; wait before dependent mutations.`,
+        `- Issue independent read-only calls (${parallelCandidates.join(", ")}) in parallel. Wait for results before dependent changes.`,
       ].join("\n"),
     })
   }
