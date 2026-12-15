@@ -110,17 +110,6 @@ export namespace SessionCompaction {
     return Math.max(MIN_COMPACTION_INPUT_TOKENS, Math.floor(usableBudget * SAME_PREFIX_BUDGET_SAFETY_FACTOR))
   }
 
-  type Turn = {
-    start: number
-    end: number
-    id: string
-  }
-
-  type Tail = {
-    start: number
-    id: string
-  }
-
   type SelectedCompactionInput = {
     anchor_id?: string
     head: Message.WithParts[]
@@ -1226,77 +1215,40 @@ export namespace SessionCompaction {
       .join("\n\n")
   }
 
-  function turns(messages: Message.WithParts[]) {
-    const result: Turn[] = []
-    for (let i = 0; i < messages.length; i++) {
-      const msg = messages[i]
-      if (!Message.isCompactionTailBoundary(msg)) continue
-      result.push({
-        start: i,
-        end: messages.length,
-        id: msg.info.id,
-      })
-    }
-    for (let i = 0; i < result.length - 1; i++) {
-      result[i].end = result[i + 1].start
-    }
-    return result
-  }
-
-  async function estimate(input: { messages: Message.WithParts[]; model: Provider.Model }) {
-    const msgs = await Message.toModelMessages(input.messages, input.model)
-    return RequestBudget.estimate({ messages: msgs }).totalTokensEst
-  }
-
   async function selectCompactionInput(input: {
     messages: Message.WithParts[]
     config: Config.Info
     model: Provider.Model
     overflow: boolean
   }): Promise<SelectedCompactionInput> {
-    const limit = input.config.compaction?.tail_turns ?? ContextBudget.DEFAULT_TAIL_TURNS
     const firstUserIdx = compactionAnchorIndex(input.messages)
     if (firstUserIdx < 0) return { head: [] }
     const anchor_id = input.messages[firstUserIdx].info.id
-    const head = input.messages.slice(firstUserIdx + 1)
-    const complete: SelectedCompactionInput = { anchor_id, head }
-    if (input.overflow || limit <= 0) return complete
-    const budget = ContextBudget.preserveRecent({ config: input.config, model: input.model })
-    const all = turns(input.messages)
-    if (!all.length) return complete
-    const recent = all.slice(-limit)
-    const sizes = [] as number[]
-    for (const turn of recent) {
-      sizes.push(
-        await estimate({
-          messages: input.messages.slice(turn.start, turn.end),
-          model: input.model,
-        }),
-      )
-    }
-
-    let total = 0
-    let keep: Tail | undefined
-    for (let i = recent.length - 1; i >= 0; i--) {
-      const turn = recent[i]!
-      const size = sizes[i]!
-      if (total + size <= budget) {
-        total += size
-        const boundary = input.messages[turn.start]
-        if (boundary && Message.isCompactionTailBoundary(boundary)) {
-          keep = { start: turn.start, id: turn.id }
+    let remaining = input.config.compaction?.tail_turns ?? ContextBudget.DEFAULT_TAIL_TURNS
+    let tail = input.messages.length
+    if (!input.overflow && remaining > 0) {
+      const budget = ContextBudget.preserveRecent({ config: input.config, model: input.model })
+      let total = 0
+      for (let start = tail - 1; start >= firstUserIdx && remaining > 0; start--) {
+        if (!Message.isCompactionTailBoundary(input.messages[start])) continue
+        const messages = await Message.toModelMessages(input.messages.slice(start, tail), input.model)
+        const size = RequestBudget.estimate({ messages }).totalTokensEst
+        if (total + size > budget) {
+          if (tail === input.messages.length) log.info("tail boundary unavailable", { budget, size, total })
+          break
         }
-        continue
+        total += size
+        tail = start
+        remaining--
       }
-      if (!keep) log.info("tail boundary unavailable", { budget, size, total })
-      break
     }
 
-    if (!keep || keep.start <= firstUserIdx + 1) return complete
+    // A retained tail must leave a non-empty interval to summarize after the anchor.
+    if (tail <= firstUserIdx + 1) tail = input.messages.length
     return {
       anchor_id,
-      head: input.messages.slice(firstUserIdx + 1, keep.start),
-      tail_start_id: keep.id,
+      head: input.messages.slice(firstUserIdx + 1, tail),
+      ...(tail < input.messages.length ? { tail_start_id: input.messages[tail].info.id } : {}),
     }
   }
 
@@ -1398,7 +1350,8 @@ export namespace SessionCompaction {
           text: userText(dispatchAnchorMessage),
         }
       : undefined
-    const sourceTokens = await estimate({ messages: selected.head, model: continuationModel })
+    const source = await Message.toModelProjection(selected.head, continuationModel)
+    const sourceTokens = RequestBudget.estimate({ messages: source.messages }).totalTokensEst
     const coveredParts = CompactionCoverage.snapshot(selected.head)
     const replacedIDs = new Set(selected.head.map((message) => message.info.id))
     const wholeRetainedIDs = new Set(
@@ -1520,12 +1473,9 @@ export namespace SessionCompaction {
     const staticPromptText = buildPrompt({ ...checkpoint, dispatchAnchor })
 
     await assertToolOutputFiles(selected.head)
-    const projectedHead = await Message.toModelProjection(selected.head, model)
-    const prunedToolText = new Map(
-      [...projectedHead.toolResults].flatMap(([id, { part, result }]) =>
-        part.contextPruning ? [[id, ToolContextPruning.textBlocks(result.output).join("\n\n")] as const] : [],
-      ),
-    )
+    // Media and tool projections are model-specific. Reuse the exact projection
+    // priced above when both roles resolved the same catalog entry.
+    const projectedHead = model === continuationModel ? source : await Message.toModelProjection(selected.head, model)
 
     const usableBudget = ContextBudget.usable({ config, model })
     const inputBudget = Math.max(
@@ -1535,17 +1485,8 @@ export namespace SessionCompaction {
     const samePrefixBudget = samePrefixCompactionBudget(usableBudget)
     const isOverflow = input.overflow === true || compactionPart?.overflow === true
 
-    // SOTA Same-Prefix Continuation Compaction:
-    // When compacting on the same model as the live conversation turn (outside
-    // reactive overflow recovery) and the active `tools + system[0] + conversation
-    // history + compaction request` fits within `samePrefixBudget` (96% of
-    // `usableBudget`, strictly above the 90% predictive compaction trigger),
-    // reuse the exact Byte-0 tool schemas, frozen `system[0]`, and raw projected
-    // messages with `toolChoice: "none"` so the provider serves the compaction
-    // pass from the warm KV prefix cache (~95-99% cache hit) instead of
-    // re-prefilling an XML-rewritten transcript from scratch.
-    let useSamePrefixRequest = false
-    let samePrefixMessages: ModelMessage[] | undefined
+    // Reuse the live prefix only when its full request fits the summary budget.
+    let request: Pick<LLM.StreamInput, "system" | "tools" | "messages" | "toolChoice"> | undefined
     let samePrefixCandidateTokensEst: number | undefined
     const prefixContext = input.prefixContext
     if (
@@ -1556,18 +1497,11 @@ export namespace SessionCompaction {
       prefixContext.system0.trim().length > 0 &&
       selected.head.length > 0
     ) {
-      const prefixSourceMessages =
+      const anchorMessages =
         dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
-          ? [dispatchAnchorMessage, ...selected.head]
-          : selected.head
-      const prefixProjected =
-        prefixSourceMessages === selected.head
-          ? projectedHead
-          : await Message.toModelProjection(prefixSourceMessages, model)
-      if (prefixProjected.messages.length > 0 && prefixProjected.messages[0]?.role === "user") {
-        // When `dispatchAnchorMessage` is already present verbatim as the first
-        // message of `prefixSourceMessages`, omit the redundant
-        // `<dispatch-anchor-reference>` excerpt from the compaction instruction.
+          ? await Message.toModelMessages([dispatchAnchorMessage], model)
+          : []
+      if ((anchorMessages[0] ?? projectedHead.messages[0])?.role === "user") {
         const samePrefixStaticPrompt = dispatchAnchorMessage ? buildPrompt(checkpoint) : staticPromptText
         const samePrefixPrompt = [
           ...(agent.prompt ? [agent.prompt.trim(), ""] : []),
@@ -1576,30 +1510,31 @@ export namespace SessionCompaction {
           "Respond directly with the structured plain-text continuation checkpoint only. Do not call any tools.",
         ].join("\n")
         const candidateMessages: ModelMessage[] = [
-          ...prefixProjected.messages,
+          ...anchorMessages,
+          ...projectedHead.messages,
           { role: "user", content: [{ type: "text", text: samePrefixPrompt }] },
         ]
-        const candidateBudget = RequestBudget.estimate({
+        const candidate = {
           system: [prefixContext.system0],
           tools: prefixContext.tools,
           messages: candidateMessages,
-        })
-        samePrefixCandidateTokensEst = candidateBudget.totalTokensEst
-        if (candidateBudget.totalTokensEst <= samePrefixBudget) {
-          useSamePrefixRequest = true
-          samePrefixMessages = candidateMessages
+        }
+        samePrefixCandidateTokensEst = RequestBudget.estimate(candidate).totalTokensEst
+        if (samePrefixCandidateTokensEst <= samePrefixBudget) {
+          request = candidate
+          if (Object.keys(candidate.tools).length) request.toolChoice = "none"
         }
       }
     }
 
-    let finalMessages: ModelMessage[]
-    let assembledSystemPrompt: string[] | undefined
     let compactionMode: "same-prefix" | "xml-single-pass" | "xml-chunked-map-reduce" = "same-prefix"
     let chunkCount = 1
-    if (useSamePrefixRequest && samePrefixMessages) {
-      finalMessages = samePrefixMessages
-    } else {
+    if (!request) {
       compactionMode = "xml-single-pass"
+      const prunedToolText = new Map<string, string>()
+      for (const [id, { part, result }] of projectedHead.toolResults) {
+        if (part.contextPruning) prunedToolText.set(id, ToolContextPruning.textBlocks(result.output).join("\n\n"))
+      }
       const systemPrompt = await assembleRequestSystemPrompt({
         agentID: agent.name,
         agent: runtimeAgent,
@@ -1608,14 +1543,13 @@ export namespace SessionCompaction {
         sessionID: input.sessionID,
         system: [],
       })
-      assembledSystemPrompt = systemPrompt
       const singlePass = createCompactionTranscript(selected.head, prunedToolText).render({
         system: systemPrompt,
         promptText: staticPromptText,
         maxTokens: inputBudget,
       })
 
-      finalMessages = singlePass.messages
+      let finalMessages = singlePass.messages
       if (!singlePass.fits) {
         compactionMode = "xml-chunked-map-reduce"
         const chunkFoldPrompt =
@@ -1665,6 +1599,7 @@ export namespace SessionCompaction {
         })
         finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget)
       }
+      request = { system: systemPrompt, messages: finalMessages, tools: {} }
     }
 
     log.info("compaction-mode-selected", {
@@ -1684,13 +1619,8 @@ export namespace SessionCompaction {
       agent: runtimeAgent,
       abort,
       sessionID: input.sessionID,
-      tools: useSamePrefixRequest && prefixContext ? prefixContext.tools : {},
-      ...(useSamePrefixRequest && prefixContext && Object.keys(prefixContext.tools).length > 0
-        ? { toolChoice: "none" as const }
-        : {}),
-      system: useSamePrefixRequest && prefixContext ? [prefixContext.system0] : (assembledSystemPrompt ?? []),
-      systemPrecomposed: Boolean((useSamePrefixRequest && prefixContext) || assembledSystemPrompt),
-      messages: finalMessages,
+      ...request,
+      systemPrecomposed: true,
       model,
       stopWhen: isStepCount(1),
     })

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { isStepCount, tool } from "ai"
 import z from "zod"
 import { Config } from "@/config/config"
@@ -279,12 +279,17 @@ describe("compaction request and continuation contracts", () => {
         const recent = await assistant(session.id, source.id, "Latest verified result and next action", true)
         const history = await Session.messages({ sessionID: session.id })
         const model = modelDefinition()
+        using priced = spyOn(Message, "toModelMessages")
         const selected = await SessionCompaction.TestHooks.selectCompactionInput({
           messages: history,
-          config: Config.Info.parse({ compaction: { tail_turns: 1 } }),
+          config: Config.Info.parse({ compaction: { tail_turns: 3, preserve_recent_tokens: 4_000 } }),
           model,
           overflow: false,
         })
+        expect(priced.mock.calls.map(([batch]) => batch.map((msg) => msg.info.id))).toEqual([
+          [recent.id],
+          [history[1]!.info.id],
+        ])
         expect(selected).toMatchObject({ anchor_id: source.id, tail_start_id: recent.id })
         expect(selected.head.map((message) => message.info.id)).toEqual([history[1]!.info.id])
         const summary = await assistant(session.id, source.id, "Earlier investigation completed.", false, true)

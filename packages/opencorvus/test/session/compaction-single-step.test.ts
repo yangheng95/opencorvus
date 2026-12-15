@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import sharp from "sharp"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Config } from "@/config/config"
@@ -176,7 +176,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
-  test("accepted high-usage compaction publishes its checkpoint with intermediate user corrections", async () => {
+  test.each(["transcript", "prefix"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
     const server = Bun.serve({
@@ -220,7 +220,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
                   [target.modelID]: {
                     name: "Compactor",
                     tool_call: true,
-                    modalities: { input: ["text"], output: ["text"] },
+                    modalities: { input: ["text", "image"], output: ["text"] },
                     limit: { context: 256_000, output: 16_000 },
                   },
                 },
@@ -246,6 +246,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           }
           await persistAssistant(session.id, correction.info.id, project.path, "Expanded audit rows. ".repeat(1_500))
           const latest = await persistUser(session.id, "Proceed with the remaining audit checks.")
+          await Session.updatePart({
+            id: Identifier.ascending("part"), messageID: latest.info.id, sessionID: session.id,
+            type: "file", filename: "evidence.png", mime: "image/png", url: urls[0]!,
+          })
 
           const control = await SessionCompaction.create({
             sessionID: session.id,
@@ -253,6 +257,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             auto: true,
             model: target,
           })
+          using reads = spyOn(AttachmentStore, "readVerifiedReference")
           const outcome = await SessionLoop.TestHooks.executeCompactionControl({
             control,
             sessionID: session.id,
@@ -263,12 +268,25 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
                 abort: AbortSignal.timeout(20_000),
                 auto: true,
                 model: target,
+                ...(mode === "prefix" ? { prefixContext: { ...target, system0: "Keep audit evidence.", tools: {} } } : {}),
               }),
           })
 
           expect(outcome).toBe("continue")
           expect(requests).toHaveLength(1)
           expect(requests[0]).toMatchObject({ stream: true, model: target.modelID })
+          if (mode === "prefix") {
+            const messages = requests[0].messages
+            expect(messages.slice(0, 2)).toMatchObject([
+              { role: "system", content: "Keep audit evidence." },
+              { role: "user", content: "Initial requirement: audit eu-central staging cluster." },
+            ])
+            expect(messages.at(-2).content).toMatchObject([
+              { type: "text", text: "Proceed with the remaining audit checks." },
+              { type: "image_url", image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } },
+            ])
+          }
+          expect(reads.mock.calls.map(([input]) => input.url)).toEqual([urls[0]!])
           expect(SessionControl.get(control.id)?.status).toBe("consumed")
 
           const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
