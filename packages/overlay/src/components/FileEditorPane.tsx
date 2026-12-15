@@ -79,6 +79,7 @@ function fileContentPath(target: FileEditorTarget): string {
     path: target.sourceAbsolutePath || target.path,
     directory: target.directory,
   })
+  if (!target.sourceAbsolutePath) query.set("includeDiff", "false")
   return `file/${target.sourceAbsolutePath ? "source-content" : "content"}?${query.toString()}`
 }
 

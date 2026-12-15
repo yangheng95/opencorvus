@@ -346,6 +346,12 @@ image preview trigger or, after PDF rendering, its existing reading controls.
 The same preview focus owner handles Markdown and retires stale file or
 connection results. Other image and PDF surfaces keep their focus behavior.
 
+The workbench requests `GET /file/content?includeDiff=false` for project files,
+including reloads, disk comparisons and preview dependencies. These reads return
+the same current bytes, revision and resource identity before Git baseline lookup.
+The default and explicit `includeDiff=true` retain Git changes and baseline errors
+for editable text. Absolute-source reads have their own unchanged route.
+
 Project and absolute-source file readers decode existing text candidates with
 the shared strict complete-byte util decoder: a Unicode BOM selects UTF-8 or
 UTF-16LE/BE; files without a BOM use UTF-8. Display retains the original BOM,

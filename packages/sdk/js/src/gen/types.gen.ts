@@ -20193,6 +20193,10 @@ export type FileReadData = {
      */
     directory?: string
     path: string
+    /**
+     * Include Git changes for editable text. Defaults to true.
+     */
+    includeDiff?: "true" | "false"
   }
   url: "/file/content"
 }

@@ -26,8 +26,10 @@ async function reader(directory: string) {
     fetch: (request) => Instance.provide({ directory, fn: () => app.fetch(request) }),
   })
   return {
-    async read(file: string) {
-      const response = await fetch(new URL(`/file/content?${new URLSearchParams({ path: file })}`, server.url), {
+    async read(file: string, includeDiff?: boolean) {
+      const query = new URLSearchParams({ path: file })
+      if (includeDiff !== undefined) query.set("includeDiff", String(includeDiff))
+      const response = await fetch(new URL(`/file/content?${query}`, server.url), {
         signal: AbortSignal.timeout(15_000),
       })
       return {
@@ -135,7 +137,14 @@ test("literal Git file identity projects the exact bracket filename while its ma
   const direct = await Instance.provide({ directory: project.path, fn: () => File.read(file) })
   expect(direct).toEqual({ type: "text", content: original, revision: expect.any(String), resourceID: expect.any(String) })
   await fs.writeFile(path.join(project.path, file), "literal-first\ncommon-second\n")
-  expect((await http.read(file)).body.patch).toEqual(replacementPatch(file, "literal-first"))
+  const withDiff = await http.read(file, true)
+  expect(withDiff.body.patch).toEqual(replacementPatch(file, "literal-first"))
+  expect((await http.read(file, false)).body).toEqual({
+    type: "text",
+    content: "literal-first\ncommon-second\n",
+    revision: withDiff.body.revision,
+    resourceID: withDiff.body.resourceID,
+  })
 }, 60_000)
 
 test("staged additions have a proven empty HEAD path baseline including the first commit", async () => {
@@ -257,6 +266,10 @@ test("a missing Git baseline blob returns the existing HTTP error contract with 
   await fs.unlink(path.join(project.path, ".git", "objects", object.slice(0, 2), object.slice(2)))
   const content = "authored-first\ncommon-second\n"
   await fs.writeFile(path.join(project.path, file), content)
+  expect(await http.read(file, false)).toMatchObject({
+    status: 200,
+    body: { type: "text", content, revision: expect.any(String), resourceID: expect.any(String) },
+  })
   const result = await http.read(file)
   expect(result).toEqual({
     status: 500,

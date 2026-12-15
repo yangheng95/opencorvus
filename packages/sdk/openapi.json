@@ -76439,6 +76439,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Include Git changes for editable text. Defaults to true.",
+            "in": "query",
+            "name": "includeDiff",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {

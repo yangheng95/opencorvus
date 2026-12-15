@@ -164,11 +164,12 @@ export const FileRoutes = lazy(() =>
         "query",
         z.object({
           path: z.string(),
+          includeDiff: z.enum(["true", "false"]).optional().describe("Include Git changes for editable text. Defaults to true."),
         }),
       ),
       async (c) => {
-        const path = c.req.valid("query").path
-        const content = await File.read(path)
+        const { path, includeDiff } = c.req.valid("query")
+        const content = await File.read(path, { includeDiff: includeDiff !== "false" })
         return c.json(content)
       },
     )

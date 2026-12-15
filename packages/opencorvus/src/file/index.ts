@@ -1044,7 +1044,7 @@ export namespace File {
     return object == null ? "" : git(["cat-file", "blob", object], "file blob read")
   }
 
-  export async function read(file: string): Promise<Content> {
+  export async function read(file: string, options: { includeDiff?: boolean } = {}): Promise<Content> {
     using _ = log.time("read", { file })
     const full = path.join(Instance.directory, file)
 
@@ -1058,7 +1058,7 @@ export namespace File {
       throw fileInvalidPath({ path: file, message: `Access denied: path escapes project directory` })
     }
     const result = await readResolvedContent(file, physical, normalizeCanonicalPath(physical))
-    if (result.type !== "text" || result.encoding || result.revision === undefined) return result
+    if (options.includeDiff === false || result.type !== "text" || result.encoding || result.revision === undefined) return result
     const content = result.content
 
     if (Project.isGitRepo(Instance.directory)) {

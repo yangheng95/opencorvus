@@ -4642,6 +4642,7 @@ export class File_ extends HeyApiClient {
     parameters: {
       directory?: string
       path: string
+      includeDiff?: "true" | "false"
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -4652,6 +4653,7 @@ export class File_ extends HeyApiClient {
           args: [
             { in: "query", key: "directory" },
             { in: "query", key: "path" },
+            { in: "query", key: "includeDiff" },
           ],
         },
       ],
