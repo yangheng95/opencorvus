@@ -761,6 +761,8 @@ export namespace SubagentRuntime {
           (error instanceof DOMException && error.name === "AbortError")
         entry.status = isAbort ? "aborted" : "error"
         entry.endedAt = Date.now()
+        const execution = SessionStatus.getExecution(sessionID, entry.handle.inputMessageID)
+        if (execution.type === "terminal") entry.finalMessageID = execution.final_message_id
         entry.error = error instanceof Error ? error.message : String(error)
         publishUnclaimedSettlement(entry)
       },
@@ -901,10 +903,14 @@ export namespace SubagentRuntime {
         .all()
         .filter(row => {
           const local = options.local?.get(row.id)
-          return !local || (local.status !== "running" && row.inputID && row.inputID !== local.handle.inputMessageID)
+          if (!local || active.has(row.id)) return true
+          if (local.status === "running" || !row.inputID) return false
+          if (row.inputID !== local.handle.inputMessageID) return true
+          // An aborted handle without a reply still owns its late completion.
+          return !!local.finalMessageID && !!row.replyID && row.replyID !== local.finalMessageID
         })
 
-      const replyIDs = rows.flatMap((row) => row.replyID ? [row.replyID] : [])
+      const replyIDs = rows.flatMap((row) => row.replyID && !active.has(row.id) ? [row.replyID] : [])
       const chunks = new Map<string, string[]>()
       if (replyIDs.length) {
         // Restrict the lookup by reply ID. A type predicate can scan every text part in the database.
@@ -945,8 +951,13 @@ export namespace SubagentRuntime {
           forked: delegation.forked === true,
           startedAt: row.startedAt,
         }
-        if (!reply && active.has(row.id)) return { ...identity, status: "running" }
-        const run = { ...identity, endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt) }
+        // A retry keeps the user input and can still have a prior failed reply.
+        if (active.has(row.id)) return { ...identity, status: "running" }
+        const run = {
+          ...identity,
+          ...(row.replyID && { finalMessageID: row.replyID }),
+          endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
+        }
         if (!reply || !row.replyID) {
           return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
         }
@@ -957,7 +968,7 @@ export namespace SubagentRuntime {
         if (failure) return { ...run, status: "error", error: failure.message }
         const handoff = handoffText(chunks.get(row.replyID) ?? [])
         if (!handoff) return { ...run, status: "error", error: emptyHandoffError(row.kind, agent).message }
-        return { ...run, status: "completed", finalMessageID: row.replyID, handoff }
+        return { ...run, status: "completed", handoff }
       })
     })
   }

@@ -38,9 +38,9 @@ try {
       const session = await Session.get(sessionID)
       const agent = session.kind === "mission" || session.kind === "orchestrator" ? session.kind : "work"
       if (session.projectID !== Instance.project.id) throw new Error("Unexpected Session owner")
-      if (operation === "stream-reply") {
+      if (operation === "stream-reply" || operation === "retry-reply") {
         declareNativeTaskProcessDeployment()
-        const wake = SessionWake.resumePersistedWakeWithReceipt({ directory, sessionID, messageID })
+        const wake = SessionWake.resumePersistedWakeWithReceipt({ directory, sessionID, messageID, retryFailedReply: operation === "retry-reply" })
         await wake.activation
         const reader = Bun.stdin.stream().getReader()
         try {
