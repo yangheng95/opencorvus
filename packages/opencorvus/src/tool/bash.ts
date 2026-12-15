@@ -37,6 +37,7 @@ import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ProcessOutput } from "@/shell/process-output"
 import {
   createToolExecutionDeadline,
+  createToolWaitDeadline,
   observeToolExecutionDeadline,
 } from "./execution-deadline"
 
@@ -298,14 +299,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       // The foreground lease covers preparation and launch through completion
       // or handoff. A detached process then has its own independent lease.
       const handoffMs = params.background ? Math.min(timeout, BASH_BACKGROUND_READINESS_MAX_MS) : params.yield_time_ms
-      const duration = params.shell_id
-        ? timeout + 1_000
-        : handoffMs !== undefined ? Math.max(timeout, handoffMs + 2_000) : timeout + 100
-      using deadline = createToolExecutionDeadline({
-        timeoutMs: Math.ceil(duration),
-        settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
-        signal: ctx.abort,
-      })
+      using deadline = !params.shell_id && handoffMs !== undefined
+        ? createToolWaitDeadline(handoffMs, ctx.abort, timeout)
+        : createToolExecutionDeadline({
+            timeoutMs: Math.ceil(timeout + (params.shell_id ? 1_000 : 100)),
+            settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
+            signal: ctx.abort,
+          })
       await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
       deadline.signal.throwIfAborted()
 

@@ -1,3 +1,5 @@
+import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
+
 /** A fixed deadline actually armed by the executing Tool, never result metadata. */
 export interface ToolExecutionDeadline extends Disposable {
   readonly deadlineAt: number
@@ -72,6 +74,15 @@ export function createToolExecutionDeadline(input: {
   })
   armed.add(value)
   return value
+}
+
+/** A bounded wait needs time to publish its receipt and settle after the wait window. */
+export function createToolWaitDeadline(waitMs: number, signal: AbortSignal, startupMs = 0) {
+  return createToolExecutionDeadline({
+    timeoutMs: Math.ceil(Math.max(startupMs, waitMs + 2_000)),
+    settlementMs: PROCESS_SETTLEMENT_TIMEOUT_MS,
+    signal,
+  })
 }
 
 type ToolExecutionDeadlineObserver = (deadline: ToolExecutionDeadline) => Promise<AsyncDisposable>

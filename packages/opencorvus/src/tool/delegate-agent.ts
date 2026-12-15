@@ -33,7 +33,7 @@ import {
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
 } from "@/work/harness"
 import z from "zod"
-import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
+import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "./live-metadata-sink"
 import { Tool } from "./tool"
 import { Truncate } from "./truncation"
@@ -422,11 +422,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "wait") {
       const waitMs = Math.min(input.wait_ms ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS)
-      using deadline = createToolExecutionDeadline({
-        timeoutMs: Math.max(1_000, waitMs + 2_000),
-        settlementMs: 5_000,
-        signal: ctx.abort,
-      })
+      using deadline = createToolWaitDeadline(waitMs, ctx.abort)
       await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
       const waited = await waitManagedSubagents({
         parentSessionID: parent.id,

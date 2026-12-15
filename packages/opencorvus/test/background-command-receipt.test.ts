@@ -711,6 +711,68 @@ test("live persistent output keeps complete characters in both streams and the p
   })
 }, 90_000)
 
+test.each(["output", "input"] as const)("process %s waits through a quiet interval for the requested result", async action => {
+  await using project = await memoryDirectory()
+  await withProcessProvider(project.path, async (provider, calls) => {
+    const directory = project.path
+    await fs.writeFile(path.join(directory, "follow.cjs"), `
+      const report = () => console.log("DELAYED_REPORT")
+      process.stdin.once("data", () => setTimeout(report, 2000))
+      const timer = setInterval(() => {
+        if (require("node:fs").existsSync("release.flag")) {
+          clearInterval(timer)
+          report()
+        }
+      }, 50)
+      console.log("MONITOR_READY")
+    `)
+    await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({
+        permission_mode: "full_access", snapshot: false, assistant: { activity: { session_tool_idle_ms: 1_000 } },
+      })
+      const ctx = await context()
+      const { sessionID } = ctx
+      const started = await (await BashTool.init()).execute({
+        command: command("follow.cjs"), description: "Prepare a delayed report", background: true,
+      }, ctx)
+      const process_id = started.metadata.process_id!
+      let release: Promise<void> | undefined
+      const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, event => {
+        const part = event.properties.part
+        if (action === "output" && part.type === "tool" && part.callID === "observe" && part.state.status === "running")
+          release ??= Bun.sleep(2_000).then(() => fs.writeFile(path.join(directory, "release.flag"), "go"))
+      })
+      try {
+        const ready = await (await ProcessTool.init()).execute({ action: "output", process_id, wait_ms: 15_000 }, ctx)
+        expect(ready.output).toContain("MONITOR_READY")
+        calls.push({ id: "observe", name: "process", arguments: {
+          action, process_id, wait_ms: 15_000, ...(action === "output" ? { cursor: ready.metadata.nextCursor } : { input: "report\n" }),
+        } })
+        await SessionHarnessDriver.open(sessionID).submit({
+          type: "user_turn", text: "Wait for the next report.", agent: "coding", model: processModel, wait: true,
+        })
+        const part = (await Session.messages({ sessionID })).flatMap(m => m.parts)
+          .find(p => p.type === "tool" && p.callID === "observe")
+        if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a process result")
+        expect(part.state.output).toContain("DELAYED_REPORT")
+        const progress = Database.use(db => db.select().from(ToolPartProgressTable).all())
+          .find(row => row.request_part_id === part.id && row.metadata?.execution_deadline)
+        expect(progress?.metadata?.execution_deadline).toMatchObject({
+          deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
+        })
+        expect(part.state.metadata.nextCursor).toBeGreaterThan(ready.metadata.nextCursor!)
+        const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(part.state.output)
+        expect(part.state.metadata.snapshot).toMatchObject({ id: process_id, status: "running" })
+      } finally {
+        unsubscribe()
+        await release
+        await BackgroundProcessRegistry.disposeSession(sessionID)
+      }
+    } })
+  })
+}, 120_000)
+
 test("a queued persistent command reports the published deadline to the next model step", async () => {
   await using project = await memoryDirectory()
   const shell_id = "deadline"

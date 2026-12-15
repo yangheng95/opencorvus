@@ -1,6 +1,7 @@
 import path from "node:path"
 import z from "zod"
 import { Tool } from "./tool"
+import { createToolWaitDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { Truncate } from "./truncation"
 import { toolOutputRecoveryHint } from "@/session/tool-output-authority"
 import { PROCESS_WAIT_MAX_MS } from "@/shell/timeout"
@@ -171,15 +172,20 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     const { background, shell } = processTarget(ctx.sessionID, params.process_id)
     const missing = () => new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
     if (params.action === "output" || params.action === "input") {
-      const options = { sessionID: ctx.sessionID, maxChars: params.max_chars, abort: ctx.abort }
+      const waitMs = params.wait_ms ?? (params.action === "input" ? 1_000 : 0)
+      using deadline = waitMs > 0 ? createToolWaitDeadline(waitMs, ctx.abort) : undefined
+      await using _hold = deadline && await observeToolExecutionDeadline(ctx.extra, deadline)
+      const abort = deadline?.signal ?? ctx.abort
+      abort.throwIfAborted()
+      const options = { sessionID: ctx.sessionID, maxChars: params.max_chars, waitMs, abort }
       let result
       if (params.action === "output") {
-        const page = { ...options, cursor: params.cursor, waitMs: params.wait_ms }
+        const page = { ...options, cursor: params.cursor }
         result = background
           ? await BackgroundProcessRegistry.readOutput({ ...page, processID: background.id })
           : await PersistentShellRegistry.readOutput({ ...page, shellID: params.process_id })
       } else {
-        const input = { ...options, data: params.input, eof: params.eof, waitMs: params.wait_ms ?? 1_000 }
+        const input = { ...options, data: params.input, eof: params.eof }
         result = background
           ? await BackgroundProcessRegistry.writeInput({ ...input, processID: background.id })
           : await PersistentShellRegistry.writeInput({ ...input, shellID: params.process_id })
