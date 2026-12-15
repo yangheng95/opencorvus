@@ -65,20 +65,38 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
         return slots
       }
+      // Updating opacity, for example, reserializes the entire style attribute.
+      // Compare individual declarations in the browser's own representation.
+      function styleChanges(previous, value) {
+        const before = document.createElement("span").style
+        const after = document.createElement("span").style
+        before.cssText = previous
+        after.cssText = value
+        const matches = (style, name) => style.getPropertyValue(name) === before.getPropertyValue(name) &&
+          style.getPropertyPriority(name) === before.getPropertyPriority(name)
+        const changed = Array.from(new Set([...before, ...after])).filter(name => !matches(after, name))
+        return style => {
+          for (const name of changed) {
+            if (matches(style, name)) style.setProperty(name, after.getPropertyValue(name), after.getPropertyPriority(name))
+          }
+        }
+      }
       const { port1, port2 } = new MessageChannel()
       port1.onmessage = ({ data }) => {
         const slots = resourceSlots()
-        if (data.some(([index]) => !slots[index]?.length)) {
-          port1.postMessage("detached")
-          port1.close()
-          return
-        }
         for (const [index, previous, value] of data) {
+          // Removing a card is a local edit, not a navigation of the frame.
+          if (!slots[index]?.length) continue
           const field = fields[index]
+          let updateStyle
           for (const node of slots[index]) {
             // The running page may already have selected a different image.
             if (field === "sheet") node.textContent = value
             else if (node.getAttribute(field) === previous) node.setAttribute(field, value)
+            else if (field === "style" && node.hasAttribute("style") && node.style) {
+              updateStyle ??= styleChanges(previous, value)
+              updateStyle(node.style)
+            }
           }
         }
       }

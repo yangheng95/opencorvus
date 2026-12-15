@@ -65,10 +65,9 @@ export function WorkspaceHtmlPreview(props: {
     const port = event.ports[0]!
     channel = port
     port.onmessage = ({ data }) => {
-      if (channel !== port) return
+      if (channel !== port || data !== "retired") return
       port.close()
       channel = undefined
-      if (data === "detached") replaceDocument(displayed)
     }
   }
   window.addEventListener("message", connect)

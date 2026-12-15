@@ -1987,9 +1987,12 @@ inline and linked stylesheets, inline style declarations with project assets,
 image sources and candidates, SVG image links and video posters. Replacing
 a missing image with its available bytes uses the same update path.
 Refresh matching slots in the document and nested template fragments,
-including mounted copies. Preserve an attribute already changed by the
-running application. Keep filters, form input, disclosure state and scroll
-position in the document itself.
+including mounted copies. A removed element stays removed and does not
+invalidate the document or updates to other elements. Respect attributes
+changed by the running application. For inline style, compare individual
+declarations and their priority, so a change to opacity preserves that
+opacity while a project background image can still refresh. Keep filters,
+form input, disclosure state and scroll position in the document itself.
 Replacing the page or its scripts loads the new document. The workbench
 does not copy application state between documents or grant same-origin access.
 The resource channel belongs to one preview document and is retired on replacement.
