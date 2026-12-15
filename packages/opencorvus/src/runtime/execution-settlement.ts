@@ -46,22 +46,28 @@ export async function waitForRuntimeSettlementIdle(input: {
   ) {
     throw new Error(`Invalid runtime settlement inactivity timeout ${input.inactivityTimeoutMilliseconds}`)
   }
+  // A snapshot can keep returning the same physical owner while its siblings
+  // finish. Subscribe once and wake the current wait on either outcome.
+  const observed = new WeakSet<Promise<void>>()
+  let notify: () => void
+  const progress = () => notify()
   for (;;) {
     const pending = input.snapshot()
     if (pending.length === 0) return
-    let timer: ReturnType<typeof setTimeout> | undefined
+    const wake = Promise.withResolvers<void>()
+    notify = wake.resolve
+    for (const { settled } of pending) {
+      if (observed.has(settled)) continue
+      observed.add(settled)
+      void settled.then(progress, progress)
+    }
+    const timer = setTimeout(() => {
+      wake.reject(input.inactivityError(input.snapshot().map(({ label }) => label)))
+    }, input.inactivityTimeoutMilliseconds)
     try {
-      await Promise.race([
-        ...pending.map(({ settled }) => settled.then(() => undefined, () => undefined)),
-        new Promise<void>((_, reject) => {
-          timer = setTimeout(
-            () => reject(input.inactivityError(input.snapshot().map(({ label }) => label))),
-            input.inactivityTimeoutMilliseconds,
-          )
-        }),
-      ])
+      await wake.promise
     } finally {
-      if (timer) clearTimeout(timer)
+      clearTimeout(timer)
     }
   }
 }
@@ -70,7 +76,6 @@ type Entry = {
   kind: RuntimeExecutionKind
   label: string
   settled: Promise<void>
-  finish(): void
   requestCancellation(reason: unknown): void
 }
 
@@ -101,10 +106,7 @@ export namespace RuntimeExecutionSettlement {
     if (closedAdmission.has(kind)) throw new RuntimeExecutionAdmissionClosedError(kind)
     const controller = new AbortController()
     const cancellationCallbacks = new Set<(reason: unknown) => void>()
-    let finish!: () => void
-    const settled = new Promise<void>((resolve) => {
-      finish = resolve
-    })
+    const { promise: settled, resolve: finish } = Promise.withResolvers<void>()
     let attached = false
     let finished = false
     let cancellationDispatched = false
@@ -119,7 +121,6 @@ export namespace RuntimeExecutionSettlement {
       kind,
       label,
       settled,
-      finish: complete,
       requestCancellation(reason) {
         if (!controller.signal.aborted) controller.abort(reason)
         if (cancellationDispatched) return

@@ -240,6 +240,12 @@ receipt once. CLI shutdown/restart share the same operation and successful
 release, and listener restoration retires the previous listener’s caches.
 Only the actual quiescence start authorizes restart listener restoration.
 
+Each bounded drain observes a physical completion promise once. Each completion
+or rejection wakes the waiter to read the current owners and restart its
+inactivity deadline. A rollback receipt stays pending until it succeeds.
+Rejections retain their original value, including `undefined`, and the next
+handoff retries the failed receipts before acquiring new settlement authority.
+
 The CLI retains its original 5000ms failed-process boundary: an uncooperative
 listener causes the same process to synchronously record failure and exit 1.
 That physical failure does not claim unfinished listener drain completed.

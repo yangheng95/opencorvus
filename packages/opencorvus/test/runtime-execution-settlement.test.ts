@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import os from "node:os"
 import path from "node:path"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -25,6 +25,64 @@ import { withKeyedLock } from "@/util/lock"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 describe("runtime execution settlement authority", () => {
+  test("observes a held settlement once while earlier and later operations drain", async () => {
+    const held = Promise.withResolvers<void>()
+    const first = Promise.withResolvers<void>()
+    const late = Promise.withResolvers<void>()
+    const pending = new Map([["first", first.promise], ["held", held.promise]])
+    const snapshots: string[][] = []
+    const subscribed = spyOn(held.promise, "then")
+    try {
+      const idle = waitForRuntimeSettlementIdle({
+        snapshot() {
+          snapshots.push([...pending.keys()])
+          return Array.from(pending, ([label, settled]) => ({ label, settled }))
+        },
+        inactivityTimeoutMilliseconds: 5_000,
+        inactivityError: labels => new Error(`Still pending: ${labels.join(", ")}`),
+      })
+      pending.delete("first")
+      pending.set("late", late.promise)
+      first.resolve()
+      await Bun.sleep(0)
+      pending.delete("late")
+      late.reject(new Error("Late operation settled with an error"))
+      await Bun.sleep(0)
+      pending.delete("held")
+      held.resolve()
+      await idle
+      expect(snapshots).toEqual([["first", "held"], ["held", "late"], ["held"], []])
+      expect(subscribed).toHaveBeenCalledTimes(1)
+    } finally {
+      subscribed.mockRestore()
+    }
+  })
+
+  test("an undefined rollback rejection is reported once and retried by the next handoff", async () => {
+    const attempts: string[] = []
+    const first = await Server.settleCurrentProcessExecution("rollback with no rejection value", {
+      disposeInstances: async () => {},
+    })
+    {
+      using hook = Server.TestHooks.installRuntimeRollbackReceipt(async () => {
+        attempts.push("rollback")
+        if (attempts.length === 1) return Promise.reject()
+      })
+      await expect(first.releaseHandoff(false)).rejects.toMatchObject({
+        message: "Runtime handoff rollback failed",
+        errors: [{ message: "Runtime handoff rollback recovery failed", errors: [undefined] }],
+      })
+    }
+    const retry = await Server.settleCurrentProcessExecution("retry the failed rollback", {
+      disposeInstances: async () => {},
+    })
+    await retry.releaseHandoff(false)
+    expect(attempts).toEqual(["rollback", "rollback"])
+    const successor = RuntimeExecutionSettlement.reserve("session_wake_loop", "after-recovered-rollback")
+    expect(successor.label).toBe("after-recovered-rollback")
+    successor.settle()
+  }, 60_000)
+
   test("fences and cancels Task activation before Session prompt settlement, then admits rollback", async () => {
     const execution = RuntimeExecutionSettlement.reserve("task_control_activation", "root-before-shutdown")
     execution.onCancel(() => execution.settle())

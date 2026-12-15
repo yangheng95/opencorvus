@@ -57,7 +57,6 @@ export namespace Server {
     label: string
     receipt: () => Promise<void>
     settled?: Promise<void>
-    succeeded: boolean
     failure?: unknown
   }
   const pendingRuntimeRollbackReceipts = new Set<PendingRuntimeRollbackReceipt>()
@@ -171,40 +170,31 @@ export namespace Server {
       options.runtimeInactivityTimeoutMilliseconds ?? runtimeSettlementInactivityTimeoutMilliseconds
     const { RuntimeExecutionSettlement, waitForRuntimeSettlementIdle } = await import("../runtime/execution-settlement")
     const startRollbackReceipt = (pending: PendingRuntimeRollbackReceipt): void => {
-      if (pending.settled || pending.succeeded) return
-      pending.failure = undefined
+      if (pending.settled) return
+      delete pending.failure
       pending.settled = Promise.resolve()
         .then(pending.receipt)
         .then(
           () => {
-            pending.succeeded = true
+            pendingRuntimeRollbackReceipts.delete(pending)
           },
           (error) => {
+            // A rejection can have any value, including undefined.
+            pending.settled = undefined
             pending.failure = error
           },
         )
     }
     const awaitPendingRollbackReceipts = async (message: string, retryFailures: boolean): Promise<void> => {
-      if (retryFailures) {
-        for (const receipt of pendingRuntimeRollbackReceipts) {
-          if (receipt.failure !== undefined) receipt.settled = undefined
-          startRollbackReceipt(receipt)
-        }
-      }
+      if (retryFailures) for (const receipt of pendingRuntimeRollbackReceipts) startRollbackReceipt(receipt)
       await waitForRuntimeSettlementIdle({
         snapshot: () =>
-          [...pendingRuntimeRollbackReceipts]
-            .filter((receipt) => !receipt.succeeded && receipt.failure === undefined && receipt.settled)
-            .map(({ label, settled }) => ({ label, settled: settled! })),
+          [...pendingRuntimeRollbackReceipts].flatMap(({ label, settled }) => settled ? [{ label, settled }] : []),
         inactivityTimeoutMilliseconds: settlementInactivityTimeoutMilliseconds,
         inactivityError: (labels) =>
           new RuntimeRollbackRecoveryInactivityError(labels, settlementInactivityTimeoutMilliseconds),
       })
-      const succeeded = [...pendingRuntimeRollbackReceipts].filter((receipt) => receipt.succeeded)
-      for (const receipt of succeeded) pendingRuntimeRollbackReceipts.delete(receipt)
-      const failures = [...pendingRuntimeRollbackReceipts].flatMap((receipt) =>
-        receipt.failure === undefined ? [] : [receipt.failure],
-      )
+      const failures = [...pendingRuntimeRollbackReceipts].flatMap(({ settled, failure }) => settled ? [] : [failure])
       if (failures.length > 0) throw new AggregateError(failures, message)
     }
     await awaitPendingRollbackReceipts("Previous runtime rollback recovery failed", true)
@@ -236,10 +226,9 @@ export namespace Server {
         const pending: PendingRuntimeRollbackReceipt = {
           label: `runtime-rollback-receipt:${index}`,
           receipt,
-          succeeded: false,
         }
-        startRollbackReceipt(pending)
         pendingRuntimeRollbackReceipts.add(pending)
+        startRollbackReceipt(pending)
       }
       await awaitPendingRollbackReceipts(message, false)
     }
