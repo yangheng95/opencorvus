@@ -209,66 +209,28 @@ function isSharedDependencyRelPath(relPath: string): boolean {
   return SHARED_DEPENDENCY_DIRS.some((dir) => normalized === dir || normalized.startsWith(`${dir}/`))
 }
 
-async function copyWorkspaceEntry(src: string, dst: string): Promise<void> {
-  let stat: fsSync.Stats
-  try {
-    stat = await fs.lstat(src)
-  } catch {
-    return
-  }
-  await fs.mkdir(path.dirname(dst), { recursive: true })
-  if (stat.isSymbolicLink()) {
-    const linkTarget = await fs.readlink(src)
-    await fs.rm(dst, { force: true }).catch(() => undefined)
-    await fs.symlink(linkTarget, dst).catch(() => undefined)
-    return
-  }
-  if (stat.isFile()) {
-    await fs.copyFile(src, dst)
-  }
-}
-
-async function syncParentDirtyWorkspaceToWorktree(
-  resolvedBase: string,
-  worktreeDir: string,
-  baseHead: string,
-): Promise<void> {
-  const excludeSpecs = SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)
-  const [trackedDiffRes, untrackedRes] = await Promise.all([
-    hostGit(["diff", "--no-renames", "--name-status", "-z", baseHead, "--", ".", ...excludeSpecs], {
-      cwd: resolvedBase,
-      timeoutProfile: "default",
-    }),
-    hostGit(["ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...excludeSpecs], {
-      cwd: resolvedBase,
-      timeoutProfile: "default",
-    }),
-  ])
-
-  if (trackedDiffRes.exitCode === 0) {
-    const tokens = trackedDiffRes.stdout.toString("utf8").split("\0")
-    for (let idx = 0; idx + 1 < tokens.length; idx += 2) {
-      const status = tokens[idx] ?? ""
-      const relPath = tokens[idx + 1] ?? ""
-      if (!status || !relPath || isSharedDependencyRelPath(relPath)) continue
-      const dst = path.resolve(worktreeDir, relPath)
-      if (!Filesystem.contains(worktreeDir, dst)) continue
-      if (status.startsWith("D")) {
-        await fs.rm(dst, { force: true }).catch(() => undefined)
-      } else {
-        await copyWorkspaceEntry(path.resolve(resolvedBase, relPath), dst)
-      }
+async function syncParentDirtyWorkspaceToWorktree(resolvedBase: string, worktreeDir: string, baseHead: string) {
+  const { paths, deleted } = await worktreePaths(resolvedBase, baseHead)
+  for (const file of paths) {
+    if (isSharedDependencyRelPath(file)) continue
+    const src = path.resolve(resolvedBase, file)
+    const dst = path.resolve(worktreeDir, file)
+    if (!Filesystem.contains(resolvedBase, src) || !Filesystem.contains(worktreeDir, dst)) {
+      throw new Error(`Invalid worktree path: ${file}`)
     }
-  }
-
-  if (untrackedRes.exitCode === 0) {
-    const tokens = untrackedRes.stdout.toString("utf8").split("\0")
-    for (const relPath of tokens) {
-      if (!relPath || isSharedDependencyRelPath(relPath)) continue
-      const dst = path.resolve(worktreeDir, relPath)
-      if (!Filesystem.contains(worktreeDir, dst)) continue
-      await copyWorkspaceEntry(path.resolve(resolvedBase, relPath), dst)
+    if (deleted.has(file)) {
+      await fs.rm(dst, { force: true })
+      continue
     }
+    const stat = await fs.lstat(src)
+    // A submodule or nested repository is a directory entry, not an ordinary file.
+    if (stat.isDirectory()) continue
+    await fs.mkdir(path.dirname(dst), { recursive: true })
+    // Replace the checkout entry itself, even when Git checked out a link.
+    await fs.rm(dst, { force: true })
+    if (stat.isSymbolicLink()) await fs.symlink(await fs.readlink(src), dst)
+    else if (stat.isFile()) await fs.copyFile(src, dst)
+    else throw new Error(`Unsupported parent workspace entry: ${file}`)
   }
 }
 
@@ -305,19 +267,31 @@ async function worktreePaths(cwd: string, baseHead: string, selected?: string[])
   // Full scans exclude shared dependencies. A conflict check must also see
   // ignored files that now occupy one of the exact destinations.
   const flags = selected ? ["--literal-pathspecs"] : []
-  const paths = selected ?? [".", ...SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)]
+  const specs = selected ?? [".", ...SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)]
   async function list(args: string[]) {
-    const result = await hostGit([...flags, ...args, "--", ...paths], { cwd })
+    const result = await hostGit([...flags, ...args, "--", ...specs], { cwd })
     if (result.exitCode !== 0) {
       throw new Error(`Cannot enumerate worktree changes with git ${args[0]}: ${result.stderr.toString().trim()}`)
     }
     return result.text().split("\0").filter(Boolean)
   }
-  const [tracked, untracked] = await Promise.all([
-    list(["diff", "--no-renames", "--name-only", "-z", baseHead]),
+  const [tracked, others] = await Promise.all([
+    list(["diff", "--no-renames", "--name-status", "-z", baseHead]),
     list(["ls-files", "--others", "-z", ...(selected ? [] : ["--exclude-standard"])]),
   ])
-  return { paths: new Set([...tracked, ...untracked]), untracked: new Set(untracked) }
+  const paths = new Set<string>()
+  const deleted = new Set<string>()
+  const untracked = new Set(others)
+  // With rename detection off each status has exactly one NUL-delimited path.
+  for (let i = 0; i < tracked.length; i += 2) {
+    const file = tracked[i + 1]
+    if (!file) throw new Error("Incomplete worktree path from git diff")
+    paths.add(file)
+    // A staged deletion may now be occupied by an eligible untracked file.
+    if (tracked[i] === "D" && !untracked.has(file)) deleted.add(file)
+  }
+  for (const file of untracked) paths.add(file)
+  return { paths, deleted, untracked }
 }
 
 async function worktreeChanges(

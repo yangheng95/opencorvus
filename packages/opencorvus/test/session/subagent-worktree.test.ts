@@ -41,6 +41,49 @@ async function createOwners(wt: Awaited<ReturnType<typeof createSubagentWorktree
   return { parentSessionID: parent.id, sessionID: child.id, signal: new AbortController().signal }
 }
 
+test("isolated spawn reports an unreadable parent index and retries with the actual parent edits", async () => {
+  await using project = await memoryProject("index recovery")
+  const root = project.path
+  const draft = "草稿 [1].txt"
+  const hidden = "retired.txt"
+  await fs.writeFile(path.join(root, draft), "Initial")
+  await fs.writeFile(path.join(root, hidden), "Tracked")
+  await git(root, "add", draft, hidden)
+  await git(root, "commit", "-m", "Seed originals")
+  await git(root, "rm", "--cached", draft, hidden)
+  await fs.writeFile(path.join(root, draft), "Owner draft")
+  await fs.writeFile(path.join(root, ".gitignore"), "retired.txt\n")
+  await fs.writeFile(path.join(root, hidden), "Local only")
+
+  await Instance.provide({ directory: root, fn: async () => {
+    const index = path.join(root, ".git", "index")
+    const original = await fs.readFile(index)
+    await fs.writeFile(index, "incomplete")
+    try {
+      await expect(createSubagentWorktree(root)).rejects.toThrow(/Cannot enumerate worktree changes with git (diff|ls-files)/)
+    } finally {
+      await fs.writeFile(index, original)
+    }
+    const registered = await hostGit(["worktree", "list", "--porcelain", "-z"], { cwd: root })
+    expect(registered.exitCode).toBe(0)
+    expect(registered.text().split("\0").filter((field) => field.startsWith("worktree "))).toHaveLength(1)
+
+    const wt = await createSubagentWorktree(root)
+    try {
+      const owner = await createOwners(wt)
+      expect(await fs.readFile(path.join(wt.worktreeDir, draft), "utf8")).toBe("Owner draft")
+      await expect(fs.stat(path.join(wt.worktreeDir, hidden))).rejects.toMatchObject({ code: "ENOENT" })
+      expect(await fs.readFile(path.join(root, hidden), "utf8")).toBe("Local only")
+      const delegation = readSessionDelegationMetadata(await Session.get(owner.sessionID))
+      expect((await inspectSubagentWorktree(delegation))?.changed_files).toEqual([])
+      await fs.writeFile(path.join(wt.worktreeDir, draft), "Child revision")
+      expect((await inspectSubagentWorktree(delegation))?.changed_files).toEqual([draft])
+    } finally {
+      await removeSubagentWorktree(root, wt.worktreeDir)
+    }
+  } })
+}, 120_000)
+
 test("committed renames keep both literal paths across inspection, retained apply and subsequent edits", async () => {
   await using project = await memoryProject("retained-worktree")
   const original = "旧稿.txt"
