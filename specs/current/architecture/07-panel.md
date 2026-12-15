@@ -1925,7 +1925,13 @@ Project HTML previews render the current editor draft inside the existing
 script and form sandbox. The preview resolves explicit relative script and
 stylesheet links, image sources, video posters and stylesheet imports and
 image URLs from the declaring file using the accepted project directory and
-file reader authority. Only the preview copy receives data URLs. The source
+file reader authority. Image candidates in `img[srcset]` and `picture` sources
+retain their descriptors, media queries and browser selection. A malformed
+candidate list reports a resource error for that attribute. CSS URLs and
+image-set candidates use the same reader in stylesheets and inline style
+declarations. Decode CSS escapes before resolving the project path. Invalid
+image paths and failed image reads leave the rest of the page usable.
+Only the preview copy receives data URLs. The source
 editor, its save baseline and all on-disk files retain the authored text.
 Inline and external module scripts share one graph per preview. Relative
 JavaScript imports, re-exports and literal dynamic imports resolve from the

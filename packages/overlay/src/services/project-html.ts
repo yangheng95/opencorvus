@@ -1,7 +1,8 @@
-import { parser as cssParser } from "@lezer/css"
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
+import { escapeAttribute } from "entities"
 import { parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
+import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
 import { projectModules, type ModuleEntry } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
@@ -125,11 +126,19 @@ export async function projectHtml(input: {
     return file.content
   }
 
+  function missingImage(path: string, cause: unknown) {
+    missing.set(path, new ProjectAssetError(path, cause))
+    // Keep alt text available without requesting the host's URL. A srcset
+    // parser consumes a trailing comma as a candidate separator.
+    return "data:,unavailable"
+  }
+
   function resource(reference: string, kind: AssetKind, owner: string, imports: string[] = []): Promise<string> | undefined {
     let resolved: ReturnType<typeof projectWebResource>
     try {
       resolved = projectWebResource(reference, { directory, path: owner })
     } catch (cause) {
+      if (kind === "image") return Promise.resolve(missingImage(reference, cause))
       return Promise.reject(new ProjectAssetError(reference, cause))
     }
     if (!resolved) return
@@ -146,35 +155,33 @@ export async function projectHtml(input: {
         return "data:" + file.mimeType + ";base64," + file.content + fragment
       }
       if (kind === "image" || file.type !== "text" || file.encoding) throw new TypeError("Unsupported preview resource")
-      const css = await stylesheet(file.content, path, [...imports, path])
+      const css = await resolveAssets(file.content, "stylesheet", path, [...imports, path])
       return textUrl("css", css)
     }).catch((cause) => {
-      const error = cause instanceof ProjectAssetError ? cause : new ProjectAssetError(path, cause)
-      if (kind !== "image") throw error
-      // Leave the browser's alt text available and never load a missing
-      // relative image from the embedding application's address.
-      missing.set(path, error)
-      return "data:,"
+      if (kind === "image") return missingImage(path, cause)
+      throw cause instanceof ProjectAssetError ? cause : new ProjectAssetError(path, cause)
     })
   }
 
-  async function stylesheet(css: string, owner: string, imports: string[]) {
+  function resolveAssets(text: string, syntax: AssetSyntax, owner: string, imports: string[] = []) {
+    let references: ReturnType<typeof projectAssetReferences>
+    try {
+      references = projectAssetReferences(text, syntax)
+    } catch (cause) {
+      if (syntax !== "srcset") throw cause
+      const name = input.path + " [srcset]"
+      missing.set(name, new ProjectAssetError(name, cause))
+      return ""
+    }
     const spans: Replacement[] = []
-    cssParser.parse(css).iterate({
-      enter(ref) {
-        if (ref.name !== "StringLiteral" && ref.name !== "ParenthesizedContent") return
-        const parent = ref.node.parent
-        const call = parent?.name === "ArgList" ? parent.parent : parent
-        const tag = call?.firstChild
-        const url = tag && css.slice(tag.from, tag.to).toLowerCase() === "url"
-        const imported = (url ? call?.parent : parent)?.name === "ImportStatement"
-        if (!url && !imported) return
-        const reference = ref.name === "StringLiteral" ? css.slice(ref.from + 1, ref.to - 1) : css.slice(ref.from, ref.to)
-        const value = resource(reference, imported ? "style" : "image", owner, imports)
-        if (value) spans.push({ start: ref.from, end: ref.to, value: value.then(uri => JSON.stringify(uri)) })
-      },
-    })
-    return (await replaceSpans(css, spans)).literals[0]!
+    for (const { start, end, url, kind, urlFunction } of references) {
+      const value = resource(url, kind, owner, imports)
+      if (!value) continue
+      spans.push({ start, end, value: syntax === "srcset" ? value : value.then(uri =>
+        urlFunction ? `url(${JSON.stringify(uri)})` : JSON.stringify(uri)
+      ) })
+    }
+    return spans.length ? replaceSpans(text, spans).then(result => result.literals[0]!) : text
   }
 
   const document = parse(html, { sourceCodeLocationInfo: true })
@@ -199,6 +206,17 @@ export async function projectHtml(input: {
     const location = node.sourceCodeLocation
     if (!location) continue
     const attr = (name: string) => node.attrs.find(a => a.name === name)?.value
+    // parse5 decodes HTML entities. Patch offsets inside that value, then
+    // quote the complete changed attribute once when returning to HTML.
+    const resolveAttribute = (name: "style" | "srcset") => {
+      const text = attr(name)
+      const range = location.attrs?.[name]
+      if (!text || !range) return
+      const { startOffset: start, endOffset: end } = range
+      const value = resolveAssets(text, name === "style" ? "declarations" : "srcset", owner)
+      if (value === text) return
+      spans.push({ start, end, value: Promise.resolve(value).then(next => name + '="' + escapeAttribute(next) + '"') })
+    }
     const link = (name: string, kind: AssetKind) => {
       const url = attr(name)
       const range = location.attrs?.[name]
@@ -210,6 +228,7 @@ export async function projectHtml(input: {
         value: kind === "style" ? value : value.then(uri => name + '="' + uri + '"'),
       })
     }
+    resolveAttribute("style")
     switch (node.tagName) {
       case "a": {
         const href = attr("href")
@@ -248,7 +267,13 @@ export async function projectHtml(input: {
       case "link":
         if (attr("rel")?.toLowerCase().split(/\s+/).includes("stylesheet")) link("href", "style")
         break
-      case "img": link("src", "image"); break
+      case "img":
+        link("src", "image")
+        resolveAttribute("srcset")
+        break
+      case "source":
+        if (node.parentNode && "tagName" in node.parentNode && node.parentNode.tagName === "picture") resolveAttribute("srcset")
+        break
       case "image": link("href", "image"); break
       case "video": link("poster", "image"); break
       case "style":
@@ -256,7 +281,8 @@ export async function projectHtml(input: {
           const start = location.startTag.endOffset, end = location.endTag.startOffset
           // Include the opening tag's final ">" so only the preview copy
           // receives the slot marker. The author's stylesheet stays intact.
-          spans.push({ start: start - 1, end, style: "inline", value: stylesheet(html.slice(start, end), owner, []) })
+          const css = resolveAssets(html.slice(start, end), "stylesheet", owner)
+          spans.push({ start: start - 1, end, style: "inline", value: Promise.resolve(css) })
         }
         break
     }
