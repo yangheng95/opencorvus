@@ -333,61 +333,59 @@ async function unlinkSharedDependencyDirs(worktreeDir: string): Promise<void> {
   }
 }
 
-async function captureWorktreeStatusEntries(worktreeDir: string): Promise<Map<string, WorktreeStatusEntry>> {
-  const excludeSpecs = SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)
-  const statusRes = await hostGit(
-    ["status", "--porcelain", "-z", "-uall", "--no-renames", "--", ".", ...excludeSpecs],
-    {
-      cwd: worktreeDir,
-      timeoutProfile: "fast",
-    },
-  )
-  const parsed: Array<{ path: string; untracked: boolean; absPath: string }> = []
-  const chunks = statusRes.stdout.toString("utf8").split("\0")
-  for (const chunk of chunks) {
-    if (chunk.length <= 3) continue
-    const code = chunk.slice(0, 2)
-    const relPath = chunk.slice(3)
-    if (!relPath || isSharedDependencyRelPath(relPath)) continue
-    parsed.push({
-      path: relPath,
-      untracked: code === "??",
-      absPath: path.join(worktreeDir, relPath),
-    })
-  }
-
-  const results = new Array<WorktreeStatusEntry>(parsed.length)
-  let cursor = 0
-  const workers = Array.from({ length: Math.min(WORKTREE_HASH_CONCURRENCY, parsed.length) }, async () => {
-    while (true) {
-      const idx = cursor
-      cursor += 1
-      if (idx >= parsed.length) return
-      const item = parsed[idx]!
-      const digest = await computeWorktreeFileDigest(item.absPath)
-      results[idx] = {
-        path: item.path,
-        untracked: item.untracked,
-        digest,
-      }
-    }
-  })
-  await Promise.all(workers)
-
-  const entries = new Map<string, WorktreeStatusEntry>()
-  for (const entry of results) {
-    entries.set(entry.path, entry)
-  }
-  return entries
+function worktreeBaseline(delegation: SessionLocalDelegationMetadata): Record<string, string> {
+  const value = delegation.worktreeBaselineDigests
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, string> : {}
 }
 
-async function captureWorktreeDirtyFileDigests(worktreeDir: string): Promise<Record<string, string>> {
-  const entries = await captureWorktreeStatusEntries(worktreeDir)
-  const digests: Record<string, string> = {}
-  for (const [relPath, entry] of entries) {
-    digests[relPath] = entry.digest
+async function worktreePaths(cwd: string, baseHead: string, selected?: string[]) {
+  // Full scans exclude shared dependencies. A conflict check must also see
+  // ignored files that now occupy one of the exact destinations.
+  const flags = selected ? ["--literal-pathspecs"] : []
+  const paths = selected ?? [".", ...SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)]
+  async function list(args: string[]) {
+    const result = await hostGit([...flags, ...args, "--", ...paths], { cwd })
+    if (result.exitCode !== 0) {
+      throw new Error(`Cannot enumerate worktree changes with git ${args[0]}: ${result.stderr.toString().trim()}`)
+    }
+    return result.text().split("\0").filter(Boolean)
   }
-  return digests
+  const [tracked, untracked] = await Promise.all([
+    list(["diff", "--no-renames", "--name-only", "-z", baseHead]),
+    list(["ls-files", "--others", "-z", ...(selected ? [] : ["--exclude-standard"])]),
+  ])
+  return { paths: new Set([...tracked, ...untracked]), untracked: new Set(untracked) }
+}
+
+async function worktreeChanges(
+  worktreeDir: string,
+  baseHead: string,
+  baseline: Record<string, string>,
+): Promise<WorktreeStatusEntry[]> {
+  const { paths, untracked } = await worktreePaths(worktreeDir, baseHead)
+  // A file restored to the Git version can still differ from the inherited
+  // workspace or the last retained apply, even with a clean index.
+  for (const file of Object.keys(baseline)) paths.add(file)
+  const candidates = [...paths].filter((file) => file && !isSharedDependencyRelPath(file)).sort()
+  const results = new Array<WorktreeStatusEntry>(candidates.length)
+  let cursor = 0
+  await Promise.all(Array.from({ length: Math.min(WORKTREE_HASH_CONCURRENCY, candidates.length) }, async () => {
+    while (cursor < candidates.length) {
+      const index = cursor++
+      const file = candidates[index]!
+      const absolute = path.resolve(worktreeDir, file)
+      if (!Filesystem.contains(worktreeDir, absolute)) throw new Error(`Invalid worktree path: ${file}`)
+      const digest = await computeWorktreeFileDigest(absolute)
+      if (Object.hasOwn(baseline, file) && baseline[file] === digest) continue
+      results[index] = { path: file, digest, untracked: untracked.has(file) }
+    }
+  }))
+  return results.filter(Boolean)
+}
+
+async function captureWorktreeDirtyFileDigests(worktreeDir: string, baseHead: string) {
+  const entries = await worktreeChanges(worktreeDir, baseHead, {})
+  return Object.fromEntries(entries.map((entry) => [entry.path, entry.digest]))
 }
 
 export async function createSubagentWorktree(baseWorktree: string): Promise<{
@@ -421,35 +419,33 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
     throw new Error(`Failed to create isolated subagent worktree: ${reason}`)
   }
 
-  // Sync uncommitted tracked modifications/deletions and non-ignored untracked
-  // files from the parent working tree, then link top-level `node_modules` /
-  // `.venv` via directory junctions / symlinks so tests and typecheck work immediately.
-  await syncParentDirtyWorkspaceToWorktree(resolvedBase, worktreeDir, baseHead)
-  await linkSharedDependencyDirs(resolvedBase, worktreeDir)
-  const parentBaselineDigests = await captureWorktreeDirtyFileDigests(worktreeDir)
+  try {
+    await syncParentDirtyWorkspaceToWorktree(resolvedBase, worktreeDir, baseHead)
+    await linkSharedDependencyDirs(resolvedBase, worktreeDir)
+    const parentBaselineDigests = await captureWorktreeDirtyFileDigests(worktreeDir, baseHead)
 
-  // Carry over untracked project-local `.opencorvus/opencorvus.jsonc` (or `.json`)
-  // so the isolated worktree inherits project provider/model/LSP configuration,
-  // then pre-boot `Instance` once to record the exact bootstrap metadata baseline
-  // (e.g. `.gitignore` / `.gitattributes` ensured by `ensureGitProjectMetadata`)
-  // so unmodified runtime bootstrap files are excluded from `changed_files`.
-  for (const cfgRel of [".opencorvus/opencorvus.jsonc", ".opencorvus/opencorvus.json"]) {
-    const srcCfg = path.join(resolvedBase, cfgRel)
-    const dstCfg = path.join(worktreeDir, cfgRel)
-    if (fsSync.existsSync(srcCfg) && !fsSync.existsSync(dstCfg)) {
-      await fs.mkdir(path.dirname(dstCfg), { recursive: true })
-      await fs.copyFile(srcCfg, dstCfg)
+    // Local configuration and runtime bootstrap files belong to the child baseline.
+    for (const cfgRel of [".opencorvus/opencorvus.jsonc", ".opencorvus/opencorvus.json"]) {
+      const srcCfg = path.join(resolvedBase, cfgRel)
+      const dstCfg = path.join(worktreeDir, cfgRel)
+      if (fsSync.existsSync(srcCfg) && !fsSync.existsSync(dstCfg)) {
+        await fs.mkdir(path.dirname(dstCfg), { recursive: true })
+        await fs.copyFile(srcCfg, dstCfg)
+      }
     }
+
+    const baselineDigests = await Instance.provide({
+      directory: worktreeDir,
+      init: InstanceBootstrap,
+      fn: () => captureWorktreeDirtyFileDigests(worktreeDir, baseHead),
+    })
+
+    ensureWorktreeDeletionCleanupListener()
+    return { worktreeDir, baseWorktree: resolvedBase, baseHead, baselineDigests, parentBaselineDigests }
+  } catch (error) {
+    await removeSubagentWorktree(resolvedBase, worktreeDir)
+    throw error
   }
-
-  const baselineDigests = await Instance.provide({
-    directory: worktreeDir,
-    init: InstanceBootstrap,
-    fn: async () => await captureWorktreeDirtyFileDigests(worktreeDir),
-  })
-
-  ensureWorktreeDeletionCleanupListener()
-  return { worktreeDir, baseWorktree: resolvedBase, baseHead, baselineDigests, parentBaselineDigests }
 }
 
 export async function removeSubagentWorktree(baseWorktree: string, worktreeDir: string): Promise<void> {
@@ -610,29 +606,22 @@ export async function inspectSubagentWorktree(
     })
   }
 
-  const [headRes, branchRes, statusEntries] = await Promise.all([
+  const [headRes, branchRes, changes] = await Promise.all([
     hostGit(["rev-parse", "--verify", "HEAD"], { cwd: worktreeDir, timeoutProfile: "fast" }),
     hostGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: worktreeDir, timeoutProfile: "fast" }),
-    captureWorktreeStatusEntries(worktreeDir),
+    worktreeChanges(worktreeDir, baseHead ?? "HEAD", worktreeBaseline(delegation)),
   ])
   const currentHead = headRes.exitCode === 0 ? headRes.text().trim() || null : null
   const branchRaw = branchRes.exitCode === 0 ? branchRes.text().trim() : ""
   const branch = branchRaw && branchRaw !== "HEAD" ? branchRaw : null
 
   const commits: SubagentWorktreeCommit[] = []
-  const committedFiles = new Set<string>()
   const baseHeadUnknown = baseHead === null
   if (baseHead && currentHead && baseHead !== currentHead) {
-    const [revListRes, committedNamesRes] = await Promise.all([
-      hostGit(["rev-list", "--reverse", "--format=%H\t%s", `${baseHead}..HEAD`], {
-        cwd: worktreeDir,
-        timeoutProfile: "fast",
-      }),
-      hostGit(["diff", "--name-only", `${baseHead}..HEAD`], {
-        cwd: worktreeDir,
-        timeoutProfile: "fast",
-      }),
-    ])
+    const revListRes = await hostGit(["rev-list", "--reverse", "--format=%H\t%s", `${baseHead}..HEAD`], {
+      cwd: worktreeDir,
+      timeoutProfile: "fast",
+    })
     if (revListRes.exitCode === 0) {
       for (const line of revListRes.text().split(/\r?\n/)) {
         if (!line || line.startsWith("commit ")) continue
@@ -641,66 +630,18 @@ export async function inspectSubagentWorktree(
         commits.push({ sha: line.slice(0, tab), subject: line.slice(tab + 1) })
       }
     }
-    if (committedNamesRes.exitCode === 0) {
-      for (const line of committedNamesRes.text().split(/\r?\n/)) {
-        const trimmed = line.trim()
-        if (trimmed) committedFiles.add(trimmed)
-      }
-    }
   }
 
-  const baselineDigests =
-    delegation.worktreeBaselineDigests &&
-    typeof delegation.worktreeBaselineDigests === "object" &&
-    !Array.isArray(delegation.worktreeBaselineDigests)
-      ? (delegation.worktreeBaselineDigests as Record<string, string>)
-      : {}
-  const dirtyChangedFiles = new Set<string>()
-  const untrackedFiles: string[] = []
-  const allStatusPaths = new Set([...statusEntries.keys(), ...Object.keys(baselineDigests)])
-  for (const relPath of allStatusPaths) {
-    const current = statusEntries.get(relPath)
-    if (current) {
-      if (current.digest !== baselineDigests[relPath]) {
-        dirtyChangedFiles.add(relPath)
-        if (current.untracked) {
-          untrackedFiles.push(relPath)
-        }
-      }
-      continue
-    }
-    // `relPath` was dirty at spawn (`baselineDigests`) and is now clean in `git status`:
-    // check whether the working-tree bytes actually changed from spawn (e.g. reverted to HEAD)
-    // vs merely having the unchanged inherited dirty bytes swept into a subagent commit.
-    const actualDigest = await computeWorktreeFileDigest(path.join(worktreeDir, relPath))
-    if (actualDigest !== baselineDigests[relPath]) {
-      dirtyChangedFiles.add(relPath)
-    }
-  }
-  untrackedFiles.sort()
-
-  const netCommittedFiles = new Set<string>()
-  for (const relPath of committedFiles) {
-    if (Object.prototype.hasOwnProperty.call(baselineDigests, relPath)) {
-      const actualDigest = statusEntries.get(relPath)?.digest ?? (await computeWorktreeFileDigest(path.join(worktreeDir, relPath)))
-      if (actualDigest !== baselineDigests[relPath]) {
-        netCommittedFiles.add(relPath)
-      }
-    } else {
-      netCommittedFiles.add(relPath)
-    }
-  }
-
-  const untrackedSet = new Set(untrackedFiles)
-  const changedFiles = [...new Set([...netCommittedFiles, ...dirtyChangedFiles])].sort()
-  const trackedChangedFiles = changedFiles.filter((file) => !untrackedSet.has(file))
+  const changedFiles = changes.map((entry) => entry.path)
+  const untrackedFiles = changes.filter((entry) => entry.untracked).map((entry) => entry.path)
+  const trackedChangedFiles = changes.filter((entry) => !entry.untracked).map((entry) => entry.path)
 
   const [trackedDiff, untrackedDiff] = await Promise.all([
     trackedChangedFiles.length > 0
-      ? hostGit(["diff", baseHead ?? "HEAD", "--", ...trackedChangedFiles], {
-          cwd: worktreeDir,
-          timeoutProfile: "default",
-        }).then((res) => res.text().trim())
+      ? hostGit(
+          ["--literal-pathspecs", "-c", "core.quotePath=false", "diff", "--no-renames", baseHead ?? "HEAD", "--", ...trackedChangedFiles],
+          { cwd: worktreeDir, timeoutProfile: "default" },
+        ).then((res) => res.text().trim())
       : Promise.resolve(""),
     untrackedFiles.length > 0 ? readUntrackedFilePreviews(worktreeDir, untrackedFiles) : Promise.resolve(""),
   ])
@@ -878,12 +819,7 @@ export async function applyManagedSubagent(input: {
     throw new Error(`Subagent session '${input.sessionID}' worktree is missing baseHead metadata and cannot be safely applied.`)
   }
 
-  const baselineDigests =
-    delegation.worktreeBaselineDigests &&
-    typeof delegation.worktreeBaselineDigests === "object" &&
-    !Array.isArray(delegation.worktreeBaselineDigests)
-      ? (delegation.worktreeBaselineDigests as Record<string, string>)
-      : {}
+  const baselineDigests = worktreeBaseline(delegation)
   const parentBaselineDigests =
     delegation.worktreeParentBaselineDigests &&
     typeof delegation.worktreeParentBaselineDigests === "object" &&
@@ -891,27 +827,7 @@ export async function applyManagedSubagent(input: {
       ? (delegation.worktreeParentBaselineDigests as Record<string, string>)
       : baselineDigests
 
-  const excludeSpecs = SHARED_DEPENDENCY_DIRS.map((dir) => `:(exclude)${dir}`)
-  const [wtDiffRes, statusEntries] = await Promise.all([
-    hostGit(["diff", "--no-renames", "--name-only", "-z", baseHead, "--", ".", ...excludeSpecs], {
-      cwd: worktreeDir,
-      timeoutProfile: "default",
-    }),
-    captureWorktreeStatusEntries(worktreeDir),
-  ])
-  const worktreeDiffFromBaseHead = new Set<string>()
-  if (wtDiffRes.exitCode === 0) {
-    for (const token of wtDiffRes.stdout.toString("utf8").split("\0")) {
-      if (token && !isSharedDependencyRelPath(token)) worktreeDiffFromBaseHead.add(token)
-    }
-  }
-  for (const [relPath, entry] of statusEntries) {
-    if (entry.untracked && !isSharedDependencyRelPath(relPath)) {
-      worktreeDiffFromBaseHead.add(relPath)
-    }
-  }
-
-  const candidatePaths = [...new Set([...worktreeDiffFromBaseHead, ...Object.keys(baselineDigests)])].sort()
+  const changes = await worktreeChanges(worktreeDir, baseHead, baselineDigests)
   interface PendingApplyOp {
     readonly relPath: string
     readonly action: "write" | "delete"
@@ -921,9 +837,7 @@ export async function applyManagedSubagent(input: {
   }
   const ops: PendingApplyOp[] = []
 
-  for (const relPath of candidatePaths) {
-    if (!relPath || isSharedDependencyRelPath(relPath)) continue
-    const hasBaseline = Object.prototype.hasOwnProperty.call(baselineDigests, relPath)
+  for (const { path: relPath, digest: worktreeDigest } of changes) {
     const sourceAbs = path.resolve(worktreeDir, relPath)
     const targetAbs = path.resolve(baseWorktree, relPath)
     if (
@@ -932,14 +846,6 @@ export async function applyManagedSubagent(input: {
       Filesystem.normalizeForCompare(targetAbs) === Filesystem.normalizeForCompare(baseWorktree)
     ) {
       throw new Error(`Refusing to apply path '${relPath}' escaping parent workspace '${baseWorktree}'.`)
-    }
-    let worktreeDigest: string
-    if (hasBaseline) {
-      worktreeDigest = statusEntries.get(relPath)?.digest ?? (await computeWorktreeFileDigest(sourceAbs))
-      if (worktreeDigest === baselineDigests[relPath]) continue
-    } else {
-      if (!worktreeDiffFromBaseHead.has(relPath)) continue
-      worktreeDigest = statusEntries.get(relPath)?.digest ?? (await computeWorktreeFileDigest(sourceAbs))
     }
     if (input.sandboxPolicy) {
       Sandbox.assertFileWriteAllowed(input.sandboxPolicy, targetAbs)
@@ -983,27 +889,7 @@ export async function applyManagedSubagent(input: {
   }
 
   const changedRelPaths = ops.map((op) => op.relPath)
-  const [parentTrackedDiffRes, parentUntrackedRes] = await Promise.all([
-    hostGit(["diff", "--no-renames", "--name-only", "-z", baseHead, "--", ...changedRelPaths], {
-      cwd: baseWorktree,
-      timeoutProfile: "default",
-    }),
-    hostGit(["ls-files", "--others", "-z", "--", ...changedRelPaths], {
-      cwd: baseWorktree,
-      timeoutProfile: "fast",
-    }),
-  ])
-  const parentChangedFromBaseHead = new Set<string>()
-  if (parentTrackedDiffRes.exitCode === 0) {
-    for (const token of parentTrackedDiffRes.stdout.toString("utf8").split("\0")) {
-      if (token) parentChangedFromBaseHead.add(token)
-    }
-  }
-  if (parentUntrackedRes.exitCode === 0) {
-    for (const token of parentUntrackedRes.stdout.toString("utf8").split("\0")) {
-      if (token) parentChangedFromBaseHead.add(token)
-    }
-  }
+  const { paths: parentChangedFromBaseHead } = await worktreePaths(baseWorktree, baseHead, changedRelPaths)
 
   let checkpointWarning: string | undefined
   const appliedFiles: string[] = []
@@ -1120,14 +1006,14 @@ export async function applyManagedSubagent(input: {
       },
     })
   } else {
-    const refreshedDigests = await captureWorktreeDirtyFileDigests(worktreeDir)
+    const applied = Object.fromEntries(ops.map((op) => [op.relPath, op.worktreeDigest]))
     await Session.mergeMetadata({
       sessionID: child.id,
       patch: {
         delegation: {
           ...delegation,
-          worktreeBaselineDigests: refreshedDigests,
-          worktreeParentBaselineDigests: refreshedDigests,
+          worktreeBaselineDigests: { ...baselineDigests, ...applied },
+          worktreeParentBaselineDigests: { ...parentBaselineDigests, ...applied },
         },
       },
     })
