@@ -1674,8 +1674,15 @@ async function readZipEntryBounded(input: {
   return Buffer.concat(chunks, entryBytes)
 }
 
+function officePackageReader(bytes: Buffer) {
+  // The one-shot inspector already runs in a supervised process. A worker
+  // pool would keep it alive after the final entry and consume the parser budget.
+  // Copy only the Buffer view, excluding unrelated pooled bytes.
+  return new ZipReader(new Uint8ArrayReader(Uint8Array.from(bytes)), { useWebWorkers: false })
+}
+
 async function inspectEmbeddedWorkbook(bytes: Buffer, addExpandedBytes: (bytes: number) => void): Promise<void> {
-  const reader = new ZipReader(new Uint8ArrayReader(Uint8Array.from(bytes)))
+  const reader = officePackageReader(bytes)
   try {
     const entries = await reader.getEntries()
     if (entries.length === 0 || entries.length > MAX_ZIP_ENTRIES) {
@@ -1762,9 +1769,7 @@ export async function inspectOfficePackageUnsafe(
 ): Promise<OfficePackageInspection> {
   if (bytes.byteLength > MAX_PRESENTATION_BYTES)
     throw new Error(`Office package exceeds ${MAX_PRESENTATION_BYTES} bytes`)
-  // Copy into a zero-offset Uint8Array because Buffer instances may expose a
-  // pooled backing ArrayBuffer that contains unrelated bytes outside the view.
-  const reader = new ZipReader(new Uint8ArrayReader(Uint8Array.from(bytes)))
+  const reader = officePackageReader(bytes)
   try {
     const entries = await reader.getEntries()
     if (entries.length === 0 || entries.length > MAX_ZIP_ENTRIES) {

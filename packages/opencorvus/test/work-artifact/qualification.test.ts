@@ -329,6 +329,25 @@ test("PPTX parser supervision maps its wall-clock budget to a bounded error", as
   )
 })
 
+test("DOCX inspection counts expanded bytes across compressed document parts", async () => {
+  const output = new Uint8ArrayWriter()
+  const zip = new ZipWriter(output)
+  const parts = {
+    "[Content_Types].xml": "<Types/>",
+    "_rels/.rels": "<Relationships/>",
+    "word/document.xml": `<w:document xmlns:w="urn:w"><w:body><w:p><w:r><w:t>${"正文".repeat(8192)}</w:t></w:r></w:p></w:body></w:document>`,
+    "word/styles.xml": '<w:styles xmlns:w="urn:w"/>',
+  }
+  for (const [name, text] of Object.entries(parts)) await zip.add(name, new TextReader(text), { level: 6 })
+  await zip.close()
+  const inspection = await inspectOfficePackage(Buffer.from(output.getData()), "docx")
+  expect(inspection).toEqual({
+    unitCount: 1,
+    entryCount: 4,
+    uncompressedBytes: Object.values(parts).reduce((sum, text) => sum + Buffer.byteLength(text), 0),
+  })
+})
+
 test("PPTX inspection accepts the pinned OfficeCLI chart part closure", async () => {
   const inspection = await inspectPptxPackage(
     await presentationWithPart(
