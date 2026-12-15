@@ -17,6 +17,7 @@ import { escapeHtml } from "@/util/html"
 import { Log } from "@/util/log"
 import { safeStringify } from "@/util/log-safety"
 import { Process } from "@/util/process"
+import { sliceUtf16 } from "@/util/utf8"
 import { isHttpWebpageUrl } from "@/util/web-url"
 
 const log = Log.create({ service: "declarative-hooks" })
@@ -25,6 +26,7 @@ const DEFAULT_TIMEOUT_MS = 10_000
 const MAX_TIMEOUT_MS = 120_000
 const MAX_CAPTURE_BYTES = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
+const MAX_LOG_PREVIEW_CHARS = 500
 
 const ALL_DECLARATIVE_HOOK_EVENTS = [
   "SessionStart",
@@ -662,7 +664,6 @@ const PLUGIN_EVENT_MAP: Record<string, DeclarativeHookEvent> = {
   "session.end": "SessionEnd",
   "session.stop": "Stop",
   "chat.message": "UserPromptSubmit",
-  "user.prompt.submit": "UserPromptSubmit",
   "tool.execute.before": "PreToolUse",
   "tool.execute.after": "PostToolUse",
   "tool.execute.failure": "PostToolUseFailure",
@@ -708,6 +709,21 @@ export interface DeclarativeHookDispatchInput {
   output: unknown
 }
 
+function promptPreview(parts: unknown) {
+  if (!Array.isArray(parts)) return
+  let text = ""
+  let separator = ""
+  for (const part of parts) {
+    if (part?.type !== "text" || typeof part.text !== "string") continue
+    text += separator
+    const remaining = MAX_OUTPUT_PREVIEW_CHARS - text.length
+    if (part.text.length >= remaining) return text + sliceUtf16(part.text, 0, remaining)
+    text += part.text
+    separator = "\n"
+  }
+  return text
+}
+
 async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Promise<HookDispatchResult> {
   const event = Object.hasOwn(PLUGIN_EVENT_MAP, input.name) ? PLUGIN_EVENT_MAP[input.name] : undefined
   if (!event) return { feedback: [] }
@@ -739,15 +755,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
   const sessionID = typeof meta.sessionID === "string" ? meta.sessionID : undefined
   const callID =
     typeof meta.callID === "string" ? meta.callID : typeof meta.toolCallID === "string" ? meta.toolCallID : undefined
-  const userPromptText =
-    typeof meta.text === "string"
-      ? meta.text
-      : event === "UserPromptSubmit" && Array.isArray(out.parts)
-        ? (out.parts as Array<{ type?: unknown; text?: unknown }>)
-            .filter((part) => part?.type === "text" && typeof part.text === "string")
-            .map((part) => part.text as string)
-            .join("\n")
-        : undefined
+  const userPromptText = event === "UserPromptSubmit" ? promptPreview(out.parts) : undefined
 
   const collectedFeedback: string[] = []
   let mergedUpdatedInput: Record<string, unknown> | undefined
@@ -768,18 +776,16 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         ? { args: meta.args }
         : {}),
       ...(event === "PostToolUse" && typeof out.output === "string"
-        ? { output_preview: out.output.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
+        ? { output_preview: sliceUtf16(out.output, 0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
       ...(event === "PostToolUseFailure" && typeof meta.error === "string"
-        ? { error: meta.error.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
+        ? { error: sliceUtf16(meta.error, 0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
-      ...(event === "UserPromptSubmit" && userPromptText
-        ? { prompt_preview: userPromptText.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
-        : {}),
+      ...(userPromptText ? { prompt_preview: userPromptText } : {}),
       ...(event === "PermissionRequest" && typeof meta.summary === "string" ? { summary: meta.summary } : {}),
       ...(event === "Notification" && typeof meta.message === "string" ? { message: meta.message } : {}),
       ...(event === "Stop" && typeof out.text === "string"
-        ? { text_preview: out.text.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
+        ? { text_preview: sliceUtf16(out.text, 0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
       ...(event === "Stop" && typeof meta.messageID === "string" ? { message_id: meta.messageID } : {}),
       ...(event === "Stop" && typeof meta.finish === "string" ? { finish: meta.finish } : {}),
@@ -820,7 +826,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
           event,
           hookName,
           source,
-          reason: reason.slice(0, 500),
+          reason: sliceUtf16(reason, 0, MAX_LOG_PREVIEW_CHARS),
         })
         appendFeedback(reason)
         return "observed"
@@ -900,7 +906,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         hookName,
         source,
         exitCode: result.exitCode,
-        stderr: result.stderr.slice(0, 500),
+        stderr: sliceUtf16(result.stderr, 0, MAX_LOG_PREVIEW_CHARS),
       })
       if (entry.fail_closed) {
         const reason = result.stderr || result.stdout || `Hook exited with code ${result.exitCode}`

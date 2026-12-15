@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../src/bus"
@@ -14,15 +14,14 @@ import { PermissionAuthority } from "../src/permission/authority"
 import { validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
-import { Provider } from "../src/provider/provider"
-import type { Provider as ProviderType } from "../src/provider/provider"
 import { Session } from "../src/session"
 import { SessionEventLog } from "../src/session/event-log"
-import { LLM } from "../src/session/llm"
+import { MessageStore } from "../src/session/message-store"
 import { SessionPrompt } from "../src/session/prompt"
 import { Database } from "../src/storage/db"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
-import { mockPreparedStream } from "./fixture/mock-prepared-stream"
+import { dispatchPostToolFailureHook } from "../src/tool/dispatcher"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
 async function trustProjectHooks(projectDir: string) {
   await Config.updateGlobalPatch({ trusted_hook_projects: [projectDir] })
@@ -744,121 +743,91 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     }
   })
 
-  test("Stop hook fires once on real turn stop and ignores intermediate text-end chunks before tool calls", async () => {
-    await using project = await memoryProject("hooks-stop-turn-boundary")
-    const stopLogPath = path.join(project.path, "stop-events.jsonl")
-    const targetFile = path.join(project.path, "note.txt")
-    await writeFile(targetFile, "hello from note\n", "utf8")
-    const hooksDir = path.join(project.path, ".opencorvus")
-    await mkdir(hooksDir, { recursive: true })
-    const loggerScript = [
-      `const fs = require("node:fs");`,
-      `const chunks = [];`,
-      `process.stdin.on("data", (c) => chunks.push(c));`,
-      `process.stdin.on("end", () => {`,
-      `  fs.appendFileSync(${JSON.stringify(stopLogPath)}, Buffer.concat(chunks).toString("utf8") + "\\n");`,
-      `});`,
-    ].join(" ")
-    await writeFile(
-      path.join(hooksDir, "hooks.json"),
-      JSON.stringify({
-        hooks: {
-          Stop: [
-            {
-              name: "record-turn-stop",
-              command: `${JSON.stringify(process.execPath)} -e ${JSON.stringify(loggerScript)}`,
-            },
-          ],
-        },
-      }),
-    )
-
-    const testModel = {
-      id: "stop-hook-model",
-      providerID: "stop-hook-provider",
-      name: "Stop Hook Model",
-      limit: { context: 1_000_000, input: 900_000, output: 4_096 },
-      cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-      capabilities: {
-        toolcall: true,
-        attachment: false,
-        reasoning: false,
-        temperature: true,
-        input: { text: true, image: false, audio: false, video: false },
-        output: { text: true, image: false, audio: false, video: false },
-      },
-      api: { id: "stop-hook-model", npm: "@ai-sdk/anthropic" },
-      options: {},
-    } as ProviderType.Model
-
-    await trustProjectHooks(project.path)
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        // Direct experimental.text.complete trigger never dispatches Stop.
-        const textCompleteResult = await DeclarativeHooks.dispatchPluginLifecycle({
-          name: "experimental.text.complete",
-          projectDir: project.path,
-          trustProjectHooks: true,
-          input: { sessionID: "ses_text_only" },
-          output: { text: "intermediate preface" },
-        })
-        expect(textCompleteResult).toEqual({ feedback: [] })
-
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "Stop boundary check" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        let callIndex = 0
-        const streamSpy = mockPreparedStream(async (input) => {
-          const stepNumber = ++callIndex
-          const readTool = input.tools.read
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              if (stepNumber === 1 && readTool) {
-                yield { type: "text-start", id: "preface-1" }
-                yield { type: "text-delta", id: "preface-1", text: "Let me inspect note.txt first." }
-                yield { type: "text-end", id: "preface-1" }
-                const args = { filePath: targetFile }
-                yield { type: "tool-call", toolCallId: "call_read_note", toolName: "read", input: args }
-                const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
-                yield { type: "finish-step", finishReason: "tool-calls", usage }
-                yield { type: "finish", finishReason: "tool-calls", totalUsage: usage }
-                return
-              }
-              yield { type: "text-start", id: "final-1" }
-              yield { type: "text-delta", id: "final-1", text: "Done reading note.txt." }
-              yield { type: "text-end", id: "final-1" }
-              const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
-              yield { type: "finish-step", finishReason: "stop", usage }
-              yield { type: "finish", finishReason: "stop", totalUsage: usage }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        })
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            parts: [{ type: "text", text: "Read note.txt and summarize." }],
-          })
-          expect(reply.info.role === "assistant" ? reply.info.finish : undefined).toBe("stop")
-          const rawLog = (await readFile(stopLogPath, "utf8")).trim()
-          const events = rawLog.split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
-          expect(events).toHaveLength(1)
-          expect(events[0]).toMatchObject({
-            event: "Stop",
-            session_id: session.id,
-            message_id: reply.info.id,
-            finish: "stop",
-            text_preview: "Done reading note.txt.",
-          })
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
+  test("tool hooks receive complete characters at the preview boundary and preserve the full result", async () => {
+    await using project = await memoryDirectory()
+    const received: Array<Record<string, string>> = []
+    const receiver = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        received.push(await request.json() as Record<string, string>)
+        return new Response(null, { status: 204 })
       },
     })
+    try {
+      const hook = { type: "http", url: receiver.url.href, allow_private_network: true }
+      await Config.updateGlobalPatch({ hooks: { PostToolUse: [hook], PostToolUseFailure: [hook] } })
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const input = { tool: "read", sessionID: "ses_preview", callID: "call_preview", args: {} }
+        const fit = "文".repeat(3998) + "🪶"
+        const cut = "字".repeat(3999)
+        const output = await Plugin.trigger("tool.execute.after", input, { title: "Read", output: fit + " tail", metadata: {} })
+        const error = new Error(cut + "🪶 tail")
+        expect(await dispatchPostToolFailureHook({ ...input, error })).toBe(error)
+        expect(output.output).toBe(fit + " tail")
+        expect(received.map(item => item.event)).toEqual(["PostToolUse", "PostToolUseFailure"])
+        expect(received[0]!.output_preview).toBe(fit)
+        expect(received[1]!.error).toBe(cut)
+      } })
+    } finally {
+      await receiver.stop(true)
+    }
   })
+
+  test("user and Stop hooks receive complete previews around a streamed tool step", async () => {
+    await using project = await memoryProject("hooks-stop-turn-boundary")
+    const targetFile = path.join(project.path, "note.txt")
+    await writeFile(targetFile, "hello from note\n")
+    await writeFile(path.join(project.path, "record.cjs"),
+      "const fs = require('node:fs'); fs.appendFileSync('events.jsonl', fs.readFileSync(0, 'utf8') + '\\n')")
+    const command = `${JSON.stringify(process.execPath)} record.cjs`
+    const hooksDir = path.join(project.path, ".opencorvus")
+    await mkdir(hooksDir, { recursive: true })
+    await writeFile(path.join(hooksDir, "hooks.json"), JSON.stringify({
+      hooks: { UserPromptSubmit: [{ command }], Stop: [{ command }] },
+    }))
+    await trustProjectHooks(project.path)
+
+    const first = "Read note.txt and summarize."
+    const detail = "文".repeat(3999 - first.length - 1)
+    const summary = "Done reading note.txt.".padEnd(3999, "字")
+    const preface = "Let me inspect note.txt first."
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [{ id: "call_read_note", name: "read", arguments: { filePath: targetFile }, preface }],
+      promptDeltas: [{ content: summary + "🪶 final" }],
+    })
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const model = { providerID: "stop-hook-provider", modelID: "session-prompt-owner-model" }
+        await Config.updateProjectPatch({
+          model: `${model.providerID}/${model.modelID}`,
+          provider: { [model.providerID]: controlledProviderDefinition(model.modelID, provider.apiURL) },
+        })
+        const session = await Session.create({ kind: "assistant", title: "Stop boundary check" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model,
+          parts: [{ type: "text", text: first }, { type: "text", text: detail + "🪶 input" }],
+        })
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        const persisted = await MessageStore.parts(reply.info.id)
+        expect(persisted.filter(part => part.type === "text").map(part => part.text)).toEqual([summary + "🪶 final"])
+        const requests = provider.promptRequests()
+        expect(requests).toHaveLength(2)
+        const next = JSON.stringify(requests[1]!.body)
+        expect(next).toContain("🪶 input")
+        expect(next).toContain(preface)
+        expect(next).toContain("hello from note")
+        const log = await readFile(path.join(project.path, "events.jsonl"), "utf8")
+        const events = log.trim().split("\n").map(line => JSON.parse(line))
+        expect(events.map(item => item.event)).toEqual(["UserPromptSubmit", "Stop"])
+        expect(events[0].prompt_preview).toBe(first + "\n" + detail)
+        expect(events[1]).toMatchObject({
+          session_id: session.id, message_id: reply.info.id, finish: "stop", text_preview: summary,
+        })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 })

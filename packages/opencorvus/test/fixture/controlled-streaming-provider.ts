@@ -129,7 +129,7 @@ export function startControlledStreamingProvider(options?: {
   failPromptFrom?: number
   memoryModelID?: string
   finishReasons?: readonly ("stop" | "length" | "content_filter" | "interrupted" | null)[]
-  promptToolCalls?: readonly ({ id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string } | undefined)[]
+  promptToolCalls?: readonly ({ id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string; preface?: string } | undefined)[]
   promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
 }) {
   const requests: ControlledProviderRequest[] = []
@@ -171,7 +171,7 @@ export function startControlledStreamingProvider(options?: {
           : `provider reply ${requests.filter((candidate) => candidate.kind === "prompt").length}`
       const toolCall = kind === "prompt" ? options?.promptToolCalls?.[promptOrdinal - 1] : undefined
       const deltas = toolCall
-        ? [{ tool_calls: [{
+        ? [...(toolCall.preface ? [{ content: toolCall.preface }] : []), { tool_calls: [{
             index: 0, id: toolCall.id ?? "call_controlled_recovery_next", type: "function",
             function: { name: toolCall.name, arguments: JSON.stringify(toolCall.arguments) },
             ...(toolCall.thoughtSignature && { extra_content: { google: { thought_signature: toolCall.thoughtSignature } } }),
