@@ -596,7 +596,7 @@ test.each(["tool-calls", "stop"] as const)(
 )
 
 test("a queued mid-Turn input receives its own reply after the prior multi-step Turn settles", async () => {
-  await using project = await tmpdir({ git: true })
+  await using project = await tmpdir()
   try {
     await Instance.provide({ directory: project.path, fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Queued Turn boundary" })

@@ -15,7 +15,15 @@ import { settleEstablishedTaskIdle } from "./engine-task"
 import { EngineProtocol } from "@/engine/protocol"
 import { Event } from "@/engine/model"
 
-const [root, dbPath, directory, sessionID, messageID, operation] = process.argv.slice(2)
+async function drainPublications() {
+  const deadline = Date.now() + 10_000
+  while (Bus.TestHooks.outbox().length) {
+    if (Date.now() > deadline) throw new Error("Peer publication did not settle")
+    await Bun.sleep(10)
+  }
+}
+
+const [root, dbPath, directory, sessionID, messageID, operation, progressPartID] = process.argv.slice(2)
 if (!root || root !== process.env.OPENCORVUS_TEST_PROCESS_ROOT || Database.Path() !== dbPath ||
     !directory || !sessionID || !messageID) throw new Error("An isolated Session stream database is required")
 try {
@@ -46,8 +54,8 @@ try {
         SessionInbox.move({ sessionID, itemID: second.item.id, toIndex: 0 })
       } else if (operation === "clear") {
         SessionInbox.clear({ sessionID })
-      } else if (operation === "send") {
-        await Session.persistMessage({
+      } else if (operation === "send" || operation === "accept" || operation === "progress") {
+        if (operation !== "accept") await Session.persistMessage({
           info: {
             id: messageID, sessionID, role: "user", author: "user", agent,
             model: { providerID: "test", modelID: "peer" }, time: { created: Date.now() }, pendingDelivery: true,
@@ -57,13 +65,32 @@ try {
             text: "Please verify the transfer.", kind: "user_content", source: "user",
           }],
         })
-      } else if (operation === "accept") {
-        await Session.beginAssistantReply({
+        const reply = operation === "send" ? undefined : await Session.beginAssistantReply({
           id: Identifier.ascending("message"), sessionID, role: "assistant", author: agent, agent,
           parentID: messageID, acceptedInputMessageIDs: [messageID], modelID: "peer", providerID: "test",
           path: { cwd: directory, root: directory }, cost: 0, time: { created: Date.now() },
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+        if (operation === "progress") {
+          if (!progressPartID || !reply) throw new Error("Expected an accepted reply and a progress part")
+          const owner = SessionPromptOwner.acquire({ sessionID, projectID: session.projectID, directory })
+          if (!owner.acquired) throw new Error("Expected an independent Prompt owner")
+          const advance = Bun.stdin.stream().getReader()
+          try {
+            const signal = new AbortController().signal
+            const part = { id: progressPartID, messageID: reply.id, sessionID, type: "text" as const }
+            await drainPublications()
+            await Bun.write(Bun.stdout, "ready\n")
+            for (const text of ["Transfer review in progress", "Revised total: 11"]) {
+              if ((await advance.read()).done) throw new Error("Peer disconnected before progress")
+              await Session.updatePartWithSignal(signal, { ...part, text })
+            }
+            await advance.read()
+          } finally {
+            advance.releaseLock()
+            SessionPromptOwner.release(owner.authority)
+          }
+        }
       } else if (operation === "retry") {
         const occurrence = { inputMessageID: messageID }
         await publishSessionStatus(session, { type: "retry", attempt: 1, next: Date.now() + 200, message: "Peer retry" }, occurrence)
@@ -87,21 +114,6 @@ try {
           },
         })
         await Session.updateMessage({ ...info, finish: "tool-calls", time: { ...info.time, completed: Date.now() } })
-      } else if (operation === "progress") {
-        const owner = SessionPromptOwner.acquire({ sessionID, projectID: session.projectID, directory })
-        if (!owner.acquired) throw new Error("Expected an independent Prompt owner")
-        const [assistant] = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
-        if (!assistant) throw new Error("Expected the accepted assistant message")
-        const signal = new AbortController().signal
-        const part = { id: messageID, messageID: assistant, sessionID, type: "text" as const }
-        await Session.updatePartWithSignal(signal, { ...part, text: "Transfer review in progress" })
-        // Keep the physical owner present until the parent observes the committed value.
-        const release = Bun.stdin.stream().getReader()
-        await release.read()
-        await Session.updatePartWithSignal(signal, { ...part, text: "Revised total: 11" })
-        await release.read()
-        release.releaseLock()
-        SessionPromptOwner.release(owner.authority)
       } else if (operation === "settle") {
         const taskID = taskIDForSession(sessionID)
         if (!taskID) throw new Error("Missing Task for settlement")
@@ -111,11 +123,7 @@ try {
           taskID, ...settlement, summary: "Peer completed the transfer",
         }, { taskID, source: "test.peer" })
       } else throw new Error("Expected a Session stream operation")
-      const deadline = Date.now() + 10_000
-      while (Bus.TestHooks.outbox().length) {
-        if (Date.now() > deadline) throw new Error("Peer publication did not settle")
-        await Bun.sleep(10)
-      }
+      await drainPublications()
     },
   })
 } finally {

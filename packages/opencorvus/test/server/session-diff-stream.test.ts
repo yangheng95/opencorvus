@@ -12,6 +12,7 @@ import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
 import { SessionSummary } from "@/session/summary"
 import { Session } from "@/session"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { createEngineGitCheckpointTask } from "../fixture/engine-git"
@@ -66,14 +67,14 @@ function eventReader(response: Response) {
 type PeerOperation = "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear" | "progress" | "retry" | "tool-step"
   | "memory-notice" | "memory-ack"
 
-function startPeer(directory: string, sessionID: string, messageID: string, operation: PeerOperation) {
+function startPeer(directory: string, sessionID: string, messageID: string, operation: PeerOperation, progressPartID?: string) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("The repository test runtime is required")
   return Bun.spawn([
     process.execPath, `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
     path.resolve(import.meta.dir, "../fixture/peer-session-publication.ts"),
-    root, Database.Path(), directory, sessionID, messageID, operation,
-  ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdin: "pipe", stdout: "ignore", stderr: "pipe" })
+    root, Database.Path(), directory, sessionID, messageID, operation, ...(progressPartID ? [progressPartID] : []),
+  ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" })
 }
 
 async function publishFromPeer(directory: string, sessionID: string, messageID: string, operation: Exclude<PeerOperation, "progress">) {
@@ -359,8 +360,6 @@ for (const kind of ["Session", "Task", "Mission"] as const) {
         const input = Identifier.ascending("message")
         const partID = Identifier.ascending("part")
         const abort = new AbortController()
-        await publishFromPeer(project.path, session.id, input, "send")
-        await publishFromPeer(project.path, session.id, input, "accept")
         const connect = async () => {
           if (taskID) {
             const response = await runOutsideInstanceContext(() =>
@@ -378,25 +377,34 @@ for (const kind of ["Session", "Task", "Mission"] as const) {
           expect(initial.payload.conversationSnapshot.transcript.at(-1).info.parentID).toBe(input)
           return events
         }
-        const first = await connect()
-        const second = await connect()
-        const peer = startPeer(project.path, session.id, partID, "progress")
+        const peer = startPeer(project.path, session.id, input, "progress", partID)
         const diagnostic = new Response(peer.stderr).text()
+        const observers: ReturnType<typeof eventReader>[] = []
+        const readiness = peer.stdout.getReader()
         try {
+          const ready = await readiness.read()
+          if (ready.done) throw new Error(await diagnostic)
+          observers.push(await connect())
+          observers.push(await connect())
           for (const text of ["Transfer review in progress", "Revised total: 11"]) {
-            const events = await Promise.all([first.next("message.part.updated", 15000), second.next("message.part.updated", 15000)])
+            peer.stdin.write("next\n")
+            await peer.stdin.flush()
+            const events = await Promise.all(observers.map((reader) => reader.next("message.part.updated", 15000)))
             for (const event of events) {
               expect(event.payload.part).toMatchObject({ id: partID, sessionID: session.id, type: "text", text })
             }
-            peer.stdin.write("next\n")
-            await peer.stdin.flush()
+            // The peer holds its physical prompt generation until we acknowledge the update.
+            expect(() => {
+              using start = SessionPromptState.claimPromptStartReservation(session.id)
+            }).toThrow(`Session ${session.id} is busy`)
           }
         } finally {
           abort.abort()
+          readiness.releaseLock()
           peer.stdin.end()
-          await Promise.all([first.close(), second.close()])
-          expect(await peer.exited, await diagnostic).toBe(0)
+          await Promise.all([peer.exited, ...observers.map((reader) => reader.close())])
         }
+        expect(peer.exitCode, await diagnostic).toBe(0)
       },
     })
   }, 60_000)

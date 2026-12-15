@@ -9,6 +9,7 @@ import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionEventLog } from "@/session/event-log"
+import { SessionPromptState } from "@/session/prompt/state"
 import {
   applyManagedSubagent,
   assertOwnedChildSession,
@@ -595,6 +596,9 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       )
     }
 
+    // Reserve before the first await following the ownership check. Registration
+    // runs synchronously before returning the foreground or background promise.
+    using start = resumed ? SessionPromptState.claimPromptStartReservation(resumed.child.id) : undefined
     const inherited = resumed?.delegation
     const readOnly = inherited?.readOnly === true || input.read_only === true
     const forkContext = resumed ? inherited?.forked === true : input.fork_context === true

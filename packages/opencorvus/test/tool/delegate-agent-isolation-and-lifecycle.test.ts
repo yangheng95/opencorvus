@@ -156,6 +156,63 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
   } satisfies Tool.Context
 }
 
+test.each([false, true])("competing resumes commit the accepted child input and its permissions together (background=%s)", async (background) => {
+  await using project = await memoryDirectory()
+  const sent: string[] = []
+  const stream = startControlledStreamingServer((body) => {
+    const messages = body.messages as { role: string; content: string }[]
+    sent.push(messages.findLast((message) => message.role === "user")!.content)
+    return { text: `Checked request ${sent.length}.` }
+  })
+  try {
+    await writeProviderConfig(project.path, await stream.listen())
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Competing follow-ups" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const delegate = await DelegateAgentTool.init()
+      const context = () => makeDelegateCtx(parent.id, project.path, model, Identifier.ascending("call"))
+      const initial = await delegate.execute({ instruction: "Collect the evidence." }, context())
+      const session_id = JSON.parse(initial.output).session_id as string
+      const resume = (instruction: string, read_only: boolean) => delegate.execute({
+        action: "resume", session_id, instruction, read_only, background,
+      }, context())
+      const attempts = await Promise.allSettled([
+        resume("Check the ledger.", false),
+        resume("Review the attachments.", true),
+      ])
+      const outcome = await delegate.execute({ action: "wait", session_id, wait_ms: 30_000 }, context())
+      const completed = JSON.parse(outcome.output)
+      const child = await Session.get(session_id)
+      const history = await Session.messages({ sessionID: session_id })
+      const inputs = history.filter(({ info }) => info.role === "user")
+        .map(({ parts }) => parts.find((part) => part.type === "text")?.text)
+      expect({
+        attempts: attempts.map((item) => item.status),
+        accepted: inputs.slice(1),
+        requests: sent.slice(1),
+        permission: CapabilityRules.evaluate("edit", "*", child.permission).action,
+        profile: child.metadata?.delegation?.profileID,
+        handoff: completed.handoff,
+      }).toEqual({
+        attempts: ["fulfilled", "rejected"],
+        accepted: ["Check the ledger."],
+        requests: ["Check the ledger."],
+        permission: "allow",
+        profile: "delegated-default",
+        handoff: "Checked request 2.",
+      })
+      expect(attempts[1]).toMatchObject({ reason: { name: "BusyError", sessionID: session_id } })
+      await expect(delegate.execute({
+        action: "resume", session_id, instruction: "Check the selected model.", model: "missing-provider-separator",
+      }, context())).rejects.toBeInstanceOf(Provider.InvalidModelReferenceError)
+      const next = await delegate.execute({ action: "resume", session_id, instruction: "Finish the review." }, context())
+      expect(JSON.parse(next.output)).toMatchObject({ kind: "terminal_success", session_id, handoff: "Checked request 3." })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
+
 test.each([false, true])("background resume retains the child title and fork identity (fork_context=%s)", async (fork) => {
   await using project = await memoryDirectory()
   const label = fork ? "Delegated (fork): " : "Delegated: "

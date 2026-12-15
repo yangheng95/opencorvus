@@ -317,25 +317,25 @@ export namespace SessionPromptState {
     return admission.type === "owner" ? admission.abort : undefined
   }
 
-  export function claimPromptStartReservation(sessionIDs: readonly string[]): Disposable {
+  /** A completed turn may still own an idle loop that will accept its next input. */
+  export function claimPromptStartReservation(sessionID: string): Disposable {
     if (processSettlementGate) throw new Error("Cannot reserve a Session prompt start during runtime settlement")
-    const identities = [...new Set(sessionIDs)]
-    for (const sessionID of identities) {
-      if (
-        existingStateEntryBySessionID(sessionID) ||
-        promptStartReservations.has(sessionID) ||
-        promptSettlementReservations.has(sessionID)
-      ) {
-        throw new BusyError(sessionID)
-      }
+    const existing = existingStateEntryBySessionID(sessionID)?.promptState[sessionID]
+    if (
+      existing?.terminating ||
+      existing?.abort.signal.aborted ||
+      SessionStatus.isActive(sessionID) ||
+      promptStartReservations.has(sessionID) ||
+      promptSettlementReservations.has(sessionID) ||
+      SessionPromptOwner.livePeer(sessionID)
+    ) {
+      throw new BusyError(sessionID)
     }
     const token = Symbol("prompt-start-reservation")
-    for (const sessionID of identities) promptStartReservations.set(sessionID, token)
+    promptStartReservations.set(sessionID, token)
     return {
       [Symbol.dispose]: () => {
-        for (const sessionID of identities) {
-          if (promptStartReservations.get(sessionID) === token) promptStartReservations.delete(sessionID)
-        }
+        if (promptStartReservations.get(sessionID) === token) promptStartReservations.delete(sessionID)
       },
     }
   }
@@ -353,8 +353,7 @@ export namespace SessionPromptState {
 
   /**
    * Hold generation admission while one exact prompt owner crosses from
-   * physical cleanup to durable terminal publication. Unlike a start
-   * reservation, this may be claimed while that owner is still live.
+   * physical cleanup to durable terminal publication.
    */
   export function claimPromptSettlementReservation(
     sessionID: string,
@@ -1199,7 +1198,6 @@ export namespace SessionPromptState {
         deleteDirectoryIfEmpty(key, promptState)
       }
       messageOwnersBySession.delete(input.sessionID)
-      promptStartReservations.delete(input.sessionID)
     }
     const terminalError =
       errors.length === 1
