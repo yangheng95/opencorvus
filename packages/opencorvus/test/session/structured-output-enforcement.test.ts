@@ -9,8 +9,10 @@ import {
   structuredOutputToolChoice,
 } from "@/runtime/turn-budget"
 import { Session } from "@/session"
+import { completedReplyToUserMessage, settledRecoveryReplyExistsInTransaction } from "@/session/completed-reply"
+import { Database } from "@/storage/db"
 import { SessionPrompt } from "@/session/prompt"
-import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel: ProviderType.Model = {
@@ -59,21 +61,44 @@ async function submit(retryCount: number, responses: (Record<string, unknown> | 
     ),
   })
   try {
-    await configurePermissionProject(project.path, model, provider.apiURL)
+    await writeControlledProject(project.path, model, provider.apiURL)
     return await Instance.provide({
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Structured recovery" })
-        const reply = await SessionPrompt.prompt({
+        const recoveryStates = (ids: string[]) => Database.transaction((db) => ids.map((messageID) => ({
+          messageID,
+          state: settledRecoveryReplyExistsInTransaction(db, { sessionID: session.id, messageID }) ? "settled" : "needs_recovery",
+        })))
+        const recovery: ReturnType<typeof recoveryStates>[] = []
+        const reply = await SessionPrompt.withStepHook(session.id, async ({ turn }) => {
+          if (turn !== "restart") return
+          const history = await Session.messages({ sessionID: session.id })
+          const inputs = history.filter(({ info }) => info.role === "user").map(({ info }) => info.id)
+          recovery.push(recoveryStates(inputs))
+        }, () => SessionPrompt.prompt({
           sessionID: session.id,
           author: "user",
           agent: "coding",
           model,
           format: { type: "json_schema", schema: answerSchema, retryCount },
           parts: [{ type: "text", text: "Evaluate the release readiness and return JSON." }],
-        })
+        }))
         await SessionPrompt.waitForFinish(session.id, project.path)
+        Database.close()
+        Database.Client()
         const history = await Session.messages({ sessionID: session.id })
+        const ids = history.filter(({ info }) => info.role === "user").map(({ info }) => info.id)
+        recovery.push(recoveryStates(ids))
+        expect(recovery).toEqual([
+          ...ids.slice(1).map((_, index) => ids.slice(0, index + 2).map((messageID) => ({ messageID, state: "needs_recovery" }))),
+          ids.map((messageID) => ({ messageID, state: "settled" })),
+        ])
+        for (const id of ids) {
+          const replay = await completedReplyToUserMessage(session.id, id, true)
+          expect(replay?.info.id).toBe(reply.info.id)
+        }
+        expect(reply.info).toMatchObject({ acceptedInputMessageIDs: ids, parentID: ids.at(-1) })
         const requests = provider.promptRequests().map(({ body }) => body as {
           stream: boolean
           model: string
@@ -105,7 +130,7 @@ describe("StructuredOutput json_schema enforcement", () => {
     expect(stored.info).toMatchObject({ role: "assistant", finish: "stop", structured: answer })
     expect(stored.parts.find((part) => part.type === "step-finish")).toMatchObject({ reason: "tool-calls" })
     const control = history.find(({ info }) =>
-      info.role === "user" && info.author === "orchestrator" && readStructuredOutputEnforcement(info.extra)?.attempt === 1,
+      info.role === "user" && readStructuredOutputEnforcement(info)?.attempt === 1,
     )!
     expect(control.info).toMatchObject({
       extra: { [STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]: { attempt: 1, max_retries: 2 } },
@@ -129,7 +154,7 @@ describe("StructuredOutput json_schema enforcement", () => {
     expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced, forced])
     const users = history.flatMap(({ info }) => info.role === "user" ? [info] : [])
     const attempts = history.flatMap(({ info }) => info.role === "assistant" ? [info] : [])
-    expect(users.slice(1).map((info) => readStructuredOutputEnforcement(info.extra))).toEqual(
+    expect(users.slice(1).map(readStructuredOutputEnforcement)).toEqual(
       [1, 2].map((attempt) => ({
         attempt, max_retries: 2, origin_user_message_id: users[0]!.id, previous_assistant_id: attempts[attempt - 1]!.id,
       })),

@@ -32,7 +32,6 @@ export {
   hasCompletedCompactionForSource,
   hasPostCompactionMaterialForSource,
   hasUncompactedRetainedTailForSource,
-  isStructuredOutputEnforcementMessage,
   lastRequestTokenUsage,
   missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
@@ -41,8 +40,6 @@ export {
   readStructuredOutputEnforcement,
   STRUCTURED_OUTPUT_DESCRIPTION,
   STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
-  structuredOutputEnforcementAttempt,
-  structuredOutputMaxRetries,
   structuredOutputReservation,
   structuredOutputToolChoice,
   summarizeModelMessagePayloads,
@@ -232,8 +229,8 @@ export function maintenanceSummaryFailureMessage(message: Message.WithParts) {
   return `Session prompt loop ended after internal ${agent} summary checkpoint before continuation`
 }
 
-export type AgentLoopStepDisposition = "continue" | "stop" | "compact"
-export type TurnStepOutcome = "continue" | "stop"
+export type TurnStepOutcome = "continue" | "stop" | "restart"
+export type AgentLoopStepDisposition = TurnStepOutcome | "compact"
 
 export type TurnStepConfig = {
   agentID: string
@@ -595,6 +592,7 @@ export namespace AgentLoop {
         throw new Error("The Provider adapter must inspect its final prepared request")
       }
 
+      if (result.disposition === "restart") return "restart"
       if (result.structuredOutput !== undefined || result.disposition === "stop") return "stop"
       if (isLastStep && result.disposition === "continue") return "stop"
 
@@ -665,7 +663,7 @@ export namespace AgentLoop {
       const after = await adapter.afterStep?.({ sessionID, step, turn, lastUser: messages.lastUser, abort })
       if (after?.kind === "stop") return { steps: step, outcome: "stop", result: after.result }
       if (!after && turn === "stop") return { steps: step, outcome: "stop" }
-      if (after?.resetStep) step = 0
+      if (turn === "restart" || after?.resetStep) step = 0
     }
   }
 }

@@ -12,6 +12,7 @@ import type { Provider as ProviderType } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { AgentLoop, type TurnCycleAdapter } from "@/runtime/agent-loop"
 import { Session } from "@/session"
+import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import type { LLM } from "@/session/llm"
@@ -33,7 +34,7 @@ import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { resolveOccurrenceHarnessGrants } from "@/session/conversation-turn-adapter"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
-import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { configurePermissionProject, startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 
 function makeModel(overrides: {
   providerID: string
@@ -76,7 +77,6 @@ async function trustProjectHooks(projectDir: string) {
 
 afterEach(async () => {
   await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
-  await Instance.disposeAll()
   await resetMemoryDatabase()
 })
 
@@ -435,132 +435,105 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
       }),
     )
 
-    const testModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
     await trustProjectHooks(project.path)
-
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "Stop hook continuation" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        let callCount = 0
-        const observedTailUserTexts: string[] = []
-        const streamSpy = mockPreparedStream(async (input) => {
-          callCount += 1
-          const lastUserMsg = [...input.messages].reverse().find((m) => m.role === "user")
-          observedTailUserTexts.push(JSON.stringify(lastUserMsg?.content ?? ""))
-          const replyText = callCount === 1 ? "Initial draft answer." : "Tests verified and passing."
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: `t_${callCount}` }
-              yield { type: "text-delta", id: `t_${callCount}`, text: replyText }
-              yield { type: "text-end", id: `t_${callCount}` }
-              const usage = { inputTokens: 20, outputTokens: 10, totalTokens: 30 }
-              yield { type: "finish-step", finishReason: "stop", usage }
-              yield { type: "finish", finishReason: "stop", totalUsage: usage }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        })
-
-        try {
+    const model = { providerID: "local-stop", modelID: "session-prompt-owner-model" }
+    const submit = (result: string) => ({ name: "StructuredOutput", arguments: { result } })
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [submit("Initial draft."), undefined, submit("Tests verified and passing.")],
+    })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({ kind: "assistant", title: "Stop hook continuation" })
+          const format = {
+            type: "json_schema" as const,
+            schema: { type: "object", properties: { result: { type: "string" } }, required: ["result"] },
+            retryCount: 1,
+          }
           const finalReply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "chat",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
+            sessionID: session.id, author: "user", agent: "chat", model, format,
             parts: [{ type: "text", text: "Ship the fix." }],
           })
-          expect(callCount).toBe(2)
-          expect(finalReply.info.role === "assistant" && finalReply.info.finish).toBe("stop")
-          const finalText = finalReply.parts
-            .filter((p): p is Message.TextPart => p.type === "text")
-            .map((p) => p.text)
-            .join("")
-          expect(finalText).toBe("Tests verified and passing.")
-          expect(observedTailUserTexts[1]).toContain("Verify tests before stopping.")
-
+          await SessionPrompt.waitForFinish(session.id, project.path)
+          const requests = provider.promptRequests().map(({ body }) => body as {
+            messages: { role: string; content: unknown }[]
+            tool_choice: unknown
+          })
+          expect(requests.map((request) => request.tool_choice)).toEqual([
+            "auto", "auto", { type: "function", function: { name: "StructuredOutput" } },
+          ])
+          const correction = requests[1]!.messages.findLast((message) => message.role === "user")
+          expect(JSON.stringify(correction?.content)).toContain("Verify tests before stopping.")
           const persisted = await Session.messages({ sessionID: session.id })
-          const hookMsg = persisted.find((m) => m.info.role === "user" && m.info.author === "hook")
-          expect(hookMsg).toBeDefined()
-          expect(hookMsg!.parts.map((p) => (p.type === "text" ? p.text : "")).join("")).toContain(
-            '[Stop hook "verify-tests-gate" blocked completion]\nVerify tests before stopping.',
-          )
-
+          const users = persisted.filter(({ info }) => info.role === "user")
+          expect(users.map(({ info }) => info.author)).toEqual(["user", "hook", "orchestrator"])
+          expect(users[1]!.info).toMatchObject({ format })
+          expect(users[1]!.parts[0]).toMatchObject({
+            type: "text", text: '[Stop hook "verify-tests-gate" blocked completion]\nVerify tests before stopping.',
+          })
+          const inputIDs = users.map(({ info }) => info.id)
+          expect(finalReply.info).toMatchObject({
+            acceptedInputMessageIDs: inputIDs,
+            parentID: inputIDs.at(-1),
+            finish: "stop",
+            structured: { result: "Tests verified and passing." },
+          })
+          for (const id of inputIDs) {
+            const replay = await completedReplyToUserMessage(session.id, id, false)
+            expect(replay?.info.id).toBe(finalReply.info.id)
+          }
           const rawPayloads = (await Bun.file(logPath).text()).trim().split("\n").map((line) => JSON.parse(line))
           expect(rawPayloads).toHaveLength(2)
           expect(rawPayloads[0]).toMatchObject({ event: "Stop", stop_hook_active: false, stop_hook_block_count: 0 })
           expect(rawPayloads[1]).toMatchObject({ event: "Stop", stop_hook_active: true, stop_hook_block_count: 1 })
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
-    })
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
   }, 30_000)
 
   test("P0-2: Stop hook settles on the ninth turn after eight blocks", async () => {
     await using project = await memoryDirectory()
     const hooksDir = path.join(project.path, ".opencorvus")
     await mkdir(hooksDir, { recursive: true })
-    const testModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
     await trustProjectHooks(project.path)
     await writeFile(
       path.join(hooksDir, "hooks.json"),
-      JSON.stringify({
-        hooks: {
-          Stop: [
-            {
-              name: "always-block",
-              command: `${JSON.stringify(process.execPath)} -e "console.error('still failing'); process.exit(2)"`,
-            },
-          ],
-        },
-      }),
+      JSON.stringify({ hooks: { Stop: [{ name: "always-block", command: "exit 2" }] } }),
     )
 
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "Stop hook safety cap" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        let attempts = 0
-        const streamSpy = mockPreparedStream(async () => {
-          attempts += 1
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: `cap_${attempts}` }
-              yield { type: "text-delta", id: `cap_${attempts}`, text: `Attempt ${attempts}` }
-              yield { type: "text-end", id: `cap_${attempts}` }
-              const usage = { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
-              yield { type: "finish-step", finishReason: "stop", usage }
-              yield { type: "finish", finishReason: "stop", totalUsage: usage }
-            })(),
-          } as Awaited<ReturnType<typeof LLM.stream>>
-        })
-
-        try {
+    const model = { providerID: "local-stop-cap", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const session = await Session.create({ kind: "assistant", title: "Stop hook safety cap" })
           const settled = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "chat",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
+            sessionID: session.id, author: "user", agent: "chat", model,
             parts: [{ type: "text", text: "Try finishing." }],
           })
-          expect(attempts).toBe(9)
-          expect(settled.info.role === "assistant" && settled.info.finish).toBe("stop")
+          // A plain answer leaves a live standby owner awaiting the next user.
+          await SessionPrompt.release(session.id, project.path)
+          expect(provider.promptRequests()).toHaveLength(9)
           const persisted = await Session.messages({ sessionID: session.id })
-          const hookMessages = persisted.filter((m) => m.info.role === "user" && m.info.author === "hook")
-          expect(hookMessages).toHaveLength(8)
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
-    })
+          const inputs = persisted.flatMap(({ info }) => info.role === "user" ? [info] : [])
+          expect(inputs.filter((info) => info.author === "hook").map((info) => info.extra?.stop_hook.block_count))
+            .toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+          expect(settled.info).toMatchObject({
+            role: "assistant", finish: "stop", acceptedInputMessageIDs: inputs.map((info) => info.id),
+          })
+          expect((await completedReplyToUserMessage(session.id, inputs[0]!.id, false))?.info.id).toBe(settled.info.id)
+        },
+      })
+    } finally {
+      await provider.server.stop(true)
+    }
   }, 30_000)
 
   test("P0-2: PostToolUseFailure awaits diagnostic feedback and delivers it back to the model in tool error output", async () => {

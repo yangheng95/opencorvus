@@ -1306,32 +1306,6 @@ export namespace SessionPromptState {
     return matching.length
   }
 
-  /**
-   * Re-target pending `reply` callbacks from a turn whose completion was
-   * blocked by a `Stop` hook onto the newly persisted visible `author: "hook"`
-   * continuation message so callers await the post-hook settled reply.
-   */
-  export function retargetReplyCallbacks(
-    sessionID: string,
-    fromMessageIDs: Iterable<string>,
-    toMessageID: string,
-    directory?: string,
-  ): number {
-    const s = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
-    if (!s) return 0
-    const targets = new Set(fromMessageIDs)
-    if (targets.size === 0) return 0
-    let retargeted = 0
-    for (const callback of s.callbacks) {
-      if (callback.resultMode === "reply" && callback.replyToMessageID && targets.has(callback.replyToMessageID)) {
-        callback.replyToMessageID = toMessageID
-        retargeted += 1
-      }
-    }
-    if (retargeted > 0) s.timeUpdated = Date.now()
-    return retargeted
-  }
-
   export function rejectAttachedCallbacks(
     sessionID: string,
     error: unknown,

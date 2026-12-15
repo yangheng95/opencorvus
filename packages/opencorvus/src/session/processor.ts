@@ -2,7 +2,7 @@ import { Message } from "./message"
 import { Log } from "@/util/log"
 import { safeStringify } from "@/util/log-safety"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { NotFoundError } from "@/storage/db"
+import { Database, NotFoundError } from "@/storage/db"
 import { MessageStore } from "./message-store"
 import { Identifier } from "@/id/id"
 import { Session } from "."
@@ -657,7 +657,10 @@ export namespace SessionProcessor {
     promptGenerationOwner?: AbortSignal
     /** Final host classification performed after all streamed Parts settle but
      * before the one immutable assistant completion write. */
-    beforeAssistantCompletion?: (message: Message.Assistant) => void | Promise<void>
+    beforeAssistantCompletion?: (
+      message: Message.Assistant,
+      committedToolControl: boolean,
+    ) => void | Promise<void | Session.PersistMessageInput>
     /** A projected Task scheduler owns one assistant Message for the whole
      * physical activation. An ordinary Tool-call Provider step therefore
      * persists its Parts and usage but leaves that Message open for the next
@@ -2588,8 +2591,21 @@ export namespace SessionProcessor {
           const completedOwnerBoundary =
             !retainAssistantForNextProviderStep && input.stopAfterAssistantCompletion === true
           if (!retainAssistantForNextProviderStep) {
-            await input.beforeAssistantCompletion?.(input.assistantMessage)
+            const committedToolControl = parkAfterToolResult || !!coordinationHandoff
+            const continuation = await input.beforeAssistantCompletion?.(input.assistantMessage, committedToolControl)
             input.assistantMessage.time.completed = Date.now()
+            if (continuation) {
+              // The physical step is complete. Only a committed owner boundary
+              // or Tool control also settles its own activation before continuation.
+              if (!completedOwnerBoundary && !committedToolControl) delete input.assistantMessage.finish
+              Database.immediateTransaction(() => {
+                Session.persistMessageWithCommitInTransaction({ info: input.assistantMessage, parts: [] }, () => undefined)
+                Session.persistMessageWithCommitInTransaction(continuation, () => undefined)
+              })
+              toolLoop.calls.length = 0
+              toolLoop.continuation = undefined
+              return "restart"
+            }
             await Session.updateMessage(input.assistantMessage)
           }
           if (failureOccurrence && input.assistantMessage.error) {

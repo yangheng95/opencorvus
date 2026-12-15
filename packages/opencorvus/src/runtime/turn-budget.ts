@@ -205,9 +205,10 @@ export function structuredOutputToolChoice(
 }
 
 export function readStructuredOutputEnforcement(
-  extra: Record<string, unknown> | undefined,
+  user: Message.User,
 ): StructuredOutputEnforcementMetadata | undefined {
-  const raw = extra?.[STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]
+  if (user.author !== "orchestrator" || user.copySources) return
+  const raw = user.extra?.[STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
   const record = raw as Record<string, unknown>
   if (
@@ -230,22 +231,6 @@ export function readStructuredOutputEnforcement(
     origin_user_message_id: record.origin_user_message_id,
     previous_assistant_id: record.previous_assistant_id,
   }
-}
-
-export function structuredOutputEnforcementAttempt(user: Pick<Message.User, "extra">): number {
-  return readStructuredOutputEnforcement(user.extra)?.attempt ?? 0
-}
-
-export function isStructuredOutputEnforcementMessage(user: Pick<Message.User, "extra">): boolean {
-  return readStructuredOutputEnforcement(user.extra) !== undefined
-}
-
-export function structuredOutputMaxRetries(
-  format: Extract<Message.OutputFormat, { type: "json_schema" }>,
-): number {
-  return typeof format.retryCount === "number" && Number.isInteger(format.retryCount) && format.retryCount >= 0
-    ? format.retryCount
-    : 2
 }
 
 export function formatStructuredOutputEnforcementPrompt(input: {

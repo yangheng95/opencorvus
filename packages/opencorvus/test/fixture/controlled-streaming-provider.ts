@@ -90,26 +90,35 @@ export function controlledProviderDefinition(modelID: string, apiURL: string): i
   }
 }
 
-export async function configurePermissionProject(
-  directory: string,
-  model: { providerID: string; modelID: string },
-  apiURL: string,
-) {
+type ControlledModel = { providerID: string; modelID: string }
+
+function controlledProjectConfig(model: ControlledModel, apiURL: string) {
+  const name = `${model.providerID}/${model.modelID}`
+  return {
+    model: name,
+    small_model: name,
+    permission_mode: "ask",
+    prompt_profile: { active: "base" },
+    enabled_providers: [model.providerID],
+    browser: { enabled: false },
+    computer: { enabled: false },
+    provider: { [model.providerID]: controlledProviderDefinition(model.modelID, apiURL) },
+  }
+}
+
+/** Seed a new test directory before the first project load. */
+export async function writeControlledProject(directory: string, model: ControlledModel, apiURL: string) {
+  const root = path.join(directory, ".opencorvus")
+  await fs.mkdir(root, { recursive: true })
+  await fs.writeFile(path.join(root, "opencorvus.jsonc"), JSON.stringify(controlledProjectConfig(model, apiURL)), { flag: "wx" })
+}
+
+export async function configurePermissionProject(directory: string, model: ControlledModel, apiURL: string) {
   const { Config } = await import("../../src/config/config")
   const { Instance } = await import("../../src/project/instance")
-  const name = `${model.providerID}/${model.modelID}`
   return Instance.provide({
     directory,
-    fn: () => Config.updateProjectPatch({
-      model: name,
-      small_model: name,
-      permission_mode: "ask",
-      prompt_profile: { active: "base" },
-      enabled_providers: [model.providerID],
-      browser: { enabled: false },
-      computer: { enabled: false },
-      provider: { [model.providerID]: controlledProviderDefinition(model.modelID, apiURL) },
-    }),
+    fn: () => Config.updateProjectPatch(controlledProjectConfig(model, apiURL)),
   })
 }
 

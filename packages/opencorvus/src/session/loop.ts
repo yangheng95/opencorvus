@@ -121,7 +121,6 @@ import {
   hasCompletedCompactionForSource as hasCompletedCompactionForSourceImpl,
   hasPostCompactionMaterialForSource as hasPostCompactionMaterialForSourceImpl,
   hasUncompactedRetainedTailForSource,
-  isStructuredOutputEnforcementMessage,
   lastRequestTokenUsage as lastRequestTokenUsageImpl,
   maintenanceSummaryFailureMessage as maintenanceSummaryFailureMessageImpl,
   missingStructuredOutputError,
@@ -132,8 +131,6 @@ import {
   readStructuredOutputEnforcement,
   selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
   STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
-  structuredOutputEnforcementAttempt,
-  structuredOutputMaxRetries,
   structuredOutputReservation,
   structuredOutputToolChoice as structuredOutputToolChoiceImpl,
   summarizeModelMessagePayloads as summarizeModelMessagePayloadsImpl,
@@ -142,6 +139,7 @@ import {
   type PromptFinalMessageSelection as AgentLoopPromptFinalMessageSelection,
   type TurnCycleAdapter,
   type TurnStepAdapter,
+  type TurnStepOutcome,
 } from "@/runtime/agent-loop"
 import {
   assertOrchestratorWakeInputBinding,
@@ -375,7 +373,7 @@ export namespace SessionLoop {
 
   export interface StepHookEvent {
     step: number
-    turn: "stop" | "continue"
+    turn: TurnStepOutcome
   }
   export type StepHook = (event: StepHookEvent) => void | Promise<void>
 
@@ -661,6 +659,121 @@ export namespace SessionLoop {
     return { text, source: window && { key: window.key, text: projectMemory } }
   }
 
+  function continuationSource(user: Message.User) {
+    if (user.copySources) return
+    const control = readStructuredOutputEnforcement(user)
+    if (control) return { assistantID: control.previous_assistant_id, inputID: control.origin_user_message_id }
+    if (user.author !== "hook") return
+    const hook = user.extra?.stop_hook
+    if (typeof hook?.blocked_message_id === "string" && typeof hook.origin_user_message_id === "string") {
+      return { assistantID: hook.blocked_message_id, inputID: hook.origin_user_message_id }
+    }
+  }
+
+  const MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8
+
+  async function prepareTurnContinuation(
+    message: Message.Assistant,
+    source: Message.User,
+    abort: AbortSignal,
+    isLastStep: boolean,
+    committedToolControl: boolean,
+  ): Promise<Session.PersistMessageInput | undefined> {
+    if (message.error || message.finish === "error" || message.summary || abort.aborted) return
+    const missing = source.format?.type === "json_schema" && message.structured === undefined ? source.format : undefined
+    if (message.finish === "tool-calls" && !committedToolControl && !(missing && isLastStep)) return
+
+    const { sessionID } = message
+    const enforcement = readStructuredOutputEnforcement(source)
+    function continuation(author: "orchestrator" | "hook", text: string, extra: Message.User["extra"]) {
+      const id = Identifier.ascending("message")
+      return {
+        info: {
+          id, sessionID, role: "user", author, time: { created: Date.now() },
+          agent: source.agent,
+          model: source.model,
+          variant: source.variant,
+          format: source.format,
+          tools: source.tools,
+          includeMcpTools: source.includeMcpTools,
+          extra,
+        },
+        parts: [{
+          id: Identifier.ascending("part"), sessionID, messageID: id, type: "text", text,
+          ...(author === "orchestrator" ? { kind: "control" as const, source: "system" as const } : {}),
+        }],
+      } satisfies Session.PersistMessageInput
+    }
+
+    if (missing) {
+      const attempt = enforcement?.attempt ?? 0
+      const maxRetries = missing.retryCount
+      if (attempt >= maxRetries) {
+        message.error = missingStructuredOutputError({ attempts: attempt })
+        message.finish = "error"
+        return
+      }
+      return continuation("orchestrator", formatStructuredOutputEnforcementPrompt({
+        attempt: attempt + 1,
+        maxRetries,
+        previousFinish: message.finish,
+      }), {
+        [STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]: {
+          attempt: attempt + 1,
+          max_retries: maxRetries,
+          origin_user_message_id: enforcement?.origin_user_message_id ?? source.id,
+          previous_assistant_id: message.id,
+        },
+      })
+    }
+
+    const origin = enforcement
+      ? MessageStore.info({ sessionID, messageID: enforcement.origin_user_message_id })
+      : source
+    const count = origin.role === "user" && origin.author === "hook" && origin.extra?.stop_hook?.block_count
+    const stopHookBlockCount = typeof count === "number" && Number.isSafeInteger(count) && count > 0 ? count : 0
+    const text = (await MessageStore.parts(message.id))
+      .filter((part): part is Message.TextPart => part.type === "text")
+      .map((part) => part.text)
+      .join("\n")
+      .trim()
+    const stopControl: StopHookControlOutput = { blocked: false }
+    const feedback: string[] = []
+    try {
+      await Plugin.dispatchLifecycleHook({
+        name: "session.stop",
+        projectDir: Instance.directory,
+        input: {
+          sessionID, messageID: message.id, finish: message.finish,
+          stopHookActive: stopHookBlockCount > 0,
+          stopHookBlockCount,
+        },
+        output: { text, feedback, stopControl },
+      })
+    } catch (error) {
+      if (!(error instanceof DeclarativeHooks.DeclarativeHookBlockedError)) throw error
+      stopControl.blocked = true
+      stopControl.hookName = error.hookName
+      stopControl.reason = error.reason
+    }
+    if (!stopControl.blocked || abort.aborted) return
+    if (stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS) {
+      log.warn("stop hook consecutive block cap reached; allowing turn completion", { sessionID, messageID: message.id, stopHookBlockCount })
+      return
+    }
+    const hook = stopControl.hookName ?? "Stop"
+    const reason = (stopControl.reason ?? "Stop hook requested continuation before finishing.").trim()
+    const context = feedback.length > 0 ? `\n\n${feedback.join("\n\n")}` : ""
+    return continuation("hook", `[Stop hook "${hook}" blocked completion]\n${reason}${context}`, {
+      stop_hook: {
+        hook,
+        block_count: stopHookBlockCount + 1,
+        blocked_message_id: message.id,
+        origin_user_message_id: source.id,
+      },
+    })
+  }
+
   async function processTurn(input: {
     step: number
     toolLoop: SessionProcessor.ToolLoopState
@@ -678,7 +791,7 @@ export namespace SessionLoop {
     hasValidatedRuntimeContract?: boolean
     surfaceCache?: TurnToolSurfaceCache
     abort: AbortSignal
-  }): Promise<"continue" | "stop"> {
+  }): Promise<TurnStepOutcome> {
     const { config } = input
     let runtimeContract: RuntimeContract | undefined
     if (input.hasValidatedRuntimeContract) {
@@ -740,7 +853,7 @@ export namespace SessionLoop {
           model: input.model,
           config,
           outputFormat: input.lastUser.format,
-          forceStructuredOutput: isStructuredOutputEnforcementMessage(input.lastUser),
+          forceStructuredOutput: readStructuredOutputEnforcement(input.lastUser) !== undefined,
           extraSystemBlocks: taskRootPrepared.extraSystemBlocks,
           toolSchemaBudgetRatio: parseToolSchemaBudgetRatio(Env.get("OPENCORVUS_TOOL_SCHEMA_BUDGET_RATIO")),
         }
@@ -798,25 +911,12 @@ export namespace SessionLoop {
           stopAfterAssistantCompletion: taskRootPrepared.stopAfterAssistantCompletion,
           allowMidStreamToolContinuation: true,
           resolvePendingSkillCatalogUpdate: async () => resolveMidTurnSkillCatalogUpdate?.(),
-          beforeAssistantCompletion(message) {
+          async beforeAssistantCompletion(message, committedToolControl) {
             if (localStructured !== undefined) {
               message.structured = localStructured
               if (message.finish === "tool-calls" && !message.error) message.finish = "stop"
-              return
             }
-            if (
-              stepInput.lastUser.format?.type === "json_schema" &&
-              !message.error &&
-              message.summary !== true &&
-              (message.finish !== "tool-calls" || isLastStep)
-            ) {
-              const attempt = structuredOutputEnforcementAttempt(stepInput.lastUser)
-              const maxRetries = structuredOutputMaxRetries(stepInput.lastUser.format)
-              if (attempt >= maxRetries) {
-                message.error = missingStructuredOutputError({ attempts: attempt })
-                message.finish = "error"
-              }
-            }
+            return prepareTurnContinuation(message, stepInput.lastUser, stepInput.abort, isLastStep, committedToolControl)
           },
           retainAssistantForNextProviderStep: taskRootPrepared.retainAssistantForNextProviderStep,
         })
@@ -1485,183 +1585,6 @@ export namespace SessionLoop {
       return active.value
     }
 
-    let lastStructuredEnforcementAssistantID: string | undefined
-    const evaluateStructuredOutputContract = async (
-      message: Message.WithParts | undefined,
-      sourceUser: Message.User | undefined,
-    ): Promise<boolean> => {
-      if (!sourceUser || sourceUser.format?.type !== "json_schema") return false
-      if (!message || message.info.role !== "assistant" || message.info.summary === true) return false
-      if (message.info.finish === "error" || message.info.error !== undefined || abort.aborted) return false
-      if (message.info.structured !== undefined) return false
-      if (lastStructuredEnforcementAssistantID === message.info.id) return false
-      const attempt = structuredOutputEnforcementAttempt(sourceUser)
-      const maxRetries = structuredOutputMaxRetries(sourceUser.format)
-      if (attempt >= maxRetries) return false
-      lastStructuredEnforcementAssistantID = message.info.id
-      const nextAttempt = attempt + 1
-      const originUserMessageID =
-        readStructuredOutputEnforcement(sourceUser.extra)?.origin_user_message_id ?? sourceUser.id
-      const enforcementMessageID = Identifier.ascending("message")
-      const enforcementUserInfo = Message.User.parse({
-        id: enforcementMessageID,
-        sessionID,
-        role: "user",
-        author: "orchestrator",
-        time: { created: Date.now() },
-        agent: sourceUser.agent,
-        model: sourceUser.model,
-        variant: sourceUser.variant,
-        format: sourceUser.format,
-        tools: sourceUser.tools,
-        includeMcpTools: sourceUser.includeMcpTools,
-        extra: {
-          [STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]: {
-            attempt: nextAttempt,
-            max_retries: maxRetries,
-            origin_user_message_id: originUserMessageID,
-            previous_assistant_id: message.info.id,
-          },
-        },
-      })
-      const enforcementPart: Message.TextPart = {
-        id: Identifier.ascending("part"),
-        sessionID,
-        messageID: enforcementMessageID,
-        type: "text",
-        kind: "control",
-        source: "system",
-        text: formatStructuredOutputEnforcementPrompt({
-          attempt: nextAttempt,
-          maxRetries,
-          previousFinish: message.info.finish,
-        }),
-      }
-      await Session.persistMessageWithCommit({ info: enforcementUserInfo, parts: [enforcementPart] }, () => undefined)
-      SessionPromptState.retargetReplyCallbacks(
-        sessionID,
-        [sourceUser.id, ...Message.acceptedInputMessageIDs(message.info)],
-        enforcementMessageID,
-        directory,
-      )
-      SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-      return true
-    }
-
-    const latestAssistantForUserMessage = async (userMessageID: string): Promise<Message.WithParts | undefined> => {
-      const history = await Message.filterCompacted(MessageStore.stream(sessionID))
-      for (let i = history.length - 1; i >= 0; i -= 1) {
-        const candidate = history[i]!
-        if (
-          candidate.info.role === "assistant" &&
-          candidate.info.summary !== true &&
-          Message.acceptsInputMessage(candidate.info, userMessageID)
-        ) {
-          return candidate
-        }
-      }
-      return undefined
-    }
-
-    const MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8
-    let lastStopHookMessageID: string | undefined
-    let stopHookBlockCount = 0
-    const evaluateTurnStopHook = async (
-      message: Message.WithParts | undefined,
-      sourceUser: Message.User | undefined,
-    ): Promise<boolean> => {
-      if (!message || message.info.role !== "assistant" || message.info.summary === true) return false
-      if (message.info.finish === "error" || message.info.error !== undefined || abort.aborted) return false
-      if (lastStopHookMessageID === message.info.id) return false
-      lastStopHookMessageID = message.info.id
-      const text = message.parts
-        .filter((part): part is Message.TextPart => part.type === "text")
-        .map((part) => part.text)
-        .join("\n")
-        .trim()
-      const stopControl: StopHookControlOutput = { blocked: false }
-      const feedback: string[] = []
-      try {
-        await Plugin.dispatchLifecycleHook({
-          name: "session.stop",
-          projectDir: directory,
-          input: {
-            sessionID,
-            messageID: message.info.id,
-            finish: message.info.finish,
-            stopHookActive: stopHookBlockCount > 0,
-            stopHookBlockCount,
-          },
-          output: { text, feedback, stopControl },
-        })
-      } catch (error) {
-        if (error instanceof DeclarativeHooks.DeclarativeHookBlockedError) {
-          stopControl.blocked = true
-          stopControl.hookName = error.hookName
-          stopControl.reason = error.reason
-        } else {
-          throw error
-        }
-      }
-      if (!stopControl.blocked) {
-        stopHookBlockCount = 0
-        return false
-      }
-      if (stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS || !sourceUser) {
-        log.warn("stop hook consecutive block cap reached; allowing turn completion", {
-          sessionID,
-          messageID: message.info.id,
-          hookName: stopControl.hookName,
-          stopHookBlockCount,
-          maxBlocks: MAX_CONSECUTIVE_STOP_HOOK_BLOCKS,
-        })
-        stopHookBlockCount = 0
-        return false
-      }
-      stopHookBlockCount += 1
-      const hookLabel = stopControl.hookName ?? "Stop"
-      const reasonText = (stopControl.reason ?? "Stop hook requested continuation before finishing.").trim()
-      const extraFeedback = feedback.length > 0 ? `\n\n${feedback.join("\n\n")}` : ""
-      const continuationText = `[Stop hook "${hookLabel}" blocked completion]\n${reasonText}${extraFeedback}`
-      const hookMessageID = Identifier.ascending("message")
-      const hookUserInfo = Message.User.parse({
-        id: hookMessageID,
-        sessionID,
-        role: "user",
-        author: "hook",
-        time: { created: Date.now() },
-        agent: sourceUser.agent,
-        model: sourceUser.model,
-        variant: sourceUser.variant,
-        tools: sourceUser.tools,
-        includeMcpTools: sourceUser.includeMcpTools,
-        extra: {
-          stop_hook: {
-            hook: hookLabel,
-            block_count: stopHookBlockCount,
-            blocked_message_id: message.info.id,
-            origin_user_message_id: sourceUser.id,
-          },
-        },
-      })
-      const hookTextPart: Message.TextPart = {
-        id: Identifier.ascending("part"),
-        sessionID,
-        messageID: hookMessageID,
-        type: "text",
-        text: continuationText,
-      }
-      await Session.persistMessageWithCommit({ info: hookUserInfo, parts: [hookTextPart] }, () => undefined)
-      SessionPromptState.retargetReplyCallbacks(
-        sessionID,
-        [sourceUser.id, ...Message.acceptedInputMessageIDs(message.info)],
-        hookMessageID,
-        directory,
-      )
-      SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-      return true
-    }
-
     const finalizePrompt = async (
       replyToMessageID?: string,
       summary?: { message: Message.WithParts; controlID: string },
@@ -1802,7 +1725,7 @@ export namespace SessionLoop {
                 const startsWithQueuedInput =
                   inboxWake && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
                   tail?.role === "user" && !tail.deliveryLane && !tail.extra?.wake_reason &&
-                  !isStructuredOutputEnforcementMessage(tail)
+                  !continuationSource(tail)
                 if (!turn || startsWithQueuedInput || stopped) {
                   if (
                     await tryAdmitNextTurnInbox({
@@ -1838,15 +1761,6 @@ export namespace SessionLoop {
                   hasPendingConversationInbox(session)
                 ) {
                   SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                  if (
-                    currentStep > 0 &&
-                    ((await evaluateStructuredOutputContract(lastAssistant, lastUser)) ||
-                      (await evaluateTurnStopHook(lastAssistant, lastUser)))
-                  ) {
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                    return { kind: "continue", resetStep: true }
-                  }
                   if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
                     await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
                   }
@@ -1871,15 +1785,6 @@ export namespace SessionLoop {
                   lastAssistant &&
                   isCompletedReplyToUserMessage(lastAssistant, lastUser.id)
                 ) {
-                  if (
-                    currentStep > 0 &&
-                    ((await evaluateStructuredOutputContract(lastAssistant, lastUser)) ||
-                      (await evaluateTurnStopHook(lastAssistant, lastUser)))
-                  ) {
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                    return { kind: "continue", resetStep: true }
-                  }
                   const hasQueuedFollowUp =
                     !abort.aborted &&
                     (MessageStore.hasPendingInput(sessionID) ||
@@ -2072,6 +1977,19 @@ export namespace SessionLoop {
                 if (!acceptedInputMessageIDs && !deliver.length) {
                   acceptedInputMessageIDs = failedAcceptedInputBatch(msgs, attachedTargets, lastUser.id)
                 }
+                const continued = continuationSource(lastUser)
+                if (!acceptedInputMessageIDs && continued) {
+                  // The input may have been compacted out of this request. Read the
+                  // immutable acceptance receipt, including any earlier batched inputs.
+                  const previous = MessageStore.info({ sessionID, messageID: continued.assistantID })
+                  if (
+                    previous.role !== "assistant" || previous.time.completed === undefined ||
+                    previous.copySources || !Message.acceptsInputMessage(previous, continued.inputID)
+                  ) {
+                    throw new Error(`Invalid continuation of assistant ${continued.assistantID} in Session ${sessionID}`)
+                  }
+                  acceptedInputMessageIDs = [...Message.acceptedInputMessageIDs(previous), lastUser.id]
+                }
                 // Retain older completed inputs in history, outside this reply's acceptance set.
                 acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
                   msgs, lastUser, deliver, (user) =>
@@ -2137,6 +2055,12 @@ export namespace SessionLoop {
                 const pendingCompaction = turn === "continue" && hasPendingAutomaticCompactionControl(sessionID)
                 if (activeRunRuntimeContractTurn && !pendingCompaction) consumeRuntimeContractTurn(sessionID)
                 await fireStepHook(sessionID, { step: completedStep, turn })
+                if (turn === "restart") {
+                  SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                  acceptedInputMessageIDs = undefined
+                  surfaceCache.clear()
+                  return { kind: "continue" }
+                }
                 if (
                   await tryAdmitNextStepInbox({
                     session,
@@ -2155,24 +2079,6 @@ export namespace SessionLoop {
                 }
                 if (turn === "continue") return { kind: "continue" }
 
-                if (completedStep > 0) {
-                  const settledReply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
-                  const structuredCandidate =
-                    settledReply ??
-                    (lastUser.format?.type === "json_schema"
-                      ? await latestAssistantForUserMessage(lastUser.id)
-                      : undefined)
-                  if (structuredCandidate && (await evaluateStructuredOutputContract(structuredCandidate, lastUser))) {
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                    return { kind: "continue", resetStep: true }
-                  }
-                  if (settledReply && (await evaluateTurnStopHook(settledReply, lastUser))) {
-                    acceptedInputMessageIDs = undefined
-                    surfaceCache.clear()
-                    return { kind: "continue", resetStep: true }
-                  }
-                }
                 if (await finalizePrompt(lastUser.id, undefined)) {
                   acceptedInputMessageIDs = undefined
                   surfaceCache.clear()
