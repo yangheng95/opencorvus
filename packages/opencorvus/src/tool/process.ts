@@ -1,7 +1,6 @@
 import path from "node:path"
 import z from "zod"
 import { Tool } from "./tool"
-import { BackgroundWakeup } from "@/session/background-wakeup"
 import { PROCESS_WAIT_MAX_MS } from "@/shell/timeout"
 import { MAX_PROCESS_PAGE_CHARS, MIN_PROCESS_PAGE_CHARS } from "@/shell/process-output"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
@@ -183,9 +182,6 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       if (!result) throw missing()
       const { output, ...metadata } = result
       const { snapshot } = metadata
-      if (background && snapshot.status !== "running") {
-        BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, snapshot.id)
-      }
       const elapsedMs = Math.max(0, (snapshot.endedAt ?? Date.now()) - snapshot.startedAt)
       const input = params.action === "input"
       const running = snapshot.status === "running"
@@ -234,7 +230,6 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     const stopped = await BackgroundProcessRegistry.stop({ sessionID: ctx.sessionID, processID: background.id })
     if (!stopped) throw missing()
     const { snapshot } = stopped
-    BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, snapshot.id)
     const exited = snapshot.status === "exited"
     const action = exited ? `Background process ${snapshot.id} already exited` : `Stopped background process ${snapshot.id}`
     const safeTail = stopped.output ? redactInlinePayloads(stopped.output) : ""

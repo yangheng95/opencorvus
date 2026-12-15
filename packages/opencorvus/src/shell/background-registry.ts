@@ -30,6 +30,12 @@ export interface BackgroundProcessReadResult {
   truncated: boolean
 }
 
+export interface BackgroundProcessExit {
+  readonly snapshot: BackgroundProcessSnapshot
+  readonly activeWaiters: number
+  readonly outputTail: string
+}
+
 interface RegisterBackgroundProcessInput {
   output?: ProcessOutput
   id: string
@@ -41,14 +47,7 @@ interface RegisterBackgroundProcessInput {
   tty?: boolean
   stop: (reason: string) => Promise<number | null>
   writeInput?: (data: string, options?: { eof?: boolean }) => Promise<void>
-  onExited?: (
-    snapshot: BackgroundProcessSnapshot,
-    context: {
-      readonly consumedByReader: boolean
-      readonly activeWaiters: number
-      readonly outputTail: string
-    },
-  ) => void
+  onExited?: (event: BackgroundProcessExit) => (() => void) | undefined
 }
 
 interface ManagedBackgroundProcess {
@@ -67,7 +66,7 @@ interface ManagedBackgroundProcess {
   stopFn: (reason: string) => Promise<number | null>
   writeInputFn?: (data: string, options?: { eof?: boolean }) => Promise<void>
   onExitedFn?: RegisterBackgroundProcessInput["onExited"]
-  consumedByReader: boolean
+  collect?: () => void
   stdinClosed: boolean
   stopping?: Promise<number | null>
 }
@@ -93,24 +92,20 @@ function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
   entry.status = entry.stopping ? "stopped" : "exited"
   entry.exitCode = exitCode
   entry.endedAt = Date.now()
-  if (activeWaiters > 0) entry.consumedByReader = true
   entry.output.notify()
   if (entry.status === "exited" && entry.onExitedFn) {
-    const outputTail = entry.output.notificationTail()
-    const snapshot = toSnapshot(entry)
-    const consumedByReader = entry.consumedByReader
-    queueMicrotask(() => {
-      try {
-        entry.onExitedFn?.(snapshot, { consumedByReader, activeWaiters, outputTail })
-      } catch {
-        // Observer callbacks must never disrupt process settlement.
-      }
-    })
+    try {
+      entry.collect = entry.onExitedFn({
+        snapshot: toSnapshot(entry), activeWaiters, outputTail: entry.output.notificationTail(),
+      })
+    } catch {
+      // An observer failure cannot change the physical command result.
+    }
   }
+  entry.onExitedFn = undefined
 }
 
 function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
-  entry.consumedByReader = true
   if (entry.stopping) return entry.stopping
   if (entry.status !== "running") return Promise.resolve(entry.exitCode)
   entry.stopping = Promise.resolve()
@@ -219,7 +214,6 @@ function register(input: RegisterBackgroundProcessInput) {
     stopFn: input.stop,
     writeInputFn: input.writeInput,
     onExitedFn: input.onExited,
-    consumedByReader: false,
     stdinClosed: !input.writeInput,
   }
   s.byID.set(entry.id, entry)
@@ -295,8 +289,9 @@ async function readOutput(input: ProcessReadOptions & {
 async function readEntry(entry: ManagedBackgroundProcess, input: ProcessReadOptions): Promise<BackgroundProcessReadResult> {
   const wait = entry.output.waitAtEnd(`Background process '${entry.id}'`, entry.status === "running", input)
   if (wait) await wait
-  if (entry.status !== "running") entry.consumedByReader = true
-  return { snapshot: toSnapshot(entry), ...entry.output.page(input.cursor ?? 0, input.maxChars) }
+  const page = { snapshot: toSnapshot(entry), ...entry.output.page(input.cursor ?? 0, input.maxChars) }
+  entry.collect?.()
+  return page
 }
 
 async function writeInput(input: {
@@ -358,6 +353,7 @@ async function stop(input: {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
   await stopEntry(entry, input.reason ?? "process tool stop")
+  entry.collect?.()
   return { snapshot: toSnapshot(entry), ...entry.output.stopPage() }
 }
 

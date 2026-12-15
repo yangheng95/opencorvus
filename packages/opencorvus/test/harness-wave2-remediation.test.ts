@@ -177,31 +177,32 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
 
           // Now verify BackgroundProcessRegistry natural exit wakeup + retirement via ProcessTool(output).
           const bgID = `bg_${Identifier.ascending("part").slice(-8)}`
-          const reg = BackgroundProcessRegistry.register({
-            id: bgID,
+          const register = (id: string) => BackgroundProcessRegistry.register({
+            id,
             sessionID: parent.id,
             pid: 4242,
             command: "bun test --filter auth",
             description: "Run auth tests",
             cwd: proj.path,
             stop: async () => 0,
-            onExited: (snapshot, meta) => {
-              BackgroundWakeup.notifyBackgroundProcessExited({
-                directory: proj.path,
-                sessionID: parent.id,
-                originMessageID: assistantID,
-                snapshot,
-                consumedByReader: meta.consumedByReader,
-                activeWaiters: meta.activeWaiters,
-                outputTail: meta.outputTail,
-              })
-            },
+            onExited: event => BackgroundWakeup.notifyProcessSettled({
+              directory: proj.path, originMessageID: assistantID, event,
+            }),
           })
+          const procTool = await ProcessTool.init()
+          const ctx = await makeToolCtx(parent.id, ["process"], assistantID)
+          const earlyID = bgID + "_early"
+          const early = register(earlyID)
+          early.append("Read before publication")
+          early.markExited(0)
+          const consumed = await procTool.execute({ action: "output", process_id: earlyID }, ctx)
+          expect(consumed.metadata.snapshot).toMatchObject({ id: earlyID, status: "exited", exitCode: 0 })
+          const reg = register(bgID)
           const report = "24 pass, 0 fail".padStart(1199, "测")
           reg.append("🧾" + report + "\n")
           reg.markExited(0)
           const afterProc = await waitForInboxNextTurn(1)
-          expect(afterProc.nextTurn.length).toBe(1)
+          expect(afterProc.nextTurn.map(item => item.requestID)).toEqual(["process-settled:" + bgID])
           expect(afterProc.nextTurn[0]?.sourceKind).toBe("tool_context")
           expect(afterProc.nextTurn[0]?.author).toBe("process")
           expect(afterProc.nextTurn[0]?.editable).toBe(false)
@@ -212,8 +213,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             requestID: `${afterProc.nextTurn[0]!.requestID}-followup`,
             parts: [{ type: "text", text: "Explain the test result." }],
           })
-          const procTool = await ProcessTool.init()
-          const ctx = await makeToolCtx(parent.id, ["process"], assistantID)
           const readRes = await procTool.execute({ action: "output", process_id: bgID }, ctx)
           expect(readRes.output).toContain("status: exited")
           expect(latestEvent()).toMatchObject({ kind: "removed", payload: { itemID: afterProc.nextTurn[0]!.id } })

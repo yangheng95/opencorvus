@@ -170,17 +170,9 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         }
       },
       stop: () => disposePty(),
-      onExited: (snapshot, meta) => {
-        BackgroundWakeup.notifyBackgroundProcessExited({
-          directory: invocationDirectory,
-          sessionID: ctx.sessionID,
-          originMessageID: ctx.messageID,
-          snapshot,
-          consumedByReader: meta.consumedByReader,
-          activeWaiters: meta.activeWaiters,
-          outputTail: meta.outputTail,
-        })
-      },
+      onExited: event => handedOffToBackground
+        ? BackgroundWakeup.notifyProcessSettled({ directory: invocationDirectory, originMessageID: ctx.messageID, event })
+        : undefined,
     })
     ptyBackgroundHandle = registration
     const backgroundLease = leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
@@ -314,6 +306,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
 
     if (yielded) {
       const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+      handedOffToBackground = true
       const { backgroundLease } = attachPtyToBackgroundRegistry(bgID)
       const yieldMeta = [
         `background process_id: ${bgID}`,
@@ -324,7 +317,6 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       ]
       const capturedResult = liveOutput.result
       const capturedBytes = liveOutput.outputBytes
-      handedOffToBackground = true
       liveOutput.detach()
       const formatted = shellResultOutput(capturedResult, null, yieldMeta)
       return {

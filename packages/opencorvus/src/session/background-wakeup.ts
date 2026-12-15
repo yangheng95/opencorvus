@@ -1,7 +1,7 @@
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import type { ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
-import type { BackgroundProcessSnapshot } from "@/shell/background-registry"
+import type { BackgroundProcessExit } from "@/shell/background-registry"
 import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-shell"
 import { Database, and, eq } from "@/storage/db"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -84,10 +84,6 @@ export namespace BackgroundWakeup {
       sessionID,
       matches: (id, source) => source === "subagent" && collected.has(id),
     })
-  }
-
-  export function retirePendingProcessWake(sessionID: string, processID: string): void {
-    retireToolWake(sessionID, PROCESS_WAKE_PREFIX + processID)
   }
 
   function retireToolWake(sessionID: string, requestID: string): void {
@@ -179,98 +175,39 @@ export namespace BackgroundWakeup {
     })
   }
 
-  export function notifyBackgroundProcessExited(input: {
-    directory: string
-    sessionID: string
-    originMessageID: string
-    snapshot: BackgroundProcessSnapshot
-    consumedByReader: boolean
-    activeWaiters: number
-    outputTail: string
-  }): void {
-    if (input.consumedByReader || input.activeWaiters > 0) return
-    if (input.snapshot.status !== "exited") return
-
-    void reenterActiveInstance({
-      directory: input.directory,
-      ifProcessClosing: "decline",
-      fn: async () => {
-        const session = await Session.getInProject({
-          sessionID: input.sessionID,
-          projectID: Instance.project.id,
-        }).catch(() => undefined)
-        if (!session || !isSessionWakeEligible(session)) return
-        const turnAuthority = resolveOriginTurnAuthority(session.id, input.originMessageID)
-        if (!turnAuthority) return
-
-        const requestID = `${PROCESS_WAKE_PREFIX}${input.snapshot.id}`
-        const preview = boundedPreview(input.outputTail, 1200)
-        const lines = [
-          `<background_process_settled process_id="${input.snapshot.id}" exit_code="${input.snapshot.exitCode ?? "null"}">`,
-          `Background process ${input.snapshot.id} (${input.snapshot.description || input.snapshot.command}) exited with code ${input.snapshot.exitCode ?? "null"}.`,
-          ...(preview ? [`Recent output tail:\n${preview}`] : []),
-          `Call process(action="output", process_id="${input.snapshot.id}") if you need full retained output.`,
-          "</background_process_settled>",
-        ]
-
-        const { SessionInboxRunner } = await import("./inbox-runner")
-        SessionInboxRunner.enqueueAndWake({
-          directory: session.directory,
-          sessionID: session.id,
-          requestID,
-          lane: "next_turn",
-          sourceKind: "tool_context",
-          author: "process",
-          agent: turnAuthority.agent,
-          ...(turnAuthority.model ? { model: turnAuthority.model } : {}),
-          parts: [{ type: "text", text: lines.join("\n") }],
-          metadata: {
-            backgroundWakeup: {
-              kind: "process",
-              processID: input.snapshot.id,
-              exitCode: input.snapshot.exitCode,
-            },
-          },
-        })
-      },
-    }).catch((error) => {
-      log.debug("background process wakeup skipped", {
-        sessionID: input.sessionID,
-        processID: input.snapshot.id,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    })
-  }
-
-  export function notifyPersistentShellSettled(input: {
+  export function notifyProcessSettled(input: {
     directory: string
     originMessageID: string
-    event: PersistentShellBackgroundSettledEvent
+    event: BackgroundProcessExit | PersistentShellBackgroundSettledEvent
   }): (() => void) | undefined {
-    if (input.event.activeWaiters > 0) return
-    const { sessionID, shellID, commandID } = input.event
-    const requestID = `${SHELL_WAKE_PREFIX}${shellID}:${commandID}`
+    const { event } = input
+    if (event.activeWaiters > 0) return
+    const { sessionID, exitCode } = "snapshot" in event ? event.snapshot : event
+    const shell = "shellID" in event
+    const processID = shell ? `shell:${event.shellID}` : event.snapshot.id
+    const requestID = shell
+      ? `${SHELL_WAKE_PREFIX}${event.shellID}:${event.commandID}`
+      : PROCESS_WAKE_PREFIX + processID
     let collected = false
-
     void reenterActiveInstance({
       directory: input.directory,
       ifProcessClosing: "decline",
       fn: async () => {
-        const session = await Session.getInProject({
-          sessionID: input.event.sessionID,
-          projectID: Instance.project.id,
-        }).catch(() => undefined)
+        const session = await Session.getInProject({ sessionID, projectID: Instance.project.id }).catch(() => undefined)
         if (!session || !isSessionWakeEligible(session)) return
-        const turnAuthority = resolveOriginTurnAuthority(session.id, input.originMessageID)
+        const turnAuthority = resolveOriginTurnAuthority(sessionID, input.originMessageID)
         if (!turnAuthority) return
 
-        const processRef = `shell:${input.event.shellID}`
-        const preview = boundedPreview(input.event.outputTail, 1200)
+        const preview = boundedPreview(event.outputTail)
         const lines = [
-          `<background_process_settled process_id="${processRef}" exit_code="${input.event.exitCode ?? "null"}">`,
-          `Background command in persistent shell ${processRef} finished with exit code ${input.event.exitCode ?? "null"} (cwd=${input.event.cwd}).`,
+          `<background_process_settled process_id="${processID}" exit_code="${exitCode ?? "null"}">`,
+          shell
+            ? `Background command in persistent shell ${processID} finished with exit code ${exitCode ?? "null"} (cwd=${event.cwd}).`
+            : `Background process ${processID} (${event.snapshot.description || event.snapshot.command}) exited with code ${exitCode ?? "null"}.`,
           ...(preview ? [`Recent output tail:\n${preview}`] : []),
-          `Call process(action="output", process_id="${processRef}") if you need earlier retained output, or continue running commands on shell_id="${input.event.shellID}".`,
+          shell
+            ? `Call process(action="output", process_id="${processID}") if you need earlier retained output, or continue running commands on shell_id="${event.shellID}".`
+            : `Call process(action="output", process_id="${processID}") if you need full retained output.`,
           "</background_process_settled>",
         ]
 
@@ -278,7 +215,7 @@ export namespace BackgroundWakeup {
         if (collected) return
         SessionInboxRunner.enqueueAndWake({
           directory: session.directory,
-          sessionID: session.id,
+          sessionID,
           requestID,
           lane: "next_turn",
           sourceKind: "tool_context",
@@ -287,20 +224,15 @@ export namespace BackgroundWakeup {
           ...(turnAuthority.model ? { model: turnAuthority.model } : {}),
           parts: [{ type: "text", text: lines.join("\n") }],
           metadata: {
-            backgroundWakeup: {
-              kind: "persistent_shell",
-              processID: processRef,
-              shellID: input.event.shellID,
-              commandCount: input.event.commandCount,
-              exitCode: input.event.exitCode,
-            },
+            backgroundWakeup: shell
+              ? { kind: "persistent_shell", processID, shellID: event.shellID, commandCount: event.commandCount, exitCode }
+              : { kind: "process", processID, exitCode },
           },
         })
       },
     }).catch((error) => {
-      log.debug("persistent shell background wakeup skipped", {
-        sessionID: input.event.sessionID,
-        shellID: input.event.shellID,
+      log.debug("background process wakeup skipped", {
+        sessionID, processID,
         error: error instanceof Error ? error.message : String(error),
       })
     })

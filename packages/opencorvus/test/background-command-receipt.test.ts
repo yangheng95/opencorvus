@@ -381,10 +381,9 @@ async function withProcessProvider(
   }
 }
 
-test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their own notifications across %s", async mode => {
-  await using project = await memoryDirectory()
-  await withProcessProvider(project.path, async () => {
-    await Instance.provide({ directory: project.path, fn: async () => {
+async function withProcessInbox(directory: string, run: (sessionID: string, call: () => Tool.Context) => Promise<void>) {
+  await withProcessProvider(directory, async () => {
+    await Instance.provide({ directory, fn: async () => {
       const ctx = await context()
       const sessionID = ctx.sessionID
       const origin = await SessionPrompt.prompt({
@@ -392,59 +391,102 @@ test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their ow
         parts: [{ type: "text", text: "Collect the two reports." }],
       })
       const call = () => ({ ...ctx, messageID: origin.info.id, callID: Identifier.ascending("call") })
-      const owner = SessionPromptState.start(sessionID, project.path)
+      const owner = SessionPromptState.start(sessionID, directory)
       if (!owner) throw new Error("Expected an active parent")
-      const shell_id = "reports"
-      const process_id = "shell:" + shell_id
-      const bash = await BashTool.init()
-      const proc = await ProcessTool.init()
-      const flag = path.join(project.path, "release.flag")
-      const pending = () => SessionInbox.state(sessionID).nextTurn
-      async function commandReport(text: string, reset_shell: boolean, count: number) {
-        const result = await bash.execute({
-          shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: "Prepare a report",
-          command: waitForReleaseCommand(Shell.preferred()) + "; echo " + text,
-        }, call())
-        expect(result.metadata).toMatchObject({ process_id, background: true })
-        await fs.writeFile(flag, "release")
-        const limit = AbortSignal.timeout(15_000)
-        while (pending().length < count && !limit.aborted) await Bun.sleep(25)
-        await fs.rm(flag)
-        return pending()
-      }
       try {
-        const [first] = await commandReport("FirstReport", false, 1)
-        expect(first?.sourceKind).toBe("tool_context")
-        if (mode === "input") {
-          const reply = await proc.execute({ action: "input", process_id, input: "echo Interactive", wait_ms: 10_000 }, call())
-          expect(reply.output).toContain("Interactive")
-          expect(pending().map(item => item.id)).toEqual([first!.id])
-        }
-        const suffix = "SecondReport".padStart(1199, "单")
-        const text = mode === "unicode" ? "🧾" + suffix : "SecondReport"
-        const notices = await commandReport(text, mode === "reset", 2)
-        expect(notices).toMatchObject([
-          { id: first!.id, requestID: first!.requestID, metadata: { backgroundWakeup: { commandCount: 1 } } },
-          {
-            sourceKind: "tool_context",
-            metadata: { backgroundWakeup: { commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2 } },
-          },
-        ])
-        expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))
-          .toEqual(["FirstReport", mode === "unicode" ? "..." + suffix : text])
-        if (mode === "reset") {
-          const stopped = await proc.execute({ action: "stop", process_id }, call())
-          expect(stopped.metadata).toMatchObject({ stoppedPersistentShellID: shell_id })
-        } else {
-          const output = await proc.execute({ action: "output", process_id }, call())
-          expect(output.output).toContain(text)
-        }
-        expect(pending().map(item => item.id)).toEqual([first!.id])
+        await run(sessionID, call)
       } finally {
         await PersistentShellRegistry.disposeSession(sessionID)
-        await SessionPromptState.finish(sessionID, owner, project.path)
+        await BackgroundProcessRegistry.disposeSession(sessionID)
+        await SessionPromptState.finish(sessionID, owner, directory)
       }
     } })
+  })
+}
+
+test.each([false, true])("the process inbox receives the actual background handoff across the readiness boundary (tty=%s)", async tty => {
+  await using project = await memoryDirectory()
+  await withProcessInbox(project.path, async (sessionID, call) => {
+    const bash = await BashTool.init()
+    const immediate = await bash.execute({
+      command: "echo InlineReport", description: "Immediate report", background: true, tty,
+    }, call())
+    expect(immediate.metadata).toMatchObject({ background: true, tty })
+    if (immediate.metadata.exit !== null) {
+      expect(immediate.metadata.exit).toBe(0)
+      expect(immediate.output).toContain("InlineReport")
+    }
+    const later = await bash.execute({
+      command: waitForReleaseCommand(Shell.preferred()) + "; echo DeferredReport",
+      description: "Deferred report", yield_time_ms: 100, timeout: 60_000, tty,
+    }, call())
+    expect(later.metadata).toMatchObject({ background: true, yielded: true, tty })
+    const id = later.metadata.process_id!
+    await fs.writeFile(path.join(project.path, "release.flag"), "release")
+    const limit = AbortSignal.timeout(30_000)
+    const pending = () => SessionInbox.state(sessionID).nextTurn
+    const expected = [immediate, later].filter(result => result.metadata.exit === null)
+      .map(result => "process-settled:" + result.metadata.process_id)
+    while (!expected.every(requestID => pending().some(item => item.requestID === requestID)) && !limit.aborted) await Bun.sleep(25)
+    expect(pending().map(item => item.requestID).sort()).toEqual(expected.sort())
+    expect(pending().find(item => item.requestID === "process-settled:" + id)!.textPreview).toContain("DeferredReport")
+    const result = await (await ProcessTool.init()).execute({ action: "output", process_id: id }, call())
+    expect(result.metadata.snapshot).toMatchObject({ id, status: "exited", exitCode: 0 })
+    expect(result.output).toContain("DeferredReport")
+    const first = await (await ProcessTool.init()).execute({ action: "output", process_id: immediate.metadata.process_id! }, call())
+    expect(first.metadata.snapshot).toMatchObject({ status: "exited", exitCode: 0 })
+    expect(first.output).toContain("InlineReport")
+  })
+}, 120_000)
+
+test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their own notifications across %s", async mode => {
+  await using project = await memoryDirectory()
+  await withProcessInbox(project.path, async (sessionID, call) => {
+    const shell_id = "reports"
+    const process_id = "shell:" + shell_id
+    const bash = await BashTool.init()
+    const proc = await ProcessTool.init()
+    const flag = path.join(project.path, "release.flag")
+    const pending = () => SessionInbox.state(sessionID).nextTurn
+    async function commandReport(text: string, reset_shell: boolean, count: number) {
+      const result = await bash.execute({
+        shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: "Prepare a report",
+        command: waitForReleaseCommand(Shell.preferred()) + "; echo " + text,
+      }, call())
+      expect(result.metadata).toMatchObject({ process_id, background: true })
+      await fs.writeFile(flag, "release")
+      const limit = AbortSignal.timeout(15_000)
+      while (pending().length < count && !limit.aborted) await Bun.sleep(25)
+      await fs.rm(flag)
+      return pending()
+    }
+    const [first] = await commandReport("FirstReport", false, 1)
+    expect(first?.sourceKind).toBe("tool_context")
+    if (mode === "input") {
+      const reply = await proc.execute({ action: "input", process_id, input: "echo Interactive", wait_ms: 10_000 }, call())
+      expect(reply.output).toContain("Interactive")
+      expect(pending().map(item => item.id)).toEqual([first!.id])
+    }
+    const suffix = "SecondReport".padStart(1199, "单")
+    const text = mode === "unicode" ? "🧾" + suffix : "SecondReport"
+    const notices = await commandReport(text, mode === "reset", 2)
+    expect(notices).toMatchObject([
+      { id: first!.id, requestID: first!.requestID, metadata: { backgroundWakeup: { commandCount: 1 } } },
+      {
+        sourceKind: "tool_context",
+        metadata: { backgroundWakeup: { commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2 } },
+      },
+    ])
+    expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))
+      .toEqual(["FirstReport", mode === "unicode" ? "..." + suffix : text])
+    if (mode === "reset") {
+      const stopped = await proc.execute({ action: "stop", process_id }, call())
+      expect(stopped.metadata).toMatchObject({ stoppedPersistentShellID: shell_id })
+    } else {
+      const output = await proc.execute({ action: "output", process_id }, call())
+      expect(output.output).toContain(text)
+    }
+    expect(pending().map(item => item.id)).toEqual([first!.id])
   })
 }, 180_000)
 
@@ -775,7 +817,10 @@ test("exit counts the readers still waiting on the same output after one withdra
   const settled = Promise.withResolvers<unknown>()
   const job = BackgroundProcessRegistry.register({
     sessionID, id, pid: null, command: "report", description: "Report output", cwd: process.cwd(),
-    stop: async () => 0, onExited: (_, detail) => settled.resolve(detail),
+    stop: async () => 0, onExited: event => {
+      settled.resolve(event)
+      return undefined
+    },
   })
   try {
     const text = "🙂" + "a".repeat(1599)
@@ -792,7 +837,7 @@ test("exit counts the readers still waiting on the same output after one withdra
     for (const page of await Promise.all(remaining)) {
       expect(page).toMatchObject({ nextCursor: text.length, snapshot: { status: "exited", exitCode: 7 } })
     }
-    expect(await settled.promise).toEqual({ consumedByReader: true, activeWaiters: 2, outputTail: text })
+    expect(await settled.promise).toMatchObject({ snapshot: { id, status: "exited", exitCode: 7 }, activeWaiters: 2, outputTail: text })
   } finally {
     await BackgroundProcessRegistry.disposeSession(sessionID)
   }

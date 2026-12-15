@@ -625,7 +625,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                     }),
               closeResources: spawnedThisCall ? closeSandboxNetwork : undefined,
             },
-            onBackgroundSettled: event => BackgroundWakeup.notifyPersistentShellSettled({
+            onBackgroundSettled: event => BackgroundWakeup.notifyProcessSettled({
               directory: invocationDirectory, originMessageID: ctx.messageID, event,
             }),
           })
@@ -850,17 +850,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           cwd,
           writeInput: supervisor.stdin ? createBackgroundStdinWriter(targetID) : undefined,
           stop: requestBackgroundDispose,
-          onExited: (snapshot, meta) => {
-            BackgroundWakeup.notifyBackgroundProcessExited({
-              directory: invocationDirectory,
-              sessionID: ctx.sessionID,
-              originMessageID: ctx.messageID,
-              snapshot,
-              consumedByReader: meta.consumedByReader,
-              activeWaiters: meta.activeWaiters,
-              outputTail: meta.outputTail,
-            })
-          },
+          onExited: event => handedOffToBackground
+            ? BackgroundWakeup.notifyProcessSettled({ directory: invocationDirectory, originMessageID: ctx.messageID, event })
+            : undefined,
         })
         const backgroundLease =
           params.leaseTimeout ??
