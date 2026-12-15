@@ -25,7 +25,7 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SystemPrompt } from "@/session/system"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { configurePermissionProject } from "../fixture/controlled-streaming-provider"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -417,6 +417,57 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
       { headers: { "content-type": "text/event-stream" } },
     )
   }
+
+  test("a compact mixed-script transcript fits four exact turns per streamed segment", async () => {
+    await using project = await memoryDirectory()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, target, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Review invoices" })
+        const history: Message.WithParts[] = []
+        for (let i = 0; i < 16; i++) {
+          const user = await persistUser(session.id, `发票编号 ${String(i).padStart(2, "0")} 🙂\n"Audit" <root> & C:\\review`)
+          history.push(await MessageStore.get({ sessionID: session.id, messageID: user.info.id }))
+        }
+        const system = ["Keep each invoice number."]
+        const chunkFoldPrompt = "Summarize invoices."
+        const promptText = chunkFoldPrompt + "\n(Chronological segment 1 of 3)"
+        const size = (rows: Message.WithParts[]) => SessionCompaction.TestHooks.createCompactionTranscript(rows)
+          .render({ system, promptText, maxTokens: 0, expandFields: false }).totalTokens
+        const maxTokens = size(history.slice(0, 4))
+        expect(size(history.slice(0, 5))).toBeGreaterThan(maxTokens)
+        const prunedToolText = new Map<string, string>()
+        const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history, prunedToolText)
+        const chunks = transcript.partition({ system, promptText: chunkFoldPrompt, maxTokens })
+        const agent = await HelperAgentRegistry.get("compaction", { config: await Config.get() })
+        await SessionCompaction.TestHooks.foldCompactionChunksBounded({
+          assistantMessageID: Identifier.ascending("message"),
+          chunks: chunks.slice(0, -1), prunedToolText, system, chunkFoldPrompt,
+          maxTokens, user: history[0]!.info as Message.User,
+          agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent), abort: AbortSignal.timeout(30_000),
+          sessionID: session.id, model: await Provider.getModel(target.providerID, target.modelID),
+        })
+        const received = provider.promptRequests().map(request => {
+          const { messages } = request.body as { messages: { role: string; content: string }[] }
+          const packet = RequestBudget.estimate({
+            system: [messages[0]!.content],
+            messages: messages.slice(1).map(({ content }) => ({ role: "user", content: [{ type: "text", text: content }] })),
+          })
+          expect(packet.totalTokensEst).toBe(maxTokens)
+          return messages.slice(1, -1).map(message => message.content.match(/发票编号 (\d+)/)?.[1]).join(" ")
+        })
+        expect({ sizes: chunks.map(chunk => chunk.length), received: received.sort() }).toEqual({
+          sizes: [4, 4, 4, 4], received: ["00 01 02 03", "04 05 06 07", "08 09 10 11"],
+        })
+        expect(chunks.flat().map(row => row.info.id)).toEqual(history.map(row => row.info.id))
+        const singletons = transcript.partition({ system, promptText: chunkFoldPrompt, maxTokens: 1 })
+        expect(singletons.map(group => group.map(row => row.info.id))).toEqual(history.map(row => [row.info.id]))
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
 
   test.each(["ordered", "merge", "tight merge", "partial merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
     const ready = Promise.withResolvers<void>()

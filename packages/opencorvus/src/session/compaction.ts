@@ -298,12 +298,10 @@ export namespace SessionCompaction {
   }
 
   type TranscriptField = {
-    full?: string
-    fullCounts?: ReturnType<typeof Token.countScripts>
+    full: string
     compact: string
-    compactCounts: ReturnType<typeof Token.countScripts>
-    value: string
-    counts: ReturnType<typeof Token.countScripts>
+    delta: ReturnType<typeof Token.countScripts>
+    weight: number
     priority: number
   }
   type TranscriptSegment = string | TranscriptField
@@ -465,6 +463,14 @@ export namespace SessionCompaction {
     }
   }
 
+  function segmentPrompt(text: string, index: number, total: number) {
+    return total <= 1 ? text : `${text}\n(Chronological segment ${index + 1} of ${total})`
+  }
+
+  function compactionPrompt(text: string): ModelMessage {
+    return { role: "user", content: [{ type: "text", text }] }
+  }
+
   function createCompactionTranscript(
     messages: Message.WithParts[],
     prunedToolText: ReadonlyMap<string, string> = new Map(),
@@ -472,27 +478,17 @@ export namespace SessionCompaction {
     const fields: TranscriptField[] = []
     const field: TranscriptFieldRenderer = (full, compactPayload, priority = 2) => {
       const compact = jsonForTranscript(compactPayload)
-      const compactCounts = Token.countScripts(JSON.stringify(compact))
-      const fullCounts = full === undefined ? undefined : Token.countScripts(JSON.stringify(full))
-      if (full !== undefined && fullCounts && Token.weightCounts(fullCounts) <= Token.weightCounts(compactCounts)) {
-        return full
-      }
-      const entry: TranscriptField = {
-        full,
-        fullCounts,
-        compact,
-        compactCounts,
-        value: compact,
-        counts: compactCounts,
-        priority,
-      }
+      if (full === undefined) return compact
+      const small = Token.countScripts(JSON.stringify(compact))
+      const large = Token.countScripts(JSON.stringify(full))
+      const delta = { dense: large.dense - small.dense, latin: large.latin - small.latin }
+      const weight = Token.weightCounts(delta)
+      if (weight <= 0) return full
+      const entry = { full, compact, delta, weight, priority }
       fields.push(entry)
       return entry
     }
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(messages)
-    const renderSegments = (lines: TranscriptSegment[]) =>
-      lines.map((part) => (typeof part === "string" ? part : part.value)).join("")
-
     const entries = messages.map((msg, messageIndex) => {
       const info = msg.info
       const replyTo = info.role === "assistant" ? ` parent_id="${escapeTranscriptText(info.parentID)}"` : ""
@@ -521,19 +517,46 @@ export namespace SessionCompaction {
       return { role: info.role, lines }
     })
 
-    const toModelMessages = (promptText: string, priorDigest?: FoldedDigest): ModelMessage[] => [
-      ...(priorDigest ? [priorDigestMessage(priorDigest)] : []),
-      ...entries.map((entry): ModelMessage => ({
-        role: entry.role,
-        content: [{ type: "text", text: renderSegments(entry.lines) }],
-      })),
-      {
-        role: "user",
-        content: [{ type: "text", text: promptText }],
-      },
-    ]
+    const body = (expanded?: Set<TranscriptField>) => entries.map((entry): ModelMessage => {
+      const text = entry.lines.map(part => typeof part === "string"
+        ? part
+        : expanded?.has(part) ? part.full : part.compact).join("")
+      return { role: entry.role, content: [{ type: "text", text }] }
+    })
+    const compact = body()
 
     return {
+      partition(input: { system: string[]; promptText: string; maxTokens: number }): Message.WithParts[][] {
+        if (messages.length <= 1) return [messages]
+        const system = RequestBudget.estimateSystemPayload(input.system).tokensEst
+        // Each text-only row precedes another row or the trailing prompt in the same array.
+        const rows = compact.map(message => Token.countScripts(JSON.stringify(message) + ","))
+        let segments = 1
+        for (;;) {
+          const chunks: Message.WithParts[][] = []
+          const overhead = () => Token.countScripts(JSON.stringify([
+            compactionPrompt(segmentPrompt(input.promptText, chunks.length, segments)),
+          ]))
+          let start = 0
+          let counts = overhead()
+          for (const [index, row] of rows.entries()) {
+            const next = { dense: counts.dense + row.dense, latin: counts.latin + row.latin }
+            if (index > start && system + Token.estimateCounts(next) > input.maxTokens) {
+              chunks.push(messages.slice(start, index))
+              start = index
+              const base = overhead()
+              counts = { dense: base.dense + row.dense, latin: base.latin + row.latin }
+            } else counts = next
+          }
+          chunks.push(messages.slice(start))
+          // The last chunk goes to the final checkpoint. Only a new segment
+          // label or an extra digit in its total can change the partition.
+          const total = chunks.length - 1
+          if (total <= segments || (segments > 1 && String(total).length === String(segments).length)) return chunks
+          segments = total
+        }
+      },
+
       render(input: {
         system: string[]
         promptText: string
@@ -541,83 +564,28 @@ export namespace SessionCompaction {
         priorDigest?: FoldedDigest
         expandFields?: boolean
       }): { messages: ModelMessage[]; totalTokens: number; fits: boolean } {
-        for (const f of fields) {
-          f.value = f.compact
-          f.counts = f.compactCounts
+        const opening = input.priorDigest ? [priorDigestMessage(input.priorDigest)] : []
+        const prompt = compactionPrompt(input.promptText)
+        const measure = (rows: ModelMessage[]) => {
+          const messages = [...opening, ...rows, prompt]
+          const { totalTokensEst: totalTokens } = RequestBudget.estimate({ messages, system: input.system })
+          return { messages, totalTokens, fits: totalTokens <= input.maxTokens }
         }
-        const compactMessages = toModelMessages(input.promptText, input.priorDigest)
-        const baseEstimate = RequestBudget.estimate({ messages: compactMessages, system: input.system })
-        const overhead = baseEstimate.systemTokensEst
-        let counts = Token.countScripts(JSON.stringify(compactMessages))
-        let totalTokens = Token.estimateCounts(counts) + overhead
+        const base = measure(compact)
+        if (!base.fits || input.expandFields === false || !fields.length) return base
 
-        if (totalTokens <= input.maxTokens && input.expandFields !== false) {
-          const candidates = fields
-            .flatMap((f) => {
-              if (!f.full || !f.fullCounts) return []
-              const delta = { dense: f.fullCounts.dense - f.counts.dense, latin: f.fullCounts.latin - f.counts.latin }
-              return [{ field: f, next: f.fullCounts, value: f.full, delta, weight: Token.weightCounts(delta) }]
-            })
-            .sort((a, b) => a.field.priority - b.field.priority || a.weight - b.weight)
-
-          for (const candidate of candidates) {
-            const expanded = {
-              dense: counts.dense + candidate.delta.dense,
-              latin: counts.latin + candidate.delta.latin,
-            }
-            const nextTotal = Token.estimateCounts(expanded) + overhead
-            if (nextTotal > input.maxTokens) continue
-            candidate.field.value = candidate.value
-            candidate.field.counts = candidate.next
-            counts = expanded
-            totalTokens = nextTotal
-          }
+        const overhead = RequestBudget.estimateSystemPayload(input.system).tokensEst
+        const expanded = new Set<TranscriptField>()
+        let counts = Token.countScripts(JSON.stringify(base.messages))
+        for (const candidate of fields.toSorted((a, b) => a.priority - b.priority || a.weight - b.weight)) {
+          const next = { dense: counts.dense + candidate.delta.dense, latin: counts.latin + candidate.delta.latin }
+          if (Token.estimateCounts(next) + overhead > input.maxTokens) continue
+          expanded.add(candidate)
+          counts = next
         }
-
-        const rendered = toModelMessages(input.promptText, input.priorDigest)
-        const finalTokens = RequestBudget.estimate({ messages: rendered, system: input.system }).totalTokensEst
-        return { messages: rendered, totalTokens: finalTokens, fits: finalTokens <= input.maxTokens }
+        return expanded.size ? measure(body(expanded)) : base
       },
     }
-  }
-
-  /** Deterministically partition an oversized history into chronological chunks fitting maxTokens in O(N). */
-  export function partitionCompactionChunks(input: {
-    messages: Message.WithParts[]
-    prunedToolText: ReadonlyMap<string, string>
-    system: string[]
-    promptText: string
-    maxTokens: number
-  }): Message.WithParts[][] {
-    if (input.messages.length <= 1) return [input.messages]
-    const overheadTokens = RequestBudget.estimate({
-      system: input.system,
-      messages: [{ role: "user", content: [{ type: "text", text: input.promptText }] }],
-    }).totalTokensEst
-    const chunks: Message.WithParts[][] = []
-    let current: Message.WithParts[] = []
-    let currentTokens = 0
-
-    for (const msg of input.messages) {
-      const singleRendered = createCompactionTranscript([msg], input.prunedToolText).render({
-        system: [],
-        promptText: "",
-        maxTokens: 0,
-        expandFields: false,
-      })
-      // Subtract the empty trailing prompt wrapper (~6 tokens) so per-message costs accumulate linearly.
-      const msgTokens = Math.max(1, singleRendered.totalTokens - 6)
-      if (current.length > 0 && overheadTokens + currentTokens + msgTokens > input.maxTokens) {
-        chunks.push(current)
-        current = [msg]
-        currentTokens = msgTokens
-        continue
-      }
-      current.push(msg)
-      currentTokens += msgTokens
-    }
-    if (current.length > 0) chunks.push(current)
-    return chunks
   }
 
   function clampMessageTextContent(msg: ModelMessage, maxChars: number): ModelMessage {
@@ -675,9 +643,7 @@ export namespace SessionCompaction {
     const upper = initial.messagePayloadChars
     let prompt = final
     if (!fits([...anchors, prompt])) {
-      const shorten = (n: number): ModelMessage => render.prompt
-        ? { role: "user", content: [{ type: "text", text: render.prompt(n) }] }
-        : clampMessageTextContent(final, n)
+      const shorten = (n: number) => render.prompt ? compactionPrompt(render.prompt(n)) : clampMessageTextContent(final, n)
       prompt = largestFit(upper, n => [...anchors, shorten(n)])?.at(-1) ?? shorten(0)
     }
     if (!body.length) return [prompt]
@@ -800,13 +766,9 @@ export namespace SessionCompaction {
         const idx = nextIndex++
         if (idx >= input.chunks.length) return
         const chunk = input.chunks[idx]!
-        const segmentedPrompt =
-          input.chunks.length === 1
-            ? input.chunkFoldPrompt
-            : `${input.chunkFoldPrompt}\n(Chronological segment ${idx + 1} of ${input.chunks.length})`
         const rendered = createCompactionTranscript(chunk, input.prunedToolText).render({
           system: input.system,
-          promptText: segmentedPrompt,
+          promptText: segmentPrompt(input.chunkFoldPrompt, idx, input.chunks.length),
           maxTokens: input.maxTokens,
         })
         digests[idx] = boundedDigest(await summarize(rendered.messages, batchController.signal), perSegmentMaxChars)
@@ -842,7 +804,7 @@ export namespace SessionCompaction {
     const renderMerge = (limit: number) =>
       instruction + "\n\n" + (limit >= perSegmentMaxChars ? merged : renderDigests(limit))
     const result = await summarize(
-      [{ role: "user", content: [{ type: "text", text: renderMerge(perSegmentMaxChars) }] }],
+      [compactionPrompt(renderMerge(perSegmentMaxChars))],
       input.abort,
       renderMerge,
     )
@@ -1558,7 +1520,8 @@ export namespace SessionCompaction {
         sessionID: input.sessionID,
         system: [],
       })
-      const singlePass = createCompactionTranscript(selected.head, prunedToolText).render({
+      const transcript = createCompactionTranscript(selected.head, prunedToolText)
+      const singlePass = transcript.render({
         system: systemPrompt,
         promptText: staticPromptText,
         maxTokens: inputBudget,
@@ -1569,9 +1532,7 @@ export namespace SessionCompaction {
         compactionMode = "xml-chunked-map-reduce"
         const chunkFoldPrompt =
           "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items."
-        const chunks = partitionCompactionChunks({
-          messages: selected.head,
-          prunedToolText,
+        const chunks = transcript.partition({
           system: systemPrompt,
           promptText: chunkFoldPrompt,
           maxTokens: inputBudget,
@@ -1739,7 +1700,6 @@ export namespace SessionCompaction {
     selectCompactionInput,
     runtimeContext,
     createCompactionTranscript,
-    partitionCompactionChunks,
     repeatedCompactionInput,
     extractDeterministicExecutionLedger,
     clampMessagesToTokenBudget,

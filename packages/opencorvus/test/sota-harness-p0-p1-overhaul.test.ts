@@ -305,7 +305,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         )
         expect(ledger.unresolvedErrors[0]?.target).toBe("src/failing.ts")
 
-        // 2. Verify O(N) partitionCompactionChunks preserves exact chronological message order across bounded chunks
+        // 2. Partition the compact transcript and retain exact chronological order.
         const syntheticMsgs: Message.WithParts[] = Array.from({ length: 40 }, (_, idx) => ({
           info: Message.User.parse({
             id: Identifier.ascending("message"),
@@ -326,15 +326,20 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             },
           ],
         }))
-        const chunks = SessionCompaction.partitionCompactionChunks({
-          messages: syntheticMsgs,
-          prunedToolText: new Map(),
+        const chunks = SessionCompaction.TestHooks.createCompactionTranscript(syntheticMsgs).partition({
           system: ["SYS"],
           promptText: "Fold chunk",
           maxTokens: 500,
         })
-        expect(chunks.length).toBeGreaterThan(2)
+        expect(chunks.length - 1).toBeGreaterThanOrEqual(10)
         expect(chunks.flat().map((m) => m.info.id)).toEqual(syntheticMsgs.map((m) => m.info.id))
+        for (const [index, chunk] of chunks.slice(0, -1).entries()) {
+          const projected = SessionCompaction.TestHooks.createCompactionTranscript(chunk).render({
+            system: ["SYS"], promptText: `Fold chunk\n(Chronological segment ${index + 1} of ${chunks.length - 1})`,
+            maxTokens: 500,
+          })
+          expect(projected.totalTokens).toBeLessThanOrEqual(500)
+        }
 
         // 3. Verify same-prefix hot-cache compaction passes exact system0, tools, toolChoice="none", and user-anchored prefix
         const wireTools = {
