@@ -732,8 +732,8 @@ export namespace SessionRuntimeContext {
    *    ephemeral `bg_*`, `shell:*`, or background `subagent` handles that were
    *    last recorded as active in the visible window but are no longer live in
    *    process memory, so the model does not waste a tool call polling a dead handle.
-   * 2. Immediately after a compaction summary, ensures any still-live in-memory
-   *    handles whose exact IDs were omitted by the LLM summary are surfaced once.
+   * 2. After compaction, surface live handles missing from the retained
+   *    receipts. Ordinary prose is not evidence of a resource lifetime.
    */
   export function ephemeralHandlesUpdate(input: {
     messages: readonly Message.WithParts[]
@@ -746,7 +746,6 @@ export namespace SessionRuntimeContext {
     const expectedRunningSubagents = new Set<string>()
     let previousSnapshot: string | undefined
     let hasCompactionSummary = false
-    const allVisibleTexts: string[] = []
 
     for (const msg of input.messages) {
       if (msg.info.role === "assistant" && msg.info.summary === true) {
@@ -764,21 +763,28 @@ export namespace SessionRuntimeContext {
       }
       for (const part of msg.parts) {
         if (part.type === "text") {
-          if (part.text) allVisibleTexts.push(part.text)
-          const snap = readEphemeralHandlesSnapshot(part.metadata)
-          if (snap) previousSnapshot = snap
-          if (msg.info.role === "assistant" && msg.info.summary === true && part.text) {
-            for (const m of part.text.matchAll(/\bprocess_id=(bg_[A-Za-z0-9_-]+)/g)) {
-              if (m[1]) expectedProcesses.add(m[1])
-            }
-            for (const m of part.text.matchAll(/\bshell_id=([A-Za-z0-9_.-]+)/g)) {
-              if (m[1]) expectedShells.add(m[1])
-            }
+          if (msg.info.role !== "user") continue
+          const snapshot = readEphemeralHandlesSnapshot(part.metadata)
+          if (!snapshot || !isHostRuntimeContextPart(part)) continue
+          // A delivered update may be the only remaining observation after a fold.
+          let observed: Record<string, unknown>
+          try {
+            observed = JSON.parse(snapshot)
+          } catch {
+            continue
+          }
+          previousSnapshot = snapshot
+          for (const [ids, target] of [
+            [observed?.unmentionedLiveProcesses, expectedProcesses],
+            [observed?.unmentionedLiveShells, expectedShells],
+            [observed?.unmentionedLiveSubagents, expectedRunningSubagents],
+          ] as const) {
+            if (!Array.isArray(ids)) continue
+            for (const id of ids) if (typeof id === "string") target.add(id)
           }
           continue
         }
         if (part.type !== "tool" || part.state.status !== "completed") continue
-        if (part.state.output) allVisibleTexts.push(part.state.output)
         const meta = (part.state.metadata ?? {}) as Record<string, unknown>
 
         if (part.tool === "bash" || part.tool === "process") {
@@ -861,12 +867,12 @@ export namespace SessionRuntimeContext {
       }
     }
 
-    const liveProcessByID = new Map(input.liveProcesses.map((p) => [p.id, p]))
-    const liveShellByID = new Map(input.liveShells.map((s) => [s.shellID, s]))
+    const liveProcessIDs = new Set(input.liveProcesses.map((p) => p.id))
+    const liveShellIDs = new Set(input.liveShells.map((s) => s.shellID))
     const liveSubagentByID = new Map(input.liveSubagents.map((s) => [s.sessionID, s]))
 
-    const lostProcesses = [...expectedProcesses].filter((id) => !liveProcessByID.has(id)).sort()
-    const lostShells = [...expectedShells].filter((id) => !liveShellByID.has(id)).sort()
+    const lostProcesses = [...expectedProcesses].filter((id) => !liveProcessIDs.has(id)).sort()
+    const lostShells = [...expectedShells].filter((id) => !liveShellIDs.has(id)).sort()
     const lostSubagents = [...expectedRunningSubagents]
       .filter((id) => {
         const live = liveSubagentByID.get(id)
@@ -874,28 +880,15 @@ export namespace SessionRuntimeContext {
       })
       .sort()
 
-    const unmentionedLiveProcesses: LiveEphemeralProcessSummary[] = []
-    const unmentionedLiveShells: LiveEphemeralShellSummary[] = []
-    const unmentionedLiveSubagents: LiveEphemeralSubagentSummary[] = []
-
-    if (hasCompactionSummary) {
-      const joinedVisible = allVisibleTexts.join("\n")
-      for (const proc of input.liveProcesses) {
-        if (proc.status === "running" && !joinedVisible.includes(proc.id)) {
-          unmentionedLiveProcesses.push(proc)
-        }
-      }
-      for (const sh of input.liveShells) {
-        if (!joinedVisible.includes(sh.shellID)) {
-          unmentionedLiveShells.push(sh)
-        }
-      }
-      for (const sub of input.liveSubagents) {
-        if (sub.status === "running" && !joinedVisible.includes(sub.sessionID)) {
-          unmentionedLiveSubagents.push(sub)
-        }
-      }
-    }
+    const unmentionedLiveProcesses = hasCompactionSummary
+      ? input.liveProcesses.filter((proc) => proc.status === "running" && !expectedProcesses.has(proc.id))
+      : []
+    const unmentionedLiveShells = hasCompactionSummary
+      ? input.liveShells.filter((shell) => !expectedShells.has(shell.shellID))
+      : []
+    const unmentionedLiveSubagents = hasCompactionSummary
+      ? input.liveSubagents.filter((sub) => sub.status === "running" && !expectedRunningSubagents.has(sub.sessionID))
+      : []
 
     if (
       lostProcesses.length === 0 &&

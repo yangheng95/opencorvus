@@ -13,6 +13,58 @@ import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test("post-compaction shell delivery follows live and persisted observations across a project reopen", async () => {
+  await using project = await memoryDirectory()
+  const model = { providerID: "local-shell-restore", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [{ id: "open", name: "bash", arguments: {
+      command: "echo ready", description: "Open the developer shell", shell_id: "dev",
+    } }],
+    promptDeltas: [{ content: "The developer guide uses shell_id=example and process_id=bg_sample as examples." }],
+  })
+  const submit = (id: string, text: string) => SessionHarnessDriver.open(id).submit({
+    type: "user_turn", text, agent: "coding", model, wait: true,
+  })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    const id = await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Recover a short shell name" })
+      await submit(sessionID, "Prepare a shell for the documentation")
+      const first = (await Session.messages({ sessionID })).find(message => message.info.role === "user")!
+      const fold = await SessionCompaction.process({
+        parentID: first.info.id, sessionID, model, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),
+      })
+      if (fold.status !== "completed") throw new Error(`Compaction result: ${fold.status}`)
+      expect(PersistentShellRegistry.list(sessionID).map(shell => shell.shellID)).toEqual(["dev"])
+      await submit(sessionID, "Continue the developer guide")
+      return sessionID
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await submit(id, "Which sessions are still usable?")
+      const updates = (await Session.messages({ sessionID: id })).flatMap(message =>
+        message.parts.flatMap(part => {
+          if (part.type !== "text") return []
+          const snapshot = SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata)
+          return snapshot ? [{ text: part.text, snapshot: JSON.parse(snapshot) }] : []
+        }),
+      )
+      expect(updates.map(update => update.snapshot)).toMatchObject([
+        { lostProcesses: [], lostShells: [], unmentionedLiveShells: ["dev"] },
+        { lostProcesses: [], lostShells: ["dev"], unmentionedLiveShells: [] },
+      ])
+      const requests = provider.promptRequests().slice(-2)
+      for (const [index, update] of updates.entries()) {
+        expect(JSON.stringify(requests[index]!.body)).toContain(JSON.stringify(update.text).slice(1, -1))
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+})
+
 test.each(["mixed read", "script write", "script failure", "repeated write", "refused command"] as const)(
   "compaction hands off observed tool results after a %s", async mode => {
     await using project = await memoryDirectory()
