@@ -479,21 +479,75 @@ describe("two-mode permission authority", () => {
     })
   }, 30_000)
 
+  test("a foreign session produces a configuration ownership error before policy admission", async () => {
+    await using owner = await memoryProject("permission-owner")
+    await using peer = await memoryProject("permission-peer")
+    const session = await Instance.provide({
+      directory: owner.path,
+      fn: () => Session.create({ kind: "assistant", title: "Foreign session" }),
+    })
+    await Instance.provide({ directory: peer.path, fn: async () => {
+      const input = invocation(session.id, "wrong-project")
+      await expect(PermissionAuthority.authorizeAndExecute(input, async () => "result"))
+        .rejects.toThrow(`Configuration owner does not match expected project ${input.projectID}`)
+    } })
+  }, 30_000)
+
+  test("a projected delivery uses the owner's live mode in a separate execution directory", async () => {
+    await using project = await memoryProject()
+    const worker = await mkdtemp(path.join(project.path, "worker-"))
+    const root = await Instance.provide({ directory: project.path, fn: async () => {
+      await Project.addSandbox(Instance.project.id, worker)
+      await Config.updateProjectPatch({ permission_mode: "workspace_auto" })
+      return Session.create({ kind: "assistant", title: "Delivery owner" })
+    } })
+    await Instance.provide({ directory: worker, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "workspace_auto" })
+      const session = await Session.create({ kind: "build", parentID: root.id, title: "Delivery" })
+      await runOutsideInstanceContext(() => Instance.provide({
+        directory: project.path,
+        fn: () => Config.updateProjectPatch({ permission_mode: "full_access" }),
+      }))
+      expect((await Config.get()).permission_mode).toBe("workspace_auto")
+      const stop = autoApproveAsked()
+      try {
+        const result = await PermissionAuthority.authorizeAndExecute({
+          ...invocation(session.id, "delivery", {}),
+          providerKind: "projected",
+          providerID: "build.merge-back",
+          providerDigest: "projection:build.merge-back",
+          toolName: "merge_back",
+        }, async () => Instance.directory)
+        expect(result).toBe(worker)
+        const history = await PermissionAuthority.history()
+        expect(history.find(row => row.event_type === "requested")?.mode).toBe("full_access")
+        expect(history.find(row => row.event_type === "allowed_once")?.actor_id).toBe("full-access-policy")
+        Database.use(validateCurrentPermissionLedger)
+      } finally {
+        stop()
+      }
+    } })
+  }, 30_000)
+
   for (const decision of ["allow_once", "deny"] as const) {
     test(`a primary directory reply releases the live invocation in its session directory (${decision})`, async () => {
       await using project = await memoryProject()
       const worker = await mkdtemp(path.join(project.path, "worker-"))
-      await Instance.provide({ directory: project.path, fn: () => Project.addSandbox(Instance.project.id, worker) })
+      await Instance.provide({ directory: project.path, fn: async () => {
+        await Project.addSandbox(Instance.project.id, worker)
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+      } })
       await Instance.provide({
         directory: worker,
         fn: async () => {
-          await Config.updateProjectPatch({ permission_mode: "ask" })
+          await Config.updateProjectPatch({ permission_mode: "full_access" })
           const session = await Session.create({ kind: "assistant", title: "Worker approval" })
           const controller = new AbortController()
           const pending = await nextRequest(() => PermissionAuthority.authorizeAndExecute(
             invocation(session.id, "directory-approval"), async () => Instance.directory, controller.signal,
           ).catch(error => error))
           try {
+            expect(pending.request.mode).toBe("ask")
             await runOutsideInstanceContext(() => Instance.provide({
               directory: project.path,
               fn: async () => {

@@ -18,8 +18,11 @@ export namespace EffectiveConfig {
     return projectBase(root, local)
   }
 
-  export async function effective(opts?: Scope): Promise<Config.Info> {
+  export async function effective(opts?: Scope & { expectedProjectID?: string }): Promise<Config.Info> {
     const { root, local } = await source(opts, true)
+    if (opts?.expectedProjectID !== undefined && root?.projectID !== opts.expectedProjectID) {
+      throw new Error(`Configuration owner does not match expected project ${opts.expectedProjectID}`)
+    }
     return Config.mergeOverlay(await projectBase(root, local), parseOverlay(root?.metadata?.configOverlay) ?? {})
   }
 

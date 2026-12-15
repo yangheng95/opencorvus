@@ -2,7 +2,7 @@ import { permissionRequestIdentity as requestIdentity, permissionAttemptIdentity
   permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError, type PermissionRequestFacts } from "./ledger-facts"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
-import { Config } from "@/config/config"
+import type { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-integrity"
 import { taskIDForSession } from "@/engine/task-session-lineage"
@@ -240,9 +240,8 @@ export namespace PermissionAuthority {
 
   async function policyForSession(
     input: InvocationIdentity,
-    resolvedConfig?: Config.Info,
+    config: Config.Info,
   ): Promise<{ mode: Mode; revision: string }> {
-    const config = resolvedConfig ?? (await Config.get())
     const mode = Mode.parse(config.permission_mode)
     const revision = policyRevision(input.projectID, input.sessionID, mode)
     const current = await state()
@@ -1211,12 +1210,14 @@ export namespace PermissionAuthority {
         `Permission invocation project ${input.projectID} does not match active project ${Instance.project.id}`,
       )
     }
-    const currentConfig = input.providerKind === "builtin" && input.toolName === "bash"
-      ? await EffectiveConfig.effective({ sessionID: input.sessionID })
-      : await Config.get().catch(() => undefined)
+    // The execution directory determines path scope, but the Session owner supplies policy.
+    const currentConfig = await EffectiveConfig.effective({
+      sessionID: input.sessionID,
+      expectedProjectID: input.projectID,
+    })
     const descriptor = await permissionDescriptor(input, currentConfig)
     if (!descriptor) {
-      if (currentConfig?.permission_rules?.deny?.length) {
+      if (currentConfig.permission_rules?.deny?.length) {
         const deniedCheck = await PermissionPolicyRules.evaluatePermissionRules(
           { deny: currentConfig.permission_rules.deny },
           {
@@ -1290,7 +1291,7 @@ export namespace PermissionAuthority {
       }
       throw new StaleContinuationError(expectedRequestID, "The Tool identity or input changed after restart")
     }
-    const ruleOutcome = currentConfig?.permission_rules
+    const ruleOutcome = currentConfig.permission_rules
       ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {
           toolName: request.toolName,
           args: input.args,
@@ -1462,7 +1463,7 @@ export namespace PermissionAuthority {
     })
     const authority = await authorize(request, {
       args: input.args,
-      rules: currentConfig?.permission_rules,
+      rules: currentConfig.permission_rules,
       precomputedOutcome: ruleOutcome,
       escalationRequiresApproval,
       workspaceAutoAdmitted,
