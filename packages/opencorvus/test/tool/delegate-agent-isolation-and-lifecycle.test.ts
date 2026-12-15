@@ -156,6 +156,67 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
   } satisfies Tool.Context
 }
 
+test.each([false, true])("background resume retains the child title and fork identity (fork_context=%s)", async (fork) => {
+  await using project = await memoryDirectory()
+  const label = fork ? "Delegated (fork): " : "Delegated: "
+  const topic = "核".repeat(76 - label.length)
+  const instruction = topic + "🧾" + "对".repeat(fork ? 11 : 12) + "📎收据\nKeep both evidence sources."
+  const expectedTitle = label + topic + "..."
+  const briefs: string[] = []
+  const stream = startControlledStreamingServer((body) => {
+    const messages = body.messages as { role: string; content: string }[]
+    briefs.push(messages.findLast((message) => message.role === "user")!.content)
+    return { text: "Evidence checked." }
+  })
+  try {
+    await writeProviderConfig(project.path, await stream.listen())
+    const { parentID, childID, initialTitle } = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const parent = await Session.create({ kind: "assistant", title: "Review owner" })
+        const model = await Provider.getModel("local-p1", "coder")
+        const delegate = await DelegateAgentTool.init()
+        const started = await delegate.execute(
+          { fork_context: fork, read_only: true, instruction },
+          makeDelegateCtx(parent.id, project.path, model, Identifier.ascending("call")),
+        )
+        return { parentID: parent.id, childID: JSON.parse(started.output).session_id as string, initialTitle: started.title }
+      },
+    })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const [restored] = SubagentRuntime.listManagedRuns(parentID)
+      const model = await Provider.getModel("local-p1", "coder")
+      const delegate = await DelegateAgentTool.init()
+      const context = () => makeDelegateCtx(parentID, project.path, model, Identifier.ascending("call"))
+      const result = await delegate.execute(
+        { action: "resume", session_id: childID, background: true, instruction: "Confirm the evidence." },
+        context(),
+      )
+      const receipt = JSON.parse(result.output)
+      const settled = await delegate.execute({ action: "wait", session_id: childID, wait_ms: 30_000 }, context())
+      expect(JSON.parse(settled.output)).toMatchObject({ kind: "terminal_success", session_id: childID })
+      const child = await Session.get(childID)
+      const snapshot = SubagentRuntime.getManagedRun(parentID, childID)!
+      expect(briefs[0]).toEndWith(instruction)
+      expect(briefs[1]).toEndWith("Confirm the evidence.")
+      expect({
+        kind: receipt.kind,
+        forked: [receipt.forked, result.metadata.forked, restored!.forked, snapshot.forked],
+        readOnly: [receipt.read_only, snapshot.readOnly],
+        titles: [initialTitle, restored!.title, result.title, settled.title, child.title, snapshot.title],
+      }).toEqual({
+        kind: "running",
+        forked: Array(4).fill(fork),
+        readOnly: [true, true],
+        titles: Array(6).fill(expectedTitle),
+      })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
+
 test.each([false, true])("delegation retains read-only restrictions after reload (fork_context=%s)", async (fork) => {
   await using project = await memoryProject("delegation-tightening")
   const requests: string[][] = []

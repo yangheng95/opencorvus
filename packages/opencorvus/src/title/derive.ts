@@ -5,7 +5,7 @@ export function boundTitleLine(line: string) {
   return line.length <= 80 ? line : sliceUtf16(line, 0, 77) + "..."
 }
 
-export function deriveTitle(request: string) {
+export function deriveTitle(request: string, prefix = "") {
   let bodyStart = 0
   for (const reference of visibleMentionDirectiveRanges(request)) {
     if (!reference.value.trim() || request.slice(bodyStart, reference.start).trim()) break
@@ -17,6 +17,5 @@ export function deriveTitle(request: string) {
     .split("\n")
     .map((item) => item.trim())
     .find(Boolean)
-  if (!line) return "Untitled task"
-  return boundTitleLine(line)
+  return boundTitleLine(prefix + (line ?? "Untitled task"))
 }

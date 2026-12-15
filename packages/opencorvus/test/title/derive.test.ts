@@ -6,6 +6,12 @@ test("the title length limit keeps a complete Unicode prefix", () => {
   expect(deriveTitle(prefix + "🧾清单详情")).toBe(prefix + "...")
 })
 
+test("a title prefix shares the length limit with the first visible business line", () => {
+  const label = "Delegated: "
+  const topic = "核".repeat(65)
+  expect(deriveTitle(`@skill("review")\n${topic}🧾清单详情\n第二行`, label)).toBe(label + topic + "...")
+})
+
 test("an opening sequence of visible references gives its title space to the outcome", () => {
   expect(deriveTitle('  @squad("base") @skill("review")\n @mission(“research”)\n核对本地订单\n说明计算依据')).toBe(
     "核对本地订单",

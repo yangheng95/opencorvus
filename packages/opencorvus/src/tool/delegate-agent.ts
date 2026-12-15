@@ -17,12 +17,14 @@ import {
   createSubagentWorktree,
   discardManagedSubagent,
   inspectSubagentWorktree,
+  readSessionDelegationMetadata,
   removeSubagentWorktree,
   SubagentWorktreeSummarySchema,
   type SessionLocalDelegationMetadata,
   type SubagentWorktreeState,
   type SubagentWorktreeSummary,
 } from "@/session/subagent-worktree"
+import { deriveTitle } from "@/title/derive"
 import {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
   WORK_ARTIFACT_INSPECT_TOOL_ID,
@@ -287,31 +289,27 @@ async function settleManagedSubagentRun(input: {
   agent: "coding" | "chat" | "work"
   handle: SubagentRunHandle
   model: ParentModel
-  readOnly: boolean
-  forked: boolean
-  includeForkedFieldOnBackground: boolean
-  background: boolean
   backgroundController?: AbortController
   worktreeDirectory?: string
-  delegation: SessionLocalDelegationMetadata
   publishMetadata: (payload: { title?: string; metadata?: DelegateAgentMetadata }) => void
 }): Promise<{ title: string; metadata: DelegateAgentMetadata; output: string }> {
+  const delegation = readSessionDelegationMetadata(input.handle.session)
   const registered = SubagentRuntime.registerManagedRun({
     parentSessionID: input.parentSessionID,
     handle: input.handle,
     agent: input.agent,
     model: { providerID: input.model.providerID, modelID: input.model.id },
-    readOnly: input.readOnly,
-    forked: input.forked,
+    readOnly: delegation.readOnly === true,
+    forked: delegation.forked === true,
     controller: input.backgroundController,
-    ...(input.background
+    ...(input.backgroundController
       ? {
           onSettled: (snapshot, meta) => {
             BackgroundWakeup.notifySubagentSettled({
               directory: input.parentDirectory,
               parentSessionID: input.parentSessionID,
               originMessageID: input.originMessageID,
-              delegation: input.delegation,
+              delegation,
               snapshot,
               consumedByParent: meta.consumedByParent,
               activeWaiters: meta.activeWaiters,
@@ -320,15 +318,15 @@ async function settleManagedSubagentRun(input: {
         }
       : {}),
   })
-  if (input.background) {
+  if (input.backgroundController) {
     return {
-      title: input.handle.session.title,
+      title: registered.title,
       metadata: {
         childSessionID: input.handle.session.id,
         parentSessionID: input.parentSessionID,
         agent: input.agent,
         background: true,
-        ...(input.includeForkedFieldOnBackground && input.forked ? { forked: true } : {}),
+        forked: registered.forked,
         ...(input.worktreeDirectory
           ? { isolation: "worktree" as const, worktreeDirectory: input.worktreeDirectory }
           : {}),
@@ -339,7 +337,7 @@ async function settleManagedSubagentRun(input: {
         status: "running",
         read_only: registered.readOnly,
         isolation: input.worktreeDirectory ? "worktree" : "shared",
-        ...(input.includeForkedFieldOnBackground ? { forked: registered.forked } : {}),
+        forked: registered.forked,
         ...(input.worktreeDirectory
           ? { worktree_path: input.worktreeDirectory }
           : {}),
@@ -365,7 +363,7 @@ async function settleManagedSubagentRun(input: {
     unsubProgress()
   }
 
-  const wtSummary = await inspectSubagentWorktree(input.delegation)
+  const wtSummary = await inspectSubagentWorktree(delegation)
   return {
     title: outcome.session.title,
     metadata: {
@@ -687,7 +685,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           sourceSessionID: parent.id,
           directory: childDirectory,
           purpose: "subagent",
-          title: `Delegated (fork): ${input.instruction!.slice(0, 72)}`,
+          title: deriveTitle(input.instruction!, "Delegated (fork): "),
           metadata: { delegation },
         })
       } else {
@@ -696,7 +694,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           kind: "assistant",
           parentID: parent.id,
           directory: childDirectory,
-          title: `Delegated: ${input.instruction!.slice(0, 80)}`,
+          title: deriveTitle(input.instruction!, "Delegated: "),
           metadata: { delegation },
         })
       }
@@ -714,13 +712,8 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       agent: ctx.agent,
       handle,
       model,
-      readOnly,
-      forked: forkContext,
-      includeForkedFieldOnBackground: !resumed,
-      background,
       backgroundController,
       worktreeDirectory,
-      delegation,
       publishMetadata: (payload) => ctx.metadata(payload),
     })
   },
