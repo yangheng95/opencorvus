@@ -1,8 +1,10 @@
 import { afterAll, expect, test } from "bun:test"
+import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { OciTaskContainerUnavailableError } from "../src/execution-capsule/oci-task-container"
 import { File } from "../src/file"
+import { FileTime } from "../src/file/time"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { toolFailureCauseFromUnknown } from "../src/session/tool-failure-cause"
@@ -11,6 +13,21 @@ import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
+
+async function readContext(): Promise<Tool.Context> {
+  const session = await Session.create({ kind: "assistant", title: "Missing read path contract" })
+  return {
+    sessionID: session.id,
+    messageID: "message_read_missing_path_contract",
+    callID: "tool_read_missing_path_contract",
+    agent: "coding",
+    abort: new AbortController().signal,
+    messages: [],
+    metadata() {},
+    executionAuthority: { kind: "conversation", sessionID: session.id, projectID: Instance.project.id, directory: Instance.directory },
+    executionSurface: Tool.executionSurface(["read"], []),
+  }
+}
 
 test("Read Tool preserves typed Execution Capsule runtime failures", async () => {
   const unavailable = new OciTaskContainerUnavailableError("Task Container exited before stat")
@@ -31,18 +48,7 @@ test("Read Tool reports canonical missing paths and preserves nearby-path guidan
     await fs.mkdir(path.join(project.path, "docs"))
     const suggestion = path.join(project.path, "docs", "brief.md")
     await fs.writeFile(suggestion, "Source facts\n")
-    const session = await Session.create({ kind: "assistant", title: "Missing read path contract" })
-    const ctx: Tool.Context = {
-      sessionID: session.id,
-      messageID: "message_read_missing_path_contract",
-      callID: "tool_read_missing_path_contract",
-      agent: "coding",
-      abort: new AbortController().signal,
-      messages: [],
-      metadata() {},
-      executionAuthority: { kind: "conversation", sessionID: session.id, projectID: Instance.project.id, directory: project.path },
-      executionSurface: Tool.executionSurface(["read"], []),
-    }
+    const ctx = await readContext()
     const reader = await ReadTool.init()
     for (const [relative, guidance] of [
       ["new-directory/brief.md", ""],
@@ -65,5 +71,76 @@ test("Read Tool reports canonical missing paths and preserves nearby-path guidan
       })
     }
     expect(await fs.readFile(suggestion, "utf8")).toBe("Source facts\n")
+  } })
+}, 30_000)
+
+test("missing workspace items keep their positions across text, directories, original images and crops", async () => {
+  await using project = await memoryProject("read-partial-window")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init()
+    const ctx = await readContext()
+    const target = (name: string) => path.join(project.path, name)
+    await fs.mkdir(target("图"))
+    await fs.copyFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"), target("图/logo.png"))
+    await fs.writeFile(target("rows.txt"), "A\nB\nC")
+    const crop = { filePath: "图/logo.png", imageRegion: { x1: 0, y1: 500, x2: 1000, y2: 1000 } }
+    const mixed = await reader.execute({ files: [
+      "补交.txt", "图/logo.png", { filePath: "rows.txt", offset: 2, limit: 1 }, "图", "other.png", crop,
+    ] }, ctx)
+    expect(decodeReadOutput(mixed.output, mixed.metadata)?.sections).toMatchObject([
+      { kind: "missing", path: target("补交.txt"), body: "Read item 1: File not found." },
+      { kind: "binary", body: "Read item 2 -> Tool attachment 1\nImage read successfully" },
+      { kind: "file", body: "2: B" },
+      { kind: "directory", body: "logo.png" },
+      { kind: "missing", path: target("other.png"), body: "Read item 5: File not found." },
+      { kind: "binary", body: expect.stringContaining("Read item 6 -> Tool attachment 2\nImage region") },
+    ])
+    expect(mixed.metadata).toMatchObject({
+      batchCount: 6, missingIndexes: [0, 4], readType: "text", lines: 2, totalLines: 4,
+      revisions: [FileTime.get(ctx.sessionID, target("rows.txt"))],
+      snapshots: [
+        { index: 1, source: { url: mixed.attachments![0]!.url } },
+        { index: 5, source: { url: mixed.attachments![0]!.url }, imageRegion: { detail: { url: mixed.attachments![1]!.url } } },
+      ],
+    })
+    expect(mixed.sources?.map((source) => source.path)).toEqual(["图/logo.png", "rows.txt", "图/logo.png"].map(target))
+    const images = await reader.execute({ files: [crop, "other.png"] }, ctx)
+    expect(images.metadata).toMatchObject({ batchCount: 2, missingIndexes: [1], readType: "binary", lines: 0, totalLines: 0 })
+    await fs.writeFile(target("补交.txt"), "Added")
+    await fs.copyFile(target("图/logo.png"), target("other.png"))
+    const next = await reader.execute({ files: ["补交.txt", "other.png"] }, ctx)
+    expect(decodeReadOutput(next.output, next.metadata)?.sections).toMatchObject([
+      { kind: "file", body: "1: Added" },
+      { kind: "binary", body: "Read item 2 -> Tool attachment 1\nImage read successfully" },
+    ])
+  } })
+}, 30_000)
+
+test("a fully missing batch reports its paths under the first canonical error", async () => {
+  await using project = await memoryProject("read-batch-failure")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await readContext()
+    const reader = await ReadTool.init()
+    const paths = ["first.md", "second.md"].map((name) => path.join(project.path, name))
+    const error = await reader.execute({ files: paths }, ctx).catch((error: unknown) => error)
+    expect(error).toBeInstanceOf(File.EntryNotFoundError)
+    expect((error as InstanceType<typeof File.EntryNotFoundError>).toObject()).toEqual({
+      name: "FileNotFoundError", data: { path: paths[0], message: paths.map((p) => `File not found: ${p}`).join("\n") },
+    })
+  } })
+}, 30_000)
+
+test("a hard failure after reading new bytes preserves the last delivered revision", async () => {
+  await using project = await memoryProject("read-batch-revision")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await readContext()
+    const reader = await ReadTool.init()
+    const filePath = path.join(project.path, "first.md")
+    await fs.writeFile(filePath, "Delivered")
+    const first = await reader.execute({ filePath }, ctx)
+    await fs.writeFile(filePath, "Changed")
+    await expect(reader.execute({ files: [filePath, { filePath, imageRegion: { x1: 0, y1: 0, x2: 500, y2: 500 } }] }, ctx))
+      .rejects.toThrow("imageRegion requires a raster image file.")
+    expect(first.metadata).toMatchObject({ revisions: [FileTime.get(ctx.sessionID, filePath)] })
   } })
 }, 30_000)

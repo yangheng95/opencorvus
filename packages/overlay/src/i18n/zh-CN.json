@@ -1484,6 +1484,8 @@
   "tool.read_result_summary": "读取结果：{{summary}}",
   "tool.read_original_note": "原始读取说明",
   "tool.read_original_batch": "原始批量读取结果",
+  "tool.read_batch_partial": "已读 {{read}}/{{total}} 项 · 缺 {{missing}} 项",
+  "tool.read_missing_item": "未找到",
   "tool.read_batch_count": {
     "one": "{{count}} 项",
     "other": "{{count}} 项"

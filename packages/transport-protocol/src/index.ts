@@ -128,7 +128,7 @@ export type ReadToolResultFacts = z.infer<typeof ReadToolResultFacts>
 
 export type ReadOutputSection = {
   path: string
-  kind: "file" | "directory" | "binary"
+  kind: "file" | "directory" | "binary" | "missing"
   body: string
   note?: string
 }
@@ -152,11 +152,11 @@ export function decodeReadOutput(output: string, metadata: Record<string, unknow
   if (blocks.length !== (metadata.batchCount ?? 1)) return
   const sections: ReadOutputSection[] = []
   for (const block of blocks) {
-    const header = /^<path>(.+)<\/path>\n<type>(file|directory|binary)<\/type>\n/.exec(block)
+    const header = /^<path>(.+)<\/path>\n<type>(file|directory|binary|missing)<\/type>\n/.exec(block)
     if (!header) return
     const [, path, kind] = header
     const content = block.slice(header[0].length)
-    if (kind === "binary") {
+    if (kind === "binary" || kind === "missing") {
       sections.push({ path, kind, body: content })
       continue
     }

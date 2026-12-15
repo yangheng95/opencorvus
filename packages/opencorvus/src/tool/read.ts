@@ -6,7 +6,7 @@ import * as nativeFs from "node:fs/promises"
 import { realpath } from "node:fs/promises"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
-import { createContentRevisionHasher } from "../file/content-revision"
+import { contentRevision, createContentRevisionHasher } from "../file/content-revision"
 import { File } from "../file"
 import DESCRIPTION from "./read.txt"
 import { Instance } from "../project/instance"
@@ -70,7 +70,7 @@ async function readObservedTextPage(input: {
   limit: number
   maxBytes?: number
   mime?: string
-}): Promise<{ page: TextFilePage; recordFileTime: () => string }> {
+}): Promise<{ page: TextFilePage; revision: string }> {
   const authority = Tool.requireExecutionAuthority(input.ctx)
   const ownedToolOutput = authority.kind === "task" && (await isSessionOwnedToolOutputTarget(input.ctx, input.filepath))
   if (authority.kind !== "task" || ownedToolOutput) {
@@ -84,11 +84,7 @@ async function readObservedTextPage(input: {
       signal: input.ctx.abort,
       onBytes: (chunk) => hasher.update(chunk),
     })
-    const revision = hasher.digest()
-    return {
-      page,
-      recordFileTime: () => FileTime.recordRevision(input.ctx.sessionID, input.filepath, revision),
-    }
+    return { page, revision: hasher.digest() }
   }
   const bytes = await input.files.readFile(input.filepath)
   const page = readTextFilePageContent(
@@ -102,10 +98,7 @@ async function readObservedTextPage(input: {
     input.filepath,
     input.mime,
   )
-  return {
-    page,
-    recordFileTime: () => FileTime.read(input.ctx.sessionID, input.filepath, bytes),
-  }
+  return { page, revision: contentRevision(FileTime.revisionKey(input.filepath), bytes) }
 }
 
 /**
@@ -381,7 +374,8 @@ export const ReadTool = Tool.define("read", {
       entries.forEach(checkImageRegion)
       const fsAdapter = executionFiles(ctx)
       const sections: string[] = []
-      const revisions: string[] = []
+      const observations: { filepath: string; revision: string }[] = []
+      const missing: { index: number; path: string }[] = []
       const previewParts: string[] = []
       const sources: ReturnType<typeof fileSource>[] = []
       const snapshots: Array<{ index: number; source: AttachmentStore.Reference; profile?: string }> = []
@@ -410,15 +404,23 @@ export const ReadTool = Tool.define("read", {
         }
         await assertBatchWorkspaceContained(ctx, filepath)
         await assertExternalDirectory(ctx, filepath)
-        const entryFiles = (await isSessionOwnedToolOutputTarget(ctx, filepath))
+        const ownedToolOutput = await isSessionOwnedToolOutputTarget(ctx, filepath)
+        const entryFiles = ownedToolOutput
           ? (nativeFs as unknown as ReturnType<typeof executionFiles>)
           : fsAdapter
         const stat = await taskFileStatOrMissing(() => entryFiles.stat(filepath))
         if (!stat) {
-          throw new File.EntryNotFoundError({
-            path: filepath,
-            message: `File not found: ${filepath}`,
-          })
+          // A missing workspace entry is an observation. A missing stored
+          // original or tool output is a failure to retrieve evidence.
+          if (viaAttachment || ownedToolOutput) {
+            throw new File.EntryNotFoundError({ path: filepath, message: `File not found: ${filepath}` })
+          }
+          missing.push({ index: idx, path: filepath })
+          const block = `<path>${filepath}</path>\n<type>missing</type>\nRead item ${idx + 1}: File not found.`
+          sections.push(block)
+          remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
+          previewParts.push(`${path.relative(Instance.worktree, filepath)} (not found)`)
+          continue
         }
 
         const remainingCount = entries.length - idx
@@ -469,7 +471,7 @@ export const ReadTool = Tool.define("read", {
           }))
           continue
         }
-        const { page, recordFileTime } = await readObservedTextPage({
+        const { page, revision } = await readObservedTextPage({
           ctx,
           files: entryFiles,
           filepath,
@@ -490,7 +492,7 @@ export const ReadTool = Tool.define("read", {
         sections.push(block)
         const snippet = redactInlinePayloads(page.raw.slice(0, 5).join("\n"))
         previewParts.push(`${entryTitle} (${page.lines}/${page.totalLines} lines)`)
-        revisions.push(recordFileTime())
+        observations.push({ filepath, revision })
         sources.push(
           fileSource({
             path: filepath,
@@ -503,8 +505,23 @@ export const ReadTool = Tool.define("read", {
         )
       }
 
-      const title = entries.length === 1 ? firstTitle : `${entries.length} files (${firstTitle}, ...)`
+      ctx.abort.throwIfAborted()
+      const available = entries.length - missing.length
+      if (!available) {
+        throw new File.EntryNotFoundError({
+          path: missing[0]!.path,
+          message: missing.map((item) => `File not found: ${item.path}`).join("\n"),
+        })
+      }
+      const title = missing.length ? `${available}/${entries.length} read, ${missing.length} not found`
+        : entries.length === 1 ? firstTitle : `${entries.length} files (${firstTitle}, ...)`
       const preview = previewParts.slice(0, 10).join("\n")
+      const facts = ReadToolResultFacts.parse(snapshots.length === available
+        ? { readType: "binary", lines: 0, totalLines: 0 }
+        : { readType: "text", offset: 1, lines: totalReadLines, totalLines: totalSourceLines })
+      // A later hard failure discards the whole batch. Commit only the
+      // observed revisions of a settled batch, without retaining file bytes.
+      const revisions = observations.map(({ filepath, revision }) => FileTime.recordRevision(ctx.sessionID, filepath, revision))
       return {
         title,
         output: redactInlinePayloads(sections.join("\n\n")),
@@ -513,11 +530,10 @@ export const ReadTool = Tool.define("read", {
           preview,
           truncated: anyTruncated,
           batchCount: entries.length,
+          ...(missing.length ? { missingIndexes: missing.map((item) => item.index) } : {}),
           revisions,
           ...(snapshots.length ? { snapshots } : {}),
-          ...ReadToolResultFacts.parse(snapshots.length === entries.length
-            ? { readType: "binary", lines: 0, totalLines: 0 }
-            : { readType: "text", offset: 1, lines: totalReadLines, totalLines: totalSourceLines }),
+          ...facts,
         },
         ...(attachments.length ? { attachments } : {}),
         ...(sources.length > 0 ? { sources } : {}),
@@ -615,7 +631,7 @@ export const ReadTool = Tool.define("read", {
         sources: [fileSource(source)],
       }
     }
-    const { page, recordFileTime } = await readObservedTextPage({
+    const { page, revision } = await readObservedTextPage({
       ctx,
       files,
       filepath,
@@ -626,7 +642,7 @@ export const ReadTool = Tool.define("read", {
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
-    const revision = recordFileTime()
+    FileTime.recordRevision(ctx.sessionID, filepath, revision)
 
     return {
       title,

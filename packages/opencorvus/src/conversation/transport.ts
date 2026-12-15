@@ -162,6 +162,7 @@ function boundedToolMetadata(part: Message.ToolPart, maxBytes: number): Record<s
       "exit",
       "readType",
       "batchCount",
+      "missingIndexes",
       "offset",
       "lines",
       "totalLines",

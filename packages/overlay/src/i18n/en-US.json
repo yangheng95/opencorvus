@@ -1484,6 +1484,8 @@
   "tool.read_result_summary": "Read result: {{summary}}",
   "tool.read_original_note": "Original read note",
   "tool.read_original_batch": "Original batch result",
+  "tool.read_batch_partial": "{{read}} of {{total}} read · {{missing}} missing",
+  "tool.read_missing_item": "Not found",
   "tool.read_batch_count": {
     "one": "{{count}} item",
     "other": "{{count}} items"

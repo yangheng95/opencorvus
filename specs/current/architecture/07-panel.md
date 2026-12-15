@@ -1205,8 +1205,10 @@ existing lossless Tool payload disclosure, initially collapsed and keyed by the
 original Part identity. Its instructions and byte limits are preserved verbatim;
 the interface does not parse that authored English note to infer read counts.
 Single and batch directory reads share the same one-based window. A continuation
-names the first unread entry. Bounded tool metadata retains the actual batch
-count. Expanded reads decode all returned sections in order from the original
+names the first unread entry. Bounded tool metadata retains the requested batch
+count and any zero-based `missingIndexes`. Partial reads show the available
+and missing counts. Each missing workspace item retains its numbered position
+with a localized file or folder notice. Expanded reads decode all returned sections in order from the original
 output, keeping numbered text literal and using only the producer's
 `instructionStart` for appended instructions. A batch names each section and
 associates images by snapshot index and resource URL. Its original result is

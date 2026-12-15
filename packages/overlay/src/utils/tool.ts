@@ -907,6 +907,14 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   }
   const batchCount = readBatchCount(n, safeInput, safeState)
   if (batchCount) {
+    const missing = safeState.status === "completed" && safeState.metadata?.missingIndexes
+    if (Array.isArray(missing) && missing.length && missing.length < batchCount) {
+      return t("tool.read_batch_partial", {
+        read: (batchCount - missing.length).toLocaleString(localeTag()),
+        total: batchCount.toLocaleString(localeTag()),
+        missing: missing.length.toLocaleString(localeTag()),
+      })
+    }
     return tc("tool.read_batch_count", batchCount, { count: batchCount.toLocaleString(localeTag()) })
   }
   if (n === "applypatch" && safeState.status === "completed") {

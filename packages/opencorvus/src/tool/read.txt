@@ -1,5 +1,6 @@
 Read a local file, directory, or project attachment (`/attachment/<projectID>/<sha>.<ext>` or `attachment:<sha>.<ext>`).
 - Prefer workspace-relative paths. Batch-read 1-16 workspace targets via `files: ["a.ts", { filePath: "b.ts", offset: 1, limit: 200 }]` (shared 2000-line/50 KB budget; records edit revisions). Use `filePath` for external paths or `asAttachment: true`.
+- Missing workspace paths keep their input positions in mixed results (`<type>missing</type>`, zero-based `metadata.missingIndexes`). They consume no attachment numbers. If all paths are missing the call fails.
 - Pagination: 1-based `offset`, `limit` (default 2000 lines, 50 KB cap), 1-based UTF-16 `column` (2000-unit window). Strict UTF-8/UTF-16 BOM validation (NUL in non-UTF-16 text returns a binary error).
 - Images/PDFs return file attachments; `asAttachment: true` snapshots any file with canonical `url`/`downloadUrl`; Office files (`PPTX`/`DOCX`/`XLSX`) snapshot source + profile for `work_artifact_inspect`.
 - For small text or precise visual details, read the original raster image with `imageRegion: {x1:100,y1:200,x2:600,y2:350,zoom:4}` on a single path or a batch entry. Coordinates run from 0 to 1000 across the full oriented original, origin top left. Zoom defaults to 1 and respects image limits. Use separately from text pagination and asAttachment.

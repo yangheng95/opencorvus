@@ -33,6 +33,7 @@ import { readToolPart } from "../services/tool-part"
 import { fileEditorReserved, openSourceFileEditor } from "../services/file-workbench"
 import type { ConversationSourcePart } from "../utils/conversation-source"
 import { formatErrorDetails } from "../services/diagnostics"
+import { Badge } from "./ui/Badge"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -279,7 +280,8 @@ export function InlineToolPart(props: {
       const name = firstString(attachment?.filename, returned?.filename, titles.get(section.path)) ||
         shortRelativePath(section.path, selectedConversationDirectory())
       const lang = section.kind === "directory" ? "plaintext" : extToLang(section.path)
-      const code = section.body && section.kind !== "binary" ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined
+      const code = section.body && (section.kind === "file" || section.kind === "directory")
+        ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined
       const displayLabel = metadata.batchCount ? attachmentPositionLabel(index, [
         section.kind === "directory" ? `${name}/` : name,
         requestedReadWindow(input().files?.[index]),
@@ -692,6 +694,9 @@ export function InlineToolPart(props: {
                           <Show when={state().metadata.batchCount}>
                             <div class="msg-read-section__name" title={section.path}>
                               {section.displayLabel}
+                              <Show when={section.kind === "missing"}>
+                                {" "}<Badge size="sm" tone="warn">{t("tool.read_missing_item")}</Badge>
+                              </Show>
                             </div>
                           </Show>
                           <Show when={section.code}>
@@ -707,7 +712,7 @@ export function InlineToolPart(props: {
                           <Show when={section.kind === "binary" && !section.attachment}>
                             <div class="msg-read-meta">{section.body}</div>
                           </Show>
-                          <Show when={state().metadata.batchCount && section.kind !== "binary" && !section.body}>
+                          <Show when={state().metadata.batchCount && (section.kind === "directory" || section.kind === "file") && !section.body}>
                             <div class="msg-read-meta">{tc(section.kind === "directory" ? "tool.read_entries_count" : "tool.read_lines_count", 0)}</div>
                           </Show>
                         </div>
