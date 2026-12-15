@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js"
+import { ConfigPaths } from "@/config/paths"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -12,7 +13,10 @@ import { AttachmentRoutes } from "@/server/routes/attachment"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { ApplyPatchTool } from "@/tool/apply_patch"
+import { EditTool } from "@/tool/edit"
 import { ReadTool } from "@/tool/read"
+import { WriteTool } from "@/tool/write"
 import { Tool } from "@/tool/tool"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -46,6 +50,49 @@ function reference(result: Awaited<ReturnType<Awaited<ReturnType<typeof ReadTool
 }
 
 for (const task of [false, true]) {
+  test(`a ${task ? "Task" : "conversation"} can edit copies while published originals stay read-only`, async () => {
+    await using project = await memoryProject("attachment-target-" + task)
+    const config = ConfigPaths.projectFile(project.path)
+    await fs.mkdir(path.dirname(config), { recursive: true })
+    await fs.writeFile(config, JSON.stringify({ sandbox: { mode: "full-access" } }))
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = { ...await context(task), executionSurface: Tool.executionSurface(["read", "write", "edit", "apply_patch"], []) }
+      const projectID = Instance.project.id
+      const bytes = Buffer.from("original\n")
+      const source = await AttachmentStore.write(projectID, bytes, "text/plain", "original.txt")
+      const revised = await AttachmentStore.write(projectID, Buffer.from("revision\n"), "text/plain", "revision.txt")
+      const { name } = AttachmentStore.nameFromUrl(source.url)!
+      const filePath = AttachmentStore.resolveAbsolute(projectID, name)!
+      const directory = path.join(project.path, "published")
+      await fs.symlink(path.dirname(filePath), directory, process.platform === "win32" ? "junction" : "dir")
+      const alias = path.join(directory, name)
+      const copy = path.join(project.path, name)
+      const reader = await ReadTool.init(), writer = await WriteTool.init()
+      const editor = await EditTool.init(), patcher = await ApplyPatchTool.init()
+      const readOnly = (target: string) => ({
+        name: "FileInvalidPathError", data: { path: target, message: `Cannot edit read-only file: ${target}` },
+      })
+
+      await reader.execute({ filePath }, ctx)
+      await expect(writer.execute({ filePath, content: "revision\n" }, ctx)).rejects.toMatchObject(readOnly(filePath))
+      await expect(writer.execute({ filePath, attachmentUrl: revised.url, expectedAttachmentUrl: source.url }, ctx))
+        .rejects.toMatchObject(readOnly(filePath))
+      await expect(editor.execute({ filePath: alias, oldString: "original", newString: "revision" }, ctx))
+        .rejects.toMatchObject(readOnly(alias))
+
+      await writer.execute({ filePath: copy, attachmentUrl: source.url }, ctx)
+      const patchText = [
+        "*** Begin Patch", "*** Update File: " + name, "@@", "-original", "+revision",
+        "*** Delete File: published/" + name, "*** End Patch",
+      ].join("\n")
+      await expect(patcher.execute({ patchText }, ctx)).rejects.toMatchObject(readOnly(alias))
+      expect(await fs.readFile(copy)).toEqual(bytes)
+      await writer.execute({ filePath: copy, attachmentUrl: revised.url, expectedAttachmentUrl: source.url }, ctx)
+      expect(await fs.readFile(copy, "utf8")).toBe("revision\n")
+      expect(await AttachmentStore.readVerifiedReference({ projectID, url: source.url })).toEqual({ reference: source, bytes })
+    } })
+  }, 30_000)
+
   test(`a ${task ? "Task" : "conversation"} read verifies the full attachment before delivering a page or snapshot`, async () => {
     await using project = await memoryProject("read-integrity-" + task)
     await Instance.provide({ directory: project.path, fn: async () => {

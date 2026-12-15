@@ -88,6 +88,7 @@ export const WriteTool = Tool.define("write", {
 
     const written = await FileTime.withLock(filepath, async () => {
       ctx.abort.throwIfAborted()
+      await File.assertEditableTarget(filepath)
       const files = executionFiles(ctx)
       const expected = "expectedAttachmentUrl" in params ? params.expectedAttachmentUrl : undefined
       const stat = await (expected ? files.lstat(filepath) : files.stat(filepath)).catch(error => {

@@ -181,6 +181,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const pendingWatcherEvents: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
     await FileTime.withLocks(allLockPaths, async () => {
         ctx.abort.throwIfAborted()
+        for (const target of allLockPaths) await File.assertEditableTarget(target)
         for (const change of fileChanges) {
           if (change.oldBytes) {
             await Patch.assertFileContentsUnchanged(change.filePath, change.oldBytes, taskFileHost)

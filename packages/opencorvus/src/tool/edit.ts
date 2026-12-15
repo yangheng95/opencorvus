@@ -107,6 +107,7 @@ export const EditTool = Tool.define("edit", {
     let formatting = ""
     let status: "added" | "modified" = "modified"
     await FileTime.withLock(filePath, async () => {
+      await File.assertEditableTarget(filePath)
       if (hunks.length === 1 && hunks[0]!.oldString === "") {
         const creationContent = hunks[0]!.newString
         status = "added"

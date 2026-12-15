@@ -1032,6 +1032,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   通过当前执行 Project 的 verified AttachmentStore 快照取得精确字节，沿用相同路径授权、
   Task 文件绑定和编辑事件。仅指定 `attachmentUrl` 与 `filePath` 的保存仍为独占创建，
   既有或并发创建的目标返回 `FileConflictError`。Office 专项原件副本沿用独占创建。
+  `write`、`edit`、`apply_patch` 与项目文本保存共享当前项目原件的只读约束。工具取得写锁后
+  按实际路径确认目标，成组补丁在首次修改前核对全部源与移动目标。指向当前数据库规范原件的目标
+  返回 `FileInvalidPathError`，包括通过目录别名定位的原件。原件可作为写入来源，同名普通副本可编辑。
   原件换版在同一工具中显式指定 `expectedAttachmentUrl`，表示目标当前完整原件的地址。
   新旧地址共享格式和当前项目原件校验。锁内经当前执行文件能力在目标同目录准备新文件，
   核对目标普通文件与指定的旧原件逐字节一致，再重命名发布。目标缺失或版本变化返回

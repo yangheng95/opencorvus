@@ -1074,6 +1074,16 @@ export namespace File {
     return result
   }
 
+  function readOnlyFile(file: string) {
+    return fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
+  }
+
+  /** A published original remains immutable even when the caller can write its parent directory. */
+  export async function assertEditableTarget(file: string, physical?: string) {
+    const target = physical ?? await canonicalPath(file)
+    if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, target)) throw readOnlyFile(file)
+  }
+
   export async function writeText(file: string, content: string, expectedRevision: string): Promise<Content> {
     using _ = log.time("writeText", { file })
     const full = path.join(Instance.directory, file)
@@ -1082,9 +1092,8 @@ export namespace File {
     const physical = await realpathIfExists(full)
     if (!physical) throw fileNotFound({ path: file })
     await assertAllowedFilePath({ file, fullPath: physical })
-    const readOnly = () => fileInvalidPath({ path: file, message: `Cannot edit read-only file: ${file}` })
-    // Canonical originals are immutable. Their verified reader owns this same physical-path lock.
-    if (AttachmentStore.nameFromAbsolutePath(Instance.project.id, physical)) throw readOnly()
+    // The verified attachment reader owns this same physical-path lock.
+    await assertEditableTarget(file, physical)
     const identity = normalizeCanonicalPath(physical)
     const conflict = () =>
       new WriteConflictError({
@@ -1106,7 +1115,7 @@ export namespace File {
           if (current.type !== "text" || current.encoding) {
             throw fileInvalidPath({ path: file, message: `Cannot edit binary file: ${file}` })
           }
-          if (current.revision === undefined) throw readOnly()
+          if (current.revision === undefined) throw readOnlyFile(file)
           if (current.revision !== expectedRevision) throw conflict()
           const bytes = Buffer.from(content, "utf8")
           if (!isUtf8Text(bytes) || bytes.toString("utf8") !== content) {

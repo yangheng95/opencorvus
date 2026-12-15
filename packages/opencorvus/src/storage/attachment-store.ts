@@ -527,13 +527,12 @@ export namespace AttachmentStore {
 
   /** Identify a blob path in this Project's actual database-scoped store. */
   export function nameFromAbsolutePath(projectID: string, absolutePath: string): { projectID: string; name: string } | undefined {
+    const absolute = path.resolve(absolutePath)
+    const basename = path.basename(absolute)
+    const name = process.platform === "win32" ? basename.toLowerCase() : basename
+    if (!/^[a-f0-9]{64}\.[^/\\]+$/.test(name) || name.endsWith(".metadata.json")) return undefined
     const project = Project.get(projectID)
-    if (!project) return undefined
-    const relative = path.relative(storageDir(project.worktree), path.resolve(absolutePath))
-    const name = process.platform === "win32" ? relative.toLowerCase() : relative
-    if (path.basename(name) !== name || !/^[a-f0-9]{64}\.[^/\\]+$/.test(name) || name.endsWith(".metadata.json")) {
-      return undefined
-    }
+    if (!project || path.relative(storageDir(project.worktree), path.dirname(absolute)) !== "") return undefined
     return { projectID, name }
   }
 
