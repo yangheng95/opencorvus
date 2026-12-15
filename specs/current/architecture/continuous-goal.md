@@ -149,6 +149,14 @@ cold host restarts remain immediately eligible.
 A claimed input retains priority over new goal continuations until admission.
 The same check applies at planning and when committing a previously planned turn.
 Returning the claim restores the input to the queue with its original priority.
+
+Concurrent reconcilers can prepare the same continuation. Inside the message
+transaction, Chat and Mission recheck the session, controller author, goal,
+revision and request identity before reusing the committed wake. Task delivery
+rechecks the project's Task ingress by its message source and input identifier.
+An exact replay acknowledges the original admission and spends the original
+turn budget only once. A different input or a stale goal still fails admission.
+
 The global scan groups the latest explicitly active goal owners by their Session
 directory. It checks those owners under independent Project identity, using the
 same read-only reconciliation plan as delivery. Each plan reads goal and latest

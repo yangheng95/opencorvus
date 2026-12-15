@@ -138,3 +138,22 @@
 - 结构化使命恢复 87.51 秒通过，接管后的助手记录保留发起用户、session.abort、api、exact-caller-cancellation 和原始原因。失败进程退出诊断的五个断言通过。一次启动在 45 秒内已到 terminal-profile.ensure-default 但尚未发布就绪，保留为时限失败。
 - 复审发现第九轮首次分析中的边界需细分。收件箱在已有执行者时不获取既有提示循环，显式携带消息编号、工具等参数的 wait:false 则可直接写入，SessionPromptState.attach 也会通知捕获既有信号。该信号对应可复用循环，并不总是对应本次消息。检查全部 withPromptOwnerCapture、attach、attachedReplyTargets、SessionStatus.executionOccurrence、cancelOwned、等待回调、控制输入、使命、任务与重启路径。停机和已有领域取消需要保留真实目标，调用方只可中止自己当前执行的输入。若采用整个循环作为取消对象，第二项刚登记等待时取消可能中止正在执行的第一项。计划以同一实际会话保留首个受控流请求，确认第二个输入已附着后取消第二个提交的信号，验证首个请求的数据库完成状态、两个已提交输入及后台登记回收。复现后根据真实执行轮次与已交付输入范围收敛，继续验证停机、使命恢复和下一次提交。
 - 新增真实两条输入案例。首个请求未放行时，显式指定第二条消息编号直接提交，等 attachedReplyTargets 出现该编号后取消第二次提交的信号。初次复现仅有第一条输入对应的 error 助手，第二条没有正常完成。调用方取消现先按当前会话的真实持有者和实际执行输入核对，等待其他输入结果的请求不能抢走当前输入的中止权。进程停机仍独立按原执行者处理。复验两条记录按各自父消息先后 stop。三种取消加第八轮异步双步、先前脚本错误交接复跑，5 项 51 断言通过。普通使命恢复与结构化取消两种持久化事实均已验证，含未完成助手数量、调用方原因及精确请求编号。保留测试并行工作中的其他提示启动预留实现。连续目标替换的异常单独开下一轮，不把该项计作通过。
+
+## 第十轮 Recall 与计划，连续目标的并发续跑
+
+- 继续用户的持续复现、修复、轻量化及逐轮交付要求。第九轮 2fe7eacd1，隔离同文件的其他工作后提交，四个生产文件最终净减 27 行。已读 continuous-goal、03-control、02-data、06-provider，检查 02df2a01c、eb08acf5f、f29d39f78 及正在独立修改的瞬时错误计数。全仓检索 reconcileContinuousGoal、admitGoalContinuation、planGoalReconciliation、requestGoalContinuation、goalContinuationIdentity、goalContinuationFrontier、deliverContinuousGoalMessage、PersistedWakeReplay、preflightBundle、persistMessageWithCommit、Mission 唤醒准入和所有相应用例。复核 controller、store、session/wake、消息事务和回复、task-api、任务根入口、mission/execution-closure、SessionPromptState、项目启动与调度器。保留并行的恢复计数、项目初始化和权限工作。无委托。
+- 第九轮原用例 replacing a queued goal 在下一份续跑消息提交前收到 execution frontier changed 的 revision_conflict。其预期的第一次拒绝应为恢复旧消息时目标已变，此处栈为新消息 preflightBundle 调用 admitGoalContinuation。Og7zRW 日志显示第一次注入于 22:17:45，22:17:53 已启动 periodic continuous-goal.reconcile，22:17:54 出现一次失败，22:17:55 另有一次实际注入并进入 loop。日志时间为本地，原记录为统一时 14:17。清理重置后不能仅据该日志断言冲突双方身份。
+- 所有生产入口经同一轮次投影按项目分组，实际调度重读状态及边界。Chat 与 Mission 使用 SessionWake，后者还有打开的使命事件与事务内消息重放。Task 在根会话同时提交输入和入口。现在已提交的同一轮请求可由 store 重取，但消息准备之前判断存在性与事务内校验之间有异步窗口。两个调用可以同时规划同一消息，先到者的事实会改变后到者看到的执行条件。必须区分同一次成功准入、真正的目标修订、来自用户的新输入或排队领取、已完成或中断的轮次、不同项目和不同使命关闭事件。不能放松旧目标恢复的拒绝，不能重复扣预算、创建助理轮次或吞掉真实冲突。
+- 先在原替换用例中并发调用真实协调器，对照真实流式请求、数据库目标事件、用户输入、接受范围与轮次预算。检查同时规划、同一条已落盘但尚未激活、已处理及失败重试路径。依据结果把重放识别放回事务内已有的消息或入口身份校验处，沿用当前幂等和执行所有权，不加进程缓存、队列或模型调用。仅在有证据时修改各条路径。回归目标替换、Chat、Task、Mission、重放与隔离，按前述类型、文档和安全交付流程执行。
+
+### 三个入口的复现与事务路径
+
+- 修改前将目标替换后的真实协调显式并发两次。zvqJkL 中新旧控制消息编号、助手接受的新输入、剩余待处理数和预算均符合预期，两个显式调用却都报告 execution frontier changed。9z6In7 中 Task 与 Mission 各有一次成功和一次同样的拒绝，Task 已有一个入口，Mission 已有一次完成答复。旧消息在恢复前被替换时仍需拒绝。原有 store 的单独幂等用例只提交事件，不能覆盖异步准备与真实消息提交之间的窗口。
+- 复核任务操作员的 readAcceptedTaskOperatorMessage 事务模式、任务入口来源唯一约束、Session.persistMessageWithCommitInTransaction、持久消息重放异常、面板和使命准入。会话侧按同一精确输入与真实来源核实，保留使命的关闭状态验证，事务内遇到同次提交走 SessionWake 已有的回放语义。Task 侧抽取相同的任务消息入口查询，在异步步骤之前和实际提交事务内以相同来源键复核。保持现有计划与提交边界，新的轮次仍核对当前执行条件。
+
+### 消息提交的公共路径复审
+
+- 第一版任务复验通过，普通和使命的 preflightBundle 取得了命名为 db 的实参，实测报 select 缺方法。复核 UserMessagePersistenceHooks 后确认首参为消息，事务连接由 Database.use 取得。修正后替换目标、Task 和 Mission 三个并发场景共 19 断言通过，含旧恢复的明确修订错误、重放成功、唯一历史输入与实际流式请求。
+- 横查 persistMaterializedUserMessage、persistMaterializedUserMessageInTransaction、persistMessageBundle、PersistMessageInput.parse、persistMessageWithCommit、beforeVisibilityEffects、commitBundle 及测试和调用。消息预检参数、可见性前效果和同事务提交在普通、队列及序列入口重复装配，普通路径三个条件分支调用同一个方法。会话入口由 fn 或显式 parse 校验后又进入一次同结构解析。计划在一次消费材料化消息时绑定同一份有序参数，保留对外同步事务和异步取回入口、普通 fn 强校验、触发顺序与持久化后回执。仅在真实写入前解析一次。删除无需转发的使命提交闭包。验证旧目标拒绝、用户消息回执、存储回滚、使命接收、任务重放、控制与用户输入优先。
+- 复用会话消息的单一事务参数装配，删除三个普通持久化分支、无效的第二次解析、重复的队列预检闭包和未使用的转发参数。普通 persistMessage 直接经过同一写入校验。全仓未找到依赖其原 fn 的 force 或 schema 属性的调用方，普通入参验证错误现在随异步结果返回。原始文件与消息身份、失败重试、真实事务回滚及提交前约束保留。三个并发用例复跑 19 断言通过。用户消息占用对应编号时精确拒绝并保留其原文，2 断言通过。范围、领取、执行预算、跨项目和重试 8 项 83 断言，回滚、使命操作、关闭竞争和材料化 5 项 11 断言均通过。P1FbT0 连续两个独立流式进程退出后，新进程完成唯一控制输入，回复的父消息一致，turnsAccepted=1，4 断言通过。包类型检查通过。第九轮重拉已确认在上游。后续追查另一进程已有持有者且成功回复时，等候启动的调用能否收尾。
+- 任务操作员的公开消息、并发附件名称、模型覆盖、重新打开和重放回归 3 项 21 断言通过。文档 370 项操作、架构索引 20 篇、工作区差异检查通过。合计第十轮 21 项 140 断言，使用隔离数据库与受控模型，未在外部付费模型上验收。

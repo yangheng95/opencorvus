@@ -724,40 +724,14 @@ export async function persistMaterializedUserMessage(
   materialized: MaterializedUserMessage,
   persistence: Omit<UserMessagePersistenceHooks, "prepared"> = {},
 ) {
-  const { info, parts } = consumeMaterializedUserMessageForPersistence(materialized, persistence)
-
-  // Persist the message atomically so no observer can ever see a header-only
-  // message if the process dies between the message row and its parts.
-  const bundle = {
-    info,
-    parts,
-    controls: persistence.controls?.(info),
-  }
-  const preflight = () => {
-    persistence.preflightBundle?.(info, parts)
-  }
-  const persisted = persistence.commitBundle
-    ? await Session.persistMessageWithCommit(
-        bundle,
-        () => persistence.commitBundle!(info, parts),
-        persistence.beforeVisibilityEffects ? () => persistence.beforeVisibilityEffects!(info, parts) : undefined,
-        preflight,
-      )
-    : persistence.beforeVisibilityEffects
-      ? await Session.persistMessageWithCommit(
-          bundle,
-          () => undefined,
-          () => persistence.beforeVisibilityEffects!(info, parts),
-          preflight,
-        )
-      : await Session.persistMessageWithCommit(bundle, () => undefined, undefined, preflight)
+  const persisted = await Session.persistMessageWithCommit(...consumeMaterializedUserMessageForPersistence(materialized, persistence))
   return persistedUserMessageReceipt(materialized, persisted)
 }
 
 function consumeMaterializedUserMessageForPersistence(
   materialized: MaterializedUserMessage,
-  persistence?: Pick<UserMessagePersistenceHooks, "deliveryLane" | "skipPendingDelivery">,
-) {
+  persistence: Omit<UserMessagePersistenceHooks, "prepared">,
+): Parameters<typeof Session.persistMessageWithCommit> {
   if (!materializedUserMessages.has(materialized)) {
     throw new Error("Unrecognized materialized user message")
   }
@@ -765,9 +739,16 @@ function consumeMaterializedUserMessageForPersistence(
   // The materialized snapshot is deep-frozen; the persistence copy is where
   // write-time facts like pendingDelivery or deliveryLane may still be stamped.
   const info = { ...materialized.info }
-  if (persistence?.deliveryLane) info.deliveryLane = persistence.deliveryLane
-  if (persistence?.skipPendingDelivery !== true) markPendingDeliveryIfTurnInFlight(info)
-  return { info, parts: materialized.parts }
+  if (persistence.deliveryLane) info.deliveryLane = persistence.deliveryLane
+  if (persistence.skipPendingDelivery !== true) markPendingDeliveryIfTurnInFlight(info)
+  const { parts } = materialized
+  const { beforeVisibilityEffects, preflightBundle } = persistence
+  return [
+    { info, parts, controls: persistence.controls?.(info) },
+    () => persistence.commitBundle?.(info, parts),
+    beforeVisibilityEffects && (() => beforeVisibilityEffects(info, parts)),
+    preflightBundle && (() => preflightBundle(info, parts)),
+  ]
 }
 
 /**
@@ -800,21 +781,8 @@ export function persistMaterializedUserMessageInTransaction(
     commitBundle: NonNullable<UserMessagePersistenceHooks["commitBundle"]>
   },
 ) {
-  const { info, parts } = consumeMaterializedUserMessageForPersistence(materialized, persistence)
-
-  const bundle = {
-    info,
-    parts,
-    controls: persistence.controls?.(info),
-  }
-  const preflight = () => {
-    persistence.preflightBundle?.(info, parts)
-  }
   const persisted = Session.persistMessageWithCommitInTransaction(
-    bundle,
-    () => persistence.commitBundle(info, parts),
-    persistence.beforeVisibilityEffects ? () => persistence.beforeVisibilityEffects!(info, parts) : undefined,
-    preflight,
+    ...consumeMaterializedUserMessageForPersistence(materialized, persistence),
   )
   return {
     complete: async () => persistedUserMessageReceipt(materialized, await persisted.complete()),

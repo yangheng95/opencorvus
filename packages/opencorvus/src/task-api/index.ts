@@ -1049,18 +1049,22 @@ type TaskOperatorMessageIdentity = {
   request: TaskOperatorMessageRequest
 }
 
+function taskMessageIngress(db: Database.TxOrDb, taskID: string, messageID: string) {
+  return db.select({ id: EngineTaskRootIngressTable.id, projectID: EngineTaskRootIngressTable.project_id })
+    .from(EngineTaskRootIngressTable)
+    .where(and(
+      eq(EngineTaskRootIngressTable.task_id, taskID),
+      eq(EngineTaskRootIngressTable.source, "message"),
+      eq(EngineTaskRootIngressTable.source_id, messageID),
+    )).get()
+}
+
 function readAcceptedTaskOperatorMessage(
   db: Database.TxOrDb,
   task: TaskRow,
   identity: TaskOperatorMessageIdentity,
 ): { ingressID: string; message: Message.WithParts } | undefined {
-  const ingress = db.select({ id: EngineTaskRootIngressTable.id, projectID: EngineTaskRootIngressTable.project_id })
-    .from(EngineTaskRootIngressTable)
-    .where(and(
-      eq(EngineTaskRootIngressTable.task_id, task.id),
-      eq(EngineTaskRootIngressTable.source, "message"),
-      eq(EngineTaskRootIngressTable.source_id, identity.messageID),
-    )).get()
+  const ingress = taskMessageIngress(db, task.id, identity.messageID)
   if (!ingress) {
     const occupied = db.select({ id: MessageTable.id }).from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get()
     if (occupied) throw new Error(`Task operator Message ${identity.messageID} has no exact accepted ingress.`)
@@ -4239,22 +4243,24 @@ export namespace EngineService {
     const identity = goalContinuationIdentity(input.request)
     const task = requireTaskInCurrentProject(input.owner.id)
     await assertTaskRootSessionLineageInCurrentProject(task)
-    const existing = Database.use((db) => db.select().from(EngineTaskRootIngressTable)
-      .where(and(eq(EngineTaskRootIngressTable.task_id, task.id),
-        eq(EngineTaskRootIngressTable.source_id, identity.messageID))).get())
-    if (existing) return dispatchPersistedTaskLoop(task.id, existing.id)
+    const accepted = (db: Database.TxOrDb) => {
+      const ingress = taskMessageIngress(db, task.id, identity.messageID)
+      if (ingress && ingress.projectID !== task.project_id) throw new Error("Goal ingress belongs to a different project.")
+      return ingress?.id
+    }
+    const existing = Database.use(accepted)
+    if (existing) return dispatchPersistedTaskLoop(task.id, existing)
     const bundle = await buildTaskSessionMessageBundle(task, input.text, "continuous_goal", "goal-controller",
       [], { continuous_goal: input.request }, undefined, identity)
-    let ingressID: string | undefined
-    await Session.persistMessageWithCommit(bundle, () => {
-      Database.use((db) => {
-        admitGoalContinuation(input.owner, input.goal, input.request)
-        ingressID = persistTaskRootMessageIngressInTransaction(db, {
-          task, messageID: bundle.info.id, kind: "goal-controller", now: bundle.info.time.created,
-        })
+    const ingressID = Database.immediateTransaction(db => {
+      const replay = accepted(db)
+      if (replay) return replay
+      Session.persistMessageWithCommitInTransaction(bundle, () =>
+        admitGoalContinuation(input.owner, input.goal, input.request))
+      return persistTaskRootMessageIngressInTransaction(db, {
+        task, messageID: bundle.info.id, kind: "goal-controller", now: bundle.info.time.created,
       })
     })
-    if (!ingressID) throw new Error("Goal Message committed without its Task ingress.")
     return dispatchPersistedTaskLoop(task.id, ingressID)
   }
 

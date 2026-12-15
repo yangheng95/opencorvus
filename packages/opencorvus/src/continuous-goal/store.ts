@@ -390,8 +390,7 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
         )).get()
       if (row) {
         const queued = Message.User.parse({ ...row.data, id, sessionID: owner.sessionID })
-        if (!matchesGoalInput(controllerInputReason(queued), state.previous))
-          return goalError("conflict", "Queued goal input identity changed.")
+        assertGoalContinuationInput(queued, state.previous)
         MessageStore.clearPendingDeliveryInTransaction(db, queued, row)
       }
     }
@@ -550,6 +549,10 @@ function controllerInputReason(input: Message.Info) {
 
 function matchesGoalInput(reason: ReturnType<typeof controllerInputReason>, request: GoalContinuation) {
   return reason?.goalID === request.goalID && reason.revision === request.revision && reason.requestID === request.id
+}
+
+export function assertGoalContinuationInput(input: Message.Info, request: GoalContinuation) {
+  if (!matchesGoalInput(controllerInputReason(input), request)) return goalError("conflict", "Queued goal input identity changed.")
 }
 
 /** Only an exact controller input can be retired by an explicit completion in its original Session. */

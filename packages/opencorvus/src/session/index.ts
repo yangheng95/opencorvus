@@ -2447,16 +2447,9 @@ export namespace Session {
     }
   }
 
-  async function persistMessageBundle(
-    input: PersistMessageInput,
-    commit?: () => void,
-    beforeVisibilityEffects?: () => void,
-  ) {
-    const persisted = persistMessageWithCommitInTransaction(input, commit ?? (() => undefined), beforeVisibilityEffects)
-    return persisted.complete()
+  export async function persistMessage(input: PersistMessageInput) {
+    return persistMessageWithCommit(input, () => undefined)
   }
-
-  export const persistMessage = fn(PersistMessageInput, async (input) => persistMessageBundle(input))
 
   export class MessageOccurrenceClaimConflictError extends Error {
     override readonly name = "MessageOccurrenceClaimConflictError"
@@ -2534,8 +2527,7 @@ export namespace Session {
     beforeVisibilityEffects?: () => void,
     preflightBundle?: () => void,
   ) {
-    const parsed = PersistMessageInput.parse(input)
-    const persisted = persistMessageWithCommitInTransaction(parsed, commit, beforeVisibilityEffects, preflightBundle)
+    const persisted = persistMessageWithCommitInTransaction(input, commit, beforeVisibilityEffects, preflightBundle)
     return persisted.complete()
   }
 

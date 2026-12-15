@@ -246,10 +246,9 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
-  test("replacing a queued goal at recovery admission keeps history and settles only the new input", async () => {
+  test("replacing a queued goal keeps the old input and concurrent reconcilers admit one new turn", async () => {
     await using project = await memoryProject()
-    const provider = startControlledStreamingProvider()
-    const release = setInterval(() => provider.requests.forEach((request) => request.release()), 10)
+    const provider = startControlledStreamingProvider({ autoRelease: true })
     try {
       await configurePermissionProject(project.path, { providerID: "goal-replacement", modelID: "controlled" }, provider.apiURL)
       await Instance.provide({ directory: project.path, fn: async () => {
@@ -279,7 +278,7 @@ describe("durable continuous goal contracts", () => {
           })
         }
         expect(await projectGoalExecutionCandidates()).toEqual([{ kind: "chat", id: sessionID }])
-        expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+        const deliveries = await Promise.allSettled([reconcileContinuousGoal(owner), reconcileContinuousGoal(owner)])
         const current = readGoalExecutionState(owner)!
         const next = goalContinuationIdentity(current.previous!)
         try {
@@ -291,16 +290,81 @@ describe("durable continuous goal contracts", () => {
             prior.messageID, next.messageID,
           ])
           expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
-          expect(provider.promptRequests().map((request) => request.body)).toMatchObject([{ model: "controlled", stream: true }])
+          expect(provider.promptRequests()).toHaveLength(1)
+          expect(provider.promptRequests()[0]?.body).toMatchObject({ model: "controlled", stream: true })
+          expect(deliveries).toEqual([
+            { status: "fulfilled", value: "accepted" },
+            { status: "fulfilled", value: "accepted" },
+          ])
         } finally {
           await SessionPromptState.release(sessionID, project.path)
         }
       } })
     } finally {
-      clearInterval(release)
       await provider.server.stop(true)
     }
   }, 60_000)
+
+  test.each(["task", "mission"] as const)("%s concurrent goal delivery acknowledges one committed continuation", async kind => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, { providerID: "goal-admission", modelID: "controlled" }, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { owner } = kind === "task" ? await taskOwner() : await missionOwner()
+        const goal = createContinuousGoal(owner, {
+          requestID: "first", objective: "Check the current report", turnBudget: 1,
+        }, "user")
+        const deliveries = await Promise.allSettled([reconcileContinuousGoal(owner), reconcileContinuousGoal(owner)])
+        try {
+          const state = readGoalExecutionState(owner)!
+          expect(state.goal).toMatchObject({ id: goal.id, turnsAccepted: 1, status: "budget_limited" })
+          const { messageID } = goalContinuationIdentity(state.previous!)
+          if (kind === "task") {
+            const ingress = Database.use(db => db.select({ input: EngineTaskRootIngressTable.source_id })
+              .from(EngineTaskRootIngressTable).where(eq(EngineTaskRootIngressTable.task_id, owner.id)).all())
+            expect(ingress).toEqual([{ input: messageID }])
+          } else {
+            const reply = await SessionPrompt.loop({ sessionID: owner.sessionID, reply_to_message_id: messageID })
+            expect(reply.info).toMatchObject({ parentID: messageID, finish: "stop" })
+          }
+          const history = await Session.messages({ sessionID: owner.sessionID })
+          expect(history.filter(row => row.info.role === "user").map(row => row.info.id)).toEqual([messageID])
+          expect(deliveries).toEqual([
+            { status: "fulfilled", value: "accepted" },
+            { status: "fulfilled", value: "accepted" },
+          ])
+        } finally {
+          await SessionPromptState.release(owner.sessionID, project.path)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("goal recovery reports a conflicting user message at the continuation identity", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant" })
+      const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
+      const goal = createContinuousGoal(owner, { requestID: "new", objective: "Review draft", turnBudget: 1 }, "user")
+      const { messageID } = goalContinuationIdentity(requestGoalContinuation(owner, goal, "start"))
+      await Session.persistMessage({
+        info: {
+          id: messageID, sessionID, role: "user", author: "user", agent: "chat",
+          time: { created: Date.now() }, model: { providerID: "contract-provider", modelID: "contract-model" },
+        },
+        parts: [{ type: "text", id: Identifier.ascending("part"), sessionID, messageID, text: "My own draft" }],
+      })
+      await expect(reconcileContinuousGoal(owner)).rejects.toMatchObject({
+        name: "ContinuousGoalError", data: { code: "conflict", message: "Queued goal input identity changed." },
+      })
+      expect(await MessageStore.get({ sessionID, messageID })).toMatchObject({
+        info: { author: "user" }, parts: [{ type: "text", text: "My own draft" }],
+      })
+    } })
+  })
 
   test("recovery follows the latest goal and its own continuation when a session is reused", async () => {
     await using project = await memoryProject()

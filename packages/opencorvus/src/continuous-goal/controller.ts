@@ -36,6 +36,7 @@ import { admitMissionExecutionWake } from "@/mission/execution-closure"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import {
+  assertGoalContinuationInput,
   completedControllerFrontier,
   goalContinuationIdentity,
   readContinuousGoal,
@@ -247,9 +248,15 @@ async function deliverConversation(
 ) {
   const identity = goalContinuationIdentity(request)
   const wake = { sessionID: owner.sessionID, messageID: identity.messageID }
-  const existing = Database.use((db) =>
-    db.select({ sessionID: MessageTable.session_id }).from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get(),
-  )
+  const committed = (db: Database.TxOrDb) => {
+    const row = db.select({ sessionID: MessageTable.session_id, data: MessageTable.data })
+      .from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get()
+    if (!row) return false
+    if (row.sessionID !== owner.sessionID) return goalError("conflict", "Goal wake belongs to another Session.")
+    assertGoalContinuationInput(Message.Info.parse({ ...row.data, id: wake.messageID, sessionID: row.sessionID }), request)
+    return true
+  }
+  const existing = Database.use(committed)
   const activate = async (admission?: Parameters<Parameters<typeof admitMissionExecutionWake>[0]["wake"]>[0]) => {
     const ownerPreflight = (db: Database.TxOrDb) => {
       admission?.ownerPreflight(db)
@@ -269,7 +276,6 @@ async function deliverConversation(
       }
     }
     if (existing) {
-      if (existing.sessionID !== owner.sessionID) return goalError("conflict", "Goal wake belongs to another Session.")
       return SessionWake.resumePersistedWakeWithReceipt({
         ...wake,
         directory: owner.directory,
@@ -290,13 +296,16 @@ async function deliverConversation(
       prompt: goalPrompt(goal, request),
       reason: { source: "continuous_goal", goalID: goal.id, revision: request.revision, requestID: request.id },
       ...(owner.kind === "mission" ? { surface: "panel" as const } : {}),
-      preflightBundle: (db, ...args) => {
-        admission?.preflightBundle(db, ...args)
+      preflightBundle: (message, parts) => {
+        admission?.preflightBundle(message, parts)
+        // Another reconciler can publish the same turn while its model context is being prepared.
+        if (Database.use(committed)) {
+          Database.use(ownerPreflight)
+          throw new SessionWake.PersistedWakeReplay(wake.sessionID, wake.messageID)
+        }
         admitGoalContinuation(owner, goal, request)
       },
-      commitBundle: (db, ...args) => {
-        admission?.commitBundle(db, ...args)
-      },
+      commitBundle: admission?.commitBundle,
       ownerPreflight,
       ownerLifecycle: admission?.ownerLifecycle,
     })
