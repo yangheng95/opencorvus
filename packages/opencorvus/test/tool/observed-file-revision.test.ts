@@ -14,6 +14,7 @@ import { EditTool } from "../../src/tool/edit"
 import { Tool } from "../../src/tool/tool"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
 import { Database } from "../../src/storage/db"
+import { AttachmentStore } from "../../src/storage/attachment-store"
 import { prepareTaskProcessBinding, insertTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
 import { createCodebaseToolFactory } from "../../src/engine/codebase-tools"
 import { Bus } from "../../src/bus"
@@ -133,6 +134,21 @@ async function readTurn(
     await provider.server.stop(true)
   }
 }
+
+test("a binary batch returns a reusable attachment address in the receipt and the next model request", async () => {
+  await scope(async (directory, ctx) => {
+    const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
+    const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "menu.png")
+    const name = AttachmentStore.nameFromUrl(ref.url)!.name
+    const { state, content } = await readTurn(directory, ctx.sessionID, { files: [`attachment:${name}`] })
+    const header = `<path>${ref.url}</path>\n<type>binary</type>\nRead item 1 -> Tool attachment 1`
+    expect(content).toContain(header)
+    expect(state).toMatchObject({
+      status: "completed", output: expect.stringContaining(header),
+      attachments: [{ url: ref.url, filename: "menu.png" }],
+    })
+  })
+})
 
 test("the streamed tool declaration and script schema apply the same project read definition", async () => {
   await scope(async (directory, ctx) => {

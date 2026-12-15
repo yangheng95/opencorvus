@@ -216,7 +216,8 @@ async function resolveReadTarget(
   const original = stat && location ? await readAttachmentReference(ctx, location) : undefined
   const title = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.relative(Instance.worktree, filepath)
   const streamText = owned || Tool.requireExecutionAuthority(ctx).kind !== "task"
-  return { filepath, files, stat, original, title, streamText }
+  const attachmentLocator = location?.occurrence?.locator ?? original?.url
+  return { filepath, files, stat, original, title, streamText, attachmentLocator }
 }
 
 // An explicit locator binds the recorded name even across sessions. A bare
@@ -397,7 +398,7 @@ export const ReadTool = Tool.define("read", {
       for (let idx = 0; idx < entries.length; idx++) {
         ctx.abort.throwIfAborted()
         const entry = entries[idx]!
-        const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText } =
+        const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText, attachmentLocator } =
           await resolveReadTarget(ctx, entry.filePath, fsAdapter, true)
         if (!stat) {
           missing.push({ index: idx, path: filepath })
@@ -435,7 +436,8 @@ export const ReadTool = Tool.define("read", {
         })
         if (snapshot) {
           snapshots.push({ index: idx, ...(snapshot.facts ?? { source: snapshot.source }) })
-          const lines = [`<path>${filepath}</path>`, "<type>binary</type>"]
+          // The storage path cannot distinguish two uploads of identical bytes.
+          const lines = [`<path>${attachmentLocator ?? filepath}</path>`, "<type>binary</type>"]
           if (snapshot.attachment) {
             // Text, directory and Office entries occupy read positions but
             // do not consume an attachment in the returned media sequence.

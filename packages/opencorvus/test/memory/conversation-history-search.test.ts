@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
 import { Database, eq, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
@@ -471,6 +472,7 @@ test("replayed upload positions keep independent names across native and script 
     const files = [1, 2, 0, 1].map(i => refs[i]!.locator!)
     const batch = await (await ReadTool.init()).execute({ files }, ctx)
     const ordered = [names[1], names[2], names[0], names[1]]
+    expect(decodeReadOutput(batch.output, batch.metadata)?.sections.map(section => section.path)).toEqual(files)
     expect(batch.attachments!.map(file => file.filename)).toEqual(ordered)
     expect(batch.sources!.map(file => file.title)).toEqual(ordered)
     const script = await (await RunScriptTool.init()).execute({
@@ -585,6 +587,8 @@ test("history associates a crop with its original and preserves the input index 
     ])
     const [fullRef, crop, original] = page!.messages[2]!.attachmentRefs!
     const reread = await read.execute({ files: [crop!.locator!, { filePath: original!.locator! }, fullRef!.locator!] }, ctx)
+    expect(decodeReadOutput(reread.output, reread.metadata)?.sections.map(section => section.path))
+      .toEqual([crop!.locator, original!.locator, fullRef!.locator])
     expect(reread.attachments!.map(item => item.url)).toEqual([detailUrl, url, url])
     expect(() => ConversationHistory.resolveAttachmentLocator(`attachment:${crop!.partID}/original/1`, projectID))
       .toThrow("Historical attachment unavailable in this project")
