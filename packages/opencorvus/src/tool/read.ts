@@ -489,19 +489,16 @@ export const ReadTool = Tool.define("read", {
       const facts = ReadToolResultFacts.parse(snapshots.length === available
         ? { readType: "binary", lines: 0, totalLines: 0 }
         : { readType: "text", offset: 1, lines: totalReadLines, totalLines: totalSourceLines })
-      // A later hard failure discards the whole batch. Commit only the
-      // observed revisions of a settled batch, without retaining file bytes.
-      const revisions = observations.map(({ key, revision }) => FileTime.recordRevision(ctx.sessionID, key, revision, ctx.messageID))
       return {
         title,
         output: redactInlinePayloads(sections.join("\n\n")),
         observedFiles: sources.map((source) => source.path),
+        observedRevisions: observations,
         metadata: {
           preview,
           truncated: anyTruncated,
           batchCount: entries.length,
           ...(missing.length ? { missingIndexes: missing.map((item) => item.index) } : {}),
-          revisions,
           ...(snapshots.length ? { snapshots } : {}),
           ...facts,
         },
@@ -599,16 +596,14 @@ export const ReadTool = Tool.define("read", {
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
-    FileTime.recordRevision(ctx.sessionID, key, revision, ctx.messageID)
-
     return {
       title,
       output: redactInlinePayloads(renderReadTextBlock(filepath, page)),
       observedFiles: [filepath],
+      observedRevisions: [{ key, revision }],
       metadata: {
         preview,
         truncated: page.truncated,
-        revisions: [revision],
         ...ReadToolResultFacts.parse({
           readType: "text", offset: page.offset, lines: page.lines, totalLines: page.totalLines,
           ...((page.lineContinues || page.column > 1) ? { startColumn: page.column, endColumn: page.lastReadColumn } : {}),

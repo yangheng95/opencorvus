@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { Identifier } from "../../src/id/id"
 import { ReadTool } from "../../src/tool/read"
 import { WriteTool } from "../../src/tool/write"
@@ -15,6 +16,7 @@ import { createCodebaseToolFactory } from "../../src/engine/codebase-tools"
 import { Bus } from "../../src/bus"
 import { File } from "../../src/file"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
 afterAll(resetMemoryDatabase)
 
@@ -98,6 +100,78 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
   await fs.writeFile(path.join(project.path, ".opencorvus/opencorvus.jsonc"), '{"formatter":false}')
   await Instance.provide({ directory: project.path, fn: async () => fn(project.path, await context(project.path)) })
 }
+
+async function failedReadTurn(directory: string, sessionID: string, filePath: string, diagnostic: string) {
+  const model = { providerID: "local-read", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({
+    firstPromptToolCall: { id: "read-source", name: "read", arguments: { filePath } },
+  })
+  const release = setInterval(() => {
+    for (const request of provider.promptRequests()) request.release()
+  }, 10)
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    await SessionHarnessDriver.open(sessionID).submit({
+      type: "user_turn", text: "Read nested/source.txt", model, agent: "coding", wait: true,
+    })
+    const saved = (await Session.messages({ sessionID })).flatMap(message => message.parts)
+      .find(part => part.type === "tool" && part.callID === "read-source")
+    expect(saved).toMatchObject({
+      tool: "read", state: { status: "error", failure: { message: expect.stringContaining(diagnostic) } },
+    })
+    const next = provider.promptRequests()[1].body as { messages: { role: string; tool_call_id?: string; content: string }[] }
+    expect(next.messages.find(message => message.tool_call_id === "read-source")).toMatchObject({
+      role: "tool", content: expect.stringContaining(diagnostic),
+    })
+  } finally {
+    clearInterval(release)
+    await provider.server.stop(true)
+  }
+}
+
+test.each(["single", "batch"] as const)("a %s read commits file revisions only after scoped instructions succeed", async kind => {
+  await scope(async (directory, ctx) => {
+    const nested = path.join(directory, "nested")
+    const target = path.join(nested, "source.txt")
+    const other = path.join(directory, "other.txt")
+    const rule = path.join(nested, "AGENTS.md")
+    const reference = path.join(nested, "guide.md")
+    const reader = await ReadTool.init()
+    const writer = await WriteTool.init()
+    await fs.mkdir(nested)
+    await fs.writeFile(target, "original")
+    if (kind === "batch") {
+      await nativeTask(ctx, directory)
+      await fs.writeFile(other, "previous")
+      await reader.execute({ filePath: other }, ctx)
+      await fs.writeFile(other, "external change")
+    }
+    await fs.writeFile(rule, "Read the guide\n@./guide.md\n")
+    await fs.mkdir(reference)
+    const input = kind === "batch" ? { files: [other, target] } : { filePath: target }
+    const diagnostic = `Failed to read instruction file ${reference}`
+    if (kind === "single") await failedReadTurn(directory, ctx.sessionID, target, diagnostic)
+    else await expect(reader.execute(input, ctx)).rejects.toThrow(diagnostic)
+    if (kind === "batch") {
+      const conflict = await writer.execute({ filePath: other, content: "new" }, ctx).catch(error => error)
+      expect(conflict).toMatchObject({ name: "FileWriteConflictError", data: { path: other } })
+      expect(await fs.readFile(other, "utf8")).toBe("external change")
+    }
+    await expect(writer.execute({ filePath: target, content: "new" }, ctx)).rejects.toThrow(
+      `You must read file ${target} before overwriting it. Use the Read tool first`,
+    )
+    expect(await fs.readFile(target, "utf8")).toBe("original")
+
+    await fs.rmdir(reference)
+    await fs.writeFile(reference, "Keep the header")
+    const retry = await reader.execute(input, ctx)
+    expect(retry.output).toContain("Keep the header")
+    expect(retry.metadata).toMatchObject({ loaded: [rule, reference] })
+    const saved = await writer.execute({ filePath: target, content: "updated" }, ctx)
+    expect(saved.metadata.filediff).toMatchObject({ before: "original", after: "updated" })
+    expect(await fs.readFile(target, "utf8")).toBe("updated")
+  })
+})
 
 for (const operation of ["write", "edit"] as const) {
   test(`${operation} reports a real content conflict when an external edit retains the original mtime`, async () => {

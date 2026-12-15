@@ -87,6 +87,27 @@ test("a nested patch and previously logged script output share the recorded prog
   })
 })
 
+test("a script can overwrite an observed file and the outer result preserves the committed revision", async () => {
+  await using project = await memoryProject("ptc-read-write")
+  await inProject(project.path, async (ctx) => {
+    const target = path.join(project.path, "note.txt")
+    await fs.writeFile(target, "before")
+    const result = await (await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `const page = await tools.read({filePath:"note.txt"})
+        await tools.write({filePath:"note.txt",content:page.metadata.preview + " and after"})
+        return "done"`,
+    }, {
+      ...ctx,
+      executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+    })
+    expect(result.metadata.files).toMatchObject([{ filePath: target, before: "before", after: "before and after" }])
+    const bytes = await fs.readFile(target)
+    expect(bytes.toString()).toBe("before and after")
+    FileTime.assert(ctx.sessionID, target, bytes)
+  })
+})
+
 test("a script keeps ordered native file receipts even when its return value omits the changes", async () => {
   await using project = await memoryProject("ptc-files")
   await inProject(project.path, async (ctx) => {

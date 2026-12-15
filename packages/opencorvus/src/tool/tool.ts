@@ -1,6 +1,7 @@
 import z from "zod"
 import { assertSessionNotDeleted } from "../session/retention-read"
 import { InstructionPrompt } from "../session/instruction"
+import { FileTime } from "../file/time"
 import type { Message } from "../session/message"
 import type { CapabilityRules } from "../capability/rules"
 import type { Config } from "../config/config"
@@ -78,6 +79,8 @@ export namespace Tool {
         output: string
         /** Host-only paths from completed reads, consumed after the outer preview. */
         observedFiles?: string[]
+        /** Captured with the page. Publish only when its consumer can receive it. */
+        observedRevisions?: { key: string; revision: string }[]
         attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
         sources?: Message.SourcePayload[]
         display?: Omit<Message.InteractiveArtifactPart, "id" | "sessionID" | "messageID" | "orderKey">[]
@@ -145,11 +148,10 @@ export namespace Tool {
           }
           // Producer-owned pages keep their own cursor. A script consumes the
           // actual payload, and its final result gets the model preview once.
-          if (initCtx?.resultConsumer === "script") {
-            if (result.metadata.truncated !== undefined) return result
-            return { ...result, metadata: { ...result.metadata, truncated: false } }
-          }
-          if (result.metadata.truncated === undefined) {
+          const script = initCtx?.resultConsumer === "script"
+          if (script) {
+            if (result.metadata.truncated === undefined) result.metadata = { ...result.metadata, truncated: false }
+          } else if (result.metadata.truncated === undefined) {
             const preview = await Truncate.output(
               result.output,
               {
@@ -170,10 +172,21 @@ export namespace Tool {
               },
             }
           }
-          if (!result.observedFiles || !InstructionPrompt.carriesFileInstructions(id)) return result
-          const { observedFiles, ...page } = result
-          const delivered = await InstructionPrompt.deliver(ctx, observedFiles, page.output)
-          return { ...page, output: delivered.output, metadata: { ...page.metadata, ...delivered.metadata } }
+          if (!script && result.observedFiles && InstructionPrompt.carriesFileInstructions(id)) {
+            const delivered = await InstructionPrompt.deliver(ctx, result.observedFiles, result.output)
+            const { observedFiles, ...page } = result
+            result = { ...page, output: delivered.output, metadata: { ...page.metadata, ...delivered.metadata } }
+          }
+          // A failed rule import must leave the previous write baseline intact.
+          // Inner reads are consumed by the script before its next write.
+          if (id === "read" && result.observedRevisions) {
+            const { observedRevisions, ...page } = result
+            const revisions = observedRevisions.map(({ key, revision }) =>
+              FileTime.recordRevision(ctx.sessionID, key, revision, ctx.messageID),
+            )
+            return { ...page, metadata: { ...page.metadata, revisions } }
+          }
+          return result
         }
         return {
           ...toolInfo,
