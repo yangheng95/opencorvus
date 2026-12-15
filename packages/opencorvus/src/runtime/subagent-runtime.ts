@@ -1,10 +1,11 @@
+import { alias } from "drizzle-orm/sqlite-core"
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
-import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { completedReplyPredicateSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
 import {
   createExecutionCancellationOrigin,
@@ -16,6 +17,7 @@ import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/sessi
 import { SessionStatus } from "@/session/status"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { Log } from "@/util/log"
+import { AgentRunError, buildHardErrorFromFinalMessage } from "./run-error"
 
 const log = Log.create({ service: "runtime.subagent" })
 
@@ -101,16 +103,9 @@ export interface SubagentTurnExecutionInput {
   readonly parentSessionID?: string
   readonly projectDirectory?: string
   readonly fallbackCancellation: SubagentCancellationFallback
-  readonly requireTextHandoff?: boolean
   readonly dispatchStopHook?: boolean
   readonly onSessionStarted?: (session: Session.Info) => void
   readonly withExecutionContext?: <T>(fn: () => Promise<T>) => Promise<T>
-  readonly classifyFinalMessageError?: (input: {
-    session: Session.Info
-    agent: string
-    finalMessage: Message.WithParts
-  }) => Error | null | undefined
-  readonly createRunError?: (kind: SessionKind, message: string) => Error
 }
 
 export interface SubagentSpawnInput extends SubagentTurnExecutionInput {
@@ -204,8 +199,12 @@ async function defaultCancelSession(input: {
   SessionPrompt.cancel(input.session.id, input.session.directory, input.origin)
 }
 
-function defaultRunError(_kind: SessionKind, message: string): Error {
-  return new Error(message)
+function handoffText(chunks: readonly string[]) {
+  return chunks.map((chunk) => chunk.trim()).filter(Boolean).join("\n\n")
+}
+
+function emptyHandoffError(kind: SessionKind, agent: string) {
+  return new AgentRunError(kind, `${agent} returned an empty text handoff`)
 }
 
 export namespace SubagentRuntime {
@@ -289,11 +288,7 @@ export namespace SubagentRuntime {
 
   /** Extracts visible trimmed text handoff parts from an assistant reply. */
   export function extractTextHandoff(message: Message.WithParts): string {
-    return message.parts
-      .filter((part): part is Extract<(typeof message.parts)[number], { type: "text" }> => part.type === "text")
-      .map((part) => part.text.trim())
-      .filter(Boolean)
-      .join("\n\n")
+    return handoffText(message.parts.flatMap((part) => part.type === "text" ? [part.text] : []))
   }
 
   /**
@@ -398,7 +393,6 @@ export namespace SubagentRuntime {
     input: SubagentTurnExecutionInput,
     cancelOrigin: () => ExecutionCancellationOrigin,
   ): Promise<SubagentTurnOutcome> {
-    const createError = input.createRunError ?? defaultRunError
     const { SessionPrompt } = await import("@/session/prompt")
     const streamErrors: SubagentStreamError[] = []
     const errorUnsub = subscribeSessionStreamErrors({
@@ -432,7 +426,7 @@ export namespace SubagentRuntime {
         })
       const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
       if (result.info.role !== "assistant" || result.info.sessionID !== session.id) {
-        throw createError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
+        throw new AgentRunError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
       }
       inputMessageID = result.info.parentID
       finalMessageID = result.info.id
@@ -445,18 +439,16 @@ export namespace SubagentRuntime {
       if (input.signal?.aborted) {
         throw defaultAbortError(input.signal)
       }
-      const hardError = input.classifyFinalMessageError?.({ session, agent: input.agent, finalMessage: result })
+      const hardError = buildHardErrorFromFinalMessage({ kind: session.kind, agentName: input.agent, finalMessage: result })
       if (hardError) throw hardError
       if (result.info.error && Message.AbortedError.isInstance(result.info.error)) {
         throw new Message.AbortedError(result.info.error.data, { cause: result.info.error })
       }
       if (!isCompletedReplyToUserMessage(result, inputMessageID)) {
-        throw createError(session.kind, `${input.agent} returned an unsettled child reply`)
+        throw new AgentRunError(session.kind, `${input.agent} returned an unsettled child reply`)
       }
       const handoff = extractTextHandoff(result)
-      if (input.requireTextHandoff !== false && !handoff) {
-        throw createError(session.kind, `${input.agent} returned an empty text handoff`)
-      }
+      if (!handoff) throw emptyHandoffError(session.kind, input.agent)
       await SessionStatus.set(
         session.id,
         { type: "terminal", reason: "completed", final_message_id: finalMessageID },
@@ -801,242 +793,122 @@ export namespace SubagentRuntime {
     }
   }
 
-  function extractErrorText(error: unknown): string {
-    if (!error || typeof error !== "object") return "Subagent turn failed"
-    const record = error as { name?: unknown; message?: unknown; data?: { message?: unknown } }
-    if (typeof record.data?.message === "string" && record.data.message.trim()) return record.data.message
-    if (typeof record.message === "string" && record.message.trim()) return record.message
-    if (typeof record.name === "string" && record.name.trim()) return record.name
-    return "Subagent turn failed"
-  }
+  const delegatedInput = alias(MessageTable, "delegated_input")
+  const delegatedReply = alias(MessageTable, "delegated_reply")
 
-  /**
-   * Projects durable session-local delegated child sessions directly from
-   * SQLite (`session` + `message` + `part`) so `list`/`get`/`wait`/`cancel`
-   * survive host restarts and `Instance` disposal with zero schema migration.
-   */
+  /** Recover one turn per child and its text in a single read transaction. */
   function readPersistedManagedRuns(
     parentSessionID: string,
-    targetSessionID?: string,
+    targetSessionIDs?: readonly string[],
   ): ManagedSubagentRunSnapshot[] {
+    if (targetSessionIDs?.length === 0) return []
     const activeProjectID = ProjectInstanceContext.tryUse()?.project.id
     try {
-      return Database.use((db) => {
-        const conditions = [
-          eq(SessionTable.parent_id, parentSessionID),
-          sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
-          sql`NOT EXISTS (
-            SELECT 1 FROM protocol_event
-            WHERE aggregate_type = 'session'
-              AND aggregate_id = ${SessionTable.id}
-              AND type = 'session.deleted'
-          )`,
-        ]
-        if (targetSessionID) {
-          conditions.push(eq(SessionTable.id, targetSessionID))
-        }
-        if (activeProjectID) {
-          conditions.push(eq(SessionTable.project_id, activeProjectID))
-        }
+      return Database.transaction((db) => {
+        const startedAt = sql<number>`coalesce(${delegatedInput.time_created}, ${SessionTable.time_created})`
         const rows = db
           .select({
             id: SessionTable.id,
-            parent_id: SessionTable.parent_id,
             title: SessionTable.title,
+            kind: SessionTable.kind,
             metadata: SessionTable.metadata,
-            time_created: SessionTable.time_created,
-            time_updated: SessionTable.time_updated,
+            updatedAt: SessionTable.time_updated,
+            startedAt,
+            input: delegatedInput.data,
+            replyID: delegatedReply.id,
+            reply: delegatedReply.data,
           })
           .from(SessionTable)
-          .where(and(...conditions))
-          .orderBy(desc(SessionTable.time_created), desc(SessionTable.id))
-          .limit(targetSessionID ? 1 : MAX_MANAGED_RUNS_PER_PARENT)
+          .leftJoin(delegatedInput, eq(delegatedInput.id, sql`(
+            SELECT m.id FROM message AS m
+            WHERE m.session_id = ${SessionTable.id} AND json_extract(m.data, '$.role') = 'user'
+            ORDER BY m.time_created DESC, m.id DESC LIMIT 1
+          )`))
+          .leftJoin(delegatedReply, eq(delegatedReply.id, sql`(
+            SELECT m.id FROM message AS m
+            WHERE m.session_id = ${SessionTable.id}
+              AND (m.time_created, m.id) > (${delegatedInput.time_created}, ${delegatedInput.id})
+              AND ${completedReplyPredicateSql({
+                data: sql`m.data`,
+                messageID: sql`m.id`,
+                userMessageID: sql`${delegatedInput.id}`,
+                includeFailedReply: true,
+              })}
+            ORDER BY m.time_created DESC, m.id DESC LIMIT 1
+          )`))
+          .where(and(
+            eq(SessionTable.parent_id, parentSessionID),
+            activeProjectID ? eq(SessionTable.project_id, activeProjectID) : undefined,
+            targetSessionIDs ? inArray(SessionTable.id, [...targetSessionIDs]) : undefined,
+            sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
+            sql`NOT EXISTS (
+              SELECT 1 FROM protocol_event
+              WHERE aggregate_type = 'session' AND aggregate_id = ${SessionTable.id} AND type = 'session.deleted'
+            )`,
+          ))
+          .orderBy(desc(startedAt), desc(SessionTable.id))
+          .limit(targetSessionIDs?.length ?? MAX_MANAGED_RUNS_PER_PARENT)
           .all()
 
-        if (rows.length === 0) return []
-
-        // Fetch ONLY the latest user and latest assistant message per child session
-        // via SQLite window functions instead of pulling full message histories into JS RAM.
-        const sessionIDs = rows.map((row) => row.id)
-        const latestMessageRows = db.all<{
-          id: string
-          session_id: string
-          time_created: number
-          data: string | Omit<Message.Info, "id" | "sessionID">
-        }>(sql`
-          WITH ranked AS (
-            SELECT
-              id,
-              session_id,
-              time_created,
-              data,
-              ROW_NUMBER() OVER (
-                PARTITION BY session_id, json_extract(data, '$.role')
-                ORDER BY time_created DESC, id DESC
-              ) AS rn
-            FROM message
-            WHERE session_id IN (SELECT value FROM json_each(${JSON.stringify(sessionIDs)}))
-              AND json_extract(data, '$.role') IN ('user', 'assistant')
-          )
-          SELECT id, session_id, time_created, data
-          FROM ranked
-          WHERE rn = 1
-        `)
-
-        const latestUserBySession = new Map<
-          string,
-          { id: string; session_id: string; time_created: number; data: Omit<Message.Info, "id" | "sessionID"> }
-        >()
-        const latestAssistantBySession = new Map<
-          string,
-          { id: string; session_id: string; time_created: number; data: Omit<Message.Info, "id" | "sessionID"> }
-        >()
-        for (const rawRow of latestMessageRows) {
-          const parsedData = (
-            typeof rawRow.data === "string" ? JSON.parse(rawRow.data) : rawRow.data
-          ) as Omit<Message.Info, "id" | "sessionID">
-          const msgRow = {
-            id: rawRow.id,
-            session_id: rawRow.session_id,
-            time_created: rawRow.time_created,
-            data: parsedData,
-          }
-          if (parsedData.role === "user" && !latestUserBySession.has(msgRow.session_id)) {
-            latestUserBySession.set(msgRow.session_id, msgRow)
-          } else if (parsedData.role === "assistant" && !latestAssistantBySession.has(msgRow.session_id)) {
-            latestAssistantBySession.set(msgRow.session_id, msgRow)
-          }
-        }
-
-        // Batch-load parts for all completed latest assistant replies in one query instead of N.
-        const completedAssistantIDs: string[] = []
-        for (const row of rows) {
-          const latestUser = latestUserBySession.get(row.id)
-          const latestAssistant = latestAssistantBySession.get(row.id)
-          const assistantInfo =
-            latestAssistant && latestAssistant.data.role === "assistant"
-              ? (latestAssistant.data as Omit<Message.Assistant, "id" | "sessionID">)
-              : undefined
-          if (
-            latestAssistant &&
-            assistantInfo &&
-            (!latestUser || assistantInfo.parentID === latestUser.id) &&
-            !assistantInfo.error &&
-            assistantInfo.time.completed !== undefined
-          ) {
-            completedAssistantIDs.push(latestAssistant.id)
-          }
-        }
-
-        const handoffByMessageID = new Map<string, string>()
-        if (completedAssistantIDs.length > 0) {
-          const partRows = db
+        const replyIDs = rows.flatMap((row) => row.replyID ? [row.replyID] : [])
+        const chunks = new Map<string, string[]>()
+        if (replyIDs.length) {
+          // Restrict the lookup by reply ID. A type predicate can scan every text part in the database.
+          const parts = db
             .select({
-              message_id: PartTable.message_id,
-              data: PartTable.data,
+              id: PartTable.message_id,
+              text: sql<string | null>`CASE WHEN json_extract(${PartTable.data}, '$.type') = 'text'
+                THEN json_extract(${PartTable.data}, '$.text') END`,
             })
             .from(PartTable)
-            .where(inArray(PartTable.message_id, completedAssistantIDs))
-            .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+            .where(inArray(PartTable.message_id, replyIDs))
+            .orderBy(asc(PartTable.message_id), asc(PartTable.time_created), asc(PartTable.id))
             .all()
-          const textsByMessage = new Map<string, string[]>()
-          for (const part of partRows) {
-            if (part.data.type !== "text") continue
-            const text = (part.data as { text?: string }).text?.trim()
-            if (!text) continue
-            const bucket = textsByMessage.get(part.message_id)
+          for (const { id, text } of parts) {
+            if (text === null) continue
+            const bucket = chunks.get(id)
             if (bucket) bucket.push(text)
-            else textsByMessage.set(part.message_id, [text])
-          }
-          for (const [messageID, chunks] of textsByMessage) {
-            handoffByMessageID.set(messageID, chunks.join("\n\n"))
+            else chunks.set(id, [text])
           }
         }
 
-        return rows.map((row) => {
-          const delegation =
-            row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-              ? ((row.metadata as { delegation?: Record<string, unknown> }).delegation ?? {})
-              : {}
-          const latestUser = latestUserBySession.get(row.id)
-          const latestAssistant = latestAssistantBySession.get(row.id)
-          const latestUserInfo =
-            latestUser && latestUser.data.role === "user"
-              ? (latestUser.data as Omit<Message.User, "id" | "sessionID">)
-              : undefined
-          const latestAssistantInfo =
-            latestAssistant && latestAssistant.data.role === "assistant"
-              ? (latestAssistant.data as Omit<Message.Assistant, "id" | "sessionID">)
-              : undefined
-
-          const agent =
-            latestAssistantInfo?.agent ??
-            latestUserInfo?.agent ??
-            (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim()
-              ? delegation.parentAgent
-              : "coding")
-          const model =
-            latestAssistantInfo?.providerID && latestAssistantInfo?.modelID
-              ? { providerID: latestAssistantInfo.providerID, modelID: latestAssistantInfo.modelID }
-              : latestUserInfo?.model
-                ? { providerID: latestUserInfo.model.providerID, modelID: latestUserInfo.model.modelID }
-                : (parseDelegationModel(delegation.model) ?? { providerID: "unknown", modelID: "unknown" })
-
-          let status: ManagedSubagentRunStatus = "aborted"
-          let endedAt: number | undefined = row.time_updated
-          let finalMessageID: string | undefined
-          let handoff: string | undefined
-          let error: string | undefined
-
-          const assistantMatchesLatestUser =
-            Boolean(latestAssistant && latestAssistantInfo) &&
-            (!latestUser || latestAssistantInfo!.parentID === latestUser.id)
-
-          if (assistantMatchesLatestUser && latestAssistant && latestAssistantInfo) {
-            finalMessageID = latestAssistant.id
-            if (latestAssistantInfo.error) {
-              const isAbort =
-                Message.AbortedError.isInstance(latestAssistantInfo.error) ||
-                (latestAssistantInfo.error as { name?: unknown }).name === "ProcessExecutionInterruptedError"
-              status = isAbort ? "aborted" : "error"
-              endedAt = latestAssistantInfo.time.completed ?? row.time_updated
-              error = extractErrorText(latestAssistantInfo.error)
-            } else if (latestAssistantInfo.time.completed !== undefined) {
-              status = "completed"
-              endedAt = latestAssistantInfo.time.completed
-              handoff = handoffByMessageID.get(latestAssistant.id)
-            } else {
-              status = "aborted"
-              endedAt = row.time_updated
-              error = "Subagent run interrupted before completion"
-            }
-          } else {
-            status = "aborted"
-            endedAt = row.time_updated
-            error = "Subagent run interrupted before completion"
-          }
-
-          return {
+        return rows.map((row): ManagedSubagentRunSnapshot => {
+          const delegation = (row.metadata?.delegation ?? {}) as Record<string, unknown>
+          const user = row.input as Omit<Message.User, "id" | "sessionID"> | null
+          const reply = row.reply as Omit<Message.Assistant, "id" | "sessionID"> | null
+          const agent = reply?.agent ?? user?.agent ??
+            (typeof delegation.parentAgent === "string" && delegation.parentAgent.trim() ? delegation.parentAgent : "coding")
+          const model = reply
+            ? { providerID: reply.providerID, modelID: reply.modelID }
+            : user?.model ?? parseDelegationModel(delegation.model) ?? { providerID: "unknown", modelID: "unknown" }
+          const run = {
             sessionID: row.id,
-            parentSessionID: row.parent_id ?? parentSessionID,
+            parentSessionID,
             title: row.title,
             agent,
             model,
             readOnly: delegation.readOnly === true,
             forked: delegation.forked === true,
-            status,
-            startedAt: row.time_created,
-            ...(endedAt !== undefined ? { endedAt } : {}),
-            ...(finalMessageID !== undefined ? { finalMessageID } : {}),
-            ...(handoff !== undefined ? { handoff } : {}),
-            ...(error !== undefined ? { error } : {}),
-          } satisfies ManagedSubagentRunSnapshot
+            startedAt: row.startedAt,
+            endedAt: reply?.time.completed ?? Math.max(row.startedAt, row.updatedAt),
+          }
+          if (!reply || !row.replyID) {
+            return { ...run, status: "aborted", error: "Subagent run interrupted before completion" }
+          }
+          if (Message.AbortedError.isInstance(reply.error) || Message.ProcessExecutionInterruptedError.isInstance(reply.error)) {
+            return { ...run, status: "aborted", error: reply.error.data.message }
+          }
+          const failure = buildHardErrorFromFinalMessage({ kind: row.kind, agentName: agent, finalMessage: { info: reply } })
+          if (failure) return { ...run, status: "error", error: failure.message }
+          const handoff = handoffText(chunks.get(row.replyID) ?? [])
+          if (!handoff) return { ...run, status: "error", error: emptyHandoffError(row.kind, agent).message }
+          return { ...run, status: "completed", finalMessageID: row.replyID, handoff }
         })
       })
     } catch (error) {
       log.warn("failed to read persisted managed subagent runs", {
         parentSessionID,
-        ...(targetSessionID ? { targetSessionID } : {}),
+        ...(targetSessionIDs ? { targetSessionIDs } : {}),
         error: error instanceof Error ? error.message : String(error),
       })
       return []
@@ -1048,7 +920,7 @@ export namespace SubagentRuntime {
     if (entry && entry.parentSessionID === parentSessionID) {
       return toManagedSnapshot(entry)
     }
-    return readPersistedManagedRuns(parentSessionID, sessionID)[0]
+    return readPersistedManagedRuns(parentSessionID, [sessionID])[0]
   }
 
   export function listManagedRuns(parentSessionID: string): ManagedSubagentRunSnapshot[] {
@@ -1085,12 +957,14 @@ export namespace SubagentRuntime {
   }> {
     const store = managedSubagentStore()
     const uniqueIDs = [...new Set(input.sessionIDs)]
+    const missing = uniqueIDs.filter((id) => store.bySessionID.get(id)?.parentSessionID !== input.parentSessionID)
+    const recovered = new Map(readPersistedManagedRuns(input.parentSessionID, missing).map((run) => [run.sessionID, run]))
     const resolved = uniqueIDs.map((id) => {
       const entry = store.bySessionID.get(id)
       if (entry && entry.parentSessionID === input.parentSessionID) {
         return { kind: "live" as const, entry }
       }
-      const persisted = readPersistedManagedRuns(input.parentSessionID, id)[0]
+      const persisted = recovered.get(id)
       if (persisted) {
         return { kind: "persisted" as const, snapshot: persisted }
       }
@@ -1165,7 +1039,7 @@ export namespace SubagentRuntime {
     const store = managedSubagentStore()
     const entry = store.bySessionID.get(input.sessionID)
     if (!entry || entry.parentSessionID !== input.parentSessionID) {
-      const persisted = readPersistedManagedRuns(input.parentSessionID, input.sessionID)[0]
+      const persisted = readPersistedManagedRuns(input.parentSessionID, [input.sessionID])[0]
       if (persisted) return persisted
       throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
     }

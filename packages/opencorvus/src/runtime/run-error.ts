@@ -12,7 +12,7 @@ export class AgentRunError extends Error {
   }
 }
 
-/** Convert canonical model failures before a caller publishes its terminal fact.
+/** Classify canonical model failures for execution and persisted reply recovery.
  * Aborted replies remain subject to the caller's cancellation ownership policy. */
 export function buildHardErrorFromFinalMessage(input: {
   kind: SessionKind

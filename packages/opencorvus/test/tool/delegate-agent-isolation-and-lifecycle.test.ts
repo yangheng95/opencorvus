@@ -11,6 +11,7 @@ import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
@@ -207,6 +208,52 @@ test.each([false, true])("competing resumes commit the accepted child input and 
       }, context())).rejects.toBeInstanceOf(Provider.InvalidModelReferenceError)
       const next = await delegate.execute({ action: "resume", session_id, instruction: "Finish the review." }, context())
       expect(JSON.parse(next.output)).toMatchObject({ kind: "terminal_success", session_id, handoff: "Checked request 3." })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 90_000)
+
+test("a reopened parent waits for the actual delegated answer after child compaction", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const answer = "Reviewed both receipts. The hotel billed two nights and the train fare covers the return journey. Both dates and the total agree with the expense report."
+  const stream = startControlledStreamingServer((_, step) => ({
+    text: step === 1 ? answer : "Receipts checked.",
+  }))
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const { parentID, receipt, inputID } = await Instance.provide({ directory, fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Audit owner" })
+      const delegate = await DelegateAgentTool.init()
+      const model = await Provider.getModel("local-p1", "coder")
+      const result = await delegate.execute(
+        { instruction: "Review the two receipts." },
+        makeDelegateCtx(parent.id, directory, model, Identifier.ascending("call")),
+      )
+      const receipt = JSON.parse(result.output)
+      expect(receipt).toMatchObject({ kind: "terminal_success", handoff: answer })
+      const sessionID = receipt.session_id as string
+      const source = (await Session.messages({ sessionID })).findLast((item) => item.info.role === "user")?.info
+      if (source?.role !== "user") throw new Error("Missing delegated input")
+      const compacted = await SessionHarnessDriver.open(sessionID).submit({ type: "compact", model: source.model, wait: true })
+      expect(compacted.detail).toMatchObject({ kind: "manual_summarize", validSummary: true })
+      expect((await Session.messages({ sessionID })).at(-1)?.info).toMatchObject({
+        id: compacted.detail?.summaryMessageID, role: "assistant", author: "compaction", summary: true, parentID: source.id,
+      })
+      return { parentID: parent.id, receipt, inputID: source.id }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const canonical = await completedReplyToUserMessage(receipt.session_id, inputID, false)
+      expect(canonical?.info.id).toBe(receipt.final_message_id)
+      const delegate = await DelegateAgentTool.init()
+      const model = await Provider.getModel("local-p1", "coder")
+      const waited = await delegate.execute(
+        { action: "wait", session_id: receipt.session_id, wait_ms: 0 },
+        makeDelegateCtx(parentID, directory, model, Identifier.ascending("call")),
+      )
+      expect(JSON.parse(waited.output)).toEqual(receipt)
     } })
   } finally {
     await stream.close()

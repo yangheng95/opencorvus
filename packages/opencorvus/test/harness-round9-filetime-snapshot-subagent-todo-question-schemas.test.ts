@@ -32,7 +32,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude, Subagent Window SQL, Context-Tools, Todo Redaction, Question & Tool Schema Slimming", () => {
+describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude, Subagent Recovery, Context-Tools, Todo Redaction, Question & Tool Schema Slimming", () => {
   test("R9-1: FileTime uses true LRU across >256 ephemeral sessions and clears entries via clearSession", async () => {
     await using project = await memoryProject("r9-filetime-lru")
     const target = path.join(project.path, "hot.ts")
@@ -162,8 +162,8 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
     })
   })
 
-  test("R9-3: SubagentRuntime.listManagedRuns projects latest user/assistant messages via SQLite window query", async () => {
-    await using project = await memoryProject("r9-subagent-window-sql")
+  test("R9-3: delegated recovery follows the latest input across completed and interrupted resumes", async () => {
+    await using project = await memoryProject("r9-subagent-recovery")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -171,7 +171,7 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
         const child = await Session.create({
           kind: "assistant",
           parentID: parent.id,
-          title: "Window SQL child",
+          title: "Resumed child",
           metadata: {
             delegation: {
               kind: "session-local",
@@ -182,14 +182,11 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
           },
         })
 
-        // Persist 3 turns in child so window query must select ONLY the newest user & assistant messages.
-        let latestUserID = ""
         let latestAssistantID = ""
         const baseTs = Date.now() - 10_000
         for (let turn = 1; turn <= 3; turn += 1) {
           const userID = Identifier.ascending("message")
           const assistantID = Identifier.ascending("message")
-          latestUserID = userID
           latestAssistantID = assistantID
           await Session.persistMessage({
             info: {
@@ -245,11 +242,27 @@ describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude,
           sessionID: child.id,
           parentSessionID: parent.id,
           status: "completed",
+          startedAt: baseTs + 300,
+          endedAt: baseTs + 320,
           finalMessageID: latestAssistantID,
           handoff: "FINAL_HANDOFF_TURN_3",
           readOnly: true,
         })
-        expect(latestUserID).toBeTruthy()
+        const id = Identifier.ascending("message")
+        const model = { providerID: "local", modelID: "reviewer" }
+        await Session.persistMessage({
+          info: {
+            id, sessionID: child.id, role: "user", author: "user",
+            agent: "chat", model, time: { created: baseTs + 400 },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID: child.id, messageID: id, type: "text", text: "Check again." }],
+        })
+        const resumed = SubagentRuntime.getManagedRun(parent.id, child.id)
+        expect(resumed).toMatchObject({
+          sessionID: child.id, status: "aborted", agent: "chat", model, startedAt: baseTs + 400,
+          error: "Subagent run interrupted before completion",
+        })
+        expect(await SubagentRuntime.cancelManagedRun({ parentSessionID: parent.id, sessionID: child.id })).toEqual(resumed)
       },
     })
   })

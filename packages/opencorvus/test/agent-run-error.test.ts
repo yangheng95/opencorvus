@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { AgentRunError, buildHardErrorFromFinalMessage } from "../src/agent/run-error"
+import { AgentRunError, buildHardErrorFromFinalMessage } from "../src/runtime/run-error"
 
 for (const kind of ["assistant", "delegated-worker", "orchestrator"] as const) {
   test(`${kind} preserves the canonical Provider failure and its cause`, () => {

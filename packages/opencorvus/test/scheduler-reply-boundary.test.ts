@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { Session } from "@/session"
 import { SessionWake } from "@/session/wake"
 import { Instance } from "@/project/instance"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
 import { MessageStore } from "@/session/message-store"
@@ -12,11 +13,12 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-test("persisted Scheduler reply boundaries share the Session completed-step, typed-control and accepted-batch contract", async () => {
+test("Scheduler and delegated recovery share the Session completed-step, typed-control and accepted-batch contract", async () => {
   await using fixture = await memoryProject()
   await Instance.provide({
     directory: fixture.path,
     fn: async () => {
+      const parent = await Session.create({ kind: "assistant", title: "Delegation owner" })
       const cases = [
         { name: "ordinary-tool-step", finish: "tool-calls", tool: true, expected: "needs_reply" },
         {
@@ -36,15 +38,20 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
         { name: "summary", finish: "stop", summary: true, expected: "needs_reply" },
         { name: "missing-finish", expected: "needs_reply" },
         { name: "normal-stop", finish: "stop", expected: "succeeded" },
+        { name: "empty-handoff", finish: "stop", text: "  ", expected: "succeeded", managed: "error" },
+        { name: "output-limit", finish: "length", expected: "succeeded", managed: "error" },
         { name: "error-finish", finish: "error", expected: "settled_failure" },
         { name: "provider-error", finish: "error", error: { name: "UnknownError", data: { message: "Provider failed" } }, expected: "settled_failure" },
-        { name: "interrupted-process", finish: "error", error: { name: "ProcessExecutionInterruptedError", data: { message: "Original process ended" } }, expected: "settled_failure", recovery: "needs_recovery" },
+        { name: "interrupted-process", finish: "error", error: { name: "ProcessExecutionInterruptedError", data: { message: "Original process ended" } }, expected: "settled_failure", recovery: "needs_recovery", managed: "aborted" },
         { name: "unfinished-reply", finish: "stop", incomplete: true, expected: "needs_reply" },
         { name: "accepted-batch", finish: "stop", batch: true, expected: "succeeded" },
         { name: "accepted-error-batch", finish: "error", batch: true, error: { name: "UnknownError", data: { message: "Batch failed" } }, expected: "settled_failure" },
       ]
       for (const item of cases) {
-        const session = await Session.create({ kind: "assistant", title: item.name })
+        const session = await Session.createNext({
+          kind: "assistant", title: item.name, parentID: parent.id, directory: fixture.path,
+          metadata: { delegation: { kind: "session-local", parentAgent: "chat" } },
+        })
         const inputID = Identifier.ascending("message"),
           secondID = Identifier.ascending("message"),
           assistantID = Identifier.ascending("message")
@@ -70,6 +77,10 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
               },
             ],
           })
+        const text = {
+          id: Identifier.ascending("part"), messageID: assistantID, sessionID: session.id,
+          type: "text" as const, text: item.text ?? item.name,
+        }
         await Session.persistMessage({
           info: {
             id: assistantID,
@@ -91,6 +102,7 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
           },
           parts: item.tool
             ? [
+                text,
                 {
                   id: Identifier.ascending("part"),
                   messageID: assistantID,
@@ -108,15 +120,7 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
                   },
                 },
               ]
-            : [
-                {
-                  id: Identifier.ascending("part"),
-                  messageID: assistantID,
-                  sessionID: session.id,
-                  type: "text",
-                  text: item.name,
-                },
-              ],
+            : [text],
         })
         const message = await MessageStore.get({ sessionID: session.id, messageID: assistantID })
         const state = (completed: boolean, settled: boolean) =>
@@ -146,6 +150,15 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
           }
         }
       }
+      const expected = cases.map((item) => {
+        const status = item.managed ?? (item.expected === "succeeded" ? "completed" :
+          item.expected === "needs_reply" ? "aborted" : "error")
+        return { title: item.name, status, handoff: status === "completed" ? item.name : undefined }
+      })
+      const children = SubagentRuntime.listManagedRuns(parent.id)
+      const ids = cases.map((item) => children.find((child) => child.title === item.name)!.sessionID)
+      const waited = await SubagentRuntime.waitManagedRuns({ parentSessionID: parent.id, sessionIDs: ids, waitMs: 0 })
+      expect(waited.snapshots.map(({ title, status, handoff }) => ({ title, status, handoff }))).toEqual(expected)
     },
   })
 }, 60_000)

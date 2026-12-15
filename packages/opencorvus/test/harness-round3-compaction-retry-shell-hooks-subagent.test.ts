@@ -17,7 +17,7 @@ import { Shell } from "@/shell/shell"
 import { BashTool } from "@/tool/bash"
 import { MemoryTool } from "@/tool/memory"
 import { Identifier } from "@/id/id"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
@@ -278,7 +278,7 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
   }, 20_000)
 
   test("R3-6: SubagentRuntime preserves monotonic aborted status on late completion and restores persisted child handoffs in batched SQLite reads", async () => {
-    await using project = await memoryProject("r3-subagent-monotonic")
+    await using project = await memoryDirectory()
     let parentID = ""
     let childA = ""
     let childB = ""

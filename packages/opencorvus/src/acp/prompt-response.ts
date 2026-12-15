@@ -1,6 +1,6 @@
 import { RequestError, type PromptResponse, type StopReason } from "@agentclientprotocol/sdk"
 import type { SessionMessageResponse } from "@opencorvus-ai/sdk"
-import { buildHardErrorFromFinalMessage } from "@/agent/run-error"
+import { buildHardErrorFromFinalMessage } from "@/runtime/run-error"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
 

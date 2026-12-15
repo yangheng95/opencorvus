@@ -148,10 +148,11 @@ describe("SubagentRuntime unified seam", () => {
             },
           })
           const forkOutcome = await SubagentRuntime.awaitResult(forked)
-          expect(forkOutcome.session.id).not.toBe(parent.id)
-          expect(forkOutcome.session.parentID).toBe(parent.id)
           expect(forkOutcome.handoff).toBe("handoff for forked investigation")
           const reloadedFork = await Session.get(forkOutcome.session.id)
+          expect(reloadedFork).toMatchObject({
+            id: forkOutcome.session.id, parentID: parent.id, title: "Parent session (fork #1)",
+          })
           expect(CapabilityRules.evaluate("edit", "*", reloadedFork.permission).action).toBe("deny")
           expect(calls.map((entry) => entry.promptText)).toEqual([
             "first brief",

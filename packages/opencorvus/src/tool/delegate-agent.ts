@@ -1,6 +1,5 @@
 import { AgentProfileRegistry } from "@/agent/profile"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
-import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error"
 import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
@@ -670,9 +669,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           },
         })
       },
-      classifyFinalMessageError: ({ session, agent, finalMessage }) =>
-        buildHardErrorFromFinalMessage({ kind: session.kind, agentName: agent, finalMessage }),
-      createRunError: (kind, message) => new AgentRunError(kind, message),
     }
 
     let handle: SubagentRunHandle
