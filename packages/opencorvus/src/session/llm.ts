@@ -90,7 +90,7 @@ export namespace LLM {
     /** Persist the Session step boundary before the SDK starts its Provider request. */
     prepareStep?: PrepareStepFunction<ToolSet>
     runtimeSystemMode?: "complete"
-    /** Caller already ran PromptAssembler (`assembleRequestSystemPrompt`) so `LLM.prepare` skips re-assembly. */
+    /** The caller supplied final system blocks, including the plugin transform. */
     systemPrecomposed?: boolean
     projectMemorySource?: SystemPrompt.ProjectMemorySource
     /** Caller already resolved and policy-filtered tools (e.g. `ToolSurfaceResolver`) so `LLM.prepare` skips redundant re-filtering. */
@@ -180,6 +180,20 @@ export namespace LLM {
     return (await prepare(input)).start()
   }
 
+  /** Finish the system blocks once, before pricing this request or its compaction chunks. */
+  export async function prepareSystem(input: ComposeSystemPromptInput) {
+    const system = await assembleRequestSystemPrompt(input)
+    const header = system[0]
+    await Plugin.trigger(
+      "experimental.chat.system.transform",
+      { sessionID: input.sessionID, model: input.model },
+      { system },
+    )
+    const headerChanged = system[0] !== header
+    if (!headerChanged && system.length > 2) system.splice(1, system.length - 1, system.slice(1).join("\n"))
+    return { system, headerChanged }
+  }
+
   /** Prepare once; budget inspection and transmission consume this exact request. */
   export async function prepare(input: StreamInput): Promise<PreparedStream> {
     const streamRequest = streamRequestIdentity(input)
@@ -193,7 +207,7 @@ export namespace LLM {
       .tag("sessionID", input.sessionID)
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
-    const [language, cfg, provider, auth] = await Promise.all([
+    const [language, provider, auth] = await Promise.all([
       Provider.getLanguage(input.model, {
         config,
         requestContext: {
@@ -202,7 +216,6 @@ export namespace LLM {
           ...(input.activity ? { activity: input.activity } : {}),
         },
       }),
-      Promise.resolve(config),
       Provider.getProvider(input.model.providerID, { config }),
       Auth.get(input.model.providerID),
     ])
@@ -210,26 +223,12 @@ export namespace LLM {
     const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
     const toolKeys = Object.keys(tools)
     const activeToolCount = toolKeys.length
-    const system = input.systemPrecomposed
-      ? [...input.system]
-      : await assembleRequestSystemPrompt({
+    const { system, headerChanged } = input.systemPrecomposed
+      ? { system: input.system, headerChanged: false }
+      : await prepareSystem({
           ...input,
           capabilitySurface: input.capabilitySurface ?? { permanentToolIDs: toolKeys },
         })
-
-    const header = system[0]
-    await Plugin.trigger(
-      "experimental.chat.system.transform",
-      { sessionID: input.sessionID, model: input.model },
-      { system },
-    )
-    const systemHeaderMutatedByPlugin = system[0] !== header
-    // rejoin to maintain 2-part structure for caching if header unchanged
-    if (system.length > 2 && system[0] === header) {
-      const rest = system.slice(1)
-      system.length = 0
-      system.push(header, rest.join("\n"))
-    }
 
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
@@ -369,20 +368,15 @@ export namespace LLM {
             // offline from consecutive trace events, which keeps this hot path
             // stateless — a per-Session cache of the last fingerprint would be one
             // more thing to bound and to clean up on Session disposal.
+            const useLogicalParts = input.runtimeSystemMode === "complete" && !headerChanged
             const promptComposition = fingerprintPromptComposition({
               // `composeSystem` intentionally joins the request into the one physical
               // system string the Provider receives. Keep the pre-join logical parts
               // here as the diagnostic view, and fingerprint the final joined string
               // separately so plugins/provider modes cannot create an invisible
               // physical divergence.
-              system:
-                input.runtimeSystemMode === "complete" && !systemHeaderMutatedByPlugin
-                  ? input.system
-                  : system,
-              systemLabels:
-                input.runtimeSystemMode === "complete" && !systemHeaderMutatedByPlugin
-                  ? input.systemLabels
-                  : undefined,
+              system: useLogicalParts ? input.system : system,
+              systemLabels: useLogicalParts ? input.systemLabels : undefined,
               physicalSystemText: systemText,
               messages: requestMessages,
               toolPayloads: toolPayloadTexts(tools),
@@ -488,8 +482,8 @@ export namespace LLM {
           messages: requestMessages,
           model: ProviderLLM.wrapModel(language, input.model),
           telemetry: telemetryConfig({
-            enabled: cfg.experimental?.openTelemetry,
-            username: cfg.username,
+            enabled: config.experimental?.openTelemetry,
+            username: config.username,
             sessionID: input.sessionID,
           }),
         })

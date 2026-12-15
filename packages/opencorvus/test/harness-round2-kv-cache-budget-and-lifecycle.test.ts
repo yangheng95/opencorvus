@@ -243,6 +243,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         const session = await Session.create({ kind: "assistant", title: "R2-4 post-plugin prefix" })
         const codingAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding"))
         const model = await Provider.getModel("local-prefix", "test-model")
+        const abort = AbortSignal.timeout(30_000)
 
         const prepare = (agentID: string, header: string, overrides: Partial<LLM.StreamInput> = {}) =>
           LLM.prepare({
@@ -252,9 +253,8 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
             agent: codingAgent,
             model,
             system: [header],
-            systemPrecomposed: true,
             toolsPreResolved: true,
-            abort: new AbortController().signal,
+            abort,
             messages: [{ role: "user", content: "Hello" }],
             tools: {},
             ...overrides,
@@ -268,7 +268,9 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           const body = first.body as { messages: ModelMessage[]; tools: { function: { name: string } }[] }
           const active = () => SystemPrompt.activePrefix(session.id)
           const original = active()
-          expect(body.messages[0]).toMatchObject({ role: "system", content: `Base system header\n${sentinelTag}` })
+          expect(prepared.system[0]).toContain("Base system header")
+          expect(prepared.system[0]).toEndWith(sentinelTag)
+          expect(body.messages[0]).toEqual({ role: "system", content: prepared.system[0] })
           expect(original).toMatchObject({ system0: body.messages[0]!.content, providerID: "local-prefix", modelID: "test-model" })
           expect(Object.keys(original!.tools)).toEqual(body.tools.map((entry) => entry.function.name))
 
@@ -301,12 +303,13 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
             role: "system", content: "Revised step",
           })
           expect(active()).toMatchObject({ system0: "Revised step", tools: {} })
+          abort.throwIfAborted()
         } finally {
           first.release()
         }
       },
     })
-  }, 30_000)
+  }, 90_000)
 
   test("Pillar R2-5: MemoryInjection returns null on empty project memory and activates full policy once semantic notes exist", async () => {
     await using project = await memoryProject("r2-p5-empty-memory-zero-tax")

@@ -141,6 +141,8 @@ LLM.stream 请求 compaction_trigger，将真实返回的 native context 写入�
 
 - 压缩从最近的完整边界向前估算可原样保留的连续尾部，遇到首个超预算单元即停止。同一次压缩中，续聊和摘要使用同一模型目录条目时，已选历史的来源计价与摘要请求共用一次模型投影。同前缀请求单独投影用户锚点，候选的系统段、工具和消息整体计价后交给流式处理器。不同模型按各自的媒体与工具能力投影。
 
+- `LLM.prepareSystem` 在计价前完成系统装配与 `experimental.chat.system.transform`。普通请求的每次尝试独立准备。标有 `systemPrecomposed` 的系统段已经完成变换。同前缀压缩复用已发送并保存的首段，转录压缩把本次准备的系统段用于分块、合并与最终摘要。压缩上下文钩子和每次物理请求的参数与请求头仍分别执行。
+
 ### Final route budget authority
 
 每次真实流式请求只有一个 final resolved route/model record。它同时绑定 Provider ID、请求模型

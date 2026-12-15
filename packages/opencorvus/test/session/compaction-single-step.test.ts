@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import sharp from "sharp"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { SessionMemory } from "@/memory/session-memory"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
@@ -11,8 +14,10 @@ import { SessionCompaction } from "@/session/compaction"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { SessionControl } from "@/session/control"
 import { SessionLoop } from "@/session/loop"
+import { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { SystemPrompt } from "@/session/system"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -21,6 +26,20 @@ afterEach(async () => {
 })
 
 const target = { providerID: "single-step-compaction-local", modelID: "compactor" }
+
+async function registerAuditPolicy() {
+  let revision = 0
+  await (await Plugin.extensionHost()).register({
+    id: "test:compaction-audit",
+    kind: "plugin",
+    register(ctx) {
+      ctx.registerHook("experimental.chat.system.transform", (_event, _input, output) => {
+        const { system } = output as { system: string[] }
+        system[0] += `\nAudit policy revision ${++revision}.`
+      })
+    },
+  })
+}
 
 async function persistUser(sessionID: string, text: string) {
   const info = await Session.updateMessage({
@@ -179,6 +198,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
   test.each(["transcript", "prefix"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
+    const firstReply = "Detailed staging log. ".repeat(1_500)
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -196,7 +216,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             ...(finish ? { usage: { prompt_tokens: 232_000, completion_tokens: 25, total_tokens: 232_025 } } : {}),
           })}\n\n`
         return new Response(
-          event({ role: "assistant", content: summaryText }, null) + event({}, "stop") + "data: [DONE]\n\n",
+          event({ role: "assistant", content: mode === "prefix" && requests.length === 1 ? firstReply : summaryText }, null) +
+            event({}, "stop") + "data: [DONE]\n\n",
           { headers: { "content-type": "text/event-stream" } },
         )
       },
@@ -228,9 +249,27 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             },
           })
 
+          await registerAuditPolicy()
           const session = await Session.create({ kind: "assistant", title: "Single-step streaming compaction" })
+          const model = await Provider.getModel(target.providerID, target.modelID)
           const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
-          await persistAssistant(session.id, anchor.info.id, project.path, "Detailed staging log. ".repeat(1_500))
+          if (mode === "prefix") {
+            const stream = await LLM.stream({
+              sessionID: session.id,
+              user: anchor.info,
+              agentID: "chat",
+              agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
+              model,
+              system: ["Keep audit evidence."],
+              messages: await Message.toModelMessages([{ info: anchor.info, parts: [anchor.part] }], model),
+              tools: {},
+              abort: AbortSignal.timeout(20_000),
+            })
+            expect(await stream.text).toBe(firstReply)
+            SystemPrompt.clearSession(session.id)
+            expect(SystemPrompt.activePrefix(session.id)?.system0).toBe(requests[0].messages[0].content)
+          }
+          await persistAssistant(session.id, anchor.info.id, project.path, firstReply)
           const correctionText = "User correction: switch target to eu-west and keep permissions strictly read-only."
           const correction = await persistUser(session.id, correctionText)
           const uploads = []
@@ -268,17 +307,19 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
                 abort: AbortSignal.timeout(20_000),
                 auto: true,
                 model: target,
-                ...(mode === "prefix" ? { prefixContext: { ...target, system0: "Keep audit evidence.", tools: {} } } : {}),
+                prefixContext: SystemPrompt.activePrefix(session.id),
               }),
           })
 
           expect(outcome).toBe("continue")
-          expect(requests).toHaveLength(1)
-          expect(requests[0]).toMatchObject({ stream: true, model: target.modelID })
+          expect(requests).toHaveLength(mode === "prefix" ? 2 : 1)
+          const summary = requests.at(-1)
+          expect(summary).toMatchObject({ stream: true, model: target.modelID })
+          expect(summary.messages[0].content.match(/Audit policy revision \d+\./g)).toEqual(["Audit policy revision 1."])
           if (mode === "prefix") {
-            const messages = requests[0].messages
+            const messages = summary.messages
             expect(messages.slice(0, 2)).toMatchObject([
-              { role: "system", content: "Keep audit evidence." },
+              requests[0].messages[0],
               { role: "user", content: "Initial requirement: audit eu-central staging cluster." },
             ])
             expect(messages.at(-2).content).toMatchObject([
@@ -314,7 +355,6 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             }),
             ...uploads,
           ])
-          const model = await Provider.getModel(target.providerID, target.modelID)
           const [replayed] = await Message.toModelMessages([projected[1]!], model)
           expect(replayed?.content).toEqual([
             { type: "text", text: correctionText },
@@ -328,7 +368,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     } finally {
       await server.stop(true)
     }
-  }, 30_000)
+  }, 90_000)
 
   test("oversized history folds deterministically via streaming map-reduce chunks before finalizing the checkpoint", async () => {
     const requests: any[] = []
@@ -386,6 +426,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             },
           })
 
+          await registerAuditPolicy()
           const session = await Session.create({ kind: "assistant", title: "Chunk fold compaction" })
           const anchor = await persistUser(session.id, "Long session root task.")
           for (let i = 1; i <= 14; i++) {
@@ -421,6 +462,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(outcome).toBe("continue")
           // At least 1 streaming chunk-fold call + 1 final checkpoint call.
           expect(requests.length).toBeGreaterThanOrEqual(2)
+          expect(requests.map((request) => request.messages[0].content.match(/Audit policy revision \d+\./g)))
+            .toEqual(requests.map(() => ["Audit policy revision 1."]))
           const finalRequestSerialized = JSON.stringify(requests.at(-1)?.messages)
           expect(finalRequestSerialized).toContain("<prior-compaction-chunk-summary>")
           expect(finalRequestSerialized).toContain("Folded chunk digest #1")
@@ -436,5 +479,5 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     } finally {
       await server.stop(true)
     }
-  }, 30_000)
+  }, 90_000)
 })

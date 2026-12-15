@@ -11,7 +11,6 @@ import { Token } from "../util/token"
 import { Log } from "../util/log"
 import { SessionProcessor } from "./processor"
 import { LLM } from "./llm"
-import { assembleRequestSystemPrompt } from "./prompt-assembler"
 import { collectLLMText } from "@/llm/activity"
 import { fn } from "@/util/fn"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -712,8 +711,8 @@ export namespace SessionCompaction {
           agent: input.agent,
           abort: run.signal,
           sessionID: input.sessionID,
-          system: [...input.system],
-          systemPrecomposed: input.system.length > 0,
+          system: input.system,
+          systemPrecomposed: true,
           messages: input.messages,
           tools: {},
           model: input.model,
@@ -1541,7 +1540,7 @@ export namespace SessionCompaction {
       for (const [id, { part, result }] of projectedHead.toolResults) {
         if (part.contextPruning) prunedToolText.set(id, ToolContextPruning.textBlocks(result.output).join("\n\n"))
       }
-      const systemPrompt = await assembleRequestSystemPrompt({
+      const { system: systemPrompt } = await LLM.prepareSystem({
         agentID: agent.name,
         agent: runtimeAgent,
         model,
