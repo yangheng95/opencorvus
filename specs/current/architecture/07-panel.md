@@ -832,6 +832,10 @@ filenames receive a localized position prefix derived from the current attachmen
 list; unique names retain the original filename. Removal recomputes these labels
 from that same list. Display positions do not rename stored attachments, original
 downloads or submitted file parts, and do not claim file-picker selection order.
+When narrow composer chips need ellipses, compress shared filename prefixes
+before distinguishing text and reserve space for extensions. Keep the full
+display label in the tooltip and accessible name. Recompute shared prefixes
+from the current draft, without splitting graphemes.
 The shared attachment Dialog retains the supplied draft reference's display label
 in its heading, reading controls and download action names. Its accepted reference
 still supplies the original download filename and media identity. URL-only
@@ -2004,7 +2008,13 @@ declared bare filename. Index directories and files separately, giving
 exact references precedence. Resolve the selected pair against the project
 only on demand. The page never enumerates project directories or generates
 the cross product of the two lists. Only a matching image in the document
-requests bytes over its private resource channel by index. The parent owns
+requests bytes over its private resource channel. An exact reference or
+directory pair uses its numeric index. A template literal or concatenation
+can also name a variable within a single filename. The frame supplies the
+template index and that filename fragment. The parent validates the fragment
+and reconstructs the path from the script's fixed directory, filename
+affixes and image extension. Variable directories are outside this scope.
+The parent owns
 the project paths, reader and diagnostics. A trusted click on an original
 image link targeting a new tab can show the already loaded binding in the
 workbench image viewer. This keeps the focused document and its selection

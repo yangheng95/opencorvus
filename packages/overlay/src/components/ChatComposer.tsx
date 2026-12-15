@@ -78,7 +78,7 @@ import type { ExpertSquadMarketIndexItem, ExpertSquadMarketInstallOutcome, Exper
 import { currentUIScale } from "../utils/layout-tokens"
 import { ComposerModelSelector } from "./ComposerModelSelector"
 import { ComposerPermissionControl } from "./ComposerPermissionControl"
-import { ComposerAttachmentPreview } from "./ComposerAttachmentPreview"
+import { ComposerAttachmentName, ComposerAttachmentPreview } from "./ComposerAttachmentPreview"
 import { FloatingStatusHud } from "./FloatingStatusHud"
 import { QueueDock } from "./QueueDock"
 import {
@@ -1842,11 +1842,11 @@ export function ChatComposer(props: ChatComposerProps) {
                           <Icon name="folder-open" size="medium" />
                         </span>
                       </Show>
-                      <span class="chat-attachment-name">{attachmentDisplayLabel(att, index())}</span>
+                      <ComposerAttachmentName displayLabel={attachmentDisplayLabel(att, index())} siblings={attachments()} />
                     </>
                   }
                 >
-                  <ComposerAttachmentPreview attachment={att} displayLabel={attachmentDisplayLabel(att, index())} />
+                  <ComposerAttachmentPreview attachment={att} displayLabel={attachmentDisplayLabel(att, index())} siblings={attachments()} />
                 </Show>
                 <Button
                   variant="ghost"

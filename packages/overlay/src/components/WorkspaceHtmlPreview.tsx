@@ -11,6 +11,7 @@ import {
   type ProjectMarkup,
 } from "../services/project-html"
 import { formatErrorDetails } from "../utils/error-details"
+import type { ScriptImageKey } from "../utils/project-modules"
 import { localeTag, t } from "../utils/i18n"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -32,9 +33,9 @@ export function WorkspaceHtmlPreview(props: {
   let displayed: ProjectMarkup | undefined
   let revision = 0
   let channel: MessagePort | undefined
-  let requestImage: ((index: number) => void) | undefined
+  let requestImage: ((index: ScriptImageKey) => void) | undefined
   let reportMissing: (() => void) | undefined
-  const requested = new Map<number, { value: string; error?: ProjectAssetError } | undefined>()
+  const requested = new Map<ScriptImageKey, { value: string; error?: ProjectAssetError } | undefined>()
 
   function replaceDocument(page?: ProjectMarkup) {
     channel?.close()
@@ -77,11 +78,11 @@ export function WorkspaceHtmlPreview(props: {
         port.close()
         channel = undefined
         requested.clear()
-      } else if (Number.isSafeInteger(data?.release)) {
+      } else if (requested.has(data?.release)) {
         const entry = requested.get(data.release)
         requested.delete(data.release)
         if (entry?.error) reportMissing?.()
-      } else if (Number.isSafeInteger(data?.preview)) {
+      } else if (requested.has(data?.preview)) {
         const source = selectedFileTarget()
         const image = requested.get(data.preview)
         const file = displayed?.images?.resolve(data.preview)
@@ -89,7 +90,7 @@ export function WorkspaceHtmlPreview(props: {
             !isApiAuthorityCurrent(props.authority) || source?.directory !== owner?.directory || source?.path !== owner?.path) return
         const filename = file.path.split("/").at(-1)!
         openImagePreview({ src: image.value, alt: filename, filename, returnFocusTarget: () => channel === port ? frame ?? null : null })
-      } else if (Number.isSafeInteger(data) && !requested.has(data) && displayed?.images?.resolve(data)) {
+      } else if (!requested.has(data) && displayed?.images?.resolve(data)) {
         requested.set(data, undefined)
         requestImage?.(data)
       }

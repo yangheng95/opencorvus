@@ -31,6 +31,18 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared
   expect(images!.resolve(4)).toEqual({ path: "gallery/second/图 标.svg", fragment: "#%E8%A5%BF" })
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("runtime image stems stay in the declared directory in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: "const picture = item => `./assets/${item.id}.jpg`" },
+    { sourceType: "module", source: "export const icon = id => '../icons/稿-' + id + '.SVG?v=3#东'" },
+    { sourceType: "script", source: "const misc = [`assets/${item.id}.jpg`, `../${folder}/a.png`, `../../${id}.jpg`, `https://example.org/${id}.png`, `css/${id}.css`]" },
+  ], { directory, path: "gallery/index.html" })
+  expect(images!.templates).toEqual([["../icons/稿-", ".SVG?v=3#东"], ["assets/", ".jpg"]])
+  expect(images!.resolve("0:复核%20A")).toEqual({ path: "icons/稿-复核 A.SVG", fragment: "#%E4%B8%9C" })
+  expect(images!.resolve("1:01")).toEqual({ path: "gallery/assets/01.jpg", fragment: "" })
+  expect(images!.resolve("1:part.2")).toEqual({ path: "gallery/assets/part.2.jpg", fragment: "" })
+})
+
 function dependencies(source: string) {
   return parse(source)[0].map(item => item.specifier)
 }

@@ -1,12 +1,30 @@
-import { projectWebResource } from "./server-path"
+import { decodeMarkdownFilePath, projectWebResource } from "./server-path"
 import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 export type ModuleEntry = { src: string } | { source: string }
 export type ProjectScript = { source: string; sourceType: "script" | "module" }
+export type ScriptImageKey = number | string
 export type ScriptImages = {
   names: string[]
   directories: string[]
-  resolve: (index: number) => ReturnType<typeof projectWebResource>
+  templates: [string, string][]
+  resolve: (index: ScriptImageKey) => ReturnType<typeof projectWebResource>
+}
+
+// A template can supply only part of the final filename. Its directory,
+// extension and URL suffix belong to the script, never to the selection.
+function templateImage(index: string, templates: [string, string][], document: { directory: string; path: string }) {
+  const match = /^(0|[1-9]\d*):([^/\\?#:]+)$/.exec(index)
+  const template = match && templates[Number(match[1])]
+  if (!template) return
+  try {
+    const segment = decodeMarkdownFilePath(match[2]!)
+    if (!segment.trim() || segment === "." || segment === ".." || /[\\/:\u0000-\u001f]/.test(segment)) return
+    const file = projectWebResource(template[0] + match[2] + template[1], document)
+    if (file && IMAGE_EXTENSIONS.has(normalizedExtension(file.path))) return file
+  } catch {
+    // Invalid URL escapes or an out-of-project selection cannot be bound.
+  }
 }
 
 /** An image assigned through the DOM resolves from the page, even in an
@@ -14,8 +32,25 @@ export type ScriptImages = {
 export async function projectScriptImages(scripts: ProjectScript[], document: { directory: string; path: string }): Promise<ScriptImages | undefined> {
   const entries = new Map<string, { path: string; fragment: string }>()
   const folders = new Set<string>()
+  const patterns = new Map<string, [string, string]>()
   if (!scripts.length) return
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
+  function collectTemplate(start: unknown, end: unknown) {
+    if (typeof start !== "string" || typeof end !== "string") return
+    const prefix = start.trimStart().replace(/^(?:\.\/)+/, "")
+    const suffix = end.trimEnd()
+    const tail = suffix.split(/[?#]/, 1)[0]!
+    const dot = tail.lastIndexOf(".")
+    if (dot < 0 || !IMAGE_EXTENSIONS.has(tail.slice(dot + 1).toLowerCase()) ||
+        /[?#]/.test(prefix) || /[\\/]/.test(tail)) return
+    try {
+      if (!projectWebResource(prefix + suffix, document)) return
+      const template: [string, string] = [prefix, suffix]
+      patterns.set(JSON.stringify(template), template)
+    } catch {
+      // A template can also describe a URL outside this project.
+    }
+  }
   function collect(value: unknown) {
     if (typeof value !== "string") return
     const name = value.trim().replace(/^(?:\.\/)+/, "")
@@ -36,22 +71,33 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
     try {
       simple(parse(source, { ecmaVersion: "latest", sourceType }), {
         Literal(node) { collect(node.value) },
-        TemplateLiteral(node) { if (!node.expressions.length) collect(node.quasis[0]!.value.cooked) },
+        TemplateLiteral(node) {
+          if (!node.expressions.length) collect(node.quasis[0]!.value.cooked)
+          if (node.expressions.length === 1) collectTemplate(node.quasis[0]!.value.cooked, node.quasis[1]!.value.cooked)
+        },
+        BinaryExpression(node) {
+          if (node.operator === "+" && node.right.type === "Literal" &&
+              node.left.type === "BinaryExpression" && node.left.operator === "+" && node.left.left.type === "Literal") {
+            collectTemplate(node.left.left.value, node.right.value)
+          }
+        },
       })
     } catch (cause) {
       // Leave script syntax and execution to the browser.
       if (!(cause instanceof SyntaxError || cause instanceof RangeError)) throw cause
     }
   }
-  if (!entries.size) return
+  if (!entries.size && !patterns.size) return
   const names = [...entries.keys()].sort()
   const directories = [...folders].sort()
+  const templates = [...patterns.keys()].sort().map(key => patterns.get(key)!)
   // Row zero is an exact reference. Other rows pair a declared directory
   // with one bare filename. Never expand the directory × filename product.
   return {
-    names, directories,
+    names, directories, templates,
     resolve(index) {
-      if (!Number.isSafeInteger(index) || index < 0) return
+      if (typeof index === "string") return templateImage(index, templates, document)
+      if (!names.length || !Number.isSafeInteger(index) || index < 0) return
       const name = names[index % names.length]!
       if (index < names.length) return entries.get(name)
       const directory = directories[Math.floor(index / names.length) - 1]

@@ -89,6 +89,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
       const { port1, port2 } = new MessageChannel()
       const files = ${JSON.stringify(images?.names ?? []).replaceAll("<", "\\u003c")}
       const directories = ${JSON.stringify(images?.directories ?? []).replaceAll("<", "\\u003c")}
+      const templates = ${JSON.stringify(images?.templates ?? []).replaceAll("<", "\\u003c")}
       const indices = new Map(files.map((name, i) => [name, i]))
       const rows = new Map(directories.map((name, i) => [name, i + 1]))
       function imageIndex(src) {
@@ -100,6 +101,11 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         const row = rows.get(name.slice(0, end))
         const file = indices.get(name.slice(end))
         if (row && file !== undefined) return row * files.length + file
+        for (const [index, [prefix, suffix]] of templates.entries()) {
+          if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue
+          const token = name.slice(prefix.length, -suffix.length)
+          if (token && !/[\\\\/?#:]/.test(token)) return index + ":" + token
+        }
       }
       const bindings = new WeakMap()
       const values = new Map()
@@ -133,7 +139,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         else img.setAttribute("src", value)
       }
       let observer
-      if (files.length) {
+      if (files.length || templates.length) {
         // A sandbox cannot open a new tab. Offer the same loaded original
         // to the workbench without accepting addresses supplied by the frame.
         document.addEventListener("click", event => {
