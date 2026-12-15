@@ -15,7 +15,10 @@ import {
   removeSubagentWorktree,
 } from "@/session/subagent-worktree"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { DelegateAgentTool } from "@/tool/delegate-agent"
+import { Tool } from "@/tool/tool"
 import { hostGit } from "@/util/git"
+import { conversationAuthority } from "../fixture/conversation-authority"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -35,7 +38,7 @@ async function createOwners(wt: Awaited<ReturnType<typeof createSubagentWorktree
       worktreeBaselineDigests: wt.baselineDigests, worktreeParentBaselineDigests: wt.parentBaselineDigests,
     } },
   })
-  return { parentSessionID: parent.id, sessionID: child.id }
+  return { parentSessionID: parent.id, sessionID: child.id, signal: new AbortController().signal }
 }
 
 test("committed renames keep both literal paths across inspection, retained apply and subsequent edits", async () => {
@@ -147,31 +150,44 @@ test("P1-2: subagent worktree syncs parent edits and protects a mixed batch unti
   } })
 }, 120_000)
 
-test("queued apply detects a parent writer that creates the destination before handing over its lock", async () => {
+test.each(["conflict", "cancel"])("queued apply preserves both drafts on %s before lock handoff", async (scenario) => {
   await using project = await memoryProject("worktree-apply-lock")
   await Instance.provide({ directory: project.path, fn: async () => {
+    const file = "draft.txt"
+    const target = path.join(project.path, file)
+    if (scenario === "cancel") await fs.writeFile(target, "Owner draft")
     const wt = await createSubagentWorktree(project.path)
     try {
       const owner = await createOwners(wt)
-      const file = "draft.txt"
-      const target = path.join(project.path, file)
+      const delegate = await DelegateAgentTool.init()
+      const executionAuthority = await conversationAuthority(owner.parentSessionID)
+      const controller = new AbortController()
       await fs.writeFile(path.join(wt.worktreeDir, file), "Child draft")
       const { outcome } = await FileTime.withLock(target, async () => {
         const key = FileTime.revisionKey(target)
         const { locks } = FileTime.state()
         const held = locks.get(key)
-        const outcome = applyManagedSubagent({ ...owner, cleanup: false })
+        let settled = false
+        const outcome = delegate.execute({ action: "apply", session_id: owner.sessionID, cleanup: false }, {
+          sessionID: owner.parentSessionID, messageID: Identifier.ascending("message"), agent: "coding",
+          abort: controller.signal, messages: [], executionAuthority,
+          executionSurface: Tool.executionSurface(["delegate_agent"], []), metadata() {},
+        }).then((result) => JSON.parse(result.output), (error) => error).finally(() => { settled = true })
         const deadline = AbortSignal.timeout(45_000)
         while (locks.get(key) === held) {
+          if (settled) throw new Error("Apply settled before reaching the file lock", { cause: await outcome })
           deadline.throwIfAborted()
           await Bun.sleep(10)
         }
-        await fs.writeFile(target, "Owner draft")
+        if (scenario === "cancel") controller.abort(new DOMException("Stopped while queued", "AbortError"))
+        else await fs.writeFile(target, "Owner draft")
         return { outcome }
       })
       const receipt = await outcome
       expect({ receipt, parent: await fs.readFile(target, "utf8") }).toMatchObject({
-        receipt: { kind: "apply_conflict", conflicts: [{ path: file }] },
+        receipt: scenario === "cancel"
+          ? { name: "AbortError", message: "Stopped while queued" }
+          : { kind: "apply_conflict", conflicts: [{ path: file }] },
         parent: "Owner draft",
       })
       expect(await fs.readFile(path.join(wt.worktreeDir, file), "utf8")).toBe("Child draft")

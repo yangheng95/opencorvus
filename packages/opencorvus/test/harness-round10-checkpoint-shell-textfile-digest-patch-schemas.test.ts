@@ -389,7 +389,7 @@ describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Stream
         await fs.writeFile(manifest, "{")
         await fs.writeFile(path.join(wt.worktreeDir, "deliver.txt"), "saved")
         const result = await applyManagedSubagent({
-          parentSessionID: parent.id, sessionID: child.id, messageID: msg.id, cleanup: false,
+          parentSessionID: parent.id, sessionID: child.id, messageID: msg.id, cleanup: false, signal: new AbortController().signal,
         })
         expect(result).toMatchObject({
           applied: true, applied_files: ["deliver.txt"], worktree_path: wt.worktreeDir,

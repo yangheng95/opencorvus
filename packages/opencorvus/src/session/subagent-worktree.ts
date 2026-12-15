@@ -782,10 +782,12 @@ export async function discardManagedSubagent(input: {
 export async function applyManagedSubagent(input: {
   readonly parentSessionID: string
   readonly sessionID: string
+  readonly signal: AbortSignal
   readonly messageID?: string
   readonly cleanup?: boolean
   readonly sandboxPolicy?: z.input<typeof Sandbox.SandboxPolicySchema>
 }): Promise<SubagentApplyReceipt> {
+  input.signal.throwIfAborted()
   const { child, delegation } = await assertOwnedChildSession(input.parentSessionID, input.sessionID)
   const activeRun = SubagentRuntime.getManagedRun(input.parentSessionID, input.sessionID)
   if (activeRun?.status === "running") {
@@ -867,6 +869,7 @@ export async function applyManagedSubagent(input: {
   const conflicts = await FileTime.withLocks(
     ops.map((op) => op.targetAbs),
     async () => {
+      input.signal.throwIfAborted()
       // The writer ahead of us can change a clean path while we wait for its lock.
       const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
@@ -884,6 +887,8 @@ export async function applyManagedSubagent(input: {
               : "File was concurrently created or modified in parent workspace after subagent spawn",
         })
       }
+      // Finish the entire batch and its checkpoint once publication starts.
+      input.signal.throwIfAborted()
       if (detectedConflicts.length > 0) {
         return detectedConflicts
       }

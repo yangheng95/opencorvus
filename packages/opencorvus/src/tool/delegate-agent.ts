@@ -531,6 +531,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         parentSessionID: parent.id,
         sessionID: targetID,
         messageID: ctx.messageID,
+        signal: ctx.abort,
         cleanup: input.cleanup,
         sandboxPolicy,
       })
