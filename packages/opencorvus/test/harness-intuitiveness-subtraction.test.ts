@@ -24,6 +24,7 @@ import { Instance } from "@/project/instance"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
+import { createSubagentWorktree, removeSubagentWorktree } from "@/session/subagent-worktree"
 import { Message } from "@/session/message"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
@@ -210,6 +211,39 @@ describe("Harness Intuitiveness, Subtraction & Full-Loop Contracts", () => {
       },
     })
   }, 30_000)
+
+  test("a fork requested from a sibling worktree inherits the source directory's observed bytes", async () => {
+    await using project = await memoryProject("fork-observed-worktree")
+    const { worktreeDir } = await createSubagentWorktree(project.path)
+    const filePath = path.join(worktreeDir, "read.txt")
+    try {
+      const source = await Instance.provide({ directory: worktreeDir, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Source" })
+        const message = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID: session.id, role: "user", author: "user",
+          agent: "coding", model: { providerID: "test", modelID: "copy" }, time: { created: 1 },
+        })
+        await fs.writeFile(filePath, "observed")
+        const reader = await ReadTool.init()
+        await reader.execute({ filePath }, await makeToolCtx(session.id, ["read"], message.id))
+        return { sessionID: session.id, throughMessageID: message.id }
+      } })
+      const [bounded, full] = await Instance.provide({ directory: project.path, fn: async () => [
+        await Session.fork(source),
+        await Session.fork({ sessionID: source.sessionID }),
+      ] as const })
+      await Instance.provide({ directory: worktreeDir, fn: async () => {
+        const writer = await WriteTool.init()
+        await writer.execute({ filePath, content: "updated" }, await makeToolCtx(bounded.id, ["write"]))
+        expect(await fs.readFile(filePath, "utf8")).toBe("updated")
+        await expect(writer.execute({ filePath, content: "conflict" }, await makeToolCtx(full.id, ["write"])))
+          .rejects.toMatchObject({ name: "FileWriteConflictError" })
+      } })
+    } finally {
+      await Instance.disposeAll()
+      await removeSubagentWorktree(project.path, worktreeDir)
+    }
+  }, 120_000)
 
   test("file reads follow the exact message boundary across consecutive session forks", async () => {
     await using project = await memoryProject("fork-observed-message")

@@ -42,24 +42,23 @@ export namespace FileTime {
     }
   }
 
-  /** Capture at the same point as the message snapshot, before asynchronous fork preparation. */
-  export function forkSnapshot(sessionID: string) {
-    return Array.from(state().read.get(sessionID)?.entries() ?? [])
-  }
-
-  export function inherit(input: {
-    sessionID: string
-    observations: ReturnType<typeof forkSnapshot>
-    messageIDs: ReadonlyMap<string, string>
-    full: boolean
-  }) {
-    const files = new LruCache<string, Observation>(MAX_FILES_PER_SESSION)
-    for (const [key, observed] of input.observations) {
-      const messageID = observed.messageID && input.messageIDs.get(observed.messageID)
-      if (!input.full && !messageID) continue
-      files.set(key, { revision: observed.revision, messageID })
+  /** Capture at the message boundary. A fork can be requested from a different worktree. */
+  export function prepareFork(source: { id: string; directory: string }) {
+    const directory = Filesystem.resolve(source.directory)
+    const owner = state.peek(directory)
+    const observed = owner?.read.get(source.id)
+    if (!owner || !observed) return
+    const observations = Array.from(observed.entries())
+    return (input: { sessionID: string; messageIDs: ReadonlyMap<string, string>; full: boolean }) => {
+      if (state.peek(directory) !== owner) return
+      const files = new LruCache<string, Observation>(MAX_FILES_PER_SESSION)
+      for (const [key, entry] of observations) {
+        const messageID = entry.messageID && input.messageIDs.get(entry.messageID)
+        if (!input.full && !messageID) continue
+        files.set(key, { revision: entry.revision, messageID })
+      }
+      if (files.size) owner.read.set(input.sessionID, files)
     }
-    if (files.size) state().read.set(input.sessionID, files)
   }
 
   export function forget(sessionID: string, file: string) {

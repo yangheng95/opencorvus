@@ -1,6 +1,28 @@
 import { expect, test } from "bun:test"
 import { State } from "@/project/state"
 
+test("keyed inspection follows each directory's active state across disposal and reopening", async () => {
+  const first = `state-inspect-${Date.now()}-${Math.random()}`
+  const second = first + "-other"
+  let directory = first
+  let generation = 0
+  const state = State.create(() => directory, () => ({ directory, generation: ++generation }), undefined, "inspect")
+  try {
+    const original = state()
+    directory = second
+    const other = state()
+    expect(state.peek(first)).toBe(original)
+    await State.dispose(first)
+    directory = first
+    const reopened = state()
+    expect(reopened).toEqual({ directory: first, generation: 3 })
+    expect(state.peek(first)).toBe(reopened)
+    expect(state.peek(second)).toBe(other)
+  } finally {
+    await state.resetAll()
+  }
+})
+
 test("project state disposal unwinds dependencies once when a disposer resets an earlier dependency", async () => {
   const key = `state-disposal-reentrant-${Date.now()}-${Math.random()}`
   let dependencyDisposals = 0

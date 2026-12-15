@@ -5,6 +5,7 @@ export namespace State {
   export type Accessor<S> = (() => S) & {
     reset(): Promise<void>
     resetAll(): Promise<void>
+    peek(key: string): S | undefined
     inspectAll(): ReadonlyArray<Readonly<{ key: string; state: S }>>
   }
 
@@ -189,6 +190,12 @@ export namespace State {
       } finally {
         if (initDisposals.get(init) === operation) initDisposals.delete(init)
       }
+    }
+    // Look up a live owner without initializing a directory or joining its disposal.
+    fn.peek = (key) => {
+      const entry = recordsByKey.get(key)?.get(init)
+      if (!entry || entry.disposal || keyDisposals.has(key) || initDisposals.has(init)) return
+      return entry.state as S
     }
     fn.inspectAll = () => {
       const snapshot: Array<Readonly<{ key: string; state: S }>> = []

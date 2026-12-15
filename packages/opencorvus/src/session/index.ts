@@ -554,7 +554,7 @@ export namespace Session {
         return {
           messages: SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, messages),
           tools,
-          observations: FileTime.forkSnapshot(original.id),
+          inheritFileObservations: FileTime.prepareFork(original),
         }
       })
       let msgs = snapshot.messages
@@ -996,9 +996,8 @@ export namespace Session {
           return session
         })
         if (Project.samePath(forkedSession.directory, original.directory)) {
-          FileTime.inherit({
+          snapshot.inheritFileObservations?.({
             sessionID: forkedSession.id,
-            observations: snapshot.observations,
             messageIDs: idMap,
             full: !side && boundaryMode === "full",
           })
