@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import {
@@ -8,15 +8,22 @@ import {
   readTaskArtifactCatalog,
   searchTaskArtifacts,
 } from "../../src/artifact-catalog"
-import { projectDeclaredTurnOutputs, resolveCompletionArtifactEntries } from "../../src/conversation/turn-artifacts"
+import {
+  projectDeclaredTurnOutputs,
+  projectMissionTurnArtifacts,
+  resolveCompletionArtifactEntries,
+} from "../../src/conversation/turn-artifacts"
+import type { ConversationView } from "../../src/conversation/view"
 import { recordEngineArtifact } from "../../src/engine/artifact"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
 import { recordDesignResourceManifest } from "../../src/frontend-design/design-resource-manifest"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
+import { ProtocolStore } from "../../src/protocol/store"
 import { Session } from "../../src/session"
 import { Database } from "../../src/storage/db"
+import { EngineService } from "../../src/task-api"
 import { createTaskArtifactStoreExecution } from "../../src/task-artifact/store"
 import { createToolExecutionSurface } from "../../src/tool/execution-surface"
 import type { TaskToolExecutionScope } from "../../src/tool/task-tool-execution-scope"
@@ -173,7 +180,7 @@ describe("Conversation Agent-declared output projection", () => {
         expect(refreshed.entries).toHaveLength(31)
       },
     })
-  })
+  }, 120_000)
 
   test("projects ordered resources and whole snapshots from the same verified publication", async () => {
     await using project = await memoryProject()
@@ -413,4 +420,256 @@ describe("Conversation Agent-declared output projection", () => {
       `Task ${task.taskID} selected Engine Artifact ${locator.artifact_id} is not a valid current transport envelope`,
     )
   })
+
+  test(
+    "deduplicates Mission turn-artifact catalog hydration across repeated settlements of the same child Task",
+    async () => {
+      await using project = await memoryProject()
+      const settledTask = await taskFixture(project.path)
+      const stoppedTask = await taskFixture(project.path)
+      const firstBatch = await publishResourceBatch(settledTask.scope, "wave-1", 2)
+      const secondBatch = await publishResourceBatch(settledTask.scope, "wave-2", 2)
+
+      const summary = await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const missionSession = await Session.create({ kind: "root", title: "Mission turn deliverable projection" })
+          const reportArtifactID = recordEngineArtifact({
+            taskID: settledTask.taskID,
+            kind: "expert_output",
+            label: "Consolidated Track A report",
+            payload: {
+              artifact_type: "base/development-report",
+              schema_version: 1,
+              producer: secondBatch.manifest.producer,
+              payload: {
+                changed_paths: secondBatch.artifacts.map((resource) => resource.path),
+                implemented_behavior: "Published multi-snapshot Track A deliverables.",
+              },
+              resources: secondBatch.artifacts,
+              observed_artifact_locators: [],
+              source_artifact_locators: [],
+            },
+          })
+          const reportLocator = exactEngineArtifactLocator({
+            taskID: settledTask.taskID,
+            artifactID: reportArtifactID,
+          })
+
+          const appendSettlementWake = async (input: {
+            taskID: string
+            type: "task.settled" | "task.stop.settled"
+            invocationID: string
+            reason?: string
+          }) => {
+            const settlement =
+              input.type === "task.stop.settled"
+                ? await (async () => {
+                    const reason = input.reason ?? "Task stopped"
+                    const stopRequest = await ProtocolStore.appendEvent({
+                      kind: "event",
+                      type: "task.stop.requested",
+                      aggregate: "task",
+                      aggregate_id: input.taskID,
+                      source: "task.cancel",
+                      correlation_id: `corr-${input.invocationID}`,
+                      payload: {
+                        stopped_through_epoch: 1,
+                        stopped_through_sequence: 0,
+                        actor: "user",
+                        surface: "api",
+                        reason,
+                        summary: "Task stopped",
+                      },
+                    })
+                    return ProtocolStore.appendEvent({
+                      kind: "event",
+                      type: "task.stop.settled",
+                      aggregate: "task",
+                      aggregate_id: input.taskID,
+                      source: "task.cancel",
+                      causation_id: stopRequest.id,
+                      correlation_id: `corr-${input.invocationID}`,
+                      payload: {
+                        stopped_through_epoch: 1,
+                        stopped_through_sequence: 0,
+                        reason,
+                        summary: "Task stopped",
+                      },
+                    })
+                  })()
+                : await ProtocolStore.appendEvent({
+                    kind: "event",
+                    type: "task.settled",
+                    aggregate: "task",
+                    aggregate_id: input.taskID,
+                    source: "engine.task-scheduler",
+                    payload: {},
+                  })
+            const delivery = await ProtocolStore.appendEvent({
+              kind: "command",
+              type: "scheduler.message",
+              aggregate: "session",
+              aggregate_id: missionSession.id,
+              task_id: input.taskID,
+              source: `task:${input.taskID}`,
+              target: `session:${missionSession.id}`,
+              causation_id: settlement.id,
+              payload: {
+                protocol: "scheduler-message-v4",
+                invocation_id: input.invocationID,
+                message_kind: "notification",
+                thread_id: `thread-${input.taskID}`,
+                source_settlement_event_id: settlement.id,
+                source_body_sha256: "d".repeat(64),
+                subject: `Settlement ${input.invocationID}`,
+              },
+            })
+            return delivery.id
+          }
+
+          const firstWakeEventID = await appendSettlementWake({
+            taskID: settledTask.taskID,
+            type: "task.settled",
+            invocationID: "settle-initial",
+          })
+          const secondWakeEventID = await appendSettlementWake({
+            taskID: settledTask.taskID,
+            type: "task.settled",
+            invocationID: "settle-resumed",
+          })
+          const stoppedWakeEventID = await appendSettlementWake({
+            taskID: stoppedTask.taskID,
+            type: "task.stop.settled",
+            invocationID: "stop-exploratory",
+            reason: "Operator stopped exploratory branch",
+          })
+
+          const user1 = Identifier.ascending("message")
+          const assistant1 = Identifier.ascending("message")
+          const user2 = Identifier.ascending("message")
+          const assistant2Interim = Identifier.ascending("message")
+          const assistant2Final = Identifier.ascending("message")
+          const user3 = Identifier.ascending("message")
+          const assistant3 = Identifier.ascending("message")
+
+          const makeWakeUser = (id: string, eventID: string, time: number) => ({
+            info: {
+              id,
+              sessionID: missionSession.id,
+              role: "user",
+              time: { created: time },
+              extra: {
+                wake_reason: {
+                  source: "scheduler.message",
+                  messageKind: "notification",
+                  eventID,
+                },
+              },
+            },
+            parts: [{ id: Identifier.ascending("part"), messageID: id, sessionID: missionSession.id, type: "text", text: "settled" }],
+          })
+          const makeVisibleAssistant = (id: string, parentID: string, text: string, time: number) => ({
+            info: {
+              id,
+              sessionID: missionSession.id,
+              parentID,
+              role: "assistant",
+              time: { created: time, completed: time + 1 },
+            },
+            parts: [{ id: Identifier.ascending("part"), messageID: id, sessionID: missionSession.id, type: "text", text }],
+          })
+
+          const transcript = [
+            makeWakeUser(user1, firstWakeEventID, 1_000),
+            makeVisibleAssistant(assistant1, user1, "Reviewed initial settlement", 1_010),
+            makeWakeUser(user2, secondWakeEventID, 2_000),
+            makeVisibleAssistant(assistant2Interim, user2, "Inspecting resumed settlement", 2_010),
+            makeVisibleAssistant(assistant2Final, user2, "Accepted resumed settlement", 2_020),
+            makeWakeUser(user3, stoppedWakeEventID, 3_000),
+            makeVisibleAssistant(assistant3, user3, "Acknowledged stopped task", 3_010),
+          ]
+
+          const view: ConversationView = {
+            topLevelSessionIDs: [missionSession.id],
+            sessions: [],
+            messages: transcript.map((entry, index) => ({
+              messageID: entry.info.id,
+              inputMessageID: entry.info.role === "assistant" ? (entry as any).info.parentID : entry.info.id,
+              orderKey: `s:${String(index).padStart(4, "0")}`,
+              sessionID: missionSession.id,
+              sessionAgentID: "mission",
+              agentID: entry.info.role === "assistant" ? "mission" : "user",
+              stage: "main",
+              time: entry.info.time.created,
+              placement: "top_level",
+            })),
+          }
+
+          const catalogSpy = spyOn(EngineService, "readArtifactCatalog")
+          try {
+            const projected = await projectMissionTurnArtifacts({ transcript, view })
+            return {
+              projected,
+              readCatalogCallCount: catalogSpy.mock.calls.length,
+              readCatalogArgs: catalogSpy.mock.calls.map((args) => args[0]),
+              expectedMessagePairs: [
+                { userMessageID: user1, messageID: assistant1 },
+                { userMessageID: user2, messageID: assistant2Final },
+                { userMessageID: user3, messageID: assistant3 },
+              ],
+              reportLocator,
+            }
+          } finally {
+            catalogSpy.mockRestore()
+          }
+        },
+      })
+
+      expect(summary.readCatalogCallCount).toBe(1)
+      expect(summary.readCatalogArgs).toEqual([settledTask.taskID])
+      expect(
+        summary.projected.map((item) => ({
+          userMessageID: item.userMessageID,
+          messageID: item.messageID,
+          task: item.task,
+          catalogComplete: item.catalogComplete,
+        })),
+      ).toEqual([
+        {
+          ...summary.expectedMessagePairs[0]!,
+          task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled" },
+          catalogComplete: true,
+        },
+        {
+          ...summary.expectedMessagePairs[1]!,
+          task: { id: settledTask.taskID, title: "Project Agent outputs", status: "settled" },
+          catalogComplete: true,
+        },
+        {
+          ...summary.expectedMessagePairs[2]!,
+          task: {
+            id: stoppedTask.taskID,
+            title: "Project Agent outputs",
+            status: "stopped",
+            reason: "Operator stopped exploratory branch",
+          },
+          catalogComplete: true,
+        },
+      ])
+
+      const expectedSnapshotLocators = [
+        { source: "task_artifact_snapshot" as const, snapshot: firstBatch.snapshot },
+        { source: "task_artifact_snapshot" as const, snapshot: secondBatch.snapshot },
+      ]
+      expect(summary.projected[0]!.declaredOutputs).toEqual(summary.projected[1]!.declaredOutputs)
+      expect(summary.projected[0]!.entries).toEqual(summary.projected[1]!.entries)
+      expect(summary.projected[0]!.declaredOutputs.map((output) => output.declarationLocator)).toEqual(
+        expect.arrayContaining([...expectedSnapshotLocators, summary.reportLocator]),
+      )
+      expect(summary.projected[2]!.declaredOutputs).toEqual([])
+      expect(summary.projected[2]!.entries).toEqual([])
+    },
+    120_000,
+  )
 })

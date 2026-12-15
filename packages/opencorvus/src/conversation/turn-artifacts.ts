@@ -155,21 +155,25 @@ function isUserVisibleDeliverableEntry(entry: ArtifactCatalogEntry): boolean {
   return entry.source === "engine_artifact" && engineArtifactUsesTransportEnvelope(entry.kind as EngineArtifactKind)
 }
 
-async function missionTaskDelivery(wake: MissionChildTaskResultWake) {
-  if (wake.taskStatus === "stopped") {
-    return {
-      wake,
-      declaredOutputs: [] as DeclaredTurnOutput[],
-      entries: [] as ArtifactCatalogEntry[],
-      catalogComplete: true,
-      providerErrors: [] as Array<{ source: "engine_artifact" | "task_artifact"; message: string }>,
-    }
-  }
-  const catalog = await EngineService.readArtifactCatalog(wake.taskID)
+type MissionSettledTaskDeliverables = {
+  declaredOutputs: DeclaredTurnOutput[]
+  entries: ArtifactCatalogEntry[]
+  catalogComplete: boolean
+  providerErrors: Array<{ source: "engine_artifact" | "task_artifact"; message: string }>
+}
+
+const STOPPED_MISSION_TASK_DELIVERABLES: MissionSettledTaskDeliverables = {
+  declaredOutputs: [],
+  entries: [],
+  catalogComplete: true,
+  providerErrors: [],
+}
+
+async function readMissionSettledTaskDeliverables(taskID: string): Promise<MissionSettledTaskDeliverables> {
+  const catalog = await EngineService.readArtifactCatalog(taskID)
   const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
   const locators = entries.map((entry) => entry.locator)
   return {
-    wake,
     declaredOutputs: projectDeclaredTurnOutputs({ catalog, locators }),
     entries,
     catalogComplete: catalog.catalogComplete,
@@ -198,25 +202,30 @@ export function resolveCompletionArtifactEntries(
   })
 }
 
-function finalVisibleAssistantMessageID(
+function buildFinalVisibleAssistantMessageIndex(
   transcript: readonly any[],
   view: ConversationView,
-  userMessageID: string,
-): string | undefined {
+): Map<string, string> {
   const transcriptByID = new Map(transcript.map((message) => [String(message?.info?.id || ""), message]))
-  return view.messages
-    .filter((message) => {
-      const transcriptMessage = transcriptByID.get(message.messageID)
-      return (
-        transcriptMessage?.info?.role === "assistant" &&
-        transcriptMessage.info.parentID === userMessageID &&
-        conversationMessageHasDisplay(transcriptMessage)
-      )
-    })
-    .at(-1)?.messageID
+  const byUserMessageID = new Map<string, string>()
+  for (const message of view.messages) {
+    const transcriptMessage = transcriptByID.get(message.messageID)
+    const parentID = exactString(transcriptMessage?.info?.parentID)
+    if (
+      transcriptMessage?.info?.role === "assistant" &&
+      parentID &&
+      conversationMessageHasDisplay(transcriptMessage)
+    ) {
+      byUserMessageID.set(parentID, message.messageID)
+    }
+  }
+  return byUserMessageID
 }
 
-function missionChildResultWake(message: any): MissionChildTaskResultWake | undefined {
+function missionChildResultWake(
+  message: any,
+  taskTitleByID: Map<string, string>,
+): MissionChildTaskResultWake | undefined {
   if (message?.info?.role !== "user") return undefined
   const wake = message.info.extra?.wake_reason
   if (!wake || typeof wake !== "object" || Array.isArray(wake)) return undefined
@@ -235,14 +244,18 @@ function missionChildResultWake(message: any): MissionChildTaskResultWake | unde
         ? ("stopped" as const)
         : undefined
   if (!taskStatus) return undefined
-  const task = findTask(settlementEvent.taskID)
+  let taskTitle = taskTitleByID.get(settlementEvent.taskID)
+  if (taskTitle === undefined) {
+    taskTitle = findTask(settlementEvent.taskID)?.title ?? `Task ${settlementEvent.taskID}`
+    taskTitleByID.set(settlementEvent.taskID, taskTitle)
+  }
   const reason =
     taskStatus === "stopped" && typeof settlementEvent.payload?.reason === "string"
       ? settlementEvent.payload.reason
       : undefined
   return {
     taskID: settlementEvent.taskID,
-    taskTitle: task?.title ?? `Task ${settlementEvent.taskID}`,
+    taskTitle,
     taskStatus,
     settlementEventID: settlementEvent.id,
     ...(reason ? { reason } : {}),
@@ -250,17 +263,29 @@ function missionChildResultWake(message: any): MissionChildTaskResultWake | unde
 }
 
 export async function projectMissionTurnArtifacts(input: { transcript: readonly any[]; view: ConversationView }) {
+  const owners = projectMissionTurnArtifactOwners(input)
+  if (owners.length === 0) return []
+  const settledDeliverablesByTaskID = new Map<string, Promise<MissionSettledTaskDeliverables>>()
+  const deliverablesForWake = (wake: MissionChildTaskResultWake): Promise<MissionSettledTaskDeliverables> => {
+    if (wake.taskStatus === "stopped") return Promise.resolve(STOPPED_MISSION_TASK_DELIVERABLES)
+    let pending = settledDeliverablesByTaskID.get(wake.taskID)
+    if (!pending) {
+      pending = readMissionSettledTaskDeliverables(wake.taskID)
+      settledDeliverablesByTaskID.set(wake.taskID, pending)
+    }
+    return pending
+  }
   const summaries = await Promise.all(
-    projectMissionTurnArtifactOwners(input).map(async ({ wake, userMessageID, messageID }) => {
-      const delivery = await missionTaskDelivery(wake)
+    owners.map(async ({ wake, userMessageID, messageID }) => {
+      const delivery = await deliverablesForWake(wake)
       return ConversationTurnArtifactSummary.parse({
         messageID,
         userMessageID,
         task: {
-          id: delivery.wake.taskID,
-          title: delivery.wake.taskTitle,
-          status: delivery.wake.taskStatus,
-          ...(delivery.wake.reason ? { reason: delivery.wake.reason } : {}),
+          id: wake.taskID,
+          title: wake.taskTitle,
+          status: wake.taskStatus,
+          ...(wake.reason ? { reason: wake.reason } : {}),
         },
         declaredOutputs: delivery.declaredOutputs,
         entries: delivery.entries,
@@ -276,13 +301,14 @@ function projectMissionTurnArtifactOwners(input: {
   transcript: readonly any[]
   view: ConversationView
 }): Array<{ wake: MissionChildTaskResultWake; userMessageID: string; messageID: string }> {
+  const finalAssistantByUserMessageID = buildFinalVisibleAssistantMessageIndex(input.transcript, input.view)
+  const taskTitleByID = new Map<string, string>()
   return input.transcript.flatMap((message) => {
-    const wake = missionChildResultWake(message)
     const userMessageID = exactString(message?.info?.id)
-    const messageID = userMessageID
-      ? finalVisibleAssistantMessageID(input.transcript, input.view, userMessageID)
-      : undefined
-    return wake && userMessageID && messageID ? [{ wake, userMessageID, messageID }] : []
+    const messageID = userMessageID ? finalAssistantByUserMessageID.get(userMessageID) : undefined
+    if (!userMessageID || !messageID) return []
+    const wake = missionChildResultWake(message, taskTitleByID)
+    return wake ? [{ wake, userMessageID, messageID }] : []
   })
 }
 

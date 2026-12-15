@@ -740,8 +740,7 @@ async function listReservedPublicationSequences(scope: TaskArtifactReadAuthority
     if (missing(cause)) return Object.freeze([])
     throw cause
   }
-  const sequences: number[] = []
-  for (const entry of entries) {
+  const candidates = entries.map((entry) => {
     if (!entry.isFile() || entry.isSymbolicLink() || !PublicationSequenceName.test(entry.name)) {
       throw new Error(`TaskArtifactStore: publication sequence reservation contains invalid entry ${entry.name}`)
     }
@@ -751,15 +750,20 @@ async function listReservedPublicationSequences(scope: TaskArtifactReadAuthority
         `TaskArtifactStore: publication sequence reservation is not a canonical safe integer: ${entry.name}`,
       )
     }
-    const bytes = await readRegularFile(
-      path.join(root, entry.name),
-      `TaskArtifactStore publication sequence ${entry.name}`,
-    )
-    if (Buffer.from(bytes).toString("utf8") !== `${entry.name}\n`) {
-      throw new Error(`TaskArtifactStore: publication sequence reservation ${entry.name} is corrupt`)
-    }
-    sequences.push(sequence)
-  }
+    return { name: entry.name, sequence }
+  })
+  const sequences = await Promise.all(
+    candidates.map(async ({ name, sequence }) => {
+      const bytes = await readRegularFile(
+        path.join(root, name),
+        `TaskArtifactStore publication sequence ${name}`,
+      )
+      if (Buffer.from(bytes).toString("utf8") !== `${name}\n`) {
+        throw new Error(`TaskArtifactStore: publication sequence reservation ${name} is corrupt`)
+      }
+      return sequence
+    }),
+  )
   sequences.sort((left, right) => left - right)
   for (const [index, sequence] of sequences.entries()) {
     if (sequence !== index + 1) {
@@ -1051,60 +1055,95 @@ async function listCommittedSnapshotRecordsUnlocked(
   validateScope: () => void = () => assertTaskArtifactReadAuthority(scope),
 ): Promise<readonly TaskArtifactSnapshotRecord[]> {
   validateScope()
-  const reservedSequences = await listReservedPublicationSequences(scope)
-  const reservedSequenceSet = new Set(reservedSequences)
   const snapshotsRoot = path.join(
     ProjectRuntimePaths.taskArtifactRoot(scope.projectDirectory, scope.taskID),
     "snapshots",
   )
-  let entries
-  try {
-    entries = await fs.readdir(snapshotsRoot, { withFileTypes: true })
-  } catch (cause) {
-    if (missing(cause)) return Object.freeze([])
-    throw cause
+  const [reservedSequences, snapshotsRootExists] = await Promise.all([
+    listReservedPublicationSequences(scope),
+    fs.lstat(snapshotsRoot).then(
+      () => true,
+      (cause) => {
+        if (missing(cause)) return false
+        throw cause
+      },
+    ),
+  ])
+  if (!snapshotsRootExists) {
+    validateScope()
+    return Object.freeze([])
   }
-  const records: TaskArtifactSnapshotRecord[] = []
-  for (const entry of entries.sort((left, right) => compareTaskArtifactPathsByUTF8(left.name, right.name))) {
+  await assertManagedDirectoryPath({
+    projectDirectory: scope.projectDirectory,
+    target: snapshotsRoot,
+    create: false,
+    context: "TaskArtifactStore snapshot",
+  })
+  const [realProject, entries] = await Promise.all([
+    fs.realpath(scope.projectDirectory),
+    fs.readdir(snapshotsRoot, { withFileTypes: true }),
+  ])
+  const reservedSequenceSet = new Set(reservedSequences)
+  const sortedEntries = entries.sort((left, right) => compareTaskArtifactPathsByUTF8(left.name, right.name))
+  for (const entry of sortedEntries) {
     if (!entry.isDirectory() || entry.isSymbolicLink()) {
       throw new Error(`TaskArtifactStore: committed snapshot root contains invalid entry ${entry.name}`)
     }
-    const root = path.join(snapshotsRoot, entry.name)
-    const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest").catch(
-      (cause) => {
-        // A crash or an active producer may leave prepared bytes. Only the
-        // atomically published manifest establishes a committed snapshot.
-        if (missing(cause)) return undefined
-        throw cause
-      },
-    )
-    if (!manifestBytes) continue
-    let decoded: unknown
-    try {
-      decoded = JSON.parse(Buffer.from(manifestBytes).toString("utf8"))
-    } catch (cause) {
-      throw new Error(`TaskArtifactStore: snapshot ${entry.name} manifest JSON is invalid`, { cause })
-    }
-    const manifest = TaskArtifactSnapshotManifestSchema.parse(decoded)
-    if (manifest.snapshot_id !== entry.name) {
-      throw new Error(`TaskArtifactStore: snapshot directory ${entry.name} does not match manifest identity`)
-    }
-    const identity = TaskArtifactSnapshotIdentitySchema.parse({
-      schema_version: 2,
-      project_id: manifest.project_id,
-      task_id: manifest.task_id,
-      snapshot_id: manifest.snapshot_id,
-      manifest_sha256: sha256(manifestBytes),
-    })
-    const verified = await verifySnapshotManifestAtRoot(scope, identity, root, validateScope)
-    records.push(
-      Object.freeze({
-        identity: deepFreeze(identity) as TaskArtifactSnapshotIdentity,
-        manifest: verified.manifest,
-        manifestBytes: verified.manifestBytes,
-      }),
-    )
   }
+  const loaded = await Promise.all(
+    sortedEntries.map(async (entry) => {
+      const root = path.join(snapshotsRoot, entry.name)
+      const rootInfo = await fs.lstat(root)
+      if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) {
+        throw new Error(`TaskArtifactStore snapshot: managed ancestor must be a real directory: ${root}`)
+      }
+      const realRoot = await fs.realpath(root)
+      if (!Filesystem.contains(realProject, realRoot)) {
+        throw new Error("TaskArtifactStore snapshot: managed path resolves outside the Task project")
+      }
+      const manifestBytes = await readRegularFile(path.join(root, "manifest.json"), "TaskArtifactStore manifest").catch(
+        (cause) => {
+          // A crash or an active producer may leave prepared bytes. Only the
+          // atomically published manifest establishes a committed snapshot.
+          if (missing(cause)) return undefined
+          throw cause
+        },
+      )
+      if (!manifestBytes) return undefined
+      let decoded: unknown
+      try {
+        decoded = JSON.parse(Buffer.from(manifestBytes).toString("utf8"))
+      } catch (cause) {
+        throw new Error(`TaskArtifactStore: snapshot ${entry.name} manifest JSON is invalid`, { cause })
+      }
+      const manifest = TaskArtifactSnapshotManifestSchema.parse(decoded)
+      if (manifest.snapshot_id !== entry.name) {
+        throw new Error(`TaskArtifactStore: snapshot directory ${entry.name} does not match manifest identity`)
+      }
+      const identity = TaskArtifactSnapshotIdentitySchema.parse({
+        schema_version: 2,
+        project_id: manifest.project_id,
+        task_id: manifest.task_id,
+        snapshot_id: manifest.snapshot_id,
+        manifest_sha256: sha256(manifestBytes),
+      })
+      if (identity.project_id !== scope.projectID || identity.task_id !== scope.taskID) {
+        throw new Error("TaskArtifactStore: snapshot identity is outside the current Task")
+      }
+      const canonicalManifestBytes = Buffer.from(JSON.stringify(manifest), "utf8")
+      if (!Buffer.from(manifestBytes).equals(canonicalManifestBytes)) {
+        throw new Error("TaskArtifactStore: manifest bytes are not canonical")
+      }
+      await assertSnapshotRootEntries(root, Object.keys(manifest.trees))
+      return Object.freeze({
+        identity: deepFreeze(identity) as TaskArtifactSnapshotIdentity,
+        manifest: deepFreeze(manifest) as TaskArtifactSnapshotManifest,
+        manifestBytes,
+      })
+    }),
+  )
+  validateScope()
+  const records = loaded.filter((record): record is TaskArtifactSnapshotRecord => record !== undefined)
   records.sort(
     (left, right) =>
       left.manifest.publication_sequence - right.manifest.publication_sequence ||
