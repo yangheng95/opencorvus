@@ -8,7 +8,6 @@ import { SessionInbox } from "./inbox"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt"
 import {
-  createExecutionCancellationOrigin,
   ExecutionCancellationError,
   isExecutionCancellationError,
   type ExecutionCancellationOrigin,
@@ -58,45 +57,6 @@ export namespace SessionInboxRunner {
   }
 
   /**
-   * Shared bridge connecting a `RuntimeExecutionSettlement` reservation to
-   * `SessionPrompt.cancelOwned` once the prompt owner signal is captured.
-   */
-  export function bindSettledPromptCancellation(input: {
-    reservation: RuntimeExecutionReservation
-    sessionID: string
-    directory: string
-    surface: string
-  }): { captureOwner(owner: AbortSignal): void } {
-    let promptOwner: AbortSignal | undefined
-    input.reservation.onCancel((reason) => {
-      if (!promptOwner) return
-      try {
-        SessionPrompt.cancelOwned(input.sessionID, input.directory, promptOwner, {
-          origin: isExecutionCancellationError(reason)
-            ? reason.origin
-            : createExecutionCancellationOrigin({
-                actor: "runtime",
-                source: "process.shutdown",
-                surface: input.surface,
-                reason: reason instanceof Error ? reason.message : String(reason),
-                targetSessionID: input.sessionID,
-              }),
-        })
-      } catch (error) {
-        log.warn(`${input.surface} cancellation failed`, {
-          sessionID: input.sessionID,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
-    })
-    return {
-      captureOwner(owner) {
-        promptOwner = owner
-      },
-    }
-  }
-
-  /**
    * Launch a detached, settlement-tracked SessionLoop to drain durable
    * SessionInbox work under an independent initialized Project owner.
    */
@@ -110,7 +70,7 @@ export namespace SessionInboxRunner {
       return true
     }
     const reservation = RuntimeExecutionSettlement.reserve("session_wake_loop", `session-inbox-drain:${sessionID}`)
-    const cancellationBridge = bindSettledPromptCancellation({
+    const cancellationBridge = SessionPromptState.bindWakeCancellation({
       reservation,
       sessionID,
       directory,
@@ -168,7 +128,7 @@ export namespace SessionInboxRunner {
 
     const done = Promise.resolve().then(() => {
       if (!reservation.signal.aborted) return drain()
-    })
+    }).finally(cancellationBridge.finish)
     const turn: BackgroundTurn = { kind: "inbox", directory, reservation, done }
     trackTurn(sessionID, turn)
     return true

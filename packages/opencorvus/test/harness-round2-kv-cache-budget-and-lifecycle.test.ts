@@ -9,6 +9,7 @@ import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
 import { MemoryInjection } from "@/memory/injection"
 import { Plugin } from "@/plugin"
+import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import type { ProviderModel } from "@/provider/model-schema"
 import { Provider } from "@/provider/provider"
@@ -17,12 +18,13 @@ import { normalizeVendorMessages } from "@/provider/vendor-messages"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Session } from "@/session"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionPromptState } from "@/session/prompt/state"
 import { LLM } from "@/session/llm"
 import type { Message } from "@/session/message"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { SystemPrompt } from "@/session/system"
-import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function makeProviderModel(overrides: {
   id: string
@@ -347,60 +349,90 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     })
   }, 30_000)
 
-  test("Pillar R2-6: SessionHarnessDriver wait:false registers RuntimeExecutionSettlement and drains deterministically on shutdown cancellation", async () => {
-    await using project = await memoryProject("r2-p6-settlement-drain")
+  test.each(["caller", "shutdown", "attached caller"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
+    await using project = await memoryDirectory()
+    const model = { providerID: "local-r2-drain", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider()
     try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
       await Instance.provide({
         directory: project.path,
+        init: InstanceBootstrap,
         fn: async () => {
-          await Config.updateProjectPatch({
-            model: "local-r2-drain/session-prompt-owner-model",
-            provider: {
-              "local-r2-drain": {
-                name: "Local R2 Drain Provider",
-                npm: "@ai-sdk/openai-compatible",
-                api: provider.apiURL,
-                options: { apiKey: "test-key" },
-                models: {
-                  "session-prompt-owner-model": {
-                    name: "session-prompt-owner-model",
-                    tool_call: true,
-                    modalities: { input: ["text"], output: ["text"] },
-                    limit: { context: 128_000, output: 8_192 },
-                  },
-                },
-              },
-            },
-          })
-
-          const session = await Session.create({ kind: "assistant", title: "R2-6 settlement gate" })
+          const session = await Session.create({ kind: "assistant", title: "Cancellation while streaming" })
           const port = SessionHarnessDriver.open(session.id)
+          const controller = new AbortController()
           const receipt = await port.submit({
-            type: "user_turn",
-            text: "Start long-running async turn",
-            model: { providerID: "local-r2-drain", modelID: "session-prompt-owner-model" },
-            wait: false,
-          })
+            type: "user_turn", text: "Start long-running async turn", model, wait: false,
+          }, { signal: controller.signal })
           expect(receipt.detail?.pending).toBe(true)
 
-          // Wait until the real HTTP request reaches our blocked SSE server (in-flight active turn).
-          await waitFor(() => provider.promptRequests()[0])
-          expect((await port.snapshot()).busy).toBe(true)
-
-          // Exercise the real process shutdown settlement gate: cancel + waitForIdle must terminate and drain cleanly.
-          {
-            using gate = RuntimeExecutionSettlement.acquireSettlementGate()
-            gate.closeAdmission(["session_wake_loop"])
-            gate.requestCancellation(["session_wake_loop"], new Error("Controlled shutdown settlement test"))
+          using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+          try {
+            await waitFor(() => provider.promptRequests()[0], 30_000)
+            expect((await port.snapshot()).busy).toBe(true)
+            const reason = new Error(`Controlled ${source} cancellation`)
+            if (source === "attached caller") {
+              const attached = new AbortController()
+              const secondID = Identifier.ascending("message")
+              const second = await port.submit({
+                type: "user_turn", text: "Continue after the first reply", messageID: secondID, model, wait: false,
+              }, { signal: attached.signal })
+              expect(second.detail?.messageID).toBe(secondID)
+              await waitFor(() => SessionPromptState.attachedReplyTargets(session.id).includes(secondID))
+              attached.abort(reason)
+              const release = setInterval(() => {
+                for (const request of provider.promptRequests()) request.release()
+              }, 20)
+              try {
+                await gate.waitForIdle(["session_wake_loop"], 30_000)
+                const replies = (await Session.messages({ sessionID: session.id }))
+                  .flatMap(({ info }) => info.role === "assistant" ? [[info.parentID, info.finish]] : [])
+                expect(replies).toEqual([[receipt.detail?.messageID, "stop"], [secondID, "stop"]])
+              } finally {
+                clearInterval(release)
+              }
+              return
+            }
+            if (source === "caller") controller.abort(reason)
+            else {
+              gate.closeAdmission(["session_wake_loop"])
+              gate.requestCancellation(["session_wake_loop"], reason)
+            }
             await gate.waitForIdle(["session_wake_loop"], 10_000)
+            const history = await Session.messages({ sessionID: session.id })
+            const reply = history.find(message => message.info.role === "assistant")
+            expect(reply?.info).toMatchObject({
+              parentID: receipt.detail?.messageID,
+              time: { completed: expect.any(Number) },
+              error: { name: "MessageAbortedError", data: { cancellation: {
+                surface: "harness-user-turn",
+                source: source === "caller" ? "runtime.prompt_owner" : "process.shutdown",
+                targetSessionID: session.id,
+                messageID: receipt.detail?.messageID,
+                reason: reason.message,
+              } } },
+            })
+            expect((await port.snapshot()).busy).toBe(false)
+            if (source === "caller") {
+              const next = await port.submit({
+                type: "user_turn", text: "Continue with a new input", model, wait: false,
+              }, { signal: AbortSignal.timeout(30_000) })
+              const request = await waitFor(() => provider.promptRequests()[1])
+              request.release()
+              await gate.waitForIdle(["session_wake_loop"], 10_000)
+              const latest = (await Session.messages({ sessionID: session.id })).at(-1)
+              expect(latest?.info).toMatchObject({ role: "assistant", parentID: next.detail?.messageID, finish: "stop" })
+              expect(latest?.parts.find(part => part.type === "text")).toMatchObject({ text: "provider reply 2" })
+            }
+          } finally {
+            controller.abort()
+            for (const request of provider.promptRequests()) request.release()
           }
-
-          expect((await port.snapshot()).busy).toBe(false)
         },
       })
     } finally {
-      provider.server.stop(true)
+      await provider.server.stop(true)
     }
-  }, 30_000)
+  }, 90_000)
 })

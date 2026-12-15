@@ -1,7 +1,5 @@
 import fs from "node:fs/promises"
 import path from "node:path"
-import { Auth } from "@/auth"
-import { Config } from "@/config/config"
 import { recoverStartedTaskExecutions } from "@/engine/host-recovery"
 import { currentMissionExecutionClosure, openMissionExecutionWithWake } from "@/mission/execution-closure"
 import { MissionProcessRecoveryTestHooks, recoverMissionProcessSession } from "@/mission/process-recovery"
@@ -24,45 +22,22 @@ const [
   mode,
   projectDirectory,
   barrierDirectory,
-  apiURL,
   workerLabel = "first",
   deadlineMilliseconds,
   callerAbortMilliseconds,
   callerAbortKind,
 ] = process.argv.slice(2)
-if (!mode || !projectDirectory || !barrierDirectory || !apiURL) {
-  throw new Error("Mission recovery driver worker requires mode, project, barrier, and provider URL")
+if (!mode || !projectDirectory || !barrierDirectory) {
+  throw new Error("Mission recovery driver worker requires mode, project, and barrier")
 }
 
 declareNativeTaskProcessDeployment()
+await publishJSONBarrier(path.join(barrierDirectory, `loaded-${process.pid}.json`), { mode })
 const missionID = "mission-process-recovery-driver"
-const model = { providerID: "mission-recovery-driver-test", modelID: "recovery-model" }
 
 async function waitFor(name: string): Promise<void> {
   const file = path.join(barrierDirectory, name)
   while (!(await fs.stat(file).catch(() => undefined))) await Bun.sleep(10)
-}
-
-async function configure() {
-  await Config.updateProjectPatch({
-    model: `${model.providerID}/${model.modelID}`,
-    provider: {
-      [model.providerID]: {
-        name: "Mission recovery driver provider",
-        npm: "@ai-sdk/openai-compatible",
-        api: apiURL,
-        models: {
-          [model.modelID]: {
-            name: "Mission recovery driver model",
-            tool_call: true,
-            modalities: { input: ["text"], output: ["text"] },
-            limit: { context: 1_000_000, output: 4_096 },
-          },
-        },
-      },
-    },
-  })
-  await Auth.set(model.providerID, { type: "api", key: "mission-recovery-driver-key" })
 }
 
 async function ensureOpenedMission() {
@@ -120,7 +95,6 @@ async function run() {
   return Instance.provide({
     directory: projectDirectory,
     fn: async () => {
-      await configure()
       const mission = await ensureOpenedMission()
       if (mode === "live-owner") {
         const receipt = await openMissionExecutionWithWake({

@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { missionProcessRecoveryFrontierDigest } from "@/session/mission-process-recovery-schema"
-import { startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 
 type WorkerMode =
   | "live-owner"
@@ -25,13 +25,19 @@ function fixture(label: string) {
   mkdirSync(barrier, { recursive: true })
   const initialized = Bun.spawnSync(["git", "init"], { cwd: projectPath, stdout: "pipe", stderr: "pipe" })
   if (initialized.exitCode !== 0) throw new Error(initialized.stderr.toString())
-  return { root, home, projectPath, barrier, databasePath: path.join(home, "data", "opencorvus.db") }
+  const provider = startControlledStreamingProvider()
+  const configDir = path.join(projectPath, ".opencorvus")
+  mkdirSync(configDir, { recursive: true })
+  fs.writeFileSync(path.join(configDir, "opencorvus.jsonc"), JSON.stringify({
+    model: "mission-recovery-driver-test/recovery-model",
+    provider: { "mission-recovery-driver-test": controlledProviderDefinition("recovery-model", provider.apiURL) },
+  }))
+  return { root, home, projectPath, barrier, provider, databasePath: path.join(home, "data", "opencorvus.db") }
 }
 
 function startWorker(
   mode: WorkerMode,
   input: ReturnType<typeof fixture>,
-  apiURL: string,
   options: {
     label?: string
     deadlineMilliseconds?: number
@@ -47,7 +53,6 @@ function startWorker(
       mode,
       input.projectPath,
       input.barrier,
-      apiURL,
       options.label ?? "first",
       String(options.deadlineMilliseconds ?? 0),
       String(options.callerAbortMilliseconds ?? 0),
@@ -62,6 +67,7 @@ function startWorker(
   )
   return {
     child,
+    loaded: () => fs.existsSync(path.join(input.barrier, `loaded-${child.pid}.json`)),
     stdout: new Response(child.stdout).text(),
     stderr: new Response(child.stderr).text(),
   }
@@ -79,36 +85,38 @@ async function finishWorker(started: ReturnType<typeof startWorker>, mode: Worke
   return stdout
 }
 
-async function waitForFile(file: string, started: ReturnType<typeof startWorker>): Promise<void> {
-  const deadline = Date.now() + 45_000
-  while (!fs.existsSync(file)) {
+async function waitForWorker(started: ReturnType<typeof startWorker>, target: string, ready: () => boolean) {
+  // A cold worker imports the application before it can begin the requested operation.
+  let loading = !started.loaded()
+  let deadline = Date.now() + 45_000
+  while (!ready()) {
     if (started.child.exitCode !== null) {
       const [stdout, stderr] = await Promise.all([started.stdout, started.stderr])
-      throw workerFailure(`Mission worker exited before ${file}`, started, stdout, stderr)
+      throw workerFailure(`Mission worker exited before ${target}`, started, stdout, stderr)
     }
-    if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${file}`)
-    await Bun.sleep(10)
-  }
-}
-
-async function waitForProviderRequests(
-  provider: ReturnType<typeof startControlledStreamingProvider>,
-  count: number,
-  started: ReturnType<typeof startWorker>,
-) {
-  const deadline = Date.now() + 45_000
-  while (provider.promptRequests().length < count) {
-    if (started.child.exitCode !== null) {
-      const [stdout, stderr] = await Promise.all([started.stdout, started.stderr])
-      throw workerFailure(`Mission worker exited before Provider request ${count}`, started, stdout, stderr)
+    if (loading && started.loaded()) {
+      loading = false
+      deadline = Date.now() + 45_000
     }
     if (Date.now() >= deadline) {
       started.child.kill()
       const [stdout, stderr] = await Promise.all([started.stdout, started.stderr, started.child.exited])
-      throw workerFailure(`Timed out waiting for Provider request ${count}`, started, stdout, stderr)
+      throw workerFailure(`Timed out waiting for ${loading ? "worker imports" : target}`, started, stdout, stderr)
     }
     await Bun.sleep(10)
   }
+}
+
+function waitForFile(file: string, started: ReturnType<typeof startWorker>) {
+  return waitForWorker(started, file, () => fs.existsSync(file))
+}
+
+function waitForProviderRequests(
+  provider: ReturnType<typeof startControlledStreamingProvider>,
+  count: number,
+  started: ReturnType<typeof startWorker>,
+) {
+  return waitForWorker(started, `Provider request ${count}`, () => provider.promptRequests().length >= count)
 }
 
 test("a failed recovery worker exposes its exit and final diagnostics before verbose startup output", async () => {
@@ -121,7 +129,7 @@ test("a failed recovery worker exposes its exit and final diagnostics before ver
     ],
     { stdout: "pipe", stderr: "pipe" },
   )
-  const started = { child, stdout: new Response(child.stdout).text(), stderr: new Response(child.stderr).text() }
+  const started = { child, loaded: () => true, stdout: new Response(child.stdout).text(), stderr: new Response(child.stderr).text() }
   try {
     await child.exited
     let failure: unknown
@@ -285,14 +293,14 @@ function removeFixture(root: string) {
 
 test("write-ahead takeover preserves one Message and a later owner death in the same opened occurrence gets a new identity", async () => {
   const input = fixture("writeahead-takeover")
-  const provider = startControlledStreamingProvider()
+  const { provider } = input
   let owner: ReturnType<typeof startWorker> | undefined
   let blocked: ReturnType<typeof startWorker> | undefined
   let takeover: ReturnType<typeof startWorker> | undefined
   let secondOwner: ReturnType<typeof startWorker> | undefined
   let secondRecovery: ReturnType<typeof startWorker> | undefined
   try {
-    owner = startWorker("live-owner", input, provider.apiURL)
+    owner = startWorker("live-owner", input)
     await waitForFile(path.join(input.barrier, "owner-ready.json"), owner)
     const ownerReady = JSON.parse(fs.readFileSync(path.join(input.barrier, "owner-ready.json"), "utf8")) as {
       sessionID: string
@@ -301,7 +309,7 @@ test("write-ahead takeover preserves one Message and a later owner death in the 
     owner.child.kill()
     await owner.child.exited
 
-    blocked = startWorker("writeahead-blocked", input, provider.apiURL)
+    blocked = startWorker("writeahead-blocked", input)
     await waitForFile(path.join(input.barrier, "writeahead-ready.json"), blocked)
     const writeAhead = JSON.parse(fs.readFileSync(path.join(input.barrier, "writeahead-ready.json"), "utf8")) as {
       sessionID: string
@@ -320,7 +328,7 @@ test("write-ahead takeover preserves one Message and a later owner death in the 
       writable.close()
     }
 
-    takeover = startWorker("recovery-run", input, provider.apiURL)
+    takeover = startWorker("recovery-run", input)
     await waitForProviderRequests(provider, 2, takeover)
     provider.promptRequests()[1]!.release()
     await waitForFile(path.join(input.barrier, "recovery-ready.json"), takeover)
@@ -332,13 +340,13 @@ test("write-ahead takeover preserves one Message and a later owner death in the 
     fs.rmSync(path.join(input.barrier, "owner-ready.json"), { force: true })
     fs.rmSync(path.join(input.barrier, "recovery-ready.json"), { force: true })
     fs.rmSync(path.join(input.barrier, "recovery-exit"), { force: true })
-    secondOwner = startWorker("live-owner", input, provider.apiURL, { label: "second" })
+    secondOwner = startWorker("live-owner", input, { label: "second" })
     await waitForFile(path.join(input.barrier, "owner-ready.json"), secondOwner)
     await waitForProviderRequests(provider, 3, secondOwner)
     secondOwner.child.kill()
     await secondOwner.child.exited
 
-    secondRecovery = startWorker("recovery-run", input, provider.apiURL, { label: "second-recovery" })
+    secondRecovery = startWorker("recovery-run", input, { label: "second-recovery" })
     await waitForProviderRequests(provider, 4, secondRecovery)
     provider.promptRequests()[3]!.release()
     await waitForFile(path.join(input.barrier, "recovery-ready.json"), secondRecovery)
@@ -403,12 +411,12 @@ test("write-ahead takeover preserves one Message and a later owner death in the 
 
 test("the production close route takes over a dead recovery write-ahead owner before committing closed", async () => {
   const input = fixture("writeahead-close-takeover")
-  const provider = startControlledStreamingProvider()
+  const { provider } = input
   let owner: ReturnType<typeof startWorker> | undefined
   let blocked: ReturnType<typeof startWorker> | undefined
   let close: ReturnType<typeof startWorker> | undefined
   try {
-    owner = startWorker("live-owner", input, provider.apiURL)
+    owner = startWorker("live-owner", input)
     await waitForFile(path.join(input.barrier, "owner-ready.json"), owner)
     const ownerReady = JSON.parse(fs.readFileSync(path.join(input.barrier, "owner-ready.json"), "utf8")) as {
       sessionID: string
@@ -417,7 +425,7 @@ test("the production close route takes over a dead recovery write-ahead owner be
     owner.child.kill()
     await owner.child.exited
 
-    blocked = startWorker("writeahead-blocked", input, provider.apiURL)
+    blocked = startWorker("writeahead-blocked", input)
     await waitForFile(path.join(input.barrier, "writeahead-ready.json"), blocked)
     const writeAhead = JSON.parse(fs.readFileSync(path.join(input.barrier, "writeahead-ready.json"), "utf8")) as {
       wakeMessageID: string
@@ -434,7 +442,7 @@ test("the production close route takes over a dead recovery write-ahead owner be
       writable.close()
     }
 
-    close = startWorker("close-route", input, provider.apiURL)
+    close = startWorker("close-route", input)
     await finishWorker(close, "close-route")
     const settled = recoveryFacts(input.databasePath, ownerReady.sessionID)
     const sqlite = new SQLite(input.databasePath, { readonly: true })
@@ -490,12 +498,12 @@ test("the production close route takes over a dead recovery write-ahead owner be
 
 async function verifyHungRecoveryOwnerTakeover(fence: "deadline" | "caller-abort") {
   const input = fixture(`${fence}-takeover`)
-  const provider = startControlledStreamingProvider()
+  const { provider } = input
   let owner: ReturnType<typeof startWorker> | undefined
   let deadlineOwner: ReturnType<typeof startWorker> | undefined
   let successor: ReturnType<typeof startWorker> | undefined
   try {
-    owner = startWorker("live-owner", input, provider.apiURL)
+    owner = startWorker("live-owner", input)
     await waitForFile(path.join(input.barrier, "owner-ready.json"), owner)
     const ownerReady = JSON.parse(fs.readFileSync(path.join(input.barrier, "owner-ready.json"), "utf8")) as {
       sessionID: string
@@ -504,7 +512,7 @@ async function verifyHungRecoveryOwnerTakeover(fence: "deadline" | "caller-abort
     owner.child.kill()
     await owner.child.exited
 
-    deadlineOwner = startWorker("writeahead-blocked", input, provider.apiURL, {
+    deadlineOwner = startWorker("writeahead-blocked", input, {
       ...(fence === "deadline" ? { deadlineMilliseconds: 750 } : { callerAbortMilliseconds: 750 }),
     })
     await waitForFile(path.join(input.barrier, "writeahead-ready.json"), deadlineOwner)
@@ -513,7 +521,7 @@ async function verifyHungRecoveryOwnerTakeover(fence: "deadline" | "caller-abort
     }
     await waitForRecoveryLeaseRelease(input, ownerReady.sessionID, deadlineOwner)
 
-    successor = startWorker("recovery-run", input, provider.apiURL, { label: `${fence}-successor` })
+    successor = startWorker("recovery-run", input, { label: `${fence}-successor` })
     await waitForProviderRequests(provider, 2, successor)
     provider.promptRequests()[1]!.release()
     await waitForFile(path.join(input.barrier, "recovery-ready.json"), successor)
@@ -562,17 +570,17 @@ test(
 for (const mode of ["admission-deadline", "caller-abort", "typed-caller-abort"] as const) {
   test(`an admitted Mission recovery ${mode === "admission-deadline" ? "completes beyond its admission deadline" : `settles its ${mode} origin`}`, async () => {
     const input = fixture(`admitted-${mode}`)
-    const provider = startControlledStreamingProvider()
+    const { provider } = input
     let owner: ReturnType<typeof startWorker> | undefined
     let recovery: ReturnType<typeof startWorker> | undefined
     try {
-      owner = startWorker("live-owner", input, provider.apiURL)
+      owner = startWorker("live-owner", input)
       await waitForFile(path.join(input.barrier, "owner-ready.json"), owner)
       const { sessionID } = JSON.parse(fs.readFileSync(path.join(input.barrier, "owner-ready.json"), "utf8"))
       await waitForProviderRequests(provider, 1, owner)
       owner.child.kill()
       await owner.child.exited
-      recovery = startWorker("recovery-run", input, provider.apiURL, {
+      recovery = startWorker("recovery-run", input, {
         ...(mode === "admission-deadline" ? { deadlineMilliseconds: 15_000 } : { callerAbortMilliseconds: 1 }),
         ...(mode === "typed-caller-abort" ? { callerAbortKind: "typed" as const } : {}),
       })
@@ -642,18 +650,18 @@ for (const mode of ["admission-deadline", "caller-abort", "typed-caller-abort"] 
 
 test("the live Project driver preserves a peer owner and takes over after that owner dies without restart", async () => {
   const input = fixture("continuous-driver")
-  const provider = startControlledStreamingProvider()
+  const { provider } = input
   let owner: ReturnType<typeof startWorker> | undefined
   let driver: ReturnType<typeof startWorker> | undefined
   try {
-    owner = startWorker("live-owner", input, provider.apiURL)
+    owner = startWorker("live-owner", input)
     await waitForFile(path.join(input.barrier, "owner-ready.json"), owner)
     const ownerReady = JSON.parse(fs.readFileSync(path.join(input.barrier, "owner-ready.json"), "utf8")) as {
       sessionID: string
     }
     await waitForProviderRequests(provider, 1, owner)
 
-    driver = startWorker("host-driver", input, provider.apiURL)
+    driver = startWorker("host-driver", input)
     await waitForFile(path.join(input.barrier, "driver-ready.json"), driver)
     const driverReady = JSON.parse(fs.readFileSync(path.join(input.barrier, "driver-ready.json"), "utf8")) as {
       result: {
@@ -716,11 +724,11 @@ test("the live Project driver preserves a peer owner and takes over after that o
 
 test("startup takes over an abort-closed delete intent after the route owner dies", async () => {
   const input = fixture("delete-intent-takeover")
-  const provider = startControlledStreamingProvider()
+  const { provider } = input
   let routeOwner: ReturnType<typeof startWorker> | undefined
   let driver: ReturnType<typeof startWorker> | undefined
   try {
-    routeOwner = startWorker("delete-route-blocked", input, provider.apiURL)
+    routeOwner = startWorker("delete-route-blocked", input)
     const readyPath = path.join(input.barrier, "delete-intent-ready.json")
     await waitForFile(readyPath, routeOwner)
     const ready = JSON.parse(fs.readFileSync(readyPath, "utf8")) as { sessionID: string; eventID: string }
@@ -747,7 +755,7 @@ test("startup takes over an abort-closed delete intent after the route owner die
 
     routeOwner.child.kill()
     await routeOwner.child.exited
-    driver = startWorker("host-driver", input, provider.apiURL)
+    driver = startWorker("host-driver", input)
     await waitForFile(path.join(input.barrier, "driver-ready.json"), driver)
     const driverResult = JSON.parse(fs.readFileSync(path.join(input.barrier, "driver-ready.json"), "utf8")) as {
       result: { missionAttempted: number; missionCompleted: number; failures: unknown[] }

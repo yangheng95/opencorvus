@@ -74,6 +74,22 @@ export async function writeControlledProviderCatalog(destination: string) {
     modelCount: Object.values(catalog).reduce((count, provider) => count + Object.keys(provider.models).length, 0) }
 }
 
+export function controlledProviderDefinition(modelID: string, apiURL: string): import("../../src/config/config").Config.Provider {
+  return {
+    npm: "@ai-sdk/openai-compatible",
+    api: apiURL,
+    options: { apiKey: "local-controlled-provider" },
+    models: {
+      [modelID]: {
+        name: "Local controlled model",
+        tool_call: true,
+        modalities: { input: ["text"], output: ["text"] },
+        limit: { context: 1_000_000, output: 4096 },
+      },
+    },
+  }
+}
+
 export async function configurePermissionProject(
   directory: string,
   model: { providerID: string; modelID: string },
@@ -92,21 +108,7 @@ export async function configurePermissionProject(
       enabled_providers: [model.providerID],
       browser: { enabled: false },
       computer: { enabled: false },
-      provider: {
-        [model.providerID]: {
-          npm: "@ai-sdk/openai-compatible",
-          api: apiURL,
-          options: { apiKey: "local-controlled-provider" },
-          models: {
-            [model.modelID]: {
-              name: "Local permission contract",
-              tool_call: true,
-              modalities: { input: ["text"], output: ["text"] },
-              limit: { context: 1_000_000, output: 4096 },
-            },
-          },
-        },
-      },
+      provider: { [model.providerID]: controlledProviderDefinition(model.modelID, apiURL) },
     }),
   })
 }

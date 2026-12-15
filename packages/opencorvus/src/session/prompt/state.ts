@@ -18,6 +18,7 @@ import {
 import { awaitWithAbort } from "@/util/abort"
 import { SessionPromptOwner } from "./owner"
 import type { Database } from "@/storage/db"
+import type { RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 
 export class SessionPromptLoopFinishedError extends Error {
   constructor(public readonly sessionID: string) {
@@ -1022,6 +1023,61 @@ export namespace SessionPromptState {
     const match = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
     if (!match || match.abort.signal !== owner) return undefined
     return cancelMatch(sessionID, directory, match, options)
+  }
+
+  /** A detached reply can reject before the loop has persisted its abort and released its owner. */
+  export function bindWakeCancellation(input: {
+    reservation: RuntimeExecutionReservation
+    sessionID: string
+    directory: string
+    messageID?: string
+    surface: string
+    signal?: AbortSignal
+  }) {
+    const { reservation, sessionID, directory, signal } = input
+    let owner: AbortSignal | undefined
+    function origin(reason: unknown, source: "process.shutdown" | "runtime.prompt_owner") {
+      return createExecutionCancellationOrigin({
+        actor: "runtime", source, surface: input.surface, targetSessionID: sessionID,
+        messageID: input.messageID,
+        reason: reason instanceof Error ? reason.message : String(reason),
+      })
+    }
+    function cancelOwner(reason: unknown) {
+      if (!owner) return
+      try {
+        cancelOwned(sessionID, directory, owner, {
+          origin: isExecutionCancellationError(reason) ? reason.origin : origin(reason, "process.shutdown"),
+        })
+      } catch (error) {
+        log.warn("wake cancellation failed", { sessionID, messageID: input.messageID, surface: input.surface, error })
+      }
+    }
+    reservation.onCancel(cancelOwner)
+    function cancelFromCaller() {
+      // Attaching a reply waiter does not grant it authority over another input on the same loop.
+      const current = SessionStatus.executionOccurrence(sessionID)
+      if (input.messageID && current?.owner && current.owner === promptOwner(sessionID) &&
+        current.inputMessageID !== input.messageID) return
+      const reason = signal?.reason
+      if (isExecutionCancellationError(reason)) return reservation.cancel(reason)
+      const cause = origin(reason, "runtime.prompt_owner")
+      reservation.cancel(new ExecutionCancellationError({
+        source: "session_prompt", sessionID, message: cause.reason, cause: reason, origin: cause,
+      }))
+    }
+    if (signal?.aborted) cancelFromCaller()
+    else signal?.addEventListener("abort", cancelFromCaller, { once: true })
+    return {
+      captureOwner(current: AbortSignal) {
+        owner = current
+        if (reservation.signal.aborted) cancelOwner(reservation.signal.reason)
+      },
+      finish() {
+        signal?.removeEventListener("abort", cancelFromCaller)
+        if (owner?.aborted) return waitForOwnedFinish(sessionID, directory, owner)
+      },
+    }
   }
 
   export function waitForOwnedFinish(sessionID: string, directory: string, owner: AbortSignal): Promise<void> {

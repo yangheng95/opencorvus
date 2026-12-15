@@ -6,6 +6,7 @@ import {
 } from "@/project/independent-project-owner"
 import { Log } from "@/util/log"
 import { SessionPrompt } from "./prompt"
+import { SessionPromptState } from "./prompt/state"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
 import { resolveNativeSessionMessageIdentity, resolveSessionMessageIdentity } from "./message-identity"
@@ -22,7 +23,6 @@ import {
 import z from "zod"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
-  createExecutionCancellationOrigin,
   ExecutionCancellationError,
   type ExecutionCancellationOrigin,
   isExecutionCancellationError,
@@ -354,53 +354,10 @@ export namespace SessionWake {
       "session_wake_loop",
       `session-wake-loop:${input.sessionID}:${input.messageID}`,
     )
-    let promptOwner: AbortSignal | undefined
-    reservation.onCancel((reason) => {
-      if (!promptOwner) return
-      try {
-        SessionPrompt.cancelOwned(input.sessionID, input.directory, promptOwner, {
-          origin: isExecutionCancellationError(reason)
-            ? reason.origin
-            : createExecutionCancellationOrigin({
-                actor: "runtime",
-                source: "process.shutdown",
-                surface: "session-wake-loop",
-                reason: reason instanceof Error ? reason.message : String(reason),
-                targetSessionID: input.sessionID,
-                messageID: input.messageID,
-              }),
-        })
-      } catch (error) {
-        log.warn("wake loop cancellation callback failed", {
-          sessionID: input.sessionID,
-          messageID: input.messageID,
-          error,
-        })
-      }
+    const cancellation = SessionPromptState.bindWakeCancellation({
+      reservation, sessionID: input.sessionID, messageID: input.messageID,
+      directory: input.directory, signal: input.signal, surface: "session-wake-loop",
     })
-    const cancelFromCaller = () => {
-      const reason = input.signal?.reason
-      reservation.cancel(
-        isExecutionCancellationError(reason)
-          ? reason
-          : new ExecutionCancellationError({
-              source: "session_prompt",
-              sessionID: input.sessionID,
-              message: reason instanceof Error ? reason.message : String(reason),
-              cause: reason,
-              origin: createExecutionCancellationOrigin({
-                actor: "runtime",
-                source: "runtime.prompt_owner",
-                surface: "session-wake-loop",
-                reason: reason instanceof Error ? reason.message : String(reason),
-                targetSessionID: input.sessionID,
-                messageID: input.messageID,
-              }),
-            }),
-      )
-    }
-    if (input.signal?.aborted) cancelFromCaller()
-    else input.signal?.addEventListener("abort", cancelFromCaller, { once: true })
     let resolveActivation!: (activation: WakeActivation) => void
     let rejectActivation!: (error: unknown) => void
     let activationSettled = false
@@ -411,7 +368,7 @@ export namespace SessionWake {
     void activation.catch(() => undefined)
     const activated = (owner: AbortSignal) => {
       if (activationSettled) return
-      promptOwner = owner
+      cancellation.captureOwner(owner)
       activationSettled = true
       resolveActivation({ owner })
     }
@@ -432,9 +389,8 @@ export namespace SessionWake {
         activated,
         replySettled: settleReply,
       })
-    })
+    }).finally(cancellation.finish)
     reservation.settleWith(operation)
-    void operation.finally(() => input.signal?.removeEventListener("abort", cancelFromCaller)).catch(() => undefined)
     void operation.catch((err) => {
       if (!activationSettled) {
         activationSettled = true

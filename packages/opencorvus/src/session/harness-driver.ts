@@ -35,6 +35,7 @@ import { SessionInboxRunner } from "./inbox-runner"
 import { Message } from "./message"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt"
+import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
 import {
@@ -176,20 +177,19 @@ export namespace SessionHarnessDriver {
                 "session_wake_loop",
                 `harness-user-turn:${sessionID}`,
               )
-              const cancellationBridge = SessionInboxRunner.bindSettledPromptCancellation({
+              const cancellationBridge = SessionPromptState.bindWakeCancellation({
                 reservation,
                 sessionID,
                 directory: session.directory,
+                messageID: persisted.info.id,
                 surface: "harness-user-turn",
+                signal: options?.signal,
               })
-              const turnSignal = options?.signal
-                ? AbortSignal.any([options.signal, reservation.signal])
-                : reservation.signal
 
               const turnRun = SessionContext.provide(session, () =>
                 provideInitializedProjectExecution({
                   directory: session.directory,
-                  signal: turnSignal,
+                  signal: reservation.signal,
                   fn: () =>
                     SessionPrompt.withPromptOwnerCapture(
                       sessionID,
@@ -199,7 +199,7 @@ export namespace SessionHarnessDriver {
                           sessionID,
                           reply_to_message_id: persisted.info.id,
                         }),
-                      () => turnSignal.throwIfAborted(),
+                      () => reservation.signal.throwIfAborted(),
                     ),
                 }),
               )
@@ -217,6 +217,7 @@ export namespace SessionHarnessDriver {
                     error: error instanceof Error ? error.message : String(error),
                   })
                 })
+                .finally(cancellationBridge.finish)
               SessionInboxRunner.trackTurn(sessionID, {
                 kind: "user_turn", directory: session.directory, reservation, done: turnRun,
               })
