@@ -1061,7 +1061,9 @@ describe("harness parity defects remediation", () => {
             process: false,
             delegate_agent: false,
           })
-          expect((captured?.parts[0] as { text: string }).text).toContain("read-only delegated investigation")
+          const brief = (captured?.parts[0] as { text: string }).text
+          expect(brief).toContain("Read-only delegation. Inspect and report findings without workspace changes or shell commands.")
+          expect(brief).toEndWith("Audit module boundaries without editing files.")
 
           const child = await Session.get(parsed.session_id)
           expect(child.metadata?.delegation).toMatchObject({

@@ -653,4 +653,5 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - 同一实例的写入、编辑、补丁、工作树应用与检查点撤回按规范化文件路径串行。多文件操作按稳定次序取得写锁。携带取消信号的操作在排队时取消，立即交还取消原因并释放已取得的锁。该等待者的后继仍须等待原持有者退出。已开始的写入保留各工具自己的提交、回滚和检查点语义。
 - 待命唤醒和连续模型步骤复用循环时，每个模型步骤在请求准备阶段按原项目和会话重读当前存活的 Session，工具清单、能力授权、技能和执行使用同一份会话权限。已经准入的执行保留自身生命周期。
 - 会话内委派的 `read_only` 可以在创建、分叉或后续恢复时收紧。续跑在同一事务中验证子会话、父级、项目、委派归属和工作树状态，保存权限及只读标记和角色配置编号。以后省略该参数或传入 `false` 都保留已收紧的限制。并发提交使用最新持久状态，过期的可写请求得到明确错误。单轮工具开关独立存入本轮输入，提示循环不再改写会话权限。
+- 创建、分叉与续跑共用同一份执行输入构造。每次只读续跑在父代理发出的同一条可见简报里说明当前限制并保留后续任务全文。可写续跑直接传递后续任务。只有创建或分叉时发送完整的初始协作说明。
 - **声明式 `AgentProfileRegistry`**：将固定角色（`AgentRoleID`，含声明式 `routineCoreTools` -> `toolSet.routineCore`）、13 种 Worker 运行时模板（`RuntimeTemplateID`）与会话内委派子代理（`delegated-default` / `delegated-read-only`）收敛为单一深度冻结且经 Zod 校验的声明式档案（工具集、默认常驻工具集、默认开关、只读权限边界、工作树策略 `inherit | isolated-task-worktree | explicit` 与运行时契约），由 `capability/routine-tools.ts` 与 `delegate_agent` 等宿主直接消费。

@@ -15,7 +15,8 @@ import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { hostGit } from "@/util/git"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { copyFixtureGit, runFixtureGit } from "../fixture/fixture"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -158,9 +159,13 @@ function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Pr
 test.each([false, true])("delegation retains read-only restrictions after reload (fork_context=%s)", async (fork) => {
   await using project = await memoryProject("delegation-tightening")
   const requests: string[][] = []
+  const briefs: string[] = []
+  const followUp = "Review the current evidence."
   const stream = startControlledStreamingServer((body) => {
     const tools = (body.tools ?? []) as Array<{ function: { name: string } }>
     if (tools.length) {
+      const messages = body.messages as { role: string; content: string }[]
+      briefs.push(messages.findLast((message) => message.role === "user")!.content)
       requests.push(tools.map((tool) => tool.function.name).filter((name) =>
         ["read", "write", "edit", "apply_patch", "bash", "glob"].includes(name),
       ).sort())
@@ -180,7 +185,7 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       const result = await delegate.execute(
         {
           action: session_id ? "resume" : "spawn", session_id, read_only,
-          ...(session_id ? {} : { fork_context: fork }), instruction: "Review the current evidence.",
+          ...(session_id ? {} : { fork_context: fork }), instruction: followUp,
         },
         makeDelegateCtx(parentID, project.path, model, Identifier.ascending("call")),
       )
@@ -231,7 +236,8 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       expect(await run(parentID, childID)).toBe(childID)
       expect(await run(parentID, childID, false)).toBe(childID)
       const child = await Session.get(childID)
-      const stale = (await Session.messages({ sessionID: childID })).flatMap((message) => message.parts)
+      const history = await Session.messages({ sessionID: childID })
+      const stale = history.flatMap((message) => message.parts)
         .find((part) => part.type === "tool" && part.callID === "stale_child_read")
       expect(stale).toMatchObject({
         tool: "read",
@@ -241,6 +247,12 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       })
       expect(child.metadata?.delegation).toMatchObject({ kind: "session-local", profileID: "delegated-read-only", readOnly: true })
       expect(CapabilityRules.evaluate("edit", "*", child.permission).action).toBe("deny")
+      const delegated = history
+        .filter(({ info }) => info.role === "user" && info.author === "coding")
+        .map(({ parts }) => parts.find((part) => part.type === "text")?.text)
+      const readOnlyBrief = "Read-only delegation. Inspect and report findings without workspace changes or shell commands.\n\n" + followUp
+      expect(delegated.slice(1)).toEqual(Array(5).fill(readOnlyBrief))
+      expect(briefs).toEqual([delegated[0], ...Array(6).fill(readOnlyBrief)])
       await expect(Session.setPermission({
         sessionID: childID, permission: [], delegation: { parentID, profileID: "delegated-default", readOnly: false },
       })).rejects.toThrow("already restricted to read-only delegation")
@@ -287,12 +299,13 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
     })
     const port = await stream.listen()
     try {
-      await using project = await memoryProject("p0-1-fork-worktree")
+      await using project = await memoryDirectory()
+      await copyFixtureGit(project.path, "unborn")
       await writeFile(path.join(project.path, "marker.txt"), "COMMITTED_BASE_MARKER\n", "utf8")
       const cwd = project.path
-      expect((await hostGit(["add", "marker.txt"], { cwd })).exitCode).toBe(0)
-      expect((await hostGit(["commit", "-m", "init"], { cwd })).exitCode).toBe(0)
-      expect((await hostGit(["show", "HEAD:marker.txt"], { cwd })).text().trim()).toBe("COMMITTED_BASE_MARKER")
+      await runFixtureGit(cwd, ["add", "marker.txt"])
+      await runFixtureGit(cwd, ["commit", "-m", "init"])
+      expect(await runFixtureGit(cwd, ["show", "HEAD:marker.txt"])).toBe("COMMITTED_BASE_MARKER")
       // The worktree starts with a copy of the parent's edits.
       await writeFile(path.join(project.path, "marker.txt"), "OWNER_ROOT_UNCOMMITTED\n", "utf8")
       await writeProviderConfig(project.path, port)
@@ -341,6 +354,10 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
 
           const model = await Provider.getModel("local-p1", "coder")
           const delegate = await DelegateAgentTool.init()
+          const turn = (id: string) => ({
+            ...makeDelegateCtx(parent.id, project.path, model, id),
+            abort: AbortSignal.timeout(60_000),
+          })
           const spawned = JSON.parse(
             (
               await delegate.execute(
@@ -350,7 +367,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
                   isolation: "worktree",
                   instruction: "Read marker.txt and update it inside your isolated worktree.",
                 },
-                makeDelegateCtx(parent.id, project.path, model, "call_spawn_fork_wt"),
+                turn("call_spawn_fork_wt"),
               )
             ).output,
           )
@@ -394,11 +411,13 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
                   session_id: childSession.id,
                   instruction: "Re-read marker.txt to verify persistence.",
                 },
-                makeDelegateCtx(parent.id, project.path, model, "call_resume_fork_wt"),
+                turn("call_resume_fork_wt"),
               )
             ).output,
           )
           expect(resumed.kind).toBe("terminal_success")
+          const followUp = (await Session.messages({ sessionID: childSession.id })).findLast((m) => m.info.role === "user")
+          expect(followUp?.parts.find((part) => part.type === "text")?.text).toBe("Re-read marker.txt to verify persistence.")
           expect(observedResults.get("call_read_2")).toContain(path.join(worktreePath, "marker.txt"))
           expect(observedResults.get("call_read_2")).toContain("WRITTEN_IN_WORKTREE_TURN1")
 
@@ -407,7 +426,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
             (
               await delegate.execute(
                 { action: "discard", session_id: childSession.id },
-                makeDelegateCtx(parent.id, project.path, model, "call_discard_fork_wt"),
+                turn("call_discard_fork_wt"),
               )
             ).output,
           )
@@ -420,7 +439,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
     } finally {
       await stream.close()
     }
-  }, 60_000)
+  }, 240_000)
 
   test("P0-2: cancel preserves committed detached-HEAD worktree, reports already_settled accurately, HarnessProtocol matches delegate_agent, and discard is destructive + blocks resume", async () => {
     const stream = startControlledStreamingServer((_body, step) => {

@@ -4,7 +4,7 @@ import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error
 import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
-import { SubagentRuntime, type SubagentRunHandle } from "@/runtime/subagent-runtime"
+import { SubagentRuntime, type SubagentRunHandle, type SubagentTurnExecutionInput } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
@@ -189,10 +189,24 @@ async function resolveTargetModel(
 function delegatedInstruction(input: {
   instruction: string
   parentAgent: "coding" | "chat" | "work"
-  readOnly?: boolean
-  forked?: boolean
+  readOnly: boolean
+  forked: boolean
+  resume: boolean
   worktreeDirectory?: string
 }): string {
+  if (input.resume && !input.readOnly) return input.instruction
+  const access = input.readOnly
+    ? "Read-only delegation. Inspect and report findings without workspace changes or shell commands."
+    : input.worktreeDirectory
+      ? `Work in the detached Git worktree at ${input.worktreeDirectory}. ${WORKTREE_CONTEXT} Preserve inherited edits and leave your verified changes here for the parent to inspect.`
+      : "You share the parent's workspace. Preserve unrelated changes and modify files only when the brief clearly requires it."
+  const scope = [access]
+  if (input.parentAgent === "work") {
+    scope.push(input.readOnly
+      ? `You may inspect Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID}. Leave changes, validation and delivery to the parent.`
+      : `You may inspect and validate Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID} and ${WORK_ARTIFACT_VALIDATE_TOOL_ID}. Only the parent can use ${WORK_ARTIFACT_DELIVER_TOOL_ID}.`)
+  }
+  if (input.resume) return [...scope, "", input.instruction].join("\n")
   return [
     `You are a session-local child of the ${input.parentAgent} assistant.`,
     input.forked
@@ -200,19 +214,7 @@ function delegatedInstruction(input: {
       : "Complete the bounded instruction below in this independent context.",
     "",
     "This is not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents.",
-    input.readOnly
-      ? "This investigation is read-only. Workspace mutation and shell tools are disabled. Inspect files and report verified findings only."
-      : input.worktreeDirectory
-        ? `Work in the detached Git worktree at ${input.worktreeDirectory}. ${WORKTREE_CONTEXT} Preserve inherited edits and leave your verified changes here for the parent to inspect.`
-        : "You share the parent's workspace. Preserve unrelated changes and modify files only when the brief clearly requires it.",
-    ...(input.parentAgent === "work"
-      ? [
-          "",
-          input.readOnly
-            ? `You may inspect Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID}, while write/validation/delivery tools are unavailable in read-only mode. Report review findings to the parent; do not claim final delivery.`
-            : `You may inspect and validate Work Artifacts with ${WORK_ARTIFACT_INSPECT_TOOL_ID} and ${WORK_ARTIFACT_VALIDATE_TOOL_ID}, but ${WORK_ARTIFACT_DELIVER_TOOL_ID} is parent-owned and unavailable. Report review findings to the parent; do not claim final delivery.`,
-        ]
-      : []),
+    ...scope,
     "",
     "Use ordinary visible narrative while you work: report confirmed facts, the next action, changed assumptions, blockers, and verification outcomes without exposing private chain-of-thought. Finish with a concise evidence-backed handoff for the parent assistant, including files changed, validation performed, and unresolved issues.",
     "Answer and hand off in the language used by the delegated instruction's authored request. Runtime scaffolding and quoted source material do not change that language.",
@@ -588,94 +590,24 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     const backgroundController = background ? new AbortController() : undefined
     const runSignal = backgroundController ? backgroundController.signal : ctx.abort
 
-    if (action === "resume") {
-      const targetID = input.session_id!
-      const { child, delegation } = await assertOwnedChildSession(parent.id, targetID)
-      const activeManaged = SubagentRuntime.getManagedRun(parent.id, targetID)
-      if (activeManaged?.status === "running") {
-        throw new Error(
-          `Subagent session '${targetID}' is still running; call delegate_agent with action='wait' or action='cancel' before resuming it.`,
-        )
-      }
-      const inheritedReadOnly = delegation.readOnly === true
-      const readOnly = inheritedReadOnly || input.read_only === true
-      // Strictly validate isolated worktree presence & match; never fall back to parent.directory.
-      const inheritedWorktreeDir = assertSubagentWorktreeResumable(child, delegation)
-      const executionDirectory = inheritedWorktreeDir ?? child.directory
-      const inheritedModel = typeof delegation.model === "string" && delegation.model.trim() ? delegation.model : undefined
-      const model = await resolveTargetModel(input.model ?? inheritedModel, ctx.sessionID, ctx.extra?.model)
-      const profile = AgentProfileRegistry.resolveDelegatedProfile({ readOnly })
-      const childPermission = AgentProfileRegistry.mergeDelegatedPermissions(profile, parent.permission)
-      const handle = await SubagentRuntime.resume({
-        sessionID: child.id,
-        parentSessionID: parent.id,
-        projectDirectory: executionDirectory,
-        agent: ctx.agent,
-        author: ctx.agent,
-        model: { providerID: model.providerID, modelID: model.id },
-        promptText: input.instruction!,
-        tools: { ...ctx.executionSurface?.switches, ...profile.toolSet.defaultSwitches },
-        permission: childPermission,
-        delegation: { parentID: parent.id, profileID: profile.id, readOnly },
-        signal: runSignal,
-        ...(inheritedWorktreeDir
-          ? {
-              withExecutionContext: async <T>(fn: () => Promise<T>): Promise<T> =>
-                await Instance.provide({ directory: inheritedWorktreeDir, fn }),
-            }
-          : {}),
-        fallbackCancellation: {
-          actor: "runtime",
-          source: "delegate_agent.parent_signal",
-          surface: "agent",
-          requestID: ctx.callID,
-          reason: background ? "delegate_agent background run cancelled" : "delegate_agent parent signal aborted",
-          messageID: ctx.messageID,
-          toolCallID: ctx.callID,
-        },
-        onSessionStarted: (started) => {
-          ctx.metadata({
-            title: started.title,
-            metadata: {
-              childSessionID: started.id,
-              parentSessionID: parent.id,
-              agent: ctx.agent,
-              ...(inheritedWorktreeDir ? { isolation: "worktree" as const, worktreeDirectory: inheritedWorktreeDir } : {}),
-            },
-          })
-        },
-        classifyFinalMessageError: ({ session, agent, finalMessage }) =>
-          buildHardErrorFromFinalMessage({ kind: session.kind, agentName: agent, finalMessage }),
-        createRunError: (kind, message) => new AgentRunError(kind, message),
-      })
-      return settleManagedSubagentRun({
-        parentSessionID: parent.id,
-        parentDirectory: parent.directory,
-        originMessageID: ctx.messageID,
-        agent: ctx.agent,
-        handle,
-        model,
-        readOnly,
-        forked: delegation.forked === true,
-        includeForkedFieldOnBackground: false,
-        background,
-        backgroundController,
-        worktreeDirectory: inheritedWorktreeDir,
-        delegation,
-        publishMetadata: (payload) => ctx.metadata(payload),
-      })
+    const resumed = action === "resume" ? await assertOwnedChildSession(parent.id, input.session_id!) : undefined
+    if (resumed && SubagentRuntime.getManagedRun(parent.id, resumed.child.id)?.status === "running") {
+      throw new Error(
+        `Subagent session '${resumed.child.id}' is still running; call delegate_agent with action='wait' or action='cancel' before resuming it.`,
+      )
     }
 
-    // action === "spawn" (or omitted)
-    const readOnly = input.read_only === true
-    const forkContext = input.fork_context === true
-    const worktreeIsolated = input.isolation === "worktree"
-    const model = await resolveTargetModel(input.model, ctx.sessionID, ctx.extra?.model)
+    const inherited = resumed?.delegation
+    const readOnly = inherited?.readOnly === true || input.read_only === true
+    const forkContext = resumed ? inherited?.forked === true : input.fork_context === true
+    const inheritedDirectory = resumed ? assertSubagentWorktreeResumable(resumed.child, resumed.delegation) : undefined
+    const inheritedModel = typeof inherited?.model === "string" && inherited.model.trim() ? inherited.model : undefined
+    const model = await resolveTargetModel(input.model ?? inheritedModel, ctx.sessionID, ctx.extra?.model)
     const profile = AgentProfileRegistry.resolveDelegatedProfile({ readOnly })
-    const childPermission = AgentProfileRegistry.mergeDelegatedPermissions(profile, parent.permission)
-    const createdWorktree = worktreeIsolated ? await createSubagentWorktree(Instance.worktree) : undefined
-    const childDirectory = createdWorktree ? createdWorktree.worktreeDir : parent.directory
-    const delegationInner: SessionLocalDelegationMetadata & Record<string, unknown> = {
+    const createdWorktree = !resumed && input.isolation === "worktree" ? await createSubagentWorktree(Instance.worktree) : undefined
+    const worktreeDirectory = inheritedDirectory ?? createdWorktree?.worktreeDir
+    const childDirectory = worktreeDirectory ?? resumed?.child.directory ?? parent.directory
+    const delegation: SessionLocalDelegationMetadata = inherited ?? {
       kind: "session-local",
       profileID: profile.id,
       parentAgent: ctx.agent,
@@ -696,10 +628,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           }
         : {}),
     }
-    const delegationMetadata = {
-      delegation: delegationInner,
-    }
-    const commonTurnInput = {
+    const commonTurnInput: SubagentTurnExecutionInput = {
       parentSessionID: parent.id,
       projectDirectory: childDirectory,
       agent: ctx.agent,
@@ -710,59 +639,56 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         parentAgent: ctx.agent,
         readOnly,
         forked: forkContext,
-        ...(createdWorktree ? { worktreeDirectory: createdWorktree.worktreeDir } : {}),
+        worktreeDirectory,
+        resume: Boolean(resumed),
       }),
       tools: { ...ctx.executionSurface?.switches, ...profile.toolSet.defaultSwitches },
-      permission: childPermission,
+      permission: AgentProfileRegistry.mergeDelegatedPermissions(profile, parent.permission),
       signal: runSignal,
-      ...(createdWorktree
-        ? {
-            withExecutionContext: async <T>(fn: () => Promise<T>): Promise<T> =>
-              await Instance.provide({ directory: createdWorktree.worktreeDir, fn }),
-          }
-        : {}),
+      withExecutionContext: worktreeDirectory
+        ? async <T>(fn: () => Promise<T>): Promise<T> => await Instance.provide({ directory: worktreeDirectory, fn })
+        : undefined,
       fallbackCancellation: {
-        actor: "runtime" as const,
-        source: "delegate_agent.parent_signal" as const,
+        actor: "runtime",
+        source: "delegate_agent.parent_signal",
         surface: "agent",
         requestID: ctx.callID,
         reason: background ? "delegate_agent background run cancelled" : "delegate_agent parent signal aborted",
         messageID: ctx.messageID,
         toolCallID: ctx.callID,
       },
-      onSessionStarted: (child: Session.Info) => {
+      onSessionStarted: (child) => {
         ctx.metadata({
           title: child.title,
           metadata: {
             childSessionID: child.id,
             parentSessionID: parent.id,
             agent: ctx.agent,
-            ...(createdWorktree ? { isolation: "worktree" as const, worktreeDirectory: createdWorktree.worktreeDir } : {}),
+            ...(worktreeDirectory ? { isolation: "worktree" as const, worktreeDirectory } : {}),
           },
         })
       },
-      classifyFinalMessageError: ({
-        session,
-        agent,
-        finalMessage,
-      }: {
-        session: Session.Info
-        agent: string
-        finalMessage: Parameters<typeof buildHardErrorFromFinalMessage>[0]["finalMessage"]
-      }) => buildHardErrorFromFinalMessage({ kind: session.kind, agentName: agent, finalMessage }),
-      createRunError: (kind: Session.Info["kind"], message: string) => new AgentRunError(kind, message),
+      classifyFinalMessageError: ({ session, agent, finalMessage }) =>
+        buildHardErrorFromFinalMessage({ kind: session.kind, agentName: agent, finalMessage }),
+      createRunError: (kind, message) => new AgentRunError(kind, message),
     }
 
     let handle: SubagentRunHandle
     try {
-      if (forkContext) {
+      if (resumed) {
+        handle = await SubagentRuntime.resume({
+          ...commonTurnInput,
+          sessionID: resumed.child.id,
+          delegation: { parentID: parent.id, profileID: profile.id, readOnly },
+        })
+      } else if (forkContext) {
         handle = await SubagentRuntime.fork({
           ...commonTurnInput,
           sourceSessionID: parent.id,
           directory: childDirectory,
           purpose: "subagent",
           title: `Delegated (fork): ${input.instruction!.slice(0, 72)}`,
-          metadata: delegationMetadata,
+          metadata: { delegation },
         })
       } else {
         handle = await SubagentRuntime.spawn({
@@ -771,7 +697,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           parentID: parent.id,
           directory: childDirectory,
           title: `Delegated: ${input.instruction!.slice(0, 80)}`,
-          metadata: delegationMetadata,
+          metadata: { delegation },
         })
       }
     } catch (spawnError) {
@@ -790,11 +716,11 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       model,
       readOnly,
       forked: forkContext,
-      includeForkedFieldOnBackground: true,
+      includeForkedFieldOnBackground: !resumed,
       background,
       backgroundController,
-      worktreeDirectory: createdWorktree?.worktreeDir,
-      delegation: delegationInner,
+      worktreeDirectory,
+      delegation,
       publishMetadata: (payload) => ctx.metadata(payload),
     })
   },
