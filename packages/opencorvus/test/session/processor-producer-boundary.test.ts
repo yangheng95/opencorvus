@@ -20,6 +20,7 @@ import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { Bus } from "@/bus"
 import { Message } from "@/session/message"
+import { Snapshot } from "@/snapshot"
 import { MessageStore } from "@/session/message-store"
 import { LLM } from "@/session/llm"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
@@ -194,33 +195,12 @@ test("real idle retry scopes pending JSON observations to each actual attempt be
   }, { bindTask: true })
 }, 30_000)
 
+const toolIdleMs = 1_000
+
 test("a silent managed Tool finishes beyond the parent pause observation window", async () => {
   await processorFixture(async ({ directory, process, processor, controller }) => {
     const file = path.join(directory, "managed-result.txt")
-    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(
-      new MockLanguageModelV3({
-        doStream: async () => ({
-          stream: simulateReadableStream({
-            chunks: [
-              { type: "stream-start", warnings: [] },
-              { type: "tool-call", toolCallId: "managed-call", toolName: "managed", input: "{}" },
-              {
-                type: "finish",
-                finishReason: { unified: "tool-calls", raw: "tool_calls" },
-                usage: {
-                  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
-                  outputTokens: { total: 1, text: 1, reasoning: 0 },
-                },
-              },
-            ],
-          }),
-        }),
-      }),
-    )
-    using engine = spyOn(EngineConfig, "get").mockResolvedValue({
-      ...EngineConfig.defaults,
-      activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 1_000, session_tool_idle_ms: 40 },
-    })
+    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["managed"]))
     using backoff = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
     try {
       await process({
@@ -228,24 +208,12 @@ test("a silent managed Tool finishes beyond the parent pause observation window"
           inputSchema: z.object({}),
           execute: async (_args, options) => {
             using deadline = createToolExecutionDeadline({
-              timeoutMs: 1_000,
+              timeoutMs: 5_000,
               settlementMs: 100,
               signal: options.abortSignal!,
             })
             using hold = processor.holdToolExecutionDeadline(options.toolCallId, deadline)
-            await new Promise<void>((resolve, reject) => {
-              const finish = () => {
-                deadline.signal.removeEventListener("abort", aborted)
-                resolve()
-              }
-              const timer = setTimeout(finish, 180)
-              const aborted = () => {
-                clearTimeout(timer)
-                reject(deadline.signal.reason)
-              }
-              if (deadline.signal.aborted) aborted()
-              else deadline.signal.addEventListener("abort", aborted, { once: true })
-            })
+            await waitOwned(toolIdleMs + 250, deadline.signal)
             await fs.writeFile(file, "managed execution completed\n")
             return { title: "Managed", output: "managed execution completed", metadata: {} }
           },
@@ -259,15 +227,16 @@ test("a silent managed Tool finishes beyond the parent pause observation window"
     } finally {
       controller.abort(new DOMException("Release the owned managed Tool test", "AbortError"))
     }
-  })
+  }, { toolIdleMs })
 }, 30_000)
 
-test("an unmanaged SDK Tool retains the finite paused-boundary error", async () => {
+test.each(["preparation", "execution"])("an unmanaged SDK Tool reports the timeout during %s", async phase => {
   await processorFixture(async ({ process, processor, controller }) => {
     using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["unmanaged"]))
-    using engine = spyOn(EngineConfig, "get").mockResolvedValue({
-      ...EngineConfig.defaults,
-      activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 1000, session_tool_idle_ms: 40 },
+    const track = Snapshot.track
+    using preparation = spyOn(Snapshot, "track").mockImplementation(async () => {
+      if (phase === "preparation") await Bun.sleep(toolIdleMs + 250)
+      return track()
     })
     using backoff = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
     try {
@@ -275,7 +244,7 @@ test("an unmanaged SDK Tool retains the finite paused-boundary error", async () 
         unmanaged: tool({
           inputSchema: z.object({}),
           execute: async (_args, options) => {
-            await waitOwned(180, options.abortSignal!)
+            await waitOwned(toolIdleMs + 250, options.abortSignal!)
             return { title: "Unmanaged", output: "Completed", metadata: {} }
           },
         }),
@@ -287,22 +256,23 @@ test("an unmanaged SDK Tool retains the finite paused-boundary error", async () 
       ).toMatchObject([
         {
           status: "error",
-          failure: { classification: "llm-activity", message: expect.stringContaining("stream paused > 40ms") },
+          failure: {
+            classification: "llm-activity",
+            message: phase === "preparation"
+              ? `stream idle > ${toolIdleMs}ms (session-tool)`
+              : `stream paused > ${toolIdleMs}ms without resume (session-tool; owners: tool-call:unmanaged-call)`,
+          },
         },
       ])
     } finally {
       controller.abort(new DOMException("Close the owned unmanaged Tool case", "AbortError"))
     }
-  })
+  }, { toolIdleMs })
 }, 30_000)
 
 test("parallel SDK calls retain their own finite execution owners", async () => {
   await processorFixture(async ({ directory, process, processor, controller }) => {
     using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["first", "second"]))
-    using engine = spyOn(EngineConfig, "get").mockResolvedValue({
-      ...EngineConfig.defaults,
-      activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 1000, session_tool_idle_ms: 40 },
-    })
     const tools = Object.fromEntries(
       ["first", "second"].map((name, index) => [
         name,
@@ -310,12 +280,12 @@ test("parallel SDK calls retain their own finite execution owners", async () => 
           inputSchema: z.object({}),
           execute: async (_args, options) => {
             using deadline = createToolExecutionDeadline({
-              timeoutMs: 1000,
+              timeoutMs: 5_000,
               settlementMs: 100,
               signal: options.abortSignal!,
             })
             using hold = processor.holdToolExecutionDeadline(options.toolCallId, deadline)
-            await waitOwned(100 + index * 100, deadline.signal)
+            await waitOwned(toolIdleMs + 250 + index * 100, deadline.signal)
             await fs.writeFile(path.join(directory, `${name}.txt`), name)
             return { title: name, output: name, metadata: {} }
           },
@@ -341,7 +311,7 @@ test("parallel SDK calls retain their own finite execution owners", async () => 
     } finally {
       controller.abort(new DOMException("Close the owned parallel Tool case", "AbortError"))
     }
-  })
+  }, { toolIdleMs })
 }, 30_000)
 
 test("Stream-then-Execute ToolPipeline preserves a Tool's direct AsyncIterable output", async () => {
@@ -479,7 +449,7 @@ async function processorFixture(
       prepareStep?: Parameters<ReturnType<typeof SessionProcessor.create>["process"]>[0]["prepareStep"],
     ) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>
   }) => Promise<void>,
-  options: { bindTask?: boolean } = {},
+  options: { bindTask?: boolean; toolIdleMs?: number } = {},
 ) {
   await using project = await memoryProject()
   await Instance.provide({
@@ -488,6 +458,7 @@ async function processorFixture(
       const ref = { providerID: "producer-boundary", modelID: "deterministic" }
       await Config.updateProjectPatch({
         model: `${ref.providerID}/${ref.modelID}`,
+        ...(options.toolIdleMs && { assistant: { activity: { session_tool_idle_ms: options.toolIdleMs } } }),
         provider: {
           [ref.providerID]: {
             name: "Producer boundary",
