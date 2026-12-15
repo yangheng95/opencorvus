@@ -105,11 +105,9 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
 async function readTurn(directory: string, sessionID: string, input: { filePath: string } | { files: string[] }) {
   const model = { providerID: "local-read", modelID: "session-prompt-owner-model" }
   const provider = startControlledStreamingProvider({
+    autoRelease: true,
     firstPromptToolCall: { id: "read-source", name: "read", arguments: input },
   })
-  const release = setInterval(() => {
-    for (const request of provider.promptRequests()) request.release()
-  }, 10)
   try {
     await configurePermissionProject(directory, model, provider.apiURL)
     await SessionHarnessDriver.open(sessionID).submit({
@@ -122,10 +120,43 @@ async function readTurn(directory: string, sessionID: string, input: { filePath:
     const message = next.messages.find(message => message.role === "tool" && message.tool_call_id === saved.callID)
     return { state: saved.state, content: message?.content }
   } finally {
-    clearInterval(release)
     await provider.server.stop(true)
   }
 }
+
+test("directory pages use the available bytes for whole names and resume at the first unread entry", async () => {
+  await scope(async (directory, ctx) => {
+    const folder = path.join(directory, "entries")
+    await fs.mkdir(folder)
+    // Each name uses 236 UTF-8 bytes. The separator counts only between entries.
+    const names = Array.from({ length: 218 }, (_, i) => `${String(i).padStart(3, "0")}-${"界".repeat(76)}.txt`)
+    await Promise.all(names.map(name => fs.writeFile(path.join(folder, name), "")))
+    const nested = path.join(folder, "folder")
+    await fs.mkdir(nested)
+    await fs.symlink(nested, path.join(folder, "link"), process.platform === "win32" ? "junction" : "dir")
+    names.push("folder/", "link/")
+    await fs.writeFile(path.join(directory, "note.txt"), "context")
+    const { state, content } = await readTurn(directory, ctx.sessionID, { files: ["entries", "note.txt"] })
+    if (state.status !== "completed") throw new Error(`Expected completed read, received ${state.status}`)
+    expect(content).toBe(state.output)
+    expect(state.metadata).toMatchObject({ batchCount: 2, lines: 109, totalLines: 221, truncated: true })
+    const batch = decodeReadOutput(state.output, state.metadata)
+    expect(batch?.sections[1]).toMatchObject({ kind: "file", body: "1: context" })
+    const reader = await ReadTool.init()
+    const single = await reader.execute({ filePath: folder }, ctx)
+    expect(single.metadata).toMatchObject({ readType: "directory", lines: 216, totalLines: 220, truncated: true })
+    for (const [section, count] of [
+      [batch?.sections[0], 108],
+      [decodeReadOutput(single.output, single.metadata)?.sections[0], 216],
+    ] as const) {
+      expect(section?.note).toBe(`(Showing entries 1-${count} of 220. Use offset=${count + 1} to continue.)`)
+      const tail = await reader.execute({ filePath: folder, offset: count + 1 }, ctx)
+      const rest = decodeReadOutput(tail.output, tail.metadata)?.sections[0]
+      expect(tail.metadata).toMatchObject({ lines: 220 - count, totalLines: 220, truncated: false })
+      expect([section?.body, rest?.body].join("\n")).toBe(names.join("\n"))
+    }
+  })
+})
 
 test("a full batch delivers a resumable first line through the stored read and the next model request", async () => {
   await scope(async (directory, ctx) => {

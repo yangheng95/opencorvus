@@ -28,28 +28,40 @@ import { executionFiles } from "./execution-files"
 import { fileSource } from "./source"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
 
-const DEFAULT_READ_LIMIT = DEFAULT_TEXT_FILE_LIMIT
-
 function renderReadTextBlock(filepath: string, page: TextFilePage): string {
   return [`<path>${filepath}</path>`, "<type>file</type>", "<content>", renderTextFilePage(page), "</content>"].join("\n")
 }
 
-async function readDirectoryPage(files: ReturnType<typeof executionFiles>, filepath: string, offset: number, limit: number) {
+async function readDirectoryPage(
+  files: ReturnType<typeof executionFiles>, filepath: string, offset: number, limit: number,
+  maxBytes = MAX_TEXT_FILE_PAGE_BYTES,
+) {
   const dirents = await files.readdir(filepath, { withFileTypes: true })
-  const entries = await Promise.all(
-    dirents.map(async (dirent) => {
-      if (dirent.isDirectory()) return dirent.name + "/"
-      if (dirent.isSymbolicLink()) {
-        const target = await files.stat(path.join(filepath, dirent.name)).catch(() => undefined)
-        if (target?.isDirectory()) return dirent.name + "/"
-      }
-      return dirent.name
-    }),
-  )
+  const entries: string[] = []
+  const links: Promise<void>[] = []
+  for (const entry of dirents) {
+    const index = entries.length
+    entries.push(entry.isDirectory() ? entry.name + "/" : entry.name)
+    if (entry.isSymbolicLink()) {
+      links.push(files.stat(path.join(filepath, entry.name)).then(target => {
+        if (target.isDirectory()) entries[index] = entry.name + "/"
+      }, () => undefined))
+    }
+  }
+  if (links.length) await Promise.all(links)
   entries.sort((a, b) => a.localeCompare(b))
   const total = entries.length
-  const sliced = entries.slice(offset - 1, offset - 1 + limit)
-  const last = offset - 1 + sliced.length
+  // A directory cursor always points to the next whole name.
+  const start = offset - 1
+  let last = start
+  let bytes = 0
+  while (last < total && last < start + limit) {
+    bytes += Buffer.byteLength(entries[last], "utf8") + (last === start ? 0 : 1)
+    if (bytes > maxBytes) break
+    last++
+  }
+  if (last < total && last === start) throw new Error(`Byte limit ${maxBytes} cannot fit directory entry ${offset}`)
+  const sliced = entries.slice(start, last)
   const truncated = last < total
   const range = sliced.length === 0 ? "0 entries" : sliced.length === 1 ? `entry ${offset}` : `entries ${offset}-${last}`
   const next = truncated ? ` Use offset=${last + 1} to continue.` : ""
@@ -377,7 +389,7 @@ export const ReadTool = Tool.define("read", {
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
       let remainingBytes = MAX_TEXT_FILE_PAGE_BYTES
-      let remainingLines = DEFAULT_READ_LIMIT
+      let remainingLines = DEFAULT_TEXT_FILE_LIMIT
       let totalReadLines = 0
       let totalSourceLines = 0
       let anyTruncated = false
@@ -406,7 +418,7 @@ export const ReadTool = Tool.define("read", {
           if (entry.imageRegion) throw new Error("imageRegion requires a raster image file.")
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
           const { output: block, sliced, total, truncated } = await readDirectoryPage(
-            entryFiles, filepath, entry.offset ?? 1, effectiveLimit,
+            entryFiles, filepath, entry.offset ?? 1, effectiveLimit, entryMaxBytes,
           )
           if (truncated) anyTruncated = true
           totalReadLines += sliced.length
@@ -546,7 +558,7 @@ export const ReadTool = Tool.define("read", {
       if (params.imageRegion) throw new Error("imageRegion requires a raster image file.")
       if (params.column !== undefined) throw new Error("Column is only available for text files")
       const offset = params.offset ?? 1
-      const { output, sliced, total, truncated } = await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_READ_LIMIT)
+      const { output, sliced, total, truncated } = await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_TEXT_FILE_LIMIT)
 
       return {
         title,
@@ -590,7 +602,7 @@ export const ReadTool = Tool.define("read", {
       filepath,
       offset: params.offset,
       column: params.column,
-      limit: params.limit ?? DEFAULT_READ_LIMIT,
+      limit: params.limit ?? DEFAULT_TEXT_FILE_LIMIT,
       original,
       streamText,
     })
