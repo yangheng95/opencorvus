@@ -176,19 +176,25 @@ test("approved continuation candidates retain their exact Message scope", async 
 
 test("a peer approved between reads is qualified at consumption in original request order", async () => {
   await scope(async (first, filePath) => {
+    const peers = PermissionAuthority.approvedMessageContinuations(first.request)
+    let atAdmission: PermissionAuthority.Request | undefined
+    // A live local execution has already left the recovery set by the time
+    // the approval caller resumes. Observe the real decision before it starts.
+    using inspection = PermissionAuthority.TestHooks.installAfterAuthorizationBeforeExecutionStart(() => {
+      atAdmission = peers.next().value
+    })
     const second = await completedReadResult({
       mode: "ask", filePath, session: first.session, message: first.assistant,
       approve: async (request) => {
-        const peers = PermissionAuthority.approvedMessageContinuations(first.request)
         expect(peers.next().value).toMatchObject({ id: first.request.id })
         await PermissionAuthority.reply({
           requestID: request.id, decision: "allow_once", actorID: "approval-between-reads",
         })
-        expect(peers.next().value).toMatchObject({ id: request.id, toolCallID: request.toolCallID })
       },
     })
+    expect(atAdmission).toMatchObject({ sessionID: first.session.id, messageID: first.assistant.id, toolCallID: second.callID })
     const waiting = PermissionAuthority.approvedMessageContinuations(first.request, new Set([first.request.id]))
-    expect(Array.from(waiting, request => request.toolCallID)).toEqual([second.callID])
+    expect(Array.from(waiting)).toEqual([atAdmission])
     expect([first.executeCount(), second.executeCount()]).toEqual([1, 1])
   })
 })

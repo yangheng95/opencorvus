@@ -15,6 +15,7 @@ import { fn } from "@/util/fn"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { awaitWithAbort } from "@/util/abort"
+import { Lock } from "@/util/lock"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { createHash } from "node:crypto"
 import { AsyncLocalStorage } from "node:async_hooks"
@@ -54,8 +55,9 @@ import {
 } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { PermissionDecision } from "./decision"
-import { PermissionPolicyRules, type PermissionRulesConfig } from "./policy-rules"
+import { PermissionPolicyRules } from "./policy-rules"
 import { PermissionIdentity, PermissionMode, PermissionRequest } from "./types"
+import { DeclarativeHooks } from "@/hooks"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 // Type-only: the value import stays dynamic so the runtime module cycle with
@@ -505,32 +507,18 @@ export namespace PermissionAuthority {
     return Database.use(db => readPermissionRequestFacts(db, requestIDValue)?.authority)
   }
 
-  function assertRequestIdentity(request: Request): void {
-    const existing = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(and(eq(PermissionLedgerTable.request_id, request.id), eq(PermissionLedgerTable.event_type, "requested")))
-        .get(),
-    )
-    if (!existing) return
-    const exact = requestFromRow(existing)
-    const existingID = requestIdentity({
-      projectID: exact.projectID,
-      sessionID: exact.sessionID,
-      messageID: exact.messageID,
-      toolCallID: exact.toolCallID,
-      fingerprint: exact.fingerprint,
-    })
-    if (existingID !== request.id) throw new PermissionIdentityCollisionError(request.id, "request")
-    if (
-      existing.project_id !== request.projectID ||
-      existing.session_id !== request.sessionID ||
-      existing.message_id !== request.messageID ||
-      existing.tool_call_id !== request.toolCallID ||
-      existing.fingerprint !== request.fingerprint
-    )
-      throw new PermissionIdentityCollisionError(request.id, "request")
+  function readInvocationFacts(db: Database.TxOrDb, request: Request) {
+    // The ledger reader already verifies the stored request ID against its material.
+    const facts = readPermissionRequestFacts(db, request.id)
+    const owner = facts?.request
+    if (owner && (
+      owner.projectID !== request.projectID ||
+      owner.sessionID !== request.sessionID ||
+      owner.messageID !== request.messageID ||
+      owner.toolCallID !== request.toolCallID ||
+      owner.fingerprint !== request.fingerprint
+    )) throw new PermissionIdentityCollisionError(request.id, "request")
+    return facts
   }
 
   function assertAttemptIdentity(request: Request, attempt: string): void {
@@ -628,7 +616,7 @@ export namespace PermissionAuthority {
     db: Database.TxOrDb, request: Request,
     eventType: "allowed_once" | "grant_created" | "grant_used" | "denied" | "cancelled" | "stale",
     extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
-  ): { settled: LedgerRow; won: boolean } {
+  ): { settled: LedgerRow; won: boolean; decision: Decision } {
     const now = Date.now()
     const inserted = db.insert(PermissionLedgerTable).values({
       id: ledgerEventID(), request_id: request.id, event_type: eventType, time_created: now,
@@ -650,7 +638,7 @@ export namespace PermissionAuthority {
         timeCreated: inserted.time_created,
       })
     }
-    return { settled: facts.authority, won: Boolean(inserted) }
+    return { settled: facts.authority, won: Boolean(inserted), decision: facts.decision }
   }
 
   function settlePendingTerminationInTransaction(
@@ -883,7 +871,7 @@ export namespace PermissionAuthority {
     try {
       if (decisionFor(request.id)) return
       await Bus.publish(Event.Asked, request)
-      notifyPermissionRequest(request, projectDir)
+      if (!decisionFor(request.id)) notifyPermissionRequest(request, projectDir)
       const pause = await awaitWithAbort(waiting.promise, signal)
       if (pause) throw pause
     } finally {
@@ -892,24 +880,28 @@ export namespace PermissionAuthority {
     }
   }
 
-  function notifyPermissionRequest(request: Request, projectDir: string) {
-    void dispatchLifecycleHook({
+  async function checkPermissionRequest(request: Request): Promise<string | undefined> {
+    return dispatchLifecycleHook({
       name: "permission.request",
-      projectDir,
+      projectDir: Instance.directory,
       input: {
         sessionID: request.sessionID,
         toolName: request.toolName,
         toolCallID: request.toolCallID,
         summary: request.summary,
-        args: request.scope,
+        args: structuredClone(request.scope),
       },
       output: {},
-    }).catch((hookError) => {
+    }).then(() => undefined, (hookError) => {
+      if (hookError instanceof DeclarativeHooks.DeclarativeHookBlockedError) return hookError.message
       log.warn("permission.request declarative hook failed", {
         requestID: request.id,
         error: hookError instanceof Error ? hookError.message : String(hookError),
       })
     })
+  }
+
+  function notifyPermissionRequest(request: Request, projectDir: string) {
     void dispatchLifecycleHook({
       name: "notification",
       projectDir,
@@ -1027,104 +1019,89 @@ export namespace PermissionAuthority {
   }
 
   async function authorize(
-    request: Request,
-    ruleContext?: {
-      args: unknown
-      rules?: PermissionRulesConfig
-      precomputedOutcome?: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>
-      escalationRequiresApproval?: boolean
-      workspaceAutoAdmitted?: boolean
-    },
+    candidate: Request,
+    ruleOutcome: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>,
+    escalationRequiresApproval: boolean,
+    workspaceAutoAdmitted: boolean,
     signal?: AbortSignal,
-  ): Promise<LedgerRow> {
-    const ruleOutcome =
-      ruleContext?.precomputedOutcome ??
-      (ruleContext?.rules
-        ? await PermissionPolicyRules.evaluatePermissionRules(ruleContext.rules, {
-            toolName: request.toolName,
-            args: ruleContext.args,
-            scope: request.scope,
-            workspaceRoot: Instance.directory,
-          })
-        : { decision: "none" as const })
+  ): Promise<{ request: Request; authority: LedgerRow }> {
     let publication: Bus.Publication | undefined
-    let rejectedReason: string | undefined
-    const immediate = Database.immediateTransaction(db => {
-      const facts = readPermissionRequestFacts(db, request.id)
-      if (!facts) throw new PermissionLedgerIntegrityError("request_owner_missing", request.id)
-      // An inline decision is already retired when it commits. A later policy
-      // change must never turn it into a fresh durable execution.
-      if (facts.retirement && (!facts.start || request.mode !== "full_access"))
+    const decide = (checked?: { denial?: string }) => Database.immediateTransaction(db => {
+      signal?.throwIfAborted()
+      const facts = readInvocationFacts(db, candidate)
+      let request = facts?.request ?? candidate
+      if (facts?.retirement && (!facts.start || request.mode !== "full_access"))
         throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
-      if (facts.authority) {
-        if (facts.decision === "deny") throw new RejectedError(request.id, facts.authority.reason ?? undefined)
-        return facts.authority
+      if (facts?.authority) return { request, authority: facts.authority }
+
+      const fullAccess = !escalationRequiresApproval && request.mode === "full_access"
+      const ruleAllows = !escalationRequiresApproval && ruleOutcome.decision === "allow"
+      const ruleDenies = ruleOutcome.decision === "deny"
+      const hookDenial = !facts && checked?.denial
+      const automatic = fullAccess || ruleAllows || ruleDenies || workspaceAutoAdmitted
+      const grant = !automatic && !hookDenial && ruleOutcome.decision !== "ask" ? activeGrant(db, request) : undefined
+      if (!facts) {
+        // A requested row is immediately actionable by other processes. Publish
+        // it only after the synchronous hooks have finished, or with a decision.
+        if (!automatic && !grant && !checked) return
+        // Persisted scope omits undefined fields. Asked and the executing
+        // owner must carry the same canonical request seen by recovery.
+        request = requestFromRow(appendEvent(request, "requested", {
+          metadata: { choices: request.choices, projectGrantEligible: request.projectGrantEligible },
+        }))
       }
-      if (ruleOutcome.decision === "deny") {
-        const settled = settleDecisionInTransaction(db, request, "denied", {
-          decision_scope: "invocation",
-          actor_id: "permission-rule-policy",
-          reason: ruleOutcome.reason,
+
+      function settle(
+        event: "denied" | "allowed_once" | "grant_used",
+        details: { actor_id: string; reason?: string; decision_scope?: LedgerRow["decision_scope"]; source_event_id?: string },
+        notify: boolean,
+      ) {
+        const { settled, won, decision } = settleDecisionInTransaction(db, request, event, details)
+        if (won && notify) publication = Bus.publishOwnedInTransaction(Event.Replied, {
+          sessionID: request.sessionID, requestID: request.id, decision, actorID: details.actor_id, autoReply: true,
         })
-        if (settled.won) {
-          publication = Bus.publishOwnedInTransaction(Event.Replied, {
-            sessionID: request.sessionID,
-            requestID: request.id,
-            decision: "deny",
-            actorID: "permission-rule-policy",
-            autoReply: true,
-          })
-        }
-        rejectedReason = settled.settled.reason ?? ruleOutcome.reason
-        return settled.settled
+        return { request, authority: settled }
       }
-      if (!ruleContext?.escalationRequiresApproval && request.mode === "full_access")
-        return settleDecisionInTransaction(db, request, "allowed_once", { actor_id: "full-access-policy" }).settled
-      if (!ruleContext?.escalationRequiresApproval && ruleOutcome.decision === "allow") {
-        const settled = settleDecisionInTransaction(db, request, "allowed_once", {
-          decision_scope: "invocation",
-          actor_id: "permission-rule-policy",
-          reason: ruleOutcome.reason,
-        })
-        if (settled.won) {
-          publication = Bus.publishOwnedInTransaction(Event.Replied, {
-            sessionID: request.sessionID,
-            requestID: request.id,
-            decision: "allow_once",
-            actorID: "permission-rule-policy",
-            autoReply: true,
-          })
-        }
-        return settled.settled
-      }
-      if (ruleOutcome.decision === "ask") return undefined
-      if (ruleContext?.workspaceAutoAdmitted) {
-        return settleDecisionInTransaction(db, request, "allowed_once", {
-          decision_scope: "invocation",
-          actor_id: "workspace-auto-policy",
-          reason: "Workspace-auto policy admitted non-destructive workspace operation",
-        }).settled
-      }
-      const grant = activeGrant(db, request)
-      if (!grant) return undefined
-      const captured = settleDecisionInTransaction(db, request, "grant_used", {
+
+      if (hookDenial) return settle("denied", {
+        actor_id: "permission-request-hook", decision_scope: "invocation", reason: hookDenial,
+      }, true)
+      if (ruleDenies) return settle("denied", {
+        actor_id: "permission-rule-policy", decision_scope: "invocation", reason: ruleOutcome.reason,
+      }, true)
+      if (fullAccess) return settle("allowed_once", { actor_id: "full-access-policy" }, false)
+      if (ruleAllows) return settle("allowed_once", {
+        actor_id: "permission-rule-policy", decision_scope: "invocation", reason: ruleOutcome.reason,
+      }, true)
+      if (workspaceAutoAdmitted) return settle("allowed_once", {
+        actor_id: "workspace-auto-policy", decision_scope: "invocation",
+        reason: "Workspace-auto policy admitted non-destructive workspace operation",
+      }, false)
+      if (grant) return settle("grant_used", {
         source_event_id: grant.id, decision_scope: grant.decision_scope, actor_id: "saved-grant-policy",
-      })
-      if (captured.won) publication = Bus.publishOwnedInTransaction(Event.Replied, {
-        sessionID: request.sessionID, requestID: request.id, decision: decisionFromRow(captured.settled),
-        actorID: "saved-grant-policy", autoReply: true,
-      })
-      return captured.settled
+      }, true)
+      return { request, authority: undefined }
     })
+
+    // Serialize only admission for this identity. Never hold a transaction
+    // during a hook, or the admission lock while waiting for a human reply.
+    const reservation = Lock.reserveWrite(`permission-request:${candidate.id}`)
+    let admission
+    try {
+      await awaitWithAbort(reservation.acquired, signal)
+      admission = decide() ?? decide({ denial: await checkPermissionRequest(candidate) })
+    } finally {
+      reservation.cancel()
+    }
+    if (!admission) throw new PermissionLedgerIntegrityError("request_owner_missing", candidate.id)
     if (publication) await publication.retry()
-    if (rejectedReason !== undefined) throw new RejectedError(request.id, rejectedReason)
-    if (immediate) return immediate
-    await waitForDecision(request, signal)
-    const settled = decisionFor(request.id)
-    if (!settled) throw new Error(`Permission request ${request.id} resumed without a durable decision`)
-    if (["denied", "cancelled", "stale"].includes(settled.event_type))
-      throw new RejectedError(request.id, settled.reason ?? undefined)
-    return settled
+    const { request } = admission
+    if (!admission.authority) await waitForDecision(request, signal)
+    const authority = admission.authority ?? decisionFor(request.id)
+    if (!authority) throw new Error(`Permission request ${request.id} resumed without a durable decision`)
+    if (["denied", "cancelled", "stale"].includes(authority.event_type))
+      throw new RejectedError(request.id, authority.reason ?? undefined, authority.actor_id)
+    return { request, authority }
   }
 
   export type InvocationIdentity = Readonly<{
@@ -1457,21 +1434,10 @@ export namespace PermissionAuthority {
 
     const attempt = attemptID(request.id)
     assertAttemptIdentity(request, attempt)
-    request = Database.immediateTransaction(() => {
-      assertRequestIdentity(request)
-      const existing = pendingOrRequestedRequest(request.id)
-      if (existing) return existing
-      return requestFromRow(appendEvent(request, "requested", {
-        metadata: { choices: request.choices, projectGrantEligible: request.projectGrantEligible },
-      }))
-    })
-    const authority = await authorize(request, {
-      args: input.args,
-      rules: currentConfig.permission_rules,
-      precomputedOutcome: ruleOutcome,
-      escalationRequiresApproval,
-      workspaceAutoAdmitted,
-    }, signal)
+    const { request: owner, authority } = await authorize(
+      request, ruleOutcome, escalationRequiresApproval, workspaceAutoAdmitted, signal,
+    )
+    request = owner
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
     try {
@@ -1485,7 +1451,7 @@ export namespace PermissionAuthority {
           .get(),
       )
       let lease = existingStart ? undefined : Database.immediateTransaction((db) => {
-        assertRequestIdentity(request)
+        readInvocationFacts(db, request)
         assertAttemptIdentity(request, attempt)
         const decision = db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.id, authority.id)).get()
         if (!decision || decision.request_id !== request.id)
@@ -2206,8 +2172,11 @@ export namespace PermissionAuthority {
     constructor(
       readonly requestID: string,
       message?: string,
+      actorID?: string | null,
     ) {
-      super(message ? `The operator denied this Tool call: ${message}` : "The operator denied this Tool call.")
+      super(actorID === "permission-request-hook" && message
+        ? message
+        : message ? `The operator denied this Tool call: ${message}` : "The operator denied this Tool call.")
     }
   }
 

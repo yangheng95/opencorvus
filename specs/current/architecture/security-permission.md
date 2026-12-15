@@ -131,6 +131,8 @@ Invocation execution follows a strict **fast/slow dual path**:
 
 An inline admission consumes its invocation identity when the decision and retirement commit. A repeat of a retired invocation without a durable start returns `StaleContinuationError`, including after a policy change or restart. Only an admitted `read_local` observation may run again under a current inline permission. A new invocation has its own call identity. An inline audit row establishes admission and cannot establish the effect's final outcome.
 
+Before publishing a new request for human approval, the authority runs synchronous `PermissionRequest` hooks outside the database transaction. A blocking decision commits the request and its invocation-scoped denial together, with the hook reason, a `permission_decision` event and an automatic `Replied` receipt. An undecided request becomes visible only after this check. Already recorded requests, automatic policy decisions and valid saved grants retain their own authority. Asynchronous hooks observe the request and cannot decide it.
+
 Cross-process approved continuation recovery lives outside `session/loop.ts` in the domain-agnostic `session/permission-continuation.ts` runner paired with domain-owned `agent/projected-permission-runtime.ts` reconstruction (`SessionLoop.resumePermissionContinuation` delegates directly to it).
 
 The single `permission/ledger-facts` reader qualifies the complete requested owner, explicit

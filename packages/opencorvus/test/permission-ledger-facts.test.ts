@@ -77,6 +77,7 @@ test("a later operator reply returns the real slot winner while real SQL errors 
     const session = await Session.create({ kind: "assistant", title: "Strict decision CAS" })
     const first = await pending(session.id, "strict")
     const approved = await PermissionAuthority.reply({ requestID: first.request.id, decision: "allow_once", actorID: "winner", autoReply: false })
+    expect(first.request).toStrictEqual(approved.request)
     expect(await first.execution).toEqual({ output: "strict report" })
     const before = snapshot()
     {

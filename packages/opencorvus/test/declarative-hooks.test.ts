@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { Bus } from "../src/bus"
 import { Config } from "../src/config/config"
 import { DeclarativeHooks } from "../src/hooks"
 import {
@@ -9,13 +10,17 @@ import {
   dispatchRuntimeDeclarativeHook,
   hasRuntimeDeclarativeHooksForEvent,
 } from "../src/hooks/runtime"
+import { PermissionAuthority } from "../src/permission/authority"
+import { validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
 import { Provider } from "../src/provider/provider"
 import type { Provider as ProviderType } from "../src/provider/provider"
 import { Session } from "../src/session"
+import { SessionEventLog } from "../src/session/event-log"
 import { LLM } from "../src/session/llm"
 import { SessionPrompt } from "../src/session/prompt"
+import { Database } from "../src/storage/db"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
@@ -447,6 +452,83 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     })
     expect(result.feedback).toEqual(['<hook-feedback hook="audit&quot; &lt;tag&gt;&amp;check">\nchecked\n</hook-feedback>'])
   })
+
+  test("PermissionRequest settles a synchronous denial before publishing an approval or executing a write", async () => {
+    await using project = await memoryDirectory()
+    await trustProjectHooks(project.path)
+    const target = path.join(project.path, "draft.txt")
+    await writeFile(target, "reviewed")
+    await writeFile(path.join(project.path, "check.cjs"), `
+      const fs = require("node:fs")
+      const input = JSON.parse(fs.readFileSync(0, "utf8"))
+      fs.appendFileSync("checks.txt", input.call_id + "\\n")
+      if (input.call_id === "call_block") console.log(JSON.stringify({decision: "deny", reason: "Keep the review"}))
+      if (input.call_id === "call_exit") { console.error("Check the draft"); process.exitCode = 2 }
+    `)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask", hooks: { PermissionRequest: [
+        { name: "review", matcher: "write", command: `${JSON.stringify(process.execPath)} check.cjs` },
+      ] } })
+      const session = await Session.create({ kind: "assistant", title: "Review the draft" })
+      const events: string[] = []
+      const host = await Plugin.extensionHost()
+      await host.register({
+        id: "approval-observer", kind: "subsystem",
+        register(ctx) {
+          ctx.registerHook("permission.request", async () => {
+            events.push(`checking with ${(await PermissionAuthority.list()).length} pending`)
+          })
+        },
+      })
+      const stopAsked = Bus.subscribe(PermissionAuthority.Event.Asked, async ({ properties }) => {
+        events.push(`asked ${properties.toolCallID}`)
+        await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_project", actorID: "reviewer", autoReply: false })
+      })
+      const stopReplied = Bus.subscribe(PermissionAuthority.Event.Replied, ({ properties: reply }) => {
+        events.push(`${reply.decision} ${reply.actorID} ${reply.autoReply}`)
+      })
+      const invoke = (toolCallID: string) => PermissionAuthority.authorizeAndExecute({
+        projectID: Instance.project.id, sessionID: session.id, messageID: "msg_review", toolCallID,
+        providerKind: "builtin", providerID: "builtin", toolName: "write", args: { filePath: target, content: toolCallID },
+      }, async () => {
+        await writeFile(target, toolCallID)
+        return readFile(target, "utf8")
+      }).catch(error => {
+        if (error instanceof PermissionAuthority.RejectedError) return error.message
+        throw error
+      })
+      try {
+        const [blocked, sibling] = await Promise.all([invoke("call_block"), invoke("call_block")])
+        expect({ blocked, events, draft: await readFile(target, "utf8"),
+          ledger: (await PermissionAuthority.history()).map(row => row.event_type) }).toEqual({
+          blocked: "Declarative hook review blocked PermissionRequest: Keep the review",
+          events: ["deny permission-request-hook true"], draft: "reviewed", ledger: ["denied", "requested"],
+        })
+        expect([sibling, await invoke("call_block")]).toEqual([blocked, blocked])
+        expect(await invoke("call_exit")).toContain("Check the draft")
+        expect(await readFile(target, "utf8")).toBe("reviewed")
+        expect(await invoke("call_pass")).toBe("call_pass")
+        expect(await invoke("call_reuse")).toBe("call_reuse")
+        expect(events).toEqual([
+          "deny permission-request-hook true", "deny permission-request-hook true",
+          "checking with 0 pending", "asked call_pass", "allow_project reviewer false",
+          "allow_project saved-grant-policy true",
+        ])
+        expect(await readFile(path.join(project.path, "checks.txt"), "utf8")).toBe("call_block\ncall_exit\ncall_pass\n")
+        const decisions = SessionEventLog.list(session.id).filter(event => event.kind === "permission_decision")
+        expect(decisions.map(event => event.payload)).toMatchObject([
+          { decision: "deny", actor_id: "permission-request-hook", reason: blocked },
+          { decision: "deny", actor_id: "permission-request-hook", reason: expect.stringContaining("Check the draft") },
+          { decision: "allow_project", actor_id: "reviewer" },
+          { decision: "allow_project", actor_id: "saved-grant-policy" },
+        ])
+        Database.use(validateCurrentPermissionLedger)
+      } finally {
+        stopAsked()
+        stopReplied()
+      }
+    } })
+  }, 90_000)
 
   test("registered lifecycle events follow the target host across projects and detached callers", async () => {
     await using owner = await memoryDirectory()
