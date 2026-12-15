@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { tool } from "ai"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { RequestBudget } from "@/session/request-budget"
 import sharp from "sharp"
 import z from "zod"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -398,7 +401,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 90_000)
 
-  test("oversized history folds deterministically via streaming map-reduce chunks before finalizing the checkpoint", async () => {
+  test.each([0, 100])("oversized history folds deterministically via streaming map-reduce chunks with %i instruction files", async fileCount => {
     const requests: any[] = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -428,6 +431,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     })
     try {
       await using project = await memoryProject("chunk-fold-compaction")
+      const rules = Array.from({ length: fileCount }, (_, i) => `instruction-${String(i).padStart(3, "0")}.md`)
+      await Promise.all(rules.map(file => fs.writeFile(path.join(project.path, file), "Follow project rules.")))
       await Instance.provide({
         directory: project.path,
         fn: async () => {
@@ -435,6 +440,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             model: `${target.providerID}/${target.modelID}`,
             small_model: `${target.providerID}/${target.modelID}`,
             enabled_providers: [target.providerID],
+            instructions: ["instruction-*.md"],
             // Tight compaction window forces deterministic multi-chunk streaming folding.
             compaction: { tail_turns: 0, max_context_tokens: 2_400 },
             provider: {
@@ -496,6 +502,15 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(finalRequestSerialized).toContain("<prior-compaction-chunk-summary>")
           expect(finalRequestSerialized).toContain("Folded chunk digest #1")
           expect(finalRequestSerialized).toContain("<compaction-projection>")
+          expect(finalRequestSerialized).toContain("</compaction-projection>")
+          if (rules.length) {
+            expect(finalRequestSerialized).toContain(rules[0]!)
+            expect(finalRequestSerialized).toContain(rules.at(-1)!)
+            expect(finalRequestSerialized).toContain("instruction file references omitted")
+          }
+          for (const request of requests) {
+            expect(RequestBudget.estimate({ messages: request.messages }).totalTokensEst).toBeLessThanOrEqual(2400)
+          }
 
           const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
           expect(await SessionMemory.read(session.id)).toMatchObject({

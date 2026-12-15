@@ -27,6 +27,24 @@ afterEach(async () => {
 })
 
 describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS, PersistentShell, Turn-1 Slimming, Hooks, Subagent", () => {
+  test("compaction budgets account for long closing context and dense multi-part histories", () => {
+    const system = ["Checkpoint policy"]
+    const turns = Array.from({ length: 60 }, (_, i): ModelMessage => ({
+      role: "user",
+      content: [{ type: "text", text: `Turn ${i} ` + "任务".repeat(140) }, { type: "text", text: "交接".repeat(140) }],
+    }))
+    const end = { role: "user" as const, content: "Summarize now.\n" + "已读资料".repeat(1800) + "\nPreserve the next action." }
+    for (const content of ["Summarize now.", end.content]) {
+      const messages = SessionCompaction.TestHooks.clampMessagesToTokenBudget([...turns, { ...end, content }], system, 1200)
+      expect(RequestBudget.estimate({ messages, system }).totalTokensEst).toBeLessThanOrEqual(1200)
+      expect(JSON.stringify(messages[0])).toContain("Turn 0")
+      expect(JSON.stringify(messages.at(-2))).toContain("Turn 59")
+      expect(messages.at(-1)?.content).toStartWith("Summarize now.")
+      if (content === end.content) expect(messages.at(-1)?.content).toEndWith("Preserve the next action.")
+    }
+    expect(SessionCompaction.TestHooks.samePrefixCompactionBudget(512)).toBeLessThanOrEqual(512)
+  })
+
   test("R3-1: clampMessagesToTokenBudget bounds both single-message tree-merge prompts and 200-message histories within maxTokens", () => {
     const system = ["Compaction system header"]
     const singleTreeMerge: ModelMessage[] = [

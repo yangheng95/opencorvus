@@ -111,8 +111,12 @@ export namespace SessionCompaction {
   const COMPACTION_BUDGET_SAFETY_FACTOR = 0.85
   const SAME_PREFIX_BUDGET_SAFETY_FACTOR = 0.96
 
+  function compactionBudget(usable: number, factor: number) {
+    return Math.min(usable, Math.max(MIN_COMPACTION_INPUT_TOKENS, Math.floor(usable * factor)))
+  }
+
   export function samePrefixCompactionBudget(usableBudget: number): number {
-    return Math.max(MIN_COMPACTION_INPUT_TOKENS, Math.floor(usableBudget * SAME_PREFIX_BUDGET_SAFETY_FACTOR))
+    return compactionBudget(usableBudget, SAME_PREFIX_BUDGET_SAFETY_FACTOR)
   }
 
   type SelectedCompactionInput = {
@@ -633,61 +637,55 @@ export namespace SessionCompaction {
     messages: ModelMessage[],
     system: string[],
     maxTokens: number,
+    renderPrompt?: (maxChars: number) => string,
   ): ModelMessage[] {
-    const estimate = RequestBudget.estimate({ messages, system }).totalTokensEst
-    if (estimate <= maxTokens) return messages
-    const systemTokens = RequestBudget.estimate({ system, messages: [] }).totalTokensEst
-    const availableForMessages = Math.max(128, maxTokens - systemTokens)
+    const price = (candidate: ModelMessage[]) => RequestBudget.estimate({ messages: candidate, system })
+    const initial = price(messages)
+    if (!messages.length || initial.totalTokensEst <= maxTokens) return messages
+    const fits = (candidate: ModelMessage[]) => price(candidate).totalTokensEst <= maxTokens
 
-    // Single-message compaction prompts (e.g., tree-merge consolidation) must be
-    // clamped directly instead of being skipped when `body.length === 0`.
-    if (messages.length === 1) {
-      const onlyMsg = messages[0]!
-      let charBudget = Math.max(128, availableForMessages * 2)
-      let clamped = clampMessageTextContent(onlyMsg, charBudget)
-      for (let round = 0; round < 6; round++) {
-        if (RequestBudget.estimate({ messages: [clamped], system }).totalTokensEst <= maxTokens) {
-          return [clamped]
-        }
-        const nextBudget = Math.max(128, Math.floor(charBudget * 0.65))
-        if (nextBudget === charBudget) break
-        charBudget = nextBudget
-        clamped = clampMessageTextContent(onlyMsg, charBudget)
+    // Price the final serialized candidate, including part wrappers, omission
+    // markers and dense scripts. The system and tool policy remain untouched.
+    function largestFit(max: number, candidate: (n: number) => ModelMessage[]) {
+      let best: ModelMessage[] | undefined
+      let low = 0
+      while (low <= max) {
+        const n = Math.floor((low + max) / 2)
+        const attempt = candidate(n)
+        if (fits(attempt)) {
+          best = attempt
+          low = n + 1
+        } else max = n - 1
       }
-      return [clamped]
+      return best
     }
 
-    const promptMsg = messages[messages.length - 1]
     const body = messages.slice(0, -1)
-    if (!promptMsg || body.length === 0) return messages
-    const promptTokens = RequestBudget.estimate({ messages: [promptMsg] }).totalTokensEst
-    const bodyTokenBudget = Math.max(128, availableForMessages - promptTokens)
-
-    // When message count alone would exceed budget even with compact per-message slices,
-    // retain the opening anchor plus the most recent tail messages within budget.
-    const maxBodyMessages = Math.max(1, Math.floor(bodyTokenBudget / 48))
-    const selectedBody =
-      body.length <= maxBodyMessages
-        ? body
-        : maxBodyMessages === 1
-          ? [body[body.length - 1]!]
-          : [body[0]!, ...body.slice(-(maxBodyMessages - 1))]
-
-    // Conservative char budget (~2 chars/token handles dense CJK safely) with iterative
-    // tightening so JSON framing overhead cannot push the final request over maxTokens.
-    let perMessageChars = Math.max(64, Math.floor((bodyTokenBudget * 2) / selectedBody.length))
-    let boundedBody = selectedBody.map((msg) => clampMessageTextContent(msg, perMessageChars))
-    for (let round = 0; round < 6; round++) {
-      const candidate = [...boundedBody, promptMsg]
-      if (RequestBudget.estimate({ messages: candidate, system }).totalTokensEst <= maxTokens) {
-        return candidate
-      }
-      const nextChars = Math.max(64, Math.floor(perMessageChars * 0.65))
-      if (nextChars === perMessageChars) break
-      perMessageChars = nextChars
-      boundedBody = selectedBody.map((msg) => clampMessageTextContent(msg, perMessageChars))
+    const final = messages.at(-1)!
+    const opening = body.slice(0, 1)
+    const newest = body.slice(1)
+    const retain = (count: number) => opening.concat(newest.slice(newest.length - count))
+    const edges = retain(Math.min(1, newest.length))
+    const brief = (items: ModelMessage[]) => items.map(msg => clampMessageTextContent(msg, 128))
+    const anchors = brief(edges)
+    // Search no further than the full original payload. Only a generated
+    // transcript can be shortened here, never the stored conversation.
+    const upper = initial.messagePayloadChars
+    let prompt = final
+    if (!fits([...anchors, prompt])) {
+      const shorten = (n: number): ModelMessage => renderPrompt
+        ? { role: "user", content: [{ type: "text", text: renderPrompt(n) }] }
+        : clampMessageTextContent(final, n)
+      prompt = largestFit(upper, n => [...anchors, shorten(n)])?.at(-1) ?? shorten(0)
     }
-    return [...boundedBody, promptMsg]
+    if (!body.length) return [prompt]
+
+    // Retain the opening (including a prior digest) and newest messages first.
+    let keep = newest.length
+    while (keep > 1 && !fits([...brief(retain(keep)), prompt])) keep = Math.ceil(keep / 2)
+    const selected = retain(keep)
+    const atSize = (n: number) => [...selected.map(msg => clampMessageTextContent(msg, n)), prompt]
+    return largestFit(upper, atSize) ?? atSize(0)
   }
 
   async function streamChunkFoldSummary(input: {
@@ -1111,21 +1109,41 @@ export namespace SessionCompaction {
       }),
     )
     const text = [
-      "<compaction-projection>",
-      "Authoritative instruction-file references:",
-      ...instructionPaths.map((p) => `- ${p}`),
-      "",
       "Current todos:",
       JSON.stringify(todos, null, 2),
       input.focus ? ["", "Manual compaction focus:", input.focus].join("\n") : "",
       sessionMemory ? ["", `Current Session ${SessionMemory.filename}:`, sessionMemory.content].join("\n") : "",
       patches ? ["", patches].join("\n") : "",
       executionLedger ? ["", executionLedger].join("\n") : "",
-      "</compaction-projection>",
     ]
       .filter((item) => item.trim().length > 0)
       .join("\n")
-    return text
+    // The effective configuration and live ledger belong to this attempt.
+    // Re-rendering a smaller prompt must not rescan files or resample state.
+    return (maxChars = Infinity) => {
+      const first: string[] = []
+      const last: string[] = []
+      let remaining = maxChars - text.length
+      while (first.length + last.length < instructionPaths.length) {
+        const left = first.length === last.length
+        const index = left ? first.length : instructionPaths.length - last.length - 1
+        const line = `- ${instructionPaths[index]}`
+        remaining -= line.length + 1
+        if (remaining < 0) break
+        if (left) first.push(line)
+        else last.push(line)
+      }
+      const omitted = instructionPaths.length - first.length - last.length
+      return [
+        "<compaction-projection>",
+        "Authoritative instruction-file references:",
+        ...first,
+        ...(omitted ? [`[${omitted} instruction file references omitted]`] : []),
+        ...last.reverse(),
+        compactTranscriptField(text, maxChars),
+        "</compaction-projection>",
+      ].join("\n")
+    }
   }
 
   // The prefix can end just before a request or partway through its reply.
@@ -1482,7 +1500,7 @@ export namespace SessionCompaction {
     })
     const checkpoint = {
       context: compacting.context,
-      runtime,
+      runtime: runtime(),
       retainedBoundary: retainedBoundary(history, selected.tail_start_id),
       coveredRequest: coveredRequest(replaceableHistory, parent, selected),
     }
@@ -1494,10 +1512,7 @@ export namespace SessionCompaction {
     const projectedHead = model === continuationModel ? source : await Message.toModelProjection(selected.head, model)
 
     const usableBudget = ContextBudget.usable({ config, model })
-    const inputBudget = Math.max(
-      MIN_COMPACTION_INPUT_TOKENS,
-      Math.floor(usableBudget * COMPACTION_BUDGET_SAFETY_FACTOR),
-    )
+    const inputBudget = compactionBudget(usableBudget, COMPACTION_BUDGET_SAFETY_FACTOR)
     const samePrefixBudget = samePrefixCompactionBudget(usableBudget)
     const isOverflow = input.overflow === true || compactionPart?.overflow === true
 
@@ -1614,7 +1629,10 @@ export namespace SessionCompaction {
           maxTokens: inputBudget,
           priorDigest: runningDigest,
         })
-        finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget)
+        finalMessages = clampMessagesToTokenBudget(
+          finalRendered.messages, systemPrompt, inputBudget,
+          maxChars => buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars) }),
+        )
       }
       request = { system: systemPrompt, messages: finalMessages, tools: {} }
     }

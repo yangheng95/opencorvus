@@ -491,12 +491,13 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
               content: "# Generated checkpoint\n\n- implementation verified\n- next: inspect release evidence",
             }),
           )
-          const nextCompactionContext = await SessionCompaction.TestHooks.runtimeContext({
+          const renderContext = await SessionCompaction.TestHooks.runtimeContext({
             sessionMemory: await SessionMemory.read(session.id),
             config: await EffectiveConfig.effective({ sessionID: session.id }),
             sessionID: session.id,
             selectedHead: [],
           })
+          const nextCompactionContext = renderContext()
           expect(nextCompactionContext).toContain(
             [
               "Current Session MEMORY.MD:",

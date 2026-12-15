@@ -479,12 +479,13 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
           messages: selectedHead, liveProcesses: [], liveShells: [], resolveSubagents: () => [],
         })
-        const runtimeXml = await SessionCompaction.TestHooks.runtimeContext({
+        const renderContext = await SessionCompaction.TestHooks.runtimeContext({
           sessionMemory: null,
           config: await Config.get(),
           sessionID: session.id,
           selectedHead,
         })
+        const runtimeXml = renderContext()
         expect({
           lost: recovery && JSON.parse(recovery.snapshot).lostProcesses,
           outcomes: runtimeXml.split("\n").filter(line => line.includes("background=true")),
