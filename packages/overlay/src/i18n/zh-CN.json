@@ -1785,7 +1785,7 @@
   "diff.incomplete.changed_input_batch": "这些编辑属于不同请求。请分别查看原始工具结果。",
   "diff.incomplete.intervening_tool": "两次修改之间调用了其他工具，无法确认它是否改动了此文件。请逐次查看差异。",
   "diff.incomplete.endpoint_discontinuity": "已记录的编辑无法形成连续的修改前后比较。",
-  "diff.incomplete.unsupported_lifecycle": "这些新增、删除、移动或类型未确认的操作无法形成连续的创建或更新对比。请分别查看原始工具结果。",
+  "diff.incomplete.unsupported_lifecycle": "这些文件操作无法合并对比。",
   "diff.incomplete.conflicting_receipt": "此项修改的记录相互冲突。请查看原始工具结果。",
   "diff.incomplete.unknown_resource": "已保存的内容引用不完整，无法提供可靠预览。",
   "diff.non_text": "该文件不是文本差异。",
@@ -1794,6 +1794,7 @@
   "diff.recorded_file_detail": "此次创建时保存的内容。后续修改或移动文件不会改变此版本。",
   "diff.non_text_short": "非文本",
   "diff.empty_unchanged": "此项比较的文本内容没有差异。",
+  "diff.alignment_limit": "改动太分散，无法逐行对齐。可使用上方的搜索分别查看两个完整版本。",
   "diff.line_endings_changed": "只改变了换行符",
   "diff.line_endings_lines": "行号",
   "diff.line_endings_before": "修改前",
@@ -1820,6 +1821,22 @@
   "diff.original_changes_hint": "展开各次修改查看对应的增删行数。",
   "diff.open_current_file_hint": "在文件工作台阅读、编辑或下载磁盘上的当前文件；原变更比较保留在此处。",
   "diff.open_current_file_failed": "无法打开当前文件。",
+  "diff.show_added": {
+    "one": "显示 {{count}} 行新增内容",
+    "other": "显示 {{count}} 行新增内容"
+  },
+  "diff.hide_added": {
+    "one": "收起 {{count}} 行新增内容",
+    "other": "收起 {{count}} 行新增内容"
+  },
+  "diff.show_deleted": {
+    "one": "显示 {{count}} 行删除内容",
+    "other": "显示 {{count}} 行删除内容"
+  },
+  "diff.hide_deleted": {
+    "one": "收起 {{count}} 行删除内容",
+    "other": "收起 {{count}} 行删除内容"
+  },
   "diff.show_unchanged": {
     "one": "显示 {{count}} 行未改动内容",
     "other": "显示 {{count}} 行未改动内容"

@@ -1495,6 +1495,11 @@ search the selected complete before or after value, including deleted text and
 unchanged context hidden by the diff. File Editor supplies its actual disk,
 draft or saved-base version labels. The original diff rows, counts, line-ending
 presentation and recorded endpoints remain the comparison authority. The
+line alignment uses the same edit budget and disjoint replacement rule as tool
+receipts. When alignment exceeds that budget, the counts are unknown and both
+full versions remain searchable. Continuous runs of more than 80 added or
+deleted lines initially show the first and last three rows. Expanding a long
+section renders a scrollable window of its rows with original line numbers. The
 reader loads the existing editor on demand, shares its Find/Go to line,
 localization and search feedback, and retires when its endpoints or path change.
 The shared Dialog owns nested focus and return to the original reading action.

@@ -1,5 +1,4 @@
 import type * as fs from "fs/promises"
-import { createTwoFilesPatch } from "diff"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { FileWriteConflictError } from "../file/content-revision"
 
@@ -236,7 +235,7 @@ export namespace Patch {
     filePath: string,
     originalContent: string,
     chunks: UpdateFileChunk[],
-  ): { unified_diff: string; content: string } {
+  ): string {
     const useCrlf = originalContent.includes("\r\n")
     const normalizedOriginal = originalContent.replace(/\r\n/g, "\n")
     const originalLines = normalizedOriginal.split("\n")
@@ -253,13 +252,7 @@ export namespace Patch {
     }
 
     const normalizedNew = newLines.join("\n")
-    const content = useCrlf ? normalizedNew.replace(/\n/g, "\r\n") : normalizedNew
-    const unifiedDiff = createTwoFilesPatch(filePath, filePath, normalizedOriginal, normalizedNew)
-
-    return {
-      unified_diff: unifiedDiff,
-      content,
-    }
+    return useCrlf ? normalizedNew.replace(/\n/g, "\r\n") : normalizedNew
   }
 
   function computeReplacements(

@@ -1,11 +1,11 @@
-import { createTwoFilesPatch, diffLines } from "diff"
+import { formatPatch, structuredPatch } from "diff"
+import { directLineReplacement, MAX_LINE_EDITS, wholeTextReplacement } from "@opencorvus-ai/util/line-comparison"
 import type { ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
 import { sliceUtf16 } from "../util/utf8"
 
 export const MAX_INLINE_DIFF_CHARS = 256 * 1024
 const MAX_EXCERPT_CHARS = 1024
 const MAX_EXCERPT_LINES = 5
-const MAX_WINDOW_EDITS = 512
 
 function lineCount(text: string, start = 0, end = text.length) {
   if (start >= end) return 0
@@ -26,14 +26,59 @@ function sample(text: string, start: number, end: number, mismatch: number): str
   return (from > start ? "…" : "") + snippet + (to < end ? "…" : "")
 }
 
-function counts(changes: ReturnType<typeof diffLines> | undefined) {
-  if (!changes) return { additions: null, deletions: null }
+function replacementPatch(file: string, block: ReturnType<typeof wholeTextReplacement>) {
+  const { prefix, removed, inserted, suffix } = block
+  const head = prefix.slice(-4)
+  const tail = suffix.slice(0, 4)
+  const start = prefix.length - head.length + 1
+  const lines: string[] = []
+  const append = (sign: string, content: string[]) => {
+    for (const line of content) {
+      if (line.endsWith("\n")) lines.push(sign + line.slice(0, -1))
+      else lines.push(sign + line, "\\ No newline at end of file")
+    }
+  }
+  append(" ", head)
+  append("-", removed)
+  append("+", inserted)
+  append(" ", tail)
+  return {
+    oldFileName: file, newFileName: file,
+    oldHeader: undefined, newHeader: undefined,
+    hunks: [{
+      oldStart: start, newStart: start,
+      oldLines: head.length + removed.length + tail.length,
+      newLines: head.length + inserted.length + tail.length,
+      lines,
+    }],
+  }
+}
+
+function inlinePatch(file: string, before: string, after: string) {
+  const block = directLineReplacement(before, after)
+  if (block) return replacementPatch(file, block)
+  return structuredPatch(file, file, before, after, undefined, undefined, { maxEditLength: MAX_LINE_EDITS })
+}
+
+function counts(patch: ReturnType<typeof inlinePatch>) {
+  if (!patch) return { additions: null, deletions: null }
   let additions = 0, deletions = 0
-  for (const change of changes) {
-    if (change.added) additions += change.count ?? 0
-    if (change.removed) deletions += change.count ?? 0
+  for (const hunk of patch.hunks) {
+    for (const line of hunk.lines) {
+      if (line[0] === "+") additions++
+      if (line[0] === "-") deletions++
+    }
   }
   return { additions, deletions }
+}
+
+/** Formatting reports a replayable transformation even when there is no economical line alignment. */
+export function formattingFeedback(file: string, submitted: string, committed: string): string {
+  if (submitted === committed) return ""
+  if (submitted.length + committed.length > MAX_INLINE_DIFF_CHARS)
+    return "Formatted on disk. " + toolTextChange(file, submitted, committed).diff
+  const patch = inlinePatch(file, submitted, committed) ?? replacementPatch(file, wholeTextReplacement(submitted, committed))
+  return formatPatch({ ...patch, oldHeader: "submitted", newHeader: "committed" })
 }
 
 /** Peel only identical whole lines. Never tokenize the entire oversized document. */
@@ -68,7 +113,7 @@ function largeComparison(before: string, after: string) {
   if (!removed || !inserted || (removed === 1 && inserted === 1))
     return { excerpt, additions: inserted, deletions: removed }
   const changes = oldEnd + newEnd - 2 * start <= MAX_INLINE_DIFF_CHARS
-    ? diffLines(before.slice(start, oldEnd), after.slice(start, newEnd), { maxEditLength: MAX_WINDOW_EDITS })
+    ? inlinePatch("", before.slice(start, oldEnd), after.slice(start, newEnd))
     : undefined
   return { excerpt, ...counts(changes) }
 }
@@ -81,8 +126,10 @@ export function toolTextChange(file: string, before: string, after: string) {
       `[Inline diff omitted for large file (${beforeLines} -> ${afterLines} lines, first change at line ${firstLine})]`
     return { diff, comparison }
   }
-  const comparison = { comparisonKind: "text" as const, before, after, ...counts(diffLines(before, after)) }
-  return { comparison, diff: trimDiff(createTwoFilesPatch(file, file, before, after)) }
+  const patch = inlinePatch(file, before, after)
+  const comparison = { comparisonKind: "text" as const, before, after, ...counts(patch) }
+  const diff = patch ? trimDiff(formatPatch(patch)) : "[Line alignment budget exceeded. Both file versions are recorded.]"
+  return { comparison, diff }
 }
 
 export function toolFileDiff(file: string, before: string, after: string, status: "added" | "modified") {

@@ -204,6 +204,10 @@
   padding: 0;
 }
 
+.diff-context__viewport {
+  height: min(calc(320px * var(--ui-scale)), 40vh);
+}
+
 .diff-empty {
   padding: var(--ui-panel-padding-x);
 }

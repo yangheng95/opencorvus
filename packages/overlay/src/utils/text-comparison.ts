@@ -1,4 +1,5 @@
 import { diffLines } from "diff"
+import { directLineReplacement, MAX_LINE_EDITS } from "@opencorvus-ai/util/line-comparison"
 import { readTextLineEndings, type LineSeparator } from "./text-line-endings"
 
 export function splitComparisonLines(text: string): string[] {
@@ -37,9 +38,24 @@ export function compareLineEndings(before: string, after: string): LineEndingCha
   return ranges
 }
 
-export function textComparisonCounts(before: string, after: string): { additions: number; deletions: number } {
+export function comparisonParts(before: string, after: string) {
+  const block = directLineReplacement(before, after)
+  if (!block) return diffLines(before, after, { maxEditLength: MAX_LINE_EDITS })
+  return [block.prefix, block.removed, block.inserted, block.suffix]
+    .filter(lines => lines.length > 0)
+    .map(lines => ({
+      value: lines.join(""),
+      count: lines.length,
+      removed: lines === block.removed,
+      added: lines === block.inserted,
+    }))
+}
+
+export function textComparisonCounts(before: string, after: string) {
+  const parts = comparisonParts(before, after)
+  if (!parts) return { additions: null, deletions: null }
   const counts = { additions: 0, deletions: 0 }
-  for (const change of diffLines(before, after)) {
+  for (const change of parts) {
     if (change.added) counts.additions += change.count ?? 0
     if (change.removed) counts.deletions += change.count ?? 0
   }

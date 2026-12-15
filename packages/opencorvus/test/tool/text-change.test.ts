@@ -1,9 +1,49 @@
 import { expect, test } from "bun:test"
-import { diffLines } from "diff"
+import { applyPatch, diffLines } from "diff"
 import { toolTextEvidence } from "@opencorvus-ai/transport-protocol"
-import { MAX_INLINE_DIFF_CHARS, toolTextChange } from "../../src/tool/text-change"
+import { formattingFeedback, MAX_INLINE_DIFF_CHARS, toolTextChange } from "../../src/tool/text-change"
+import { Patch } from "../../src/patch"
 
 const padding = "x".repeat(MAX_INLINE_DIFF_CHARS) + "\n"
+
+test("large disjoint replacements preserve context, logical counts and replayable formatter output", () => {
+  const rows = (tag: string) => Array.from({ length: 2000 }, (_, i) => JSON.stringify({ id: i, photo: tag })).join("\n")
+  for (const suffix of ["", "\n", "\nend"]) {
+    const old = "heading\n" + rows("宽.jpg") + suffix
+    const next = "heading\n" + rows("新.jpg") + suffix
+    const { comparison, diff } = toolTextChange("ledger", old, next)
+    expect(comparison).toMatchObject({ additions: 2000, deletions: 2000, before: old, after: next })
+    expect(applyPatch(old, diff)).toBe(next)
+    expect(applyPatch(old, formattingFeedback("ledger", old, next))).toBe(next)
+  }
+})
+
+test("pure insertion and deletion inside identical context retain their correct patch offsets", () => {
+  const middle = "a\n".repeat(720)
+  for (const prefix of ["", "same\n".repeat(17)]) {
+    for (const suffix of ["", "closing"]) {
+      const old = prefix + suffix
+      const next = prefix + middle + suffix
+      expect(applyPatch(old, toolTextChange("book", old, next).diff)).toBe(next)
+      expect(applyPatch(next, toolTextChange("book", next, old).diff)).toBe(old)
+    }
+  }
+})
+
+test("scattered rewrites preserve the two full versions and a replayable formatter transformation", () => {
+  const a = "initial\nshared\n".repeat(600)
+  const b = "revised\nshared\n".repeat(600)
+  expect(toolTextChange("ledger", a, b).comparison).toEqual({
+    comparisonKind: "text", before: a, after: b, additions: null, deletions: null,
+  })
+  expect(applyPatch(a, formattingFeedback("ledger", a, b))).toBe(b)
+})
+
+test("preflight derives the CRLF replacement without changing the surrounding lines", () => {
+  expect(Patch.deriveNewContentsFromContent("x", "first\r\nold\r\nlast\r\n", [
+    { old_lines: ["old"], new_lines: ["new", "detail"] },
+  ])).toBe("first\r\nnew\r\ndetail\r\nlast\r\n")
+})
 
 test("exact whole-line trimming agrees with full changes across inserts, deletions, repeated lines and line endings", () => {
   const versions = ["", "a", "a\n", "a\na\n", "\n", "\r\n", "a\r\n", "a\n🙂\na", "a\n\nb\n"]

@@ -1785,7 +1785,7 @@
   "diff.incomplete.changed_input_batch": "These edits belong to separate requests. Inspect their individual tool results.",
   "diff.incomplete.intervening_tool": "Another tool ran between edits. Its effect on this file is unknown, so review each edit separately.",
   "diff.incomplete.endpoint_discontinuity": "The recorded edits do not form a continuous before-and-after comparison.",
-  "diff.incomplete.unsupported_lifecycle": "These creation, deletion, move, or unverified operations do not form a continuous creation or update comparison. Inspect their individual tool results.",
+  "diff.incomplete.unsupported_lifecycle": "These file operations cannot be combined into a single comparison.",
   "diff.incomplete.conflicting_receipt": "The recorded results disagree for this change. Inspect the original tool results.",
   "diff.incomplete.unknown_resource": "The saved content references are incomplete. A reliable preview is unavailable.",
   "diff.non_text": "This file is not a text diff.",
@@ -1794,6 +1794,7 @@
   "diff.recorded_file_detail": "The contents saved by this creation. Later edits or moves do not change this version.",
   "diff.non_text_short": "Non-text",
   "diff.empty_unchanged": "No text differences in this recorded comparison.",
+  "diff.alignment_limit": "Too many scattered edits to align the lines. Use search above to inspect both full versions.",
   "diff.line_endings_changed": "Only line endings changed",
   "diff.line_endings_lines": "Lines",
   "diff.line_endings_before": "Before",
@@ -1820,6 +1821,22 @@
   "diff.original_changes_hint": "Expand each edit to review its additions and deletions.",
   "diff.open_current_file_hint": "Read, edit, or download the current file in the file workbench. The recorded comparison stays here.",
   "diff.open_current_file_failed": "The current file could not be opened.",
+  "diff.show_added": {
+    "one": "Show {{count}} added line",
+    "other": "Show {{count}} added lines"
+  },
+  "diff.hide_added": {
+    "one": "Hide {{count}} added line",
+    "other": "Hide {{count}} added lines"
+  },
+  "diff.show_deleted": {
+    "one": "Show {{count}} deleted line",
+    "other": "Show {{count}} deleted lines"
+  },
+  "diff.hide_deleted": {
+    "one": "Hide {{count}} deleted line",
+    "other": "Hide {{count}} deleted lines"
+  },
   "diff.show_unchanged": {
     "one": "Show {{count}} unchanged line",
     "other": "Show {{count}} unchanged lines"

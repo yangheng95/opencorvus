@@ -3,15 +3,16 @@
 // ChangesPanel so both the inline file list and the workspace diff preview
 // render the same visuals from a single source.
 
-import { diffChars, diffLines } from "diff"
+import { diffChars } from "diff"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { createEffect, createMemo, createSignal, For, lazy, on, Show, Suspense } from "solid-js"
+import { VList } from "virtua/solid"
 import { localeTag, t, tc } from "../utils/i18n"
 import { downloadBlob } from "../services/file-download"
 import { openAttachmentPreview } from "../services/attachment-preview"
 import type { StoredAttachmentReference } from "../services/attachment-reference"
 import { isStoredAttachmentUrl } from "../utils/attachment-resource"
-import { compareLineEndings, splitComparisonLines } from "../utils/text-comparison"
+import { compareLineEndings, comparisonParts, splitComparisonLines } from "../utils/text-comparison"
 import type { ConversationDeferredToolState, ToolTextExcerpt } from "@opencorvus-ai/transport-protocol"
 import { Disclosure } from "./ui/Disclosure"
 import { OriginalFileDownload } from "./OriginalFileDownload"
@@ -87,13 +88,16 @@ interface DiffLine {
 }
 
 type DiffOp = DiffLine | { kind: "skip"; lines: DiffLine[] }
+const LONG_DIFF_RUN = 80
 
-function buildDiffOps(before: string, after: string): DiffLine[] {
+function buildDiffOps(before: string, after: string): DiffLine[] | undefined {
+  const parts = comparisonParts(before, after)
+  if (!parts) return
   const ops: DiffLine[] = []
   let leftLine = 1
   let rightLine = 1
 
-  for (const part of diffLines(before, after)) {
+  for (const part of parts) {
     const lines = splitComparisonLines(part.value)
     if (part.added) {
       for (const text of lines) {
@@ -123,17 +127,13 @@ function collapseDiffOps(ops: DiffLine[]): DiffOp[] {
   const next: DiffOp[] = []
   let index = 0
   while (index < ops.length) {
-    if (ops[index].kind !== "context") {
-      next.push(ops[index])
-      index += 1
-      continue
-    }
+    const kind = ops[index].kind
     let end = index
-    while (end < ops.length && ops[end].kind === "context") {
+    while (end < ops.length && ops[end].kind === kind) {
       end += 1
     }
     const chunk = ops.slice(index, end)
-    if (chunk.length <= 8) {
+    if (chunk.length <= (kind === "context" ? 8 : LONG_DIFF_RUN)) {
       next.push(...chunk)
     } else {
       next.push(...chunk.slice(0, 3))
@@ -158,14 +158,30 @@ function DiffLineRow(props: { line: DiffLine }) {
 
 function DiffContext(props: { lines: DiffLine[] }) {
   const [expanded, setExpanded] = createSignal(false)
+  const label = () => {
+    const kind = props.lines[0].kind
+    const key = kind === "add"
+      ? (expanded() ? "diff.hide_added" : "diff.show_added")
+      : kind === "del"
+        ? (expanded() ? "diff.hide_deleted" : "diff.show_deleted")
+        : (expanded() ? "diff.hide_unchanged" : "diff.show_unchanged")
+    return tc(key, props.lines.length, { count: props.lines.length.toLocaleString(localeTag()) })
+  }
   return (
     <Disclosure.Root class="diff-context" open={expanded()} onOpenChange={setExpanded}>
       <Disclosure.Trigger class="diff-context__trigger">
-        <span>{tc(expanded() ? "diff.hide_unchanged" : "diff.show_unchanged", props.lines.length)}</span>
+        <span>{label()}</span>
       </Disclosure.Trigger>
       <Disclosure.Content class="diff-context__lines">
         <Show when={expanded()}>
-          <For each={props.lines}>{(line) => <DiffLineRow line={line} />}</For>
+          <Show when={props.lines.length > LONG_DIFF_RUN}
+            fallback={<For each={props.lines}>{(line) => <DiffLineRow line={line} />}</For>}>
+            <div class="diff-context__viewport">
+              <VList data={props.lines} role="region" aria-label={label()} tabIndex={0}>
+                {(line) => <DiffLineRow line={line} />}
+              </VList>
+            </div>
+          </Show>
         </Show>
       </Disclosure.Content>
     </Disclosure.Root>
@@ -368,8 +384,12 @@ export function TextDiffView(props: {
   }))
   createEffect(on(() => [props.before, props.after, props.path, props.beforePath], () => setReaderOpen(false), { defer: true }))
   const endings = createMemo(() => compareLineEndings(props.before, props.after))
-  const ops = createMemo(() => endings() ? [] : collapseDiffOps(buildDiffOps(props.before, props.after)))
-  const hasChanges = createMemo(() => ops().some((op) => op.kind === "add" || op.kind === "del"))
+  const ops = createMemo(() => {
+    if (endings()) return []
+    const lines = buildDiffOps(props.before, props.after)
+    return lines && collapseDiffOps(lines)
+  })
+  const hasChanges = createMemo(() => ops()?.some((op) => op.kind === "add" || op.kind === "del"))
   const number = (line: number) => line.toLocaleString(localeTag())
   return (
     <section class="diff-text-comparison" role="region" tabIndex={0} aria-label={comparisonLabel()}
@@ -384,7 +404,7 @@ export function TextDiffView(props: {
       </div>
       <Show when={endings()} fallback={
         <>
-          <Show when={props.showLineHeader}>
+          <Show when={props.showLineHeader && hasChanges()}>
             <div class="diff-row diff-columns">
               <div class="diff-gutter" aria-hidden="true" />
               <div class="diff-num" title={t("diff.before_line_hint")}>{t("diff.before_line")}</div>
@@ -395,7 +415,11 @@ export function TextDiffView(props: {
               </div>
             </div>
           </Show>
-          <Show when={hasChanges()} fallback={<div class="diff-empty"><p class="empty-hint">{t("diff.empty_unchanged")}</p></div>}>
+          <Show when={hasChanges()} fallback={
+            <div class="diff-empty">
+              <p class="empty-hint">{t(ops() ? "diff.empty_unchanged" : "diff.alignment_limit")}</p>
+            </div>
+          }>
             <div class="diff-lines">
               <For each={ops()}>
                 {(line) => (line.kind === "skip" ? <DiffContext lines={line.lines} /> : <DiffLineRow line={line} />)}

@@ -1,6 +1,6 @@
 import z from "zod"
 import * as path from "path"
-import { toolTextChange } from "./text-change"
+import { formattingFeedback, toolTextChange } from "./text-change"
 import { Tool } from "./tool"
 import { Bus } from "../bus"
 import { FileWatcher } from "../file/watcher"
@@ -12,7 +12,6 @@ import DESCRIPTION from "./apply_patch.txt"
 import { File } from "../file"
 import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
-import { formattingFeedback } from "./formatting-feedback"
 import { FileTime } from "../file/time"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
@@ -107,7 +106,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           const oldContent = Patch.decodePatchSourceBytes(oldBytes)
           let newContent: string
           try {
-            newContent = Patch.deriveNewContentsFromContent(filePath, oldContent, hunk.chunks).content
+            newContent = Patch.deriveNewContentsFromContent(filePath, oldContent, hunk.chunks)
           } catch (error) {
             throw new Error(`apply_patch verification failed: ${error}`)
           }

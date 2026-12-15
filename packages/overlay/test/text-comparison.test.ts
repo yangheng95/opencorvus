@@ -1,5 +1,20 @@
 import { expect, test } from "bun:test"
-import { compareLineEndings, textComparisonCounts } from "../src/utils/text-comparison"
+import { compareLineEndings, comparisonParts, textComparisonCounts } from "../src/utils/text-comparison"
+
+test("complete disjoint blocks have exact statistics and preserve matching lines on both ends", () => {
+  const before = "head\n" + "A\n".repeat(2000) + "tail"
+  const after = "head\n" + "B\n".repeat(2100) + "tail"
+  expect(textComparisonCounts(before, after)).toEqual({ additions: 2100, deletions: 2000 })
+  const parts = comparisonParts(before, after)!
+  expect(parts.map(part => part.count)).toEqual([1, 2000, 2100, 1])
+  expect(parts.filter(part => !part.added).map(part => part.value).join("")).toBe(before)
+  expect(parts.filter(part => !part.removed).map(part => part.value).join("")).toBe(after)
+})
+
+test("overlapping scattered replacements report unknown deltas beyond the alignment budget", () => {
+  expect(textComparisonCounts("a\nkeep\n".repeat(600), "b\nkeep\n".repeat(600)))
+    .toEqual({ additions: null, deletions: null })
+})
 
 test("groups consecutive lines with the same ending change", () => {
   const before = "Manifest\nPallets: 12\nReceived\n"
