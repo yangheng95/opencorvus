@@ -441,6 +441,17 @@
 | **科研工程实质进展** | 前 `2` 组 `41,000` 步完训并完成并行独立审验；**第 3 组 `convection-hybrid-s345-lr1e-04` 推进至 `19,258 / 41,000` 步（`47.0%`）**（`published_snapshots_count = 32`、`published_snapshot_npz_count = 13`） | 前 `5` 组 `41,000` 步完训并通过机器精度独立审计（`1.39e-16`）；**第 6 组 `reaction-hybrid-s345-lr1e-03` 推进至 `25,623 / 41,000` 步（`62.5%`）**（`track_a_npz_count = 13`，`web/index.html` 已就位） |
 | **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 13 秒完成双臂切换抓拍；`snap-t720m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t720m-arm-b.png` 清晰呈现 `05:24:22` 最新监督核验（`No recovery was needed`）与 `229 turns 657 steps · Cache hit 99% · ~85.8K` 状态栏 |
 
+#### T+750m（12.5 小时）巡检（2026-12-16 05:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储健康** | `127.0.0.1:15124`（`PID 24072`）RSS `2,205.18 MB`（30 分钟仅变化 `+56.08 MB`）；SQLite `269.83 MB`（WAL 连续 11.0 小时恒定 `33.59 MB`）；GPU `25%` / 显存 `3,677 MiB`（余 `28,514 MiB`） / `45°C` / `128.05 W` | 同左（双臂合计词元达 `224.27M`，持续零新增错误） |
+| **持续目标与跨压缩稳定性** | `active`（`turnsAccepted = 3`）；**平稳跨越第 `6` 次上下文摘要压缩（`compactions = 6`）且零错误**，`last_message_age_sec = 8.6 s` | `active`（`turnsAccepted = 229`，30 分钟 8 轮监督仅耗 `1.47M` 词元，活跃窗口 `~97.1K`） |
+| **会话与轮次数** | `11` 个会话 / `716` 助手轮 / `941` 成功工具调用（零新增失败） | `7` 个会话 / **总消息数突破 `1,010` 条** / `767` 助手轮 / **成功工具调用突破 `1,021` 次**（零新增失败） |
+| **累计词元与 KV Cache** | `135.86M` 总词元，跨越 `6` 次压缩后 **累计 KV Cache 命中率再创新高达 `95.48%`** | `88.41M` 总词元，跨越 `2` 次压缩后 **累计 KV Cache 命中率升至 `98.72%`** |
+| **科研工程实质进展** | 前 `2` 组 `41,000` 步完训审验；**第 3 组 `convection-hybrid-s345-lr1e-04` 推进至 `24,209 / 41,000` 步（`59.0%`）**（`published_snapshots_count = 33`） | 前 `5` 组 `41,000` 步完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03` 冲刺至 `33,047 / 41,000` 步（`80.6%`）**（即将完训全套 `convection` + `reaction` 主序列并切入高阶波动方程 `wave`！） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 15 秒完成双臂切换抓拍；`snap-t750m-arm-a.png` 秒开呈现 `Work · Mission · openai/gpt-6.2-sol` | `snap-t750m-arm-b.png` 清晰呈现 `05:53:12` 进度核验与 `237 turns 673 steps · openai/gpt-6.2-sol · Cache hit 99% · ~97.1K` 状态栏 |
+
 
 
 
