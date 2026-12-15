@@ -211,93 +211,79 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     })
   })
 
-  test("executeHttpHook caps streamed response capture at 16 KiB and cancels remaining body chunks", async () => {
-    const originalFetch = globalThis.fetch
-    let pulls = 0
-    let cancelled = false
-    globalThis.fetch = (async () => {
-      const chunk = new Uint8Array(4096).fill(65) // 'A' x 4096
-      let sent = 0
-      return {
-        ok: true,
-        status: 200,
-        body: {
-          getReader() {
-            return {
-              read: async () => {
-                pulls += 1
-                if (sent >= 10) return { done: true, value: undefined }
-                sent += 1
-                return { done: false, value: chunk }
-              },
-              cancel: async () => {
-                cancelled = true
-              },
-              releaseLock: () => undefined,
-            }
+  test.each(["single", "split"] as const)("HTTP capture cancels a %s response at a whole UTF-8 prefix", async mode => {
+    const prefix = mode === "single" ? "a".repeat(16382) + "é" : "界".repeat(5461)
+    const bytes = new TextEncoder().encode(prefix + "🪶 tail")
+    const cancelled = Promise.withResolvers<string>()
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const { event } = await request.json() as { event: string }
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (mode === "split") {
+              controller.enqueue(bytes.subarray(0, 4096))
+              controller.enqueue(bytes.subarray(4096))
+            } else controller.enqueue(bytes)
           },
-        },
-      } as unknown as Response
-    }) as unknown as typeof fetch
-
+          cancel() { cancelled.resolve(event) },
+        }))
+      },
+    })
     try {
-      const res = await DeclarativeHooks.executeHttpHook({
-        entry: {
-          name: "oversized-webhook",
-          type: "http",
-          url: "http://127.0.0.1:9999/hook",
-          allow_private_network: true,
-        },
+      const result = await DeclarativeHooks.executeHttpHook({
+        entry: { type: "http", url: server.url.href, allow_private_network: true },
         event: "PostToolUse",
         payload: { event: "PostToolUse" },
       })
-      expect(res.exitCode).toBe(0)
-      expect(res.stdout.length).toBe(16 * 1024)
-      expect(pulls).toBe(4)
-      expect(cancelled).toBe(true)
-
-      // When a single chunk crosses the 16 KiB boundary, reader.cancel() stops further pulls immediately.
-      pulls = 0
-      cancelled = false
-      globalThis.fetch = (async () => {
-        const bigChunk = new Uint8Array(20_000).fill(66) // 'B' x 20000
-        return {
-          ok: true,
-          status: 200,
-          body: {
-            getReader() {
-              return {
-                read: async () => {
-                  pulls += 1
-                  return { done: false, value: bigChunk }
-                },
-                cancel: async () => {
-                  cancelled = true
-                },
-                releaseLock: () => undefined,
-              }
-            },
-          },
-        } as unknown as Response
-      }) as unknown as typeof fetch
-
-      const capped = await DeclarativeHooks.executeHttpHook({
-        entry: {
-          name: "oversized-single-chunk",
-          type: "http",
-          url: "http://127.0.0.1:9999/hook",
-          allow_private_network: true,
-        },
-        event: "PostToolUse",
-        payload: { event: "PostToolUse" },
-      })
-      expect(capped.exitCode).toBe(0)
-      expect(capped.stdout.length).toBe(16 * 1024)
-      expect(pulls).toBe(1)
-      expect(cancelled).toBe(true)
+      expect(result.exitCode).toBe(0)
+      expect(await cancelled.promise).toBe("PostToolUse")
+      expect(result.stdout).toBe(prefix)
     } finally {
-      globalThis.fetch = originalFetch
+      await server.stop(true)
     }
+  })
+
+  test("an incomplete UTF-8 sequence at actual HTTP EOF stays visible in the refusal", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response(new Uint8Array([65, 0xf0, 0x9f]), { status: 403 }),
+    })
+    try {
+      const result = await DeclarativeHooks.executeHttpHook({
+        entry: { type: "http", url: server.url.href, allow_private_network: true },
+        event: "PreToolUse", payload: { event: "PreToolUse" },
+      })
+      expect(result).toMatchObject({ exitCode: 2, stdout: "A\ufffd", stderr: "A\ufffd" })
+    } finally {
+      await server.stop(true)
+    }
+  })
+
+  test("a command preserves a multibyte decision and drains both pipes past complete character prefixes", async () => {
+    await using project = await memoryDirectory()
+    const command = `${JSON.stringify(process.execPath)} capture.cjs`
+    await writeFile(path.join(project.path, "capture.cjs"), [
+      "if (process.env.OPENCORVUS_HOOK_EVENT === 'PreToolUse') {",
+      "  console.log(JSON.stringify({ decision: 'block', reason: '文'.repeat(6000) }))",
+      "} else {",
+      "  process.stdout.write('界'.repeat(16383) + '🪶' + 'tail'.repeat(65536))",
+      "  process.stderr.write('e'.repeat(16382) + '🪶' + 'tail'.repeat(65536))",
+      "}",
+    ].join("\n"))
+    await expect(DeclarativeHooks.dispatchPluginLifecycle({
+      name: "tool.execute.before", projectDir: project.path,
+      inlineHooks: { PreToolUse: [{ name: "review", command }] },
+      input: { tool: "write" }, output: { args: {} },
+    })).rejects.toMatchObject({ reason: "文".repeat(6000) })
+    const result = await DeclarativeHooks.executeHookCommand({
+      entry: { command }, projectDir: project.path, event: "PostToolUse", payload: { event: "PostToolUse" },
+    })
+    expect(result.exitCode).toBe(0)
+    expect(result.stderr).toBe("e".repeat(16382) + "🪶")
+    expect(result.stdout).toBe("界".repeat(16383))
   })
 
   test("PreToolUse filters unsafe keys and executes updated commands at identical timestamps and sizes", async () => {

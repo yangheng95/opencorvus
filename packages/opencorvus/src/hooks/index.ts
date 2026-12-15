@@ -24,7 +24,8 @@ const log = Log.create({ service: "declarative-hooks" })
 
 const DEFAULT_TIMEOUT_MS = 10_000
 const MAX_TIMEOUT_MS = 120_000
-const MAX_CAPTURE_BYTES = 16 * 1024
+const MAX_HTTP_RESPONSE_BYTES = 16 * 1024
+const MAX_COMMAND_OUTPUT_CHARS = 16 * 1024
 const MAX_OUTPUT_PREVIEW_CHARS = 4_000
 const MAX_LOG_PREVIEW_CHARS = 500
 
@@ -304,36 +305,30 @@ type HookExecutionResult = {
   stderr: string
 }
 
-async function readBoundedResponseText(response: Response, maxBytes: number): Promise<string> {
-  if (!response.body) {
-    return (await response.text()).slice(0, maxBytes).trim()
-  }
-  const reader = response.body.getReader()
+async function captureHookText(source: AsyncIterable<Uint8Array> | null, transport: "http" | "command") {
+  if (!source) return ""
   const decoder = new TextDecoder()
-  let capturedBytes = 0
+  let remaining = transport === "http" ? MAX_HTTP_RESPONSE_BYTES : MAX_COMMAND_OUTPUT_CHARS
   let text = ""
   try {
-    while (capturedBytes < maxBytes) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value || value.byteLength === 0) continue
-      const remaining = maxBytes - capturedBytes
-      if (value.byteLength < remaining) {
-        capturedBytes += value.byteLength
-        text += decoder.decode(value, { stream: true })
+    for await (const chunk of source) {
+      if (!remaining) continue // Drain the command pipe until the child exits.
+      if (transport === "http") {
+        const bytes = chunk.subarray(0, remaining)
+        text += decoder.decode(bytes, { stream: true })
+        remaining -= bytes.byteLength
+        if (!remaining) break // Returning the response iterator cancels its reader.
       } else {
-        capturedBytes += remaining
-        text += decoder.decode(value.subarray(0, remaining), { stream: true })
-        await reader.cancel().catch(() => undefined)
-        break
+        const next = decoder.decode(chunk, { stream: true })
+        text += sliceUtf16(next, 0, remaining)
+        remaining = Math.max(0, remaining - next.length)
       }
     }
-    text += decoder.decode()
+    // Only a real end of input can turn pending UTF-8 bytes into a replacement character.
+    if (remaining) text += decoder.decode()
   } catch (error) {
-    await reader.cancel().catch(() => undefined)
-    throw error
-  } finally {
-    reader.releaseLock()
+    if (transport === "http") throw error
+    // A terminated command can close its pipes early. Keep its captured diagnostics.
   }
   return text.trim()
 }
@@ -436,7 +431,7 @@ async function executeHttpHook(input: {
       signal: controller.signal,
       redirect: allowPrivate ? "follow" : "error",
     })
-    const text = await readBoundedResponseText(response, MAX_CAPTURE_BYTES)
+    const text = await captureHookText(response.body, "http")
     if (response.status === 403 || response.status === 422) {
       return { exitCode: 2, timedOut: false, stdout: text, stderr: text || `HTTP ${response.status}` }
     }
@@ -490,24 +485,8 @@ async function executeHookCommand(input: {
   const isCmd = process.platform === "win32" && path.win32.basename(shell).toLowerCase() === "cmd.exe"
   const argv = isCmd ? [shell, "/d", "/c", input.entry.command!] : [shell, "-c", input.entry.command!]
 
-  let stdout = ""
-  let stderr = ""
+  let exitError = ""
   let timedOut = false
-
-  const drainBounded = async (
-    source: Process.Child["stdout"],
-    onText: (chunk: string) => void,
-  ): Promise<void> => {
-    if (!source) return
-    const decoder = new TextDecoder()
-    try {
-      for await (const chunk of source) {
-        onText(decoder.decode(chunk, { stream: true }))
-      }
-      const tail = decoder.decode()
-      if (tail) onText(tail)
-    } catch {}
-  }
 
   const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
   const payloadBytes = Buffer.from(safeStringify(redacted), "utf8")
@@ -556,29 +535,21 @@ async function executeHookCommand(input: {
           .catch(() => undefined)
       : Promise.resolve()
 
-    const [exitCode] = await Promise.all([
+    const [exitCode, stdout, stderr] = await Promise.all([
       child.exited.catch((error) => {
-        stderr = stderr || (error instanceof Error ? error.message : String(error))
+        exitError = error instanceof Error ? error.message : String(error)
         return 1
       }),
-      drainBounded(child.stdout, (text) => {
-        if (stdout.length < MAX_CAPTURE_BYTES) {
-          stdout += text.slice(0, MAX_CAPTURE_BYTES - stdout.length)
-        }
-      }),
-      drainBounded(child.stderr, (text) => {
-        if (stderr.length < MAX_CAPTURE_BYTES) {
-          stderr += text.slice(0, MAX_CAPTURE_BYTES - stderr.length)
-        }
-      }),
+      captureHookText(child.stdout, "command"),
+      captureHookText(child.stderr, "command"),
       writeStdin,
     ])
     settled = true
     return {
       exitCode: timedOut || input.signal?.aborted ? null : exitCode,
       timedOut,
-      stdout: stdout.trim(),
-      stderr: stderr.trim(),
+      stdout,
+      stderr: stderr || exitError,
     }
   } finally {
     clearTimeout(timer)
