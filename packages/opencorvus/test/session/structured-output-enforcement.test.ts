@@ -1,7 +1,5 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { Config } from "@/config/config"
+import { afterEach, describe, expect, test } from "bun:test"
 import { Instance } from "@/project/instance"
-import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import {
@@ -11,10 +9,9 @@ import {
   structuredOutputToolChoice,
 } from "@/runtime/turn-budget"
 import { Session } from "@/session"
-import type { LLM } from "@/session/llm"
 import { SessionPrompt } from "@/session/prompt"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel: ProviderType.Model = {
   id: "structured-enforcement-model",
@@ -48,267 +45,121 @@ const answerSchema = {
   additionalProperties: false,
 } as const
 
-function textStopStream(text: string): Awaited<ReturnType<typeof LLM.stream>> {
-  return {
-    stream: (async function* () {
-      yield { type: "start" }
-      yield { type: "text-start", id: "txt_1" }
-      yield { type: "text-delta", id: "txt_1", text }
-      yield { type: "text-end", id: "txt_1" }
-      yield {
-        type: "finish-step",
-        finishReason: "stop",
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      }
-      yield {
-        type: "finish",
-        finishReason: "stop",
-        totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      }
-    })(),
-  } as Awaited<ReturnType<typeof LLM.stream>>
+const model = { providerID: "local-structured", modelID: "session-prompt-owner-model" }
+const answer = { summary: "Recovered structured answer", score: 98 }
+const forced = { type: "function", function: { name: "StructuredOutput" } }
+
+async function submit(retryCount: number, responses: (Record<string, unknown> | undefined)[], failPromptFrom?: number) {
+  await using project = await memoryDirectory()
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    failPromptFrom,
+    promptToolCalls: responses.map((args, index) =>
+      args && { id: `answer_${index}`, name: "StructuredOutput", arguments: args },
+    ),
+  })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    return await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Structured recovery" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id,
+          author: "user",
+          agent: "coding",
+          model,
+          format: { type: "json_schema", schema: answerSchema, retryCount },
+          parts: [{ type: "text", text: "Evaluate the release readiness and return JSON." }],
+        })
+        await SessionPrompt.waitForFinish(session.id, project.path)
+        const history = await Session.messages({ sessionID: session.id })
+        const requests = provider.promptRequests().map(({ body }) => body as {
+          stream: boolean
+          model: string
+          tools: { function: { name: string; description: string } }[]
+          tool_choice?: unknown
+        })
+        for (const request of requests) expect(request).toMatchObject({ stream: true, model: model.modelID })
+        return { reply, history, requests }
+      },
+    })
+  } finally {
+    await provider.server.stop(true)
+  }
 }
 
-function toolCallStream(callID: string, toolName: string, input: Record<string, unknown>): Awaited<ReturnType<typeof LLM.stream>> {
-  return {
-    stream: (async function* () {
-      yield { type: "start" }
-      yield { type: "tool-call", toolCallId: callID, toolName, input }
-      yield {
-        type: "finish-step",
-        finishReason: "tool-calls",
-        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      }
-      yield {
-        type: "finish",
-        finishReason: "tool-calls",
-        totalUsage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      }
-    })(),
-  } as Awaited<ReturnType<typeof LLM.stream>>
-}
-
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 describe("StructuredOutput json_schema enforcement", () => {
   test("recovers via a visible orchestrator control step with forced toolChoice and invariant Byte-0 tools when the model ends with plain prose", async () => {
-    await using project = await memoryProject("structured-enforce-recover")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "Structured recovery" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        const observedSteps: Array<{
-          toolNames: string[]
-          toolChoice: LLM.StreamInput["toolChoice"]
-          description: string | undefined
-        }> = []
-
-        const streamSpy = mockPreparedStream(async (input) => {
-          const toolNames = Object.keys(input.tools).sort()
-          if (!toolNames.includes("StructuredOutput")) {
-            return textStopStream("ignored")
-          }
-          observedSteps.push({
-            toolNames,
-            toolChoice: input.toolChoice,
-            description: input.tools.StructuredOutput?.description,
-          })
-          if (observedSteps.length === 1) {
-            return textStopStream("Here is my plain-text summary without calling StructuredOutput.")
-          }
-          return toolCallStream("call_structured_recovered", "StructuredOutput", {
-            summary: "Recovered structured answer",
-            score: 98,
-          })
-        })
-
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            format: {
-              type: "json_schema",
-              schema: answerSchema,
-              retryCount: 2,
-            },
-            parts: [{ type: "text", text: "Evaluate the release readiness and return JSON." }],
-          })
-          await SessionPrompt.waitForFinish(session.id, project.path)
-
-          expect(observedSteps).toHaveLength(2)
-          expect(observedSteps[0]!.description).toBe(STRUCTURED_OUTPUT_DESCRIPTION)
-          expect(observedSteps[0]!.description).toContain("REQUIRED:")
-          expect(observedSteps[0]!.toolChoice).toBeUndefined()
-          // Step 2 keeps the exact Byte-0 tools table intact and enforces StructuredOutput via toolChoice.
-          expect(observedSteps[1]!.toolNames).toEqual(observedSteps[0]!.toolNames)
-          expect(observedSteps[1]!.toolChoice).toEqual({ type: "tool", toolName: "StructuredOutput" })
-
-          expect(reply.info.role).toBe("assistant")
-          if (reply.info.role !== "assistant") throw new Error("Expected assistant reply")
-          expect(reply.info.error).toBeUndefined()
-          expect(reply.info.finish).toBe("stop")
-          expect(reply.info.structured).toEqual({
-            summary: "Recovered structured answer",
-            score: 98,
-          })
-
-          // Persisted history includes the visible orchestrator control message (no hidden wire-only prompt).
-          const history = await Session.messages({ sessionID: session.id })
-          const enforcementMsg = history.find(
-            (m) =>
-              m.info.role === "user" &&
-              m.info.author === "orchestrator" &&
-              readStructuredOutputEnforcement(m.info.extra)?.attempt === 1,
-          )
-          expect(enforcementMsg).toBeDefined()
-          expect(enforcementMsg!.parts[0]).toMatchObject({
-            type: "text",
-            kind: "control",
-            source: "system",
-          })
-          expect(enforcementMsg!.info.role === "user" ? enforcementMsg!.info.extra?.[STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY] : undefined).toMatchObject({
-            attempt: 1,
-            max_retries: 2,
-          })
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
+    const { reply, requests, history } = await submit(2, [undefined, answer])
+    expect(requests).toHaveLength(2)
+    const [first, retry] = requests
+    expect(first!.tools.find((tool) => tool.function.name === "StructuredOutput")?.function.description)
+      .toBe(STRUCTURED_OUTPUT_DESCRIPTION)
+    expect(retry!.tools).toEqual(first!.tools)
+    expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced])
+    expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", structured: answer })
+    const stored = history.find((message) => message.info.id === reply.info.id)!
+    expect(stored.info).toMatchObject({ role: "assistant", finish: "stop", structured: answer })
+    expect(stored.parts.find((part) => part.type === "step-finish")).toMatchObject({ reason: "tool-calls" })
+    const control = history.find(({ info }) =>
+      info.role === "user" && info.author === "orchestrator" && readStructuredOutputEnforcement(info.extra)?.attempt === 1,
+    )!
+    expect(control.info).toMatchObject({
+      extra: { [STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]: { attempt: 1, max_retries: 2 } },
     })
+    expect(control.parts[0]).toMatchObject({ type: "text", kind: "control", source: "system" })
   }, 30_000)
 
   test("retries after an Ajv schema validation error on a forced step and captures the corrected structured payload", async () => {
-    await using project = await memoryProject("structured-enforce-invalid-then-valid")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const session = await Session.create({ kind: "assistant", title: "Structured validation retry" })
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        const observedChoices: Array<LLM.StreamInput["toolChoice"]> = []
-        let step = 0
-
-        const streamSpy = mockPreparedStream(async (input) => {
-          if (!Object.keys(input.tools).includes("StructuredOutput")) return textStopStream("ignored")
-          step += 1
-          observedChoices.push(input.toolChoice)
-          if (step === 1) {
-            // Miss StructuredOutput completely on step 1.
-            return textStopStream("Plain text first.")
-          }
-          if (step === 2) {
-            // Call StructuredOutput with invalid field type on forced retry step.
-            return toolCallStream("call_bad_schema", "StructuredOutput", {
-              summary: "Wrong score type",
-              score: "ninety-eight",
-            })
-          }
-          return toolCallStream("call_good_schema", "StructuredOutput", {
-            summary: "Fixed score type",
-            score: 98,
-          })
-        })
-
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            format: {
-              type: "json_schema",
-              schema: answerSchema,
-              retryCount: 2,
-            },
-            parts: [{ type: "text", text: "Return score and summary." }],
-          })
-          await SessionPrompt.waitForFinish(session.id, project.path)
-
-          expect(step).toBe(3)
-          expect(observedChoices).toEqual([
-            undefined,
-            { type: "tool", toolName: "StructuredOutput" },
-            { type: "tool", toolName: "StructuredOutput" },
-          ])
-          expect(reply.info.role).toBe("assistant")
-          if (reply.info.role !== "assistant") throw new Error("Expected assistant reply")
-          expect(reply.info.error).toBeUndefined()
-          expect(reply.info.structured).toEqual({ summary: "Fixed score type", score: 98 })
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
-    })
+    const { reply, requests, history } = await submit(2, [undefined, { ...answer, score: "ninety-eight" }, answer])
+    expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced, forced])
+    const calls = history.flatMap(({ parts }) => parts.filter((part) => part.type === "tool"))
+    expect(calls.map((call) => [call.callID, call.tool, call.state.status])).toEqual([
+      ["answer_1", "StructuredOutput", "error"],
+      ["answer_2", "StructuredOutput", "completed"],
+    ])
+    expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", structured: answer })
   }, 30_000)
 
-  test("fails with typed StructuredOutputPayloadError when retryCount is exhausted or zero", async () => {
-    await using project = await memoryProject("structured-enforce-exhausted")
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        await Config.get()
-        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
-        let callCount = 0
-        const streamSpy = mockPreparedStream(async (input) => {
-          if (!Object.keys(input.tools).includes("StructuredOutput")) return textStopStream("ignored")
-          callCount += 1
-          return textStopStream(`Refusal #${callCount} without calling StructuredOutput.`)
-        })
-
-        try {
-          // Case A: retryCount = 1 -> initial attempt + 1 forced retry, then explicit StructuredOutputPayloadError.
-          const session1 = await Session.create({ kind: "assistant", title: "Structured retry exhausted" })
-          const reply1 = await SessionPrompt.prompt({
-            sessionID: session1.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            format: { type: "json_schema", schema: answerSchema, retryCount: 1 },
-            parts: [{ type: "text", text: "Return structured score." }],
-          })
-          await SessionPrompt.waitForFinish(session1.id, project.path)
-
-          expect(callCount).toBe(2)
-          expect(reply1.info.role).toBe("assistant")
-          if (reply1.info.role !== "assistant") throw new Error("Expected assistant")
-          expect(reply1.info.finish).toBe("error")
-          expect(reply1.info.error?.name).toBe("StructuredOutputPayloadError")
-          expect(reply1.info.structured).toBeUndefined()
-
-          // Case B: retryCount = 0 -> immediate StructuredOutputPayloadError on step 1 plain-text stop.
-          callCount = 0
-          const session2 = await Session.create({ kind: "assistant", title: "Structured zero retries" })
-          const reply2 = await SessionPrompt.prompt({
-            sessionID: session2.id,
-            author: "user",
-            agent: "coding",
-            model: { providerID: testModel.providerID, modelID: testModel.id },
-            format: { type: "json_schema", schema: answerSchema, retryCount: 0 },
-            parts: [{ type: "text", text: "Return structured score immediately." }],
-          })
-          await SessionPrompt.waitForFinish(session2.id, project.path)
-
-          expect(callCount).toBe(1)
-          expect(reply2.info.role).toBe("assistant")
-          if (reply2.info.role !== "assistant") throw new Error("Expected assistant")
-          expect(reply2.info.finish).toBe("error")
-          expect(reply2.info.error?.name).toBe("StructuredOutputPayloadError")
-        } finally {
-          streamSpy.mockRestore()
-          providerSpy.mockRestore()
-        }
-      },
-    })
+  test("retries a forced prose response through the next visible control with the same origin", async () => {
+    const { reply, requests, history } = await submit(2, [undefined, undefined, answer])
+    expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced, forced])
+    const users = history.flatMap(({ info }) => info.role === "user" ? [info] : [])
+    const attempts = history.flatMap(({ info }) => info.role === "assistant" ? [info] : [])
+    expect(users.slice(1).map((info) => readStructuredOutputEnforcement(info.extra))).toEqual(
+      [1, 2].map((attempt) => ({
+        attempt, max_retries: 2, origin_user_message_id: users[0]!.id, previous_assistant_id: attempts[attempt - 1]!.id,
+      })),
+    )
+    expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", structured: answer, parentID: users[2]!.id })
   }, 30_000)
+
+  test("preserves a provider rejection on a forced retry as the original request failure", async () => {
+    const { reply, requests, history } = await submit(2, [undefined], 2)
+    expect(requests.map((request) => request.tool_choice)).toEqual(["auto", forced])
+    const terminal = {
+      finish: "error",
+      error: { name: "APIError", data: { statusCode: 400, isRetryable: false } },
+      failureOccurrence: { assistant_message_id: reply.info.id, error_name: "APIError" },
+    }
+    expect(reply.info).toMatchObject(terminal)
+    expect(history.find(({ info }) => info.id === reply.info.id)?.info).toMatchObject(terminal)
+  }, 30_000)
+
+  for (const retryCount of [0, 1]) {
+    test(`fails with typed StructuredOutputPayloadError after ${retryCount} forced retries`, async () => {
+      const { reply, requests, history } = await submit(retryCount, [])
+      expect(requests).toHaveLength(retryCount + 1)
+      const terminal = { role: "assistant", finish: "error", error: { name: "StructuredOutputPayloadError" } }
+      expect(reply.info).toMatchObject(terminal)
+      const stored = history.find(({ info }) => info.id === reply.info.id)!
+      expect(stored.info).toMatchObject(terminal)
+      expect(stored.parts.find((part) => part.type === "step-finish")).toMatchObject({ reason: "stop" })
+    }, 30_000)
+  }
 
   test("structuredOutputToolChoice and ProviderTransform.optionsForToolRequest avoid thinking conflicts on DeepSeek, Zhipu, and DashScope Kimi", () => {
     const schemaFormat = { type: "json_schema" as const, schema: answerSchema, retryCount: 2 }

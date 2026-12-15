@@ -241,16 +241,13 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
         async executeProviderStep() {
           return {
             disposition: "compact",
-            postStepMessages: messages,
             assistantError:
               mode === "provider-overflow"
                 ? new Message.ContextOverflowError({ message: "Provider context capacity reached" }).toObject()
                 : undefined,
           }
         },
-        async readPostStepMessages() {
-          return messages
-        },
+        readPostStepMessages: () => history(seed),
         async onTermination(event) {
           switch (event.kind) {
             case "budget_error":

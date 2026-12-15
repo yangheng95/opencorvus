@@ -41,7 +41,7 @@ import {
   type ToolFailureCause,
 } from "./tool-failure-cause"
 import { toolResultControl, toolResultDisposition, type ToolResultControl } from "./tool-result-control"
-import { parsePartialJson } from "ai"
+import { parsePartialJson, ToolChoiceViolationError } from "ai"
 import {
   createToolExecutionBatchMonitor,
   executeCollectedToolCalls,
@@ -1617,6 +1617,7 @@ export namespace SessionProcessor {
 
                   // The prepared request starts the canonical @/llm/api wrapped stream.
                   observation.start()
+                  let missedOutput: ToolChoiceViolationError | undefined
                   for await (const value of stream.stream) {
                     observation.received(value)
                     let semanticChunkAccepted = false
@@ -1983,8 +1984,25 @@ export namespace SessionProcessor {
                           semanticChunkAccepted = toolErrorAccepted
                           break
                         }
-                        case "error":
-                          throw value.error
+                        case "error": {
+                          const error = value.error
+                          // The SDK reports a missed forced tool before the real finish-step.
+                          // Keep its usage and original stop for the session's visible retry policy.
+                          if (
+                            ToolChoiceViolationError.isInstance(error) &&
+                            error.finishReason === "stop" &&
+                            streamInput.user?.format?.type === "json_schema" &&
+                            error.toolChoice.type === "tool" &&
+                            error.toolChoice.toolName === "StructuredOutput" &&
+                            typeof streamInput.toolChoice === "object" &&
+                            streamInput.toolChoice.toolName === error.toolChoice.toolName
+                          ) {
+                            missedOutput = error
+                            observation.reject("control")
+                            break
+                          }
+                          throw error
+                        }
 
                         case "start-step": {
                           const prepared = preparedSteps.shift()
@@ -2001,7 +2019,8 @@ export namespace SessionProcessor {
                             usage: value.usage,
                             metadata: value.providerMetadata,
                           })
-                          input.assistantMessage.finish = value.finishReason
+                          input.assistantMessage.finish = missedOutput?.finishReason ?? value.finishReason
+                          missedOutput = undefined
                           input.assistantMessage.cost += usage.cost
                           input.assistantMessage.billing = usage.billing
                           // Accumulate across steps so multi-step messages keep all
@@ -2023,7 +2042,7 @@ export namespace SessionProcessor {
                               // persisting until Phase 2 finishes so any post-mutation snapshot hash
                               // is attached in one immutable write.
                               deferredStepFinish = {
-                                reason: value.finishReason,
+                                reason: input.assistantMessage.finish,
                                 tokens: usage.tokens,
                                 cost: usage.cost,
                                 billing: usage.billing,
@@ -2031,7 +2050,7 @@ export namespace SessionProcessor {
                             } else {
                               await Session.updatePartWithSignal(run.signal, {
                                 id: allocateAttemptPartID(run.attempt),
-                                reason: value.finishReason,
+                                reason: input.assistantMessage.finish,
                                 messageID: input.assistantMessage.id,
                                 sessionID: input.assistantMessage.sessionID,
                                 type: "step-finish",
@@ -2122,6 +2141,7 @@ export namespace SessionProcessor {
                       observation.chunkFinished()
                     }
                   }
+                  if (missedOutput) throw missedOutput
                   await settleStreamedPartFlush()
                   await closeOpenParts(run.signal)
                 },

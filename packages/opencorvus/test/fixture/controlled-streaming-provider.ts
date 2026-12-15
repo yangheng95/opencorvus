@@ -129,7 +129,7 @@ export function startControlledStreamingProvider(options?: {
   failPromptFrom?: number
   memoryModelID?: string
   finishReasons?: readonly ("stop" | "length" | "content_filter" | "interrupted" | null)[]
-  promptToolCalls?: readonly { id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string }[]
+  promptToolCalls?: readonly ({ id?: string; name: string; arguments: Record<string, unknown>; thoughtSignature?: string } | undefined)[]
   promptDeltas?: readonly ({ content: string } | { reasoning_content: string })[]
 }) {
   const requests: ControlledProviderRequest[] = []

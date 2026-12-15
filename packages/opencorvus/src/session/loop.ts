@@ -746,7 +746,7 @@ export namespace SessionLoop {
         }
       },
 
-      async beforeTurn({ stepInput, turnConfig, isLastStep, createStructuredOutput }) {
+      async beforeTurn({ stepInput, turnConfig, isLastStep }) {
         let localStructured: unknown | undefined
         const openTaskRootAssistant = taskRootPrepared.openTaskRootAssistant
         const assistantMessage: Message.Assistant = openTaskRootAssistant
@@ -822,8 +822,13 @@ export namespace SessionLoop {
         })
 
         try {
-          const structuredOutput = createStructuredOutput(processor.message.id, (output) => {
-            localStructured = output
+          const structuredOutput = structuredOutputReservation({
+            format: turnConfig.outputFormat,
+            model: turnConfig.model,
+            assistantMessageID: processor.message.id,
+            onSuccess(output) {
+              localStructured = output
+            },
           })
           const messagePromptProjection = controlPromptProjection(agentID, stepInput.sessionID)
           const controlRuntimeContext = controlToolContext(stepInput.sessionID)
@@ -843,7 +848,6 @@ export namespace SessionLoop {
             includeMcpTools: occurrenceIncludeMcpTools,
           })
           stepInput.abort.throwIfAborted()
-          const structuredOutputTool = structuredOutput?.tool
           const tools = await resolveTools({
             agent,
             agentID,
@@ -863,7 +867,7 @@ export namespace SessionLoop {
           stepInput.abort.throwIfAborted()
           const skillSurface = await finalizeResolvedToolSkillSurface(
             tools,
-            structuredOutputTool ? [...Object.keys(tools), "StructuredOutput"] : Object.keys(tools),
+            structuredOutput ? [...Object.keys(tools), structuredOutput.name] : Object.keys(tools),
           )
           stepInput.abort.throwIfAborted()
           coordinateResolvedToolExecutionSurface(tools)
@@ -1035,11 +1039,7 @@ export namespace SessionLoop {
                   messages: turnMessages,
                   baselineEntries: sessionSkillSections.baselineEntries,
                 })
-                const midTurnToolNames = new Set<string>([
-                  ...visibleToolIDs,
-                  ...Object.keys(tools),
-                  ...(structuredOutputTool ? ["StructuredOutput"] : []),
-                ])
+                const midTurnToolNames = new Set([...visibleToolIDs, ...Object.keys(tools)])
                 const skillLoaderPermitted =
                   permanentRefs.some((ref) => ref.local_ref === skillSurface.tool_id) ||
                   Object.prototype.hasOwnProperty.call(tools, skillSurface.tool_id)
@@ -1164,7 +1164,6 @@ export namespace SessionLoop {
               )
               return {
                 disposition,
-                finish: processor.message.finish,
                 structuredOutput: localStructured,
                 assistantError: processor.message.error,
               }

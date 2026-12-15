@@ -18,10 +18,8 @@ import {
   lastRequestTokenUsage,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
-  structuredOutputReservation,
   structuredOutputToolChoice,
   summarizeModelMessagePayloads,
-  type ReservedStructuredOutputTool,
 } from "./turn-budget"
 
 export {
@@ -258,10 +256,8 @@ export type TurnStepPrompt = {
 
 export type TurnStepExecutionResult = {
   disposition: AgentLoopStepDisposition | "deferred"
-  finish?: string
   structuredOutput?: unknown
   assistantError?: Message.Assistant["error"]
-  postStepMessages?: Message.WithParts[]
 }
 
 export type TurnStepTermination =
@@ -314,10 +310,6 @@ export interface TurnStepAdapter {
     stepInput: ExecuteTurnStepInput
     turnConfig: TurnStepConfig
     isLastStep: boolean
-    createStructuredOutput: (
-      assistantMessageID: string,
-      onCapture?: (output: unknown) => void,
-    ) => ReservedStructuredOutputTool | undefined
   }): Promise<PreparedTurnStep>
 }
 
@@ -361,29 +353,11 @@ export namespace AgentLoop {
     input: ExecuteTurnStepInput,
     adapter: TurnStepAdapter,
   ): Promise<TurnStepOutcome> {
-    let structured: unknown | undefined
     const turnConfig = await adapter.resolveTurnConfig(input)
     if (turnConfig === "stop") return "stop"
 
     const isLastStep = input.step >= turnConfig.maxSteps
-    let responseEncoder: ReservedStructuredOutputTool | undefined
-    const prepared = await adapter.beforeTurn({
-      stepInput: input,
-      turnConfig,
-      isLastStep,
-      createStructuredOutput(assistantMessageID, onCapture) {
-        responseEncoder = structuredOutputReservation({
-          format: turnConfig.outputFormat,
-          model: turnConfig.model,
-          assistantMessageID,
-          onSuccess(output) {
-            structured = output
-            onCapture?.(output)
-          },
-        })
-        return responseEncoder
-      },
-    })
+    const prepared = await adapter.beforeTurn({ stepInput: input, turnConfig, isLastStep })
 
     try {
       const prompt = await prepared.buildPrompt({
@@ -392,19 +366,14 @@ export namespace AgentLoop {
         extraSystemBlocks: turnConfig.extraSystemBlocks,
       })
 
-      // Always preserve the exact `prepared.tools` table at Byte 0 (including on
-      // `isLastStep` and `StructuredOutput` enforcement steps) so every request
-      // hits 100% of the conversation's KV Cache prefix. Control whether tools
-      // are forced or disabled strictly through `toolChoice`.
+      // Preserve the prepared tool table across retries and final steps.
       const tools = prepared.tools
-      const forceStructured = Boolean(
-        responseEncoder &&
-          Object.prototype.hasOwnProperty.call(prepared.tools, responseEncoder.name) &&
-          (isLastStep || turnConfig.forceStructuredOutput === true),
-      )
-      const toolChoice: LLM.StreamInput["toolChoice"] = forceStructured
-        ? structuredOutputToolChoice(turnConfig.outputFormat, { force: true })
-        : isLastStep && !responseEncoder && Object.keys(prepared.tools).length > 0
+      const forced = structuredOutputToolChoice(turnConfig.outputFormat, {
+        force: isLastStep || turnConfig.forceStructuredOutput,
+      })
+      const toolChoice: LLM.StreamInput["toolChoice"] = forced && Object.prototype.hasOwnProperty.call(tools, forced.toolName)
+        ? forced
+        : isLastStep && !forced && Object.keys(tools).length > 0
           ? "none"
           : undefined
 
@@ -626,15 +595,12 @@ export namespace AgentLoop {
         throw new Error("The Provider adapter must inspect its final prepared request")
       }
 
-      if (structured !== undefined || result.structuredOutput !== undefined) {
-        return "stop"
-      }
-
-      if (result.disposition === "stop" || (isLastStep && result.disposition === "continue")) return "stop"
+      if (result.structuredOutput !== undefined || result.disposition === "stop") return "stop"
+      if (isLastStep && result.disposition === "continue") return "stop"
 
       if (result.disposition === "compact") {
         const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)
-        const currentMessages = result.postStepMessages ?? (await prepared.readPostStepMessages())
+        const currentMessages = await prepared.readPostStepMessages()
         const { budget, contextBudget } = requestState.final
         if (fullyCompacted(currentMessages, input.lastUser.id)) {
           const decision = alreadyCompactedPromptBudgetError({

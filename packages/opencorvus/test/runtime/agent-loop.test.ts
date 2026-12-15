@@ -11,6 +11,7 @@ import {
   currentUnacceptedInputBatch,
   partitionPendingDelivery,
   predictiveCompactionDecision,
+  structuredOutputReservation,
   type PreparedTurnStep,
   type TurnCycleAdapter,
   type TurnStepAdapter,
@@ -196,15 +197,21 @@ describe("AgentLoop business-agnostic microkernel", () => {
       async resolveTurnConfig() {
         return {
           agentID: "build",
-          maxSteps: 1,
+          maxSteps: 3,
           model: mockModel(),
           config: {} as Config.Info,
           outputFormat: (msgs[0]!.info as Message.User).format,
+          forceStructuredOutput: true,
         }
       },
-      async beforeTurn({ createStructuredOutput }) {
-        const reserved = createStructuredOutput("msg_a_struct", (value) => {
-          capturedInAdapter = value
+      async beforeTurn({ turnConfig }) {
+        const reserved = structuredOutputReservation({
+          assistantMessageID: "msg_a_struct",
+          format: turnConfig.outputFormat,
+          model: turnConfig.model,
+          onSuccess(value) {
+            capturedInAdapter = value
+          },
         })
         expect(reserved?.name).toBe("StructuredOutput")
         return {
@@ -218,7 +225,6 @@ describe("AgentLoop business-agnostic microkernel", () => {
             }
           },
           async executeProviderStep({ tools, toolChoice }) {
-            // Byte-0 `prepared.tools` remains intact on `isLastStep`; enforcement happens via `toolChoice`.
             expect(Object.keys(tools).sort()).toEqual(["StructuredOutput", "echo"])
             expect(toolChoice).toEqual({ type: "tool", toolName: "StructuredOutput" })
             const invalid = tools.StructuredOutput.execute!(
@@ -232,7 +238,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
               { toolCallId: "call_ok", messages: [] },
             )
             expect(valid).toMatchObject({ metadata: { valid: true } })
-            return { disposition: "continue" }
+            return { disposition: "continue", structuredOutput: capturedInAdapter }
           },
           async readPostStepMessages() {
             return msgs
