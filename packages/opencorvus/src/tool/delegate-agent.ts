@@ -35,6 +35,8 @@ import { Tool } from "./tool"
 const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
 const DEFAULT_SUBAGENT_WAIT_MS = 30_000
 const MAX_SUBAGENT_WAIT_MS = 120_000
+const WORKTREE_CONTEXT =
+  "A worktree starts with the parent's uncommitted changes and non-ignored new files. Top-level node_modules and .venv may be shared."
 
 const DelegateAgentParameters = z
   .object({
@@ -88,7 +90,7 @@ const DelegateAgentParameters = z
     isolation: z
       .enum(["shared", "worktree"])
       .optional()
-      .describe("Shared workspace by default. Choose worktree for isolated edits."),
+      .describe(`Shared workspace by default. ${WORKTREE_CONTEXT}`),
     cleanup: z
       .boolean()
       .optional()
@@ -197,11 +199,12 @@ function delegatedInstruction(input: {
       ? "You were forked from the parent conversation history; use prior messages purely as inherited context and complete only the bounded delegated instruction below."
       : "Complete the bounded instruction below in this independent context.",
     "",
+    "This is not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents.",
     input.readOnly
-      ? "This is a read-only delegated investigation, not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. Workspace mutation and shell tools are disabled; inspect files and report verified findings only."
+      ? "This investigation is read-only. Workspace mutation and shell tools are disabled. Inspect files and report verified findings only."
       : input.worktreeDirectory
-        ? `This is an isolated Git-worktree delegated execution, not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. Your bound working directory is ${input.worktreeDirectory} (detached Git worktree at HEAD), so your file edits will not collide with the parent or sibling subagents; leave your verified changes in place for the parent assistant to inspect.`
-        : "This is not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. You share the parent's workspace, so preserve unrelated changes and modify files only when the brief clearly requires it.",
+        ? `Work in the detached Git worktree at ${input.worktreeDirectory}. ${WORKTREE_CONTEXT} Preserve inherited edits and leave your verified changes here for the parent to inspect.`
+        : "You share the parent's workspace. Preserve unrelated changes and modify files only when the brief clearly requires it.",
     ...(input.parentAgent === "work"
       ? [
           "",

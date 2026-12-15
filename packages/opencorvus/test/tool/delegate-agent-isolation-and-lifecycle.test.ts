@@ -257,13 +257,11 @@ test.each([false, true])("delegation retains read-only restrictions after reload
 describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel/Resume/Discard separation", () => {
   test("P0-1: fork_context=true with isolation='worktree' persists isolated directory, inherits history, and reads/writes strictly in worktree across spawn and resume", async () => {
     let phase: "spawn" | "resume" = "spawn"
-    const observedReadResults: string[] = []
+    const observedResults = new Map<string, unknown>()
     const stream = startControlledStreamingServer((body, step) => {
-      const messages = (body.messages as Array<{ role?: string; content?: unknown }>) ?? []
+      const messages = (body.messages as Array<{ role?: string; tool_call_id?: string; content?: unknown }>) ?? []
       for (const msg of messages) {
-        if (msg.role === "tool" && typeof msg.content === "string") {
-          observedReadResults.push(msg.content)
-        }
+        if (msg.role === "tool" && msg.tool_call_id) observedResults.set(msg.tool_call_id, msg.content)
       }
       if (phase === "spawn") {
         if (step === 1) {
@@ -291,12 +289,11 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
     try {
       await using project = await memoryProject("p0-1-fork-worktree")
       await writeFile(path.join(project.path, "marker.txt"), "COMMITTED_BASE_MARKER\n", "utf8")
-      await hostGit(["add", "marker.txt"], { cwd: project.path })
-      await hostGit(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init"], {
-        cwd: project.path,
-      })
-      // Modify parent workspace ONLY (uncommitted): isolated detached worktree gets COMMITTED_BASE_MARKER,
-      // whereas parent root has OWNER_ROOT_UNCOMMITTED!
+      const cwd = project.path
+      expect((await hostGit(["add", "marker.txt"], { cwd })).exitCode).toBe(0)
+      expect((await hostGit(["commit", "-m", "init"], { cwd })).exitCode).toBe(0)
+      expect((await hostGit(["show", "HEAD:marker.txt"], { cwd })).text().trim()).toBe("COMMITTED_BASE_MARKER")
+      // The worktree starts with a copy of the parent's edits.
       await writeFile(path.join(project.path, "marker.txt"), "OWNER_ROOT_UNCOMMITTED\n", "utf8")
       await writeProviderConfig(project.path, port)
 
@@ -375,12 +372,18 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           )
           expect(childTexts.some((t) => t.includes("PARENT_FACT_TOKEN_987"))).toBe(true)
 
-          // Verify turn 1 read saw COMMITTED_BASE_MARKER (worktree), parent file stays untouched OWNER_ROOT_UNCOMMITTED
-          expect(observedReadResults.some((txt) => txt.includes("COMMITTED_BASE_MARKER"))).toBe(true)
+          expect(childTexts.join("\n")).toContain("A worktree starts with the parent's uncommitted changes")
+          const tools = childMsgs.flatMap((message) => message.parts).filter((part) => part.type === "tool")
+          expect(tools).toMatchObject([
+            { callID: "call_read_1", state: { status: "completed", output: observedResults.get("call_read_1") } },
+            { callID: "call_write_1", state: { status: "completed" } },
+          ])
+          expect(observedResults.get("call_read_1")).toContain(path.join(worktreePath, "marker.txt"))
+          expect(observedResults.get("call_read_1")).toContain("OWNER_ROOT_UNCOMMITTED")
           expect(await readFile(path.join(project.path, "marker.txt"), "utf8")).toBe("OWNER_ROOT_UNCOMMITTED\n")
           expect(await readFile(path.join(worktreePath, "marker.txt"), "utf8")).toBe("WRITTEN_IN_WORKTREE_TURN1\n")
 
-          // Resume child -> must continue strictly in the same worktree and read WRITTEN_IN_WORKTREE_TURN1
+          await writeFile(path.join(project.path, "marker.txt"), "PARENT_LATER_EDIT\n")
           phase = "resume"
           stream.reset()
           const resumed = JSON.parse(
@@ -396,7 +399,8 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
             ).output,
           )
           expect(resumed.kind).toBe("terminal_success")
-          expect(observedReadResults.some((txt) => txt.includes("WRITTEN_IN_WORKTREE_TURN1"))).toBe(true)
+          expect(observedResults.get("call_read_2")).toContain(path.join(worktreePath, "marker.txt"))
+          expect(observedResults.get("call_read_2")).toContain("WRITTEN_IN_WORKTREE_TURN1")
 
           // Discard cleans up worktree cleanly
           const discarded = JSON.parse(
@@ -409,7 +413,8 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           )
           expect(discarded.kind).toBe("discarded")
           expect(discarded.worktree_cleaned_up).toBe(true)
-          expect(fsSync.existsSync(worktreePath)).toBe(false)
+          expect((await Session.get(childSession.id)).metadata?.delegation).toMatchObject({ worktreeState: "discarded" })
+          expect(await readFile(path.join(project.path, "marker.txt"), "utf8")).toBe("PARENT_LATER_EDIT\n")
         },
       })
     } finally {

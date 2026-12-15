@@ -19,3 +19,22 @@
 - 修改生产代码前，harness-logic-coherence-and-subtraction 和 harness-convergence-intuitiveness-overhaul 两项均失败。真实第二次请求只得到标题、1/3 行的游标和 notes.txt。反向顺序批读也只取得规则第一行，遗漏后 121 行。
 - 删除 showingFiles 和 deliver 的工具名参数后，四文件 8 项 69 断言通过。第二次请求收到完整规则和 guide.md 的要求，持久化输出等于工具消息内容，已交付路径为规则和引用两项。脚本失败重试、并发共用引用、冻结配置、检查点刷新、历史回放均通过。后端类型、文档 370 个操作、架构索引 20 份通过。仅本机 Windows 与受控流式服务。并行工作也触及读取，两个索引只提交本记录条目。
 - P1 初验覆盖搜索激活、继承及重启、角色与结构、编辑器、并行委派、隔离委派。9 项中 8 项通过，delegate-agent-isolation-and-lifecycle 的 P0-1 未观察到子会话读取提交版标记，需追查工具调用、目录和持久结果，暂不判断是否越界。
+
+## 第二轮 P1 委派工作树读写调查
+
+- 同一用例独跑再次失败。已知真实执行返回 terminal_success、changed_files 为 marker.txt，子会话工作目录与继承文本检查都通过。旧观测仅把任意工具文本推入数组，按整段包含标记判断成功，无法区分调用、错误、重放或文件版本，恢复检查还可能命中旧写入回执。初始化直接忽略 hostGit 的非零结果。真实失败层次未知。
+- 全仓搜索 COMMITTED_BASE_MARKER、observedReadResults、makeDelegateCtx、fork_context、isSpeculativeStreamReadOnlyBuiltin、executeCollectedToolCalls 与 subagent-worktree。已读 03-control 的前导只读、委派与回收契约，delegate-agent、tool-pipeline、隔离用例、memoryProject 与 hostGit，核对 461a12364、61f643c4d、09a95dcfd 历史。涉及流式模型调用、权限、同批读写顺序、父子会话、工作树创建与恢复，尚无队列故障实证。
+- 先在隔离用例断言 Git 提交内容、按调用编号核对落库读写状态与模型观测，并分别核实父目录、子目录和恢复。检查基线与错误契约后再选生产修复或修正失效测试。若涉及并发、调度或终态，立即横审全部共享入口、执行轮次、故障恢复、串并行及多项目隔离。禁止通过取消隔离、放宽权限、改为顺序模型调用或仅核对最终回答绕过故障。验证完再进入 P2。
+
+### 定位与调整
+
+- 隔离数据库实测 call_read_1 落在 subagent-worktree-…/wt/marker.txt，正文为 OWNER_ROOT_UNCOMMITTED，call_write_1 正常完成。git show HEAD:marker.txt 为 COMMITTED_BASE_MARKER。6d419ffec、12 月 14 日 intuitiveness-subtraction-and-wave2-audit P1-2、createSubagentWorktree 和 harness-intuitiveness-subtraction 的同步用例确认父目录未提交内容属于启动基线。未发现读写调度倒序。
+- delegatedInstruction 仍只描述分离提交并声称文件无冲突，没有说明工作区继承和共享依赖。对照实际创建、简报、恢复、apply 和 discard 路径。复用同一条工作树说明，合并三段重复的委派约束。保留父目录未提交修改，验证模型明确收到继承说明，子目录读取副本、独立写入后父目录再变更，按第二轮调用编号验证恢复仍读取子目录版本。按已持久化的回收状态验收。公开接口、权限和数据格式不变。
+- 新线索记录到后续轮次。inspectSubagentWorktree 对提交文件按行解析并 trim，applyManagedSubagent 则按零字节拆分，候选计算也重复。需在 P2 复核后，用真实中文、重命名、继承和撤销场景检验检查、应用与回收是否对同一组文件达成一致。
+
+### P2 与交付状态
+
+- 复查 session/loop、prompt-assembler、runtime/agent-loop、capability/routine-tools、capability-guidance、verification-discipline。现有单循环按 beforeStep、executeStep、afterStep 驱动。精简和继承档案实际流式请求、显示工具、常规及 Mission 工具预算与重揭示、压缩决策等 5 文件 12 项 83 断言通过。verification-discipline 按角色与执行上下文 19 项 61 断言通过。未把既有实现计作本批改动。
+- e0a0900ea 首推已通过类型、路由、文档、控制租约、架构、包、发布与运行模块拓扑检查，凭据扫描查询远端清单时 GitHub 连接中断。重新 fetch 和查询远端可用。第二轮类型、文档和架构索引通过。首次组合跑 3 项超时，独立重跑完成全部 22 个断言后超出 60 秒。并行任务更新 completed-reply 导出期间出现过一次加载错误，确认相应导出已就位后重跑，不改动该文件。
+
+- 保持原测试时限重新执行，P0-1、P0-2 和脏工作树同步冲突三项 75 个断言全部通过。单独的父身份和模型交付也通过。实测读取继承副本、编辑与恢复、父目录二次编辑、取消保留、显式丢弃、冲突与应用路径。完成首批 12 项的当前基线核对。
