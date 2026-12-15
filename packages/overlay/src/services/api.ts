@@ -9,6 +9,7 @@
 import { DEFAULT_SERVER } from "./default-server"
 import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
 import { getHostTransport } from "./host-transport-runtime"
+import { resourceAbortReason, shareResourceRead, type SharedResourceRead } from "./shared-resource-read"
 import type { ResponseKind, TransportRequest, TransportResponse } from "./host-transport"
 import { bytesToArrayBuffer } from "../utils/binary"
 import {
@@ -363,14 +364,7 @@ type CachedBlob = { readonly authority?: ApiAuthority } & (
   | { readonly url?: never; readonly error: ApiError }
 )
 const blobCache = new Map<string, CachedBlob>()
-interface BlobInFlightEntry {
-  readonly controller: AbortController
-  readonly promise: Promise<string>
-  consumers: number
-  settled: boolean
-}
-
-const blobInFlight = new Map<string, BlobInFlightEntry>()
+const blobInFlight = new Map<string, SharedResourceRead>()
 const blobInFlightWaiters: Array<() => void> = []
 
 export function captureResourceAuthority(raw: string, authority?: ApiAuthority): ApiAuthority | undefined {
@@ -412,14 +406,6 @@ function evictToFitOne(): void {
     blobCache.delete(oldest)
     if (cached?.url) URL.revokeObjectURL(cached.url)
   }
-}
-
-function resourceAbortReason(signal: AbortSignal): unknown {
-  return signal.reason ?? new DOMException("Resource request aborted", "AbortError")
-}
-
-function resourceAbandonedReason(): DOMException {
-  return new DOMException("Resource request has no active consumers", "AbortError")
 }
 
 async function reserveInFlightSlot(signal?: AbortSignal): Promise<void> {
@@ -502,7 +488,7 @@ export async function fetchResourceAsObjectUrl(
     return cached.url
   }
   let inFlight = blobInFlight.get(key)
-  if (!inFlight) {
+  if (!inFlight || inFlight.signal.aborted) {
     // A virtualized image can remount every time following the live edge
     // changes the visible range. Only an explicit retry needs a new decode.
     if (cached?.error && options.reuseRenditionError) {
@@ -513,17 +499,16 @@ export async function fetchResourceAsObjectUrl(
     inFlight = createBlobInFlightEntry(raw, key, authority)
     blobInFlight.set(key, inFlight)
   }
-  return consumeBlobInFlightEntry(inFlight, signal)
+  return inFlight.read(signal)
 }
 
-function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthority): BlobInFlightEntry {
-  const controller = new AbortController()
+function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthority): SharedResourceRead {
   let slotReserved = false
-  const pending = (async () => {
+  const entry = shareResourceRead(async (signal) => {
     // audit-2026-04-29 W2-P4 — bound concurrent fetches so a render
     // burst of 1000 thumbnails doesn't queue 1000 in-flight promises
     // each holding a closure over the transport request.
-    await reserveInFlightSlot(controller.signal)
+    await reserveInFlightSlot(signal)
     slotReserved = true
     const transport = getHostTransport()
     try {
@@ -533,7 +518,7 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
       // file: URLs short-circuit to plain fetch since transport can't
       // proxy arbitrary external schemes).
       if (/^(?:data|blob|file):/i.test(raw)) {
-        const res = await fetch(raw, { signal: controller.signal })
+        const res = await fetch(raw, { signal })
         if (!res.ok) throw new Error(`resource ${res.status}: ${raw}`)
         const blob = await res.blob()
         const objectUrl = URL.createObjectURL(blob)
@@ -544,7 +529,7 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
       if (/^https?:/i.test(raw)) {
         // External web image — webview CSP already restricts these
         // sources (plan §19.2.1); plain fetch is the right path.
-        const res = await fetch(raw, { signal: controller.signal })
+        const res = await fetch(raw, { signal })
         if (!res.ok) throw new Error(`resource ${res.status}: ${raw}`)
         const blob = await res.blob()
         const objectUrl = URL.createObjectURL(blob)
@@ -560,13 +545,13 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
         query,
         method,
         responseKind: "binary",
-        signal: controller.signal,
+        signal,
       })
       if (authority) assertApiAuthorityCurrent(authority, { phase: "response", response: res })
       if (!res.ok) {
         const error = new ApiError(res.status, raw, res.body, res.headers, method)
         const body = error.body
-        if (authority && !controller.signal.aborted && res.status === 500 && body && typeof body === "object" &&
+        if (authority && !signal.aborted && res.status === 500 && body && typeof body === "object" &&
           "name" in body && body.name === "AttachmentImageRenditionError") {
           evictToFitOne()
           blobCache.set(key, { error, authority })
@@ -586,60 +571,10 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
     } finally {
       if (slotReserved) releaseInFlightSlot()
     }
-  })()
-
-  const entry: BlobInFlightEntry = { controller, promise: pending, consumers: 0, settled: false }
-  pending.then(
-    () => {
-      entry.settled = true
-      if (blobInFlight.get(key) === entry) blobInFlight.delete(key)
-    },
-    () => {
-      entry.settled = true
-      if (blobInFlight.get(key) === entry) blobInFlight.delete(key)
-    },
-  )
-  return entry
-}
-
-function consumeBlobInFlightEntry(entry: BlobInFlightEntry, signal: AbortSignal | undefined): Promise<string> {
-  if (signal?.aborted) return Promise.reject(resourceAbortReason(signal))
-  entry.consumers += 1
-  let released = false
-  const releaseConsumer = () => {
-    if (released) return
-    released = true
-    entry.consumers = Math.max(0, entry.consumers - 1)
-    if (entry.consumers === 0 && !entry.settled && !entry.controller.signal.aborted) {
-      entry.controller.abort(resourceAbandonedReason())
-    }
-  }
-
-  if (!signal) {
-    return entry.promise.finally(releaseConsumer)
-  }
-
-  return new Promise<string>((resolve, reject) => {
-    const cleanup = () => {
-      signal.removeEventListener("abort", onAbort)
-    }
-    const onAbort = () => {
-      cleanup()
-      releaseConsumer()
-      reject(resourceAbortReason(signal))
-    }
-    signal.addEventListener("abort", onAbort, { once: true })
-    entry.promise.then(
-      (value) => {
-        cleanup()
-        releaseConsumer()
-        resolve(value)
-      },
-      (error) => {
-        cleanup()
-        releaseConsumer()
-        reject(error)
-      },
-    )
   })
+  const forget = () => {
+    if (blobInFlight.get(key) === entry) blobInFlight.delete(key)
+  }
+  entry.promise.then(forget, forget)
+  return entry
 }

@@ -2158,6 +2158,16 @@ current document/load/API authority and is aborted on replacement or unmount.
 The accepted content publishes its reader target and authority with the file
 bytes. Pending navigation cannot bind an old slot to a new document; an
 explicitly retained draft keeps its identity when its reader authority changes.
+The open project Markdown reader registers each resolved image path when its
+first lazy read starts, including paths that fail to load. The workbench uses
+these dependencies for disk checks while that preview is active. If the text
+revision and resource identity are unchanged, already requested images refresh
+in place. A slot may retain its displayed image during a refresh only for the
+same reader. Repeated references to the same resolved project path share one
+read per refresh. The last consumer cancels unfinished work. A failed read
+keeps its path registered for later writes and permits explicit retry.
+Switching documents retires the old dependency set. Absolute
+sources, stored attachments and immutable snapshots retain their own lifecycle.
 Loaded image MIME/base64 supplies the existing image viewer; mutable file paths
 do not enter the immutable attachment Blob cache. Loading, failure and retry
 remain in the current language. An explicit retry keeps its action and original

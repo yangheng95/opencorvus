@@ -4,6 +4,7 @@ import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
+import { shareResourceRead, type SharedResourceRead } from "../services/shared-resource-read"
 import { showAppDialog } from "../services/app-dialog"
 import {
   closeFileEditor,
@@ -350,22 +351,39 @@ export function FileEditorPane(props: {
   }
   const previewVisible = () => previewableFile() && textView() === "preview"
   const markdownPreviewVisible = () => previewableFile() === "markdown" && textView() === "preview"
-  const previewImages = createMemo<MarkdownImageReader | undefined>(() => {
+  const previewImages = createMemo<(MarkdownImageReader & { reads: Map<string, SharedResourceRead | undefined> }) | undefined>(() => {
+    if (!markdownPreviewVisible()) return
     const loaded = acceptedContent()
     if (!loaded) return
     const { target: document, readerAuthority } = loaded
+    const reads = new Map<string, SharedResourceRead | undefined>()
+    async function load(path: string, signal: AbortSignal) {
+      const image = await readFileContent({
+        directory: document.directory,
+        path,
+        ...(document.sourceAbsolutePath ? { sourceAbsolutePath: path } : {}),
+      }, readerAuthority, signal)
+      if (image?.encoding === "base64" && image.mimeType?.startsWith("image/")) {
+        return `data:${image.mimeType};base64,${image.content}`
+      }
+      throw new Error(t("file.load_failed", { name: path }))
+    }
     return {
+      reads,
+      refresh: document.sourceAbsolutePath ? undefined : previewRevision,
       read: async (reference, signal) => {
         const path = resolveDocumentFilePath(decodeMarkdownFilePath(reference), document)
-        const image = await readFileContent({
-          directory: document.directory,
-          path,
-          ...(document.sourceAbsolutePath ? { sourceAbsolutePath: path } : {}),
-        }, readerAuthority, signal)
-        if (image?.encoding === "base64" && image.mimeType?.startsWith("image/")) {
-          return `data:${image.mimeType};base64,${image.content}`
-        }
-        throw new Error(t("file.load_failed", { name: reference }))
+        if (document.sourceAbsolutePath) return load(path, signal)
+        signal.throwIfAborted()
+        const cached = reads.get(path)
+        if (cached && !cached.signal.aborted) return cached.read(signal)
+        const entry = shareResourceRead((shared) => load(path, shared))
+        reads.set(path, entry)
+        entry.promise.catch(() => {
+          // Keep the path observable for a later write, but allow a fresh retry.
+          if (reads.get(path) === entry) reads.set(path, undefined)
+        })
+        return entry.read(signal)
       },
     }
   })
@@ -985,7 +1003,7 @@ export function FileEditorPane(props: {
     getRevision: () => draftRevision,
     isBusy,
     resourceID: () => savedBaseline()?.resourceID,
-    previewPaths: () => htmlDependencies,
+    previewPaths: () => previewImages()?.reads.keys() ?? htmlDependencies,
     requestDiskCheck: () => {
       const file = target()
       if (file) setPendingDiskCheck({ file, authority: captureApiAuthority() })
@@ -1051,7 +1069,11 @@ export function FileEditorPane(props: {
         })
         if (sameResource && disk.revision === baseline.revision) {
           setLoadedObservationKey(observed)
-          if (htmlDependencies.size) setPreviewRevision(value => value + 1)
+          const images = previewImages()
+          if (images?.reads.size || htmlDependencies.size) {
+            images?.reads.clear()
+            setPreviewRevision(value => value + 1)
+          }
           return
         }
       }

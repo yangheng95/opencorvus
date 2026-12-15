@@ -16,13 +16,14 @@ export const MarkdownAttachmentFilename = createContext<AttachmentFilename>()
 
 export interface MarkdownImageReader {
   read: (path: string, signal: AbortSignal) => Promise<string>
+  refresh?: () => number
 }
 
 type DocumentImageSource =
   | { kind: "document"; path: string; reader: MarkdownImageReader }
   | { kind: "attachment"; url: string; filename?: string }
 type DocumentImageContent = (
-  | { kind: "document"; src: string }
+  | { kind: "document"; src: string; reader: MarkdownImageReader }
   | { kind: "attachment"; reference: StoredAttachmentReference }
 ) & { focusOrigin?: HTMLButtonElement }
 
@@ -99,7 +100,10 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
       if (!visible()) return false
       const attachment = parseAttachmentResourceUrl(props.path)
       if (attachment) return { kind: "attachment", url: attachment.url, filename: attachmentName() }
-      return props.reader ? { kind: "document", path: props.path, reader: props.reader } : false
+      const reader = props.reader
+      if (!reader) return false
+      reader.refresh?.()
+      return { kind: "document", path: props.path, reader }
     },
     async (source, { refetching }) => {
       controller?.abort()
@@ -114,7 +118,7 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
           return { kind: "attachment", reference: { ...reference, filename: source.filename ?? reference.filename }, focusOrigin }
         }
         const src = await source.reader.read(source.path, current.signal)
-        return { kind: "document", src, focusOrigin }
+        return { kind: "document", src, reader: source.reader, focusOrigin }
       } finally {
         if (controller === current) controller = undefined
       }
@@ -131,6 +135,12 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
   })
   onCleanup(() => controller?.abort())
   const name = () => props.alt || props.path
+  const displayedImage = () => {
+    if (image.state === "ready") return image()
+    if (image.state !== "refreshing") return
+    const previous = image.latest
+    if (previous?.kind === "document" && previous.reader === props.reader) return previous
+  }
   return <span ref={host} class="md-document-image">
     <Show when={!image.error} fallback={
       <Feedback tone="error" details={formatErrorDetails(image.error)} actions={
@@ -147,7 +157,7 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
         </Button>
       }>{t("file.load_failed", { name: name() })}</Feedback>
     }>
-      <Show when={image.state === "ready" && image()} fallback={
+      <Show when={displayedImage()} fallback={
         <span class="md-document-image-loading" role="status">{name()} · {t("common.loading")}</span>
       }>{(content) => <Show when={content().kind === "attachment" && content()} fallback={
         <PreviewableImage src={(content() as Extract<DocumentImageContent, { kind: "document" }>).src} alt={props.alt} filename={props.path} focusOrigin={content().focusOrigin} />
