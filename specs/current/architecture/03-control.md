@@ -668,5 +668,6 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - 委派列表优先显示所有运行项，最近的终态补足其余名额。运行项多于 32 个时仍全部可见。主循环按实际工具回执、唤醒与历史观察中的子会话编号核对状态，批量读取对应的历史项，压缩后另核对存活句柄。启动、列表和部分等待均可记录运行状态，最近列表的展示范围不决定中断提示。
 - 分叉保留历史证据。后台进程、持久终端和子代理的创建与终止仍归执行会话，主循环只用本会话的消息核对存活与中断。带 `copySources` 的回执、唤醒和更新通知均由源会话消费。
 - 模型工具 `delegate_agent(action="list")` 返回子会话身份、模型、状态和已有的最终回复编号等摘要信息。用 `wait` 按编号领取交接正文或错误详情。列表查询保留原先的后台通知和等待语义。
-- 一次子代理执行在还有同步等待者时暂缓后台通知。成功或超时返回的终态由该次等待领取；等待中止时，最后一名等待者释放后，已完成或失败且尚未领取的结果按原执行身份唤醒父会话。实际入队前再次核对消费状态。
+- 一次子代理执行在还有同步等待者时暂缓后台通知。等待中止时，最后一名等待者释放后，已完成或失败且尚未领取的结果按原执行身份唤醒父会话。实际入队前再次核对消费状态。
+- 会话协议与模型工具通过 `waitManagedSubagents` 共同校验所属会话、等待执行并收集工作树摘要。成功或部分超时返回的终态均由该次等待领取，撤回尚未被认领的对应通知。仍运行的执行保留后续唤醒资格。
 - **声明式 `AgentProfileRegistry`**：将固定角色（`AgentRoleID`，含声明式 `routineCoreTools` -> `toolSet.routineCore`）、13 种 Worker 运行时模板（`RuntimeTemplateID`）与会话内委派子代理（`delegated-default` / `delegated-read-only`）收敛为单一深度冻结且经 Zod 校验的声明式档案（工具集、默认常驻工具集、默认开关、只读权限边界、工作树策略 `inherit | isolated-task-worktree | explicit` 与运行时契约），由 `capability/routine-tools.ts` 与 `delegate_agent` 等宿主直接消费。

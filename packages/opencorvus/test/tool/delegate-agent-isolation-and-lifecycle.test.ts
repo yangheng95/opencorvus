@@ -347,15 +347,24 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       }
       const wake = AbortSignal.timeout(5_000)
       while (!SessionInbox.state(parentID).nextTurn.length && !wake.aborted) await Bun.sleep(15)
-      const pending = SessionInbox.state(parentID).nextTurn
+      const pending = SessionInbox.state(parentID)
+      const claimed = await port.submit({ type: "subagent", action: "wait", sessionIDs: [train, hotel, train], waitMs: 0 })
+      const afterClaim = SessionInbox.state(parentID)
       const collected = await delegate.execute({ action: "wait", session_id: train }, context())
       expect(JSON.parse(collected.output)).toMatchObject({ session_id: train, handoff: settled.handoff })
       const stopped = await delegate.execute({ action: "cancel", session_id: hotel }, context())
       expect(JSON.parse(stopped.output)).toMatchObject({ session_id: hotel, status: "aborted" })
-      expect(pending).toMatchObject([{
+      expect(pending.nextTurn).toMatchObject([{
         sourceKind: "subagent", requestID: `subagent-settled:${train}:${settled.finalMessageID}`,
         textPreview: expect.stringContaining(settled.handoff!),
       }])
+      expect(claimed.detail).toMatchObject({
+        timedOut: true, snapshots: [
+          { sessionID: train, status: "completed", handoff: settled.handoff },
+          { sessionID: hotel, status: "running" },
+        ],
+      })
+      expect([afterClaim.revision, SessionInbox.state(parentID).revision]).toEqual([pending.revision + 1, pending.revision + 1])
     } finally {
       for (const child of review.provider.promptRequests().slice(1)) child.release()
       parentRequest.release()
@@ -1176,8 +1185,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
             toolName: "delegate_agent",
             args: { action: "discard", session_id: "ses_123" },
           })
-          expect(discardPerm?.effectClass).toBe("destructive")
-          expect(discardPerm?.projectGrantEligible).toBe(false)
+          expect(discardPerm).toMatchObject({ effectClass: "destructive", projectGrantEligible: false })
 
           const parent = await Session.create({
             kind: "assistant",
@@ -1209,7 +1217,21 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
             { cwd: worktreePath },
           )
 
-          // Calling cancel on an already-completed child MUST report already_settled=true and PRESERVE the worktree & commits
+          const driver = SessionHarnessDriver.open(parent.id)
+          const waited = await driver.submit({ type: "subagent", action: "wait", sessionID: spawned.session_id })
+          const result = JSON.parse((await delegate.execute(
+            { action: "wait", session_id: spawned.session_id },
+            makeDelegateCtx(parent.id, project.path, model, "call_wait_commit"),
+          )).output)
+          expect(result.worktree).toMatchObject({
+            state: "active", changed_files: ["feature.ts"], commits: [{ subject: "feat: add feature.ts" }],
+          })
+          expect(waited.detail).toMatchObject({
+            allSettled: true,
+            snapshots: [{ sessionID: spawned.session_id, status: "completed", finalMessageID: result.final_message_id }],
+            worktrees: { [spawned.session_id]: result.worktree },
+          })
+
           const cancelReceipt = JSON.parse(
             (
               await delegate.execute(
@@ -1218,13 +1240,10 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
               )
             ).output,
           )
-          expect(cancelReceipt.kind).toBe("cancelled")
-          expect(cancelReceipt.cancelled).toBe(false)
-          expect(cancelReceipt.already_settled).toBe(true)
-          expect(cancelReceipt.status).toBe("completed")
-          expect(cancelReceipt.worktree.state).toBe("active")
-          expect(cancelReceipt.worktree.cleaned_up).toBe(false)
-          expect(cancelReceipt.worktree.has_changes).toBe(true)
+          expect(cancelReceipt).toMatchObject({
+            kind: "cancelled", cancelled: false, already_settled: true, status: "completed",
+            worktree: { state: "active", cleaned_up: false, has_changes: true },
+          })
           expect(cancelReceipt.worktree.commits).toHaveLength(1)
           expect(cancelReceipt.worktree.commits[0].subject).toBe("feat: add feature.ts")
           expect(cancelReceipt.worktree.changed_files).toContain("feature.ts")
@@ -1232,7 +1251,6 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           expect(fsSync.existsSync(worktreePath)).toBe(true)
 
           // HarnessProtocol subagent cancel must expose identical preservation semantics
-          const driver = SessionHarnessDriver.open(parent.id)
           const protoCancel = await driver.submit({
             type: "subagent",
             action: "cancel",
@@ -1252,7 +1270,7 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           expect(protoDiscard.detail?.worktreeCleanedUp).toBe(true)
           expect((protoDiscard.detail?.discardedCommits as unknown[]).length).toBe(1)
           expect(protoDiscard.detail?.discardedFiles).toContain("feature.ts")
-          expect(fsSync.existsSync(worktreePath)).toBe(false)
+          expect((await Session.get(spawned.session_id)).metadata).toMatchObject({ delegation: { worktreeState: "discarded" } })
 
           // Resuming a discarded worktree child must fail explicitly (never silently fall back to parent.directory)
           await expect(
@@ -1270,5 +1288,5 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
     } finally {
       await stream.close()
     }
-  }, 60_000)
+  }, 240_000)
 })

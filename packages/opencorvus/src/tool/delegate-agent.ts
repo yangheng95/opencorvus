@@ -9,6 +9,7 @@ import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionPromptState } from "@/session/prompt/state"
+import { waitManagedSubagents } from "@/session/subagent-wait"
 import {
   applyManagedSubagent,
   assertOwnedChildSession,
@@ -22,7 +23,6 @@ import {
   SubagentWorktreeSummarySchema,
   type SessionLocalDelegationMetadata,
   type SubagentWorktreeState,
-  type SubagentWorktreeSummary,
 } from "@/session/subagent-worktree"
 import { deriveTitle } from "@/title/derive"
 import {
@@ -411,11 +411,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "wait") {
-      const targetIDs = input.session_ids ? [...new Set(input.session_ids)] : [input.session_id!]
-      const ownedEntries = await Promise.all(
-        targetIDs.map(async (id) => [id, (await assertOwnedChildSession(parent.id, id)).delegation] as const),
-      )
-      const ownedByID = new Map<string, SessionLocalDelegationMetadata>(ownedEntries)
       const waitMs = Math.min(input.wait_ms ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS)
       using deadline = createToolExecutionDeadline({
         timeoutMs: Math.max(1_000, waitMs + 2_000),
@@ -423,34 +418,16 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         signal: ctx.abort,
       })
       await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
-      const waited = await SubagentRuntime.waitManagedRuns({
+      const waited = await waitManagedSubagents({
         parentSessionID: parent.id,
-        sessionIDs: targetIDs,
+        sessionIDs: input.session_ids ?? [input.session_id!],
         waitMs,
         signal: ctx.abort,
       })
-      for (const snap of waited.snapshots) {
-        if (snap.status !== "running") {
-          SubagentRuntime.markManagedRunConsumed(parent.id, snap.sessionID)
-          BackgroundWakeup.retirePendingSubagentWake(parent.id, snap.sessionID)
-        }
-      }
-      const worktreeSummaryEntries = await Promise.all(
-        waited.snapshots.map(async (snap) => {
-          if (snap.status === "running") return undefined
-          const delegation = ownedByID.get(snap.sessionID)
-          if (!delegation) return undefined
-          const summary = await inspectSubagentWorktree(delegation)
-          return summary ? ([snap.sessionID, summary] as const) : undefined
-        }),
-      )
-      const worktreeSummaries = new Map<string, SubagentWorktreeSummary>(
-        worktreeSummaryEntries.filter((entry): entry is readonly [string, SubagentWorktreeSummary] => entry !== undefined),
-      )
-      if (targetIDs.length === 1 && waited.allSettled && waited.snapshots[0]?.status === "completed") {
+      if (waited.snapshots.length === 1 && waited.snapshots[0]?.status === "completed") {
         const single = waited.snapshots[0]
         if (single.finalMessageID && single.handoff) {
-          const wtSummary = worktreeSummaries.get(single.sessionID)
+          const wtSummary = waited.worktrees[single.sessionID]
           return {
             title: single.title,
             metadata: {
@@ -481,7 +458,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           all_settled: waited.allSettled,
           timed_out: waited.timedOut,
           subagents: waited.snapshots.map((snap) => {
-            const wt = worktreeSummaries.get(snap.sessionID)
+            const wt = waited.worktrees[snap.sessionID]
             return wt ? { ...snap, worktree: wt } : snap
           }),
         }),

@@ -38,13 +38,8 @@ import { SessionPrompt } from "./prompt"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
 import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
-import {
-  assertOwnedChildSession,
-  cancelManagedSubagent,
-  discardManagedSubagent,
-  inspectSubagentWorktree,
-  type SubagentWorktreeSummary,
-} from "./subagent-worktree"
+import { waitManagedSubagents } from "./subagent-wait"
+import { cancelManagedSubagent, discardManagedSubagent } from "./subagent-worktree"
 import { SessionWakeHub } from "./wake-hub"
 
 const log = Log.create({ service: "session.harness-driver" })
@@ -446,20 +441,12 @@ export namespace SessionHarnessDriver {
               if (targets.length === 0) {
                 throw new Error("HarnessOp 'subagent' with action='wait' requires sessionID or sessionIDs")
               }
-              const waited = await SubagentRuntime.waitManagedRuns({
+              const { worktrees, ...waited } = await waitManagedSubagents({
                 parentSessionID: sessionID,
                 sessionIDs: targets,
                 waitMs: op.waitMs,
                 signal: options?.signal,
               })
-              const worktrees: Record<string, SubagentWorktreeSummary> = {}
-              for (const snap of waited.snapshots) {
-                if (snap.status === "running") continue
-                const owned = await assertOwnedChildSession(sessionID, snap.sessionID).catch(() => undefined)
-                if (!owned) continue
-                const summary = await inspectSubagentWorktree(owned.delegation)
-                if (summary) worktrees[snap.sessionID] = summary
-              }
               return {
                 submissionID,
                 sessionID,
@@ -467,9 +454,7 @@ export namespace SessionHarnessDriver {
                 acceptedAt,
                 latestSeq: SessionEventLog.latestSeq(sessionID),
                 detail: {
-                  allSettled: waited.allSettled,
-                  timedOut: waited.timedOut,
-                  snapshots: waited.snapshots,
+                  ...waited,
                   ...(Object.keys(worktrees).length > 0 ? { worktrees } : {}),
                 },
               }

@@ -15,6 +15,7 @@ import {
 } from "@/runtime/tool-pipeline"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPromptState } from "@/session/prompt/state"
@@ -159,7 +160,13 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
 
           const latestEvent = () => Database.use(db => db.select().from(SessionInboxEventTable)
             .where(eq(SessionInboxEventTable.session_id, parent.id)).orderBy(desc(SessionInboxEventTable.seq)).limit(1).get())
-          BackgroundWakeup.retirePendingSubagentWake(parent.id, child.id)
+          const receipt = await SessionHarnessDriver.open(parent.id).submit({
+            type: "subagent", action: "wait", sessionID: child.id, waitMs: 0,
+          })
+          expect(receipt.detail).toMatchObject({
+            allSettled: true,
+            snapshots: [{ sessionID: child.id, status: "completed", handoff: "Completed deep audit of 12 modules." }],
+          })
           expect(latestEvent()).toMatchObject({ kind: "removed", payload: { itemID: afterSubagent.nextTurn[0]!.id } })
 
           // Now verify BackgroundProcessRegistry natural exit wakeup + retirement via ProcessTool(output).
