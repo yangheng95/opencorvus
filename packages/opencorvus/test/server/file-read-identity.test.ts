@@ -183,6 +183,33 @@ test("binary reads report the source size in project and absolute file scopes", 
   }
 }, 30_000)
 
+test("delimited files keep their media type and exact text through both readers and draft saves", async () => {
+  await using project = await memoryProject("file-reader-table")
+  await configure(project.path, "Manifest\n")
+  for (const [name, mimeType, separator] of [
+    ["运单.CSV", "text/csv", ","],
+    ["清单.tsv", "text/tab-separated-values", "\t"],
+  ]) {
+    const absolute = path.join(project.path, name)
+    const content = `\ufeff编号${separator}备注\r\n001${separator}"第一行\r\n第二行"\r\n`
+    await fs.writeFile(absolute, content)
+    const expected = { status: 200, body: { type: "text", content, mimeType } }
+    const loaded = await read(project.path, "/file/content?" + new URLSearchParams({ path: name }))
+    expect(loaded).toMatchObject(expected)
+    expect(await read(project.path, "/file/source-content?" + new URLSearchParams({ path: absolute }))).toMatchObject(expected)
+    const updated = content + `002${separator}已核\r\n`
+    const response = await runOutsideInstanceContext(() =>
+      Server.App().request("/file/content", {
+        method: "PATCH",
+        headers: { "x-opencorvus-directory": project.path, "content-type": "application/json" },
+        body: JSON.stringify({ path: name, content: updated, expectedRevision: loaded.body.revision }),
+      }),
+    )
+    expect(await response.json()).toMatchObject({ type: "text", content: updated, mimeType, revision: expect.any(String) })
+    expect(await fs.readFile(absolute, "utf8")).toBe(updated)
+  }
+}, 60_000)
+
 test("file writes preserve their bytes and revision independently of the execution model", async () => {
   await using project = await memoryProject("file-reader-write-runtime")
   await configure(project.path, "FileReaderMarker\n")

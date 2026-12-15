@@ -430,6 +430,31 @@ code .file-link:focus-visible {
   border-bottom: var(--oc-border-width) solid var(--border);
 }
 
+.file-editor-table-preview {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.file-editor-table-preview .msg-artifact-table__toolbar .search-field {
+  width: min(100%, calc(360px * var(--ui-scale)));
+}
+
+.file-editor-table-preview .msg-artifact-table__sort {
+  padding-inline: var(--ui-gap-lg);
+}
+
+.file-editor-table-preview .msg-artifact-table__scroll {
+  max-height: none;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
 .file-editor-markdown-preview {
   flex: 1 1 0;
   min-height: 0;

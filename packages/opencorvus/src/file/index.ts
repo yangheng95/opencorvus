@@ -22,7 +22,7 @@ import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { unicodeFuzzySearchKey } from "@opencorvus-ai/util/unicode-search"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
-import { baseMediaType } from "@opencorvus-ai/util/mime"
+import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { Readable } from "node:stream"
 import { randomUUID } from "node:crypto"
@@ -932,8 +932,9 @@ export namespace File {
       return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
     }
     if (content.includes("\0")) return { type: "binary", content: "", sizeBytes: bytes.byteLength, ...label }
-    if (reference || identity === undefined || !isUtf8Text(bytes)) return { type: "text", content, ...label }
-    return { type: "text", content, revision: contentRevision(identity, bytes), resourceID: contentResourceID(identity) }
+    const text = { type: "text" as const, content, ...label, ...(delimitedTextFormat(mimeType) && { mimeType }) }
+    if (reference || identity === undefined || !isUtf8Text(bytes)) return text
+    return { ...text, revision: contentRevision(identity, bytes), resourceID: contentResourceID(identity) }
   }
 
   export async function readSource(file: string): Promise<Content> {

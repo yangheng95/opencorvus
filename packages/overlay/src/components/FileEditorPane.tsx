@@ -2,6 +2,7 @@ import { batch, createEffect, createMemo, createSignal, createUniqueId, For, laz
 import { base64ToUint8 } from "@opencorvus-ai/transport-protocol"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { showAppDialog } from "../services/app-dialog"
 import {
@@ -61,6 +62,7 @@ import { Icon } from "./ui/Icon"
 const CodeEditor = lazy(async () => ({ default: (await import("./ui/CodeEditor")).CodeEditor }))
 const PdfPreview = lazy(async () => ({ default: (await import("./PdfPreview")).PdfPreview }))
 const WorkspaceHtmlPreview = lazy(async () => ({ default: (await import("./WorkspaceHtmlPreview")).WorkspaceHtmlPreview }))
+const WorkspaceTablePreview = lazy(async () => ({ default: (await import("./WorkspaceTablePreview")).WorkspaceTablePreview }))
 import { Button } from "./ui/Button"
 import { Badge } from "./ui/Badge"
 import { createClipboardCopy } from "./ui/clipboard-copy"
@@ -122,9 +124,12 @@ function canEdit(content: FileContent | null | undefined): boolean {
   return !!content && content.type === "text" && !content.encoding
 }
 
-function isHtmlFile(filePath: string, mimeType?: string): boolean {
+function textPreviewKind(filePath: string, mimeType?: string) {
+  const format = delimitedTextFormat(mimeType)
+  if (format) return format
   const mime = mimeType?.split(";")[0]?.trim().toLowerCase()
-  return mime === "text/html" || /\.html?$/i.test(filePath.trim())
+  if (mime === "text/html" || /\.html?$/i.test(filePath.trim())) return "html"
+  if (extToLang(filePath) === "markdown") return "markdown"
 }
 
 type EditableFileSnapshot = FileContent & { revision: string; resourceID: string }
@@ -337,11 +342,13 @@ export function FileEditorPane(props: {
     return title === location ? title : `${title} · ${location}`
   })
   const textContent = createMemo(() => canEdit(content()))
-  const markdownFile = () => textContent() && extToLang(path()) === "markdown"
-  const htmlFile = () => textContent() && isHtmlFile(path(), content()?.mimeType)
-  const previewableFile = () => markdownFile() || htmlFile()
+  const previewableFile = createMemo(() => textContent() ? textPreviewKind(path(), content()?.mimeType) : undefined)
+  const tableFormat = () => {
+    const kind = previewableFile()
+    return kind === "csv" || kind === "tsv" ? kind : undefined
+  }
   const previewVisible = () => previewableFile() && textView() === "preview"
-  const markdownPreviewVisible = () => markdownFile() && textView() === "preview"
+  const markdownPreviewVisible = () => previewableFile() === "markdown" && textView() === "preview"
   const previewImages = createMemo<MarkdownImageReader | undefined>(() => {
     const loaded = acceptedContent()
     if (!loaded) return
@@ -770,7 +777,7 @@ export function FileEditorPane(props: {
       if (file.encoding === "base64") {
         blob = new Blob([bytesToArrayBuffer(base64ToUint8(file.content))], { type: file.mimeType ?? "application/octet-stream" })
       } else if (file.type === "text" && writable()) {
-        blob = new Blob([draft()], { type: "text/plain;charset=utf-8" })
+        blob = new Blob([draft()], { type: `${file.mimeType ?? "text/plain"};charset=utf-8` })
       } else {
         blob = await readFileOriginal(resource, authority, controller.signal)
       }
@@ -795,7 +802,7 @@ export function FileEditorPane(props: {
   const applyContent = (loaded: AcceptedFileContent | null, observed: string | null) => batch(() => {
     const next = loaded?.value ?? null
     if (next && textView() === null) {
-      const isPreviewable = extToLang(path()) === "markdown" || isHtmlFile(path(), next.mimeType)
+      const isPreviewable = textPreviewKind(path(), next.mimeType)
       setTextView(
         canEdit(next) && isPreviewable && !target()?.range &&
           (next.content.length > 0 || target()?.markdownSection || target()?.documentPosition)
@@ -824,7 +831,7 @@ export function FileEditorPane(props: {
       if (identity === activeTargetIdentity && contentAuthority && isApiAuthorityCurrent(contentAuthority)) {
         // Keep the live project preview mounted while the same file is
         // re-read. The existing disk check owns pending reads and draft races.
-        if (file && !file.sourceAbsolutePath && !file.attachment && htmlFile() && previewVisible() &&
+        if (file && !file.sourceAbsolutePath && !file.attachment && previewableFile() === "html" && previewVisible() &&
             !dirty() && observed !== loadedObservationKey()) {
           setPendingDiskCheck({ file, authority })
           return
@@ -1338,7 +1345,7 @@ export function FileEditorPane(props: {
               ariaLabel={t("file_editor.view")}
               options={[
                 { value: "source", label: t("file_editor.view_source") },
-                { value: "preview", label: t("file_editor.view_preview") },
+                { value: "preview", label: t(tableFormat() ? "file.table_view" : "file_editor.view_preview") },
               ]}
               onChange={switchTextView}
             />
@@ -1488,8 +1495,7 @@ export function FileEditorPane(props: {
                     readOnly={!writable() || fileEditorReserved()}
                   />
                   <Show when={previewVisible()}>
-                    <Show
-                      when={htmlFile()}
+                    <Switch
                       fallback={
                         <>
                           <Show when={missingLinkedSection()}>
@@ -1509,16 +1515,26 @@ export function FileEditorPane(props: {
                         </>
                       }
                     >
-                      <WorkspaceHtmlPreview
-                        title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
-                        draft={draft()}
-                        target={acceptedContent()!.target}
-                        authority={acceptedContent()!.readerAuthority}
-                        refresh={previewRevision()}
-                        paths={htmlDependencies}
-                        read={readFileContent}
-                      />
-                    </Show>
+                      <Match when={previewableFile() === "html"}>
+                        <WorkspaceHtmlPreview
+                          title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
+                          draft={draft()}
+                          target={acceptedContent()!.target}
+                          authority={acceptedContent()!.readerAuthority}
+                          refresh={previewRevision()}
+                          paths={htmlDependencies}
+                          read={readFileContent}
+                        />
+                      </Match>
+                      <Match when={tableFormat()}>{(format) => (
+                        <WorkspaceTablePreview
+                          title={fileTitleLabel()}
+                          draft={draft()}
+                          format={format()}
+                          stateKey={JSON.stringify(["workspace-table", identityOf(contentTarget()), content()?.revision, draftRevision])}
+                        />
+                      )}</Match>
+                    </Switch>
                   </Show>
                 </Match>
               </Switch>

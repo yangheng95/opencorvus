@@ -1,7 +1,7 @@
 import z from "zod"
 import { isoDateTimeSchema } from "@opencorvus-ai/util/iso-date-time"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
-import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH } from "@opencorvus-ai/util/interactive-artifact-limits"
+import { INTERACTIVE_DIAGRAM_MAX_SOURCE_LENGTH, INTERACTIVE_TABLE_LIMITS } from "@opencorvus-ai/util/interactive-artifact-limits"
 import { CANDLESTICK_MAX_TIME } from "@opencorvus-ai/util/candlestick-series"
 
 const INTERACTIVE_ARTIFACT_SCHEMA_VERSION = "1" as const
@@ -68,11 +68,11 @@ export const InteractiveArtifactTable = InteractiveArtifactBase.extend({
         .strict(),
     )
     .min(1)
-    .max(80)
+    .max(INTERACTIVE_TABLE_LIMITS.columns)
     .refine((columns) => new Set(columns.map((column) => column.id)).size === columns.length, {
       message: "table column IDs must be unique",
     }),
-  rows: z.array(z.record(z.string(), JsonScalar)).max(10_000),
+  rows: z.array(z.record(z.string(), JsonScalar)).max(INTERACTIVE_TABLE_LIMITS.rows),
 }).strict()
 
 function hasEmbeddedExternalData(value: unknown): boolean {

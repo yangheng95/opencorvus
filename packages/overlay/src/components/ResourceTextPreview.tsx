@@ -1,6 +1,6 @@
 import { ErrorBoundary, Match, Show, Suspense, Switch, createEffect, createMemo, createResource, createSignal, lazy, onCleanup } from "solid-js"
 import { decodeText, TextDecodingError } from "@opencorvus-ai/util/text-decoding"
-import { baseMediaType } from "@opencorvus-ai/util/mime"
+import { baseMediaType, delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import {
   assertApiAuthorityCurrent,
   captureApiAuthority,
@@ -9,7 +9,7 @@ import {
 } from "../services/api"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
-import { delimitedArtifactTable, delimitedCellComparator, delimitedTextFormat } from "../services/delimited-text-table"
+import { delimitedArtifactTable, delimitedCellComparator } from "../services/delimited-text-table"
 import { jsonArtifactTree } from "../services/json-artifact"
 import { artifactCodeReadingPosition, setArtifactCodeReadingPosition } from "../store/conversation-ui"
 import { CodeEditor, type CodeEditorNavigation } from "./ui/CodeEditor"
@@ -119,7 +119,7 @@ export function ResourceTextPreview(props: { read: TextRead; filename: string; l
       return { href: content.href, readingKey: content.readingKey, value: content.value, focusOrigin: content.focusOrigin }
   }
   const table = createMemo(() => {
-    const format = delimitedTextFormat(props.read.mime() ?? "")
+    const format = delimitedTextFormat(props.read.mime())
     const content = decoded()
     return format && content
       ? delimitedArtifactTable(props.label, content.value, format, (position) =>

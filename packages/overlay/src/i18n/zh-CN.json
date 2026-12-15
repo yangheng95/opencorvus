@@ -3133,6 +3133,7 @@
   "file_editor.view": "文件视图",
   "file_editor.view_source": "源码",
   "file_editor.view_preview": "预览",
+  "file_editor.table_limit": "表格视图最多支持 {{rows}} 行数据和 {{columns}} 列。切换到“源码”可查看完整文件。",
   "file_editor.contents": "目录",
   "file_editor.contents_named": "{{name}}的文档目录",
   "file_editor.preview_draft_hint": "预览包含尚未保存的编辑。",

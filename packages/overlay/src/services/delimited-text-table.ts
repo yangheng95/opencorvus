@@ -1,10 +1,10 @@
-import { baseMediaType } from "@opencorvus-ai/util/mime"
+import type { DelimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { dsvFormat } from "d3-dsv"
 import type { InteractiveArtifactPayload } from "./interactive-artifact"
 
 type TablePayload = Extract<InteractiveArtifactPayload, { renderer: "table@1" }>
 
-export type DelimitedTextFormat = "csv" | "tsv"
+export class DelimitedTableLimitError extends RangeError {}
 
 function decimalKey(text: string) {
   const match = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))(?:e([+-]?\d+))?$/i.exec(text)
@@ -17,15 +17,6 @@ function decimalKey(text: string) {
     sign: match[1] === "-" ? -1 : 1,
     order: BigInt(match[5] ?? "0") + BigInt(integer.length - first),
     digits: coefficient.slice(first).replace(/0+$/, ""),
-  }
-}
-
-export function delimitedTextFormat(mediaType: string): DelimitedTextFormat | undefined {
-  switch (baseMediaType(mediaType)) {
-    case "text/csv":
-      return "csv"
-    case "text/tab-separated-values":
-      return "tsv"
   }
 }
 
@@ -60,9 +51,15 @@ export function delimitedArtifactTable(
   source: string,
   format: DelimitedTextFormat,
   columnLabel: (position: number) => string,
+  limits?: { columns: number; rows: number },
 ): TablePayload {
   const records = dsvFormat(format === "csv" ? "," : "\t").parseRows(
     source.startsWith("\uFEFF") ? source.slice(1) : source,
+    (row, index) => {
+      // Row zero holds labels. Check before filling in missing cells on ragged rows.
+      if (limits && (row.length > limits.columns || index > limits.rows)) throw new DelimitedTableLimitError()
+      return row
+    },
   )
   const header = records[0] ?? []
   const width = records.reduce((maximum, record) => Math.max(maximum, record.length), 1)

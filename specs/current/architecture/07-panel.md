@@ -5151,8 +5151,18 @@ of the source, including for generated CSV exports.
 Range, byte integrity and original connection/directory receipts remain the same
 reader contract. Direct Task resource download passes its original authority and
 cancellation signal through that reader before the current action accepts bytes.
-The single `delimited-text-table` service owns explicit CSV/TSV MIME selection,
-positional D3 row parsing and exact decimal comparison.
+The shared MIME utility identifies explicitly declared CSV and TSV. The
+`delimited-text-table` service owns positional D3 row parsing and exact
+decimal comparison.
+Project and source text reads and committed saves retain that media type.
+The file workbench opens a nonempty delimited document in Table view unless
+the target specifies a source range. Its Source editor owns the draft, undo
+history and save operation. Find and line navigation return to Source.
+The embedded table reads that same draft. Its filter, sorting and pagination
+do not change the downloaded document. Before rectangular expansion, this
+automatic preview enforces the shared interactive table limits on columns
+and logical data rows. An over-limit document keeps its complete Source
+view and an explanation in the selected language.
 The original-file artifact's Table view renders the shared table body within its
 existing file frame. That outer frame owns the title, copy, original download and
 workspace actions. Standalone tables and preview hosts without that file frame

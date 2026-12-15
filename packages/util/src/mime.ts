@@ -5,6 +5,18 @@ export function baseMediaType(mime: string): string {
   return parse(mime, { parameters: false }).type
 }
 
+export type DelimitedTextFormat = "csv" | "tsv"
+
+export function delimitedTextFormat(mediaType?: string): DelimitedTextFormat | undefined {
+  if (!mediaType) return
+  switch (baseMediaType(mediaType)) {
+    case "text/csv":
+      return "csv"
+    case "text/tab-separated-values":
+      return "tsv"
+  }
+}
+
 /** Classify the declared non-text model modality without guessing from filenames. */
 export function mediaInputModality(mime: string): "image" | "audio" | "video" | "pdf" | undefined {
   const type = baseMediaType(mime)

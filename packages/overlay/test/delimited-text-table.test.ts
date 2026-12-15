@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
+import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import {
   delimitedArtifactTable,
   delimitedCellComparator,
-  delimitedTextFormat,
+  DelimitedTableLimitError,
 } from "../src/services/delimited-text-table"
 
 const table = (source: string) =>
@@ -12,6 +13,15 @@ test("declared CSV and TSV media types select their explicit delimiter", () => {
   expect(
     ["text/csv", "text/csv; charset=utf-8", "TEXT/TAB-SEPARATED-VALUES; charset=UTF-8"].map(delimitedTextFormat),
   ).toEqual(["csv", "csv", "tsv"])
+})
+
+test("bounded tables count logical records and reject wide rows before rectangular expansion", () => {
+  const parse = (source: string) =>
+    delimitedArtifactTable("manifest.csv", source, "csv", String, { columns: 2, rows: 1 })
+  const source = 'id,label\r\n0001,"first\nsecond"'
+  expect(parse(source).rows).toEqual([{ "column-0": "0001", "column-1": "first\nsecond" }])
+  expect(() => parse(source + "\n0002,extra")).toThrow(DelimitedTableLimitError)
+  expect(() => parse(source + ",extra")).toThrow(DelimitedTableLimitError)
 })
 
 test("TSV retains duplicate header positions, quoted tabs, CRLF, literal commas and long integer identities", () => {

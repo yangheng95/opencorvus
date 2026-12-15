@@ -3133,6 +3133,7 @@
   "file_editor.view": "File view",
   "file_editor.view_source": "Source",
   "file_editor.view_preview": "Preview",
+  "file_editor.table_limit": "Table view supports up to {{rows}} data rows and {{columns}} columns. Switch to Source to read the whole file.",
   "file_editor.contents": "Contents",
   "file_editor.contents_named": "Document contents of {{name}}",
   "file_editor.preview_draft_hint": "Preview includes your unsaved edits.",
