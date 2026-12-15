@@ -780,50 +780,27 @@ export namespace SessionRuntimeContext {
         if (part.type !== "tool" || part.state.status !== "completed") continue
         if (part.state.output) allVisibleTexts.push(part.state.output)
         const meta = (part.state.metadata ?? {}) as Record<string, unknown>
-        const rawIn = (part.state.input ?? {}) as Record<string, unknown>
 
-        if (part.tool === "bash") {
+        if (part.tool === "bash" || part.tool === "process") {
           // Refusals echo the requested options without touching a shell.
           if (meta.refused === true) continue
-          const shellID = typeof meta.shell_id === "string" && meta.shell_id.trim() ? meta.shell_id.trim() : undefined
-          const processID =
-            typeof meta.process_id === "string" && meta.process_id.trim() ? meta.process_id.trim() : undefined
-          if (shellID) {
-            if (typeof part.state.output === "string" && part.state.output.includes("exited and will recreate")) {
-              expectedShells.delete(shellID)
-            } else {
-              expectedShells.add(shellID)
-            }
-          } else if (meta.background === true && processID && typeof meta.exit !== "number") {
-            if (processID.startsWith("shell:")) {
-              const sid = processID.slice("shell:".length).trim()
-              if (sid) expectedShells.add(sid)
-            } else {
+          if (typeof meta.stoppedPersistentShellID === "string") {
+            expectedShells.delete(meta.stoppedPersistentShellID)
+          } else if (part.tool === "bash") {
+            const shellID = typeof meta.shell_id === "string" ? meta.shell_id.trim() : ""
+            const processID = typeof meta.process_id === "string" ? meta.process_id.trim() : ""
+            if (shellID) expectedShells.add(shellID)
+            else if (meta.background === true && processID && typeof meta.exit !== "number") {
               expectedProcesses.add(processID)
             }
-          }
-        } else if (part.tool === "process") {
-          const action = rawIn.action
-          const rawPid = typeof rawIn.process_id === "string" ? rawIn.process_id.trim() : ""
-          if (action === "stop") {
-            if (typeof meta.stoppedPersistentShellID === "string") {
-              expectedShells.delete(meta.stoppedPersistentShellID)
-            } else if (rawPid.startsWith("shell:")) {
-              expectedShells.delete(rawPid.slice("shell:".length).trim())
-            } else if (rawPid) {
-              expectedProcesses.delete(rawPid)
-            }
-            const snapObj = meta.snapshot as { id?: unknown } | undefined
-            if (typeof snapObj?.id === "string") expectedProcesses.delete(snapObj.id)
-          } else if (action === "output" || action === "input") {
-            const snapObj = meta.snapshot as { id?: unknown; status?: unknown } | undefined
-            if (typeof snapObj?.id === "string" && snapObj.status !== "running") {
-              if (!snapObj.id.startsWith("shell:")) {
-                expectedProcesses.delete(snapObj.id)
-              }
+          } else {
+            const snapshot = meta.snapshot as { id?: unknown; status?: unknown } | undefined
+            if (typeof snapshot?.id === "string" && (snapshot.status === "exited" || snapshot.status === "stopped")) {
+              expectedProcesses.delete(snapshot.id)
             }
           }
         } else if (part.tool === "delegate_agent") {
+          const rawIn = (part.state.input ?? {}) as Record<string, unknown>
           const action = typeof rawIn.action === "string" ? rawIn.action : "spawn"
           const childID = typeof meta.childSessionID === "string" ? meta.childSessionID : undefined
           if ((action === "spawn" || action === "resume") && meta.background === true && childID) {

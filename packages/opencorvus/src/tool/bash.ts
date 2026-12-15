@@ -707,6 +707,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               yielded: false,
               tty: false,
               shell_id: shellID as string | null,
+              ...(res.shellExited || res.timedOut || res.aborted ? { stoppedPersistentShellID: shellID } : {}),
               description: params.description,
             },
             output: formattedOutput,

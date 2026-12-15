@@ -7,6 +7,7 @@ import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
@@ -21,6 +22,7 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
     await fs.writeFile(source, "first\nsecond\n")
     const names = ["saved.txt", ...Array.from({ length: 40 }, (_, i) => `note-${i}.txt`)]
     const patch = ["*** Begin Patch", ...names.map(name => `*** Add File: ${name}\n+draft`), "*** End Patch"].join("\n")
+    const retained = 'echo "exited and will recreate"'
     const command = "pkill -0 -x oc_probe_unused"
     const request = mode === "refused command"
       ? { name: "bash", arguments: { command, description: "Probe an unused name", shell_id: "requested" } }
@@ -35,16 +37,21 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
     const provider = startControlledStreamingProvider({
       autoRelease: true,
       promptToolCalls: [
-        ...(mode === "refused command" ? [{ id: "started", name: "bash", arguments: {
-          command: "echo retained", description: "Open a persistent shell", shell_id: "retained",
-        } }] : []),
+        ...(mode === "refused command" ? [
+          { id: "started", name: "bash", arguments: {
+            command: retained, description: "Print a diagnostic in a persistent shell", shell_id: "retained",
+          } },
+          { id: "closed", name: "bash", arguments: {
+            command: "exit 7", description: "Exit a separate shell", shell_id: "finished",
+          } },
+        ] : []),
         { id: "inspect", ...request },
         ...(mode === "script failure" ? [{ id: "independent", name: "run_script", arguments: { code: "return 17" } }] : []),
       ],
     })
     try {
       await configurePermissionProject(project.path, model, provider.apiURL)
-      await Instance.provide({ directory: project.path, fn: async () => {
+      const id = await Instance.provide({ directory: project.path, fn: async () => {
         await Config.updateProjectPatch({
           permission_mode: "full_access", snapshot: false,
           provider: { [model.providerID]: { models: { [model.modelID]: { options: { preferred_edit_tool: "apply_patch" } } } } },
@@ -85,18 +92,13 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
         const prompt = last.messages.map(message => message.content).join("\n")
         const ledger = SessionCompaction.extractDeterministicExecutionLedger({ sessionID, selectedHead: history })
         if (mode === "refused command") {
-          const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
-            messages: history, liveProcesses: [], liveShells: [], liveSubagents: [],
-          })
-          expect({
-            commands: ledger.recentCommands,
-            lostShells: recovery && JSON.parse(recovery.snapshot).lostShells,
-            receipt: prompt.split("\n").find(line => line.startsWith("- [") && line.endsWith(command)),
-          }).toEqual({
-            commands: [{ command: "echo retained", exit: 0, shellID: "retained" }, { command, exit: "refused" }],
-            lostShells: ["retained"],
-            receipt: `- [refused] ${command}`,
-          })
+          expect(PersistentShellRegistry.list(sessionID).map(shell => shell.shellID)).toEqual(["retained"])
+          expect(ledger.recentCommands).toEqual([
+            { command: retained, exit: 0, shellID: "retained" },
+            { command: "exit 7", exit: 7, shellID: "finished" },
+            { command, exit: "refused" },
+          ])
+          expect(prompt).toContain(`- [refused] ${command}`)
         } else if (mode === "mixed read") {
           expect(ledger.filesRead).toEqual([{ path: "source.txt", reads: 1 }])
           expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- source.txt")
@@ -115,7 +117,22 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
             expect(prompt).toContain(`- run_script (inspect): ${ledger.unresolvedErrors[0]!.detail}`)
           }
         }
+        return sessionID
       } })
+      if (mode === "refused command") {
+        await Instance.disposeAll()
+        await Instance.provide({ directory: project.path, fn: async () => {
+          const messages = await Session.messages({ sessionID: id })
+          const exit = messages.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "closed")
+          const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
+            messages, liveProcesses: [], liveShells: PersistentShellRegistry.list(id), liveSubagents: [],
+          })
+          expect({
+            lost: recovery && JSON.parse(recovery.snapshot).lostShells,
+            stopped: exit?.type === "tool" && exit.state.status === "completed" && exit.state.metadata.stoppedPersistentShellID,
+          }).toEqual({ lost: ["retained"], stopped: "finished" })
+        } })
+      }
     } finally {
       await provider.server.stop(true)
     }
