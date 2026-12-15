@@ -14,7 +14,8 @@ import { hostGit as runGit, type GitResult } from "../util/git"
 import { inspectGitBlobs, parseTreeDiff, treeDiffArgs, type GitTreeChange, type GitTreeEntry as TreeEntry } from "../util/git-tree"
 import { LruCache } from "../util/lru-cache"
 import { stageGitSourceEntries } from "../util/git-source-stage"
-import { existingRewindDirectory } from "./rewind-target"
+import type { RewindFile } from "./checkpoint"
+import { existingRewindDirectory, MAX_SINGLE_FILE_BYTES, sha256 } from "./rewind-target"
 import {
   EMPTY_TREE_HASH as _EMPTY_TREE_HASH,
   EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT as _EMPTY_TREE_WHOLE_WORKTREE_FILE_COUNT,
@@ -188,26 +189,72 @@ export namespace Snapshot {
     return apply()
   }
 
+  async function resolvePatch(git: string, patch: StepPatch, compare: boolean) {
+    const item = normalizePatchEvidence(patch)
+    const before = await treeObjects(git, item.hash, item.files)
+    const after = compare && item.after ? await treeObjects(git, item.after, item.files) : undefined
+    return Array.from(new Set(item.files), file => {
+      const first = before.get(file)
+      const last = after?.get(file)
+      const continuous = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
+      return { file, hash: item.hash, before: first, after: last, continuous }
+    })
+  }
+
+  // Only paths shared with separate checkpoints need byte identities across stores.
+  export async function checkpointFiles(patch: StepPatch) {
+    const git = gitdir()
+    const cwd = currentProject().worktree
+    const steps = await resolvePatch(git, patch, true)
+    const files: RewindFile[] = []
+    const read = (changes: Pick<Change, "before" | "after">[]) => inspectGitBlobs({
+      cwd, prefix: snapshotArgs(git), changes,
+      contents: {
+        maxBytes: MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES,
+        select(blobs) {
+          return new Set([...blobs].filter(([, blob]) => blob.size <= MAX_SINGLE_FILE_BYTES).map(([id]) => id))
+        },
+      },
+    })
+    // Reserve space for cat-file headers and two full-size objects per path.
+    const batchSize = Math.floor((MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES - 4096) / (2 * MAX_SINGLE_FILE_BYTES))
+    for (const batch of chunks(steps, batchSize)) {
+      const blobs = await read(batch)
+      const digest = (entry?: TreeEntry) => {
+        if (!entry) return undefined
+        const body = blobs.get(entry.id)?.body
+        return body && entry.mode === "100644" ? sha256(body) : null
+      }
+      for (const { file, before, after, continuous } of batch) {
+        const first = digest(before)
+        const last = digest(after)
+        files.push({
+          filePath: path.resolve(cwd, file), existedBefore: Boolean(before),
+          beforeHash: first ?? undefined, afterHash: last ?? undefined,
+          snapshot: {
+            known: continuous && first !== null && last !== null,
+            readBefore: async () => before ? (await read([{ before }])).get(before.id)?.body : undefined,
+          },
+        })
+      }
+    }
+    return files
+  }
+
   export async function prepareRevert(patches: StepPatch[], mode: "exact" | "if-unchanged") {
     const git = gitdir()
     const changes = new Map<string, Change>()
     // Resolve all recorded trees before the first checkout. Only changed paths
     // have to connect across steps, unrelated changes elsewhere are irrelevant.
-    for (const item of patches.map(normalizePatchEvidence)) {
-      const before = await treeObjects(git, item.hash, item.files)
-      const end = mode === "if-unchanged" && item.after
-      const after = end ? await treeObjects(git, end, item.files) : undefined
-      for (const file of new Set(item.files)) {
-        const key = process.platform === "win32" ? file.toLowerCase() : file
-        const first = before.get(file)
-        const last = after?.get(file)
+    for (const patch of patches) {
+      for (const step of await resolvePatch(git, patch, mode === "if-unchanged")) {
+        const key = process.platform === "win32" ? step.file.toLowerCase() : step.file
         const prior = changes.get(key)
-        const known = !!after && (!first || first.mode.startsWith("100")) && (!last || last.mode.startsWith("100"))
         if (prior) {
-          prior.continuous &&= known && sameEntry(prior.after, first)
-          prior.after = last
+          prior.continuous &&= step.continuous && sameEntry(prior.after, step.before)
+          prior.after = step.after
         } else {
-          changes.set(key, { file, hash: item.hash, before: first, after: last, continuous: known })
+          changes.set(key, step)
         }
       }
     }
@@ -510,8 +557,7 @@ export namespace Snapshot {
     return objects
   }
 
-  function* chunks<T>(items: T[]) {
-    const size = 200
+  function* chunks<T>(items: T[], size = 200) {
     for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size)
   }
 

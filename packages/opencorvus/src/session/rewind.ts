@@ -6,7 +6,8 @@ import { NotFoundError } from "@/storage/db"
 import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Snapshot } from "@/snapshot"
-import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
+import { FileCheckpoints, type FileCheckpointRecord, type RewindFile } from "@/snapshot/checkpoint"
+import { requireTimelineEntityOrderKey } from "@/timeline/order"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
 import { SessionRewindApplyError } from "./fork-errors"
@@ -30,8 +31,8 @@ interface SessionRewindPlan {
   patchCount: number
   checkpointCount: number
   affectedFiles: string[]
-  patches: Snapshot.StepPatch[]
-  checkpoints: FileCheckpointRecord[]
+  steps: (Snapshot.StepPatch | FileCheckpointRecord)[]
+  mixed: Map<string, string>
 }
 
 async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
@@ -45,49 +46,79 @@ async function preview(sessionID: string, targetMessageID: string): Promise<Sess
   }
 
   const after = messages.slice(targetIndex + 1)
-  const afterMessageIDs = new Set<string>()
-  const patches: Snapshot.StepPatch[] = []
+  // Copied transcripts retain evidence, not the source's file ownership.
+  const local = after.filter(msg => msg.info.copySources === undefined)
+  const matched = await FileCheckpoints.forMessages(sessionID, new Set(local.map(msg => msg.info.id)))
+  const byMessage = Map.groupBy(matched, record => record.messageID)
+  const steps: SessionRewindPlan["steps"] = []
   const affectedFiles = new Set<string>()
-  for (const msg of after) {
-    // A copied transcript retains its evidence, not the source's file ownership.
-    if (msg.info.copySources !== undefined) continue
-    afterMessageIDs.add(msg.info.id)
-    let end: string | undefined
-    for (const part of msg.parts) {
-      if (part.type === "step-start") end = undefined
-      if (part.type === "step-finish") end = part.snapshot
-      if (part.type !== "patch") continue
-      patches.push({ hash: part.hash, files: part.files, after: end })
-      end = undefined
-      for (const file of part.files) affectedFiles.add(file)
+  const gitPaths = new Map<string, string>()
+  let patchCount = 0
+  for (const msg of local) {
+    const records = byMessage.get(msg.info.id) ?? []
+    let index = 0
+    // A patch describes the whole tool batch, including any intermediate
+    // checkpoints. The next batch can change the same path independently.
+    function collect(until: number, covered?: Set<string>) {
+      while (index < records.length && records[index]!.createdAt < until) {
+        const record = records[index++]!
+        const files = covered ? record.files.filter(file =>
+          !normalizedPathKeys(file.filePath, worktree).some(key => covered.has(key)),
+        ) : record.files
+        if (files.length) steps.push({ ...record, files })
+      }
     }
+    let end: { snapshot?: string; time: number } | undefined
+    for (const part of msg.parts) {
+      if (part.type !== "step-start" && part.type !== "step-finish" && part.type !== "patch") continue
+      const time = Number(requireTimelineEntityOrderKey(part.orderKey, "part", part.id).split(":")[1])
+      if (part.type === "step-start") {
+        collect(time)
+        end = undefined
+      } else if (part.type === "step-finish") {
+        end = { snapshot: part.snapshot, time }
+      } else {
+        const covered = new Set<string>()
+        for (const file of part.files) {
+          affectedFiles.add(file)
+          const [key, canonical] = normalizedPathKeys(file, worktree)
+          gitPaths.set(key, file)
+          covered.add(key)
+          if (canonical) covered.add(canonical)
+        }
+        collect((end?.time ?? time) + 1, covered)
+        steps.push({ hash: part.hash, files: part.files, after: end?.snapshot })
+        patchCount++
+        end = undefined
+      }
+    }
+    collect(Infinity)
   }
 
-  const covered = new Set([...affectedFiles].flatMap(file => normalizedPathKeys(file, worktree)))
-  const matched = await FileCheckpoints.forMessages(sessionID, afterMessageIDs)
-  const uncovered = matched
-    .map(record => ({
-      ...record,
-      files: record.files.filter(file => !normalizedPathKeys(file.filePath, worktree).some(key => covered.has(key))),
-    }))
-    .filter(record => record.files.length > 0)
-  for (const record of uncovered) {
-    for (const file of record.files) affectedFiles.add(file.filePath)
+  const mixed = new Map<string, string>()
+  for (const step of steps) {
+    if (!("messageID" in step)) continue
+    for (const { filePath } of step.files) {
+      const key = Filesystem.normalizeForCompare(filePath)
+      const file = gitPaths.get(key)
+      if (file) mixed.set(key, file)
+      else affectedFiles.add(filePath)
+    }
   }
 
   return {
     sessionID,
     targetMessageID,
     messagesAfterTarget: after.length,
-    patchCount: patches.length,
+    patchCount,
     checkpointCount: matched.length,
     affectedFiles: [...affectedFiles].sort(),
-    patches,
-    checkpoints: uncovered,
+    steps,
+    mixed,
   }
 }
 
-function normalizedPathKeys(file: string, baseDir: string): string[] {
+function normalizedPathKeys(file: string, baseDir: string): [string] | [string, string] {
   const resolved = path.isAbsolute(file) ? path.resolve(file) : path.resolve(baseDir, file)
   const lexical = Filesystem.normalizeForCompare(resolved)
   try {
@@ -113,11 +144,32 @@ async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly s
 
 async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Session.Info>) {
   const { worktree } = ProjectInstanceContext.use()
-  const paths = [...new Set(plan.patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
-  const restore = paths.length ? await Snapshot.prepareRevert(plan.patches, "if-unchanged") : undefined
+  const patches: Snapshot.StepPatch[] = []
+  const files: RewindFile[] = []
+  for (const step of plan.steps) {
+    if ("messageID" in step) {
+      files.push(...step.files)
+      continue
+    }
+    if (!plan.mixed.size) {
+      patches.push(step)
+      continue
+    }
+    const standalone: string[] = []
+    const mixed: string[] = []
+    for (const file of step.files) {
+      const key = Filesystem.normalizeForCompare(path.resolve(worktree, file))
+      if (plan.mixed.has(key)) mixed.push(file)
+      else standalone.push(file)
+    }
+    if (standalone.length) patches.push({ ...step, files: standalone })
+    if (mixed.length) files.push(...await Snapshot.checkpointFiles({ ...step, files: mixed }))
+  }
+  const paths = [...new Set(patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
+  const restore = paths.length ? await Snapshot.prepareRevert(patches, "if-unchanged") : undefined
   let forkedSession: Session.Info | undefined
   try {
-    const { revertedFiles, skippedFiles } = await FileCheckpoints.revert(plan.sessionID, plan.checkpoints, {
+    const { revertedFiles, skippedFiles } = await FileCheckpoints.revertFiles(plan.sessionID, files, {
       paths,
       async apply() {
         // The Git trees and checkpoint bytes are verified. Only the real copy
@@ -129,7 +181,10 @@ async function applyRewindPlan(plan: SessionRewindPlan, fork?: () => Promise<Ses
         return result
       },
     })
-    return { applied: revertedFiles.length > 0, skippedFiles, forkedSession }
+    const skipped = skippedFiles.map(file => path.isAbsolute(file)
+      ? plan.mixed.get(Filesystem.normalizeForCompare(file)) ?? file
+      : file)
+    return { applied: revertedFiles.length > 0, skippedFiles: skipped.sort(), forkedSession }
   } catch (cause) {
     if (!forkedSession) throw cause
     throw new SessionRewindApplyError({

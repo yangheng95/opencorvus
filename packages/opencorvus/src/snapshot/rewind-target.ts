@@ -1,5 +1,12 @@
+import { createHash } from "node:crypto"
 import { lstat } from "node:fs/promises"
 import path from "node:path"
+
+export const MAX_SINGLE_FILE_BYTES = 10 * 1024 * 1024
+
+export function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
 
 /** Nearest existing directory for staging. A linked parent can address another project. */
 export async function existingRewindDirectory(file: string, checked?: Set<string>) {

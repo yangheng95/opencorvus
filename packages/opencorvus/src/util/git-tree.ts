@@ -64,7 +64,7 @@ export async function inspectGitBlobs(input: {
   cwd: string
   env?: Record<string, string>
   prefix?: string[]
-  changes: readonly GitTreeChange[]
+  changes: readonly Pick<GitTreeChange, "before" | "after">[]
   contents?: {
     maxBytes: number
     select: (blobs: ReadonlyMap<string, BlobRecord>, available: number) => ReadonlySet<string>

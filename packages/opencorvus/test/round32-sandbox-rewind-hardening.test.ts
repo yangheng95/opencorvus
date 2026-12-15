@@ -164,6 +164,74 @@ describe("Round 32 sandbox and session rewind hardening", () => {
     } })
   }, 120_000)
 
+  test("SessionRewind joins independent checkpoint and Git steps, preserving gaps across a reopen", async () => {
+    await using project = await memoryProject("rewind-mixed-steps")
+    const file = (name: string) => path.join(project.path, name)
+    const names = ["prior", "later", "both", "gap", "drift", "overlap", "added", "removed", "recreated"]
+    const read = (name: string) => readFile(file(name), "utf8").catch(error => {
+      if (error.code !== "ENOENT") throw error
+      return null
+    })
+    const request = await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Mixed steps" })
+      const user = () => Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+        model: { providerID: "test", modelID: "rewind" }, time: { created: Date.now() },
+      })
+      const checkpoint = async (messageID: string, changes: Record<string, string | null>) => {
+        const files = []
+        for (const [name, value] of Object.entries(changes)) {
+          const original = await read(name)
+          if (value === null) await unlink(file(name))
+          else await writeFile(file(name), value)
+          files.push({
+            filePath: file(name), existedBefore: original !== null,
+            beforeBytes: original === null ? undefined : Buffer.from(original),
+            afterBytes: value === null ? undefined : Buffer.from(value),
+          })
+        }
+        await FileCheckpoints.record({ sessionID, messageID, tool: "apply_patch", files })
+      }
+      const target = await user()
+      for (const name of names) if (name !== "added") await writeFile(file(name), "original")
+      const prior = await user()
+      await checkpoint(prior.id, { prior: "first", both: "first", gap: "first", added: "first", recreated: null })
+      await writeFile(file("gap"), "independent")
+      const messageID = Identifier.ascending("message")
+      await Session.updateMessage({
+        id: messageID, sessionID, parentID: prior.id, role: "assistant", author: "coding", agent: "coding",
+        providerID: "test", modelID: "test", path: { cwd: project.path, root: project.path },
+        cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        time: { created: Date.now() }, finish: "stop",
+      })
+      const start = () => Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID, type: "step-start" })
+      await start()
+      const before = await Snapshot.trackRequired()
+      for (const name of names) await writeFile(file(name), "git")
+      await checkpoint(messageID, { overlap: "same step" })
+      for (const part of await snapshotStep(sessionID, messageID, before)) await Session.updatePart(part)
+      await start()
+      await checkpoint(messageID, { later: "last", both: "last", drift: "last", removed: null })
+      await writeFile(file("drift"), "independent")
+      return { sessionID, targetMessageID: target.id, applyFiles: true }
+    } })
+    await Instance.disposeAll()
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        for (const filesReverted of [true, false]) {
+          expect(await SessionRewind.rewindAndFork(request)).toMatchObject({
+            filesReverted, patchCount: 1, checkpointCount: 3, affectedFiles: names.toSorted(), skippedFiles: ["drift", "gap"],
+          })
+          expect(await Promise.all(names.map(read))).toEqual([
+            "original", "original", "original", "git", "independent", "original", null, "original", "original",
+          ])
+        }
+      } })
+    } finally {
+      await FileCheckpoints.clearSession(request.sessionID)
+    }
+  }, 120_000)
+
   test("SessionRewind keeps a linked project's matching files and restores the original directory on retry", async () => {
     await using project = await memoryProject("checkpoint-owner")
     await using other = await memoryProject("checkpoint-neighbor")
