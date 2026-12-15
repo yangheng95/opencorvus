@@ -104,6 +104,32 @@ describe("read_agent_message causal evidence projection", () => {
     })
   })
 
+  test("evidence cursors report complete character ranges or a precise boundary error", () => {
+    const chunk = ReadAgentMessageTestHooks.evidenceOutputChunk
+    const text = "甲🪶乙"
+    expect(chunk(text, 0, 2)).toMatchObject({ content: "甲", total_chars: 4, end: 1, next_offset: 1 })
+    expect(chunk(text, 1, 2)).toMatchObject({ content: "🪶", end: 3, next_offset: 3 })
+    expect(chunk(text, 3, 1)).toMatchObject({ content: "乙", end: 4, next_offset: null })
+    expect(chunk(text, 4, 1)).toMatchObject({ content: "", end: 4, next_offset: null })
+    expect(() => chunk(text, 2, 2)).toThrow("Evidence offset 2 splits a Unicode character. Resume at offset 1.")
+    expect(() => chunk(text, 1, 1)).toThrow("Evidence limit 1 cannot fit the character at offset 1. Use at least 2.")
+  })
+
+  test("evidence previews and digest omission counts use the retained character boundaries", () => {
+    const { safeInputPreview, safeTextPreview, compactDigestText } = ReadAgentMessageTestHooks
+    expect(safeInputPreview({ q: "🪶" }, 7)).toMatchObject({ input_preview: '{"q":"', input_preview_truncated: true })
+    expect(safeTextPreview("甲🪶乙", 2)).toEqual({ text_preview: "甲", text_chars: 4, text_preview_truncated: true })
+    const head = "甲".repeat(1099)
+    const tail = "乙".repeat(449)
+    const middle = "🪶" + "文".repeat(200) + "🪶"
+    const body = head + middle + tail
+    const digest = compactDigestText(body)
+    expect(digest.text.slice(0, head.length + 2)).toBe(head + "\n\n")
+    expect(digest.text.slice(-tail.length - 2)).toBe("\n\n" + tail)
+    expect(digest.text).toContain(`${middle.length} UTF-16 units omitted`)
+    expect(digest.total_chars).toBe(body.length)
+  })
+
   test("reports a bounded compact reference index with an explicit oversized result", () => {
     const reference = {
       source: { kind: "dispatch_result" as const, message_id: "msg_final" },

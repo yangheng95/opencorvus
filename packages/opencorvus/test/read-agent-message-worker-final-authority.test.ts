@@ -175,7 +175,10 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
           })
           return { message, part }
         }
-        const earlierBody = "前段分析。\n".repeat(1600)
+        const reference = "前段分析。".padEnd(159, "甲")
+        const preview = (reference + "🪶").padEnd(239, "乙")
+        const page = (preview + "🪶").padEnd(7999, "文")
+        const earlierBody = page + "🪶完整结尾。"
         const earlier = await narration(earlierBody)
         const earlierTool = await Session.updatePart({
           id: Identifier.ascending("part"), sessionID: worker.id, messageID: earlier.message.id,
@@ -404,13 +407,20 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
         }] })).evidence_reads[0]
         expect(firstText).toMatchObject({
           part_type: "text", field: "text", source: "message-part-text",
-          total_chars: earlierBody.length, offset: 0, end: 8000, next_offset: 8000,
-          content: earlierBody.slice(0, 8000),
+          total_chars: earlierBody.length, offset: 0, end: page.length, next_offset: page.length,
+          content: page,
         })
-        const remaining = JSON.parse(await readAgentMessages(taskID, { sources, evidence_reads: [
+        expect(read.value.causal_part_reference_index.refs[0]).toMatchObject({
+          part_id: earlier.part.id, text_preview: reference, text_preview_truncated: true,
+        })
+        expect(read.value.causal_part_message_inventory[0].part_facts[0]).toMatchObject({
+          part_id: earlier.part.id, text_preview: preview, text_preview_truncated: true,
+        })
+        const remaining = JSON.parse(await readAgentMessages(taskID, { sources, mode: "reads_only", evidence_reads: [
           { message_id: earlier.message.id, part_id: earlier.part.id, field: "text", offset: firstText.next_offset },
           { message_id: earlier.message.id, part_id: earlierTool.id, field: "output", limit: 100 },
         ] })).evidence_reads
+        expect(remaining[0]).toMatchObject({ content: "🪶完整结尾。", offset: page.length, end: earlierBody.length })
         expect({ text: firstText.content + remaining[0].content, next: remaining[0].next_offset, tool: remaining[1].content })
           .toEqual({ text: earlierBody, next: null, tool: "Captured source evidence." })
         for (const target of [

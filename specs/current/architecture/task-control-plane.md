@@ -314,7 +314,11 @@ in this or an earlier call through
 `evidence_reads` with an explicit `text`, `input`, `output`, or `failure` field; the
 same reader returns a structured-redacted projection of that persisted Part
 field in chunks whose requested total is at most 30000 characters, with
-`next_offset` until complete. Final-Message Tool parts use the same safe
+`next_offset` until complete. Positions and budgets count UTF-16 code units in the
+redacted field. Pages end at whole characters and advance by the length returned.
+An offset inside a surrogate pair reports its start. A limit too small for the first
+character reports the required size. Previews and digest excerpts retain the same
+boundaries, and omitted lengths count the actual gap. Final-Message Tool parts use the same safe
 metadata projection rather than bypassing this chunk path. Materialized
 truncated outputs resolve through the same authoritative source primitive as
 compaction. Runtime validation rejects non-settlement Messages and Messages

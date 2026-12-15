@@ -11,6 +11,7 @@ import { Session } from "@/session"
 import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import type { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import type { JSONSchema7 } from "@ai-sdk/provider"
 import { jsonSchema, tool } from "ai"
 import { createHash } from "node:crypto"
@@ -136,7 +137,7 @@ function safeInputPreview(input: unknown, limit = TOOL_INPUT_PREVIEW_CHARS) {
   const serialized = JSON.stringify(input) ?? "null"
   const redacted = JSON.stringify(ProviderError.redactSensitiveProviderValue(input)) ?? "null"
   return {
-    input_preview: redacted.slice(0, limit),
+    input_preview: sliceUtf16(redacted, 0, limit),
     input_chars: serialized.length,
     input_preview_truncated: redacted.length > limit,
   }
@@ -170,7 +171,7 @@ type CausalPartReference = { source: EvidenceSource; message_id: string } & (
 function safeTextPreview(text: string, limit = TOOL_INPUT_PREVIEW_CHARS) {
   const redacted = ProviderError.redactSensitiveProviderPayload(text)
   return {
-    text_preview: redacted.slice(0, limit),
+    text_preview: sliceUtf16(redacted, 0, limit),
     text_chars: redacted.length,
     text_preview_truncated: redacted.length > limit,
   }
@@ -195,7 +196,7 @@ function causalPartReference(source: EvidenceSource, messageID: string, fact: Ca
       ...fact,
       source,
       message_id: messageID,
-      text_preview: fact.text_preview.slice(0, CAUSAL_PART_REFERENCE_PREVIEW_CHARS),
+      text_preview: sliceUtf16(fact.text_preview, 0, CAUSAL_PART_REFERENCE_PREVIEW_CHARS),
       text_preview_truncated:
         fact.text_preview_truncated || fact.text_preview.length > CAUSAL_PART_REFERENCE_PREVIEW_CHARS,
     }
@@ -206,7 +207,7 @@ function causalPartReference(source: EvidenceSource, messageID: string, fact: Ca
     part_type: "tool",
     tool_name: fact.tool_name,
     status: fact.status,
-    input_preview: fact.input_preview.slice(0, CAUSAL_PART_REFERENCE_PREVIEW_CHARS),
+    input_preview: sliceUtf16(fact.input_preview, 0, CAUSAL_PART_REFERENCE_PREVIEW_CHARS),
     input_preview_truncated:
       fact.input_preview_truncated || fact.input_preview.length > CAUSAL_PART_REFERENCE_PREVIEW_CHARS,
   }
@@ -246,7 +247,14 @@ function evidenceOutputChunk(output: string, offset: number, limit: number) {
   if (offset > safeOutput.length) {
     throw new Error(`Evidence output offset ${offset} exceeds ${safeOutput.length} characters`)
   }
-  const end = Math.min(safeOutput.length, offset + limit)
+  if (splitsSurrogatePair(safeOutput, offset)) {
+    throw new RangeError(`Evidence offset ${offset} splits a Unicode character. Resume at offset ${offset - 1}.`)
+  }
+  const content = sliceUtf16(safeOutput, offset, offset + limit)
+  if (!content && offset < safeOutput.length) {
+    throw new RangeError(`Evidence limit ${limit} cannot fit the character at offset ${offset}. Use at least 2.`)
+  }
+  const end = offset + content.length
   return {
     redacted: safeOutput !== output,
     total_chars: safeOutput.length,
@@ -254,7 +262,7 @@ function evidenceOutputChunk(output: string, offset: number, limit: number) {
     offset,
     end,
     next_offset: end < safeOutput.length ? end : null,
-    content: safeOutput.slice(offset, end),
+    content,
   }
 }
 
@@ -270,9 +278,11 @@ function compactDigestText(fullText: string): {
   if (fullText.length <= DIGEST_TEXT_MAX_CHARS) {
     return { text: fullText, total_chars: fullText.length, truncated: false }
   }
-  const omitted = fullText.length - DIGEST_TEXT_HEAD_CHARS - DIGEST_TEXT_TAIL_CHARS
+  const head = sliceUtf16(fullText, 0, DIGEST_TEXT_HEAD_CHARS)
+  const tail = sliceUtf16(fullText, fullText.length - DIGEST_TEXT_TAIL_CHARS)
+  const omitted = fullText.length - head.length - tail.length
   return {
-    text: `${fullText.slice(0, DIGEST_TEXT_HEAD_CHARS)}\n\n...[${omitted} chars omitted; use evidence_reads or mode='full' for exact range]...\n\n${fullText.slice(fullText.length - DIGEST_TEXT_TAIL_CHARS)}`,
+    text: `${head}\n\n...[${omitted} UTF-16 units omitted. Use evidence_reads or mode='full' for the exact range.]...\n\n${tail}`,
     total_chars: fullText.length,
     truncated: true,
   }
@@ -427,7 +437,7 @@ const READ_AGENT_MESSAGE_DESCRIPTION =
   "The full result includes a compact redacted causal Part index plus pages of at most 16 Parts per source. Worker result sources include that worker's visible text and Tool facts from the exact accepted input occurrence through the final; intermediate prose remains attributed to its original Message and is not a final decision. Root origin sources contain only the bounded Tool facts. part_type distinguishes text from Tool Parts. If complete=false, follow the exact inventory_next_before Message/Part cursors. " +
   EVIDENCE_READS_DESCRIPTION +
   " " +
-  "This read-only projection preserves Task ownership and causal boundaries; it does not infer success or create artifacts."
+  "Offsets and limits count UTF-16 code units. A page may be shorter to keep a Unicode character intact."
 
 export async function readAgentMessages(taskID: string, rawInput: unknown) {
   const { sources, mode = "full", inventory_before, evidence_reads } = ReadAgentMessageInputSchema.parse(rawInput)
