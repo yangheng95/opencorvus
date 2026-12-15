@@ -1,4 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test"
+import { readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
 import {
   STREAM_SOCKET_METHOD_HEADER,
   STREAM_SOCKET_PATH,
@@ -7,8 +9,30 @@ import {
   STREAM_SOCKET_TICKET_PREFIX,
 } from "@opencorvus-ai/transport-protocol"
 import { createStreamSocketTransport, type StreamSocketOwner } from "@/server/stream-socket"
-import { abortAfterAny } from "@/util/abort"
+import { abortAfterAny, awaitWithAbort } from "@/util/abort"
 import { abortableIterable, withStreamActivity } from "@/util/stream-activity"
+import { memoryDirectory } from "./fixture/memory"
+
+test("a pre-cancelled file read settles the wait with the owner's exact reason", async () => {
+  const reason = new Error("file owner released")
+  const signal = AbortSignal.abort(reason)
+  const read = readFile(import.meta.path, { signal })
+  await expect(awaitWithAbort(read, signal)).rejects.toBe(reason)
+})
+
+test("cancelling one wait preserves the shared file read for its live owner", async () => {
+  await using directory = await memoryDirectory()
+  const file = path.join(directory.path, "shared.txt")
+  await writeFile(file, "published result")
+  const controller = new AbortController()
+  const reason = new Error("reader released")
+  const read = readFile(file, "utf8")
+  const waiting = awaitWithAbort(read, controller.signal)
+  const sibling = awaitWithAbort(read, AbortSignal.timeout(30_000))
+  controller.abort(reason)
+  await expect(waiting).rejects.toBe(reason)
+  expect(await sibling).toBe("published result")
+})
 
 describe("Round 11 withStreamActivity and abortableIterable lifecycle contracts", () => {
   test("external and manual abort clear inactivity timers so timedOut stays false after idleMs", async () => {

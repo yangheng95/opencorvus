@@ -44,11 +44,13 @@ export function abortAfterAny(ms: number, ...signals: AbortSignal[]) {
  * operation must also observe the same signal before each durable side effect;
  * this helper only controls the caller's wait authority. */
 export function awaitWithAbort<T>(operation: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return Promise.resolve(operation)
-  signal.throwIfAborted()
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(signal.reason)
-    signal.addEventListener("abort", abort, { once: true })
-    Promise.resolve(operation).then(resolve, reject).finally(() => signal.removeEventListener("abort", abort))
-  })
+  const pending = Promise.resolve(operation)
+  if (!signal) return pending
+  const wait = Promise.withResolvers<T>()
+  const abort = () => wait.reject(signal.reason)
+  if (signal.aborted) abort()
+  else signal.addEventListener("abort", abort, { once: true })
+  // The operation has already started, even if its owner cancelled during startup.
+  pending.then(wait.resolve, wait.reject)
+  return wait.promise.finally(() => signal.removeEventListener("abort", abort))
 }
