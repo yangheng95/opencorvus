@@ -108,6 +108,46 @@ test("private snapshots preserve file bytes, enforce exclusions and protect late
   })
 }, 120_000)
 
+test("a large text replacement keeps both paths and the complete smaller comparison", async () => {
+  await using directory = await tmpdir({ git: true })
+  await Instance.provide({
+    directory: directory.path,
+    fn: async () => {
+      const large = path.join(directory.path, "a-large.txt")
+      const empty = await Snapshot.trackRequired()
+      const bytes = Buffer.alloc(33 * 1024 * 1024, 65)
+      await fs.writeFile(large, bytes)
+      const before = await Snapshot.trackRequired()
+      bytes[0] = 66
+      await fs.writeFile(large, bytes)
+      await fs.writeFile(path.join(directory.path, "z-note.txt"), "visible\n")
+      const after = await Snapshot.trackRequired()
+      const diff = await Snapshot.diffFull(before, after)
+      expect(diff).toEqual([
+        {
+          file: "a-large.txt", before: "", after: "", additions: 1, deletions: 1,
+          status: "modified", comparisonKind: "unknown",
+        },
+        {
+          file: "z-note.txt", before: "", after: "visible\n", additions: 1, deletions: 0,
+          status: "added", comparisonKind: "text",
+        },
+      ])
+      const sessionID = "ses_saved_snapshot_large"
+      expect(await SessionSummary.publishDiff({ sessionID, diff })).toEqual({ stored: true })
+      expect(await SessionSummary.readDiff(sessionID)).toEqual(diff)
+
+      // An unrelated reset between two additions can repeat the same object.
+      const range = { from: empty, to: before }
+      const repeated = await Snapshot.diffRanges([range, range])
+      expect(repeated.map(row => [row.file, row.comparisonKind, row.after.length])).toEqual([
+        ["a-large.txt", "text", bytes.length],
+        ["a-large.txt", "unknown", 0],
+      ])
+    },
+  })
+}, 120_000)
+
 test("saved session comparison persists version-2 records and reads them back atomically", async () => {
   await using directory = await tmpdir({ git: true })
   await Instance.provide({

@@ -28,9 +28,9 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { $ } from "bun"
-import { hostGit as runGit, gitProcessArgs } from "@/util/git"
+import { hostGit as runGit } from "@/util/git"
+import { inspectGitBlobs, parseTreeDiff, treeDiffArgs, type GitTreeEntry } from "@/util/git-tree"
 import { stageGitSourceEntries } from "@/util/git-source-stage"
-import { Process } from "@/util/process"
 import { tool, type Tool as AITool, type ToolExecutionOptions, type ToolSet } from "ai"
 import { Log } from "@/util/log"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -952,151 +952,23 @@ async function collectExecutionDiffs(
   terminalRef: string,
 ): Promise<BuildFileObservationData[]> {
   const env = gitCeilingEnvForWorktree(worktreeDir)
-  const rawArgs = [
-    "-c",
-    "core.quotepath=false",
-    "diff",
-    "--no-ext-diff",
-    "--raw",
-    "--no-abbrev",
-    "--no-renames",
-    baseRef,
-    terminalRef,
-    "--",
-    ".",
-  ]
-  const rawResult = await runGit(rawArgs, { cwd: worktreeDir, env, timeoutProfile: "default" })
-  requireExecutionContributionGitSuccess(rawResult, rawArgs, worktreeDir)
-  const objects = new Map<
-    string,
-    {
-      status: "added" | "deleted" | "modified"
-      beforeOID: string | null
-      afterOID: string | null
-    }
-  >()
-  for (const line of rawResult.text().trim().split("\n")) {
-    if (!line) continue
-    const tab = line.indexOf("\t")
-    if (tab < 0 || !line.startsWith(":")) {
-      throw new Error(`git diff --raw returned an invalid row in ${worktreeDir}: ${line}`)
-    }
-    const header = line.slice(1, tab).trim().split(/\s+/)
-    const file = line.slice(tab + 1)
-    const beforeOID = header[2]
-    const afterOID = header[3]
-    const code = header[4]
-    if (!beforeOID || !afterOID || !code || !file) {
-      throw new Error(`git diff --raw returned an incomplete row in ${worktreeDir}: ${line}`)
-    }
-    const status =
-      code === "A" ? "added" : code === "D" ? "deleted" : code === "M" || code === "T" ? "modified" : undefined
-    if (!status) throw new Error(`git diff --raw returned unsupported status ${code} for ${file}`)
-    if (ProjectRuntimePaths.isInternalRuntimeRelativePath(file)) continue
-    const zeroObject = /^0+$/
-    objects.set(file, {
-      status,
-      beforeOID: zeroObject.test(beforeOID) ? null : beforeOID,
-      afterOID: zeroObject.test(afterOID) ? null : afterOID,
-    })
-  }
-
-  const numstatArgs = [
-    "-c",
-    "core.quotepath=false",
-    "diff",
-    "--no-ext-diff",
-    "--no-renames",
-    "--numstat",
-    baseRef,
-    terminalRef,
-    "--",
-    ".",
-  ]
-  const numstatResult = await runGit(numstatArgs, { cwd: worktreeDir, env, timeoutProfile: "default" })
-  requireExecutionContributionGitSuccess(numstatResult, numstatArgs, worktreeDir)
-  const numstatOut = numstatResult.text().trim()
-
-  const rows = new Map<string, { additions: string; deletions: string; isBinary: boolean }>()
-  for (const line of numstatOut.split("\n")) {
-    if (!line) continue
-    const [additions, deletions, file] = line.split("\t")
-    if (!additions || !deletions || !file) {
-      throw new Error(`git diff --numstat returned an invalid row in ${worktreeDir}: ${line}`)
-    }
-    if (ProjectRuntimePaths.isInternalRuntimeRelativePath(file)) continue
-    if (!objects.has(file)) throw new Error(`git diff --numstat returned ${file} without a matching raw row`)
-    if ((additions === "-") !== (deletions === "-")) {
-      throw new Error(`git diff --numstat returned inconsistent binary counts for ${file}`)
-    }
-    rows.set(file, { additions, deletions, isBinary: additions === "-" })
-  }
-
-  const objectIDs = new Set<string>()
-  for (const entry of objects.values()) {
-    if (entry.beforeOID) objectIDs.add(entry.beforeOID)
-    if (entry.afterOID) objectIDs.add(entry.afterOID)
-  }
-  const sizes = await gitObjectSizes({ worktreeDir, objectIDs: [...objectIDs] })
-  const result: BuildFileObservationData[] = []
-  for (const [file, identity] of [...objects.entries()].sort(([left], [right]) => left.localeCompare(right))) {
-    const row = rows.get(file)
-    if (!row) throw new Error(`git diff inventory returned ${file} without diff statistics`)
-    const added = row.isBinary ? 0 : Number.parseInt(row.additions, 10)
-    const removed = row.isBinary ? 0 : Number.parseInt(row.deletions, 10)
-    if (!Number.isInteger(added) || added < 0 || !Number.isInteger(removed) || removed < 0) {
-      throw new Error(`git diff --numstat returned invalid counts for ${file}: ${row.additions}\t${row.deletions}`)
-    }
-    result.push(
-      BuildFileObservation.parse({
-        file,
-        additions: Number.isFinite(added) ? added : 0,
-        deletions: Number.isFinite(removed) ? removed : 0,
-        status: identity.status,
-        is_binary: row.isBinary,
-        before: identity.beforeOID ? { oid: identity.beforeOID, bytes: sizes.get(identity.beforeOID) } : null,
-        after: identity.afterOID ? { oid: identity.afterOID, bytes: sizes.get(identity.afterOID) } : null,
-      }),
-    )
-  }
-  return result
-}
-
-async function gitObjectSizes(input: { worktreeDir: string; objectIDs: string[] }): Promise<Map<string, number>> {
-  const sizes = new Map<string, number>()
-  if (input.objectIDs.length === 0) return sizes
-  const process = await Process.spawnHost(
-    gitProcessArgs(["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"]),
-    {
-      cwd: input.worktreeDir,
-      env: gitCeilingEnvForWorktree(input.worktreeDir),
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-    },
+  const args = treeDiffArgs(baseRef, terminalRef)
+  const result = await runGit(args, { cwd: worktreeDir, env, timeoutProfile: "default" })
+  requireExecutionContributionGitSuccess(result, args, worktreeDir)
+  const rows = parseTreeDiff(result.text()).filter(row => !ProjectRuntimePaths.isInternalRuntimeRelativePath(row.file))
+  const blobs = await inspectGitBlobs({ cwd: worktreeDir, env, changes: rows })
+  const metadata = (side?: GitTreeEntry) => side ? { oid: side.id, bytes: blobs.get(side.id)!.size } : null
+  return rows.sort((a, b) => a.file.localeCompare(b.file)).map(row =>
+    BuildFileObservation.parse({
+      file: row.file,
+      additions: row.additions,
+      deletions: row.deletions,
+      status: row.status,
+      is_binary: row.binary,
+      before: metadata(row.before),
+      after: metadata(row.after),
+    }),
   )
-  if (!process.stdin) throw new Error("git cat-file size batch has no stdin")
-  await process.stdin.write(new TextEncoder().encode(`${input.objectIDs.join("\n")}\n`))
-  await process.stdin.close()
-  const [stdout, stderr, exitCode] = await Promise.all([
-    Process.readText(process.stdout),
-    Process.readText(process.stderr),
-    process.exited,
-  ])
-  if (exitCode !== 0) throw new Error(`git cat-file size batch failed in ${input.worktreeDir}: ${stderr.trim()}`)
-  for (const line of stdout.trim().split("\n")) {
-    if (!line) continue
-    const [oid, type, rawSize] = line.split(" ")
-    const size = Number.parseInt(rawSize ?? "", 10)
-    if (!oid || type !== "blob" || !Number.isInteger(size) || size < 0) {
-      throw new Error(`git cat-file size batch returned an invalid row in ${input.worktreeDir}: ${line}`)
-    }
-    sizes.set(oid, size)
-  }
-  for (const oid of input.objectIDs) {
-    if (!sizes.has(oid)) throw new Error(`git cat-file size batch omitted ${oid} in ${input.worktreeDir}`)
-  }
-  return sizes
 }
 
 // ---------------------------------------------------------------------------

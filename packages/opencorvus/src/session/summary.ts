@@ -153,11 +153,7 @@ export namespace SessionSummary {
       else ranges.push({ from: step.baseline, to: step.endpoint })
       step = undefined
     }
-    const changes: SavedSnapshotFileDiff[] = []
-    for (const { from, to } of ranges) {
-      for (const change of await Snapshot.diffFull(from, to)) changes.push(change)
-    }
-    return changes
+    return Snapshot.diffRanges(ranges)
   }
 
   export async function summarize(input: { sessionID: string }) {

@@ -10,10 +10,10 @@ import { ProjectInstanceContext } from "../project/instance-context"
 import { Project } from "../project/project"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { Filesystem } from "../util/filesystem"
-import { hostGit as runGit, gitProcessArgs, type GitResult } from "../util/git"
+import { hostGit as runGit, type GitResult } from "../util/git"
+import { inspectGitBlobs, parseTreeDiff, treeDiffArgs, type GitTreeChange, type GitTreeEntry as TreeEntry } from "../util/git-tree"
 import { LruCache } from "../util/lru-cache"
 import { stageGitSourceEntries } from "../util/git-source-stage"
-import { Process } from "../util/process"
 import { existingRewindDirectory } from "./rewind-target"
 import {
   EMPTY_TREE_HASH as _EMPTY_TREE_HASH,
@@ -171,7 +171,6 @@ export namespace Snapshot {
   }
 
   export type StepPatch = Patch & { after?: string }
-  type TreeEntry = { id: string; mode: string }
   type Change = {
     file: string
     hash: string
@@ -259,89 +258,81 @@ export namespace Snapshot {
   // Re-exported from ./types — see Patch above for rationale.
   export const FileDiff = _FileDiff
   export type FileDiff = _FileDiffType
-  export async function diffFull(from: string, to: string): Promise<SavedSnapshotFileDiff[]> {
+  export function diffFull(from: string, to: string) {
+    return diffRanges([{ from, to }])
+  }
+
+  export async function diffRanges(ranges: readonly { from: string; to: string }[]): Promise<SavedSnapshotFileDiff[]> {
+    if (!ranges.length) return []
     const git = gitdir()
     const project = currentProject()
-    // The raw records carry both object identities and modes. Comparing saved
-    // trees needs neither a working index nor a separate tree walk per side.
-    const output = await gitText(
-      runGit(
-        [
-          ...snapshotArgs(git), "-c", "diff.relative=false",
-          "diff", "--no-ext-diff", "--no-renames", "--no-abbrev", "--raw", "--numstat", "-z",
-          from, to, "--", ".",
-        ],
-        { cwd: project.directory, timeoutProfile: "default" },
-      ),
-      "snapshot comparison",
-    )
-    const invalid = () => new SnapshotIntegrityError({
-      message: "Git returned inconsistent paths, objects or line counts for the saved trees.",
-      operation: "snapshot comparison",
-      cwd: project.directory,
-      worktree: project.worktree,
-      gitDir: git,
-    })
-    // With renames disabled, Git emits one header/path pair per change,
-    // followed by one numstat record per change in the same diff queue.
-    const fields = output.split("\0")
-    if (fields.pop() !== "" || fields.length % 3 !== 0) throw invalid()
-    const count = fields.length / 3
-    const objectIDs = new Set<string>()
-    const rows: Array<{
-      file: string
-      before?: TreeEntry
-      after?: TreeEntry
-      status: "added" | "deleted" | "modified"
-      additions: number
-      deletions: number
-      binary: boolean
-    }> = []
-    for (let i = 0; i < count; i++) {
-      const header = fields[2 * i]!
-      const file = fields[2 * i + 1]!
-      const stat = fields[2 * count + i]!
-      const [left, right, beforeID, afterID, code] = header.slice(1).split(" ")
-      const firstTab = stat.indexOf("\t")
-      const secondTab = stat.indexOf("\t", firstTab + 1)
-      if (
-        !header.startsWith(":") || !left || !right || !beforeID || !afterID || !file ||
-        firstTab < 1 || secondTab <= firstTab + 1 || stat.slice(secondTab + 1) !== file
-      ) throw invalid()
-      const status = code === "A" ? "added" : code === "D" ? "deleted" : code === "M" || code === "T" ? "modified" : undefined
-      if (!status) throw invalid()
-      const binary = stat.startsWith("-\t-\t")
-      const additions = binary ? 0 : Number(stat.slice(0, firstTab))
-      const deletions = binary ? 0 : Number(stat.slice(firstTab + 1, secondTab))
-      if (!Number.isSafeInteger(additions) || additions < 0 || !Number.isSafeInteger(deletions) || deletions < 0) {
-        throw invalid()
+    const prefix = snapshotArgs(git)
+    try {
+      // Independent steps keep their own endpoints but share one body budget.
+      const rows: GitTreeChange[] = []
+      for (const { from, to } of ranges) {
+        const output = await gitText(
+          runGit([...prefix, ...treeDiffArgs(from, to)], { cwd: project.directory, timeoutProfile: "default" }),
+          "snapshot comparison",
+        )
+        for (const row of parseTreeDiff(output)) rows.push(row)
       }
-      const before = !binary && left !== "000000" && left !== "160000" ? { id: beforeID, mode: left } : undefined
-      const after = !binary && right !== "000000" && right !== "160000" ? { id: afterID, mode: right } : undefined
-      if (before) objectIDs.add(before.id)
-      if (after) objectIDs.add(after.id)
-      rows.push({ file, before, after, status, additions, deletions, binary })
+      const candidates = rows.filter(row => !row.binary && row.before?.mode !== "160000" && row.after?.mode !== "160000")
+      const included = new Set<GitTreeChange>()
+      const blobs = await inspectGitBlobs({
+        cwd: project.worktree,
+        prefix,
+        changes: candidates,
+        contents: {
+          maxBytes: MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES,
+          select(blobs, available) {
+            // Keep both sides together. Charge each path for its saved text,
+            // even when Git can send the same object just once.
+            const selected = new Set<string>()
+            const size = (side?: TreeEntry) => side ? blobs.get(side.id)!.size : 0
+            const costs = candidates.map(row => ({ row, bytes: size(row.before) + size(row.after) }))
+            for (const { row, bytes } of costs.sort((a, b) => a.bytes - b.bytes)) {
+              if (bytes > available) break
+              available -= bytes
+              included.add(row)
+              if (row.before) selected.add(row.before.id)
+              if (row.after) selected.add(row.after.id)
+            }
+            return selected
+          },
+        },
+      })
+      const decoder = new TextDecoder("utf-8", { ignoreBOM: true })
+      const texts = new Map<string, string>()
+      for (const [id, { body }] of blobs) {
+        if (body && isUtf8(body) && !body.includes(0)) texts.set(id, decoder.decode(body))
+      }
+      return rows.map(row => {
+        const before = included.has(row) && row.before ? texts.get(row.before.id) : undefined
+        const after = included.has(row) && row.after ? texts.get(row.after.id) : undefined
+        const verified =
+          (!row.before || (before !== undefined && row.before.mode.startsWith("100"))) &&
+          (!row.after || (after !== undefined && row.after.mode.startsWith("100")))
+        return {
+          file: row.file,
+          before: before ?? "",
+          after: after ?? "",
+          additions: row.additions,
+          deletions: row.deletions,
+          status: row.status,
+          comparisonKind: row.binary ? "binary" : verified ? "text" : "unknown",
+        }
+      })
+    } catch (error) {
+      if (error instanceof SnapshotIntegrityError) throw error
+      throw new SnapshotIntegrityError({
+        message: error instanceof Error ? error.message : String(error),
+        operation: "snapshot comparison",
+        cwd: project.directory,
+        worktree: project.worktree,
+        gitDir: git,
+      })
     }
-
-    const objects = await catFileBatch(git, [...objectIDs])
-    return rows.map<SavedSnapshotFileDiff>((row) => {
-      const before = row.before && objects.get(row.before.id)
-      const after = row.after && objects.get(row.after.id)
-      const beforeText = before?.isText && row.before?.mode.startsWith("100")
-      const afterText = after?.isText && row.after?.mode.startsWith("100")
-      const verified = (row.status === "added" && !row.before && afterText) ||
-        (row.status === "deleted" && beforeText && !row.after) ||
-        (row.status === "modified" && beforeText && afterText)
-      return {
-        file: row.file,
-        before: before?.text ?? "",
-        after: after?.text ?? "",
-        additions: row.additions,
-        deletions: row.deletions,
-        status: row.status,
-        comparisonKind: row.binary ? "binary" : verified ? "text" : "unknown",
-      }
-    })
   }
 
   function gitdir() {
@@ -517,74 +508,6 @@ export namespace Snapshot {
       }
     }
     return objects
-  }
-
-  async function catFileBatch(git: string, objects: string[]) {
-    const out = new Map<string, { text: string; isText: boolean }>()
-    if (objects.length === 0) return out
-    // git()'s spawn flow can't pipe stdin (it sets stdin: "ignore"), so this
-    // path uses Process.spawn directly. To match the rest of util/git, give
-    // it the same wall-clock deadline + abort-on-timeout semantics:
-    // long-running cat-file batches would otherwise pin diffFull forever
-    // when the git child stalls (Windows fsmonitor, antivirus locking the
-    // pack files, etc.).
-    const controller = new AbortController()
-    const timeoutMs = 90_000
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    try {
-      const proc = await Process.spawnHost(gitProcessArgs([...snapshotArgs(git), "cat-file", "--batch"]), {
-        cwd: currentProject().worktree,
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-        abort: controller.signal,
-      })
-      if (!proc.stdin) throw new Error("snapshot cat-file: stdin not available")
-      await proc.stdin.write(new TextEncoder().encode(`${objects.join("\n")}\n`))
-      await proc.stdin.close()
-      const [stdout, stderr, exitCode] = await Promise.all([
-        Process.readBytes(proc.stdout, {
-          maxBytes: MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES,
-          label: "snapshot cat-file",
-        }),
-        Process.readText(proc.stderr),
-        proc.exited,
-      ])
-      if (exitCode !== 0) {
-        if (controller.signal.aborted) {
-          throw new Error(`snapshot cat-file timed out after ${timeoutMs}ms`)
-        }
-        throw new Error(`snapshot cat-file failed: ${stderr.trim()}`)
-      }
-
-      const bytes = stdout
-      const decoder = new TextDecoder("utf-8", { ignoreBOM: true })
-      let offset = 0
-      while (offset < bytes.length) {
-        const lineEnd = bytes.indexOf(10, offset)
-        if (lineEnd < 0) throw new Error("snapshot cat-file returned truncated header")
-        const header = decoder.decode(bytes.subarray(offset, lineEnd))
-        offset = lineEnd + 1
-        const [object, type, rawSize] = header.split(" ")
-        const size = Number(rawSize)
-        if (!object || type !== "blob" || !Number.isInteger(size) || size < 0) {
-          throw new Error(`unexpected cat-file header: ${header}`)
-        }
-        const end = offset + size
-        if (end > bytes.length) throw new Error(`snapshot cat-file truncated blob: ${object}`)
-        const body = bytes.subarray(offset, end)
-        const isText = isUtf8(body) && !body.includes(0)
-        out.set(object, { text: isText ? decoder.decode(body) : "", isText })
-        offset = end
-        if (offset < bytes.length) {
-          if (bytes[offset] !== 10) throw new Error(`snapshot cat-file missing separator after ${object}`)
-          offset++
-        }
-      }
-      return out
-    } finally {
-      clearTimeout(timer)
-    }
   }
 
   function* chunks<T>(items: T[]) {

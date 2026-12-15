@@ -41,6 +41,7 @@ export namespace Process {
     input?: AsyncIterable<Uint8Array>
     /** Observes the successful creation of the supervised child process. */
     onSpawned?: ProcessRunRequest["onSpawned"]
+    onStdout?: ProcessRunRequest["onStdout"]
   }
 
   export interface Result {
@@ -162,6 +163,7 @@ export namespace Process {
       timeoutMs: opts.timeoutMs,
       maxOutputBytes: opts.maxOutputBytes,
       onSpawned: opts.onSpawned,
+      onStdout: opts.onStdout,
       ownership: "owned_tree",
     }
   }
