@@ -175,7 +175,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const pendingEditedEvents: string[] = []
     const pendingWatcherEvents: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
     const checkpointWarning = await FileTime.withLocks(allLockPaths, async () => {
-        ctx.abort.throwIfAborted()
         for (const target of allLockPaths) await File.assertEditableTarget(target)
         for (const change of fileChanges) {
           if (change.oldBytes) {
@@ -327,7 +326,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           tool: "apply_patch",
           files: checkpointEntries,
         })
-      })
+      }, ctx.abort)
 
     const lspFeedback = (
       await Promise.all(

@@ -869,7 +869,6 @@ export async function applyManagedSubagent(input: {
   const conflicts = await FileTime.withLocks(
     ops.map((op) => op.targetAbs),
     async () => {
-      input.signal.throwIfAborted()
       // The writer ahead of us can change a clean path while we wait for its lock.
       const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
@@ -943,6 +942,7 @@ export async function applyManagedSubagent(input: {
       }
       return []
     },
+    input.signal,
   )
 
   if (conflicts.length > 0) {

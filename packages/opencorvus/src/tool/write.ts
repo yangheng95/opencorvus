@@ -95,7 +95,6 @@ export const WriteTool = Tool.define("write", {
     await scope.checkWrite(filepath)
 
     const written = await FileTime.withLock(filepath, async () => {
-      ctx.abort.throwIfAborted()
       await File.assertEditableTarget(filepath)
       const files = executionFiles(ctx)
       const expected = "expectedAttachmentUrl" in params ? params.expectedAttachmentUrl : undefined
@@ -127,6 +126,7 @@ export const WriteTool = Tool.define("write", {
           priorBytesForCheckpoint = original.bytes
         } else {
           await files.mkdir(path.dirname(filepath), { recursive: true })
+          ctx.abort.throwIfAborted()
           try {
             await files.writeFile(filepath, snapshot.bytes, { flag: "wx" })
           } catch (error) {
@@ -142,7 +142,9 @@ export const WriteTool = Tool.define("write", {
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
         const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
 
+        ctx.abort.throwIfAborted()
         await files.mkdir(path.dirname(filepath), { recursive: true })
+        ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(params.content, "utf8")
         await files.writeFile(filepath, submittedBytes)
         let afterBytes: Uint8Array
@@ -193,7 +195,7 @@ export const WriteTool = Tool.define("write", {
         ],
       })
       return { exists, attachment, previousSource, textChange, formatting, finalContentForLsp, checkpointWarning }
-    })
+    }, ctx.abort)
 
     const lspDiagnostics =
       written.finalContentForLsp !== undefined

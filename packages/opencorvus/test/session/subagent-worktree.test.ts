@@ -179,8 +179,12 @@ test.each(["conflict", "cancel"])("queued apply preserves both drafts on %s befo
           deadline.throwIfAborted()
           await Bun.sleep(10)
         }
-        if (scenario === "cancel") controller.abort(new DOMException("Stopped while queued", "AbortError"))
-        else await fs.writeFile(target, "Owner draft")
+        if (scenario === "cancel") {
+          controller.abort(new DOMException("Stopped while queued", "AbortError"))
+          expect(await Promise.race([outcome, Bun.sleep(1000)])).toMatchObject({ name: "AbortError" })
+        } else {
+          await fs.writeFile(target, "Owner draft")
+        }
         return { outcome }
       })
       const receipt = await outcome

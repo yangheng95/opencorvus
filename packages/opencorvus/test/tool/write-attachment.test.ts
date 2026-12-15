@@ -12,6 +12,7 @@ import { FileCheckpoints } from "../../src/snapshot/checkpoint"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { WriteTool } from "../../src/tool/write"
 import { EditTool } from "../../src/tool/edit"
+import { ApplyPatchTool } from "../../src/tool/apply_patch"
 import { Tool } from "../../src/tool/tool"
 import { Identifier } from "../../src/id/id"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
@@ -383,37 +384,77 @@ test("parallel sessions serialize a new text destination and return the current 
   })
 })
 
-test("a canceled queued write settles as AbortError with the current file intact", async () => {
+test("queued file tools return the cancellation reason while the previous writer still owns the file", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const ctx = await context(),
-        filePath = path.join(project.path, "canceled.txt"),
-        controller = new AbortController()
-      await fs.writeFile(filePath, "Current file\n")
-      let release!: () => void, entered!: () => void
-      const ready = new Promise<void>((resolve) => {
-        entered = resolve
-      })
-      const held = FileTime.withLock(filePath, () => {
-        entered()
-        return new Promise<void>((resolve) => {
-          release = resolve
-        })
-      })
-      await ready
+      const ctx = await context()
       const writer = await WriteTool.init()
-      const outcome = writer
-        .execute({ filePath, content: "Canceled content\n" }, { ...ctx, abort: controller.signal })
-        .catch((error) => error)
-      controller.abort(new DOMException("Caller canceled queued write", "AbortError"))
-      release()
-      await held
-      expect(await outcome).toMatchObject({ name: "AbortError", message: "Caller canceled queued write" })
-      expect(await fs.readFile(filePath, "utf8")).toBe("Current file\n")
+      const editor = await EditTool.init()
+      const patcher = await ApplyPatchTool.init()
+      for (const kind of ["edit", "write", "apply_patch"]) {
+        const filePath = path.join(project.path, kind + ".txt")
+        await fs.writeFile(filePath, "Current file\n")
+        FileTime.read(ctx.sessionID, filePath, Buffer.from("Current file\n"))
+        const controller = new AbortController()
+        const call = { ...ctx, abort: controller.signal, executionSurface: Tool.executionSurface(["write", "edit", "apply_patch"], []) }
+        const { pending, early } = await FileTime.withLock(filePath, async () => {
+          const { locks } = FileTime.state()
+          const key = FileTime.revisionKey(filePath)
+          const holder = locks.get(key)
+          const pending = (async () => {
+            if (kind === "write") return writer.execute({ filePath, content: "Canceled content\n" }, call)
+            if (kind === "edit") return editor.execute({ filePath, oldString: "Current", newString: "Canceled" }, call)
+            return patcher.execute({
+              patchText: "*** Begin Patch\n*** Update File: apply_patch.txt\n@@\n-Current file\n+Canceled file\n*** End Patch",
+            }, call)
+          })().catch((error) => error)
+          const deadline = AbortSignal.timeout(10_000)
+          while (locks.get(key) === holder) {
+            deadline.throwIfAborted()
+            await Bun.sleep(5)
+          }
+          controller.abort(new DOMException("Stopped " + kind, "AbortError"))
+          const early = await Promise.race([pending, Bun.sleep(1000).then(() => "still waiting")])
+          return { pending, early }
+        })
+        await pending
+        expect({ early, contents: await fs.readFile(filePath, "utf8") }).toMatchObject({
+          early: { name: "AbortError", message: "Stopped " + kind }, contents: "Current file\n",
+        })
+      }
     },
   })
+})
+
+test("canceling a multi-file waiter releases its first key and keeps successors behind the live writer", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const a = path.join(project.path, "a.txt")
+    const b = path.join(project.path, "b.txt")
+    const order: string[] = []
+    const controller = new AbortController()
+    const { successor } = await FileTime.withLock(b, async () => {
+      const key = FileTime.revisionKey(b)
+      const { locks } = FileTime.state()
+      const holder = locks.get(key)
+      const batch = FileTime.withLocks([b, a], async () => "batch", controller.signal)
+      const deadline = AbortSignal.timeout(5000)
+      while (locks.get(key) === holder) {
+        deadline.throwIfAborted()
+        await Bun.sleep(5)
+      }
+      controller.abort(new DOMException("Stop batch", "AbortError"))
+      await expect(batch).rejects.toMatchObject({ name: "AbortError", message: "Stop batch" })
+      const successor = FileTime.withLock(b, async () => order.push("next b"))
+      await FileTime.withLock(a, async () => order.push("next a"))
+      order.push("release b")
+      return { successor }
+    })
+    await successor
+    expect(order).toEqual(["next a", "release b", "next b"])
+  } })
 })
 
 test("parallel writes from one session record their actual ordered file endpoints", async () => {

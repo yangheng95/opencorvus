@@ -120,7 +120,9 @@ export const EditTool = Tool.define("edit", {
             `Edit failed: cannot create file with empty oldString because ${filePath} already exists. Read the file and provide a non-empty oldString to edit it.`,
           )
         }
+        ctx.abort.throwIfAborted()
         await files.mkdir(path.dirname(filePath), { recursive: true })
+        ctx.abort.throwIfAborted()
         const submittedBytes = Buffer.from(creationContent, "utf8")
         await files.writeFile(filePath, submittedBytes, { flag: "wx" })
         let afterBytes: Uint8Array
@@ -181,6 +183,7 @@ export const EditTool = Tool.define("edit", {
       const submitted = contentNew
 
       const submittedBytes = Buffer.from(submitted, "utf8")
+      ctx.abort.throwIfAborted()
       await files.writeFile(filePath, submittedBytes)
       let afterBytes: Uint8Array
       try {
@@ -213,7 +216,7 @@ export const EditTool = Tool.define("edit", {
         tool: "edit",
         files: [{ filePath, existedBefore: true, beforeBytes, afterBytes }],
       })
-    })
+    }, ctx.abort)
 
     const lspDiagnostics = await LspManager.postEditDiagnostics({
       workspaceRoot: Instance.directory,

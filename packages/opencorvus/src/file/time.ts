@@ -3,6 +3,7 @@ import { Log } from "../util/log"
 import { LruCache } from "../util/lru-cache"
 import { Flag } from "../flag/flag"
 import { Filesystem } from "../util/filesystem"
+import { awaitWithAbort } from "../util/abort"
 import { contentRevision, FileWriteConflictError } from "./content-revision"
 
 export namespace FileTime {
@@ -90,31 +91,31 @@ export namespace FileTime {
     return state().read.get(sessionID)?.get(revisionKey(file))?.revision
   }
 
-  export async function withLock<T>(filepath: string, fn: () => Promise<T>): Promise<T> {
-    filepath = revisionKey(filepath)
-    const current = state()
-    const currentLock = current.locks.get(filepath) ?? Promise.resolve()
-    let release: () => void = () => {}
-    const nextLock = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    const chained = currentLock.then(() => nextLock)
-    current.locks.set(filepath, chained)
-    await currentLock
+  export async function withLock<T>(filepath: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const key = revisionKey(filepath)
+    const { locks } = state()
+    const previous = locks.get(key) ?? Promise.resolve()
+    const release = Promise.withResolvers<void>()
+    const tail = previous.then(() => release.promise)
+    locks.set(key, tail)
     try {
+      await awaitWithAbort(previous, signal)
+      signal?.throwIfAborted()
       return await fn()
     } finally {
-      release()
-      if (current.locks.get(filepath) === chained) {
-        current.locks.delete(filepath)
-      }
+      release.resolve()
+      // Cancellation can settle a waiter before its predecessor. Successors
+      // must still queue behind that owner until it releases the file.
+      void tail.then(() => {
+        if (locks.get(key) === tail) locks.delete(key)
+      })
     }
   }
 
-  export function withLocks<T>(filepaths: readonly string[], fn: () => Promise<T>): Promise<T> {
+  export function withLocks<T>(filepaths: readonly string[], fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const keys = [...new Set(filepaths.map(revisionKey))].sort()
     const acquire = (index: number): Promise<T> =>
-      index === keys.length ? fn() : withLock(keys[index], () => acquire(index + 1))
+      index === keys.length ? fn() : withLock(keys[index], () => acquire(index + 1), signal)
     return acquire(0)
   }
 
