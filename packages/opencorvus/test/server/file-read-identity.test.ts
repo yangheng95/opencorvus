@@ -8,7 +8,6 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
-  await Instance.disposeAll()
   await resetMemoryDatabase()
 })
 
@@ -20,7 +19,6 @@ async function configure(directory: string, content: string) {
 }
 
 async function read(directory: string, route: string) {
-  await Instance.disposeAll()
   const response = await runOutsideInstanceContext(() =>
     Server.App().request(route, { headers: { "x-opencorvus-directory": directory } }),
   )
@@ -35,22 +33,27 @@ test("cold file readers use exact Project file facts with unavailable execution 
   await configure(first.path, firstContent)
   await configure(second.path, secondContent)
 
+  async function readCold(directory: string, route: string) {
+    await Instance.disposeAll()
+    return read(directory, route)
+  }
+
   for (const [directory, content] of [[first.path, firstContent], [second.path, secondContent]]) {
-    const relative = await read(directory!, "/file/content?path=README.md")
+    const relative = await readCold(directory!, "/file/content?path=README.md")
     expect(relative).toMatchObject({ status: 200, body: { type: "text", content, revision: expect.any(String) } })
-    const absolute = await read(directory!, `/file/source-content?${new URLSearchParams({ path: path.join(directory!, "README.md") })}`)
+    const absolute = await readCold(directory!, `/file/source-content?${new URLSearchParams({ path: path.join(directory!, "README.md") })}`)
     expect(absolute).toMatchObject({ status: 200, body: { type: "text", content } })
-    const listing = await read(directory!, "/file?path=")
+    const listing = await readCold(directory!, "/file?path=")
     expect(listing).toMatchObject({ status: 200, body: expect.arrayContaining([
       { name: "README.md", path: "README.md", absolute: path.join(directory!, "README.md"), type: "file", directoryTarget: false, ignored: false },
     ]) })
-    const files = await read(directory!, "/find/file?query=README&dirs=false&type=file")
+    const files = await readCold(directory!, "/find/file?query=README&dirs=false&type=file")
     expect(files).toEqual({ status: 200, body: ["README.md"] })
-    const matches = await read(directory!, `/find?${new URLSearchParams({ pattern: content!.trim() })}`)
+    const matches = await readCold(directory!, `/find?${new URLSearchParams({ pattern: content!.trim() })}`)
     expect(matches).toMatchObject({ status: 200, body: expect.arrayContaining([
       expect.objectContaining({ path: { text: "README.md" }, lines: { text: content }, line_number: 1 }),
     ]) })
-    const status = await read(directory!, "/file/status")
+    const status = await readCold(directory!, "/file/status")
     expect(status).toMatchObject({ status: 200, body: expect.arrayContaining([
       { path: "README.md", added: 1, removed: 0, status: "added" },
     ]) })

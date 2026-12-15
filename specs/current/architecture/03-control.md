@@ -395,6 +395,10 @@ channel 等 project-scoped State 的唯一缓存与释放 owner。Server 在 pro
 而不会阻断后续 idle candidate。参数只限定 idle process resources，不删除或
 改写 Project、Task、Session、Artifact 或 message 历史，也不按内存阈值重启进程。
 
+项目文件名索引由首次搜索在当前实例内创建，项目启动不预先枚举目录。并发查询共享当次扫描，
+成功结果自完成起复用 5 秒。文件编辑、监听到的新增和删除使当前索引立即失效。已发起的查询
+可以完成自己的读取，失效前的成功或失败均不能替换或清除更新的索引。实例释放时解除订阅。
+
 全局 `Instance.disposeAll` 先取消已捕获 Project 的后台工作并结算全局 Scheduler，
 再等待各 Project lease 释放和执行 `State.dispose`。定时任务可能持有 Project lease
 直到收到 Scheduler 取消信号，也可能等待 Project 后台工作；这两类 owner 必须先取消、

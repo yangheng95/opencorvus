@@ -781,33 +781,21 @@ export namespace File {
   }
 
   const state = createInstanceState(
-    async () => {
-      let cache: ProjectIndex | undefined
-      let cachedAt = 0
-      let dirty = true
-      let generation = 0
-      let fetching: Promise<ProjectIndex> | undefined
-      let fetchingGeneration = -1
-
-      const markDirty = () => {
-        dirty = true
-        generation += 1
+    () => {
+      let current: { result: Promise<ProjectIndex>; expiresAt: number } | undefined
+      const invalidate = () => {
+        current = undefined
       }
-
       const unsubscribeWatcher = Bus.subscribe(FileWatcher.Event.Updated, (event) => {
-        if (event.properties.event !== "change") {
-          markDirty()
-        }
+        if (event.properties.event !== "change") invalidate()
       })
-      const unsubscribeEdited = Bus.subscribe(Event.Edited, () => {
-        markDirty()
-      })
+      const unsubscribeEdited = Bus.subscribe(Event.Edited, invalidate)
 
       const isHomeDirectory = Filesystem.resolve(Instance.directory) === Filesystem.resolve(Global.Path.home)
 
       const scan = async (): Promise<ProjectIndex> => {
         // Disable scanning if in root of file system
-        if (Instance.directory === path.parse(Instance.directory).root) return cache ?? { files: [], dirs: [] }
+        if (Instance.directory === path.parse(Instance.directory).root) return { files: [], dirs: [] }
 
         if (isHomeDirectory) {
           const dirs = new Set<string>()
@@ -855,40 +843,21 @@ export namespace File {
         result.dirs.sort()
         return result
       }
-      const refresh = () => {
-        const startGeneration = generation
-        const request = scan().then((result) => {
-          cache = result
-          cachedAt = Date.now()
-          if (generation === startGeneration) {
-            dirty = false
-          }
-          return result
-        })
-        let tracked: Promise<ProjectIndex>
-        tracked = request.finally(() => {
-          if (fetching === tracked) {
-            fetching = undefined
-            fetchingGeneration = -1
-          }
-        })
-        fetching = tracked
-        fetchingGeneration = startGeneration
-        return tracked
-      }
-      await refresh().catch((error) => {
-        log.warn("file index scan failed", { error: error instanceof Error ? error.message : String(error) })
-      })
 
       return {
         async files() {
-          if (fetching && fetchingGeneration === generation) {
-            return fetching
+          if (current && Date.now() < current.expiresAt) return current.result
+          // Invalidation detaches this scan. A late completion only updates its own entry.
+          const entry = { result: scan(), expiresAt: Infinity }
+          current = entry
+          try {
+            const result = await entry.result
+            entry.expiresAt = Date.now() + FILE_INDEX_CACHE_TTL_MS
+            return result
+          } catch (error) {
+            if (current === entry) invalidate()
+            throw error
           }
-          if (cache && !dirty && Date.now() - cachedAt < FILE_INDEX_CACHE_TTL_MS) {
-            return cache
-          }
-          return refresh()
         },
         dispose() {
           unsubscribeWatcher()
@@ -901,10 +870,6 @@ export namespace File {
     },
     "file-index",
   )
-
-  export async function init() {
-    await state()
-  }
 
   export async function status() {
     if (!Project.isGitRepo(Instance.directory)) return []
@@ -1804,7 +1769,7 @@ export namespace File {
     const kind = input.type ?? (input.dirs === false ? "file" : "all")
     log.info("search", { query, kind })
 
-    const result = await state().then((x) => x.files())
+    const result = await state().files()
 
     const hidden = (item: string) => {
       const normalized = searchKey(item).replace(/\/+$/, "")

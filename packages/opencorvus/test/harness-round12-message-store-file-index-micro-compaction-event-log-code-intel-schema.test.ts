@@ -213,26 +213,22 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
 
   test("R12-2: File index reuses RAM cache across bursts, invalidates immediately on FileWatcher events, and bounds MAX_INLINE_READ_BYTES", async () => {
     await using project = await memoryProject("r12-file-index")
-    await fs.writeFile(path.join(project.path, "alpha.txt"), "alpha\n", "utf8")
+    await fs.writeFile(path.join(project.path, "probe-alpha.txt"), "alpha\n", "utf8")
 
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        expect(await File.search({ query: "alpha.txt", type: "file" })).toEqual(["alpha.txt"])
+        const files = async () => (await File.search({ query: "probe-", type: "file" })).toSorted()
+        expect(await files()).toEqual(["probe-alpha.txt"])
 
-        // Create a file on disk without publishing FileWatcher event: within TTL, RAM cache is served
-        const betaPath = path.join(project.path, "beta.txt")
+        const betaPath = path.join(project.path, "probe-beta.txt")
         await fs.writeFile(betaPath, "beta\n", "utf8")
-        expect(await File.search({ query: "beta.txt", type: "file" })).toEqual([])
-
-        // Publishing FileWatcher add immediately invalidates the cached index
+        expect(await files()).toEqual(["probe-alpha.txt"])
         await Bus.publish(FileWatcher.Event.Updated, { file: betaPath, event: "add" })
-        expect(await File.search({ query: "beta.txt", type: "file" })).toEqual(["beta.txt"])
-
-        // Unlinking + publishing FileWatcher unlink removes it immediately
+        expect(await files()).toEqual(["probe-alpha.txt", "probe-beta.txt"])
         await fs.unlink(betaPath)
         await Bus.publish(FileWatcher.Event.Updated, { file: betaPath, event: "unlink" })
-        expect(await File.search({ query: "beta.txt", type: "file" })).toEqual([])
+        expect(await files()).toEqual(["probe-alpha.txt"])
 
         // Oversized PDF and text files return bounded binary metadata without reading/base64-encoding full contents
         const hugePdf = path.join(project.path, "huge.pdf")

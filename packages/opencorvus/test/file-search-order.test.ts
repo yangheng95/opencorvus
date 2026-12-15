@@ -1,8 +1,12 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Hono } from "hono"
+import { Bus } from "../src/bus"
 import { File } from "../src/file"
+import * as ProjectIndex from "../src/file/project-index"
+import { FileWatcher } from "../src/file/watcher"
+import { InstanceBootstrap } from "../src/project/bootstrap"
 import { Instance } from "../src/project/instance"
 import { FileRoutes } from "../src/server/routes/file"
 import { serverErrorResponse } from "../src/server/error-handler"
@@ -25,6 +29,59 @@ async function populate(directory: string) {
   }
   return { files: files.sort(), directories: directories.sort() }
 }
+
+test("first search sees files created after project bootstrap without a watcher", async () => {
+  const previous = process.env.OPENCORVUS_RUNTIME_PROFILE
+  process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
+  try {
+    await using project = await memoryProject("search-after-bootstrap")
+    await Instance.provide({ directory: project.path, init: InstanceBootstrap, fn: async () => {
+      await fs.writeFile(path.join(project.path, "new-journal.txt"), "first search\n")
+      expect(await File.search({ query: "new-journal.txt", type: "file" })).toEqual(["new-journal.txt"])
+    } })
+  } finally {
+    if (previous === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
+    else process.env.OPENCORVUS_RUNTIME_PROFILE = previous
+  }
+}, 30_000)
+
+test("a late native scan preserves the newer published search result", async () => {
+  await using project = await memoryProject("search-overlap")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const find = () => File.search({ query: "journal-", type: "file" })
+    const first = path.join(project.path, "journal-one.txt")
+    const second = path.join(project.path, "journal-two.txt")
+    await fs.writeFile(first, "original\n")
+    expect(await find()).toEqual(["journal-one.txt"])
+
+    const captured = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const scan = ProjectIndex.readProjectIndex
+    const scans = spyOn(ProjectIndex, "readProjectIndex").mockImplementationOnce(async (directory) => {
+      const snapshot = await scan(directory)
+      captured.resolve()
+      await release.promise
+      return snapshot
+    })
+    try {
+      await Bus.publish(FileWatcher.Event.Updated, { file: first, event: "add" })
+      const earlier = find()
+      try {
+        await Promise.race([captured.promise, earlier])
+        await fs.rename(first, second)
+        await Bus.publish(FileWatcher.Event.Updated, { file: second, event: "add" })
+        expect(await Promise.all([find(), find()])).toEqual([["journal-two.txt"], ["journal-two.txt"]])
+      } finally {
+        release.resolve()
+      }
+      expect(await earlier).toEqual(["journal-one.txt"])
+      expect(await find()).toEqual(["journal-two.txt"])
+      expect(scans).toHaveBeenCalledTimes(2)
+    } finally {
+      scans.mockRestore()
+    }
+  } })
+}, 30_000)
 
 test("publishes the canonical complete file index and directory identities", async () => {
   await using project = await memoryProject("file-search-index-order")

@@ -1,5 +1,4 @@
 import { Plugin } from "../plugin"
-import { File } from "../file"
 import { Instance } from "./instance"
 import { Log } from "@/util/log"
 import { Truncate } from "../tool/truncation"
@@ -54,7 +53,6 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   }
   await ProjectOpenLifecycle.stage("plugin.init", lifecycleContext, () => Plugin.init())
   const extensionHost = await Plugin.extensionHost()
-  await ProjectOpenLifecycle.stage("file.init", lifecycleContext, () => File.init())
   Truncate.init()
 
   const registerStudioSubsystem = async (
