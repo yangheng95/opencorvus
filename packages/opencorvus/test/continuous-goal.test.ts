@@ -573,6 +573,9 @@ describe("durable continuous goal contracts", () => {
           reason: "turn_budget",
         })
         expect(results[0]!.goalID).toBe(goal.id)
+        expect(continuousGoalSystem(session.id)[0]).toContain(
+          "The budget stops new automatic turns. An accepted turn can finish within its original scope, including after recovery.",
+        )
         expect(errorCode(() => requestGoalContinuation(owner, goal, "reply-2"))).toBe("inactive")
         const paused = updateContinuousGoal(
           owner,

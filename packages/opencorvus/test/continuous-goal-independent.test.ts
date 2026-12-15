@@ -12,6 +12,7 @@ import { UsageLedger } from "@/usage"
 import { type ContinuousGoalOwner } from "@/continuous-goal/schema"
 import {
   captureContinuousGoalUsage,
+  continuousGoalSystem,
   createContinuousGoal,
   goalOwnerForAgent,
   goalScopeSessionIDs,
@@ -171,6 +172,9 @@ describe("independent continuous goal persistence and authority audit", () => {
             turnsAccepted: 0,
           })
           expect(goalOwnerForAgent(agent.id)).toEqual(owner)
+          const [instruction] = continuousGoalSystem(agent.id, ["get_continuous_goal", "update_continuous_goal"])
+          expect(instruction).toContain("Continue the active objective")
+          expect(instruction).toContain("Use update_continuous_goal with the current revision")
           expect(JSON.parse((await toolExecute("get_continuous_goal", agent.id, {})).output)).toEqual(goal)
           const replay = await goalRequest(app, owner, "POST", input)
           expect(await replay.json()).toEqual(goal)
@@ -264,6 +268,7 @@ describe("independent continuous goal persistence and authority audit", () => {
           const child = await Session.create({ kind: "build", parentID: agent.id })
           const goal = createContinuousGoal(owner, { requestID: "owner-goal", objective: "Shared evidence" }, "user")
           expect(inheritedContinuousGoal(child.id)).toEqual(goal)
+          expect(continuousGoalSystem(child.id)[0]).toContain("Work only on the delegated scope")
           await expect(
             toolExecute("create_continuous_goal", child.id, { objective: "Parallel child goal" }),
           ).rejects.toMatchObject({ name: "ContinuousGoalError", data: { code: "owner_forbidden" } })
@@ -364,6 +369,8 @@ describe("independent continuous goal persistence and authority audit", () => {
         const leaf = await Session.create({ kind: "assistant", parentID: child.id })
         active.push({ goal, leaf, owner, tokens })
       }
+      expect(continuousGoalSystem(linked.agent.id, ["update_continuous_goal"])[0])
+        .toContain("Work only on the delegated scope")
       for (const { goal, leaf, tokens } of active) {
         expect(inheritedContinuousGoal(leaf.id)).toEqual(goal)
         recordUsage(leaf.id, tokens, captureContinuousGoalUsage(leaf.id))

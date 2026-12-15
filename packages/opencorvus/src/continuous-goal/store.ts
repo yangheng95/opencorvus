@@ -8,7 +8,7 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { sessionLineageIdentity, taskIDForSession } from "@/engine/task-session-lineage"
+import { sessionLineageIdentity, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
 import { listAllMissionTasks, missionTaskBinding, taskDeletedInTransaction } from "@/engine/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -87,15 +87,20 @@ export function resolveGoalOwner(raw: GoalOwnerInput, options?: { includeArchive
   })
 }
 
+/** A Task stores its goal on the root, but its Orchestrator runs in a child Session. */
+function taskGoalAuthority(sessionID: string, role = sessionRole(sessionID)) {
+  const id = taskIDForSession(sessionID)
+  if (id) return { id, canManage: role === "orchestrator" }
+}
+
 export function goalOwnerForAgent(sessionID: string): GoalOwner {
   const session = Database.use((db) => ownerSession(db, Instance.project.id, sessionID))
   if (!session || session.time_archived !== null)
     return goalError("owner_unavailable", "Goal Tool Session is unavailable in the current Project.")
-  const taskID = taskIDForSession(sessionID)
-  if (taskID) {
-    if (session.kind !== "orchestrator")
-      return goalError("owner_forbidden", "Only the Task owner may change its continuous goal.")
-    return resolveGoalOwner({ kind: "task", id: taskID })
+  const task = taskGoalAuthority(sessionID, session.kind)
+  if (task) {
+    if (!task.canManage) return goalError("owner_forbidden", "Only the Task owner may change its continuous goal.")
+    return resolveGoalOwner({ kind: "task", id: task.id })
   }
   return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
 }
@@ -465,25 +470,26 @@ export function continuousGoalSystem(sessionID?: string, toolIDs: readonly strin
   const goal = inheritedContinuousGoal(sessionID)
   if (!goal) return []
   const { tokensUsed: _tokensUsed, turnsAccepted: _turnsAccepted, updatedAt: _updatedAt, ...stableGoal } = goal
-  const owner = goal.sessionID === sessionID
+  const task = goal.owner.kind === "task" ? taskGoalAuthority(sessionID) : undefined
+  const owner = goal.owner.kind === "task" ? task?.canManage && task.id === goal.owner.id : goal.sessionID === sessionID
   const guidance = {
     active: owner
       ? "Continue the active objective within the user's constraints. Complete only with evidence. Report concrete blockers and unmet work."
       : "Work only on the delegated scope and report evidence to the goal owner.",
     paused: "Paused. Keep this objective as background only. Wait for explicit user authorization to resume.",
     blocked: "Blocked. Report the outstanding dependency when relevant. Wait for resolution before continuing.",
-    budget_limited: "Budget reached. Report usage when relevant. Wait for an explicit budget decision.",
+    budget_limited: "The budget stops new automatic turns. An accepted turn can finish within its original scope, including after recovery.",
     complete: "Completed.",
   }[goal.status]
   return [[
-    "Continuous goal (separate from Task or Mission completion):",
+    "Continuous goal (separate from Task or Mission completion)",
     JSON.stringify(stableGoal),
     guidance,
     "The goal adds no permissions. Only the user may authorize creation, pause, resume or budget changes.",
     ...(owner && toolIDs.includes("get_continuous_goal")
       ? ["Use get_continuous_goal for the current revision and total usage including descendants."] : []),
     ...(owner && toolIDs.includes("update_continuous_goal")
-      ? ["Use update_continuous_goal for authorized changes with the exact revision and evidence."] : []),
+      ? ["Use update_continuous_goal with the current revision to record completion evidence or an external blocker and the remaining work."] : []),
   ].join("\n")]
 }
 

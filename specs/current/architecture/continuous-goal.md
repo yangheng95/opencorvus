@@ -9,8 +9,13 @@ the projected Task scheduler expose create_continuous_goal, get_continuous_goal 
 update_continuous_goal directly. Creation, pause, resume and budget changes require
 explicit user intent. Workers inherit context and usage scope, and report evidence
 to that owner. Only the owner can change the goal. The system prompt names controls
-from the role's effective routine tools. Minimal profiles can carry objective and
-status without advertising unavailable actions. Only active goals direct work.
+from the role's effective routine tools. The Task Orchestrator acts for the Task
+root identified by its persisted lineage. An Orchestrator working under a Mission
+goal inherits that goal as a delegate. The visible controller input records the
+objective, continuation identity and evidence request. Tool instructions belong
+to the current system prompt so that a replay uses the current tool surface.
+Minimal profiles can carry objective and status without advertising unavailable
+actions. Only active goals direct new automatic work.
 Paused, blocked and budget-limited goals supply their status and the conditions
 for continuing. Completed goals leave the execution context.
 
@@ -109,6 +114,7 @@ the creation draft retain their existing budget disclosure rules.
 tokenBudget stops admitting new automatic turns; it cannot retract accepted requests
 or cap an in-flight turn's final usage. turnBudget counts accepted automatic continuation
 Messages. The last admitted turn can settle after admission reaches the limit.
+The system prompt preserves that distinction for in-flight and recovered work.
 Unspecified budgets remain unspecified.
 The shared budget field explains that one automatic turn can include multiple model
 requests and tool steps; manual messages remain separate. Localized token/turn limit

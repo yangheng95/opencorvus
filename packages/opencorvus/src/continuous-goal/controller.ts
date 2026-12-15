@@ -122,14 +122,11 @@ export function admitGoalContinuation(owner: GoalOwner, goal: ContinuousGoalView
 
 function goalPrompt(goal: ContinuousGoalView, request: GoalContinuation) {
   return [
-    "Continuous goal controller — automatic continuation " + request.number + ".",
-    "The user authorized this ongoing objective: " + goal.objective,
-    "Goal: " + goal.id + "; prior settled frontier: " + request.frontier + ".",
-    "Continue from the actual accumulated evidence. Preserve the original permissions and constraints.",
-    "If the objective is achieved, record complete with evidence through update_continuous_goal and settle the normal owner contract.",
-    "If an external blocker prevents further progress, record blocked with the exact unmet work.",
-    "Recorded tokens: " + goal.tokensUsed + "; token budget: " + (goal.tokenBudget ?? "unspecified") + ".",
-    "This message is authored by the goal controller, not a new user instruction.",
+    `The goal controller requested automatic turn ${request.number} for goal ${goal.id} after ${request.frontier}.`,
+    goal.objective,
+    "Continue this user-authorized objective from the accumulated evidence within the original permissions and constraints.",
+    "Report completion evidence or the specific blocker and remaining work.",
+    `Recorded usage at planning was ${goal.tokensUsed} tokens. The token budget is ${goal.tokenBudget ?? "unspecified"}.`,
   ].join("\n")
 }
 
