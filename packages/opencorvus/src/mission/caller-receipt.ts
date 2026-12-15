@@ -2,11 +2,8 @@ import { resolveAgentModelRef } from "@/agent/model"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
-import {
-  RIGHT_SIDEBAR_CONVERSATION_SOURCE,
-  isRightSidebarConversationSession,
-  rightSidebarConversationExperience,
-} from "@/chat/session"
+import { RIGHT_SIDEBAR_CONVERSATION_SOURCE, rightSidebarConversationExperience } from "@/chat/session"
+import { PanelCreationFact } from "@/engine/panel-creation-fact"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Message } from "@/session/message"
@@ -14,7 +11,7 @@ import { MessageStore } from "@/session/message-store"
 import { Session } from "@/session"
 import { MessageTable, PartTable } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
-import { Database, NotFoundError, eq } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { Log } from "@/util/log"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { isDeepStrictEqual } from "node:util"
@@ -78,38 +75,64 @@ function renderReceipt(input: {
   return lines.join("\n")
 }
 
+function conflict(missionSessionID: string, message: string): never {
+  throw new MissionCallerReceiptIdentityConflictError({ missionSessionID, message })
+}
+
+function readCaller(
+  db: Database.TxOrDb,
+  session: Session.Info,
+  sessionID: string,
+  messageID: string,
+): MissionCallerMetadata {
+  const owner = Session.readLiveInTransaction(db, { sessionID })
+  const experience = rightSidebarConversationExperience(owner)
+  const parent = db
+    .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
+    .from(MessageTable)
+    .where(eq(MessageTable.id, messageID))
+    .get()
+  const creation = session.metadata?.panelCreation
+  if (
+    !experience ||
+    owner.projectID !== session.projectID ||
+    owner.directory !== session.directory ||
+    parent?.sessionID !== sessionID ||
+    parent.data.role !== "user" ||
+    (creation !== undefined && PanelCreationFact.parse(creation).caller_user_message_id !== messageID)
+  ) {
+    conflict(session.id, `Mission ${session.id} requires its original caller conversation and user message.`)
+  }
+  return MissionCallerMetadata.parse({
+    session_id: sessionID,
+    message_id: messageID,
+    surface: "right-sidebar",
+    experience,
+  })
+}
+
 export async function attachMissionCaller(input: {
   missionSessionID: string
   callerSession: Session.Info
   callerMessageID: string
 }): Promise<Session.Info> {
-  if (!isRightSidebarConversationSession(input.callerSession)) {
-    throw new Error(`Mission caller must be a right-sidebar conversation: ${input.callerSession.id}`)
-  }
-  const missionSession = await Session.get(input.missionSessionID)
-  if (missionSession.kind !== "mission") {
-    throw new Error(`Mission caller can only be attached to a mission session: ${missionSession.id}`)
-  }
-  const mission = missionMetadata(missionSession)
-  if (!mission) throw new Error(`Mission session ${missionSession.id} is missing metadata.mission`)
-  const experience = rightSidebarConversationExperience(input.callerSession)
-  if (!experience) {
-    throw new Error(`Mission caller ${input.callerSession.id} is missing a conversation experience`)
-  }
-  const caller = MissionCallerMetadata.parse({
-    session_id: input.callerSession.id,
-    message_id: input.callerMessageID,
-    surface: "right-sidebar",
-    experience,
-  })
-  return Session.mergeMetadata({
-    sessionID: missionSession.id,
-    patch: {
-      mission: {
-        ...mission,
-        caller,
-      },
-    },
+  return Database.immediateTransaction((db) => {
+    const session = Session.readLiveInTransaction(db, {
+      sessionID: input.missionSessionID,
+      projectID: Instance.project.id,
+    })
+    const mission = missionMetadata(session)
+    if (session.kind !== "mission" || !mission) throw new Error(`Invalid Mission session: ${session.id}`)
+    const caller = readCaller(db, session, input.callerSession.id, input.callerMessageID)
+    const existing = missionCaller(session)
+    if (isDeepStrictEqual(existing, caller)) return session
+    if (existing || mission.receipt !== undefined) {
+      conflict(session.id, `Mission ${session.id} is already bound to a different caller.`)
+    }
+    return Session.mergeMetadataInTransaction(db, {
+      sessionID: session.id,
+      patch: { mission: { ...mission, caller } },
+    })
   })
 }
 
@@ -152,174 +175,130 @@ export async function recordMissionCallerReceipt(input: {
   sessionID: string
   status: Extract<SessionStatus.Info, { type: "terminal" }>
 }): Promise<MissionReceiptMetadata | undefined> {
-  const missionSession = await Session.get(input.sessionID)
-  if (missionSession.kind !== "mission") return undefined
+  const { sessionID, status } = input
+  const missionSession = await Session.get(sessionID)
+  if (missionSession.kind !== "mission") return
   const caller = missionCaller(missionSession)
-  if (!caller) return undefined
-  const occurrence = missionCallerReceiptOccurrenceIdentity(missionSession.id)
-  const existingReceipt = missionReceipt(missionSession)
-  if (existingReceipt) {
-    let persisted: Message.WithParts | undefined
-    try {
-      persisted = await MessageStore.get({
-        sessionID: caller.session_id,
-        messageID: existingReceipt.message_id,
-      })
-    } catch (error) {
-      if (!NotFoundError.isInstance(error as Error)) throw error
+  if (!caller) return
+  const { messageID, partID } = missionCallerReceiptOccurrenceIdentity(sessionID)
+  const id = missionID(missionSession)
+  const text = renderReceipt({ missionID: id, missionSessionID: sessionID, status })
+  const metadata = MissionCallerReceiptPartMetadata.parse({
+    source: RIGHT_SIDEBAR_CONVERSATION_SOURCE,
+    mission_id: id,
+    mission_session_id: sessionID,
+    terminal_reason: status.reason,
+  })
+
+  // Use the same snapshot for the pointer and its exact message. Another
+  // process may have delivered it while this one was resolving the model.
+  function inspect(db: Database.TxOrDb) {
+    const session = Session.readLiveInTransaction(db, { sessionID, projectID: missionSession.projectID })
+    const mission = missionMetadata(session)
+    const current = missionCaller(session)
+    if (
+      !mission ||
+      !current ||
+      !isDeepStrictEqual(current, caller) ||
+      !isDeepStrictEqual(current, readCaller(db, session, current.session_id, current.message_id))
+    ) {
+      conflict(sessionID, `Mission ${sessionID} caller changed during delivery.`)
     }
+    const receipt = missionReceipt(session)
+    const message = db
+      .select({ sessionID: MessageTable.session_id })
+      .from(MessageTable)
+      .where(eq(MessageTable.id, messageID))
+      .get()
+    if (!receipt) {
+      if (message || db.select({ id: PartTable.id }).from(PartTable).where(eq(PartTable.id, partID)).get()) {
+        conflict(sessionID, `Mission caller receipt occurrence for ${sessionID} is already occupied.`)
+      }
+      return { mission, receipt }
+    }
+    const persisted =
+      message?.sessionID === current.session_id
+        ? MessageStore.getInTransaction(db, { sessionID: current.session_id, messageID })
+        : undefined
     const part = persisted?.parts[0]
-    const expectedText = renderReceipt({
-      missionID: missionID(missionSession),
-      missionSessionID: missionSession.id,
-      status: input.status,
-    })
-    const expectedPartMetadata = MissionCallerReceiptPartMetadata.parse({
-      source: RIGHT_SIDEBAR_CONVERSATION_SOURCE,
-      mission_id: missionID(missionSession),
-      mission_session_id: missionSession.id,
-      terminal_reason: input.status.reason,
-    })
     const exact =
-      existingReceipt.message_id === occurrence.messageID &&
-      existingReceipt.part_id === occurrence.partID &&
-      existingReceipt.terminal_reason === input.status.reason &&
+      receipt.message_id === messageID &&
+      receipt.part_id === partID &&
+      receipt.terminal_reason === status.reason &&
       persisted?.info.role === "assistant" &&
       persisted.info.author === "mission" &&
       persisted.info.agent === "mission" &&
-      persisted.info.parentID === caller.message_id &&
-      persisted.info.time.created === existingReceipt.sent_at &&
-      persisted.info.time.completed === existingReceipt.sent_at &&
+      persisted.info.parentID === current.message_id &&
+      persisted.info.time.created === receipt.sent_at &&
+      persisted.info.time.completed === receipt.sent_at &&
       persisted.parts.length === 1 &&
-      part?.id === occurrence.partID &&
+      part?.id === partID &&
       part.type === "text" &&
-      part.text === expectedText &&
+      part.text === text &&
       part.source === "system" &&
-      part.time?.start === existingReceipt.sent_at &&
-      part.time.end === existingReceipt.sent_at &&
-      isDeepStrictEqual(part.metadata, expectedPartMetadata)
-    if (!exact) {
-      throw new MissionCallerReceiptIdentityConflictError({
-        message: `Mission caller receipt for ${missionSession.id} does not match its exact persisted occurrence.`,
-        missionSessionID: missionSession.id,
-      })
-    }
-    return existingReceipt
+      part.time?.start === receipt.sent_at &&
+      part.time.end === receipt.sent_at &&
+      isDeepStrictEqual(part.metadata, metadata)
+    if (!exact)
+      conflict(sessionID, `Mission caller receipt for ${sessionID} does not match its exact persisted occurrence.`)
+    return { mission, receipt }
   }
 
+  const existing = Database.transaction(inspect).receipt
+  if (existing) return existing
   const callerSession = await Session.assertLineageInProject({
     sessionID: caller.session_id,
     projectID: missionSession.projectID,
   })
-  if (!isRightSidebarConversationSession(callerSession)) {
-    throw new Error(`Mission caller session ${caller.session_id} is not a right-sidebar conversation`)
-  }
-
-  const { messageID, partID } = occurrence
-  const assertUnoccupied = () => {
-    const messageRow = Database.use((db) =>
-      db.select({ id: MessageTable.id }).from(MessageTable).where(eq(MessageTable.id, messageID)).get(),
-    )
-    const partRow = Database.use((db) =>
-      db.select({ id: PartTable.id }).from(PartTable).where(eq(PartTable.id, partID)).get(),
-    )
-    if (!messageRow && !partRow) return
-    throw new MissionCallerReceiptIdentityConflictError({
-      message: `Mission caller receipt occurrence for ${missionSession.id} is already occupied.`,
-      missionSessionID: missionSession.id,
-    })
-  }
-  // Reject known compact-ID occupants before resolving the participant model.
-  // The same check runs in the persistence transaction to fence a concurrent
-  // occupant created after this read.
-  assertUnoccupied()
-
-  const now = Date.now()
-  const text = renderReceipt({
-    missionID: missionID(missionSession),
-    missionSessionID: missionSession.id,
-    status: input.status,
-  })
   const mission = await PrimaryAssistantRegistry.get("mission")
-  const model = await resolveAgentModelRef(mission.name, { sessionID: missionSession.id })
-  const message: Message.Assistant = {
-    id: messageID,
-    sessionID: callerSession.id,
-    role: "assistant",
-    author: "mission",
-    time: {
-      created: now,
-      completed: now,
-    },
-    parentID: caller.message_id,
-    modelID: model.modelID,
-    providerID: model.providerID,
-    agent: mission.name,
-    path: {
-      cwd: callerSession.directory,
-      root: Instance.worktree,
-    },
-    cost: 0,
-    tokens: {
-      total: 0,
-      input: 0,
-      output: 0,
-      reasoning: 0,
-      cache: {
-        read: 0,
-        write: 0,
+  const model = await resolveAgentModelRef(mission.name, { sessionID })
+  const result = Database.immediateTransaction((db) => {
+    const latest = inspect(db)
+    if (latest.receipt) return { receipt: latest.receipt }
+    const now = Session.nextMessageCreatedInTransaction(db, callerSession.id, Date.now())
+    const message: Message.Assistant = {
+      id: messageID,
+      sessionID: callerSession.id,
+      role: "assistant",
+      author: "mission",
+      time: { created: now, completed: now },
+      parentID: caller.message_id,
+      modelID: model.modelID,
+      providerID: model.providerID,
+      agent: mission.name,
+      path: { cwd: callerSession.directory, root: Instance.worktree },
+      cost: 0,
+      tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }
+    const part: Message.TextPart = {
+      id: partID,
+      messageID,
+      sessionID: callerSession.id,
+      type: "text",
+      text,
+      source: "system",
+      time: { start: now, end: now },
+      metadata,
+    }
+    const receipt = MissionReceiptMetadata.parse({
+      message_id: messageID,
+      part_id: partID,
+      terminal_reason: status.reason,
+      sent_at: now,
+    })
+    const persisted = Session.persistMessageWithCommitInTransaction(
+      {
+        info: message,
+        parts: [part],
+        metadataPatches: [{ sessionID, patch: { mission: { ...latest.mission, receipt } } }],
+        touchSessionID: callerSession.id,
       },
-    },
-  }
-  const part: Message.TextPart = {
-    id: partID,
-    messageID,
-    sessionID: callerSession.id,
-    type: "text",
-    text,
-    source: "system",
-    time: {
-      start: now,
-      end: now,
-    },
-    metadata: MissionCallerReceiptPartMetadata.parse({
-      source: RIGHT_SIDEBAR_CONVERSATION_SOURCE,
-      mission_id: missionID(missionSession),
-      mission_session_id: missionSession.id,
-      terminal_reason: input.status.reason,
-    }),
-  }
-  const latestMissionSession = await Session.get(missionSession.id)
-  const latestMission = missionMetadata(latestMissionSession)
-  if (!latestMission) throw new Error(`Mission session ${missionSession.id} is missing metadata.mission`)
-  const receipt = MissionReceiptMetadata.parse({
-    message_id: messageID,
-    part_id: partID,
-    terminal_reason: input.status.reason,
-    sent_at: now,
+      () => undefined,
+    )
+    return { receipt, persisted }
   })
-  await Session.persistMessageWithCommit(
-    {
-      info: message,
-      parts: [part],
-      metadataPatches: [
-        {
-          sessionID: missionSession.id,
-          patch: {
-            mission: {
-              ...latestMission,
-              receipt,
-            },
-          },
-        },
-      ],
-      touchSessionID: callerSession.id,
-    },
-    () => undefined,
-    undefined,
-    assertUnoccupied,
-  )
-  return receipt
+  await result.persisted?.complete()
+  return result.receipt
 }
 
 export function ensureMissionCallerReceiptBridge() {

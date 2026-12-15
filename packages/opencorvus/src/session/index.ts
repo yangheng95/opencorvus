@@ -1938,6 +1938,20 @@ export namespace Session {
     return isDeepStrictEqual(JSON.parse(JSON.stringify(left)), JSON.parse(JSON.stringify(right)))
   }
 
+  /** Compute the next append time under the caller's writer. A receipt can
+   * bind its Message, Parts and owner metadata to the same instant. */
+  export function nextMessageCreatedInTransaction(db: Database.TxOrDb, sessionID: string, requested: number) {
+    Database.requireActiveTransaction("Session.nextMessageCreatedInTransaction")
+    const latest = db
+      .select({ timeCreated: MessageTable.time_created })
+      .from(MessageTable)
+      .where(eq(MessageTable.session_id, sessionID))
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(1)
+      .get()
+    return latest ? Math.max(requested, latest.timeCreated + 1) : requested
+  }
+
   function upsertMessageRow(
     msg: Message.Info,
     options: {
@@ -1956,19 +1970,9 @@ export namespace Session {
         .from(MessageTable)
         .where(eq(MessageTable.id, msg.id))
         .get()
-      const latestSessionMessage = existing || options.preserveCreated
-        ? undefined
-        : db
-            .select({ timeCreated: MessageTable.time_created })
-            .from(MessageTable)
-            .where(eq(MessageTable.session_id, msg.sessionID))
-            .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-            .limit(1)
-            .get()
-      const persistedCreated = existing?.time_created ?? Math.max(
-        msg.time.created,
-        latestSessionMessage ? latestSessionMessage.timeCreated + 1 : msg.time.created,
-      )
+      const persistedCreated = existing?.time_created ?? (options.preserveCreated
+        ? msg.time.created
+        : nextMessageCreatedInTransaction(db, msg.sessionID, msg.time.created))
       const persistedMessage = messageWithPersistedCreated(msg, persistedCreated)
       let allowAcceptedActivitySettlement = false
       if (existing) {

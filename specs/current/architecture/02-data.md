@@ -363,7 +363,11 @@ Orchestrator 的 terminal lifecycle/infrastructure wake 使用同一 wake identi
 metadata，compact identity 被不同语义占用时返回 typed conflict。Mission terminal caller receipt
 使用 Mission Session identity 分别 domain-separate 派生 compact Message/Part；caller、Mission、
 terminal reason 与正式 receipt pointer 继续在同一事务持久化，不同语义占用 compact Message/Part
-时在通用 Session upsert 前返回 typed conflict。
+时在通用 Session upsert 前返回 typed conflict。绑定调用方时在同一写事务核对项目、目录、会话、
+原始用户消息及已有创建事实。同一绑定重放返回当前记录，冲突保留原绑定。回执在解析模型前和
+提交事务中按同一规则验证正式指针、父消息、参与者、时间、正文和来源。并发提交的等价回执
+复用同一消息与部件，写入时保留最新草稿。消息、正文和回执的时间统一使用调用方会话
+在该事务内分配的下一条消息创建时间，保证同一毫秒连续写入和系统时钟回拨后仍可重放。
 
 Build terminal observation 与 Evolution mutation receipt 使用同一 `Identifier.deterministic` Artifact
 生成器，业务 ID 最长 24 字符。Build 使用 Task/dispatch occurrence，Evolution 使用完整授权、目标修订与证据

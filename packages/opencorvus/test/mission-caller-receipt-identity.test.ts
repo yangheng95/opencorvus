@@ -1,17 +1,19 @@
-import { afterEach, expect, spyOn, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import { eq } from "drizzle-orm"
 import { Config } from "@/config/config"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Identifier } from "@/id/id"
 import {
   attachMissionCaller,
+  ensureMissionCallerReceiptBridge,
   MissionCallerReceiptIdentityConflictError,
   recordMissionCallerReceipt,
 } from "@/mission/caller-receipt"
 import { missionCallerReceiptOccurrenceIdentity } from "@/mission/caller-receipt-identity"
 import { Instance } from "@/project/instance"
 import { projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
-import { Provider } from "@/provider/provider"
+import { setMissionPendingPrompt } from "@/mission/session"
+import { SessionStatus } from "@/session/status"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, PartTable } from "@/session/session.sql"
@@ -23,7 +25,7 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function createMissionCallerFixture() {
+async function createMissionCallerFixture(experience: "work" | "chat" = "work") {
   await Config.updateProjectPatch({
     model: "test/mission-caller-receipt",
     provider: {
@@ -37,7 +39,7 @@ async function createMissionCallerFixture() {
       },
     },
   })
-  const callerSession = await createRightSidebarConversationSession("work")
+  const callerSession = await createRightSidebarConversationSession(experience)
   const callerMessageID = Identifier.ascending("message")
   await Session.persistMessage({
     info: {
@@ -46,7 +48,7 @@ async function createMissionCallerFixture() {
       role: "user",
       author: "user",
       time: { created: Date.now() },
-      agent: "work",
+      agent: experience,
       model: { providerID: "test", modelID: "mission-caller-receipt" },
     },
     parts: [],
@@ -73,22 +75,31 @@ const completed = { type: "terminal", reason: "completed" } as const
 
 test("persists and replays one compact Mission caller receipt with complete provenance", async () => {
   await using project = await memoryProject()
-  const provider = spyOn(Provider, "getModel").mockResolvedValue({
-    id: "mission-caller-receipt",
-    providerID: "test",
-  } as never)
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const fixture = await createMissionCallerFixture()
       const occurrence = missionCallerReceiptOccurrenceIdentity(fixture.missionSession.id)
-      const first = await recordMissionCallerReceipt({ sessionID: fixture.missionSession.id, status: completed })
-      const second = await recordMissionCallerReceipt({ sessionID: fixture.missionSession.id, status: completed })
-      expect(first).toEqual(second)
+      // The caller's conversation clock can already be ahead of the wall
+      // clock when many messages arrive together or the clock moves back.
+      const another = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: fixture.callerSession.id,
+        role: "user",
+        author: "user",
+        time: { created: Date.now() + 60_000 },
+        agent: "work",
+        model: { providerID: "test", modelID: "mission-caller-receipt" },
+      })
+      const deliver = () => recordMissionCallerReceipt({ sessionID: fixture.missionSession.id, status: completed })
+      const [first, ...others] = await Promise.all(Array.from({ length: 4 }, deliver))
+      expect(others).toEqual([first, first, first])
+      expect(await deliver()).toEqual(first)
       expect(first).toMatchObject({
         message_id: occurrence.messageID,
         part_id: occurrence.partID,
         terminal_reason: "completed",
+        sent_at: another.time.created + 1,
       })
       expect([occurrence.messageID, occurrence.partID].every((id) => id.length <= Identifier.MAX_LENGTH)).toBe(true)
       expect(
@@ -99,6 +110,7 @@ test("persists and replays one compact Mission caller receipt with complete prov
           author: "mission",
           agent: "mission",
           parentID: fixture.callerMessageID,
+          time: { created: first!.sent_at, completed: first!.sent_at },
         },
         parts: [
           {
@@ -117,104 +129,148 @@ test("persists and replays one compact Mission caller receipt with complete prov
       expect((await Session.get(fixture.missionSession.id)).metadata).toMatchObject({
         mission: { receipt: first },
       })
+      await expect(
+        attachMissionCaller({
+          missionSessionID: fixture.missionSession.id,
+          callerSession: fixture.callerSession,
+          callerMessageID: another.id,
+        }),
+      ).rejects.toBeInstanceOf(MissionCallerReceiptIdentityConflictError)
+      expect(await deliver()).toEqual(first)
       const projected = projectPersistedSessionMessage(
         await MessageStore.get({ sessionID: fixture.callerSession.id, messageID: occurrence.messageID }),
       )
       expect(projected.info).toMatchObject({
-        author: "mission", agentID: "mission", sessionAgentID: "work", parentID: fixture.callerMessageID,
+        author: "mission",
+        agentID: "mission",
+        sessionAgentID: "work",
+        parentID: fixture.callerMessageID,
       })
     },
   })
-  provider.mockRestore()
 })
+
+test("a replayed Chat binding preserves a pending draft and its real cancellation receipt", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { callerSession, callerMessageID, missionSession } = await createMissionCallerFixture("chat")
+      const binding = { missionSessionID: missionSession.id, callerSession, callerMessageID }
+      const replay = attachMissionCaller(binding)
+      const pendingPrompt = { text: "Preserve this new draft" }
+      await setMissionPendingPrompt({ session: missionSession, pendingPrompt })
+      await replay
+      const input = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: missionSession.id,
+        role: "user",
+        author: "user",
+        agent: "mission",
+        time: { created: Date.now() },
+        model: { providerID: "test", modelID: "mission-caller-receipt" },
+      })
+      ensureMissionCallerReceiptBridge()
+      const status = { type: "terminal", reason: "aborted", error: "operator stopped" } as const
+      await SessionStatus.set(missionSession.id, status, { inputMessageID: input.id })
+      const restored = await attachMissionCaller(binding)
+      const { messageID, partID } = missionCallerReceiptOccurrenceIdentity(missionSession.id)
+      expect(restored.metadata?.mission).toMatchObject({
+        pendingPrompt,
+        caller: { session_id: callerSession.id, message_id: callerMessageID, experience: "chat" },
+        receipt: { message_id: messageID, part_id: partID, terminal_reason: "aborted" },
+      })
+      const persisted = await MessageStore.get({ sessionID: callerSession.id, messageID })
+      expect(projectPersistedSessionMessage(persisted).info).toMatchObject({
+        author: "mission",
+        sessionAgentID: "chat",
+        parentID: callerMessageID,
+      })
+      await expect(
+        recordMissionCallerReceipt({ sessionID: missionSession.id, status: completed }),
+      ).rejects.toBeInstanceOf(MissionCallerReceiptIdentityConflictError)
+      expect(await recordMissionCallerReceipt({ sessionID: missionSession.id, status })).toEqual(
+        (restored.metadata?.mission as { receipt: unknown }).receipt,
+      )
+    },
+  })
+}, 60_000)
 
 test("rejects a compact Part occupied after preparation at the Mission receipt transaction fence", async () => {
   await using project = await memoryProject()
-  const provider = spyOn(Provider, "getModel").mockResolvedValue({
-    id: "mission-caller-receipt",
-    providerID: "test",
-  } as never)
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const fixture = await createMissionCallerFixture()
       const occurrence = missionCallerReceiptOccurrenceIdentity(fixture.missionSession.id)
       const foreignMessageID = Identifier.ascending("message")
-      const original = Session.persistMessageWithCommit
-      let foreignPartBefore: typeof PartTable.$inferSelect | undefined
-      const persist = spyOn(Session, "persistMessageWithCommit").mockImplementation(async (...args) => {
-        const now = Date.now()
-        Database.use((db) => {
-          db.insert(MessageTable).values({
+      const delivery = recordMissionCallerReceipt({ sessionID: fixture.missionSession.id, status: completed })
+      // Once the initial snapshot has been read, claim the Part before
+      // asynchronous preparation can enter the receipt writer.
+      await Promise.resolve()
+      const now = Date.now()
+      const occupant = Database.immediateTransaction((db) => {
+        db.insert(MessageTable)
+          .values({
             id: foreignMessageID,
             session_id: fixture.callerSession.id,
             data: { role: "user", author: "foreign" } as never,
             time_created: now,
             time_updated: now,
-          }).run()
-          db.insert(PartTable).values({
+          })
+          .run()
+        return db
+          .insert(PartTable)
+          .values({
             id: occurrence.partID,
             message_id: foreignMessageID,
             session_id: fixture.callerSession.id,
             data: { type: "text", text: "Foreign Mission receipt Part" } as never,
             time_created: now,
             time_updated: now,
-          }).run()
-        })
-        foreignPartBefore = Database.use((db) =>
-          db.select().from(PartTable).where(eq(PartTable.id, occurrence.partID)).get(),
-        )
-        return original(...args)
+          })
+          .returning()
+          .get()
       })
-      try {
-        await expect(
-          recordMissionCallerReceipt({ sessionID: fixture.missionSession.id, status: completed }),
-        ).rejects.toBeInstanceOf(MissionCallerReceiptIdentityConflictError)
-        expect(persist).toHaveBeenCalledTimes(1)
-        expect(
-          Database.use((db) => db.select().from(PartTable).where(eq(PartTable.id, occurrence.partID)).get()),
-        ).toEqual(foreignPartBefore)
-      } finally {
-        persist.mockRestore()
-      }
+      await expect(delivery).rejects.toBeInstanceOf(MissionCallerReceiptIdentityConflictError)
+      expect(
+        Database.use((db) => db.select().from(PartTable).where(eq(PartTable.id, occurrence.partID)).get()),
+      ).toEqual(occupant)
     },
   })
-  provider.mockRestore()
 })
 
 for (const occupiedFamily of ["message", "part"] as const)
   test(`rejects an occupied compact Mission receipt ${occupiedFamily} before model preparation`, async () => {
     await using project = await memoryProject()
-    const provider = spyOn(Provider, "getModel").mockResolvedValue({
-      id: "mission-caller-receipt",
-      providerID: "test",
-    } as never)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const fixture = await createMissionCallerFixture()
         const occurrence = missionCallerReceiptOccurrenceIdentity(fixture.missionSession.id)
-        const foreignMessageID =
-          occupiedFamily === "message" ? occurrence.messageID : Identifier.ascending("message")
-        const foreignPartID =
-          occupiedFamily === "part" ? occurrence.partID : Identifier.ascending("part")
+        const foreignMessageID = occupiedFamily === "message" ? occurrence.messageID : Identifier.ascending("message")
+        const foreignPartID = occupiedFamily === "part" ? occurrence.partID : Identifier.ascending("part")
         const now = Date.now()
         Database.use((db) => {
-          db.insert(MessageTable).values({
-            id: foreignMessageID,
-            session_id: fixture.callerSession.id,
-            data: { role: "user", author: "foreign" } as never,
-            time_created: now,
-            time_updated: now,
-          }).run()
-          db.insert(PartTable).values({
-            id: foreignPartID,
-            message_id: foreignMessageID,
-            session_id: fixture.callerSession.id,
-            data: { type: "text", text: "Foreign Mission receipt occupant" } as never,
-            time_created: now,
-            time_updated: now,
-          }).run()
+          db.insert(MessageTable)
+            .values({
+              id: foreignMessageID,
+              session_id: fixture.callerSession.id,
+              data: { role: "user", author: "foreign" } as never,
+              time_created: now,
+              time_updated: now,
+            })
+            .run()
+          db.insert(PartTable)
+            .values({
+              id: foreignPartID,
+              message_id: foreignMessageID,
+              session_id: fixture.callerSession.id,
+              data: { type: "text", text: "Foreign Mission receipt occupant" } as never,
+              time_created: now,
+              time_updated: now,
+            })
+            .run()
         })
         const beforeMessage = Database.use((db) =>
           db.select().from(MessageTable).where(eq(MessageTable.id, foreignMessageID)).get(),
@@ -228,21 +284,15 @@ for (const occupiedFamily of ["message", "part"] as const)
         expect(
           Database.use((db) => db.select().from(MessageTable).where(eq(MessageTable.id, foreignMessageID)).get()),
         ).toEqual(beforeMessage)
-        expect(
-          Database.use((db) => db.select().from(PartTable).where(eq(PartTable.id, foreignPartID)).get()),
-        ).toEqual(beforePart)
-
+        expect(Database.use((db) => db.select().from(PartTable).where(eq(PartTable.id, foreignPartID)).get())).toEqual(
+          beforePart,
+        )
       },
     })
-    provider.mockRestore()
   })
 
 test("rejects replay when persisted Mission receipt provenance is not the strict canonical metadata", async () => {
   await using project = await memoryProject()
-  const provider = spyOn(Provider, "getModel").mockResolvedValue({
-    id: "mission-caller-receipt",
-    providerID: "test",
-  } as never)
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -304,5 +354,4 @@ test("rejects replay when persisted Mission receipt provenance is not the strict
       ).rejects.toBeInstanceOf(MissionCallerReceiptIdentityConflictError)
     },
   })
-  provider.mockRestore()
 })
