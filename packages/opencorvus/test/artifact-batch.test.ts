@@ -4,7 +4,33 @@ import {
   ArtifactSearchBatchInputSchema,
   ArtifactSchemaLimits,
 } from "@opencorvus-ai/plugin/artifact-catalog"
-import { ArtifactOutputBudgetError, artifactReadBatch, artifactSearchBatch } from "@/tool/artifact-batch"
+import { ArtifactOutputBudgetError, artifactReadBatch, artifactSearchBatch, resolveArtifactBatchReads } from "@/tool/artifact-batch"
+
+test("resolved batch errors identify each incompatible delivery by request index", () => {
+  const reads = ArtifactReadBatchInputSchema.parse({
+    reads: ["al_1234567890abcdef", "al_2234567890abcdef", "al_3234567890abcdef"].map((artifact_locator_ref) => ({
+      artifact_transport_version: 2,
+      artifact_locator_ref,
+      delivery: "materialized_file",
+    })),
+  }).reads
+  const sha256 = "a".repeat(64)
+  const snapshot = {
+    schema_version: 2 as const, project_id: "project", task_id: "task",
+    snapshot_id: "00000000-0000-4000-8000-000000000000", manifest_sha256: sha256,
+  }
+  expect(() => resolveArtifactBatchReads(reads, (reference) => reference === reads[0]!.artifact_locator_ref
+    ? { source: "task_artifact_resource", ref: {
+        snapshot, tree: "resources", path: "brief.md", media_type: "text/markdown", bytes: 12, sha256,
+      } }
+    : { source: "engine_artifact", artifact_id: reference, catalog_revision: 1, expected_sha256: sha256 },
+  )).toThrow(expect.objectContaining({
+    issues: [1, 2].map((index) => expect.objectContaining({
+      path: ["reads", index, "delivery"],
+      message: "materialized_file requires a task_artifact_resource locator",
+    })),
+  }))
+})
 
 test("independent Artifact queries return ordered results and exact continuations", async () => {
   const queries = [

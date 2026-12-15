@@ -4,7 +4,7 @@ import { Config } from "@/config/config"
 import { Buffer } from "node:buffer"
 import { createHash } from "node:crypto"
 import { Tool } from "./tool"
-import { artifactReadBatch, artifactSearchBatch, boundedArtifactPage } from "./artifact-batch"
+import { artifactReadBatch, artifactSearchBatch, boundedArtifactPage, resolveArtifactBatchReads } from "./artifact-batch"
 import { EngineService } from "@/task-api"
 import { requireMissionTaskCreationOpenedOccurrence } from "@/task-api/task-creator"
 import { isDeepStrictEqual } from "node:util"
@@ -69,7 +69,6 @@ import { UTF8ChunkBudgetError, utf8Chunk } from "@/artifact-catalog"
 import { ChannelId } from "@/channel/catalog"
 import { ControlPromptContext } from "@/control/prompt"
 import {
-  ArtifactReadInputSchema,
   ArtifactReadReferenceChunkSchema,
   ArtifactSchemaLimits,
   ArtifactSearchInputSchema,
@@ -1208,19 +1207,15 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             return [transport.artifact_locator_ref, resolved] as const
           }),
         )
-        const batch = await artifactReadBatch(params.reads, async (transport) => {
+        const reads = resolveArtifactBatchReads(params.reads, (reference) => references.get(reference)!.locator)
+        const batch = await artifactReadBatch(params.reads, async (transport, index) => {
           const { taskID } = transport
           const resolvedReference = references.get(transport.artifact_locator_ref)!
           assertCurrentTaskArtifactObservation(taskID, resolvedReference.observation, "panel.read_task_artifact")
           const result = await EngineService.readMissionTaskArtifact({
             taskID,
             importer: { missionID: mission.missionID, sessionID: mission.id },
-            read: ArtifactReadInputSchema.parse({
-              locator: resolvedReference.locator,
-              byte_offset: transport.byte_offset,
-              max_bytes: transport.max_bytes,
-              delivery: transport.delivery,
-            }),
+            read: { ...reads[index]!, max_bytes: transport.max_bytes },
           })
           const settledReference = assertCurrentTaskArtifactObservation(
             taskID,

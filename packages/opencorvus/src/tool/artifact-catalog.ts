@@ -1,6 +1,5 @@
 import {
   ArtifactJSONValueSchema,
-  ArtifactReadInputSchema,
   ArtifactReadBatchInputSchema,
   ArtifactReadReferenceSchema,
   ArtifactSelectReferenceInputSchema,
@@ -37,7 +36,7 @@ import { publishTaskArtifactProjectFiles, readTaskArtifactResourceSet } from "@/
 import { resolveArtifactSnapshotReadAuthority } from "@/build/merge-back-publication-authority"
 import { tool as aiTool } from "ai"
 import { Tool } from "./tool"
-import { artifactReadBatch, artifactSearchBatch, boundedArtifactPage } from "./artifact-batch"
+import { artifactReadBatch, artifactSearchBatch, boundedArtifactPage, resolveArtifactBatchReads } from "./artifact-batch"
 import {
   resolveCoreProjectedTaskToolExecutionScope,
   resolveCoreProjectedWorkerToolExecutionScope,
@@ -380,26 +379,6 @@ async function readArtifactForTool(taskID: string, input: ArtifactReadInput) {
   })
 }
 
-function resolveArtifactReadInput(input: {
-  sessionID: string
-  assistantMessageID: string
-  toolPartID: string
-  transport: ArtifactReadReferenceInput
-}): ArtifactReadInput {
-  const locator = resolveArtifactLocatorReferenceBeforeRead({
-    sessionID: input.sessionID,
-    assistantMessageID: input.assistantMessageID,
-    toolPartID: input.toolPartID,
-    reference: input.transport.artifact_locator_ref,
-  })
-  return ArtifactReadInputSchema.parse({
-    locator,
-    byte_offset: input.transport.byte_offset,
-    max_bytes: input.transport.max_bytes,
-    delivery: input.transport.delivery,
-  })
-}
-
 export function artifactSnapshotTransport(
   snapshot: {
     schema_version: 2
@@ -466,7 +445,9 @@ function readArtifactBatchForTool(
   reads: ArtifactReadReferenceInput[],
   identity: { sessionID: string; assistantMessageID: string; toolPartID: string },
 ) {
-  const resolved = reads.map((transport) => resolveArtifactReadInput({ ...identity, transport }))
+  const resolved = resolveArtifactBatchReads(reads, (reference) =>
+    resolveArtifactLocatorReferenceBeforeRead({ ...identity, reference }),
+  )
   return artifactReadBatch(reads, async (transport, index) =>
     resultForRead(
       await readArtifactForTool(taskID, { ...resolved[index]!, max_bytes: transport.max_bytes }),

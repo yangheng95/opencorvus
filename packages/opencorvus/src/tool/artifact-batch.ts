@@ -1,4 +1,27 @@
-import { ArtifactSchemaLimits } from "@opencorvus-ai/plugin/artifact-catalog"
+import {
+  ArtifactReadInputSchema,
+  ArtifactSchemaLimits,
+  type ArtifactReadLocator,
+  type ArtifactReadReferenceInput,
+} from "@opencorvus-ai/plugin/artifact-catalog"
+import z from "zod"
+
+const ResolvedReads = z.object({ reads: z.array(ArtifactReadInputSchema) })
+
+export function resolveArtifactBatchReads(
+  reads: ArtifactReadReferenceInput[],
+  resolve: (reference: string) => ArtifactReadLocator,
+) {
+  // Validate the whole batch before any materialization and retain reads[i] in each issue.
+  return ResolvedReads.parse({
+    reads: reads.map(({ artifact_locator_ref, byte_offset, max_bytes, delivery }) => ({
+      locator: resolve(artifact_locator_ref),
+      byte_offset,
+      max_bytes,
+      delivery,
+    })),
+  }).reads
+}
 
 type Result = { output: string; attachments?: Array<{ type: "file"; mime: string; filename?: string; url: string }> }
 const envelopeBytes = 1024
