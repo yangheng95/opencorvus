@@ -115,7 +115,7 @@ test("freezes every user Part in an accepted multi-Message reply batch", async (
         .rejects.toMatchObject({ code: "immutable_message" })
       const error = `Task-root causal Message ${first.id} is immutable`
       await expect(
-        Session.updatePartData({ partID: firstPartID, data: { type: "text", text: "Changed task." } }),
+        Session.updatePart({ id: firstPartID, sessionID: session.id, messageID: first.id, type: "text", text: "Changed task." }),
       ).rejects.toThrow(error)
       await expect(
         Session.updatePart({

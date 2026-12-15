@@ -2639,63 +2639,6 @@ export namespace Session {
   export const InlineBase64InPartError = PartStorage.InlineBase64InPartError
   export type InlineBase64InPartError = PartStorage.InlineBase64InPartError
 
-  const UpdatePartDataInput = z.object({
-    partID: z.string(),
-    data: z.custom<PartData>(),
-  })
-
-  export const updatePartData = fn(UpdatePartDataInput, async (input) => {
-    const row = Database.immediateTransaction((db) => {
-      const toolRequest = db
-        .select({ id: ToolPartRequestTable.id })
-        .from(ToolPartRequestTable)
-        .where(eq(ToolPartRequestTable.id, input.partID))
-        .get()
-      if (toolRequest) {
-        throw new ImmutableContentError(`Tool request Part ${input.partID} is immutable`, "immutable_tool_request")
-      }
-      const existing = db.select().from(PartTable).where(eq(PartTable.id, input.partID)).get()
-      if (!existing) return undefined
-      const message = db
-        .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, existing.message_id))
-        .get()
-      if (!message) return undefined
-      assertSessionDeletionAdmissionInTransaction(db, message.sessionID)
-      PartStorage.assertOrdinaryPartStorable(input.partID, input.data, message.data)
-      if (jsonEquivalent(existing.data, input.data)) return { id: existing.id }
-      assertTaskRootMessageMutable(db, existing.message_id)
-      const current = existing.data as { type?: string }
-      const next = input.data as { type?: string }
-      if (!(["text", "reasoning"].includes(current.type ?? "") && current.type === next.type)) {
-        throw new ImmutableContentError(`Non-streaming Part ${input.partID} is immutable`)
-      }
-      const parentData = message.data as { role?: string; time?: { completed?: number } } | undefined
-      if (parentData?.role === "assistant" && parentData.time?.completed !== undefined) {
-        throw new ImmutableContentError(`Part ${input.partID} is immutable after assistant completion`)
-      }
-      assertTaskRootAssistantActivationFenceInTransaction(db, {
-        assistantMessageID: existing.message_id,
-        now: Date.now(),
-      })
-      const updated = db.update(PartTable).set({ data: input.data, time_updated: Date.now() })
-        .where(eq(PartTable.id, input.partID)).returning({ id: PartTable.id }).get()
-      if (updated) {
-        ConversationHistory.syncPartInTransaction(db, {
-          partID: input.partID,
-          messageID: existing.message_id,
-          sessionID: message.sessionID,
-          messageData: message.data,
-          partData: input.data,
-          isNewPart: false,
-        })
-      }
-      return updated
-    })
-    if (!row) throw new NotFoundError({ message: `Part not found: ${input.partID}` })
-  })
-
   const AppendToolProgressInput = z
     .object({
       sessionID: Identifier.schema("session"),

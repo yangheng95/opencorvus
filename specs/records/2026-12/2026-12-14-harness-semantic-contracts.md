@@ -1109,3 +1109,11 @@
 - 修复后同长损坏触发原件摘要错误。原探针使用临时项目根作为会话所属工作目录，重开后恢复 1 个工具附件，内容为 artifact only，消息逐项一致。现行消息投影按页合并普通文件与工具结果，按规范地址汇集来源。有效输入仅校验读取一次，重试仅在引用失效时从候选中补回并重读。复用 Filesystem.writeAtomicIfAbsent 原子发布，避免在用户目录建立锁或暴露部分写入。两处生产文件合计减少 372 行。
 - 隔离验收覆盖重名与并发、相同长度损坏、已编辑文件保留、另一项目的引用和指向另一项目的目录联接、错误候选后正确候选、普通文件及已完成工具附件、显示名不同、首发媒体与文件名、部分缺失、再次重试和数据库重开。6 个后端文件 63 项 303 个断言通过，另通过类型、文档、架构索引、控制租约和迁移检查。
 - 使用本地受控流式服务，临时项目先暂存，修改原件后按已存 Build 会话实际调用输入准备，恢复 1 份并列出 references/report.txt。SessionPrompt 以同一清单执行真实 read，第二次流式请求收到正确原文，两次实际请求均为 session-prompt-owner-model，最后 stop。范围限生产输入准备、持久化和模型读取链路，未运行完整 Build 调度、申请额外工作树、调用外部模型或修改用户已有产物。
+
+## 第一百三十五轮 Recall 与计划：删除仅剩测试调用的片段写入口
+
+- 按用户持续迭代、相同可靠性下做减法的要求复核 132 至 134 轮。未委托。读取 02-data 的 Session writer、03-control、Session 与 PartStorage、消息路由、事件总线、任务受理、终态、会话删除、历史检索、内联附件和相关测试。全仓检索 updatePartData、UpdatePartDataInput、updatePartImpl、updatePartRow、assertTaskRootMessageMutable、assertTaskRootAssistantActivationFenceInTransaction、assertSessionDeletionAdmissionInTransaction、syncPartInTransaction、Message.Event.PartUpdated、65d0bfc98 与 9685becc5。目标文件无其他差异。
+- 构建的最后一个生产调用随 9685becc5 移除，现余四个后端测试文件引用。旧函数仅凭片段标识收未验证的 data，在事务中自行实现正文改写并更新历史检索，不经过标准事件发布。在隔离项目用真实 Session、MessageStore、Bus 验证。初写 before 后经旧入口更新，持久化为 data-only，订阅仍只有 before，随后经 updatePart 写入 full-part，订阅为 before、full-part。未发现现行生产入口仍触发旧路径，因此按内部冗余处理。
+- 删除内部旧入口、重复事务及其独有的删除测试分支。其余测试使用现行片段身份和正式更新操作。标准写入按会话与消息归属、任务输入冻结、助手终态、删除和执行租约校验，历史与可见事件使用同一次写入。验收订阅和历史检索同一正文、受理后错误、删除期拒绝、内联数据错误及真实流式回放。无公开路由和传输格式、数据库结构、历史数据、界面、发布或外部凭据变更。
+- 回归补充。首跑 retained tombstone，消息和事务均按预期拒绝，权限断言出现不同错误。核对 744fd4b72、EffectiveConfig、权限账本 requested 的事务与恢复分支、读会话查询和删除保护。独立 Mission 删除返回 tombstoned 并保留历史，配置读取、webfetch 与 read 都由 Session.readLiveInTransaction 给出同一会话的 NotFoundError，直接申请事务仍为 SessionDeletionFenceError。权限入口已统一先解析在用会话所属配置，旧测试假设直接进入写入步骤。将该断言更新为实际错误名及被删会话标识，保留事务和并发结算验证，不在生产权限路径增设重复判定。
+- 删除 57 行重复生产逻辑。相同持久化与订阅探针依次收到 before、data-only、full-part，各步均与 MessageStore 一致。检索、受理、附件、终态写入和构建重试 35 项 459 断言，删除事务与并发结算、公开路由重放、跨项目与独立执行目录权限 7 项 12 断言通过。类型、文档、架构、控制租约、迁移通过。再次运行隔离本地流式服务，两次请求均为 session-prompt-owner-model，工具从 21 到 22，capability_search 完成后 stop。二次导入跨数据库重开，三个消息及事件逐条一致。

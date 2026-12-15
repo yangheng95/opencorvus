@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { parseHistoryCitation } from "@opencorvus-ai/util/conversation-history"
 import { Database, eq, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
+import { Bus } from "@/bus"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Truncate } from "@/tool/truncation"
 import { Identifier } from "@/id/id"
@@ -661,10 +662,23 @@ test("history_search returns authoritative active matches through edits, archive
         text: "初始关键字 alpha_marker",
         created: 3000,
       })
-      await Session.updatePartData({
-        partID: turn.partID,
-        data: { type: "text", text: "修订后关键字 beta_marker_更新" },
+      const edit = {
+        id: turn.partID,
+        messageID: turn.messageID,
+        sessionID: archivedSession.id,
+        type: "text" as const,
+        text: "修订后关键字 beta_marker_更新",
+      }
+      const updates: Message.Part[] = []
+      const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties: { part } }) => {
+        if (part.id === edit.id) updates.push(part)
       })
+      try {
+        await Session.updatePart(edit)
+        expect(updates).toMatchObject([edit])
+      } finally {
+        stop()
+      }
       await Session.setArchived({ sessionID: archivedSession.id, time: 3500 })
       const activeSession = await Session.create({ kind: "assistant", title: "Active search source" })
       const activeTurn = await persistUserTurn({

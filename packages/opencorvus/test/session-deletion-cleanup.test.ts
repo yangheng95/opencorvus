@@ -150,7 +150,7 @@ describe("standalone Session deletion cleanup", () => {
           info: preparedChild,
           messages: [],
         }).catch((error) => error)
-        const permissionAdmission = await PermissionAuthority.authorizeAndExecute(
+        await expect(PermissionAuthority.authorizeAndExecute(
           {
             projectID: session.projectID,
             sessionID: session.id,
@@ -161,8 +161,11 @@ describe("standalone Session deletion cleanup", () => {
             toolName: "webfetch",
             args: { url: "https://example.test/retained-deletion" },
           },
-          async () => "must-not-run",
-        ).catch((error) => error)
+          async () => "authorized",
+        )).rejects.toMatchObject({
+          name: "NotFoundError",
+          data: { message: `Session not found: ${session.id}` },
+        })
         const rootRecreation = (() => {
           try {
             return Session.persistPreparedNext(session)
@@ -172,11 +175,6 @@ describe("standalone Session deletion cleanup", () => {
         })()
         const messageUpdate = await Session.updateMessage(persistedMessage).catch((error) => error)
         const partUpdate = await Session.updatePart(persistedPart).catch((error) => error)
-        const { id: _partID, messageID: _messageID, sessionID: _sessionID, orderKey: _orderKey, ...partData } =
-          persistedPart
-        const partDataUpdate = await Session.updatePartData({ partID: persistedPart.id, data: partData }).catch(
-          (error) => error,
-        )
         const progressUpdate = await Session.appendToolProgress({
           sessionID: session.id,
           messageID: progressAssistant.id,
@@ -202,11 +200,9 @@ describe("standalone Session deletion cleanup", () => {
           childFenced: childAdmission instanceof SessionDeletionFenceError,
           snapshotFenced: snapshotAdmission instanceof SessionDeletionFenceError,
           childSnapshotFenced: childSnapshotAdmission instanceof SessionDeletionFenceError,
-          permissionFenced: permissionAdmission instanceof SessionDeletionFenceError,
           rootRecreationFenced: rootRecreation instanceof SessionDeletionFenceError,
           messageUpdateFenced: messageUpdate instanceof SessionDeletionFenceError,
           partUpdateFenced: partUpdate instanceof SessionDeletionFenceError,
-          partDataUpdateFenced: partDataUpdate instanceof SessionDeletionFenceError,
           progressUpdateFenced: progressUpdate instanceof SessionDeletionFenceError,
           sessionUpdateFenced: sessionUpdate instanceof SessionDeletionFenceError,
           transactionFenced: directAdmission instanceof SessionDeletionFenceError,
@@ -224,11 +220,9 @@ describe("standalone Session deletion cleanup", () => {
           childFenced: true,
           snapshotFenced: true,
           childSnapshotFenced: true,
-          permissionFenced: true,
           rootRecreationFenced: true,
           messageUpdateFenced: true,
           partUpdateFenced: true,
-          partDataUpdateFenced: true,
           progressUpdateFenced: true,
           sessionUpdateFenced: true,
           transactionFenced: true,

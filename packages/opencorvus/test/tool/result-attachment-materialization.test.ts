@@ -48,12 +48,10 @@ describe("tool result attachment materialization", () => {
         const literal = { type: "text" as const, id: Identifier.ascending("part"), sessionID, messageID, text: prefix + payload }
         await Session.updatePart(literal)
         const command = `Show the source: const sample = "${payload}"`
-        await Session.updatePartData({ partID: literal.id, data: {
-          type: "text", kind: "user_content", source: "user", text: command,
-        } })
-        await expect(Session.updatePartData({ partID: literal.id, data: {
-          type: "text", kind: "user_content", source: "user", text: command, metadata: { receipt: payload },
-        } })).rejects.toMatchObject({ name: "InlineBase64InPartError", partID: literal.id })
+        const edited = { ...literal, kind: "user_content" as const, source: "user" as const, text: command }
+        await Session.updatePart(edited)
+        await expect(Session.updatePart({ ...edited, metadata: { receipt: payload } }))
+          .rejects.toMatchObject({ name: "InlineBase64InPartError", partID: literal.id })
         const part = { type: "text" as const, kind: "context" as const, source: "system" as const,
           id, sessionID, messageID, text: prefix + payload }
         await expect(Session.updatePart(part)).rejects.toMatchObject({ name: "InlineBase64InPartError", partID: id })

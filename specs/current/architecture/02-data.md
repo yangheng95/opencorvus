@@ -910,8 +910,9 @@ activity/evidence/review association 和显式 acceptance。各 facet 互不合�
 
 Session message 表按 Session writer 分层写入：`part` 的唯一直接表写入文件是
 `session/index.ts`。Build、tool、server route、compaction 和 shell execution 只能通过
-`Session.updatePart` / `Session.updatePartData` / `Session.persistMessage` 等 Session writer API
-创建或修正 part row，不能直接写 `PartTable`。
+`Session.updatePart` / `Session.persistMessage` 等 Session writer API
+创建或修正 part row，不能直接写 `PartTable`。普通片段更新须携带所属会话、消息与片段的完整身份，
+在事务内同步历史索引，提交后发布同一可见片段的更新事件。
 
 公开 Session shell 以调用方创建的 user Message ID 作为执行 occurrence（执行轮次）身份，
 同一身份永不重新执行命令。input user Message、assistant、running `bash` Tool request、当前 backend
