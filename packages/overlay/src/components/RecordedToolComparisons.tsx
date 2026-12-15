@@ -9,6 +9,17 @@ import { Feedback } from "./ui/Feedback"
 
 type ToolComparisonReceipt = Extract<FileChangeReceipt, { partID: string }> & { directory: string; fileIndex: number }
 
+export function recordedToolReceipts(evidence: FileChange["evidence"]) {
+  return evidence.receipts.filter(
+    (receipt): receipt is ToolComparisonReceipt =>
+      "partID" in receipt &&
+      Boolean(receipt.directory?.trim()) &&
+      typeof receipt.fileIndex === "number" &&
+      Number.isSafeInteger(receipt.fileIndex) &&
+      receipt.fileIndex >= 0,
+  )
+}
+
 function RecordedToolComparison(props: {
   receipt: ToolComparisonReceipt
   index: number
@@ -59,16 +70,7 @@ function RecordedToolComparison(props: {
 
 /** Keep each canonical Tool comparison separate when the interval cannot be composed. */
 export function RecordedToolComparisons(props: { item: FileChange }) {
-  const receipts = createMemo(() =>
-    props.item.evidence.receipts.filter(
-      (receipt): receipt is ToolComparisonReceipt =>
-        "partID" in receipt &&
-        Boolean(receipt.directory?.trim()) &&
-        typeof receipt.fileIndex === "number" &&
-        Number.isSafeInteger(receipt.fileIndex) &&
-        receipt.fileIndex >= 0,
-    ),
-  )
+  const receipts = createMemo(() => recordedToolReceipts(props.item.evidence))
   return (
     <Show when={receipts().length > 0} fallback={<DiffView item={props.item} />}>
       <section class="msg-tool-diffs" aria-label={t("diff.original_changes")}>

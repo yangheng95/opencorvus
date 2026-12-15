@@ -24,14 +24,24 @@ import { FileRowContent } from "./ui/FileRow"
 import { fileIconName } from "../utils/file-icon"
 import { Tooltip } from "./ui/Tooltip"
 import { ChangeLineStats, changeStatusLabel } from "./DiffView"
+import { recordedToolReceipts } from "./RecordedToolComparisons"
 
 const DEFAULT_VISIBLE_FILE_COUNT = 5
 
-function fileRowDetail(row: ArtifactFileRow): string {
+function fileRowDetail(row: ArtifactFileRow, compact = false): string {
   const source = changeGroupLabel(row.group)
-  return row.evidence.kind === "incomplete"
-    ? `${source} · ${t(`diff.incomplete.${row.evidence.reason}`)}`
-    : source
+  if (row.evidence.kind === "complete") return source
+  const reason = row.evidence.reason
+  if (reason === "deferred") return `${source} · ${t(compact ? "files.review_to_load" : "diff.deferred_changes")}`
+  if (compact && reason === "changed_input_batch") return `${source} · ${t("files.separate_requests")}`
+  return `${source} · ${t(`diff.incomplete.${reason}`)}`
+}
+
+function individualEdits(row: ArtifactFileRow) {
+  if (row.group.observationKind !== "tool_interval" || row.evidence.kind !== "incomplete" ||
+      row.isText === false || row.additions !== null || row.deletions !== null) return
+  const count = recordedToolReceipts(row.evidence).length
+  if (count > 1) return tc("files.individual_edit_count", count, { count: count.toLocaleString(localeTag()) })
 }
 
 function persistedSourceGroups(): ChangeGroup[] {
@@ -164,13 +174,17 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                   <FileRowContent
                     name={filePathLabel(row.file)}
                     icon={fileIconName(row.targetPath || row.file)}
-                    detail={fileRowDetail(row)}
+                    detail={fileRowDetail(row, true)}
                     trailing={
                       <span class="conversation-artifact-summary__file-stats">
                         <span class="change-status" data-status={row.status}>
                           {changeStatusLabel(row.status, row.previousPath)}
                         </span>
-                        <ChangeLineStats additions={row.additions} deletions={row.deletions} isText={row.isText} />
+                        <Show when={individualEdits(row)} fallback={
+                          <ChangeLineStats additions={row.additions} deletions={row.deletions} isText={row.isText} />
+                        }>
+                          {(label) => <span class="diff-dialog-stat" title={t("diff.original_changes_hint")}>{label()}</span>}
+                        </Show>
                       </span>
                     }
                   />

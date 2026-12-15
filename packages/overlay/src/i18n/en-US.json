@@ -1932,6 +1932,12 @@
     "other": "File changes · {{count}} records loaded"
   },
   "files.none_loaded": "No file changes in the loaded messages.",
+  "files.review_to_load": "Open to load",
+  "files.separate_requests": "Separate requests",
+  "files.individual_edit_count": {
+    "one": "{{count}} edit",
+    "other": "{{count}} edits"
+  },
   "files.total_counts_unavailable": "Total line counts are unavailable. Inspect each change record; repeated edits to the same file cannot simply be added together.",
   "files.recorded_changes_hint": "Select a record to view the changes recorded at that time.",
   "files.loaded_changes_hint": "Showing loaded change records. Earlier messages may contain more changes; scroll up in the conversation to load them.",

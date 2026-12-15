@@ -1647,8 +1647,12 @@ comparison remains separately inspectable. The individual-edit view presents the
 aggregate's original localized incomplete reason before its reading guidance;
 opening complete individual comparisons does not erase that aggregate reason.
 The conversation file summary carries that same evidence into each file row,
-showing its localized incomplete reason alongside its source and in the full row
-description. Unknown line counts alone do not imply incomplete evidence.
+showing a compact localized reason alongside its source and the full explanation
+in the row description. For an incomplete Tool interval with multiple individual
+edits and unknown net line counts, the summary shows the number of edits listed
+in Review. Both use the same receipt filter, including before deferred comparisons
+load. The count is local to the row and contributes no line totals.
+Unknown line counts alone do not imply incomplete evidence.
 Incomplete message facts retain the
 received receipt order, rather than inventing a proved chronology. Patch updates retain their producer's
 actual update operation and file index. A complete, explicit Write or Apply Patch
