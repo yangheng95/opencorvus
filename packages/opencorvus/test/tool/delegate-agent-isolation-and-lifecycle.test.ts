@@ -224,6 +224,63 @@ test.each([false, true])("competing resumes commit the accepted child input and 
   }
 }, 90_000)
 
+test("a reopened parent can list long reviews in one model turn and collect each exact handoff", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const target = { providerID: "local-p1", modelID: "coder" }
+  const reviews = ["train", "hotel"].map(topic => `${topic} verified. `.repeat(1900).trim())
+  let delivered = ""
+  const stream = startControlledStreamingServer((body, step) => {
+    if (step <= reviews.length) return { text: reviews[step - 1] }
+    if (step === 3) return { toolCalls: [{ id: "reviews", name: "delegate_agent", args: { action: "list" } }] }
+    const messages = body.messages as { role: string; content: string }[]
+    delivered = messages.findLast(message => message.role === "tool")?.content ?? ""
+    return { text: "Reviews located." }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const { parentID, children } = await Instance.provide({ directory, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant", title: "Review collection" })
+      const model = await Provider.getModel(target.providerID, target.modelID)
+      const delegate = await DelegateAgentTool.init()
+      const children: { sessionID: string; finalMessageID: string }[] = []
+      for (const instruction of ["Review the train ticket.", "Review the hotel bill."]) {
+        const ctx = makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
+        const receipt = await delegate.execute({ instruction }, ctx)
+        const result = JSON.parse(receipt.output)
+        expect(result.handoff).toBe(reviews[children.length])
+        children.push({ sessionID: result.session_id, finalMessageID: result.final_message_id })
+      }
+      return { parentID, children }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      await SessionPrompt.prompt({
+        sessionID: parentID, agent: "coding", author: "user", model: target,
+        parts: [{ type: "text", text: "List the latest reviews." }],
+      })
+      const messages = await Session.messages({ sessionID: parentID })
+      const call = messages.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "reviews")
+      if (call?.type !== "tool" || call.state.status !== "completed") throw new Error("Expected a completed list")
+      const expected = [...children].reverse().map(child => ({ ...child, status: "completed" }))
+      for (const output of [call.state.output, delivered]) {
+        expect(JSON.parse(output)).toMatchObject({ kind: "subagent_list", count: 2, subagents: expected })
+      }
+      const model = await Provider.getModel(target.providerID, target.modelID)
+      const delegate = await DelegateAgentTool.init()
+      for (const [index, child] of children.entries()) {
+        const ctx = makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
+        const receipt = await delegate.execute({ action: "wait", session_id: child.sessionID }, ctx)
+        expect(JSON.parse(receipt.output)).toEqual({
+          kind: "terminal_success", session_id: child.sessionID, final_message_id: child.finalMessageID, handoff: reviews[index],
+        })
+      }
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
+
 test("older live and settled children keep their exact status beyond the recent history window", async () => {
   await using project = await memoryDirectory()
   const directory = project.path

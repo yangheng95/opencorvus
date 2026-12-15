@@ -45,7 +45,7 @@ const DelegateAgentParameters = z
     action: z
       .enum(["spawn", "resume", "wait", "cancel", "discard", "apply", "list"])
       .optional()
-      .describe("Action (default 'spawn')"),
+      .describe("Default 'spawn'. Use 'list' for status and 'wait' for handoffs or error details."),
     instruction: z
       .string()
       .trim()
@@ -403,7 +403,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     const action = input.action ?? "spawn"
 
     if (action === "list") {
-      const runs = SubagentRuntime.listManagedRuns(parent.id)
+      const runs = SubagentRuntime.listManagedRuns(parent.id).map(({ handoff, error, ...summary }) => summary)
       return {
         title: `Subagents (${runs.length})`,
         metadata: { parentSessionID: parent.id, agent: ctx.agent, count: runs.length },

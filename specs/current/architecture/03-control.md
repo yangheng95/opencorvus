@@ -667,4 +667,5 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - 压缩控制按来源输入归属执行。来源在当前步骤仍待交付时保留控制，随输入可见后执行。无效来源的失败回执按控制编号通知同进程等待者，重开和跨进程读取同一失败详情。其他输入和控制的回调保持各自归属。
 - 委派列表优先显示所有运行项，最近的终态补足其余名额。运行项多于 32 个时仍全部可见。主循环按实际工具回执、唤醒与历史观察中的子会话编号核对状态，批量读取对应的历史项，压缩后另核对存活句柄。启动、列表和部分等待均可记录运行状态，最近列表的展示范围不决定中断提示。
 - 分叉保留历史证据。后台进程、持久终端和子代理的创建与终止仍归执行会话，主循环只用本会话的消息核对存活与中断。带 `copySources` 的回执、唤醒和更新通知均由源会话消费。
+- 模型工具 `delegate_agent(action="list")` 返回子会话身份、模型、状态和已有的最终回复编号等摘要信息。用 `wait` 按编号领取交接正文或错误详情。列表查询保留原先的后台通知和等待语义。
 - **声明式 `AgentProfileRegistry`**：将固定角色（`AgentRoleID`，含声明式 `routineCoreTools` -> `toolSet.routineCore`）、13 种 Worker 运行时模板（`RuntimeTemplateID`）与会话内委派子代理（`delegated-default` / `delegated-read-only`）收敛为单一深度冻结且经 Zod 校验的声明式档案（工具集、默认常驻工具集、默认开关、只读权限边界、工作树策略 `inherit | isolated-task-worktree | explicit` 与运行时契约），由 `capability/routine-tools.ts` 与 `delegate_agent` 等宿主直接消费。
