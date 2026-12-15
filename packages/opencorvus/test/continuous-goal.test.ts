@@ -44,6 +44,7 @@ import {
   continuousGoalPromptContext,
   continuousGoalSystem,
   inheritedContinuousGoal,
+  goalScopeCandidates,
   goalScopeSessionIDs,
   planGoalContinuation,
   requestGoalContinuation,
@@ -158,7 +159,7 @@ describe("durable continuous goal contracts", () => {
         expect(goalScopeSessionIDs(owner).sort()).toEqual(expected)
         const ledger = listConversationAgentSessionsForSessionTree({ projectID: root.projectID, sessionID: root.id })
         expect(ledger.map(row => row.sessionID).sort()).toEqual(expected)
-        expect(goalScopeSessionIDs(owner, { background: new Set([other.id, leaf.id]) })).toEqual([leaf.id])
+        expect(goalScopeCandidates(owner, new Set([other.id, leaf.id]))).toEqual([{ id: leaf.id, execution: 0, inbox: 0 }])
 
         const hold = SessionPromptOwner.acquire({ sessionID: leaf.id, projectID: leaf.projectID, directory: project.path })
         if (!hold.acquired) throw new Error("Could not acquire the grandchild")
@@ -175,7 +176,7 @@ describe("durable continuous goal contracts", () => {
             ...model, path: { cwd: project.path, root: project.path }, time: { created: Date.now() }, cost: 0,
             tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
           })
-          expect(goalScopeSessionIDs(owner, { background: new Set() })).toEqual([leaf.id])
+          expect(goalScopeCandidates(owner, new Set())).toEqual([{ id: leaf.id, execution: 1, inbox: 0 }])
           expect(await reconcileContinuousGoal(owner)).toBe("waiting")
           await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
           expect(goalContinuationFrontier(owner)).toBe("start")
@@ -184,7 +185,7 @@ describe("durable continuous goal contracts", () => {
         }
 
         SessionInbox.enqueue({ sessionID: leaf.id, parts: [{ type: "text", text: "Child follow-up" }] })
-        expect(goalScopeSessionIDs(owner, { background: new Set() })).toEqual([leaf.id])
+        expect(goalScopeCandidates(owner, new Set())).toEqual([{ id: leaf.id, execution: 0, inbox: 1 }])
         expect(await reconcileContinuousGoal(owner)).toBe("waiting")
         expect(SessionInbox.clear({ sessionID: leaf.id }).removedCount).toBe(1)
         expect(goalContinuationFrontier(owner)).toBe("start")
@@ -207,6 +208,12 @@ describe("durable continuous goal contracts", () => {
         const queued = SessionInbox.enqueue({ sessionID: child.id, parts: [{ type: "text", text: "User correction" }] })
         const claimed = SessionInbox.claim({ sessionID: child.id, ownerGeneration: lease.generation, target: "next_turn" })!
         expect(claimed.claim.items.map((item) => item.id)).toEqual([queued.item.id])
+        const sibling = await Session.create({ kind: "assistant", parentID: root.id })
+        for (const sessionID of [child.id, sibling.id]) {
+          SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "Withdrawn" }] }, { wakeup: false })
+          expect(SessionInbox.clear({ sessionID }).removedCount).toBe(1)
+        }
+        expect(SessionInbox.hasPending([sibling.id, child.id], { includeClaim: true })).toBe(true)
         expect(errorCode(() => Database.immediateTransaction(() => admitGoalContinuation(owner, goal, planned))))
           .toBe("revision_conflict")
         expect(await reconcileContinuousGoal(owner)).toBe("waiting")

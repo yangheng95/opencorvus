@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util"
-import { Database, and, asc, eq, inArray, or, sql, type SQL } from "@/storage/db"
+import { Database, and, asc, eq, inArray, sql, type SQL } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
@@ -110,33 +110,36 @@ export function missionGoalTaskRoots(owner: GoalOwner) {
   return listMissionTaskRoots({ projectID: owner.projectID, missionID: owner.missionID!, sessionID: owner.sessionID })
 }
 
-export function goalScopeSessionIDs(
-  owner: GoalOwner,
-  candidates?: { background: ReadonlySet<string> },
-): string[] {
+function goalSessionTree(owner: GoalOwner) {
   const roots = [owner.sessionID]
   if (owner.kind === "mission") {
     for (const task of missionGoalTaskRoots(owner)) {
       if (task.session_id) roots.push(task.session_id)
     }
   }
-  return Database.use((db) => {
-    // Filter after traversal: an idle ancestor can have an active or queued descendant.
-    const filter = candidates && or(
-      SessionPromptOwner.executionCandidate(db, sql`scope.id`),
-      sql`EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id)`,
-      candidates.background.size
-        ? sql`scope.id IN (SELECT value FROM json_each(${JSON.stringify([...candidates.background])}))`
-        : undefined,
-    )
-    const tree = projectSessionTreeSql(sql`
-      SELECT id, project_id FROM session WHERE project_id=${owner.projectID}
-        AND id IN (${sql.join(roots.map(id => sql`${id}`), sql`,`)})
-    `)
-    return db.all<{ id: string }>(sql`
-      ${tree} SELECT id FROM session_tree scope ${filter ? sql`WHERE ${filter}` : sql``}
-    `).map(row => row.id)
-  })
+  return projectSessionTreeSql(sql`
+    SELECT id, project_id FROM session WHERE project_id=${owner.projectID}
+      AND id IN (${sql.join(roots.map(id => sql`${id}`), sql`,`)})
+  `)
+}
+
+export function goalScopeSessionIDs(owner: GoalOwner) {
+  return Database.use((db) => db.all<{ id: string }>(sql`
+    ${goalSessionTree(owner)} SELECT id FROM session_tree
+  `).map(row => row.id))
+}
+
+// Filter after traversal. An idle ancestor can have an active or queued descendant.
+export function goalScopeCandidates(owner: GoalOwner, background: ReadonlySet<string>) {
+  return Database.use((db) => db.all<{ id: string; execution: number; inbox: number }>(sql`
+    ${goalSessionTree(owner)}
+    SELECT * FROM (
+      SELECT id, ${SessionPromptOwner.executionCandidate(db, sql`scope.id`)} AS execution,
+        EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id) AS inbox
+      FROM session_tree scope
+    ) WHERE execution OR inbox
+      ${background.size ? sql`OR id IN (SELECT value FROM json_each(${JSON.stringify([...background])}))` : sql``}
+  `))
 }
 
 function events(owner: GoalOwner): Event[] {

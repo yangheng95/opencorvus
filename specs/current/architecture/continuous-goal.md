@@ -144,8 +144,9 @@ executing input or an unfinished assistant step, or with inbox events.
 For Chat and Mission, this traversal also intersects the scope with the
 current session IDs of running processes and busy shell queues, including
 shells still starting. Each admission checks the current registrations.
-Only the existing live-owner check
-and queue reducer decide whether execution or queued input is pending. When a
+Only execution candidates need the live-owner check. Sessions with inbox events
+share a membership read, replayed separately in each session's sequence order
+by the same queue reducer used for a single session. When a
 Chat or Mission reply settles after the current Goal revision while an in-memory
 BackgroundProcessRegistry process is running or a PersistentShellRegistry worker
 is busy inside that same scope, new automatic turns yield to reactive

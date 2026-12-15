@@ -44,7 +44,7 @@ import {
   goalContinuationIdentity,
   readContinuousGoal,
   resolveGoalOwner,
-  goalScopeSessionIDs,
+  goalScopeCandidates,
   missionGoalTaskRoots,
   readGoalExecutionState,
   type GoalExecutionState,
@@ -153,12 +153,13 @@ function inspectGoalFrontier(owner: GoalOwner, goal?: ContinuousGoalView, option
     ...BackgroundProcessRegistry.runningSessionIDs(),
     ...PersistentShellRegistry.busySessionIDs(),
   ])
-  const scopeIDs = goalScopeSessionIDs(owner, { background })
+  const candidates = goalScopeCandidates(owner, background)
   // A queued input in one session must not hide an executing sibling during recovery.
-  if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id))) return { running: true }
+  if (candidates.some(({ id, execution }) => execution && SessionPromptOwner.activeExecution(id))) return { running: true }
   // A claimed input still belongs to the user while its message is being prepared.
-  if (scopeIDs.some((id) => SessionInbox.hasPending(id, { includeClaim: true }))) return { running: false }
-  const supervised = scopeIDs.some((id) => background.has(id))
+  const inboxes = candidates.filter(row => row.inbox).map(row => row.id)
+  if (SessionInbox.hasPending(inboxes, { includeClaim: true })) return { running: false }
+  const supervised = candidates.some(({ id }) => background.has(id))
   return { frontier: idleGoalFrontier(owner, goal, supervised, options?.now) }
 }
 

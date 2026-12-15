@@ -397,12 +397,12 @@ export namespace SessionInbox {
     }
   }
 
-  function readEvents(db: Database.TxOrDb, sessionID: string, filter?: SQL) {
+  function readEvents(db: Database.TxOrDb, sessionID: string | readonly string[], filter?: SQL) {
     const event = SessionInboxEventTable
     const item = SessionInboxItemTable
     return db
       .select({
-        seq: event.seq, kind: event.kind, payload: event.payload, time_created: event.time_created,
+        sessionID: event.session_id, seq: event.seq, kind: event.kind, payload: event.payload, time_created: event.time_created,
         enqueuedID: item.id,
       })
       .from(event)
@@ -411,8 +411,10 @@ export namespace SessionInbox {
         eq(item.session_id, event.session_id),
         eq(item.id, sql`json_extract(${event.payload}, '$.itemID')`),
       ))
-      .where(and(eq(event.session_id, sessionID), filter))
-      .orderBy(asc(event.seq))
+      .where(and(typeof sessionID === "string"
+        ? eq(event.session_id, sessionID)
+        : sql`${event.session_id} IN (SELECT value FROM json_each(${JSON.stringify(sessionID)}))`, filter))
+      .orderBy(asc(event.session_id), asc(event.seq))
       .all()
   }
 
@@ -548,21 +550,38 @@ export namespace SessionInbox {
 
   // Edits affect content and version, never lane or claim membership. Keep the
   // partial replay private so its revision cannot be used for writes or views.
+  function membershipEvents(db: Database.TxOrDb, sessions: string | readonly string[]) {
+    return readEvents(db, sessions, ne(SessionInboxEventTable.kind, "edited"))
+  }
+
   function membership(sessionID: string) {
     return Database.use((db) => {
-      const events = readEvents(db, sessionID, ne(SessionInboxEventTable.kind, "edited"))
-      const { nextTurn, nextStep, activeClaim } = readPositions(db, sessionID, events)
+      const { nextTurn, nextStep, activeClaim } = readPositions(db, sessionID, membershipEvents(db, sessionID))
       return { nextTurn, nextStep, activeClaim }
     })
   }
 
-  export function pendingCount(sessionID: string, options?: { includeClaim?: boolean }): number {
-    const { nextTurn, nextStep, activeClaim } = membership(sessionID)
+  function countPending(
+    { nextTurn, nextStep, activeClaim }: Pick<Queue, "nextTurn" | "nextStep" | "activeClaim">,
+    options?: { includeClaim?: boolean },
+  ) {
     return nextTurn.length + nextStep.length + (options?.includeClaim && activeClaim ? activeClaim.items.length : 0)
   }
 
-  export function hasPending(sessionID: string, options?: { includeClaim?: boolean }): boolean {
-    return pendingCount(sessionID, options) > 0
+  export function pendingCount(sessionID: string, options?: { includeClaim?: boolean }): number {
+    return countPending(membership(sessionID), options)
+  }
+
+  export function hasPending(sessionID: string | readonly string[], options?: { includeClaim?: boolean }): boolean {
+    if (typeof sessionID === "string") return pendingCount(sessionID, options) > 0
+    if (!sessionID.length) return false
+    return Database.use((db) => {
+      const events = membershipEvents(db, sessionID)
+      for (const [id, group] of Map.groupBy(events, row => row.sessionID)) {
+        if (countPending(readPositions(db, id, group), options) > 0) return true
+      }
+      return false
+    })
   }
 
   export function hasPendingNextStep(sessionID: string): boolean {
