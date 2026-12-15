@@ -136,7 +136,9 @@ the frontier, or `start` before the first input. Only resolved or terminally
 inapplicable inputs permit another continuation. A matching immutable disposition
 proves either state. The same snapshot evaluates all remaining inputs with the
 Task reducer, including failures and inputs still awaiting their disposition.
-Session ownership and usage include the entire scope. Continuation checks
+Session ownership and usage include the entire scope. Goal evaluation, agent
+activity and workload validation share a recursive lookup that checks the
+parent and project on each edge and visits overlapping roots once. Continuation checks
 traverse that same tree, then inspect sessions with a prompt owner holding an
 executing input or an unfinished assistant step, or with inbox events.
 Only the existing live-owner check

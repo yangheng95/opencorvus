@@ -6,6 +6,7 @@ import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
 import { persistedExecutionIdentity } from "@/agent/persisted-execution-identity"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { MessageTable, type SessionKind } from "@/session/session.sql"
+import { projectSessionTreeSql } from "@/session/tree-sql"
 import { Database, eq, sql } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
 
@@ -257,14 +258,9 @@ export function listConversationAgentSessionsForSessionTree(input: {
       workerDescriptorPayload: unknown
       messageCount: number
     }>(sql`
-      WITH RECURSIVE session_tree(id) AS (
-        SELECT id FROM session WHERE id = ${input.sessionID} AND project_id = ${input.projectID}
-        UNION ALL
-        SELECT s.id
-        FROM session s
-        JOIN session_tree st ON s.parent_id = st.id
-        WHERE s.project_id = ${input.projectID}
-      ),
+      ${projectSessionTreeSql(sql`
+        SELECT id, project_id FROM session WHERE id = ${input.sessionID} AND project_id = ${input.projectID}
+      `)},
       ranked_wtd AS (
         SELECT
           wtd.session_id,

@@ -7,6 +7,7 @@ import { MessageTable, SessionInboxEventTable, SessionTable } from "@/session/se
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { projectSessionTreeSql } from "@/session/tree-sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { sessionLineageIdentity, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
@@ -124,16 +125,13 @@ export function goalScopeSessionIDs(owner: GoalOwner, candidates?: "execution" |
         ? sql`EXISTS (SELECT 1 FROM ${SessionInboxEventTable} WHERE session_id = scope.id)`
         : undefined,
     )
+    const tree = projectSessionTreeSql(sql`
+      SELECT id, project_id FROM session WHERE project_id=${owner.projectID}
+        AND id IN (${sql.join(roots.map(id => sql`${id}`), sql`,`)})
+    `)
     return db.all<{ id: string }>(sql`
-    WITH RECURSIVE scope(id) AS (
-      SELECT id FROM session WHERE project_id=${owner.projectID} AND id IN (${sql.join(
-        roots.map((id) => sql`${id}`),
-        sql`,`,
-      )})
-      UNION
-      SELECT s.id FROM session s JOIN scope p ON s.parent_id=p.id WHERE s.project_id=${owner.projectID}
-    ) SELECT id FROM scope ${filter ? sql`WHERE ${filter}` : sql``}
-  `).map((row) => row.id)
+      ${tree} SELECT id FROM session_tree scope ${filter ? sql`WHERE ${filter}` : sql``}
+    `).map(row => row.id)
   })
 }
 

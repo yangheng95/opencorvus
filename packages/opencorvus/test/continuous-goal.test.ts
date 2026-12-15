@@ -28,6 +28,7 @@ import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-roo
 import { Identifier } from "@/id/id"
 import { SessionStatus } from "@/session/status"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
+import { listConversationAgentSessionsForSessionTree } from "@/orchestrator/task-event"
 import { UsageLedger } from "@/usage"
 import { ContinuousGoalError } from "@/continuous-goal/schema"
 import {
@@ -153,7 +154,10 @@ describe("durable continuous goal contracts", () => {
         const owner = goalOwnerForAgent(root.id)
         createContinuousGoal(owner, { requestID: "create", objective: "Continue after the child settles" }, "user")
         SessionInbox.enqueue({ sessionID: other.id, parts: [{ type: "text", text: "Independent input" }] })
-        expect(goalScopeSessionIDs(owner).sort()).toEqual([root.id, child.id, leaf.id].sort())
+        const expected = [root.id, child.id, leaf.id].sort()
+        expect(goalScopeSessionIDs(owner).sort()).toEqual(expected)
+        const ledger = listConversationAgentSessionsForSessionTree({ projectID: root.projectID, sessionID: root.id })
+        expect(ledger.map(row => row.sessionID).sort()).toEqual(expected)
 
         const hold = SessionPromptOwner.acquire({ sessionID: leaf.id, projectID: leaf.projectID, directory: project.path })
         if (!hold.acquired) throw new Error("Could not acquire the grandchild")
