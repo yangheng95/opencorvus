@@ -6,12 +6,64 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import type { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+function handleNotices(messages: Message.WithParts[]) {
+  return messages.flatMap(message => message.parts.flatMap(part => {
+    if (part.type !== "text") return []
+    const snapshot = SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata)
+    return snapshot ? [{ text: part.text, snapshot: JSON.parse(snapshot) }] : []
+  }))
+}
+
+test("a fork reads the source transcript and reports its own shell closure on reopen", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-shell-fork", modelID: "session-prompt-owner-model" }
+  const open = (id: string) => ({
+    id, name: "bash", arguments: { command: "echo ready", description: "Prepare the review shell", shell_id: id },
+  })
+  const calls = [open("original")]
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  const submit = (id: string, text: string) => SessionHarnessDriver.open(id).submit({
+    type: "user_turn", text, agent: "coding", model, wait: true,
+  })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    const sessionID = await Instance.provide({ directory, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+      const source = await Session.create({ kind: "assistant", title: "Source review" })
+      await submit(source.id, "Open the source shell")
+      const fork = await Session.fork({ sessionID: source.id, title: "Independent review" })
+      calls[provider.promptRequests().length] = open("review")
+      await submit(fork.id, "Open a shell for the independent review")
+      expect([source, fork].map(({ id }) => PersistentShellRegistry.list(id).map(shell => shell.shellID)))
+        .toEqual([["original"], ["review"]])
+      return fork.id
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      await submit(sessionID, "Which shell closed?")
+      const messages = await Session.messages({ sessionID })
+      expect(messages.flatMap(message => message.parts.flatMap(part =>
+        part.type === "tool" ? [[part.callID, message.info.copySources !== undefined]] : [],
+      ))).toEqual([["original", true], ["review", false]])
+      const notices = handleNotices(messages)
+      expect(notices.map(notice => notice.snapshot.lostShells)).toEqual([["review"]])
+      const last = provider.promptRequests().at(-1)!.body as { messages: { role: string; content: unknown }[] }
+      const latest = last.messages.findLast(message => message.role === "user")
+      expect(JSON.stringify(latest?.content)).toContain(JSON.stringify(notices[0]!.text).slice(1, -1))
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+})
 
 test("post-compaction shell delivery follows live and persisted observations across a project reopen", async () => {
   await using project = await memoryDirectory()
@@ -55,13 +107,7 @@ test("post-compaction shell delivery follows live and persisted observations acr
     await Instance.disposeAll()
     await Instance.provide({ directory: project.path, fn: async () => {
       requests.push(await submit(id, "Which sessions are still usable?"))
-      const updates = (await Session.messages({ sessionID: id })).flatMap(message =>
-        message.parts.flatMap(part => {
-          if (part.type !== "text") return []
-          const snapshot = SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata)
-          return snapshot ? [{ text: part.text, snapshot: JSON.parse(snapshot) }] : []
-        }),
-      )
+      const updates = handleNotices(await Session.messages({ sessionID: id }))
       expect(updates.map(update => update.snapshot)).toMatchObject([
         { lostProcesses: [], lostShells: [], unmentionedLiveShells: ["dev"] },
         { lostProcesses: [], lostShells: ["dev"], unmentionedLiveShells: [] },

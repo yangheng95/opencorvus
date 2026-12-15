@@ -786,8 +786,13 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       },
     ]
 
+    const inheritedID = Identifier.ascending("message")
+    const inherited = {
+      info: { ...messages[1].info, id: inheritedID, copySources: [] },
+      parts: [{ ...spawnPart("call_source", "ses_source_review", 1009), messageID: inheritedID }],
+    }
     const notice = SessionRuntimeContext.ephemeralHandlesUpdate({
-      messages,
+      messages: [messages[0], inherited, messages[1]],
       liveProcesses: [],
       liveShells: [],
       resolveSubagents: () => [

@@ -748,6 +748,8 @@ export namespace SessionRuntimeContext {
     let hasCompactionSummary = false
 
     for (const msg of input.messages) {
+      // Forks copy the transcript, while handles belong to the session that opened them.
+      if (msg.info.copySources !== undefined) continue
       if (msg.info.role === "assistant" && msg.info.summary === true) {
         hasCompactionSummary = true
       }
