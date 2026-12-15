@@ -408,6 +408,73 @@ async function withProcessInbox(directory: string, run: (sessionID: string, call
   })
 }
 
+test.each([false, true])("a slow startup preserves the live background lease (tty=%s)", async tty => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
+    const ctx = await context()
+    try {
+      const result = await (await BashTool.init()).execute({
+        command: command("running.cjs"), description: "Hand off the monitor after slow preparation",
+        background: true, tty, timeout: 10_000,
+      }, { ...ctx, extra: {
+        async toolExecutionDeadlineObserver() {
+          await Bun.sleep(2_400)
+          return { async [Symbol.asyncDispose]() {} }
+        },
+      } })
+      expect(result.metadata).toMatchObject({ background: true, exit: null, tty })
+      const job = BackgroundProcessRegistry.list(ctx.sessionID)
+      expect(job).toMatchObject([{ id: result.metadata.process_id, status: "running" }])
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(ctx.sessionID)
+    }
+  } })
+}, 60_000)
+
+test.each([false, true])("background readiness outlasts the tool idle window and hands off a live process (tty=%s)", async tty => {
+  await using project = await memoryDirectory()
+  await writeRunning(project.path)
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({
+        permission_mode: "full_access", snapshot: false, assistant: { activity: { session_tool_idle_ms: 1_000 } },
+      })
+      const ctx = await context()
+      const { sessionID } = ctx
+      calls.push({ id: "start", name: "bash", arguments: {
+        command: command("running.cjs"), description: "Keep the monitor running", background: true, tty,
+      } })
+      try {
+        await SessionHarnessDriver.open(sessionID).submit({
+          type: "user_turn", text: "Start the monitor in the background.", agent: "coding", model: processModel, wait: true,
+        })
+        const history = await Session.messages({ sessionID })
+        const start = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "start")
+        if (start?.type !== "tool" || start.state.status !== "completed") throw new Error("Expected a startup receipt")
+        const id = start.state.metadata.process_id
+        expect(start.state.metadata).toMatchObject({ background: true, tty, exit: null })
+        expect(BackgroundProcessRegistry.list(sessionID)).toMatchObject([{ id, status: "running" }])
+        const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(start.state.output)
+        const progress = Database.use(db => db.select().from(ToolPartProgressTable).all())
+          .find(row => row.request_part_id === start.id && row.metadata?.execution_deadline)
+        expect(progress?.metadata?.execution_deadline).toMatchObject({
+          deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
+        })
+        const tool = await ProcessTool.init()
+        const page = await tool.execute({ action: "output", process_id: id, wait_ms: 10_000 }, ctx)
+        expect(page.output).toContain("BACKGROUND_READY")
+        const stopped = await tool.execute({ action: "stop", process_id: id }, ctx)
+        expect(stopped.metadata.snapshot).toMatchObject({ id, status: "stopped" })
+      } finally {
+        await BackgroundProcessRegistry.disposeSession(sessionID)
+      }
+    } })
+  })
+}, 120_000)
+
 test.each([false, true])("the process inbox receives the actual background handoff across the readiness boundary (tty=%s)", async tty => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {

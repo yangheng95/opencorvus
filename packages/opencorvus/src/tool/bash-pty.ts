@@ -6,13 +6,13 @@ import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
-import { BASH_BACKGROUND_READINESS_MAX_MS, DEFAULT_BASH_BACKGROUND_LEASE_MS } from "@/shell/timeout"
+import { DEFAULT_BASH_BACKGROUND_LEASE_MS, waitForBackgroundReadiness } from "@/shell/timeout"
 import { ProcessOutput } from "@/shell/process-output"
 import type { Tool } from "./tool"
 import type { ToolExecutionDeadline } from "./execution-deadline"
 
 export interface ExecuteBashPtyInput {
-  executionDeadline?: ToolExecutionDeadline
+  deadline: ToolExecutionDeadline
   ctx: Tool.Context
   shell: string
   cwd: string
@@ -22,7 +22,7 @@ export interface ExecuteBashPtyInput {
   timeout: number
   background?: boolean
   leaseTimeout?: number
-  yieldTimeMs?: number
+  handoffMs?: number
   cols?: number
   rows?: number
   childEnv: NodeJS.ProcessEnv
@@ -51,6 +51,7 @@ function envRecordFromProcessEnv(env: NodeJS.ProcessEnv): Record<string, string>
 export async function executeBashPty(input: ExecuteBashPtyInput) {
   const {
     ctx,
+    deadline,
     shell,
     cwd,
     command,
@@ -59,14 +60,13 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     timeout,
     background,
     leaseTimeout,
-    yieldTimeMs,
+    handoffMs,
     cols,
     rows,
     childEnv,
     closeSandboxNetwork,
   } = input
 
-  const canYieldToBackground = !background && yieldTimeMs !== undefined
   const liveOutput = new ShellOutputAccumulator()
   ctx.metadata({ metadata: liveOutput.metadata(description) })
   const outputObserver =
@@ -75,7 +75,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       : undefined
 
   let ptyBackgroundHandle: ReturnType<typeof BackgroundProcessRegistry.register> | undefined
-  const processOutput = background || canYieldToBackground || outputObserver ? new ProcessOutput() : undefined
+  const processOutput = handoffMs !== undefined || outputObserver ? new ProcessOutput() : undefined
   let handedOffToBackground = false
   let ptyExited = false
   let ptyExitCode: number | null = null
@@ -192,30 +192,12 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
   if (background) {
     const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
     const { registration, backgroundLease } = attachPtyToBackgroundRegistry(bgID)
-    const onAbort = () => {
-      if (!ptyExited) termination ??= "cancelled"
-      void registration.stop("abort")
-    }
-    if (ctx.abort.aborted) {
-      if (!ptyExited) termination ??= "cancelled"
+    await waitForBackgroundReadiness(ptyExitedPromise, handoffMs!, deadline.signal)
+    if (ctx.abort.aborted && !ptyExited) {
+      termination ??= "cancelled"
       await registration.stop("abort")
     }
-    ctx.abort.addEventListener("abort", onAbort, { once: true })
-    const readinessMs = Math.min(timeout, BASH_BACKGROUND_READINESS_MAX_MS)
-    try {
-      await Promise.race([
-        ptyExitedPromise.then(() => undefined),
-        new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, readinessMs)
-          timer.unref?.()
-        }),
-      ])
-      if (ptyExited || termination) {
-        await disposePty()
-      }
-    } finally {
-      ctx.abort.removeEventListener("abort", onAbort)
-    }
+    if (ptyExited || termination) await disposePty()
     if (ptyExited) liveOutput.end()
     const capturedResult = liveOutput.result
     const capturedBytes = liveOutput.outputBytes
@@ -260,40 +242,10 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     }
   }
 
-  if (canYieldToBackground) {
-    const yieldMs = yieldTimeMs!
-    const yieldDeadline = input.executionDeadline!
-    let onAbort: (() => void) | undefined
-    let yielded = false
-    try {
-      onAbort = () => {
-        if (!ptyExited) termination ??= yieldDeadline.signal.reason === yieldDeadline.timeoutReason ? "timeout" : "cancelled"
-        void disposePty()
-      }
-      yieldDeadline.signal.addEventListener("abort", onAbort, { once: true })
-      if (yieldDeadline.signal.aborted) onAbort()
-
-      let yieldTimer: ReturnType<typeof setTimeout> | undefined
-      const outcome = await Promise.race([
-        ptyExitedPromise.then((code) => ({ kind: "exited" as const, code })),
-        new Promise<{ kind: "yield" }>((resolve) => {
-          yieldTimer = setTimeout(() => resolve({ kind: "yield" }), yieldMs)
-          yieldTimer.unref?.()
-        }),
-      ]).finally(() => {
-        if (yieldTimer) clearTimeout(yieldTimer)
-      })
-
-      if (outcome.kind === "yield" && !yieldDeadline.signal.aborted && !ptyExited) {
-        yielded = true
-      } else {
-        await disposePty()
-      }
-    } finally {
-      if (onAbort) yieldDeadline.signal.removeEventListener("abort", onAbort)
-    }
-
-    if (yielded) {
+  if (handoffMs !== undefined) {
+    const yieldMs = handoffMs
+    await waitForBackgroundReadiness(ptyExitedPromise, yieldMs, deadline.signal)
+    if (!ptyExited && !ctx.abort.aborted) {
       const bgID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
       handedOffToBackground = true
       const { backgroundLease } = attachPtyToBackgroundRegistry(bgID)
@@ -328,9 +280,10 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       }
     }
 
+    if (!ptyExited) termination = "cancelled"
+    await disposePty()
     liveOutput.end()
     const metaLines: string[] = ["tty: true (xterm-256color)"]
-    if (termination === "timeout") metaLines.push("Command deadline expired before background handoff")
     if (termination === "cancelled") metaLines.push("User aborted the command")
     const formatted = shellResultOutput(liveOutput.result, ptyExitCode, metaLines)
     return {
@@ -354,19 +307,18 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     }
   }
 
-  const fgDeadline = input.executionDeadline!
   let fgAbortHandler: (() => void) | undefined
   try {
     fgAbortHandler = () => {
-      if (!ptyExited) termination ??= fgDeadline.signal.reason === fgDeadline.timeoutReason ? "timeout" : "cancelled"
+      if (!ptyExited) termination ??= deadline.signal.reason === deadline.timeoutReason ? "timeout" : "cancelled"
       void disposePty()
       resolvePtyExited(ptyExitCode)
     }
-    fgDeadline.signal.addEventListener("abort", fgAbortHandler, { once: true })
-    if (fgDeadline.signal.aborted) fgAbortHandler()
+    deadline.signal.addEventListener("abort", fgAbortHandler, { once: true })
+    if (deadline.signal.aborted) fgAbortHandler()
     await ptyExitedPromise
   } finally {
-    if (fgAbortHandler) fgDeadline.signal.removeEventListener("abort", fgAbortHandler)
+    if (fgAbortHandler) deadline.signal.removeEventListener("abort", fgAbortHandler)
     await disposePty()
   }
   liveOutput.end()

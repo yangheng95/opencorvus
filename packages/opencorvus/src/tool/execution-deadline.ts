@@ -8,7 +8,7 @@ export interface ToolExecutionDeadline extends Disposable {
 
 const armed = new WeakSet<object>()
 
-export function assertToolExecutionDurations(timeoutMs: number, settlementMs: number): void {
+function assertToolExecutionDurations(timeoutMs: number, settlementMs: number): void {
   if (
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs <= 0 ||
