@@ -190,22 +190,21 @@ describe("Session fork commits the target and its transcript in one transaction"
         await Database.awaitEffectIdle(5_000)
         const forked = await Session.messages({ sessionID: fork.id })
         const childForks = await Session.forks(source.id)
+        const forkOutboxEvents = Database.use((db) => db.select().from(BusPublicationOutboxTable).all())
+          .slice(before.outbox.length)
+          .map((row) => row.event_type)
         expect({
           forkParentID: fork.parentID,
           childIDs: childForks.map((row) => row.id),
           forkedRoles: forked.map((message) => message.info.role),
           forkedTexts: forked.map((message) => (message.parts[0] as { text?: string })?.text),
-          forkCreatedPublicationCount: Database.use((db) => db.select().from(BusPublicationOutboxTable).all()).filter(
-            (row) =>
-              row.event_type === Session.Event.Created.type &&
-              (row.properties as { info?: { id?: string } }).info?.id === fork.id,
-          ).length,
+          forkOutboxEvents,
         }).toEqual({
           forkParentID: undefined,
           childIDs: [fork.id],
           forkedRoles: ["user", "assistant"],
           forkedTexts: ["source input", "source reply"],
-          forkCreatedPublicationCount: 1,
+          forkOutboxEvents: [Session.Event.Created.type, Session.Event.Updated.type],
         })
       },
     })

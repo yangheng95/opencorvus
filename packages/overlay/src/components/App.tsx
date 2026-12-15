@@ -912,6 +912,7 @@ export function App(props: AppProps) {
                                       variant="ghost"
                                       size="icon"
                                       tone="neutral"
+                                      disabled={!(activeSessionID() || rootTaskSessionID())}
                                       onClick={() => props.onOpenRightDockPanel("side-chat")}
                                       aria-label={t("side_chat.title")}
                                       title={t("side_chat.title")}

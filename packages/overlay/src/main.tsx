@@ -110,6 +110,7 @@ import {
   activeSessionID,
   clearBoard,
   rootTaskSessionID,
+  selectedConversationDirectory,
   setBoardStore,
   setSelectedSource,
   type BoardSource,
@@ -568,7 +569,7 @@ const [sideChatRequest, setSideChatRequest] = createSignal<SideChatRequest>()
 function sideChatSource() {
   const source = boardStore.selectedSource
   const sessionID = source?.kind === "session" ? source.id : rootTaskSessionID()
-  const directory = activeDirectory().trim()
+  const directory = (selectedConversationDirectory() || activeDirectory()).trim()
   return sessionID && directory ? { sessionID, directory, authority: captureApiAuthority() } : undefined
 }
 
@@ -738,7 +739,7 @@ function showRightDockForExplicitAction(): void {
 }
 
 function openRightDockPanel(panel: RightDockPanel, onReveal?: CenterWorkbenchReveal): void {
-  if (panel === "side-chat") {
+  if (panel === "side-chat" && sideChatSource()) {
     requestSideChat()
     return
   }

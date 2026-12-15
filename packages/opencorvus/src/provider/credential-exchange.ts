@@ -1,21 +1,17 @@
 import crypto from "node:crypto"
 import { setTimeout as delay } from "node:timers/promises"
-import z from "zod"
-import { NamedError } from "@opencorvus-ai/util/error"
 import { Auth } from "@/auth"
+import {
+  ProviderCredentialExchangeFailedError,
+  ProviderCredentialExchangeReplacedError,
+} from "@/provider/auth-required-error"
 import { ProviderOAuthFlowStore } from "@/provider/oauth-flow-store"
 
 /** One owner for every remote Provider credential exchange and local commit. */
 export namespace ProviderCredentialExchange {
-  export const FailedError = NamedError.create(
-    "ProviderCredentialExchangeFailedError",
-    z.object({ providerID: z.string(), flowID: z.string() }),
-  )
+  export const FailedError = ProviderCredentialExchangeFailedError
 
-  export const ReplacedError = NamedError.create(
-    "ProviderCredentialExchangeReplacedError",
-    z.object({ providerID: z.string(), flowID: z.string() }),
-  )
+  export const ReplacedError = ProviderCredentialExchangeReplacedError
 
   export const TestHooks = {
     beforeAuthorizationBegin: undefined as ((input: { flowID: string; ownerID: string }) => Promise<void>) | undefined,

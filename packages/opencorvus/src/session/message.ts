@@ -19,7 +19,13 @@ import { RangeSchema } from "./range"
 import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/errors"
 import { fn } from "@/util/fn"
 import { ProviderError } from "@/provider/error"
-import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
+import {
+  ProviderAuthOAuthExchangeActiveError,
+  ProviderAuthOAuthExchangeUncertainError,
+  ProviderAuthRequiredError,
+  ProviderCredentialExchangeFailedError,
+  ProviderCredentialExchangeReplacedError,
+} from "@/provider/auth-required-error"
 import { safeStringify } from "@/util/log-safety"
 import { transportErrorFacts } from "@/util/stream-activity"
 import type { Provider } from "@/provider/provider"
@@ -1923,6 +1929,38 @@ export namespace Message {
           {
             providerID: e.data.providerID,
             message: e.data.message,
+          },
+          { cause: e },
+        ).toObject()
+      case ProviderAuthOAuthExchangeUncertainError.isInstance(e):
+        return new Message.AuthError(
+          {
+            providerID: e.data.providerID,
+            message: `Provider "${e.data.providerID}" OAuth credential refresh became uncertain (flow ${e.data.flowID}); reconnect the provider before retrying.`,
+          },
+          { cause: e },
+        ).toObject()
+      case ProviderCredentialExchangeFailedError.isInstance(e):
+        return new Message.AuthError(
+          {
+            providerID: e.data.providerID,
+            message: `Provider "${e.data.providerID}" OAuth credential exchange failed (flow ${e.data.flowID}); reconnect the provider before retrying.`,
+          },
+          { cause: e },
+        ).toObject()
+      case ProviderCredentialExchangeReplacedError.isInstance(e):
+        return new Message.AuthError(
+          {
+            providerID: e.data.providerID,
+            message: `Provider "${e.data.providerID}" OAuth credential changed during exchange (flow ${e.data.flowID}); retry or reconnect the provider.`,
+          },
+          { cause: e },
+        ).toObject()
+      case ProviderAuthOAuthExchangeActiveError.isInstance(e):
+        return new Message.AuthError(
+          {
+            providerID: e.data.providerID,
+            message: `Provider "${e.data.providerID}" OAuth credential exchange is currently active (flow ${e.data.flowID}).`,
           },
           { cause: e },
         ).toObject()

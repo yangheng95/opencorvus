@@ -550,11 +550,30 @@ export namespace Session {
       }
 
       const snapshot = Database.transaction((db) => {
-        const { messages, tools } = MessageStore.forkSnapshot(db, input.sessionID)
+        const orchestratorChildRow =
+          side && original.kind === "root"
+            ? db
+                .select()
+                .from(SessionTable)
+                .where(
+                  and(
+                    eq(SessionTable.parent_id, original.id),
+                    eq(SessionTable.project_id, original.projectID),
+                    eq(SessionTable.kind, "orchestrator"),
+                    sessionNotDeletedSql(SessionTable.id),
+                  ),
+                )
+                .orderBy(asc(SessionTable.time_created), asc(SessionTable.id))
+                .all()
+                .at(-1)
+            : undefined
+        const transcriptSession = orchestratorChildRow ? fromRow(orchestratorChildRow) : original
+        const { messages, tools } = MessageStore.forkSnapshot(db, transcriptSession.id)
         return {
-          messages: SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, messages),
+          transcriptSession,
+          messages: SessionObservationMicroCompactor.projectLatchedReceipts(transcriptSession.id, messages),
           tools,
-          inheritFileObservations: FileTime.prepareFork(original),
+          inheritFileObservations: FileTime.prepareFork(transcriptSession),
         }
       })
       let msgs = snapshot.messages
@@ -749,7 +768,20 @@ export namespace Session {
           } as Message.Info
           if (clonedInfo.role === "user") {
             delete clonedInfo.pendingDelivery
+            if (clonedInfo.extra) {
+              const {
+                task_root_message: _taskRootMessage,
+                orchestrator_control_ingress: _orchestratorControlIngress,
+                ...restExtra
+              } = clonedInfo.extra
+              if (Object.keys(restExtra).length > 0) {
+                clonedInfo.extra = restExtra
+              } else {
+                delete clonedInfo.extra
+              }
+            }
           } else if (clonedInfo.role === "assistant") {
+            delete clonedInfo.activationID
             clonedInfo = AssistantDiagnostics.rebind(clonedInfo, AssistantDiagnostics.identity(clonedInfo))
           }
           const clonedParts = msg.parts.map((part) => {
@@ -824,6 +856,9 @@ export namespace Session {
         const forkedSession = Database.immediateTransaction((db) => {
           assertCopyOwnership()
           assertSessionDeletionAdmissionInTransaction(db, original.id)
+          if (snapshot.transcriptSession.id !== original.id) {
+            assertSessionDeletionAdmissionInTransaction(db, snapshot.transcriptSession.id)
+          }
           if (!side && input.title === undefined) {
             prepared.title = nextForkedTitleInProject(db, original.projectID, original.title)
           }
@@ -879,10 +914,11 @@ export namespace Session {
 
           // Retain each copied window. A later fork may rewind across any of
           // these checkpoints, even when its immediate parent used the last one.
+          const transcriptSessionID = snapshot.transcriptSession.id
           const sourceEvents = db.select({
             kind: SessionEventTable.kind, ref_id: SessionEventTable.ref_id, payload: SessionEventTable.payload,
           }).from(SessionEventTable).where(and(
-            eq(SessionEventTable.session_id, original.id),
+            eq(SessionEventTable.session_id, transcriptSessionID),
             or(
               eq(SessionEventTable.kind, "compaction_checkpoint"),
               and(eq(SessionEventTable.kind, "session_control"), inArray(
@@ -907,7 +943,7 @@ export namespace Session {
             else windows.set(key, [event])
           }
 
-          const sameDirectory = Project.samePath(session.directory, original.directory)
+          const sameDirectory = Project.samePath(session.directory, snapshot.transcriptSession.directory)
           const inheritWindow = (key: string) => {
             const copied = new Set<string>()
             const receipts = new Map<string, ToolContextPruning.Receipt>()
@@ -928,15 +964,17 @@ export namespace Session {
               append(event.ref_id, event.payload)
               copied.add(event.ref_id)
             }
-            if (receipts.size) append(`fork-micro-compaction:${original.id}`, {
+            if (receipts.size) append(`fork-micro-compaction:${transcriptSessionID}`, {
               control_kind: ToolContextPruning.CONTROL_KIND,
-              inherited_from_session_id: original.id,
+              inherited_from_session_id: transcriptSessionID,
               newly_masked_count: receipts.size, total_masked_count: receipts.size,
               receipts: Object.fromEntries(receipts),
             })
           }
 
           // Finish copied inputs before any assistant reference freezes them.
+          // Cloned historical bundles commit atomically with the new Session row
+          // (`Session.Event.Created`); do not emit per-message/per-part outbox storms.
           let window = session.id
           for (const role of ["user", "assistant"] as const) {
             for (const clone of clones) {
@@ -946,12 +984,12 @@ export namespace Session {
                 inheritWindow(window)
                 window = checkpoint.id
               }
-              persistMessageBundleRows(clone, undefined, undefined, undefined, { copiedTools })
+              writeMessageContent(db, clone, { publish: false, copiedTools })
             }
           }
           inheritWindow(window)
           copyMessageInteractiveArtifactsInTransaction(db, {
-            projectID: Instance.project.id, sourceSessionID: original.id,
+            projectID: Instance.project.id, sourceSessionID: transcriptSessionID,
             sessionID: session.id, messages: artifactCopies,
           })
 

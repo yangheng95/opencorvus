@@ -4,10 +4,11 @@ import path from "node:path"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { MessageTable, PartTable } from "@/session/session.sql"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { SessionDeletionCleanupTestHooks } from "@/session/deletion-cleanup"
 import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
@@ -342,6 +343,7 @@ test("copies the completed reply's exact accepted steering batch", async () => {
     directory: project.path,
     fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Accepted steering closure" })
+      const base = Date.now()
       const first = await Session.updateMessage({
         id: Identifier.ascending("message"),
         sessionID: session.id,
@@ -349,7 +351,7 @@ test("copies the completed reply's exact accepted steering batch", async () => {
         author: "user",
         agent: "chat",
         model: { providerID: "local", modelID: "closure" },
-        time: { created: Date.now() },
+        time: { created: base },
       })
       await Session.updatePart({
         id: Identifier.ascending("part"),
@@ -358,25 +360,13 @@ test("copies the completed reply's exact accepted steering batch", async () => {
         type: "text",
         text: "Initial input",
       })
-      const reply = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        sessionID: session.id,
-        parentID: first.id,
-        role: "assistant",
-        author: "chat",
-        agent: "chat",
-        modelID: "closure",
-        providerID: "local",
-        time: { created: Date.now() },
-        path: { cwd: project.path, root: project.path },
-        cost: 0,
-        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-      })
+      const replyID = Identifier.ascending("message")
+      const replyCreated = first.time.created + 10
       const { orderKey: _orderKey, ...firstInput } = first
       const steering = await Session.updateMessage({
         ...firstInput,
         id: Identifier.ascending("message"),
-        time: { created: Date.now() },
+        time: { created: replyCreated + 10 },
       })
       await Session.updatePart({
         id: Identifier.ascending("part"),
@@ -385,19 +375,40 @@ test("copies the completed reply's exact accepted steering batch", async () => {
         type: "text",
         text: "Current authoritative correction",
       })
-      await Session.updatePart({
-        id: Identifier.ascending("part"),
+      // Historical pre-7f29373a8 rows can carry an assistant created before a
+      // steering input that its completed batch accepted; live `updateMessage`
+      // now forbids mutating `acceptedInputMessageIDs` after creation.
+      const reply: Message.Assistant = {
+        id: replyID,
         sessionID: session.id,
-        messageID: reply.id,
-        type: "text",
-        text: "Completed using both inputs",
-      })
-      await Session.updateMessage({
-        ...reply,
         parentID: steering.id,
         acceptedInputMessageIDs: [first.id, steering.id],
+        role: "assistant",
+        author: "chat",
+        agent: "chat",
+        modelID: "closure",
+        providerID: "local",
         finish: "stop",
-        time: { ...reply.time, completed: Date.now() },
+        time: { created: replyCreated, completed: steering.time.created + 10 },
+        path: { cwd: project.path, root: project.path },
+        cost: 0,
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      }
+      Database.immediateTransaction((db) => {
+        const { id, sessionID, time, finish: _finish, ...incompleteData } = reply
+        const { id: _completedID, sessionID: _completedSessionID, ...completedData } = reply
+        db.insert(MessageTable)
+          .values({ id, session_id: sessionID, time_created: replyCreated, data: { ...incompleteData, time: { created: time.created } } })
+          .run()
+        db.insert(PartTable)
+          .values({
+            id: Identifier.ascending("part"),
+            message_id: id,
+            time_created: replyCreated,
+            data: { type: "text", text: "Completed using both inputs" },
+          })
+          .run()
+        db.update(MessageTable).set({ data: completedData }).where(eq(MessageTable.id, id)).run()
       })
       const side = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
       Database.close()

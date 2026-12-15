@@ -22,9 +22,9 @@ describe("NamedError", () => {
 
   test("Error.message includes data.message when schema has a message field", () => {
     const err = new SampleError({ message: "head missing" })
-    expect(err.message).toContain("SampleError")
-    expect(err.message).toContain("head missing")
-    expect(String(err)).toContain("head missing")
+    expect(err.message).toBe("SampleError: head missing")
+    expect(err.toString()).toBe("SampleError: head missing")
+    expect(String(err)).toBe("SampleError: head missing")
   })
 
   test("Error.message serializes full payload when there is no message field", () => {

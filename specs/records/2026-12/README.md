@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [第二轮核心新特性与 Web UI 深度压测除错及 `meridian-quant` 全链路续跑方案](2026-12-16-round2-feature-ui-stress-and-meridian-redo.md)
+
 - [Harness 文件观察与结果交付](2026-12-15-harness-read-delivery.md)
 
 - [Harness 观察结果与指令交付复核](2026-12-15-harness-observation-and-context.md)

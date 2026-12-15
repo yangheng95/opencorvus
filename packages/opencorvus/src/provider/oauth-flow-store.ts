@@ -4,8 +4,13 @@ import z from "zod"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { withSharedJsonFactLock } from "@/util/process-lock"
-import { NamedError } from "@opencorvus-ai/util/error"
 import { Auth } from "@/auth"
+import {
+  ProviderAuthOAuthExchangeActiveError,
+  ProviderAuthOAuthExchangeUncertainError,
+  ProviderOAuthFlowID,
+  ProviderOAuthFlowScope,
+} from "@/provider/auth-required-error"
 
 /**
  * Durable Provider OAuth flow occurrences.
@@ -26,8 +31,8 @@ import { Auth } from "@/auth"
  * rather than a generic "nothing pending".
  */
 export namespace ProviderOAuthFlowStore {
-  export const FlowID = z.string().trim().min(1)
-  export const FlowScope = z.enum(["project", "global", "runtime"])
+  export const FlowID = ProviderOAuthFlowID
+  export const FlowScope = ProviderOAuthFlowScope
   export type FlowScope = z.infer<typeof FlowScope>
   export const FlowState = z.enum([
     "pending",
@@ -633,23 +638,9 @@ export namespace ProviderOAuthFlowStore {
     })
   }
 
-  export const ExchangeActiveError = NamedError.create(
-    "ProviderAuthOAuthExchangeActiveError",
-    z.object({
-      providerID: z.string(),
-      scope: FlowScope,
-      flowID: FlowID,
-      leaseExpiresAt: z.number(),
-    }),
-  )
+  export const ExchangeActiveError = ProviderAuthOAuthExchangeActiveError
 
-  export const ExchangeUncertainError = NamedError.create(
-    "ProviderAuthOAuthExchangeUncertainError",
-    z.object({
-      providerID: z.string(),
-      flowID: FlowID,
-    }),
-  )
+  export const ExchangeUncertainError = ProviderAuthOAuthExchangeUncertainError
 
   export namespace TestHooks {
     /** Expire the absolute deadline while preserving a live process lease. */

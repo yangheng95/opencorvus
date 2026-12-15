@@ -11,8 +11,15 @@ import { Server } from "../../src/server/server"
 import { SideChatIdentity, sideChatInstructions } from "../../src/chat/side-chat-identity"
 import { EffectiveConfig } from "../../src/config/effective"
 import { ensureMissionSession } from "../../src/mission/session"
+import { EngineTaskTable } from "../../src/engine/engine.sql"
+import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "../../src/engine/task-root-fact-store"
+import { requireTask } from "../../src/engine/store"
+import { currentRuntimeOccurrenceID } from "../../src/runtime/process-occurrence"
+import { deliverTaskRootMessageToOrchestratorSession } from "../../src/task-api/task-root-message"
 import { LLM } from "../../src/session/llm"
+import { Database } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { persistNaturalTaskReply } from "../fixture/task-root-reply"
 
 afterEach(async () => {
   Server.resetProjectRoutesAppForTest()
@@ -383,6 +390,158 @@ describe("source-scoped side conversations", () => {
         })
         expect(response.status).toBe(404)
         expect(await response.json()).toMatchObject({ name: "NotFoundError" })
+      },
+    })
+  }, 60_000)
+
+  test("Task root and settled Orchestrator sessions create independent side chats from delivered Task transcripts", async () => {
+    await using project = await memoryProject("side-chat-task-orchestrator")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const taskID = Identifier.ascending("task")
+        const root = await Session.create({ kind: "root", title: "Camera-Ready Task" })
+        await Session.mergeMetadata({ sessionID: root.id, patch: { configOverlay: { model: "test/task-side-chat" } } })
+        const orchestrator = await Session.create({
+          kind: "orchestrator",
+          parentID: root.id,
+          title: "Agent: Camera-Ready Task",
+        })
+        const now = Date.now()
+        const operatorMessageID = Identifier.ascending("message")
+        const operatorText = "Operator follow-up on Task"
+        Database.immediateTransaction((db) => {
+          db.insert(EngineTaskTable)
+            .values({
+              id: taskID,
+              project_id: Instance.project.id,
+              session_id: root.id,
+              source: "test",
+              product_pillar: "code",
+              title: root.title,
+              request: operatorText,
+              time_created: now,
+            })
+            .run()
+        })
+        await Session.persistMessage({
+          info: {
+            id: operatorMessageID,
+            sessionID: root.id,
+            role: "user",
+            author: "user",
+            agent: "orchestrator",
+            model: { providerID: "test", modelID: "task-side-chat" },
+            time: { created: now + 1 },
+            extra: {
+              user_input_provenance: { surface: "task.message", literalText: operatorText },
+              task_root_message: {
+                protocol: "task-root-message",
+                taskID,
+                kind: "operator",
+                operatorRequest: {
+                  version: 1,
+                  requestID: "req_task_side_chat_operator",
+                  fingerprint: "a".repeat(64),
+                },
+              },
+            },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: root.id,
+              messageID: operatorMessageID,
+              type: "text",
+              text: operatorText,
+            },
+          ],
+        })
+        const ingress = Database.immediateTransaction((db) =>
+          acceptTaskRootIngressInTransaction(db, {
+            taskID,
+            executionEpoch: 1,
+            source: "message",
+            sourceID: operatorMessageID,
+            semanticTurnLimit: 3,
+            activationLimit: 4,
+            now: Date.now(),
+          }),
+        )
+        await deliverTaskRootMessageToOrchestratorSession({
+          task: requireTask(taskID),
+          messageID: operatorMessageID,
+          orchestratorSessionID: orchestrator.id,
+        })
+        const lease = acquireTaskRootIngressLease({
+          ingressID: ingress.id,
+          ownerOccurrenceID: currentRuntimeOccurrenceID(),
+          leaseMilliseconds: 30_000,
+          now: Date.now(),
+          assertControlOwnerInTransaction: () => undefined,
+        })
+        if (!lease.acquired) throw new Error(`Expected acquired Task-root lease, got ${lease.projection.state}`)
+        await persistNaturalTaskReply({
+          projectPath: project.path,
+          orchestratorSessionID: orchestrator.id,
+          taskID,
+          wakeID: ingress.id,
+          activationID: lease.activationID,
+          predecessorID: ingress.id,
+        })
+
+        const headers = { "x-opencorvus-directory": project.path }
+        const fromRootRes = await Server.App().request(`/session/${root.id}/side-chat`, { method: "POST", headers })
+        expect(fromRootRes.status).toBe(200)
+        const fromRoot = (await fromRootRes.json()) as Session.Info
+
+        const fromOrchRes = await Server.App().request(`/session/${orchestrator.id}/side-chat`, {
+          method: "POST",
+          headers,
+        })
+        expect(fromOrchRes.status).toBe(200)
+        const fromOrch = (await fromOrchRes.json()) as Session.Info
+
+        const rootListRes = await Server.App().request(`/session/${root.id}/side-chat`, { headers })
+        expect(rootListRes.status).toBe(200)
+        expect(((await rootListRes.json()) as Session.Info[]).map((item) => item.id)).toEqual([fromRoot.id])
+
+        const rootSideMessages = await Session.messages({ sessionID: fromRoot.id })
+        const orchSideMessages = await Session.messages({ sessionID: fromOrch.id })
+        expect({
+          rootSideKind: fromRoot.kind,
+          rootSideSource: SideChatIdentity.parse(fromRoot.metadata?.sideChat).sourceSessionID,
+          rootSideOverlay: await EffectiveConfig.overlay({ sessionID: fromRoot.id }),
+          rootSideRoles: rootSideMessages.map((m) => m.info.role),
+          rootSideTexts: rootSideMessages.map((m) =>
+            m.parts.map((p) => (p.type === "text" ? p.text : "")).join(""),
+          ),
+          rootSideOperatorProvenance:
+            rootSideMessages[0]?.info.role === "user" ? rootSideMessages[0].info.extra : undefined,
+          rootSideControlExtra:
+            rootSideMessages[1]?.info.role === "user" ? rootSideMessages[1].info.extra : undefined,
+          rootSideAssistantActivation:
+            rootSideMessages[2]?.info.role === "assistant" ? rootSideMessages[2].info.activationID : undefined,
+          orchSideSource: SideChatIdentity.parse(fromOrch.metadata?.sideChat).sourceSessionID,
+          orchSideCount: orchSideMessages.length,
+        }).toEqual({
+          rootSideKind: "assistant",
+          rootSideSource: root.id,
+          rootSideOverlay: { model: "test/task-side-chat" },
+          rootSideRoles: ["user", "user", "assistant"],
+          rootSideTexts: [
+            operatorText,
+            expect.stringContaining(ingress.id),
+            "The requested Task check is complete.",
+          ],
+          rootSideOperatorProvenance: {
+            user_input_provenance: { surface: "task.message", literalText: operatorText },
+          },
+          rootSideControlExtra: undefined,
+          rootSideAssistantActivation: undefined,
+          orchSideSource: orchestrator.id,
+          orchSideCount: 3,
+        })
       },
     })
   }, 60_000)

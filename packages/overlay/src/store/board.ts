@@ -788,7 +788,17 @@ export function hasSelectedTask(): boolean {
  *  the user switched workspaces. Callers should pick the semantic they
  *  actually want. */
 export function selectedTaskDirectory(): string {
-  return boardStore.board?.task?.directory ?? ""
+  const source = boardStore.selectedSource
+  if (source?.kind !== "task") return ""
+  const boardTask = boardStore.board?.task
+  if (boardTask?.id === source.id && typeof boardTask.directory === "string" && boardTask.directory) {
+    return boardTask.directory
+  }
+  const entry = boardStore.tasks.find((item: any) => item?.task?.id === source.id)
+  if (typeof entry?.task?.directory === "string" && entry.task.directory) {
+    return entry.task.directory
+  }
+  return source.directory || ""
 }
 
 /** Project identity for the selected transcript, independent of the workspace cwd. */

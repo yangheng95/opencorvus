@@ -70,6 +70,10 @@ export abstract class NamedError extends Error {
           data: this.data,
         }
       }
+
+      override toString() {
+        return this.message
+      }
     }
     Object.defineProperty(result, "name", { value: name })
     return result
