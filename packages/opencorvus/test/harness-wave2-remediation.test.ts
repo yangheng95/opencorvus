@@ -19,9 +19,11 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
+import { SessionInboxEventTable } from "@/session/session.sql"
 import { createSubagentWorktree, removeSubagentWorktree } from "@/session/subagent-worktree"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { Database, desc, eq } from "@/storage/db"
 import { normalizeCodeIntelResult } from "@/tool/code-intel"
 import { BashTool } from "@/tool/bash"
 import { bindToolExecutionMode, bindToolRepeatCallPolicy } from "@/tool/execution-mode"
@@ -121,15 +123,14 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             agent: "coding",
             model: { providerID: "test-provider", modelID: "test-model" },
             readOnly: true,
-            onSettled: (snapshot, meta) => {
+            onSettled: (snapshot, isConsumed) => {
               BackgroundWakeup.notifySubagentSettled({
                 directory: proj.path,
                 parentSessionID: parent.id,
                 originMessageID: assistantID,
                 delegation: { kind: "session-local", profileID: "delegated-read-only", parentAgent: "coding" },
                 snapshot,
-                consumedByParent: meta.consumedByParent,
-                activeWaiters: meta.activeWaiters,
+                isConsumed,
               })
             },
           })
@@ -156,9 +157,10 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           expect(afterSubagent.nextTurn[0]?.editable).toBe(false)
           expect(afterSubagent.nextTurn[0]?.textPreview).toContain("Completed deep audit of 12 modules.")
 
-          // Retiring when parent synchronously consumes via wait/apply/discard removes the pending wake item.
+          const latestEvent = () => Database.use(db => db.select().from(SessionInboxEventTable)
+            .where(eq(SessionInboxEventTable.session_id, parent.id)).orderBy(desc(SessionInboxEventTable.seq)).limit(1).get())
           BackgroundWakeup.retirePendingSubagentWake(parent.id, child.id)
-          expect(SessionInbox.state(parent.id).nextTurn.length).toBe(0)
+          expect(latestEvent()).toMatchObject({ kind: "removed", payload: { itemID: afterSubagent.nextTurn[0]!.id } })
 
           // Now verify BackgroundProcessRegistry natural exit wakeup + retirement via ProcessTool(output).
           const bgID = `bg_${Identifier.ascending("part").slice(-8)}`
@@ -195,7 +197,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           const ctx = await makeToolCtx(parent.id, ["process"], assistantID)
           const readRes = await procTool.execute({ action: "output", process_id: bgID }, ctx)
           expect(readRes.output).toContain("status: exited")
-          expect(SessionInbox.state(parent.id).nextTurn.length).toBe(0)
+          expect(latestEvent()).toMatchObject({ kind: "removed", payload: { itemID: afterProc.nextTurn[0]!.id } })
         } finally {
           await SessionPromptState.finish(parent.id, owner, proj.path)
         }

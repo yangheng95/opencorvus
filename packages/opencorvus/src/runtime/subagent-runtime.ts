@@ -159,7 +159,7 @@ export interface RegisterManagedSubagentRunInput {
   readonly controller?: AbortController
   readonly onSettled?: (
     snapshot: ManagedSubagentRunSnapshot,
-    context: { readonly consumedByParent: boolean; readonly activeWaiters: number },
+    isConsumed: () => boolean,
   ) => void
 }
 
@@ -181,6 +181,7 @@ interface ManagedSubagentEntry {
   controller?: AbortController
   activeWaiters: number
   consumedByParent: boolean
+  onSettled?: RegisterManagedSubagentRunInput["onSettled"]
   settledPromise: Promise<void>
 }
 
@@ -683,6 +684,23 @@ export namespace SubagentRuntime {
     "runtime-managed-subagents",
   )
 
+  // A batch waiter may still abort before it can return this child's result.
+  // Keep its one notification until the last waiter releases the run.
+  function publishUnclaimedSettlement(entry: ManagedSubagentEntry) {
+    const notify = entry.onSettled
+    if (!notify || entry.activeWaiters || entry.status === "running") return
+    entry.onSettled = undefined
+    if (entry.status === "aborted") return
+    queueMicrotask(() => {
+      if (entry.consumedByParent) return
+      try {
+        notify(toManagedSnapshot(entry), () => entry.consumedByParent)
+      } catch (error) {
+        log.warn("subagent settlement notification failed", { sessionID: entry.sessionID, error })
+      }
+    })
+  }
+
   /**
    * Registers an active spawned, forked, or resumed subagent handle under its
    * owning `parentSessionID`, attaching a safe completion observer so background
@@ -709,21 +727,8 @@ export namespace SubagentRuntime {
       controller: input.controller,
       activeWaiters: 0,
       consumedByParent: false,
+      onSettled: input.onSettled,
       settledPromise: Promise.resolve(),
-    }
-    const emitSettled = () => {
-      if (!input.onSettled) return
-      if (entry.status !== "completed" && entry.status !== "error") return
-      queueMicrotask(() => {
-        try {
-          input.onSettled?.(toManagedSnapshot(entry), {
-            consumedByParent: entry.consumedByParent,
-            activeWaiters: entry.activeWaiters,
-          })
-        } catch {
-          // Never allow observer errors to destabilize managed run tracking.
-        }
-      })
     }
     entry.settledPromise = input.handle.completion.then(
       (outcome) => {
@@ -736,7 +741,7 @@ export namespace SubagentRuntime {
         entry.finalMessageID = outcome.finalMessageID
         entry.handoff = outcome.handoff
         entry.error = undefined
-        emitSettled()
+        publishUnclaimedSettlement(entry)
       },
       (error) => {
         if (entry.status !== "running") return
@@ -748,7 +753,7 @@ export namespace SubagentRuntime {
         entry.status = isAbort ? "aborted" : "error"
         entry.endedAt = Date.now()
         entry.error = error instanceof Error ? error.message : String(error)
-        emitSettled()
+        publishUnclaimedSettlement(entry)
       },
     )
     store.bySessionID.set(sessionID, entry)
@@ -1006,7 +1011,10 @@ export namespace SubagentRuntime {
           ])
           timedOut = outcome === "timeout" && active.some((entry) => entry.status === "running")
         } finally {
-          for (const entry of active) entry.activeWaiters = Math.max(0, entry.activeWaiters - 1)
+          for (const entry of active) {
+            entry.activeWaiters--
+            publishUnclaimedSettlement(entry)
+          }
           if (timer !== undefined) clearTimeout(timer)
           if (onAbort && input.signal) input.signal.removeEventListener("abort", onAbort)
         }

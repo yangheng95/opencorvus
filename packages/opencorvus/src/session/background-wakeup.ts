@@ -112,10 +112,8 @@ export namespace BackgroundWakeup {
     originMessageID: string
     delegation: SessionLocalDelegationMetadata
     snapshot: ManagedSubagentRunSnapshot
-    consumedByParent: boolean
-    activeWaiters: number
+    isConsumed: () => boolean
   }): void {
-    if (input.consumedByParent || input.activeWaiters > 0) return
     if (input.snapshot.status !== "completed" && input.snapshot.status !== "error") return
 
     void reenterActiveInstance({
@@ -156,6 +154,8 @@ export namespace BackgroundWakeup {
         lines.push("</background_subagent_settled>")
 
         const { SessionInboxRunner } = await import("./inbox-runner")
+        // A synchronous wait may have collected this run during worktree inspection.
+        if (input.isConsumed()) return
         SessionInboxRunner.enqueueAndWake({
           directory: parent.directory,
           sessionID: parent.id,

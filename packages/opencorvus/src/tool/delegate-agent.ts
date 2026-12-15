@@ -304,15 +304,14 @@ async function settleManagedSubagentRun(input: {
     controller: input.backgroundController,
     ...(input.backgroundController
       ? {
-          onSettled: (snapshot, meta) => {
+          onSettled: (snapshot, isConsumed) => {
             BackgroundWakeup.notifySubagentSettled({
               directory: input.parentDirectory,
               parentSessionID: input.parentSessionID,
               originMessageID: input.originMessageID,
               delegation,
               snapshot,
-              consumedByParent: meta.consumedByParent,
-              activeWaiters: meta.activeWaiters,
+              isConsumed,
             })
           },
         }
