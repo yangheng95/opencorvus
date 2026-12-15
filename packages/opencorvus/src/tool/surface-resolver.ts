@@ -718,19 +718,24 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           const match = input.processor.partFromToolCall(options.toolCallId)
           if (!match || match.state.status !== "running")
             throw new Error("Execution deadline requires a running Tool Part")
-          await Session.appendToolProgress({
-            sessionID: input.session.id,
-            messageID: match.messageID,
-            partID: match.id,
-            metadata: {
-              ...match.state.metadata,
-              execution_deadline: {
-                deadline_at: deadline.deadlineAt,
-                settlement_deadline_at: deadline.settlementDeadlineAt,
-              },
-            },
-          })
           const hold = input.processor.holdToolExecutionDeadline(options.toolCallId, deadline)
+          try {
+            await Session.appendToolProgress({
+              sessionID: input.session.id,
+              messageID: match.messageID,
+              partID: match.id,
+              metadata: {
+                ...match.state.metadata,
+                execution_deadline: {
+                  deadline_at: deadline.deadlineAt,
+                  settlement_deadline_at: deadline.settlementDeadlineAt,
+                },
+              },
+            })
+          } catch (error) {
+            hold[Symbol.dispose]()
+            throw error
+          }
           return {
             async [Symbol.asyncDispose]() {
               hold[Symbol.dispose]()

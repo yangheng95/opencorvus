@@ -6,17 +6,13 @@ import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
-import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BASH_BACKGROUND_READINESS_MAX_MS, DEFAULT_BASH_BACKGROUND_LEASE_MS } from "@/shell/timeout"
 import { ProcessOutput } from "@/shell/process-output"
 import type { Tool } from "./tool"
-import {
-  createToolExecutionDeadline,
-  observeToolExecutionDeadline,
-  type ToolExecutionDeadline,
-} from "./execution-deadline"
+import type { ToolExecutionDeadline } from "./execution-deadline"
 
 export interface ExecuteBashPtyInput {
+  executionDeadline?: ToolExecutionDeadline
   ctx: Tool.Context
   shell: string
   cwd: string
@@ -266,23 +262,16 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
 
   if (canYieldToBackground) {
     const yieldMs = yieldTimeMs!
-    let yieldDeadline: ToolExecutionDeadline | undefined
-    let yieldObservation: AsyncDisposable | undefined
+    const yieldDeadline = input.executionDeadline!
     let onAbort: (() => void) | undefined
     let yielded = false
     try {
-      yieldDeadline = createToolExecutionDeadline({
-        timeoutMs: Math.ceil(yieldMs + 2_000),
-        settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
-        signal: ctx.abort,
-      })
-      yieldObservation = await observeToolExecutionDeadline(ctx.extra, yieldDeadline)
       onAbort = () => {
-        if (!ptyExited) termination ??= "cancelled"
+        if (!ptyExited) termination ??= yieldDeadline.signal.reason === yieldDeadline.timeoutReason ? "timeout" : "cancelled"
         void disposePty()
       }
-      ctx.abort.addEventListener("abort", onAbort, { once: true })
-      if (ctx.abort.aborted) onAbort()
+      yieldDeadline.signal.addEventListener("abort", onAbort, { once: true })
+      if (yieldDeadline.signal.aborted) onAbort()
 
       let yieldTimer: ReturnType<typeof setTimeout> | undefined
       const outcome = await Promise.race([
@@ -295,15 +284,13 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         if (yieldTimer) clearTimeout(yieldTimer)
       })
 
-      if (outcome.kind === "yield" && !ctx.abort.aborted && !ptyExited) {
+      if (outcome.kind === "yield" && !yieldDeadline.signal.aborted && !ptyExited) {
         yielded = true
       } else {
         await disposePty()
       }
     } finally {
-      if (onAbort) ctx.abort.removeEventListener("abort", onAbort)
-      yieldDeadline?.[Symbol.dispose]()
-      await yieldObservation?.[Symbol.asyncDispose]()
+      if (onAbort) yieldDeadline.signal.removeEventListener("abort", onAbort)
     }
 
     if (yielded) {
@@ -343,6 +330,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
 
     liveOutput.end()
     const metaLines: string[] = ["tty: true (xterm-256color)"]
+    if (termination === "timeout") metaLines.push("Command deadline expired before background handoff")
     if (termination === "cancelled") metaLines.push("User aborted the command")
     const formatted = shellResultOutput(liveOutput.result, ptyExitCode, metaLines)
     return {
@@ -366,29 +354,20 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     }
   }
 
-  let fgDeadline: ToolExecutionDeadline | undefined
-  let fgObservation: AsyncDisposable | undefined
+  const fgDeadline = input.executionDeadline!
   let fgAbortHandler: (() => void) | undefined
   try {
-    fgDeadline = createToolExecutionDeadline({
-      timeoutMs: Math.ceil(timeout + 100),
-      settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
-      signal: ctx.abort,
-    })
     fgAbortHandler = () => {
-      if (!ptyExited) termination ??= fgDeadline?.signal.reason === fgDeadline?.timeoutReason ? "timeout" : "cancelled"
+      if (!ptyExited) termination ??= fgDeadline.signal.reason === fgDeadline.timeoutReason ? "timeout" : "cancelled"
       void disposePty()
       resolvePtyExited(ptyExitCode)
     }
     fgDeadline.signal.addEventListener("abort", fgAbortHandler, { once: true })
-    fgObservation = await observeToolExecutionDeadline(ctx.extra, fgDeadline)
     if (fgDeadline.signal.aborted) fgAbortHandler()
     await ptyExitedPromise
   } finally {
-    if (fgAbortHandler) fgDeadline?.signal.removeEventListener("abort", fgAbortHandler)
+    if (fgAbortHandler) fgDeadline.signal.removeEventListener("abort", fgAbortHandler)
     await disposePty()
-    fgDeadline?.[Symbol.dispose]()
-    await fgObservation?.[Symbol.asyncDispose]()
   }
   liveOutput.end()
   const ptyMeta: string[] = ["tty: true (xterm-256color)"]
