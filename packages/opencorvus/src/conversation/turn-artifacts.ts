@@ -1,9 +1,7 @@
 import z from "zod"
 import {
-  ArtifactCatalogEntrySchema,
   ArtifactProducerSchema,
   ArtifactReadLocatorSchema,
-  ArtifactSchemaLimits,
   EngineArtifactEnvelopeSchema,
   type ArtifactCatalogEntry,
   type ArtifactReadLocator,
@@ -160,34 +158,6 @@ export async function projectDeclaredTurnOutputs(input: {
   return outputs
 }
 
-async function completeTaskCatalog(taskID: string): Promise<{
-  entries: ArtifactCatalogEntry[]
-  catalogComplete: boolean
-  providerErrors: Array<{ source: "engine_artifact" | "task_artifact"; message: string }>
-}> {
-  const entries: ArtifactCatalogEntry[] = []
-  const providerErrors = new Map<string, { source: "engine_artifact" | "task_artifact"; message: string }>()
-  const visited = new Set<string>()
-  let cursor: string | null = null
-  let catalogComplete = true
-  do {
-    const page = await EngineService.searchArtifactCatalog(taskID, {
-      version_scope: "all",
-      sort: "newest",
-      limit: ArtifactSchemaLimits.maxSearchLimit,
-      ...(cursor ? { cursor } : {}),
-    })
-    entries.push(...page.entries.map((entry) => ArtifactCatalogEntrySchema.parse(entry)))
-    catalogComplete = catalogComplete && page.catalog_complete
-    for (const error of page.provider_errors) providerErrors.set(`${error.source}:${error.message}`, error)
-    const next = page.next_cursor
-    if (next && visited.has(next)) throw new Error(`Task ${taskID} Artifact catalog repeated cursor ${next}`)
-    if (next) visited.add(next)
-    cursor = next
-  } while (cursor)
-  return { entries, catalogComplete, providerErrors: [...providerErrors.values()] }
-}
-
 type MissionChildTaskResultWake = {
   taskID: string
   taskTitle: string
@@ -213,7 +183,7 @@ async function missionTaskDelivery(wake: MissionChildTaskResultWake) {
       providerErrors: [] as Array<{ source: "engine_artifact" | "task_artifact"; message: string }>,
     }
   }
-  const catalog = await completeTaskCatalog(wake.taskID)
+  const catalog = await EngineService.readArtifactCatalog(wake.taskID)
   const entries = catalog.entries.filter(isUserVisibleDeliverableEntry)
   const locators = entries.map((entry) => entry.locator)
   return {
@@ -377,7 +347,7 @@ export async function projectTaskTurnArtifacts(input: {
     owners.push({ messageID: assistantMessageID, userMessageID, startTime, endTime: event.emittedAt })
   }
   if (owners.length === 0) return []
-  const catalog = await completeTaskCatalog(input.taskID)
+  const catalog = await EngineService.readArtifactCatalog(input.taskID)
   const deliverables = catalog.entries.filter(isUserVisibleDeliverableEntry)
   const summaries: Array<z.infer<typeof ConversationTurnArtifactSummary>> = []
   for (const owner of owners) {

@@ -9,6 +9,7 @@ import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
+import { EngineService } from "../src/task-api"
 import { Session } from "../src/session"
 import { createArtifactSearchAiTool } from "../src/tool/artifact-catalog"
 import { createTaskArtifactStoreExecution } from "../src/task-artifact/store"
@@ -135,6 +136,39 @@ function forgeCursorWithRecomputedPublicDigest(cursor: string) {
 }
 
 describe("Artifact catalog cursor", () => {
+  test("turn delivery preserves page order and reports a damaged provider alongside intact entries", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { session, taskID } = await createCatalogTask()
+        for (let index = 0; index < 101; index++) publishCursorArtifact(taskID, index)
+        await publishCatalogFile(taskID, session.id)
+        const search = { version_scope: "all", sort: "newest", limit: 100 } as const
+        const first = await EngineService.searchArtifactCatalog(taskID, search)
+        expect(first.entries).toHaveLength(100)
+        const second = await EngineService.searchArtifactCatalog(taskID, { ...search, cursor: first.next_cursor! })
+        expect(second.entries.length).toBeGreaterThanOrEqual(3)
+        const catalog = await EngineService.readArtifactCatalog(taskID)
+        expect(catalog.catalogComplete).toBe(true)
+        expect(catalog.entries).toEqual([...first.entries, ...second.entries])
+        expect(catalog.entries.map((entry) => entry.locator.source)).toContain("task_artifact_resource")
+
+        const root = ProjectRuntimePaths.taskArtifactRoot(project.path, taskID)
+        await writeFile(path.join(root, "snapshots", "broken.txt"), "invalid snapshot", { flag: "wx" })
+        const partial = await EngineService.readArtifactCatalog(taskID)
+        expect(partial).toEqual({
+          entries: catalog.entries.filter((entry) => entry.source === "engine_artifact"),
+          catalogComplete: false,
+          providerErrors: [{
+            source: "task_artifact",
+            message: "TaskArtifactStore: committed snapshot root contains invalid entry broken.txt",
+          }],
+        })
+      },
+    })
+  }, 120_000)
+
   test("uses one compact strict cursor to complete a frozen 50-entry catalog", async () => {
     await using project = await memoryProject()
     await Instance.provide({

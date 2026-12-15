@@ -299,7 +299,7 @@ import {
 } from "@/engine/task-creation-contract"
 import { PersistedTaskCreationCreator } from "@/engine/task-creation-creator"
 import { expertSquadPackageRevisionBinding } from "@/engine/expert-squad-package-revision-binding"
-import { artifactCatalogAuthority, readTaskArtifact, searchTaskArtifacts } from "@/artifact-catalog"
+import { artifactCatalogAuthority, readTaskArtifact, readTaskArtifactCatalog, searchTaskArtifacts } from "@/artifact-catalog"
 import {
   ArtifactReadInputSchema,
   ArtifactReadLocatorSchema,
@@ -2136,6 +2136,11 @@ export namespace EngineService {
         error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
       }
     }
+  }
+
+  export async function readArtifactCatalog(taskID: string) {
+    requireTaskInCurrentProject(taskID)
+    return readTaskArtifactCatalog(artifactCatalogAuthority(taskID))
   }
 
   export async function searchArtifactCatalog(taskID: string, search: ArtifactSearchRequest) {

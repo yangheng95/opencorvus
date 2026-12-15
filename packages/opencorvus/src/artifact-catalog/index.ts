@@ -1,5 +1,6 @@
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import {
+  ArtifactCatalogEntrySchema,
   ArtifactInlineReadInputSchema,
   ArtifactReadInputSchema,
   ArtifactSearchInputSchema,
@@ -1170,10 +1171,12 @@ export function artifactCatalogAuthority(taskID: string): TaskArtifactReadAuthor
   }
 }
 
-export async function searchTaskArtifacts(input: {
+type TaskArtifactSearch = {
   authority: TaskArtifactReadAuthority
   search: ArtifactSearchRequest
-}): Promise<ArtifactSearchPage> {
+}
+
+async function prepareArtifactSearch(input: TaskArtifactSearch) {
   const parsed = normalizedSearchInput(ArtifactSearchInputSchema.parse(input.search))
   const filterSHA256 = filterDigest(parsed)
   const scopeSHA256 = authorityDigest(input.authority)
@@ -1302,8 +1305,46 @@ export async function searchTaskArtifacts(input: {
       return match ? [{ ...candidate, match }] : []
     })
     .sort((left, right) => compareCandidates(left, right, parsed.sort!))
-  const catalogTotal = cursor?.catalogTotal ?? frozenCandidates.length
-  const filteredTotal = cursor?.filteredTotal ?? filtered.length
+  return {
+    parsed,
+    cursor,
+    requestedSources,
+    membershipDriftErrors,
+    stableCandidates,
+    structuredFiltered,
+    filtered,
+    cursorState: {
+      authoritySHA256: scopeSHA256,
+      filtersSHA256: filterSHA256,
+      engineCatalogRevisionUpper,
+      snapshotSequenceUpper,
+      catalogTotal: cursor?.catalogTotal ?? frozenCandidates.length,
+      filteredTotal: cursor?.filteredTotal ?? filtered.length,
+      sourceSnapshots: expectedSourceSnapshots,
+      availableSources,
+      providerErrors,
+    },
+  }
+}
+
+/** Turn projections need every entry from one verified catalog, independent of transport page size. */
+export async function readTaskArtifactCatalog(authority: TaskArtifactReadAuthority) {
+  const { filtered, cursorState } = await prepareArtifactSearch({
+    authority,
+    search: { version_scope: "all", sort: "newest" },
+  })
+  return {
+    entries: filtered.map((candidate) => ArtifactCatalogEntrySchema.parse(candidate.entry)),
+    catalogComplete: cursorState.providerErrors.length === 0,
+    providerErrors: cursorState.providerErrors,
+  }
+}
+
+export async function searchTaskArtifacts(input: TaskArtifactSearch): Promise<ArtifactSearchPage> {
+  const {
+    parsed, cursor, requestedSources, membershipDriftErrors, stableCandidates, structuredFiltered, filtered, cursorState,
+  } = await prepareArtifactSearch(input)
+  const { catalogTotal, filteredTotal, providerErrors } = cursorState
   const afterIndex = cursor
     ? filtered.findIndex(
         (candidate) => stableJSON(candidateSortTuple(candidate, parsed.sort!)) === stableJSON(cursor.afterSortTuple),
@@ -1338,15 +1379,7 @@ export async function searchTaskArtifacts(input: {
         ? encodeCursor({
             version: 9,
             searchABIVersion: ARTIFACT_SEARCH_ABI_VERSION,
-            authoritySHA256: scopeSHA256,
-            filtersSHA256: filterSHA256,
-            engineCatalogRevisionUpper,
-            snapshotSequenceUpper,
-            catalogTotal,
-            filteredTotal,
-            sourceSnapshots: expectedSourceSnapshots,
-            availableSources,
-            providerErrors,
+            ...cursorState,
             afterSortTuple: candidateSortTuple(last, parsed.sort!),
           })
         : null,
