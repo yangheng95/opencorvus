@@ -110,6 +110,8 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **旧库零丢数据自动归档与原地重建**：当打开 `PRAGMA application_id = 0` 且存在旧表或 `user_version > 0` 的历史数据库（v0..v21）时，`migrateSchema` 在 `PRAGMA main.locking_mode = EXCLUSIVE` + `BEGIN IMMEDIATE` 独占事务内先将完整含 WAL 快照原子写入同目录 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`（rollback 头格式，独立可读），随后于同一事务内原地清表并按当前 `SCHEMA_DDL` 初始化 `OCV2` 当前版本，日志记为 `action: "rebuilt"`（附 `legacyVersion` 与 `backupPath`）；多进程并发开启同一旧库时后入者自动收敛至已完成重建的新库。`OCV2` 纪元内的既有库仍严格受 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_VERSION_AHEAD`、`SCHEMA_MIGRATION_REQUIRED` 与 WAL 独占 `migration-backups/` 自动备份保护。
 - **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts` 与 `conversation_user_fts` 及其删除触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
 
+- **OCV2 第 6 版**增加部分表达式索引 `permission_auto_reply_idx`，仅收录 `permission.replied` 中 `autoReply` 为布尔真的发布。任务交互按项目和请求编号查找来源，再核对会话、决定与操作方。历史授权、发布内容和交互编号均原样保留。新建与升级使用同一条建索引语句。
+
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 
 - 一条已登记的消息由所属会话持有。普通写入、静默保存、消息包和结构化快照须核对会话、消息及片段的归属，已创建的答复保持角色和原接纳输入不变。只有专用任务投递事务可转交消息。已有会话的快照须保持原项目与父会话，分叉或事件记录导入由各自的复制入口重新分配身份。

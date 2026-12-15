@@ -2,7 +2,7 @@ import { ProjectTable } from "@/project/project.sql"
 import { sessionDirectoryFilterCondition } from "@/session/directory-filter"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { PermissionLedgerTable } from "@/permission/permission.sql"
-import { readPermissionRequestFacts } from "@/permission/ledger-facts"
+import { readPermissionRequestFacts, type PermissionRequestFacts } from "@/permission/ledger-facts"
 import { permissionInteractionRequest } from "@/permission/interaction-projection"
 import { isDeepStrictEqual } from "node:util"
 import { SessionTable } from "@/session/session.sql"
@@ -530,6 +530,25 @@ export function interactionRowsInTransaction(
   return rows.map(({ interaction }) => interaction)
 }
 
+function automaticPermissionReply(db: Database.TxOrDb, facts: PermissionRequestFacts) {
+  const { request, authority } = facts
+  if (!authority || authority.event_type === "cancelled" || authority.event_type === "stale") return false
+  // A saved-grant capture is intrinsically automatic, including historical
+  // captures without a reply publication. Other decisions require the receipt.
+  if (facts.autoReply) return true
+  const reply = BusPublicationOutboxTable
+  return Boolean(db.select({ id: reply.occurrence_id }).from(reply).where(and(
+    eq(reply.project_id, request.projectID),
+    sql`${reply.event_type} = 'permission.replied'`,
+    sql`json_type(${reply.properties}, '$.autoReply') = 'true'`,
+    sql`json_extract(${reply.properties}, '$.requestID') = ${request.id}`,
+    sql`json_extract(${reply.properties}, '$.sessionID') = ${request.sessionID}`,
+    sql`json_extract(${reply.properties}, '$.decision') = ${facts.decision}`,
+    sql`json_extract(${reply.properties}, '$.actorID') = ${authority.actor_id}`,
+    sql`json_type(${reply.properties}, '$.userInput') IS NULL`,
+  )).get())
+}
+
 export function projectInteractionRowInTransaction(db: Database.TxOrDb, row: PersistedInteractionRow): InteractionRow {
   const ownerEvents = db
     .select({ aggregateType: ProtocolEventTable.aggregate_type, aggregateID: ProtocolEventTable.aggregate_id })
@@ -656,7 +675,7 @@ export function projectInteractionRowInTransaction(db: Database.TxOrDb, row: Per
     time_created: request.timeCreated,
     status: permissionDecision ? (permissionRejected ? "rejected" : "answered") : (sourcedOutcome?.status ?? outcome?.outcome ?? "pending"),
     response: permissionDecision ? { decision: permissionFacts!.decision,
-      ...(permissionFacts!.autoReply ? { auto_reply: true } : {}),
+      ...(automaticPermissionReply(db, permissionFacts!) ? { auto_reply: true } : {}),
       ...(permissionDecision.event_type === "cancelled" || permissionDecision.event_type === "stale"
         ? { termination: {
             status: permissionDecision.event_type,

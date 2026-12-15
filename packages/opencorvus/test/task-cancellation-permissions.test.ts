@@ -143,6 +143,52 @@ test("cold Session deletion preserves the permission terminal for the original P
   })
 }, 30_000)
 
+test("Task history identifies automatic permission replies from their own publication after reopening", async () => {
+  await using project = await memoryProject()
+  const projectScope = await Instance.provide({ directory: project.path, fn: async () => {
+    await Config.updateProjectPatch({ permission_mode: "ask" })
+    EngineInteraction.subscribe()
+    const target = await task("Permission response history")
+    const receipts: Array<{ id: string; actor: string; decision: string; auto: boolean }> = []
+    const stop = Bus.subscribe(PermissionAuthority.Event.Replied, ({ properties }) => {
+      receipts.push({ id: properties.requestID, actor: properties.actorID,
+        decision: properties.decision, auto: properties.autoReply })
+    })
+    try {
+      for (const [index, autoReply] of [false, true].entries()) {
+        const row = await pending(target.root.id, index)
+        await PermissionAuthority.reply({
+          requestID: row.request.id, decision: "allow_once", actorID: "permission-rule-policy", autoReply,
+        })
+        expect(await row.execution).toEqual({ kind: "delivered", result: { delivered: index } })
+      }
+      await Config.updateProjectPatch({ permission_rules: { deny: ["WebFetch"] } })
+      await expect(PermissionAuthority.authorizeAndExecute({
+        projectID: Instance.project.id, sessionID: target.root.id, messageID: Identifier.ascending("message"),
+        toolCallID: Identifier.ascending("part"), providerKind: "builtin", providerID: "builtin", toolName: "webfetch",
+        args: { url: "https://example.test/policy" },
+      }, async () => "report")).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+      expect(receipts.map(({ actor, decision, auto }) => [actor, decision, auto])).toEqual([
+        ["permission-rule-policy", "allow_once", false], ["permission-rule-policy", "allow_once", true],
+        ["permission-rule-policy", "deny", true],
+      ])
+      return { id: target.id, receipts, live: await EngineService.listTaskInteractions(target.id) }
+    } finally {
+      stop()
+    }
+  } })
+  await Instance.disposeAll()
+  Database.close()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reopened = await EngineService.listTaskInteractions(projectScope.id)
+    const expected = [{ decision: "allow_once" }, { decision: "allow_once", auto_reply: true },
+      { decision: "deny", auto_reply: true }]
+    const history = [projectScope.live, reopened].map(rows =>
+      projectScope.receipts.map(receipt => rows.find(row => row.externalID === receipt.id)?.response))
+    expect(history).toEqual([expected, expected])
+  } })
+}, 60_000)
+
 test("Task cancellation settles all permission pages and descendants through their canonical decisions", async () => {
   await using project = await memoryProject()
   await Instance.provide({

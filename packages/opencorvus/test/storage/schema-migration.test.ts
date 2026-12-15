@@ -3,6 +3,7 @@ import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
 import {
+  DATABASE_APPLICATION_ID,
   migrateSchema,
   validateMigrationRegistry,
   schemaVersion,
@@ -109,6 +110,45 @@ test("an invalid preparation boundary returns the explicit registry contract", (
 
 test("the application migration chain constructs the current schema", () => {
   expect(validateMigrationRegistry(DATABASE_MIGRATIONS, SCHEMA_DDL)).toBe(DATABASE_MIGRATIONS.at(-1)!.version)
+})
+
+test("upgrading a version 5 project preserves original permission replies and their backup", () => {
+  const before = DATABASE_MIGRATIONS.slice(0, 5).map(step => step.ddl ?? step.sql).join("\n")
+  using value = fixture(before, 5)
+  const { sqlite } = value
+  sqlite.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}`)
+  const properties = JSON.stringify({ requestID: "r", sessionID: "s", decision: "deny", actorID: "review", autoReply: true })
+  sqlite.run(`INSERT INTO bus_publication_outbox (occurrence_id, project_id, directory, event_type, properties, time_created)
+    VALUES ('reply', 'p', 'project', 'permission.replied', ?, 145)`, [properties])
+  const result = migrateSchema({
+    sqlite, databasePath: value.databasePath, currentDDL: SCHEMA_DDL, migrations: DATABASE_MIGRATIONS,
+    applicationId: DATABASE_APPLICATION_ID,
+    validate() {
+      expect(read(sqlite, "SELECT properties FROM bus_publication_outbox WHERE occurrence_id = 'reply'"))
+        .toEqual([{ properties }])
+    },
+  })
+  expect(result).toMatchObject({ action: "migrated", from: 5, to: DATABASE_MIGRATIONS.at(-1)!.version })
+  const backup = new SQLite(result.backupPath!, { readonly: true })
+  try {
+    expect(schemaVersion(backup)).toBe(5)
+    const selection = "SELECT occurrence_id, properties, time_created FROM bus_publication_outbox"
+    const rows = [{ occurrence_id: "reply", properties, time_created: 145 }]
+    expect(read(backup, selection)).toEqual(rows)
+    expect(read(sqlite, selection)).toEqual(rows)
+    const plan = read(sqlite, `EXPLAIN QUERY PLAN
+      SELECT occurrence_id FROM bus_publication_outbox
+      WHERE project_id = 'p' AND event_type = 'permission.replied'
+        AND json_type(properties, '$.autoReply') = 'true'
+        AND json_extract(properties, '$.requestID') = 'r'
+        AND json_extract(properties, '$.sessionID') = 's'
+        AND json_extract(properties, '$.decision') = 'deny'
+        AND json_extract(properties, '$.actorID') = 'review'
+        AND json_type(properties, '$.userInput') IS NULL`)
+    expect(plan).toMatchObject([{ detail: expect.stringContaining("permission_auto_reply_idx") }])
+  } finally {
+    backup.close(true)
+  }
 })
 
 test("incremental sql-only revisions advance schema cleanly without duplicating full baseline DDL", () => {

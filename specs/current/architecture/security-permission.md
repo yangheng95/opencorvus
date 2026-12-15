@@ -243,6 +243,10 @@ Session, request and ledger-event identity in the same transaction and owned out
 not an operator reply. Task invalidation validates that fact and its Interaction projection
 before using the existing ephemeral protocol event; it creates no second terminal authority.
 
+Task history sets `response.auto_reply` for a saved-grant capture or a matching automatic
+reply publication for the owning Project, Session, request, decision and actor. An actor name
+alone cannot establish this provenance. The ledger remains the sole decision authority.
+
 Task Permission history retains the canonical `rejected`/`deny` execution decision.
 When its decision-slot winner is `cancelled` or `stale`, that same read projection
 also exposes `response.termination` with the winner's `status`, `ledgerEventID`

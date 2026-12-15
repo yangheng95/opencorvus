@@ -4834,6 +4834,11 @@ export const INBOX_CLOSING_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN 
 
 export const PROMPT_ACTIVE_INPUT_DDL = `ALTER TABLE "session_prompt_owner" ADD COLUMN ${renderColumn(promptOwner.active_input_message_id)};`
 
+export const PERMISSION_AUTO_REPLY_INDEX_DDL = `CREATE INDEX IF NOT EXISTS permission_auto_reply_idx
+  ON bus_publication_outbox (project_id, json_extract(properties, '$.requestID'))
+  WHERE event_type = 'permission.replied' AND json_type(properties, '$.autoReply') = 'true';`
+
 export const SCHEMA_DDL = [
   OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
+  PERMISSION_AUTO_REPLY_INDEX_DDL,
 ].join("\n\n")
