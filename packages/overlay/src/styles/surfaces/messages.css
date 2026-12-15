@@ -4276,6 +4276,13 @@ body > canvas.hiddenCanvasElement {
   min-height: var(--transcript-activity-row-height);
 }
 
+/* Size the result counts first. A long latest command can use the remaining space. */
+.msg-work-details[data-multiple-tools]
+  > [data-ui="work-details-toggle"]:has(> .msg-work-details__divider)
+  > .msg-work-details__tool-detail:not([data-tool="request_orchestrator_decision"]) {
+  flex: 1 1 0;
+}
+
 .msg-work-details[data-multiple-tools] > [data-ui="work-details-toggle"] > .msg-work-details__status {
   min-width: 0;
   flex-shrink: 1;
@@ -4287,6 +4294,11 @@ body > canvas.hiddenCanvasElement {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.msg-work-details[data-multiple-tools] > [data-ui="work-details-toggle"] > .msg-work-details__status > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .msg-work-details__status {
