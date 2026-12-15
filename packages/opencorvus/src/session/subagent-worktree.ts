@@ -210,21 +210,24 @@ function isSharedDependencyRelPath(relPath: string): boolean {
 }
 
 async function syncParentDirtyWorkspaceToWorktree(resolvedBase: string, worktreeDir: string, baseHead: string) {
-  const { paths, deleted } = await worktreePaths(resolvedBase, baseHead)
-  for (const file of paths) {
+  const inherited = await worktreePaths(resolvedBase, baseHead)
+  for (const file of inherited.paths) {
     if (isSharedDependencyRelPath(file)) continue
     const src = path.resolve(resolvedBase, file)
     const dst = path.resolve(worktreeDir, file)
     if (!Filesystem.contains(resolvedBase, src) || !Filesystem.contains(worktreeDir, dst)) {
       throw new Error(`Invalid worktree path: ${file}`)
     }
-    if (deleted.has(file)) {
+    if (inherited.deleted.has(file)) {
       await fs.rm(dst, { force: true })
       continue
     }
     const stat = await fs.lstat(src)
     // A submodule or nested repository is a directory entry, not an ordinary file.
-    if (stat.isDirectory()) continue
+    if (stat.isDirectory()) {
+      inherited.paths.delete(file)
+      continue
+    }
     await fs.mkdir(path.dirname(dst), { recursive: true })
     // Replace the checkout entry itself, even when Git checked out a link.
     await fs.rm(dst, { force: true })
@@ -232,6 +235,8 @@ async function syncParentDirtyWorkspaceToWorktree(resolvedBase: string, worktree
     else if (stat.isFile()) await fs.copyFile(src, dst)
     else throw new Error(`Unsupported parent workspace entry: ${file}`)
   }
+  // A checkout hook can create child-only files before this copy even starts.
+  return worktreeVersions(await scanWorktreeFiles(worktreeDir, inherited, {}))
 }
 
 async function linkSharedDependencyDirs(resolvedBase: string, worktreeDir: string): Promise<void> {
@@ -299,7 +304,14 @@ async function worktreeChanges(
   baseHead: string,
   baseline: Record<string, string>,
 ): Promise<WorktreeStatusEntry[]> {
-  const { paths, untracked } = await worktreePaths(worktreeDir, baseHead)
+  return scanWorktreeFiles(worktreeDir, await worktreePaths(worktreeDir, baseHead), baseline)
+}
+
+async function scanWorktreeFiles(
+  worktreeDir: string,
+  { paths, untracked }: Awaited<ReturnType<typeof worktreePaths>>,
+  baseline: Record<string, string>,
+) {
   // A file restored to the Git version can still differ from the inherited
   // workspace or the last retained apply, even with a clean index.
   for (const file of Object.keys(baseline)) paths.add(file)
@@ -320,8 +332,7 @@ async function worktreeChanges(
   return results.filter(Boolean)
 }
 
-async function captureWorktreeDirtyFileDigests(worktreeDir: string, baseHead: string) {
-  const entries = await worktreeChanges(worktreeDir, baseHead, {})
+function worktreeVersions(entries: WorktreeStatusEntry[]) {
   return Object.fromEntries(entries.map((entry) => [entry.path, entry.digest]))
 }
 
@@ -357,9 +368,8 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
   }
 
   try {
-    await syncParentDirtyWorkspaceToWorktree(resolvedBase, worktreeDir, baseHead)
+    const parentBaselineDigests = await syncParentDirtyWorkspaceToWorktree(resolvedBase, worktreeDir, baseHead)
     await linkSharedDependencyDirs(resolvedBase, worktreeDir)
-    const parentBaselineDigests = await captureWorktreeDirtyFileDigests(worktreeDir, baseHead)
 
     // Local configuration and runtime bootstrap files belong to the child baseline.
     for (const cfgRel of [".opencorvus/opencorvus.jsonc", ".opencorvus/opencorvus.json"]) {
@@ -374,7 +384,7 @@ export async function createSubagentWorktree(baseWorktree: string): Promise<{
     const baselineDigests = await Instance.provide({
       directory: worktreeDir,
       init: InstanceBootstrap,
-      fn: () => captureWorktreeDirtyFileDigests(worktreeDir, baseHead),
+      fn: async () => worktreeVersions(await worktreeChanges(worktreeDir, baseHead, {})),
     })
 
     ensureWorktreeDeletionCleanupListener()
@@ -786,7 +796,7 @@ export async function applyManagedSubagent(input: {
     }
     return { relPath, sourceAbs, targetAbs, worktreeDigest }
   })
-  const applied = Object.fromEntries(ops.map((op) => [op.relPath, op.worktreeDigest]))
+  const applied = worktreeVersions(changes)
   const compareToHead = ops.filter((op) => !Object.hasOwn(parentBaselineDigests, op.relPath)).map((op) => op.relPath)
   let checkpointWarning: string | undefined
   const appliedFiles: string[] = []

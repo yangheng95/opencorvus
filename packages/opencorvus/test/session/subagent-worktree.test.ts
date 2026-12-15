@@ -84,6 +84,38 @@ test("isolated spawn reports an unreadable parent index and retries with the act
   } })
 }, 120_000)
 
+test("a checkout hook initializes the child only and its first deliberate revision applies to the parent", async () => {
+  await using project = await memoryProject("checkout-generated")
+  const hook = path.join(project.path, ".git", "hooks", "post-checkout")
+  await fs.mkdir(path.dirname(hook), { recursive: true })
+  await fs.writeFile(hook, "#!/bin/sh\nprintf 'Scaffold' > brief.txt\n", { mode: 0o755 })
+  const target = path.join(project.path, "brief.txt")
+
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const wt = await createSubagentWorktree(project.path)
+    try {
+      const owner = await createOwners(wt)
+      const file = path.join(wt.worktreeDir, "brief.txt")
+      const inspect = async () => inspectSubagentWorktree(readSessionDelegationMetadata(await Session.get(owner.sessionID)))
+      expect(await fs.readFile(file, "utf8")).toBe("Scaffold")
+      await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" })
+      expect((await inspect())?.changed_files).toEqual([])
+
+      await fs.writeFile(file, "Child revision")
+      expect((await inspect())?.changed_files).toEqual(["brief.txt"])
+      const apply = () => applyManagedSubagent({ ...owner, cleanup: false })
+      expect(await apply()).toMatchObject({ kind: "applied", applied_files: ["brief.txt"] })
+      expect(await fs.readFile(target, "utf8")).toBe("Child revision")
+      await fs.appendFile(target, " plus owner edits")
+      await fs.writeFile(file, "Second revision")
+      expect(await apply()).toMatchObject({ kind: "apply_conflict", conflicts: [{ path: "brief.txt" }] })
+      expect(await fs.readFile(target, "utf8")).toBe("Child revision plus owner edits")
+    } finally {
+      await removeSubagentWorktree(project.path, wt.worktreeDir)
+    }
+  } })
+}, 120_000)
+
 test("committed renames keep both literal paths across inspection, retained apply and subsequent edits", async () => {
   await using project = await memoryProject("retained-worktree")
   const original = "旧稿.txt"
