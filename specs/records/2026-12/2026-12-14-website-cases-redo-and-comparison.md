@@ -125,7 +125,11 @@
    - **修复**：
      - `packages/opencorvus/src/expert-squad/install-lock.ts`：在 `target()` / `run()` 入口以 `ExpertSquadIDSchema` 强制校验锁 ID，杜绝任意非法/路径穿越 ID 触碰磁盘；
      - `packages/opencorvus/src/task-api/index.ts`：`resolveTaskCreationResolution` 在申请安装锁前先以 `ExpertSquadIDSchema` 校验 `selectedProfileID`，不合法时立即抛出声明的 `PromptProfileNotFoundError`（HTTP 400）。
-     - **验证**：在 `test/expert-squad/package-replacement-recovery.test.ts` 新增非法与路径穿越 ID 拒绝测试，`check:module-topology` 与 `typecheck` 全绿。
+     - **验证**：在 `test/expert-squad/package-replacement-recovery.test.ts` 新增非法与路径穿越 ID 拒绝测试，`check:module-topology` 与 `typecheck` 全绿（已提交 `dd6b5689a`）。
+10. **Bug #10（提示词与技能面一致性）：`design-taste-frontend/SKILL.md` 无条件指示模型加载 `web-artifacts-builder`，导致未挂载该技能的 `research-studio-writer` 触发技能调用失败**
+    - **现象**：`self-paper` 阶段 1 中 `research-studio-writer`（仅挂载 `design-taste-frontend` 与 `analysis-report-quality`）加载 `design-taste-frontend` 后按其正文指令调用 `skill({ name: "web-artifacts-builder" })`，触发 `Skill "web-artifacts-builder" not found or not allowed`。
+    - **根因**：`packages/opencorvus/src/skill/builtin/design-taste-frontend/SKILL.md:72` 未限定仅在 `web-artifacts-builder` 位于当前 `<available_skills>` 时加载。
+    - **修复**：更新 `design-taste-frontend/SKILL.md` 并通过 `generate-builtin-skill-payload.ts` 同步生成 `packages/opencorvus/src/skill/builtin-payload.ts`。
 
 ### Wave 2：旗舰案例 1 — `obsidian-bastion`（运行中）
 - **实时进展**：4 路并行模块已整合到 `master` 并通过构建与首轮测试；`test-engineer` 抓出 `Striker` 近战攻击缺陷并已交由原模块所有者修复；首轮可见 Chrome `visual-qa`（`ses_hO3DpZcofbEz2Fn1tnOg`，60 轮、96.6% KV Cache、0 压缩）已完成 10 组真实交互抓图并检出视觉阻塞项，正在驱动下一轮修复收口。累计遥测 15 会话 / 501 轮 / **KV Cache 94.9%**（旧官网基线 87.2%）、**0 消息报错**、**0 压缩**。

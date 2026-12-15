@@ -69,7 +69,7 @@ Load `references/design-systems.md` and select ONE cohesive system matching the 
 ## 3. Choose the real foundation
 
 - In an existing repository, inspect `package.json`, tokens, and component primitives first and extend the existing foundation.
-- For standalone HTML deliverables or greenfield web apps, also load `web-artifacts-builder` for production CSS architecture, SVG iconography/data visualization, and interactive state engineering.
+- For standalone HTML deliverables or greenfield web apps, also load `web-artifacts-builder` when it is listed in your active `<available_skills>` for production CSS architecture, SVG iconography/data visualization, and interactive state engineering.
 - Keep one icon family (crisp 1.5px SVG strokes; never emoji UI chrome) and one component-system authority.
 
 ## 4. Commit to recognizable composition
