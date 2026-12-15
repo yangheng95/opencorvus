@@ -57,7 +57,7 @@ export type PermissionContinuationDependencies = {
     request: PermissionAuthority.Request
     assistant: Message.Assistant
     config: Config.Info
-  }) => Promise<AsyncDisposable | undefined>
+  }) => Promise<(AsyncDisposable & { contract: SessionRuntimeContract }) | undefined>
   resumeLoop: (input: { sessionID: string; resume_existing: true }) => Promise<unknown>
 }
 
@@ -105,11 +105,15 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       throw new Error(`Permission continuation ${request.id} parent ${assistant.parentID} is not a user message`)
     }
     const config = await EffectiveConfig.effective({ sessionID: request.sessionID })
-    const installedRuntimeContract = SessionRuntimeContractStore.get(request.sessionID)
+    const installedRuntimeContract = await SessionRuntimeContractStore.prepareForUse(request.sessionID)
     const recoveredRuntimeContract = installedRuntimeContract
       ? undefined
       : await deps.reconstructProjectedRuntime({ session, request, assistant, config })
     await using _recoveredRuntime = recoveredRuntimeContract
+    const continuationRuntimeContract = installedRuntimeContract ?? recoveredRuntimeContract?.contract
+    using _runtimeUse = SessionRuntimeContractStore.claimOperation(
+      request.sessionID, continuationRuntimeContract, "permission continuation",
+    )
     const model = await Provider.getModel(assistant.providerID, assistant.modelID, { config })
     const messageIdentity = await resolveSessionMessageIdentity({
       session,
@@ -148,7 +152,6 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       )
       throw stale
     }
-    const continuationRuntimeContract = SessionRuntimeContractStore.get(request.sessionID)
     const continuationGrants = await deps.resolveOccurrenceHarnessGrants({
       runtimeContract: continuationRuntimeContract,
       agentID: messageIdentity.agentID,
@@ -327,7 +330,8 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         if (settled.status !== "waiting") PermissionAuthority.retireMessageContinuations(request)
         if (recoveredAny && !primaryFailure && settled.status === "completed" && settled.disposition === "continue") {
           const config = await EffectiveConfig.effective({ sessionID: session.id })
-          const recoveredRuntime = SessionRuntimeContractStore.get(session.id)
+          const installed = await SessionRuntimeContractStore.prepareForUse(session.id)
+          const recoveredRuntime = installed
             ? undefined
             : await deps.reconstructProjectedRuntime({ session, request, assistant: settled.info, config })
           await using _recoveredRuntime = recoveredRuntime

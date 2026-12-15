@@ -15,7 +15,7 @@ import { createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 import { testRuntimeToolFactories } from "../fixture/runtime-tool-owner"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
-import { SessionRuntimeContractStore } from "@/session/runtime-contract"
+import { SessionRuntimeContractBusyError, SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 
@@ -38,10 +38,11 @@ async function withStagedWake(
       })
       const taskID = Identifier.ascending("task")
       const root = Session.prepareRootNext({ kind: "root", directory: project.path, title: "Staged maintenance Task" })
+      const now = Date.now()
       persistEstablishedTask({
         taskID,
         rootSession: root,
-        now: Date.now(),
+        now,
         title: "Staged maintenance Task",
         request: "Observe actual staged wake",
         productPillar: "code",
@@ -54,7 +55,7 @@ async function withStagedWake(
           projectID: Instance.project.id,
           rootDirectory: project.path,
           packageRevisionSHA256: schedulerCapability.packageRevision.packageDigest,
-          timeCreated: Date.now(),
+          timeCreated: now,
         }),
       })
       const session = await Session.create({
@@ -208,12 +209,76 @@ test("disposing a consumed wake releases every waiter and permits the next owner
     })
     expect(store.hasPendingWake(id)).toBe(true)
     const cleared = store.waitForWakeConsumed(id, next).catch((error) => error)
-    store.clear(contract)
+    await store.dispose(id, contract)
     expect(store.get(id)).toBe(next)
-    const resources = store.clear(next)
-    await resources?.mcp.close()
+    await store.dispose(id, next)
     expect((await cleared).message).toBe(failure.message)
     expect(await wait()).toBe(failure)
+  })
+})
+
+test("runtime disposal drains live uses and joins concurrent requests through physical closure", async () => {
+  await withStagedWake(async ({ id }, previous) => {
+    const store = SessionRuntimeContractStore
+    await store.dispose(id, previous)
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const phases: string[] = []
+    const mcp = MCP.createScopedConnectionOwner(`drain:${id}`, {
+      async onClose() {
+        phases.push("closing")
+        entered.resolve()
+        await release.promise
+      },
+    })
+    const contract = store.set(id, { ...previous, resources: { ...previous.resources, mcp } })
+    const turn = store.claimOperation(id, contract, "model turn")
+    const write = store.claimMessageWrite(id, contract)
+    try {
+      const first = store.dispose(id, contract)
+      turn[Symbol.dispose]()
+      await Promise.resolve()
+      expect(mcp.catalogSnapshot().owner_id).toBe(`drain:${id}`)
+      phases.push("last write released")
+      write[Symbol.dispose]()
+      await entered.promise
+      const second = store.dispose(id, contract)
+      expect(() => store.claimMessageWrite(id, contract)).toThrow(SessionRuntimeContractBusyError)
+      expect(() => store.set(id, contract)).toThrow(SessionRuntimeContractBusyError)
+      release.resolve()
+      await Promise.all([first, second])
+      phases.push("both released")
+      expect(phases).toEqual(["last write released", "closing", "both released"])
+    } finally {
+      release.resolve()
+      turn[Symbol.dispose]()
+      write[Symbol.dispose]()
+    }
+  })
+})
+
+test("a failed connection close settles the wake and remains reserved for a cleanup retry", async () => {
+  await withStagedWake(async ({ id }, previous) => {
+    const store = SessionRuntimeContractStore
+    await store.dispose(id, previous)
+    const failure = new Error("interrupted connection close")
+    let attempts = 0
+    const mcp = MCP.createScopedConnectionOwner(`cleanup:${id}`, {
+      async onClose() {
+        if (++attempts === 1) throw failure
+      },
+    })
+    const contract = store.set(id, { ...previous, resources: { ...previous.resources, mcp } })
+    const wake = store.waitForWakeConsumed(id, contract).catch((error) => error)
+    await expect(store.dispose(id, contract)).rejects.toThrow(failure.message)
+    expect(await wake).toBe(failure)
+    expect(() => store.claimMessageWrite(id, contract)).toThrow(SessionRuntimeContractBusyError)
+    await store.dispose(id, contract)
+    expect(attempts).toBe(2)
+    const next = store.set(id, {
+      ...contract, resources: { ...contract.resources, mcp: MCP.createScopedConnectionOwner(`retry:${id}`) },
+    })
+    expect(store.get(id)).toBe(next)
   })
 })
 

@@ -123,7 +123,7 @@ import { recordTaskInfrastructureError, recordToolExecuteError } from "@/engine/
 import { cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { SessionPromptState } from "@/session/prompt/state"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
-import { SessionRuntimeContractStore } from "@/session/runtime-contract"
+import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { MCP } from "@/mcp"
 import { toolResultControl } from "@/session/tool-result-control"
 import { ProtocolStore } from "@/protocol/store"
@@ -512,10 +512,14 @@ async function failProjectedWorkerTurn<C>(input: {
   inputMessageID?: string
   promptGenerationOwner?: AbortSignal
   physicallySettled?: boolean
+  runtimeContract?: SessionRuntimeContract
 }): Promise<never> {
-  const publishTerminal = input.physicallySettled
-    ? publishSettledWorkerTerminal
-    : publishPhysicallySettledWorkerTerminal
+  const publishTerminal = async (terminal: Parameters<typeof publishSettledWorkerTerminal>[0]) => {
+    using _generationReservation = input.physicallySettled
+      ? undefined
+      : await settlePhysicalWorkerTurn(terminal, input.runtimeContract)
+    await publishSettledWorkerTerminal(terminal)
+  }
   const cancellationCause = isExecutionCancellationError(input.error)
     ? input.error
     : isExecutionCancellationError(input.signal?.reason)
@@ -715,6 +719,7 @@ async function settlePhysicalWorkerTurn(
   input: PhysicalWorkerTurnSettlementInput & {
     session: Pick<Awaited<ReturnType<typeof Session.get>>, "id" | "directory">
   },
+  runtimeContract: SessionRuntimeContract | undefined,
 ): Promise<Disposable> {
   const owner = input.promptGenerationOwner
   const evidence = workerTurnSettlementEvidence(input.session.id)
@@ -771,7 +776,7 @@ async function settlePhysicalWorkerTurn(
   }
   if (!generationReservation) throw new Error(`Session ${input.session.id} settlement reservation was not acquired`)
   try {
-    await SessionRuntimeContractStore.dispose(input.session.id)
+    if (runtimeContract) await SessionRuntimeContractStore.dispose(input.session.id, runtimeContract)
   } catch (error) {
     generationReservation[Symbol.dispose]()
     const artifactID = recordWorkerTurnSettlementFailure({
@@ -793,17 +798,6 @@ async function settlePhysicalWorkerTurn(
     )
   }
   return generationReservation
-}
-
-async function publishPhysicallySettledWorkerTerminal(
-  input: PhysicalWorkerTurnSettlementInput & {
-    session: Pick<Awaited<ReturnType<typeof Session.get>>, "id" | "directory">
-    status: Extract<SessionStatus.Info, { type: "terminal" }>
-    inputMessageID?: string
-  },
-): Promise<void> {
-  using _generationReservation = await settlePhysicalWorkerTurn(input)
-  await publishSettledWorkerTerminal(input)
 }
 
 async function publishSettledWorkerTerminal(
@@ -1220,6 +1214,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
   let physicalSettlementReservation: Disposable | undefined
   let committedInputMessageID: string | undefined
   let untransferredMcpOwner: MCP.ScopedConnectionOwner | undefined
+  let installedRuntimeContract: SessionRuntimeContract | undefined
   try {
     if (existingSessionID) {
       if (session.kind !== kind) {
@@ -1327,9 +1322,9 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     let errorUnsub: (() => void) | undefined
     let abortBridge: SubagentAbortBridge | undefined
 
-    const installedMcpOwner = SessionRuntimeContractStore.get(session.id)?.resources?.mcp
-    const mcpOwner = installedMcpOwner ?? MCP.createScopedConnectionOwner(`worker:${input.taskID}:${session.id}`)
-    if (!installedMcpOwner) untransferredMcpOwner = mcpOwner
+    await SessionRuntimeContractStore.prepareForUse(session.id)
+    const mcpOwner = MCP.createScopedConnectionOwner(`worker:${input.taskID}:${session.id}`)
+    untransferredMcpOwner = mcpOwner
     // ── 6. Admit exact Tool factories without constructing Tool objects ──
     const permissionBearingStageToolIDs = DispatchAdapterContractRegistry.permissionBearingStageToolIDSet(
       workerCapability.identity.dispatchAdapterID,
@@ -1600,7 +1595,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         authorityBundle
       committedInputMessageID = descriptor.payload.messageAuthority.user_message_id
       messageWriteClaim[Symbol.dispose]()
-      using promptRuntimeClaim = installAndClaimPreparedUserMessageRuntime(continuationPrepared, {
+      const installed = installAndClaimPreparedUserMessageRuntime(continuationPrepared, {
         identity: {
           identityKind: "projected-worker",
           sessionID: session.id,
@@ -1653,6 +1648,8 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
           }),
         },
       })
+      using promptRuntimeClaim = installed.claim
+      installedRuntimeContract = installed.contract
       untransferredMcpOwner = undefined
       if (input.signal) {
         abortBridge = SubagentRuntime.bridgeAbortSignal({
@@ -1770,7 +1767,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       outcome: initialCoordinationHandoff ? "coordinated" : "completed",
       finalMessageID: finalMessage.info.id,
       promptGenerationOwner,
-    })
+    }, installedRuntimeContract)
     promptPhysicallySettled = true
     const canonicalFinalMessage = await completedReplyToUserMessage(
       session.id,
@@ -1821,6 +1818,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       inputMessageID: committedInputMessageID,
       promptGenerationOwner,
       physicallySettled: promptPhysicallySettled,
+      runtimeContract: installedRuntimeContract,
     })
   } finally {
     physicalSettlementReservation?.[Symbol.dispose]()

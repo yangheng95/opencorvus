@@ -28,8 +28,16 @@ import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { Provider } from "@/provider/provider"
 import type { Session } from "@/session"
 import type { Message } from "@/session/message"
-import { SessionRuntimeContractStore } from "@/session/runtime-contract"
+import { SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
+
+function installPermissionRuntime(sessionID: string, runtime: SessionRuntimeContract) {
+  const contract = SessionRuntimeContractStore.set(sessionID, runtime)
+  return {
+    contract,
+    [Symbol.asyncDispose]: () => SessionRuntimeContractStore.dispose(sessionID, contract),
+  }
+}
 
 export type ProjectedPermissionRuntimeInput = {
   session: Session.Info
@@ -46,7 +54,7 @@ export type ProjectedPermissionRuntimeInput = {
  */
 export async function reconstructProjectedPermissionRuntime(
   input: ProjectedPermissionRuntimeInput,
-): Promise<AsyncDisposable | undefined> {
+): Promise<ReturnType<typeof installPermissionRuntime> | undefined> {
   if (input.session.kind === "orchestrator" && input.assistant.agent === "orchestrator") {
     return reconstructProjectedSchedulerPermissionRuntime(input)
   }
@@ -204,7 +212,7 @@ export async function reconstructProjectedPermissionRuntime(
         "The projected worker Tool surface changed after restart",
       )
     }
-    SessionRuntimeContractStore.set(input.session.id, {
+    return installPermissionRuntime(input.session.id, {
       identity: {
         identityKind: "projected-worker",
         sessionID: input.session.id,
@@ -257,11 +265,6 @@ export async function reconstructProjectedPermissionRuntime(
         }),
       },
     })
-    return {
-      async [Symbol.asyncDispose]() {
-        await SessionRuntimeContractStore.dispose(input.session.id)
-      },
-    }
   } catch (error) {
     await owner.close()
     throw error
@@ -270,7 +273,7 @@ export async function reconstructProjectedPermissionRuntime(
 
 async function reconstructProjectedSchedulerPermissionRuntime(
   input: ProjectedPermissionRuntimeInput,
-): Promise<AsyncDisposable> {
+): Promise<ReturnType<typeof installPermissionRuntime>> {
   const taskID = taskIDForSession(input.session.id)
   if (!taskID) {
     throw new PermissionAuthority.StaleContinuationError(
@@ -346,7 +349,7 @@ async function reconstructProjectedSchedulerPermissionRuntime(
       }
       return exact
     }
-    SessionRuntimeContractStore.set(input.session.id, {
+    return installPermissionRuntime(input.session.id, {
       identity: {
         identityKind: "projected-scheduler",
         sessionID: input.session.id,
@@ -379,11 +382,6 @@ async function reconstructProjectedSchedulerPermissionRuntime(
         }),
       },
     })
-    return {
-      async [Symbol.asyncDispose]() {
-        await SessionRuntimeContractStore.dispose(input.session.id)
-      },
-    }
   } catch (error) {
     await owner.close()
     throw error

@@ -356,11 +356,11 @@ export function claimPreparedUserMessageRuntime(prepared: PreparedUserMessage): 
 export function installAndClaimPreparedUserMessageRuntime(
   prepared: PreparedUserMessage,
   contract: Parameters<typeof SessionRuntimeContractStore.set>[1],
-): PreparedUserMessageRuntimeClaim {
+) {
   if (!preparedUserMessages.has(prepared)) throw new Error("Unrecognized prepared user message context")
   const installed = SessionRuntimeContractStore.setAndClaimMessageWrite(prepared.session.id, contract)
   preparedRuntimeContracts.set(prepared, installed.contract)
-  return runtimeClaimReceipt(prepared, installed.claim)
+  return { contract: installed.contract, claim: runtimeClaimReceipt(prepared, installed.claim) }
 }
 
 export function consumePreparedUserMessageRuntimeClaim(

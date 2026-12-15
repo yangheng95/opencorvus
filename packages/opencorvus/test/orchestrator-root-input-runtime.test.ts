@@ -6,6 +6,7 @@ import { TestHooks as Ingress, waitForIngressDeliveryHooksForTest } from "@/engi
 import * as Projection from "@/engine/task-package-projection"
 import { Orchestrator, currentOrchestratorControlMessage } from "@/orchestrator/agent"
 import { Instance } from "@/project/instance"
+import { MCP } from "@/mcp"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageTable } from "@/session/session.sql"
@@ -152,6 +153,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
             taskID: contract?.identity.taskID,
           })
         })
+        let prior!: NonNullable<ReturnType<typeof SessionRuntimeContractStore.get>>
         let accepted: Awaited<ReturnType<typeof EngineService.handleTaskMessage>> | undefined
         let next: Awaited<ReturnType<typeof EngineService.handleTaskMessage>> | undefined
         try {
@@ -174,7 +176,8 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
               .where(eq(MessageTable.id, accepted!.user_message.info.id)).get(),
           )!.sessionID
           const active = SessionRuntimeContractStore.get(activeSessionID)!
-          expect(() => SessionRuntimeContractStore.clear(active)).toThrow(SessionRuntimeContractBusyError)
+          prior = active
+          expect(() => SessionRuntimeContractStore.set(activeSessionID, active)).toThrow(SessionRuntimeContractBusyError)
           await expect(repeatIngress()).rejects.toBeInstanceOf(SessionRuntimeContractBusyError)
           expect(SessionRuntimeContractStore.get(activeSessionID)).toBe(active)
           expect(SessionRuntimeContractStore.hasPendingWake(activeSessionID)).toBe(true)
@@ -229,12 +232,24 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           { input: "budget", model: "fixture", stream: true },
           { input: "date", model: "next-fixture", stream: true },
         ])
+        let closeAttempts = 0
+        const mcp = MCP.createScopedConnectionOwner(`task-cleanup:${taskID}`, {
+          async onClose() {
+            if (++closeAttempts === 1) throw new Error("Interrupted prior cleanup")
+          },
+        })
+        const interrupted = SessionRuntimeContractStore.set(located.session_id, {
+          ...prior, resources: { ...prior.resources, mcp },
+        })
+        await expect(SessionRuntimeContractStore.dispose(located.session_id, interrupted))
+          .rejects.toThrow("Interrupted prior cleanup")
         const scope = await EngineService.handleTaskMessage(taskID, {
           text: "Review the separate scope edit.",
           source: "api",
         })
         try {
           await heldScope.promise
+          expect(closeAttempts).toBe(2)
           const scopeEdit = await Session.prepareConfigOverlayMergeInProject({
             sessionID: task.sessionID!,
             projectID: Instance.project.id,

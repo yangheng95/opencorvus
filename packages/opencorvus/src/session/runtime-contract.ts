@@ -143,12 +143,22 @@ export function isProjectedSchedulerRuntimeContract(
 
 const contracts = new Map<string, SessionRuntimeContract>()
 const wakeWaiters = new Map<string, Set<() => void>>()
-type RuntimeContractOwner = {
-  operation: string
-  token: symbol
+type RuntimeContractUse = {
+  active: Set<{ operation: string }>
+  closing?: { drained: ReturnType<typeof Promise.withResolvers<void>>; attempt?: Promise<void> }
 }
 
-const runtimeContractOwners = new Map<string, Map<symbol, RuntimeContractOwner>>()
+const runtimeContractOwners = new Map<string, RuntimeContractUse>()
+
+function contractUse(sessionID: string) {
+  let use = runtimeContractOwners.get(sessionID)
+  if (!use) {
+    use = { active: new Set() }
+    runtimeContractOwners.set(sessionID, use)
+  }
+  return use
+}
+
 // An installed contract identifies one wake, including after its Session
 // returns to standby. Late waiters observe the very same completion.
 type RuntimeWake = {
@@ -156,10 +166,6 @@ type RuntimeWake = {
   completion: ReturnType<typeof Promise.withResolvers<void>>
 }
 const runtimeWakes = new WeakMap<SessionRuntimeContract, RuntimeWake>()
-
-function runtimeContractOwnerOperations(sessionID: string): string[] {
-  return [...(runtimeContractOwners.get(sessionID)?.values() ?? [])].map((owner) => owner.operation)
-}
 
 function installedWake(sessionID: string) {
   const contract = contracts.get(sessionID)
@@ -202,8 +208,8 @@ function notifyWake(sessionID: string): void {
 }
 
 export class SessionRuntimeContractBusyError extends Error {
-  constructor(readonly sessionID: string, message: string) {
-    super(message)
+  constructor(readonly sessionID: string, message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = "SessionRuntimeContractBusyError"
   }
 }
@@ -214,9 +220,10 @@ export namespace SessionRuntimeContractStore {
     contract: SessionRuntimeContract,
     options: { armWake?: boolean } = {},
   ): SessionRuntimeContract {
-    const ownerOperations = runtimeContractOwnerOperations(sessionID)
-    if (ownerOperations.length > 0) {
-      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot change during ${ownerOperations.join(", ")} for ${sessionID}`)
+    const use = runtimeContractOwners.get(sessionID)
+    if (use) {
+      const reason = use.closing ? "resource closure" : [...use.active].map((claim) => claim.operation).join(", ")
+      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot change during ${reason} for ${sessionID}`)
     }
     if (
       Object.hasOwn(contract as object, "tools") ||
@@ -572,35 +579,51 @@ export namespace SessionRuntimeContractStore {
     return contracts.get(sessionID)
   }
 
-  export function clear(expected: SessionRuntimeContract): SessionRuntimeContract["resources"] | undefined {
-    const { sessionID } = expected.identity
-    if (contracts.get(sessionID) !== expected) return
-    const ownerOperations = runtimeContractOwnerOperations(sessionID)
-    if (ownerOperations.length > 0) {
-      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cannot clear during ${ownerOperations.join(", ")} for ${sessionID}`)
+  /** A prior close can fail after its connection has stopped accepting work.
+   * The next execution joins or retries that cleanup before using the Session. */
+  export async function prepareForUse(sessionID: string) {
+    const use = runtimeContractOwners.get(sessionID)
+    if (use?.closing) {
+      if (use.active.size) {
+        throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract is closing for ${sessionID}`)
+      }
+      try {
+        await dispose(sessionID)
+      } catch (cause) {
+        throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract cleanup failed for ${sessionID}`, { cause })
+      }
     }
-    return removeContract(sessionID)
+    return get(sessionID)
   }
 
-  function removeContract(sessionID: string) {
-    const resources = contracts.get(sessionID)?.resources
-    const wake = installedWake(sessionID)
-    if (wake && wake.phase !== "settled") {
-      failConsumedWake(sessionID, new Error(`SessionRuntimeContract cleared before pending Orchestrator wake settled for ${sessionID}`))
-    }
-    contracts.delete(sessionID)
-    return resources
-  }
-
-  export async function dispose(sessionID: string): Promise<void> {
-    const contract = contracts.get(sessionID)
-    if (!contract) return
-    using _operation = claimOperation(sessionID, contract, "close runtime resources")
-    await contract.resources?.mcp.close()
-    if (contracts.get(sessionID) !== contract) {
-      throw new Error(`SessionRuntimeContract changed while closing runtime resources for ${sessionID}`)
-    }
-    removeContract(sessionID)
+  /** Close only the installation captured by the caller. Keep it reserved
+   * until existing uses drain and the connection owner actually closes. */
+  export function dispose(sessionID: string, expected = contracts.get(sessionID)): Promise<void> {
+    if (!expected || contracts.get(sessionID) !== expected) return Promise.resolve()
+    const use = contractUse(sessionID)
+    use.closing ??= { drained: Promise.withResolvers<void>() }
+    const closing = use.closing
+    if (!use.active.size) closing.drained.resolve()
+    closing.attempt ??= closing.drained.promise.then(async () => {
+      try {
+        await expected.resources.mcp.close()
+      } catch (error) {
+        // The connection owner is already closed to new work, but its
+        // outstanding cleanup is retryable by the same installation.
+        closing.attempt = undefined
+        failConsumedWake(sessionID, error)
+        throw error
+      }
+      const wake = runtimeWakes.get(expected)
+      if (wake && wake.phase !== "settled") {
+        failConsumedWake(sessionID, new Error(
+          `SessionRuntimeContract cleared before pending Orchestrator wake settled for ${sessionID}`,
+        ))
+      }
+      contracts.delete(sessionID)
+      runtimeContractOwners.delete(sessionID)
+    })
+    return closing.attempt
   }
 
   export function claimOperation(
@@ -608,23 +631,22 @@ export namespace SessionRuntimeContractStore {
     expectedContract: SessionRuntimeContract | undefined,
     operation: string,
   ): Disposable {
-    const normalizedOperation = operation.trim()
-    if (!normalizedOperation) throw new Error("Session runtime contract ownership requires an operation")
+    const normalized = operation.trim()
+    if (!normalized) throw new Error("Session runtime contract ownership requires an operation")
     if (contracts.get(sessionID) !== expectedContract) {
-      throw new Error(`SessionRuntimeContract changed before ${normalizedOperation} for ${sessionID}`)
+      throw new Error(`SessionRuntimeContract changed before ${normalized} for ${sessionID}`)
     }
-    const owner = { operation: normalizedOperation, token: Symbol(sessionID) }
-    let owners = runtimeContractOwners.get(sessionID)
-    if (!owners) {
-      owners = new Map()
-      runtimeContractOwners.set(sessionID, owners)
+    const use = contractUse(sessionID)
+    if (use.closing) {
+      throw new SessionRuntimeContractBusyError(sessionID, `SessionRuntimeContract is closing for ${sessionID}`)
     }
-    owners.set(owner.token, owner)
+    const claim = { operation: normalized }
+    use.active.add(claim)
     return {
-      [Symbol.dispose]: () => {
-        const current = runtimeContractOwners.get(sessionID)
-        current?.delete(owner.token)
-        if (current?.size === 0) runtimeContractOwners.delete(sessionID)
+      [Symbol.dispose]() {
+        if (!use.active.delete(claim) || use.active.size) return
+        if (use.closing) use.closing.drained.resolve()
+        else runtimeContractOwners.delete(sessionID)
       },
     }
   }
@@ -640,9 +662,7 @@ export namespace SessionRuntimeContractStore {
     sessionID: string,
     contract: SessionRuntimeContract,
   ): { contract: SessionRuntimeContract; claim: Disposable } {
-    set(sessionID, contract)
-    const installed = contracts.get(sessionID)
-    if (!installed) throw new Error(`SessionRuntimeContract installation produced no contract for ${sessionID}`)
+    const installed = set(sessionID, contract)
     return {
       contract: installed,
       claim: claimMessageWrite(sessionID, installed),

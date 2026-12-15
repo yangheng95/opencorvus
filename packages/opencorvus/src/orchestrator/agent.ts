@@ -59,6 +59,7 @@ import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error
 import { Session } from "@/session"
 import { SessionContext } from "@/session/context"
 import { SessionPrompt } from "@/session/prompt"
+import { defer } from "@/util/defer"
 import { SessionRuntimeContractBusyError, SessionRuntimeContractStore, type SessionRuntimeContract } from "@/session/runtime-contract"
 import { SessionPromptLoopFinishedError, SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
@@ -472,6 +473,7 @@ export namespace Orchestrator {
       const agentSession = await taskOrchestratorSession(task)
       agentSessionID = agentSession.id
       agentSessionInfo = agentSession
+      await SessionRuntimeContractStore.prepareForUse(agentSession.id)
       const commitParticipantDelivery = event?.rootMessage
         ? await prepareTaskRootMessageDelivery({
             task,
@@ -935,6 +937,13 @@ export namespace Orchestrator {
         }
         promptInFlight = false
       } finally {
+        await using _release = defer(async () => {
+          errorUnsub()
+          abortBridge.dispose()
+          if (installedRuntimeContract) {
+            await SessionRuntimeContractStore.dispose(agentSession.id, installedRuntimeContract)
+          }
+        })
         promptCancellationReceipt = promptGenerationOwner
           ? SessionPromptState.cancellationReceipt(agentSession.id, agentSession.directory, promptGenerationOwner)
           : undefined
@@ -959,12 +968,6 @@ export namespace Orchestrator {
           } else if (promptInvocationStarted) {
             await SessionPrompt.waitForFinish(agentSession.id, agentSession.directory)
           }
-        }
-        errorUnsub()
-        abortBridge.dispose()
-        if (installedRuntimeContract) {
-          const resources = SessionRuntimeContractStore.clear(installedRuntimeContract)
-          await resources?.mcp.close()
         }
       }
 
