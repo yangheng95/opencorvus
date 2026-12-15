@@ -144,13 +144,30 @@
     - **根因**：`packages/opencorvus/src/tool/websearch-service.ts:44` 与 `packages/opencorvus/src/tool/codesearch.ts:27` 均采用 `^Title: ([^\n]+)\nURL: `（及 `Author: ([^\n]*)`），未容忍 Exa 原样透传的多行 HTML 标题/作者与空标题；`codesearch.ts` 也未把非法 URL 映射为声明的 `ExaCodeSearchResultFormatError`。
     - **修复**：
       - `packages/opencorvus/src/tool/websearch-service.ts` 与 `packages/opencorvus/src/tool/codesearch.ts`：放宽 `Title:` 与 `Author:` 匹配为多行非贪婪捕获并折叠空白归一化，允许空标题（`websearch` 回退为规范化 URL、`codesearch` 映射为 `undefined`），`codesearch` 补齐非法 URL 到 `ExaCodeSearchResultFormatError` 的契约映射；
-      - **验证**：`test/tool/websearch-service.test.ts` 与 `test/tool/codesearch-sources.test.ts` 新增真实普林斯顿多行标题/作者、Markdown 表格 `| --- |` 与空标题正向契约测试，**12/12** 通过，`check:module-topology` 与 `typecheck` 全绿。
+      - **验证**：`test/tool/websearch-service.test.ts` 与 `test/tool/codesearch-sources.test.ts` 新增真实普林斯顿多行标题/作者、Markdown 表格 `| --- |` 与空标题正向契约测试，**12/12** 通过，`check:module-topology` 与 `typecheck` 全绿（已提交 `bb0c4db5f`）。
 
 ### Wave 2：旗舰案例 1 — `obsidian-bastion`（按用户指令于修复全部 8 项缺陷后提前收停）
 - **阶段结论**：停止前已推进至 **52/52 独立 Bun 单测（770 断言）**、可见 Chrome `visual-reviewer` 实测通过 Frostfire 冰/岩浆与 Citadel 核心修复及 3 星 Siege Driller Phase 2 / Overdrive 实玩（8,620 分）、**KV Cache 95.4%**（对比旧官网基线 87.2% 提升 +8.2 pp）、**0 压缩**，并实证跨午夜 Bug #7/#8 修复后任务在线无损续跑。按用户要求停止并进入 Wave 3。
 
-### Wave 3：旗舰案例 2 — `self-paper`（Stage 1 运行中）
-- **隔离环境**：最新 `HEAD` + 重建 Overlay，隔离 `OPENCORVUS_HOME`（`127.0.0.1:14992`），从冻结基线 `5c5dcfa` 克隆干净工作区，使用完全一致的 `PAPER_BRIEF.md`、`./sources/` 与 `openai/gpt-6.2-sol`；
-- **Stage 1（`tsk_g00Vdr1Kh100MxuJbsKf` · `research-studio`）实时进展**：`research-studio-analyst`（39 轮、96.2% KV Cache、0 报错）与 `research-studio-fact-checker`（20 轮、92.5% KV Cache、0 报错，审校 41 条主张并驱动修正 2 项于提交 `a3e59d1`）均已收敛；`research-studio-writer` 已生成全部 5 张矢量图与 TeX Live 2025 PDF，并通过原生 `browser_preview` / `browser_preview_capture` 零报错自检报告，累计 **125 轮 / 17.58M input tok / KV Cache 96.2% / 0 压缩 / 0 消息报错**（期间暴露并已修复 Bug #9、#10、#11）。
+### Wave 3：旗舰案例 2 — `self-paper`（全 3 阶段完整收敛！）
+- **隔离环境**：最新 `HEAD`（含 Bug #1–#12 修复）+ 重建 Overlay，隔离 `OPENCORVUS_HOME`（`127.0.0.1:14992`），从冻结基线 `5c5dcfa` 克隆干净工作区，使用完全一致的 `PAPER_BRIEF.md`、`./sources/`（全程 0 改动）与 `openai/gpt-6.2-sol`。
+- **完整 3 阶段对比旧版 12 月 8 日官网基线**：
+
+| 阶段 | 旧版 12 月 8 日基线 | 当前代码重跑（`HEAD bb0c4db5f`） | 好坏对比 |
+| --- | --- | --- | --- |
+| **Stage 1 (`research-studio`)** | **`failed`**（同源压缩溢出）· `179.0 min` · `7` 会话 / `821` 轮 · `134.20M` in（未命中 `35.68M`）· KV `73.4%` · `18` 压缩 · `1` 致命报错 | **`completed`** · **`97.3 min`** · **`5` 会话 / `244` 轮** · **`43.17M` in（未命中 `1.36M`）** · **KV `96.9%`** · **`1/1` 零报错压缩** · `0` 报错 | **从失败转为一次收敛；耗时 -45.6%、轮次 -70.3%、未命中输入 -96.2%（省 26×）、KV +23.5 pp** |
+| **Stage 2 (`academic-paper-review`)** | `42.2 min` · `10` 会话 / `354` 轮 · `48.32M` in（未命中 `7.40M`）· KV `84.7%` · `1` 压缩 · `2` 报错 · 检出 `13` 项意见（0/8/5） | **`39.5 min`** · `10` 会话 / **`199` 轮** · **`20.35M` in（未命中 `1.28M`）** · **KV `93.7%`** · **`0` 压缩** · **`0` 报错** · 检出 **`24` 项意见（0/11/13）** | **轮次 -43.8%、未命中输入 -82.7%、KV +9.0 pp、审稿深度近 2×（独立 2,008 项重算 + 篡改夹具验证）** |
+| **Stage 3 (`research-studio` Camera-Ready v2)** | `52.8 min` · `4` 会话 / `191` 轮 · `29.01M` in（未命中 `5.95M`）· KV `79.5%` · `2` 压缩 · 修复 `13/13` | **`109.7 min`**（含上游响应变慢与 2 次瞬时流断连/180s 静默全自动自愈）· `5` 会话 / **`135` 轮** · **`24.65M` in（未命中 `0.92M`）** · **KV `96.3%`** · **`0` 压缩** · 修复 **`24/24`** | **轮次 -29.3%、未命中输入 -84.5%、KV +16.8 pp、修复近 2× 数量审稿意见且无任何平台故障** |
+| **3 阶段总计** | `274.0 min` · `21` 会话 / `1,366` 轮 · `211.53M` 总输入 / **`49.03M` 未命中输入** · **KV `76.8%`** · `470,882` 输出 · `21` 压缩 · Stage 1 失败 | **`246.5 min`（-10.0%）** · `20` 会话 / **`578` 轮（-57.7%）** · **`88.17M` 总输入（-58.3%）/ `3.56M` 未命中输入（-92.7%，省 13.8×！）** · **KV `96.0%`（+19.2 pp！）** · **`332,439` 输出（-29.4%）** · **`1` 次零报错压缩** · **3/3 阶段全员收敛** | **跨代级全面胜出**：稳定性、成本、缓存、审稿严密性与自愈能力全面碾压旧基线 |
+
+- **Camera-Ready v2 最终产物独立核验与可见 Chrome（`1440×900` + `390×844`）视觉复核**：
+  - **独立脚本全绿**：`sources/` 与 `review/` 全程 0 改动；`reproduce_metrics.py` 退出 0、`verify_audit.py` **9/9** 通过（含唯一 SVG ID 与精确主张/6 策略嵌入校验）、`verify_pdf.py` 退出 0（**22 页 PDF**：18 页双栏正文 + 文献 p.19 + 附录 pp.20–22，1.90 MB；实测全部 5 张图 PDF 最小字号 `>= 8.059 pt`）；Markdown **15,936 词**（旧版 13,703 词）；HTML **1.04 MB 零外链**（旧版 6.39 MB）；额外交付 `rebuild-inputs.zip`（834.4 KB 可运行复现包）与 `paper/revision-response.md`（R01–R24 逐条映射）。
+  - **可见桌面 Chrome 视觉验收（0 console/page error、0 外部请求、0 重复 SVG ID、桌面与 390px 移动端均 `overflowX = 0`）**：
+    - Stage 1 的视觉与排版瑕疵在 v2 中全部修净：表 4 置信区间 `E`/`D` 折行彻底消除、图 3 四框描边裁切 100% 修正、图 5 明确拆分 `openai/gpt-5.6-luna` 100 例与 held-out 样本并禁用误导分母简写、图 4 与 HTML 内置离线 `Enlarge figure` 放大功能、交互式 Claim Ledger 搜索 `C52` 精确过滤至 `1 of 52 claims`；
+    - 唯一风格差异：PDF 首页仍沿用经典 LaTeX 学术双栏 Computer Modern 风格（相比官网旧 v2 的 Libertinus 摘要卡片风更偏传统学术论文风格，但可读性与严谨度更高）。
+- **本案例暴露并已根治推仓的平台 Bug**：Bug #9（`dd6b5689a`）、Bug #10（`fc654efec`）、Bug #11（`8f4d2920d`）、Bug #12（`bb0c4db5f`）——重启服务后在 Stage 2 & Stage 3 全部 100% 实证生效、零复发。
+
+### Wave 4：旗舰案例 3 — `meridian-quant`（多专家团 `Work · Mission` 运行中）
+- **隔离环境**：最新 `HEAD`（含 Bug #1–#12 全部修复），干净单提交种子工作区 `scratch/cases-redo/meridian-quant-clean`（与 `dff82dd` 完全一致的 `MISSION_BRIEF.md`、`package.json`、`.gitattributes`、`.gitignore`），完全一致的 9 个可见专家团与 `openai/gpt-6.2-sol`（`missionID = wake-39c04952efe81871d3eea3ca5542982d`）。
 
 
