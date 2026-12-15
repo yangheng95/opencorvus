@@ -401,7 +401,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 90_000)
 
-  test.each([0, 100])("oversized history folds deterministically via streaming map-reduce chunks with %i instruction files", async fileCount => {
+  test.each(["plain", "files", "long anchor", "repeat"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     const requests: any[] = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -431,7 +431,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     })
     try {
       await using project = await memoryProject("chunk-fold-compaction")
-      const rules = Array.from({ length: fileCount }, (_, i) => `instruction-${String(i).padStart(3, "0")}.md`)
+      const rules = Array.from({ length: mode === "files" ? 100 : 0 }, (_, i) => `instruction-${String(i).padStart(3, "0")}.md`)
       await Promise.all(rules.map(file => fs.writeFile(path.join(project.path, file), "Follow project rules.")))
       await Instance.provide({
         directory: project.path,
@@ -462,7 +462,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
 
           await registerAuditPolicy()
           const session = await Session.create({ kind: "assistant", title: "Chunk fold compaction" })
-          const anchor = await persistUser(session.id, "Long session root task.")
+          const original = "先核对<来源>" + "逐条修正🙂".repeat(1300) + "再确认交付"
+          const anchor = await persistUser(session.id, mode === "long anchor" ? original : "Long session root task.")
           for (let i = 1; i <= 14; i++) {
             const label = i === 1 ? "CHUNK_ALPHA" : i === 14 ? "CHUNK_OMEGA" : `CHUNK_${i}`
             await persistAssistant(
@@ -472,28 +473,30 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               `${label}: verified step ${i} output payload `.repeat(45),
             )
           }
-          const latest = await persistUser(session.id, "Continue from folded checkpoint.")
+          const latest = await persistUser(session.id, mode === "repeat" ? original : "Continue from folded checkpoint.")
 
-          const control = await SessionCompaction.create({
-            sessionID: session.id,
-            source: latest.info,
-            auto: true,
-            model: target,
-          })
-          const outcome = await SessionLoop.TestHooks.executeCompactionControl({
-            control,
-            sessionID: session.id,
-            run: async () =>
-              SessionCompaction.process({
-                sessionID: session.id,
-                parentID: latest.info.id,
-                abort: AbortSignal.timeout(30_000),
-                auto: true,
-                model: target,
+          async function fold() {
+            const control = await SessionCompaction.create({
+              sessionID: session.id, source: latest.info, auto: true, model: target,
+            })
+            const outcome = await SessionLoop.TestHooks.executeCompactionControl({
+              control,
+              sessionID: session.id,
+              run: () => SessionCompaction.process({
+                sessionID: session.id, parentID: latest.info.id, abort: AbortSignal.timeout(30_000), auto: true, model: target,
               }),
-          })
-
-          expect(outcome).toBe("continue")
+            })
+            expect(outcome).toBe("continue")
+            const settled = SessionControl.get(control.id)!
+            expect(settled.status).toBe("consumed")
+            const summaryID = settled.payload.result_summary_message_id as string
+            expect(await SessionMemory.read(session.id)).toMatchObject({
+              sourceMessageID: summaryID,
+              content: "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones.",
+            })
+            return summaryID
+          }
+          await fold()
           // At least 1 streaming chunk-fold call + 1 final checkpoint call.
           expect(requests.length).toBeGreaterThanOrEqual(2)
           expect(requests.map((request) => request.messages[0].content.match(/Audit policy revision \d+\./g)))
@@ -508,15 +511,31 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(finalRequestSerialized).toContain(rules.at(-1)!)
             expect(finalRequestSerialized).toContain("instruction file references omitted")
           }
+          if (mode === "repeat") {
+            await persistAssistant(session.id, latest.info.id, project.path, "Additional verified evidence ".repeat(400))
+            const repeated = await fold()
+            const parts = await MessageStore.parts(repeated)
+            expect(parts.find(part => part.type === "compaction")).toMatchObject({ anchor_id: anchor.info.id })
+          }
+          if (mode === "long anchor" || mode === "repeat") {
+            const prompt = requests.at(-1).messages.at(-1).content as string
+            const source = mode === "long anchor" ? anchor : latest
+            const stored = await MessageStore.get({ sessionID: session.id, messageID: source.info.id })
+            expect(stored.parts.find(part => part.type === "text")).toMatchObject({ text: original })
+            expect(prompt).toContain(source.info.id)
+            const excerpt = mode === "long anchor"
+              ? prompt.split("<dispatch-anchor-excerpt>\n")[1]!.split("\n</dispatch-anchor-excerpt>")[0]!
+                .replace("&lt;来源&gt;", "<来源>")
+              : JSON.parse(prompt.split("<covered-request>")[1]!.split("</covered-request>")[0]!).excerpt as string
+            expect(excerpt).toStartWith("先核对<来源>")
+            expect(excerpt).toEndWith("再确认交付")
+            const [head, omitted, tail] = excerpt.split(/\n\[omitted (\d+) chars from compaction transcript\]\n/)
+            expect(head!.length + Number(omitted) + tail!.length).toBe(original.length)
+            expect([head, tail]).toEqual([original.slice(0, head!.length), original.slice(-tail!.length)])
+          }
           for (const request of requests) {
             expect(RequestBudget.estimate({ messages: request.messages }).totalTokensEst).toBeLessThanOrEqual(2400)
           }
-
-          const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
-          expect(await SessionMemory.read(session.id)).toMatchObject({
-            sourceMessageID: summaryID,
-            content: "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones.",
-          })
         },
       })
     } finally {
