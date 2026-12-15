@@ -21,6 +21,22 @@ installDefaultControlPlaneToolLoaders()
 await Instance.provide({
   directory,
   fn: async () => {
+    if (mode === "decide") {
+      const ids: string[] = JSON.parse(await fs.readFile(stateFile, "utf8"))
+      const pending = await PermissionAuthority.list()
+      const requests = ids.map(id => pending.find(request => request.id === id)!)
+      const owner = SessionPromptOwner.observeCurrent(requests[0]!.sessionID)
+      const outcomes = []
+      for (const [index, decision] of (["allow_once", "deny", "stale"] as const).entries()) {
+        const requestID = requests[index]!.id
+        const resolved = decision === "stale"
+          ? await PermissionAuthority.settleStale(requestID, "No longer current")
+          : await PermissionAuthority.reply({ requestID, decision, actorID: "peer-operator" })
+        outcomes.push({ requestID, decision: resolved.decision, id: resolved.eventID })
+      }
+      await fs.writeFile(stateFile, JSON.stringify({ owner, outcomes }))
+      return
+    }
     if (mode === "mission-cut") {
       const mission = await openResultRecoveryMission()
       const value = await permissionMessageResult(filePath, mission)

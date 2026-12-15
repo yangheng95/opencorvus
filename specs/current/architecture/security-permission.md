@@ -305,6 +305,9 @@ permission approval does not widen it.
 - A reply can arrive from any directory of the same Project. Release live waiters in the
   active directory of the persisted owning Session for approvals, denials and retirement.
   Verify Project ownership there and leave inactive directories closed.
+- Pending approvals in an active instance share a database change subscription while waiting.
+  A peer commit wakes only requests whose decision slot is occupied. The original process
+  reads each decision from the permission ledger and retains its physical prompt ownership.
 - A no-waiter permission reply commits its real decision and authored outbox before awaiting
   continuation recovery. A subsequent retirement failure follows that public error contract;
   it does not revoke or roll back the already committed operator decision.

@@ -34,6 +34,7 @@ import { PermissionExecutionResultTable, PermissionLedgerTable, PermissionPolicy
 import { durableExecutionResult, resultFromDurable } from "./execution-result"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { SessionEventLog } from "@/session/event-log"
+import { SessionWakeHub } from "@/session/wake-hub"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { Sandbox, type SandboxBackendInfo } from "@/sandbox"
 import {
@@ -173,7 +174,7 @@ export namespace PermissionAuthority {
     ),
   }
 
-  type Waiter = (pause: PermissionPausedError | void) => void
+  type Waiter = (error?: Error) => void
   const exactContinuation = new AsyncLocalStorage<string>()
   const executionContext = new AsyncLocalStorage<{
     request: Request
@@ -195,14 +196,34 @@ export namespace PermissionAuthority {
         if (settled?.id !== properties.ledgerEventID || settled.event_type !== properties.status) return
         releaseWaiters(waiters, properties.requestID)
       })
-      return { waiters, recordedPolicySessions, unsubscribe }
+      let stopPeer: (() => void) | undefined
+      function updatePeerWatch() {
+        if (!waiters.size) {
+          stopPeer?.()
+          stopPeer = undefined
+          return
+        }
+        stopPeer ??= SessionWakeHub.subscribeExternalDatabase(() => {
+          if (!waiters.size) return
+          try {
+            // A peer commit is only a wake signal. Each caller still reads
+            // its canonical authority before continuing.
+            const slots = Database.use(db => db.select({ id: PermissionLedgerTable.decision_slot })
+              .from(PermissionLedgerTable)
+              .where(inArray(PermissionLedgerTable.decision_slot, [...waiters.keys()])).all())
+            for (const { id } of slots) if (id) releaseWaiters(waiters, id)
+          } catch (error) {
+            const failure = error instanceof Error ? error : new Error(String(error))
+            for (const id of waiters.keys()) releaseWaiters(waiters, id, failure)
+          }
+        })
+      }
+      return { waiters, recordedPolicySessions, unsubscribe, updatePeerWatch }
     },
     async (current) => {
       current.unsubscribe()
-      for (const [requestID, waiters] of current.waiters) {
-        for (const waiter of waiters) waiter(new PermissionPausedError(requestID))
-      }
-      current.waiters.clear()
+      for (const id of current.waiters.keys()) releaseWaiters(current.waiters, id, new PermissionPausedError(id))
+      current.updatePeerWatch()
       current.recordedPolicySessions.clear()
     },
     "permission-authority",
@@ -653,11 +674,11 @@ export namespace PermissionAuthority {
     return result
   }
 
-  function releaseWaiters(registry: Map<string, Set<Waiter>>, requestID: string): number {
+  function releaseWaiters(registry: Map<string, Set<Waiter>>, requestID: string, error?: Error): number {
     const waiters = registry.get(requestID)
     if (!waiters) return 0
     registry.delete(requestID)
-    for (const wake of waiters) wake()
+    for (const wake of waiters) wake(error)
     return waiters.size
   }
 
@@ -854,21 +875,23 @@ export namespace PermissionAuthority {
 
   async function waitForDecision(request: Request, signal?: AbortSignal): Promise<void> {
     const projectDir = Instance.directory
-    const { waiters } = await state()
+    const { waiters, updatePeerWatch } = await state()
     signal?.throwIfAborted()
-    const waiting = Promise.withResolvers<PermissionPausedError | void>()
+    const waiting = Promise.withResolvers<Error | undefined>()
     const siblings = waiters.get(request.id) ?? new Set<Waiter>()
     siblings.add(waiting.resolve)
     waiters.set(request.id, siblings)
     try {
+      updatePeerWatch()
       if (decisionFor(request.id)) return
       await Bus.publish(Event.Asked, request)
       if (!decisionFor(request.id)) notifyPermissionRequest(request, projectDir)
-      const pause = await awaitWithAbort(waiting.promise, signal)
-      if (pause) throw pause
+      const error = await awaitWithAbort(waiting.promise, signal)
+      if (error) throw error
     } finally {
       siblings.delete(waiting.resolve)
       if (!siblings.size && waiters.get(request.id) === siblings) waiters.delete(request.id)
+      updatePeerWatch()
     }
   }
 

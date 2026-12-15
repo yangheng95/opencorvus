@@ -15,6 +15,7 @@ import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { Message } from "../../src/session/message"
 import { Identifier } from "../../src/id/id"
+import { withTimeout } from "../../src/util/await-with-timeout"
 import { recordProviderActivityEvent } from "../../src/session/provider-activity-facts"
 import { completedReadResult, resultRecoveryModel } from "../fixture/completed-read-result"
 import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -404,31 +405,81 @@ test("concurrent continuations converge one complete Message before one streamin
   })
 }, 120_000)
 
+function spawnPermissionWorker(mode: string, directory: string, filePath: string, stateFile: string, home: string) {
+  return Bun.spawn([
+    process.execPath,
+    `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
+    path.resolve(import.meta.dir, "../fixture/permission-message-owner-worker.ts"),
+    mode, directory, filePath, stateFile,
+  ], {
+    cwd: path.resolve(import.meta.dir, "../.."),
+    env: { ...process.env, OPENCORVUS_HOME: home },
+    stdin: "pipe", stdout: "pipe", stderr: "pipe",
+  })
+}
+
+test("an independent process can settle pending approvals in the original live message", async () => {
+  await using project = await memoryProject()
+  await withSource(async (scope, filePath) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const first = await permissionMessageResult(filePath)
+      const requests: PermissionAuthority.Request[] = []
+      const executions = []
+      // Hold a fourth request for the local operator while the peer answers the first three.
+      for (let i = 0; i < 4; i++) {
+        const asked = Promise.withResolvers<PermissionAuthority.Request>()
+        executions.push(completedReadResult({
+          mode: "ask", filePath, session: first.session, message: first.assistant,
+          approve: async request => { asked.resolve(request) },
+        }).then(value => ({ call: value.callID, count: value.executeCount(), output: value.result.output }), error => {
+          if (error instanceof PermissionAuthority.RejectedError) return { denied: error.requestID }
+          return { error: String(error) }
+        }))
+        requests.push(await asked.promise)
+      }
+      const owner = SessionPromptState.start(first.session.id, project.path)
+      if (!owner) throw new Error("Live message owner required")
+      SessionPromptState.bindMessageOwner(first.session.id, first.assistant.id, owner)
+      try {
+        const stateFile = path.join(scope, "decisions.json")
+        const ids = requests.slice(0, 3).map(request => request.id)
+        await fs.writeFile(stateFile, JSON.stringify(ids))
+        const peer = spawnPermissionWorker("decide", project.path, filePath, stateFile, process.env.OPENCORVUS_HOME!)
+        peer.stdin.end()
+        const [code, , stderr] = await Promise.all([
+          peer.exited, new Response(peer.stdout).text(), new Response(peer.stderr).text(),
+        ])
+        expect(code, stderr).toBe(0)
+        const evidence = JSON.parse(await fs.readFile(stateFile, "utf8"))
+        expect(evidence.owner).toMatchObject({ observation: "exact_live", authority: { owner_pid: process.pid } })
+        const history = await PermissionAuthority.history()
+        expect(evidence.outcomes).toEqual(ids.map((requestID, index) => ({
+          requestID, decision: index === 0 ? "allow_once" : "deny",
+          id: history.find(row => row.decision_slot === requestID)!.id,
+        })))
+        expect(await withTimeout(Promise.all(executions.slice(0, 3)), 5000, "Live owner observing peer decisions")).toEqual([
+          { call: requests[0]!.toolCallID, count: 1, output: expect.stringContaining("Permission recovery belongs") },
+          { denied: ids[1] }, { denied: ids[2] },
+        ])
+        const local = requests[3]!
+        expect(await PermissionAuthority.list()).toStrictEqual([local])
+        await PermissionAuthority.reply({ requestID: local.id, decision: "allow_once", actorID: "local-operator" })
+        expect(await executions[3]).toMatchObject({ call: local.toolCallID, count: 1 })
+        expect(SessionPromptOwner.current(first.session.id)?.owner_pid).toBe(process.pid)
+      } finally {
+        await SessionPromptState.finish(first.session.id, owner, project.path)
+      }
+    } })
+  })
+}, 120_000)
+
 test("a live peer process retains the exact message it owns during permission recovery", async () => {
   await using project = await memoryProject()
   await withSource(async (scope, filePath) => {
     const stateFile = path.join(scope, "owner.json")
-    const worker = path.resolve(import.meta.dir, "../fixture/permission-message-owner-worker.ts")
     const children: ReturnType<typeof Bun.spawn>[] = []
     const spawn = (mode: string) => {
-      const child = Bun.spawn(
-        [
-          process.execPath,
-          `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
-          worker,
-          mode,
-          project.path,
-          filePath,
-          stateFile,
-        ],
-        {
-          cwd: path.resolve(import.meta.dir, "../.."),
-          env: { ...process.env, OPENCORVUS_HOME: path.join(scope, "runtime") },
-          stdin: "pipe",
-          stdout: "pipe",
-          stderr: "pipe",
-        },
-      )
+      const child = spawnPermissionWorker(mode, project.path, filePath, stateFile, path.join(scope, "runtime"))
       children.push(child)
       return child
     }
