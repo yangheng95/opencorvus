@@ -9,6 +9,8 @@ import { Instance } from "../src/project/instance"
 import { Sandbox } from "../src/sandbox"
 import { Session } from "../src/session"
 import { SessionRewind } from "../src/session/rewind"
+import { MessageTable } from "../src/session/session.sql"
+import { Database, eq } from "../src/storage/db"
 import { Snapshot } from "../src/snapshot"
 import { snapshotStep } from "./fixture/snapshot-step"
 import { FileCheckpoints } from "../src/snapshot/checkpoint"
@@ -199,6 +201,63 @@ describe("Round 32 sandbox and session rewind hardening", () => {
       })
       expect(await Promise.all([note, lost].map(file => readFile(file, "utf8")))).toEqual(["original", "original"])
       await FileCheckpoints.clearSession(sessionID)
+    } })
+  }, 60_000)
+
+  test("SessionRewind resolves the owning project before reading history or applying changes", async () => {
+    await using owner = await memoryProject("rewind-owner")
+    await using other = await memoryProject("rewind-foreign")
+    const filePath = path.join(owner.path, "notes.txt")
+    const request = await Instance.provide({ directory: owner.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Owned session" })
+      const message = (created: number) => Session.updateMessage({
+        id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "coding",
+        model: { providerID: "test", modelID: "rewind" }, time: { created },
+      })
+      const target = await message(1), later = await message(2)
+      await writeFile(filePath, "later")
+      await FileCheckpoints.record({
+        sessionID, messageID: later.id, tool: "edit",
+        files: [{ filePath, existedBefore: true, beforeBytes: Buffer.from("first"), afterBytes: Buffer.from("later") }],
+      })
+      return { sessionID, targetMessageID: target.id, applyFiles: true }
+    } })
+    try {
+      await Instance.provide({ directory: other.path, fn: async () => {
+        const missing = { name: "NotFoundError" }
+        await expect(SessionRewind.rewindAndFork(request)).rejects.toMatchObject(missing)
+        await expect(SessionRewind.preview(request.sessionID, request.targetMessageID)).rejects.toMatchObject(missing)
+        expect(await readFile(filePath, "utf8")).toBe("later")
+      } })
+      await Instance.provide({ directory: owner.path, fn: async () => {
+        expect(await SessionRewind.rewindAndFork(request)).toMatchObject({ filesReverted: true })
+        expect(await readFile(filePath, "utf8")).toBe("first")
+      } })
+    } finally {
+      await FileCheckpoints.clearSession(request.sessionID)
+    }
+  }, 60_000)
+
+  test("SessionRewind uses persisted message order for equal timestamps", async () => {
+    await using project = await memoryProject("rewind-history-order")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "History order" })
+      const message = (id: string) => Session.updateMessage({
+        id, sessionID, role: "user", author: "user", agent: "coding",
+        model: { providerID: "test", modelID: "rewind" }, time: { created: 100 },
+      })
+      const prefix = Identifier.ascending("message")
+      const first = await message(prefix + "A"), last = await message(prefix + "a")
+      // New writes advance the clock. Seed a historical tie in both the row and its message.
+      Database.immediateTransaction(db => {
+        const { data } = db.select().from(MessageTable).where(eq(MessageTable.id, last.id)).get()!
+        db.update(MessageTable).set({ time_created: 100, data: { ...data, time: { ...data.time, created: 100 } } })
+          .where(eq(MessageTable.id, last.id)).run()
+      })
+      expect((await Session.messages({ sessionID })).map(m => [m.info.id, m.info.time.created]))
+        .toEqual([[first.id, 100], [last.id, 100]])
+      expect((await SessionRewind.preview(sessionID, first.id)).messagesAfterTarget).toBe(1)
+      expect((await SessionRewind.preview(sessionID, last.id)).messagesAfterTarget).toBe(0)
     } })
   }, 60_000)
 

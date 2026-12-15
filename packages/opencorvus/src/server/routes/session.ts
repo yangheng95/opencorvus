@@ -2643,7 +2643,6 @@ export const SessionRoutes = lazy(() =>
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
-        await assertActiveProjectSession(sessionID)
         const result = await SessionRewind.rewindAndFork({
           sessionID,
           targetMessageID: body.targetMessageID,

@@ -8,7 +8,6 @@ import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
 import { Filesystem } from "@/util/filesystem"
 import { Session } from "./index"
-import type { Message } from "./message"
 
 const SessionRewindResultSchema = z.object({
   sessionID: z.string(),
@@ -33,21 +32,17 @@ interface SessionRewindPlan {
   checkpoints: FileCheckpointRecord[]
 }
 
-function planRewindFromMessages(
-  sessionID: string,
-  messages: readonly Message.WithParts[],
-  targetMessageID: string,
-  checkpoints: readonly FileCheckpointRecord[] = [],
-): SessionRewindPlan {
-  const ordered = [...messages].sort(
-    (left, right) => left.info.time.created - right.info.time.created || left.info.id.localeCompare(right.info.id),
-  )
-  const targetIndex = ordered.findIndex((msg) => msg.info.id === targetMessageID)
+async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
+  const { project, worktree } = ProjectInstanceContext.use()
+  await Session.assertLineageInProject({ sessionID, projectID: project.id })
+  // Preserve the store's (time_created, id) order, also used by Session.fork.
+  const messages = await Session.messages({ sessionID })
+  const targetIndex = messages.findIndex((msg) => msg.info.id === targetMessageID)
   if (targetIndex === -1) {
     throw new Error(`Target message ${targetMessageID} does not exist in Session ${sessionID}`)
   }
 
-  const after = ordered.slice(targetIndex + 1)
+  const after = messages.slice(targetIndex + 1)
   const afterMessageIDs = new Set(after.map((msg) => msg.info.id))
   const patches: Snapshot.StepPatch[] = []
   const affectedFiles = new Set<string>()
@@ -63,9 +58,8 @@ function planRewindFromMessages(
     }
   }
 
-  const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
   const covered = new Set([...affectedFiles].flatMap(file => normalizedPathKeys(file, worktree)))
-  const matched = checkpoints.filter(record => afterMessageIDs.has(record.messageID))
+  const matched = await FileCheckpoints.forMessages(sessionID, afterMessageIDs)
   const uncovered = matched
     .map(record => ({
       ...record,
@@ -88,14 +82,6 @@ function planRewindFromMessages(
   }
 }
 
-async function preview(sessionID: string, targetMessageID: string): Promise<SessionRewindPlan> {
-  const [messages, checkpoints] = await Promise.all([
-    Session.messages({ sessionID }),
-    FileCheckpoints.list(sessionID),
-  ])
-  return planRewindFromMessages(sessionID, messages, targetMessageID, checkpoints)
-}
-
 function normalizedPathKeys(file: string, baseDir: string): string[] {
   const resolved = path.isAbsolute(file) ? path.resolve(file) : path.resolve(baseDir, file)
   const lexical = Filesystem.normalizeForCompare(resolved)
@@ -108,7 +94,6 @@ function normalizedPathKeys(file: string, baseDir: string): string[] {
 }
 
 async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly string[]): Promise<void> {
-  if (!ProjectInstanceContext.tryUse() || filePaths.length === 0) return
   for (const filePath of filePaths) {
     try {
       const bytes = await readFile(filePath)
@@ -122,7 +107,7 @@ async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly s
 }
 
 async function applyRewindPlan(plan: SessionRewindPlan): Promise<{ applied: boolean; skippedFiles: string[] }> {
-  const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
+  const { worktree } = ProjectInstanceContext.use()
   const paths = [...new Set(plan.patches.flatMap(patch => patch.files.map(file => path.resolve(worktree, file))))]
   const snapshot = paths.length ? {
     paths,
@@ -173,7 +158,6 @@ async function rewindAndFork(input: {
 
 export const SessionRewind = {
   ResultSchema: SessionRewindResultSchema,
-  planRewindFromMessages,
   preview,
   rewindFiles,
   rewindAndFork,
