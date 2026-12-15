@@ -7,7 +7,7 @@ import { createEffect, createMemo, createResource, createSignal, createUniqueId,
 import { appStore } from "../store/app"
 import { boardStore, activeTaskID } from "../store/board"
 import { Icon } from "./ui/Icon"
-import { useDisclosure } from "../solid/disclosure"
+import type { Disclosure } from "../solid/disclosure"
 import {
   getProviderAccountUsage,
   sessionConfigRefreshToken,
@@ -318,8 +318,8 @@ function createProviderAccountUsageState(model: () => string, taskID: () => stri
   return { eligible, key, accountUsage, loading }
 }
 
-export function ComposerModelSelector() {
-  const disclosure = useDisclosure()
+export function ComposerModelSelector(props: { disclosure: Disclosure }) {
+  const disclosure = props.disclosure
   const [slotRef, setSlotRef] = createSignal<HTMLElement>()
   const [providerLoading, setProviderLoading] = createSignal(false)
   const [catalogRetry, setCatalogRetry] = createSignal<{ trigger: HTMLButtonElement }>()

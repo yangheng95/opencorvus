@@ -17,6 +17,7 @@ import { Popover } from "./ui/Popover"
 import { SearchField } from "./ui/SearchField"
 import { Badge } from "./ui/Badge"
 import { Disclosure } from "./ui/Disclosure"
+import type { Disclosure as DisclosureState } from "../solid/disclosure"
 import { ComposerReferenceFeedback } from "./ComposerReferenceFeedback"
 import { ExpertSquadMarketSearchFeedback } from "./ExpertSquadMarketSearchFeedback"
 import { ExpertSquadMarketInstallFeedback } from "./ExpertSquadMarketInstallFeedback"
@@ -65,6 +66,7 @@ const READ_ONLY_REFERENCE_COPY = {
 export type ComposerReferenceOrigin = keyof typeof READ_ONLY_REFERENCE_COPY
 
 export interface ComposerReferenceSelectorProps {
+  disclosure: DisclosureState
   contextLabel?: string
   controls?: JSX.Element
   text: string
@@ -92,7 +94,7 @@ export interface ComposerReferenceSelectorProps {
 }
 
 export function ComposerReferenceSelector(props: ComposerReferenceSelectorProps) {
-  const [open, setOpen] = createSignal(false)
+  const { open, set: setOpen } = props.disclosure
   const [query, setQuery] = createSignal("")
   const [referencesOpen, setReferencesOpen] = createSignal(false)
   const [anchorRef, setAnchorRef] = createSignal<HTMLElement>()

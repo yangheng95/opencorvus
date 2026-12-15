@@ -6369,7 +6369,11 @@ context。没有结构化 reference 的普通 Code / Work 请求仍进入各自 
 
 Composer toolbar follows its own available width and UI scale: full labels,
 then icons with current-value titles, then one popover containing the same
-controls. Attachments and send/stop stay directly accessible. Model and
+controls. Hidden or zero-width measurements do not change placement. While an
+inline selector is open, its controls may shrink to icons but stay mounted
+until dismissal. The overflow popover likewise keeps its anchor while open.
+On dismissal, placement follows the latest positive width at the current scale.
+Attachments and send/stop stay directly accessible. Model and
 launch-reference controls retain the toolbar's available space: the single
 attachment count/indexing status lives beside the attachment area above the
 input shell and can wrap. It remains visible during pending uploads without a

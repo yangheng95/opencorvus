@@ -15,6 +15,7 @@ import {
   untrack,
 } from "solid-js"
 import type { JSX } from "solid-js"
+import { useDisclosure } from "../solid/disclosure"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Popover } from "./ui/Popover"
 import { Tooltip } from "./ui/Tooltip"
@@ -682,16 +683,28 @@ export function ChatComposer(props: ChatComposerProps) {
   let overflowContent: HTMLDivElement | undefined
   const [toolbarLayout, setToolbarLayout] = createSignal<"full" | "icons" | "overflow">("full")
   const [overflowOpen, setOverflowOpen] = createSignal(false)
+  const references = useDisclosure()
+  const permissions = useDisclosure()
+  const models = useDisclosure()
+  const [toolbarWidth, setToolbarWidth] = createSignal(0)
 
-  const updateToolbarLayout = () => {
+  const measureToolbar = () => {
     if (!toolbarRef) return
     const width = toolbarRef.getBoundingClientRect().width / currentUIScale()
-    const next = width < 400 ? "overflow" : width < 480 ? "icons" : "full"
-    const relocated = (next === "overflow") !== (toolbarLayout() === "overflow")
+    if (width > 0) setToolbarWidth(width)
+  }
+  createEffect(() => {
+    const width = toolbarWidth()
+    if (!width || overflowOpen()) return
+    // Moving the controls into the overflow panel destroys their popovers.
+    // Keep the current anchor until dismissal, even during a transient resize.
+    const folded = toolbarLayout() === "overflow"
+    const keepInline = !folded && (references.open() || permissions.open() || models.open())
+    const next = width < 400 && !keepInline ? "overflow" : width < 480 ? "icons" : "full"
+    const relocated = (next === "overflow") !== folded
     const restoreFocus =
       relocated && (toolbarRef.contains(document.activeElement) || overflowContent?.contains(document.activeElement))
     setToolbarLayout(next)
-    if (next !== "overflow") setOverflowOpen(false)
     if (restoreFocus)
       queueMicrotask(() => {
         const target =
@@ -700,16 +713,16 @@ export function ChatComposer(props: ChatComposerProps) {
             : toolbarRef.querySelector<HTMLButtonElement>(".composer-toolbar-options button")
         if (target?.isConnected) target.focus()
       })
-  }
+  })
   onMount(() => {
-    const observer = new ResizeObserver(updateToolbarLayout)
+    const observer = new ResizeObserver(measureToolbar)
     observer.observe(toolbarRef)
-    updateToolbarLayout()
+    measureToolbar()
     onCleanup(() => observer.disconnect())
   })
   createEffect(() => {
     settingsStore.zoom
-    updateToolbarLayout()
+    measureToolbar()
   })
 
   const [text, setText] = createSignal("")
@@ -1691,6 +1704,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const renderToolbarOptions = () => (
     <div class="composer-toolbar-options" data-presentation={toolbarLayout() === "overflow" ? "menu" : toolbarLayout()}>
       <ComposerReferenceSelector
+        disclosure={references}
         text={props.conversationActive ? "" : text()}
         onTextChange={(next) => {
           writeDraftText(next)
@@ -1717,8 +1731,8 @@ export function ChatComposer(props: ChatComposerProps) {
         controls={props.conversationActive ? undefined : renderIntentControls()}
         disabled={!props.conversationActive && (!composerEnabled() || busy())}
       />
-      <ComposerPermissionControl disabled={!composerEnabled()} />
-      <ComposerModelSelector />
+      <ComposerPermissionControl disclosure={permissions} disabled={!composerEnabled()} />
+      <ComposerModelSelector disclosure={models} />
     </div>
   )
 
@@ -2027,7 +2041,14 @@ export function ChatComposer(props: ChatComposerProps) {
             <Show when={toolbarLayout() === "overflow"} fallback={renderToolbarOptions()}>
               <Popover.Root
                 open={overflowOpen()}
-                onOpenChange={setOverflowOpen}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    references.close()
+                    permissions.close()
+                    models.close()
+                  }
+                  setOverflowOpen(open)
+                }}
                 placement="top-start"
                 gutter={8}
                 fitViewport

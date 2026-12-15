@@ -3,6 +3,7 @@
 
 import { createMemo, For, Show } from "solid-js"
 import type { JSX } from "solid-js"
+import type { Disclosure } from "../solid/disclosure"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Icon, type IconName } from "./ui/Icon"
 import { Button } from "./ui/Button"
@@ -25,6 +26,7 @@ const MODE_ICON: Record<PermissionMode, IconName> = {
 }
 
 export interface ComposerPermissionControlProps {
+  disclosure: Disclosure
   disabled: boolean
 }
 
@@ -77,7 +79,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
   }
 
   return (
-    <DropdownMenu.Root placement="top-start" gutter={6} fitViewport>
+    <DropdownMenu.Root open={props.disclosure.open()} onOpenChange={props.disclosure.set} placement="top-start" gutter={6} fitViewport>
       <DropdownMenu.Trigger
         as={Button}
         variant="outline"
