@@ -14,7 +14,6 @@ import { BashTool, resolveShellWorkdir } from "./bash"
 import { BrowserPreviewToolID } from "./browser-preview-tool-ids"
 import { Tool } from "./tool"
 import { taskExecutionID } from "./execution-files"
-import { DEFAULT_BASH_BACKGROUND_LEASE_MS } from "@/shell/timeout"
 
 const DEFAULT_PREVIEW_SERVICE_DESCRIPTION = "Start browser preview service"
 const DEFAULT_PREVIEW_TARGET_STARTUP_WAIT_MS = 45_000
@@ -56,7 +55,7 @@ export const BrowserPreviewToolParameters = z.object({
   timeout: z.number().describe("Optional startup readiness wait in milliseconds before this tool returns.").optional(),
   leaseTimeout: z
     .number()
-    .describe("Maximum service lifetime in milliseconds. A Task checkpoint, cancellation, or shutdown can end it sooner.")
+    .describe("Optional runtime limit in milliseconds. Omit for no automatic timeout. Task checkpoints, cancellation and shutdown still stop the service.")
     .optional(),
   description: z.string().describe("Optional concise label for the service startup command.").optional(),
 })
@@ -96,7 +95,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           description: params.description ?? DEFAULT_PREVIEW_SERVICE_DESCRIPTION,
           background: true,
         },
-        withBrowserPreviewOutputObserver(ctx, (output) => {
+        browserPreviewShellContext(ctx, (output) => {
           observedStartupOutput = output
         }),
       )
@@ -182,7 +181,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
         pid: typeof startup.metadata.pid === "number" ? startup.metadata.pid : null,
         process_id: startup.metadata.process_id,
         lifetime: {
-          maxLeaseMs: params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS,
+          maxLeaseMs: params.leaseTimeout ?? null,
           endsAtTaskCheckpoint: true,
         },
         background: startup.metadata.background === true,
@@ -200,7 +199,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
           ...(startupTargets.length === 0 && !target.diagnostics.includes(noStartupTargetDiagnostic)
             ? [noStartupTargetDiagnostic]
             : []),
-          "The saved target can outlive the process. A Task checkpoint stops the service even if lease time remains.",
+          "The saved target can outlive the process. A Task checkpoint stops the service even when the runtime limit is disabled.",
         ],
       }
 
@@ -228,7 +227,7 @@ export const BrowserPreviewTool = Tool.define(BrowserPreviewToolID, async (initC
 
 type BashOutputObserverInput = { stream: "stdout" | "stderr"; chunk: string; output: string }
 
-function withBrowserPreviewOutputObserver(ctx: Tool.Context, observe: (output: string) => void): Tool.Context {
+function browserPreviewShellContext(ctx: Tool.Context, observe: (output: string) => void): Tool.Context {
   const previousObserver =
     typeof ctx.extra?.bashOutputObserver === "function"
       ? (ctx.extra.bashOutputObserver as (input: BashOutputObserverInput) => void)
@@ -237,6 +236,7 @@ function withBrowserPreviewOutputObserver(ctx: Tool.Context, observe: (output: s
     ...ctx,
     extra: {
       ...ctx.extra,
+      bashDisableDefaultLease: true,
       bashOutputObserver(input: BashOutputObserverInput) {
         observe(input.output)
         previousObserver?.(input)

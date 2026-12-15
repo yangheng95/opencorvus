@@ -156,3 +156,12 @@
 - 补充复现。新目标一度返回 ready，12:49:32 同任务独立复核仍能读取，12:51:59–12:52:22 engine_git_checkpoint_request 与 outcome 的 result 记录和 task.settled 对齐，12:52:58、12:53:09 通过前端转发及原服务均返回 failed，53221 无监听，启动回执中的 53344 进程已退出。旧构建最终自动显示新地址。修复后的独立 15173 界面连接 15035，手工中断临时转发，离线提示后在原页自动恢复正文、Full access 和真实不可达提示，未见重放冲突。高负载的原并发时序未精确重现。
 - 检索 browser_preview_service、withTaskCheckpointLease、BackgroundProcessRegistry、isBrowserPreviewTargetVisible、task.settled 与两个事件流。任务检查点通过 engine/git 强制收回该任务的全部进程，再在进程写锁下操作仓库。取消、运行时退出和租期到期也能收回，其他项目不受影响。原工具只给出后台已启动与地址，遗漏进程身份及其可提前结束的边界；任务结束后原界面不会据此主动复查，可达性还复用三秒旧值。不能让任意命令绕过检查点继续写入或在完成后自动重放。计划保留终止契约，向调用者给出真实管理标识和租期上限、检查点结束语义；任务结束和停止刷新原目标，合并在途探针但不把上次结论当本次结果。当前唯一生产调用为读取任务真实预览。验证真实回环进程、检查点前后可达性、跨任务锁与可见任务页。无数据格式或接口迁移。
 - 新增后端复现：preview-process-directory 在真实服务启动后进入与结果提交相同的 withTaskCheckpointLease，修前立即读回错误 ready，修后同一目标正确返回 failed。默认及嵌套目录和 process-checkpoint-lifetime 共六项 22 断言通过，覆盖跨任务隔离与失败释放。累计 25 项、81 条断言。后端类型检查、前端构建和文档检查通过。最终 15035 以 7f29373a8 加本次变更启动，任务无待决，界面加载约一分钟，真实点击重试后正确回到不可达并显示检查点说明。旧消息是执行当时的记录，不作修改。实际任务自然结束后没有再重跑第三次来注入同一并发时序，不能据此声称所有重放负载均已覆盖。
+
+### 网页预览默认禁用运行超时
+
+#### Recall
+
+- 用户先提出“把自动超时kill 网页服务的超时改成72小时”，后改为“算了，默认禁用超时”。按最新要求，browser_preview 默认不因运行时长停止，调用方明确指定正数时保留该时限。保留项目隔离、手动停止、任务检查点、取消和服务关闭清理。普通后台命令的默认值和预览启动等待不变。
+- 已读前述检查点复现、task-control-plane、browser-preview、bash、bash-pty、shell/timeout、Tool.define、preview-process-directory 与 background-command-receipt。全仓检索 leaseTimeout、maxLeaseMs、DEFAULT_BASH_BACKGROUND_LEASE_MS、browser_preview_service 及调用者。预览把缺省值传给普通后台管道，后者通过空值合并选择一小时并启动定时器，预览回执还独立套用同一上限。此前修复只说明检查点会提前回收，没有改变计时。上次真实请求显式指定一小时且由检查点提前结束，不属于默认超时。网页预览不走伪终端与持久 shell，普通后台命令、交互进程及界面原生预览标签租约均不属于此次改动。
+- 实施在预览调用已有的内部执行上下文中明确禁用默认计时，使用现有显式时限参数。管理器只对有限租期安装自动停止计时器，回执 maxLeaseMs 以 null 表示无运行时限，工具描述和后台诊断一致。无新增全局配置、持久结构或迁移。通过真实回环进程、省略与显式时限回执、检查点回收以及通用后台默认与显式到期检查验证。
+- 修前默认分支的真实命令回执为 3600000 ms，新断言失败。修后默认回执为 disabled 且 maxLeaseMs 为 null，传入 45000 时两处均为 45000。首次类型检查发现通用命令元数据未声明专属字段，改为直接使用预览调用时限报告，独立核对管理器回执。最终 bun test --timeout 60000 ./test/preview-process-directory.test.ts ./test/background-command-receipt.test.ts ./test/process-checkpoint-lifetime.test.ts 共 19 项、166 条断言通过，后端类型检查与文档检查通过。15035 无在途任务后正常重启，健康检查通过。未运行旧案例或持续等待一小时。

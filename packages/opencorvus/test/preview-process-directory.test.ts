@@ -19,7 +19,10 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-test.each([undefined, "nested"])("a build preview resolves workdir %s from its session directory", async (workdir) => {
+test.each([
+  ["the session directory without a runtime limit", undefined, null, "background process lease timeout: disabled"],
+  ["a nested directory with an explicit limit", "nested", 45000, "background process lease timeout: 45000 ms"],
+] as const)("a build preview runs in %s", async (_label, workdir, maxLeaseMs, receipt) => {
   await using primary = await memoryProject("preview-process")
   const worker = path.join(primary.path, "worker")
   const serviceDirectory = workdir ? path.join(worker, workdir) : worker
@@ -51,7 +54,7 @@ test.each([undefined, "nested"])("a build preview resolves workdir %s from its s
         command: "bun service.ts",
         workdir,
         timeout: 10000,
-        leaseTimeout: 45000,
+        ...(maxLeaseMs === null ? {} : { leaseTimeout: maxLeaseMs }),
         viewports: [{ id: "desktop", labelKey: "Desktop", width: 1280, height: 800 }],
       }, {
         sessionID: session.id,
@@ -72,9 +75,11 @@ test.each([undefined, "nested"])("a build preview resolves workdir %s from its s
       await ProcessSupervisor.withTaskCheckpointLease(taskID, async () => {})
       const target = await resolveBrowserPreviewTarget({ taskID, projectRoot: primary.path })
       expect(target).toMatchObject({ id: result.metadata.targetID, url: result.metadata.targetUrl, status: "failed" })
+      expect(result.metadata.output).toContain(receipt)
+      expect(result.metadata.lifetime).toEqual({ maxLeaseMs, endsAtTaskCheckpoint: true })
       expect(JSON.parse(result.output)).toMatchObject({
         process_id: expect.stringMatching(/^bg_/),
-        lifetime: { maxLeaseMs: 45000, endsAtTaskCheckpoint: true },
+        lifetime: { maxLeaseMs, endsAtTaskCheckpoint: true },
       })
     },
   })

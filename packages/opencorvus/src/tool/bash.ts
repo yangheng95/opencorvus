@@ -909,7 +909,9 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           backgroundHandle.append(preHandoffOutput)
           preHandoffOutput = ""
         }
-        const backgroundLease = params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
+        const backgroundLease =
+          params.leaseTimeout ??
+          (params.background && ctx.extra?.bashDisableDefaultLease === true ? null : DEFAULT_BASH_BACKGROUND_LEASE_MS)
         let backgroundLeaseTimer: ReturnType<typeof setTimeout> | undefined
         let backgroundExitError: unknown
         supervisor.exited.then(
@@ -940,7 +942,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             })
           },
         )
-        if (!backgroundDisposePromise) {
+        if (backgroundLease !== null && !backgroundDisposePromise) {
           backgroundLeaseTimer = setTimeout(() => {
             timedOut = true
             void registration.stop("lease timeout").catch((error) => {
@@ -1020,8 +1022,12 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           : [
               `background process_id: ${backgroundProcessID}`,
               `bash tool returned while command continues running in background (pid=${supervisor.pid ?? "unknown"})`,
-              `background process lease timeout: ${backgroundLease} ms`,
-              `OpenCorvus will terminate this process tree when the lease expires unless you stop it first`,
+              ...(backgroundLease === null
+                ? ["background process lease timeout: disabled"]
+                : [
+                    `background process lease timeout: ${backgroundLease} ms`,
+                    "OpenCorvus will terminate this process tree when the lease expires unless you stop it first",
+                  ]),
               `use the 'process' tool with action='output', 'input', or 'stop' and process_id='${backgroundProcessID}' to interact with or stop this process`,
             ]
         if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
