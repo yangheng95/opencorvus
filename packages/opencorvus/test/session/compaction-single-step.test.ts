@@ -5,6 +5,7 @@ import path from "node:path"
 import { RequestBudget } from "@/session/request-budget"
 import sharp from "sharp"
 import z from "zod"
+import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -23,7 +24,8 @@ import { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SystemPrompt } from "@/session/system"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { configurePermissionProject } from "../fixture/controlled-streaming-provider"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -401,6 +403,97 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 90_000)
 
+  function foldResponse(index: number, text: string) {
+    const event = (delta: unknown, finish: string | null) =>
+      `data: ${JSON.stringify({
+        id: `fold-${index}`,
+        object: "chat.completion.chunk",
+        created: 1,
+        model: target.modelID,
+        choices: [{ index: 0, delta, finish_reason: finish }],
+      })}\n\n`
+    return new Response(
+      event({ role: "assistant", content: text }, null) + event({}, "stop") + "data: [DONE]\n\n",
+      { headers: { "content-type": "text/event-stream" } },
+    )
+  }
+
+  test.each(["ordered", "merge", "empty"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
+    const ready = Promise.withResolvers<void>()
+    const later = Promise.withResolvers<void>()
+    const order: number[] = []
+    let active = 0
+    let peak = 0
+    const head = "a".repeat(4198) + "  "
+    const tail = "  " + "b".repeat(1798)
+    const omitted = "材料🙂".repeat(500)
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        const body = await request.json() as { stream: boolean; messages: unknown[] }
+        const payload = JSON.stringify(body.messages)
+        expect(body.stream).toBe(true)
+        if (payload.includes("Consolidate these ordered chronological segment digests")) {
+          expect(payload.match(/\[Segment \d\/4\]/g)).toEqual([1, 2, 3, 4].map(i => `[Segment ${i}/4]`))
+          return foldResponse(5, "Combined ordered checkpoint")
+        }
+        const index = Number(payload.match(/Payload (\d)/)?.[1])
+        peak = Math.max(peak, ++active)
+        if (active === 3) ready.resolve()
+        await ready.promise
+        if (index === 1) await later.promise
+        order.push(index)
+        if (index !== 1) later.resolve()
+        active--
+        if (mode === "empty" && index === 2) return foldResponse(index, "  ")
+        if (mode === "merge") return foldResponse(index, `Digest ${index} ` + "x".repeat(6000))
+        return foldResponse(index, index === 1 ? head + omitted + tail : `Digest ${index}`)
+      },
+    })
+    try {
+      await using project = await memoryDirectory()
+      await configurePermissionProject(project.path, target, `http://127.0.0.1:${server.port}/v1`)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Concurrent summary" })
+        const chunks: Message.WithParts[][] = []
+        for (let i = 1; i <= 4; i++) {
+          const user = await persistUser(session.id, "Payload " + i)
+          chunks.push([await MessageStore.get({ sessionID: session.id, messageID: user.info.id })])
+        }
+        const agent = await HelperAgentRegistry.get("compaction", { config: await Config.get() })
+        const pending = SessionCompaction.TestHooks.foldCompactionChunksBounded({
+          chunks, prunedToolText: new Map(), system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
+          maxTokens: 8_000, user: chunks[0]![0]!.info as Message.User,
+          agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent), abort: AbortSignal.timeout(30_000),
+          sessionID: session.id, model: await Provider.getModel(target.providerID, target.modelID),
+        })
+        if (mode === "empty") {
+          await expect(pending).rejects.toThrow("Compaction chunk fold stream completed without summary text")
+          return
+        }
+        const folded = await pending
+        expect(peak).toBe(3)
+        expect(order.toSorted()).toEqual([1, 2, 3, 4])
+        expect(order.indexOf(1)).toBeGreaterThan(0)
+        if (mode === "merge") {
+          expect(folded).toBe("Combined ordered checkpoint")
+          return
+        }
+        expect(folded?.match(/\[omitted \d+ chars from compaction transcript\]/g)).toEqual([
+          `[omitted ${omitted.length} chars from compaction transcript]`,
+        ])
+        expect(folded).toBe([
+          `[Segment 1/4]\n${head}\n[omitted ${omitted.length} chars from compaction transcript]\n${tail}`,
+          "[Segment 2/4]\nDigest 2", "[Segment 3/4]\nDigest 3", "[Segment 4/4]\nDigest 4",
+        ].join("\n\n"))
+      } })
+    } finally {
+      ready.resolve()
+      later.resolve()
+      await server.stop(true)
+    }
+  }, 60_000)
+
   test.each(["plain", "files", "long anchor", "repeat"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     const requests: any[] = []
     const server = Bun.serve({
@@ -415,18 +508,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const text = isFinalPass
           ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
           : `Folded chunk digest #${requests.length}: retained CHUNK_ALPHA facts.`
-        const event = (delta: unknown, finish: string | null) =>
-          `data: ${JSON.stringify({
-            id: `fold-${requests.length}`,
-            object: "chat.completion.chunk",
-            created: 1,
-            model: target.modelID,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          })}\n\n`
-        return new Response(
-          event({ role: "assistant", content: text }, null) + event({}, "stop") + "data: [DONE]\n\n",
-          { headers: { "content-type": "text/event-stream" } },
-        )
+        return foldResponse(requests.length, text)
       },
     })
     try {

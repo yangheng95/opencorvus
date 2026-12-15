@@ -317,7 +317,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
     }
   }, 30_000)
 
-  test("Pillar 3: SessionCompaction extracts deterministic execution ledger and folds multi-chunk histories in bounded parallel batches", async () => {
+  test("Pillar 3: SessionCompaction extracts deterministic execution ledger for observed work and live processes", async () => {
     await using project = await memoryDirectory()
     await Instance.provide({
       directory: project.path,
@@ -496,60 +496,6 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         expect(runtimeXml).toContain("<deterministic-execution-ledger>")
         expect(runtimeXml).toContain("src/alpha.ts")
         expect(runtimeXml).toContain("process_id=bg_dev_server")
-
-        // Verify bounded parallel chunk map-reduce executes up to 3 chunks concurrently and preserves chronological order
-        let activeConcurrency = 0
-        let peakConcurrency = 0
-        const makeChunk = (label: string): Message.WithParts[] => [
-          {
-            info: {
-              id: Identifier.ascending("message"),
-              sessionID: session.id,
-              role: "user",
-              author: "user",
-              agent: "coding",
-              model: { providerID: "openai", modelID: "gpt-test" },
-              time: { created: now },
-            } as Message.User,
-            parts: [
-              {
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: "msg_u",
-                type: "text",
-                text: `Chunk payload ${label}`,
-              } as Message.TextPart,
-            ],
-          },
-        ]
-
-        const folded = await SessionCompaction.TestHooks.foldCompactionChunksBounded({
-          chunks: [makeChunk("C1"), makeChunk("C2"), makeChunk("C3"), makeChunk("C4")],
-          prunedToolText: new Map(),
-          system: ["Compaction system prompt"],
-          chunkFoldPrompt: "Summarize segment",
-          maxTokens: 8_000,
-          user: makeChunk("U")[0]!.info as Message.User,
-          agentID: "compaction",
-          agent: {} as never,
-          abort: new AbortController().signal,
-          sessionID: session.id,
-          model: {} as never,
-          concurrency: 3,
-          async summarizeChunk(chunkIndex) {
-            activeConcurrency += 1
-            if (activeConcurrency > peakConcurrency) peakConcurrency = activeConcurrency
-            await new Promise((resolve) => setTimeout(resolve, 40))
-            activeConcurrency -= 1
-            return `Digest-for-chunk-${chunkIndex + 1}`
-          },
-        })
-
-        expect(peakConcurrency).toBe(3)
-        expect(folded).toContain("[Segment 1/4]\nDigest-for-chunk-1")
-        expect(folded).toContain("[Segment 2/4]\nDigest-for-chunk-2")
-        expect(folded).toContain("[Segment 3/4]\nDigest-for-chunk-3")
-        expect(folded).toContain("[Segment 4/4]\nDigest-for-chunk-4")
 
         await stopBg.stop("test cleanup")
       },

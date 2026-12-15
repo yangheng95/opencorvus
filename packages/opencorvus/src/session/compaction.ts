@@ -144,9 +144,9 @@ export namespace SessionCompaction {
     const headText = sliceUtf16(text, 0, head)
     const tailText = sliceUtf16(text, text.length - tail)
     return [
-      headText.trimEnd(),
+      headText,
       `[omitted ${text.length - headText.length - tailText.length} chars from compaction transcript]`,
-      tailText.trimStart(),
+      tailText,
     ].join("\n")
   }
 
@@ -693,7 +693,7 @@ export namespace SessionCompaction {
     model: Provider.Model
     system: string[]
     messages: ModelMessage[]
-    maxChars?: number
+    maxChars: number
   }): Promise<string> {
     const summary = await collectLLMText({
       context: {
@@ -723,7 +723,7 @@ export namespace SessionCompaction {
     if (!trimmed) {
       throw new Error("Compaction chunk fold stream completed without summary text")
     }
-    return compactTranscriptField(trimmed, input.maxChars ?? FOLDED_DIGEST_MAX_CHARS)
+    return compactTranscriptField(trimmed, input.maxChars)
   }
 
   /**
@@ -744,11 +744,13 @@ export namespace SessionCompaction {
     abort: AbortSignal
     sessionID: string
     model: Provider.Model
-    concurrency?: number
-    summarizeChunk?: (chunkIndex: number, boundedMessages: ModelMessage[], signal: AbortSignal) => Promise<string>
   }): Promise<string | undefined> {
     if (input.chunks.length === 0) return undefined
-    const concurrency = Math.max(1, Math.min(input.concurrency ?? COMPACTION_CHUNK_CONCURRENCY, input.chunks.length))
+    const concurrency = Math.min(COMPACTION_CHUNK_CONCURRENCY, input.chunks.length)
+    const summarize = (messages: ModelMessage[], maxChars: number, abort: AbortSignal) =>
+      streamChunkFoldSummary({
+        ...input, abort, maxChars, messages: clampMessagesToTokenBudget(messages, input.system, input.maxTokens),
+      })
     const batchController = new AbortController()
     const forwardAbort = () => batchController.abort(input.abort.reason)
     if (input.abort.aborted) forwardAbort()
@@ -778,21 +780,7 @@ export namespace SessionCompaction {
           promptText: segmentedPrompt,
           maxTokens: input.maxTokens,
         })
-        const boundedMessages = clampMessagesToTokenBudget(rendered.messages, input.system, input.maxTokens)
-        const digest = input.summarizeChunk
-          ? await input.summarizeChunk(idx, boundedMessages, batchController.signal)
-          : await streamChunkFoldSummary({
-              user: input.user,
-              agentID: input.agentID,
-              agent: input.agent,
-              abort: batchController.signal,
-              sessionID: input.sessionID,
-              model: input.model,
-              system: input.system,
-              messages: boundedMessages,
-              maxChars: perSegmentMaxChars,
-            })
-        digests[idx] = compactTranscriptField(digest.trim(), perSegmentMaxChars)
+        digests[idx] = await summarize(rendered.messages, perSegmentMaxChars, batchController.signal)
       }
     }
 
@@ -833,24 +821,7 @@ export namespace SessionCompaction {
         ],
       },
     ]
-    const boundedTreeMerge = clampMessagesToTokenBudget(treeMergeMessages, input.system, input.maxTokens)
-    if (input.summarizeChunk) {
-      return compactTranscriptField(
-        await input.summarizeChunk(-1, boundedTreeMerge, input.abort),
-        FOLDED_DIGEST_MAX_CHARS,
-      )
-    }
-    return streamChunkFoldSummary({
-      user: input.user,
-      agentID: input.agentID,
-      agent: input.agent,
-      abort: input.abort,
-      sessionID: input.sessionID,
-      model: input.model,
-      system: input.system,
-      messages: boundedTreeMerge,
-      maxChars: FOLDED_DIGEST_MAX_CHARS,
-    })
+    return summarize(treeMergeMessages, FOLDED_DIGEST_MAX_CHARS, input.abort)
   }
 
   function patchEvidence(messages: Message.WithParts[]) {
