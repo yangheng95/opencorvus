@@ -15,6 +15,51 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
+test("private staging initializes an empty tree and publishes subsequent physical revisions independently", async () => {
+  await using project = await memoryProject()
+  const cwd = project.path
+  const file = "invoice [final].txt"
+  async function capture(name: string) {
+    const env = { GIT_INDEX_FILE: path.join(cwd, ".git", name) }
+    let processes = 0
+    const snapshot = await stageGitSourceEntries({
+      cwd, env,
+      run: (args, options) => {
+        processes++
+        return hostGit(args, options)
+      },
+    })
+    expect(processes).toBeLessThanOrEqual(3)
+    const tree = await hostGit(["write-tree"], { cwd, env })
+    expect(tree.exitCode).toBe(0)
+    return { snapshot, env, tree: tree.text().trim() }
+  }
+  const empty = await capture("empty-index")
+  expect(empty.snapshot).toEqual({ tracked: [], untracked: [], paths: [] })
+  expect((await fs.stat(empty.env.GIT_INDEX_FILE)).size).toBeGreaterThan(0)
+  await fs.writeFile(path.join(cwd, file), "operator draft")
+  await git(cwd, ["--literal-pathspecs", "add", "--", file])
+  await fs.writeFile(path.join(cwd, file), "first review")
+  const first = await capture("private index")
+  expect(first.snapshot).toEqual({ tracked: [], untracked: [file], paths: [file] })
+  await fs.writeFile(path.join(cwd, file), "second review")
+  const second = await capture("private index")
+  expect(second.snapshot).toEqual({ tracked: [file], untracked: [], paths: [file] })
+  expect((await git(cwd, ["show", first.tree + ":" + file])).text()).toBe("first review")
+  expect((await git(cwd, ["show", second.tree + ":" + file])).text()).toBe("second review")
+  expect((await git(cwd, ["show", ":" + file])).text()).toBe("operator draft")
+  const link = path.join(cwd, "back")
+  await fs.unlink(path.join(cwd, file))
+  await fs.symlink(cwd, link, process.platform === "win32" ? "junction" : "dir")
+  const env = { GIT_INDEX_FILE: ".git/relative link index" }
+  const links = await stageGitSourceEntries({ cwd, env })
+  expect(links).toEqual({ tracked: [], untracked: ["back"], paths: ["back"] })
+  const saved = await hostGit(["show", ":back"], { cwd, env })
+  expect(saved.exitCode).toBe(0)
+  expect(saved.stdout).toEqual(await fs.readlink(link, { encoding: "buffer" }))
+  expect((await git(cwd, ["show", ":" + file])).text()).toBe("operator draft")
+}, 90_000)
+
 test("an isolated worktree stages source and project settings alongside a live session cache", async () => {
   await using project = await memoryProject("stage-with-runtime")
   const cache = ProjectRuntimePaths.sessionDiffPath(project.path, "project", Identifier.ascending("session"))

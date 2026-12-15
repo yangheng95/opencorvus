@@ -53,11 +53,11 @@ async function* gitSourceInput(bytes: Uint8Array) {
 
 /** Preserve native file filters while staging terminal links as raw 120000 entries. */
 export async function stageGitSourceEntries(options: GitSourceOptions) {
-  const current = gitSourceRunner(options)
-  const indexPath = (await checkedSourceGit(current, ["rev-parse", "--path-format=absolute", "--git-path", "index"]))
-    .text()
-    .replace(/\n$/, "")
-  const prefix = (await checkedSourceGit(current, ["rev-parse", "--show-prefix"])).text().replace(/\n$/, "")
+  const index = options.env?.GIT_INDEX_FILE
+  const indexPath = index && path.isAbsolute(index)
+    ? index
+    : (await checkedSourceGit(gitSourceRunner(options), ["rev-parse", "--path-format=absolute", "--git-path", "index"]))
+        .text().replace(/\n$/, "")
   const predecessor = await readOptionalGitIndex(indexPath)
   const temporary = await Global.createTemporaryDirectory("git-source-stage-")
   if (path.dirname(path.resolve(temporary)) !== path.resolve(Global.Path.temporary))
@@ -67,8 +67,9 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
   try {
     const run = gitSourceRunner(options, preparedIndex)
     if (predecessor) await fs.writeFile(preparedIndex, predecessor)
-    else await checkedSourceGit(run, ["read-tree", "--empty"])
     const { tracked, untracked, paths, gitlinks, trackedSet } = await gitSourceSnapshot(options.cwd, run)
+    // The first add or update-index creates the preparation index for a new tree.
+    if (!predecessor && !paths.length) await checkedSourceGit(run, ["read-tree", "--empty"])
     const ordinary: string[] = []
     const directoryReplacements: string[] = []
     const links: { pathname: string; bytes: Buffer; device: bigint; inode: bigint }[] = []
@@ -123,6 +124,7 @@ export async function stageGitSourceEntries(options: GitSourceOptions) {
         )
     }
     const records: string[] = []
+    const prefix = links.length ? (await checkedSourceGit(run, ["rev-parse", "--show-prefix"])).text().replace(/\n$/, "") : ""
     for (const link of links) {
       const object = (await checkedSourceGit(run, ["hash-object", "-w", "--stdin"], gitSourceInput(link.bytes)))
         .text()

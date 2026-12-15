@@ -51,6 +51,10 @@ same finite `gitSourceStatus` projection.
 Snapshot, Build observation pins, primary Worktree recovery and GitHub CLI commits.
 It seeds a temporary preparation index from the caller's actual index and retains
 the caller's Git directory, work-tree, excludes, file attributes and clean filters.
+Staging uses an explicitly supplied absolute index path directly. Git resolves
+other index locations. A fresh preparation index is created by its first write
+or explicitly initialized for an empty tree. Only raw link records require a
+repository-relative directory prefix.
 Ordinary files, deletions and initialized nested repositories use literal NUL
 pathspecs. Already tracked ordinary entries use Git's `add --update`; newly
 enumerated entries use `add --all`. A later ignore rule does not remove the
