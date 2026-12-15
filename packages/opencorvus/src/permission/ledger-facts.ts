@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
-import { eq, inArray, or, sql } from "drizzle-orm"
+import { and, eq, inArray, or, sql } from "drizzle-orm"
+import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Identifier } from "@/id/id"
 import type { Database } from "@/storage/db"
 import { PermissionDecision } from "./decision"
@@ -182,6 +183,24 @@ function requestOwner(data: Material, requestID: string): { requested: Row; requ
   const owner = { requested, request: request.data, rows }
   data.owners.set(requestID, owner)
   return owner
+}
+
+/** Check the original reply receipt, independently of the actor's chosen name. */
+export function hasAutomaticReplyPublication(
+  db: Database.TxOrDb, request: PermissionRequest, authority: Row, decision: PermissionDecision,
+) {
+  if (authority.event_type === "cancelled" || authority.event_type === "stale") return false
+  const reply = BusPublicationOutboxTable
+  return Boolean(db.select({ id: reply.occurrence_id }).from(reply).where(and(
+    eq(reply.project_id, request.projectID),
+    sql`${reply.event_type} = 'permission.replied'`,
+    sql`json_type(${reply.properties}, '$.autoReply') = 'true'`,
+    sql`json_extract(${reply.properties}, '$.requestID') = ${request.id}`,
+    sql`json_extract(${reply.properties}, '$.sessionID') = ${request.sessionID}`,
+    sql`json_extract(${reply.properties}, '$.decision') = ${decision}`,
+    sql`json_extract(${reply.properties}, '$.actorID') = ${authority.actor_id}`,
+    sql`json_type(${reply.properties}, '$.userInput') IS NULL`,
+  )).get())
 }
 
 function directDecision(row: Row, request: PermissionRequest): PermissionDecision {

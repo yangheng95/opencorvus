@@ -1,4 +1,4 @@
-import { permissionRequestIdentity as requestIdentity, permissionAttemptIdentity as attemptID,
+import { hasAutomaticReplyPublication, permissionRequestIdentity as requestIdentity, permissionAttemptIdentity as attemptID,
   permissionChoices as choices, readPermissionRequestFacts, PermissionLedgerIntegrityError, type PermissionRequestFacts } from "./ledger-facts"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
@@ -1073,7 +1073,7 @@ export namespace PermissionAuthority {
       signal?.throwIfAborted()
       const facts = readInvocationFacts(db, candidate)
       let request = facts?.request ?? candidate
-      if (facts?.retirement && (!facts.start || request.mode !== "full_access"))
+      if (facts?.retirement?.decision_slot === null && (!facts.start || request.mode !== "full_access"))
         throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
       if (facts?.authority) return { request, authority: facts.authority }
 
@@ -1124,8 +1124,12 @@ export namespace PermissionAuthority {
     if (!admission.authority) await waitForDecision(request, signal)
     const authority = admission.authority ?? decisionFor(request.id)
     if (!authority) throw new Error(`Permission request ${request.id} resumed without a durable decision`)
-    if (["denied", "cancelled", "stale"].includes(authority.event_type))
-      throw new RejectedError(request.id, authority.reason ?? undefined, authority.actor_id)
+    if (authority.event_type === "cancelled" || authority.event_type === "stale")
+      throw new RejectedError(request.id, authority.reason ?? undefined, authority.event_type)
+    if (authority.event_type === "denied") {
+      const automatic = Database.use(db => hasAutomaticReplyPublication(db, request, authority, "deny"))
+      throw new RejectedError(request.id, authority.reason ?? undefined, automatic ? "automatic" : "operator")
+    }
     return { request, authority }
   }
 
@@ -1234,7 +1238,7 @@ export namespace PermissionAuthority {
           },
         )
         if (deniedCheck.decision === "deny") {
-          throw new RejectedError(input.toolCallID, deniedCheck.reason)
+          throw new RejectedError(input.toolCallID, deniedCheck.reason, "automatic")
         }
       }
       const expectedRequestID = exactContinuation.getStore()
@@ -1363,7 +1367,7 @@ export namespace PermissionAuthority {
         return { kind: "allowed" as const }
       })
       if (publication) await publication.retry()
-      if (fastOutcome.kind === "denied") throw new RejectedError(request.id, fastOutcome.reason)
+      if (fastOutcome.kind === "denied") throw new RejectedError(request.id, fastOutcome.reason, "automatic")
       if (fastOutcome.kind === "allowed") return run()
     }
 
@@ -2096,14 +2100,18 @@ export namespace PermissionAuthority {
   }
 
   export class RejectedError extends Error {
+    override readonly name = "PermissionRejectedError"
+
     constructor(
       readonly requestID: string,
       message?: string,
-      actorID?: string | null,
+      readonly source: "automatic" | "operator" | "cancelled" | "stale" = "operator",
     ) {
-      super(actorID === "permission-request-hook" && message
-        ? message
-        : message ? `The operator denied this Tool call: ${message}` : "The operator denied this Tool call.")
+      const description = source === "cancelled" ? "The permission request was cancelled"
+        : source === "stale" ? "The permission request is no longer current"
+        : "The operator denied this Tool call"
+      super(source === "automatic" ? message || "The Tool call was denied automatically."
+        : message ? `${description}: ${message}` : `${description}.`)
     }
   }
 

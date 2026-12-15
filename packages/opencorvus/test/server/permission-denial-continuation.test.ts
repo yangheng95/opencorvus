@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
@@ -143,6 +144,37 @@ function expectFinal(response: Reply, inputMessageID: string) {
   })
   return message
 }
+
+test("an automatic rule denial reaches the next actual stream and the saved Tool error with its policy reason", async () => {
+  await withPublicScope(1, async ({ scopes: [scope], request, prompt }) => {
+    const current = scope!
+    await Instance.provide({ directory: current.project.path, fn: () =>
+      Config.updateProjectPatch({ permission_rules: { deny: ["Read"] } }),
+    })
+    const input = promptBody(current)
+    expectFinal(await prompt(current, input), input.messageID)
+    const history = await request(current, `/session/${current.session!.id}/message`)
+    const read = Message.WithParts.array().parse(history.body)
+      .flatMap(message => message.parts).find(part => part.type === "tool" && part.tool === "read")
+    const ledger = await Instance.provide({ directory: current.project.path, fn: () => PermissionAuthority.history() })
+    const followup = current.provider.promptRequests()[1]!.body as { stream: boolean; messages: { role: string; content: unknown }[] }
+    const reason = "Denied by permission rule 'Read'"
+    expect({
+      decision: ledger.find(row => row.event_type === "denied"),
+      failure: read?.type === "tool" && read.state.status === "error" && read.state.failure,
+      stream: followup.stream,
+      receipt: followup.messages.find(message => message.role === "tool"),
+    }).toMatchObject({
+      decision: { actor_id: "permission-rule-policy", reason },
+      failure: { name: "PermissionRejectedError", message: reason },
+      stream: true,
+      receipt: {
+        tool_call_id: "call_controlled_recovery_next",
+        content: expect.stringContaining(`tool-execution/PermissionRejectedError at session.processor.tool-error: ${reason}`),
+      },
+    })
+  })
+}, 60_000)
 
 test("public denial reaches the next actual stream and a durable reply, then exact replay and a subsequent input converge", async () => {
   await withPublicScope(1, async ({ scopes: [scope], request, prompt }) => {

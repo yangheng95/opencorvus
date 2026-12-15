@@ -268,6 +268,10 @@ so a concurrent explicit reopen keeps its next occurrence's requests actionable.
 Process interruption retains undecided requests for recovery while their Message is unfinished;
 a graceful cancellation that commits Message and Tool termination settles them as described above.
 
+Deny, cancellation and stale decisions retain the typed `PermissionRejectedError` in the Tool
+failure. Rule and hook denials preserve the actual policy reason. Operator attribution applies
+to manual replies. A cancellation or stale decision reports its own termination reason.
+
 Denying an invocation persists the denied decision and real Tool error. That error enters the
 next streamed model request through the existing Tool-result projection, so the model chooses
 a permissible next action or a final reply. The former `continue_loop_on_deny` configuration

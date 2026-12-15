@@ -1050,6 +1050,32 @@ describe("two-mode permission authority", () => {
     })
   })
 
+  test("permission rejection preserves the decision source through repeated invocations", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const session = await Session.create({ kind: "assistant", title: "Permission messages" })
+      for (const source of ["operator", "automatic", "stale"] as const) {
+        const input = invocation(session.id, source)
+        const run = () => PermissionAuthority.authorizeAndExecute(input, async () => "report").catch(error => error)
+        const pending = await nextRequest(run)
+        const requestID = pending.request.id
+        const reason = "Review this first"
+        if (source === "stale") await PermissionAuthority.settleStale(requestID, reason)
+        else await PermissionAuthority.reply({
+          requestID, decision: "deny", actorID: "permission-request-hook", message: reason, autoReply: source === "automatic",
+        })
+        const message = source === "operator" ? "The operator denied this Tool call: Review this first"
+          : source === "stale" ? "The permission request is no longer current: Review this first" : reason
+        for (const error of [await pending.execution, await run()]) {
+          expect(error).toBeInstanceOf(PermissionAuthority.RejectedError)
+          expect(error).toMatchObject({ name: "PermissionRejectedError", requestID, source, message })
+        }
+      }
+      Database.use(validateCurrentPermissionLedger)
+    } })
+  })
+
   test("Session deletion cancels a pending request and retains its authorization history", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -1063,6 +1089,10 @@ describe("two-mode permission authority", () => {
         const rejected = pending.execution.catch((error) => error)
         await EngineService.deleteSession(session.id, { projectID: session.projectID })
         expect(await rejected).toBeInstanceOf(PermissionAuthority.RejectedError)
+        expect(await rejected).toMatchObject({
+          source: "cancelled", requestID: pending.request.id,
+          message: `The permission request was cancelled: Session tree ${session.id} deleted before the Tool invocation ran`,
+        })
         expect((await PermissionAuthority.history()).map((row) => row.event_type)).toEqual(["cancelled", "requested"])
       },
     })
