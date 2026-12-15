@@ -1,7 +1,6 @@
 import z from "zod"
 import { Tool } from "./tool"
 import path from "path"
-import fs from "fs/promises"
 import DESCRIPTION from "./bash.txt"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
@@ -24,7 +23,7 @@ import { Truncate } from "./truncation"
 import { Plugin } from "@/plugin"
 import { PidGuard } from "@/shell/pid-guard"
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
-import { writeScope } from "./external-directory"
+import { resolveThroughExistingAncestor, writeScope } from "./external-directory"
 import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -161,7 +160,7 @@ async function resolveStaticPathArg(arg: string, cwd: string) {
   const normalizedArg = process.platform === "win32" ? Filesystem.windowsPath(cleaned) : cleaned
   const normalizedCwd = process.platform === "win32" ? Filesystem.windowsPath(cwd) : cwd
   const absolute = path.resolve(normalizedCwd, normalizedArg)
-  const real = await fs.realpath(absolute).catch(() => absolute)
+  const real = await resolveThroughExistingAncestor(absolute)
   return process.platform === "win32" ? Filesystem.windowsPath(real).replace(/\//g, "\\") : real
 }
 
@@ -306,28 +305,21 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       if (!params.background)
         assertToolExecutionDurations(Math.ceil(timeout + 100), ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS)
       let shouldAppendForegroundLifecycleHint = false
-      let astParsed = false
-      let parsedWriteRedirectTargets: string[] = []
-      const parsedInvocations = await shellCommandAnalysis(params.command, { shell })
-        .then((analysis) => {
-          astParsed = true
-          parsedWriteRedirectTargets = analysis.fileWriteRedirectTargets
-          return analysis.invocations
+      const analysis = await shellCommandAnalysis(params.command, { shell }).catch((error) => {
+        // Permission evaluation already classified dynamic shell syntax as raw.
+        log.debug("shell static analysis degraded for authorized command", {
+          shell,
+          error: error instanceof Error ? error.message : String(error),
         })
-        .catch((error) => {
-          // Already-authorized dynamic shell syntax (e.g. PowerShell `& $cmd` or complex shell constructs)
-          // degrades safely without aborting execution here; permission evaluation already classified it as `raw`.
-          log.debug("shell static analysis degraded for authorized command", {
-            shell,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          return []
-        })
+        return undefined
+      })
+      const parsedInvocations = analysis?.invocations ?? []
+      const parsedWriteRedirectTargets = analysis?.fileWriteRedirectTargets ?? []
 
       // Block commands that kill processes by name — these can destroy the host
       // process, benchmark, or sibling executors. Inspect AST invocations when
       // available so commit messages / grep patterns mentioning pkill/killall pass cleanly.
-      if (astParsed ? isHostKillingInvocations(parsedInvocations) : isHostKillingCommand(params.command)) {
+      if (analysis ? isHostKillingInvocations(parsedInvocations) : isHostKillingCommand(params.command)) {
         return {
           title: "Refused",
           output: `Refused: this command kills processes by name and would destroy the host process. Use process-specific alternatives (e.g. kill a PID you spawned, or stop a service you started).`,
@@ -349,6 +341,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
 
+      const oneShot = !params.shell_id && !params.background && !params.tty
       for (const invocation of parsedInvocations) {
         const command = [invocation.executable, ...invocation.arguments]
         if (isFrontendDevServerCommandTokens(command)) {
@@ -360,7 +353,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             if (arg.startsWith("-")) continue
             const resolved = await resolveStaticPathArg(arg, cwd)
             log.info("resolved path", { arg, resolved })
-            if (resolved) await scope.checkWrite(resolved)
+            if (!resolved) continue
+            // A materialized read is an inspection directory, never an extra writable root.
+            if (oneShot && analysis?.hasFileWriteRedirect === false && scope.isTaskReadDirectory(resolved)) {
+              await scope.checkDirectory(resolved)
+            } else {
+              await scope.checkWrite(resolved)
+            }
           }
         }
       }

@@ -165,3 +165,14 @@
 - 已读前述检查点复现、task-control-plane、browser-preview、bash、bash-pty、shell/timeout、Tool.define、preview-process-directory 与 background-command-receipt。全仓检索 leaseTimeout、maxLeaseMs、DEFAULT_BASH_BACKGROUND_LEASE_MS、browser_preview_service 及调用者。预览把缺省值传给普通后台管道，后者通过空值合并选择一小时并启动定时器，预览回执还独立套用同一上限。此前修复只说明检查点会提前回收，没有改变计时。上次真实请求显式指定一小时且由检查点提前结束，不属于默认超时。网页预览不走伪终端与持久 shell，普通后台命令、交互进程及界面原生预览标签租约均不属于此次改动。
 - 实施在预览调用已有的内部执行上下文中明确禁用默认计时，使用现有显式时限参数。管理器只对有限租期安装自动停止计时器，回执 maxLeaseMs 以 null 表示无运行时限，工具描述和后台诊断一致。无新增全局配置、持久结构或迁移。通过真实回环进程、省略与显式时限回执、检查点回收以及通用后台默认与显式到期检查验证。
 - 修前默认分支的真实命令回执为 3600000 ms，新断言失败。修后默认回执为 disabled 且 maxLeaseMs 为 null，传入 45000 时两处均为 45000。首次类型检查发现通用命令元数据未声明专属字段，改为直接使用预览调用时限报告，独立核对管理器回执。最终 bun test --timeout 60000 ./test/preview-process-directory.test.ts ./test/background-command-receipt.test.ts ./test/process-checkpoint-lifetime.test.ts 共 19 项、166 条断言通过，后端类型检查与文档检查通过。15035 无在途任务后正常重启，健康检查通过。未运行旧案例或持续等待一小时。
+
+### 第五项论文的只读证据目录
+
+#### Recall
+
+- 用户要求按顺序监督 OpenCorvus、Full access 自动审批、修复实测缺陷，保留旧服务。本轮 15035 在 7513b9b3c 重启，16:44 从 5c5dcfa 的原始需求书和 49 份材料发起第五项 tsk_g00VdrJQpz00FAXYIIMs。已核实项目模式、模型投影、gpt-6.2-sol 实际流式请求、页面 Running 和 50 文件快照。两名分析者完成材料发布，原编排会话收到新输入。网络沙箱与审批独立，外部引文查证遇阻，保留未核实状态。
+- 16:50:46 分析者在获得自动审批后，进入本任务 artifact_read 的只读物化目录，准备执行行号、截取和检索。命令尚未启动就抛出 SandboxWriteDeniedError，目标是目录自身。已读 02-data、05-config、security-permission、12 月 14 日 shell 合并记录、80ea87cf71 和 9d080abdfe。全仓检索目录切换、writeScope、checkWrite、checkDirectory、shellCommandAnalysis、重定向、Task 根目录、taskArtifactReadMaterializationRoot、artifact_catalog 及真实后端测试。此前统一权限检查将静态目录切换沿用为写入检查，与初始工作目录、持久进程返回目录的检查语义不同。审批正确，沙箱按受保护工作区拒绝写入也正确，问题是证据消费没有区分目录定位和写入。
+- 以当前项目及已验证 Task 的主目录和已有只读物化根为唯一依据，静态解析后的实际目录必须精确一致。一次性命令进入该处且没有文件写重定向时沿用目录约束，保留 build 工作树边界。不扩大到其他任务、受保护父目录、重定向、持久进程或文件写入，不改沙箱、网络、审批、事件、持久格式或界面。风险是把相邻目录或链接错误识别为授权目录，不能通过目录尾名匹配或增加可写路径处理。先以实际发布、只读物化、真实命令和受保护写入错误验证，再执行相关后端与文档检查。活动服务不热换代码，待阶段停止后更新验证。
+
+- 修前任务真实物化、cd 和 cat 在 bash.ts:363 抛出同一拒绝。修后验证原始字节可读，重定向、父目录和同项目另一任务均返回 SANDBOX_WRITE_DENIED。初版 7 项通过，增加跨任务验证后，整机处理器满载时新测试曾超过 60 秒。仅为新增的双任务实进程测试分配 120 秒，未改变产品超时及已有测试。重跑 bun test --timeout 60000 ./test/artifact-resource-materialization.test.ts ./test/preview-process-directory.test.ts 共 9 项、81 条断言通过，新测试用时 21.91 秒。仅覆盖已识别的静态目录与重定向，未改变宿主对进程内任意行为的隔离能力。
+- 第五项独立核查记录 verified=11、corrected=2、unresolved=4，17:08 进入撰写阶段。17:12 高负载时旧任务的会话读取状态 200，首字节 87.081 秒，传输结束 87.101 秒，共 4703703 字节，先行健康检查 0.045 秒。会话服务耗时仍需独立定位，不能归因于此目录修复。

@@ -4,6 +4,7 @@ import path from "node:path"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
+import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { ProjectRuntimePaths } from "../src/project/runtime-paths"
@@ -11,6 +12,7 @@ import { Session } from "../src/session"
 import { publishTaskArtifactProjectFiles } from "../src/task-artifact/store"
 import { readTaskArtifact } from "../src/artifact-catalog"
 import { artifactReadBatch } from "../src/tool/artifact-batch"
+import { BashTool } from "../src/tool/bash"
 import { createToolExecutionSurface } from "../src/tool/execution-surface"
 import type { TaskToolExecutionScope } from "../src/tool/task-tool-execution-scope"
 
@@ -70,6 +72,41 @@ async function qualify(result: Awaited<ReturnType<typeof readTaskArtifact>>, sco
   expect((await fs.stat(chunk.materialized_path!)).mode & 0o777).toBe(0o444)
   return chunk.materialized_path!
 }
+
+test("a task shell inspects a materialized resource and enforces protected redirection", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { scope, read } = await establish(project.path)
+    const target = await qualify(await read(), scope)
+    const directory = path.dirname(target)
+    const relative = path.relative(project.path, directory).replaceAll("\\", "/")
+    const bash = await BashTool.init()
+    const executionAuthority = await resolveSessionExecutionAuthority({
+      sessionID: scope.sessionID, projectID: scope.projectID, expected: { kind: "task", taskID: scope.taskID },
+    })
+    const run = (command: string) => bash.execute({ command, description: "Inspect materialized task evidence" }, {
+      sessionID: scope.sessionID, messageID: scope.messageID, callID: Identifier.ascending("call"),
+      agent: "orchestrator", abort: AbortSignal.timeout(60_000), messages: [], metadata() {},
+      executionAuthority, executionSurface: createToolExecutionSurface({ toolIDs: ["bash"], permission: [] }),
+    })
+    const inspect = `cd "${relative}"; cat "${path.basename(target)}"`
+    const result = await run(inspect)
+    expect(result.metadata.exit).toBe(0)
+    expect(result.output).toContain(contents.trim())
+    await expect(run(`${inspect} > copy.txt`)).rejects.toMatchObject({
+      code: "SANDBOX_WRITE_DENIED", targetPath: directory,
+    })
+    await expect(run(`cd "${relative}/.."; pwd`)).rejects.toMatchObject({
+      code: "SANDBOX_WRITE_DENIED", targetPath: path.dirname(directory),
+    })
+    const other = await establish(project.path)
+    const otherDir = path.dirname((await other.read()).chunk.materialized_path!)
+    const otherRelative = path.relative(project.path, otherDir).replaceAll("\\", "/")
+    await expect(run(`cd "${otherRelative}"; pwd`)).rejects.toMatchObject({
+      code: "SANDBOX_WRITE_DENIED", targetPath: otherDir,
+    })
+  } })
+}, 120_000)
 
 test("serial repeated immutable resource returns the same verified readonly bytes", async () => {
   await using project = await memoryProject()

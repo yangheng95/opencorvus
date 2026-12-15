@@ -72,6 +72,14 @@ export async function writeScope(ctx: Tool.Context) {
   return {
     config,
     checkDirectory,
+    isTaskReadDirectory(resolvedTarget: string) {
+      const authority = ctx.executionAuthority
+      if (authority?.kind !== "task" || authority.sessionID !== session.id) return false
+      const primary = taskPrimaryProjectRoot(authority.taskID, { activeProjectID: session.projectID })
+      // Compare the real destination to the declared directory. A link cannot relocate this root.
+      const reads = ProjectRuntimePaths.taskArtifactReadMaterializationRoot(primary, authority.taskID)
+      return path.relative(reads, resolvedTarget) === ""
+    },
     async checkWrite(target: string) {
       await checkDirectory(target)
       const authority = ctx.executionAuthority
