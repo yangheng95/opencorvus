@@ -36,6 +36,7 @@ function livePollProgress(sessionID: string, args: unknown): string | undefined 
       return JSON.stringify([
         `shell:${shellEntry.shellID}`,
         shellEntry.createdAt,
+        shellEntry.commandCount,
         (shellEntry.bufferStartCursor ?? 0) + (shellEntry.retainedChars ?? 0),
       ])
     }
@@ -47,7 +48,7 @@ function livePollProgress(sessionID: string, args: unknown): string | undefined 
     if (items.some((item) => item.status === "running") || shells.some((sh) => sh.busy)) {
       return JSON.stringify([
         items.map((item) => [item.id, item.startedAt, item.status, item.outputBytes]),
-        shells.map((sh) => [sh.shellID, sh.createdAt, sh.busy, sh.outputBytes ?? 0]),
+        shells.map((sh) => [sh.shellID, sh.createdAt, sh.commandCount, sh.busy, sh.outputBytes ?? 0]),
       ])
     }
   }

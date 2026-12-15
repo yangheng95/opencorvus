@@ -16,7 +16,7 @@ import { Shell } from "@/shell/shell"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
 import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
-import { ProcessTool } from "@/tool/process"
+import { LIVE_PROCESS_POLL_SOFT_THRESHOLD, ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { persistEstablishedTask } from "./fixture/engine-task"
@@ -325,6 +325,29 @@ test("reopened process lists recover active jobs and shells after their launch m
         command: command("running.cjs"), description: "Run during the first listing", background: true,
       }, ctx)
       const job = started.metadata.process_id!
+      const tool = await ProcessTool.init()
+      const ready = await tool.execute({ action: "output", process_id: job, wait_ms: 10_000 }, ctx)
+      expect(ready.output).toContain("BACKGROUND_READY")
+      const run = SessionProcessor.createToolLoopState(ctx.sessionID)
+      const definition = bindToolRepeatCallPolicy({}, tool.repeatCallPolicy!)
+      const args = { action: "list" } as const
+      const poll = (step: number) => SessionProcessor.RepeatedCallTestHooks.evaluateRepeatedToolCall(
+        run, "process", args, Date.now(), String(step), definition, ctx.messageID,
+      )
+      for (let step = 1; step <= LIVE_PROCESS_POLL_SOFT_THRESHOLD; step++) {
+        const check = poll(step)
+        expect(check).toMatchObject({ action: "allow", count: step })
+        check.recordCompletion?.(await tool.execute(args, ctx))
+      }
+      const before = PersistentShellRegistry.find(ctx.sessionID, "idle")!
+      await fs.mkdir(path.join(project.path, "silent"))
+      const changed = await bash.execute({ command: "cd silent", shell_id: "idle", description: "Move without output" }, ctx)
+      expect(changed.metadata).toMatchObject({ exit: 0, output_bytes: 0 })
+      const after = PersistentShellRegistry.find(ctx.sessionID, "idle")!
+      expect({ count: after.commandCount, directory: path.basename(after.cwd), bytes: after.outputBytes }).toEqual({
+        count: 2, directory: "silent", bytes: before.outputBytes,
+      })
+      expect(poll(LIVE_PROCESS_POLL_SOFT_THRESHOLD + 1)).toMatchObject({ action: "allow", count: 1 })
       calls.push(
         { id: "running", name: "process", arguments: { action: "output", process_id: job } },
         { id: "idle", name: "process", arguments: { action: "output", process_id: "shell:idle" } },
@@ -347,7 +370,7 @@ test("reopened process lists recover active jobs and shells after their launch m
       expect(lists.map(message => message.parts.find(part => part.type === "tool"))).toMatchObject(
         ["running", "stopped"].map(status => ({
           state: { status: "completed", metadata: {
-            processes: [{ id: job, status }], persistentShells: [{ shellID: "idle" }],
+            processes: [{ id: job, status }], persistentShells: [{ shellID: "idle", commandCount: 2 }],
           } },
         })),
       )
