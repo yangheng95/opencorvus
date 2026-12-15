@@ -378,6 +378,34 @@ test("a live conversation monotonically carries forward revealed tools in activa
   })
 }, 30_000)
 
+test("the durable search history determines inherited tools across stale context, cache reuse and reopen", async () => {
+  await using project = await memoryProject("retire-search-history")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const first = await occurrence()
+    const core = Object.keys(first.resolved.tools)
+    await executeSearch(first, "load_editor", ["apply_patch"], {})
+    const second = await occurrence(first.session)
+    await executeSearch(second, "load_session", ["browser_session"], {})
+    const turn = await occurrence(first.session)
+    const { session, agent, processor, user, config } = turn
+    const cache = createTurnToolSurfaceCache()
+    const snapshot = await Session.messages({ sessionID: session.id })
+    const resolve = async (messages: Message.WithParts[]) => Object.keys(await SessionLoop.resolveTools({
+      session, agent, agentID: "coding", processor, model, messages, config, surfaceCache: cache,
+      occurrenceID: user.id, harnessGrants: turn.resolved.occurrence.grants,
+    }))
+    expect(await resolve(snapshot)).toEqual([...core, "apply_patch", "browser_session"])
+    await Session.removeMessage({ sessionID: session.id, messageID: first.assistant.id })
+    const remaining = [...core, "browser_session"]
+    expect(await resolve(await Session.messages({ sessionID: session.id }))).toEqual(remaining)
+    cache.clear()
+    expect(await resolve(snapshot)).toEqual(remaining)
+    Database.close()
+    cache.clear()
+    expect(await resolve([])).toEqual(remaining)
+  } })
+}, 60_000)
+
 test("metadata-bearing search commits its current request, current projection and exact replay after process restart", async () => {
   await using project = await memoryProject("reveal-metadata-restart")
   const statePath = path.join(project.path, "metadata-replay.json")

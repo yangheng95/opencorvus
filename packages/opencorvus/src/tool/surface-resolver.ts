@@ -100,11 +100,11 @@ import {
   capabilityRevealState,
   readCapabilityRevealReceipts,
   type ActivatedCapability,
-  priorSessionRevealedCapabilities,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
   providerToolDefinitionTokens,
   type PriorSessionRevealedCapability,
+  type SearchReceiptCache,
   type TurnCapabilityProjectionV3,
 } from "@/capability/reveal-receipt"
 import { CAPABILITY_SEARCH_TOOL_ID } from "@/tool/capability-search"
@@ -264,7 +264,7 @@ export function coordinateResolvedToolExecutionSurface(tools: Record<string, AIT
 }
 
 export interface TurnToolSurfaceCache {
-  sessionRevealed?: { occurrenceID: string; capabilities: readonly PriorSessionRevealedCapability[] }
+  readonly searchReceipts: SearchReceiptCache
   baseToolsKey?: string
   baseTools?: Awaited<ReturnType<typeof ToolRegistry.exactRuntimeTools>>
   skillSurfaceKey?: string
@@ -277,8 +277,9 @@ export interface TurnToolSurfaceCache {
 
 export function createTurnToolSurfaceCache(): TurnToolSurfaceCache {
   return {
+    searchReceipts: new Map(),
     clear() {
-      this.sessionRevealed = undefined
+      this.searchReceipts.clear()
       this.baseToolsKey = undefined
       this.baseTools = undefined
       this.skillSurfaceKey = undefined
@@ -604,32 +605,6 @@ export type ResolveToolSurfaceInput = {
   resolveMissionSearchAuthority?: (sessionID: string) => Promise<MissionCapabilitySearchAuthority>
   /** Optional occurrence-scoped, revision-keyed cache avoiding redundant ToolRegistry/Skill re-init on unchanged consecutive steps. */
   surfaceCache?: TurnToolSurfaceCache
-}
-
-function sessionRevealedCarryForward(input: ResolveToolSurfaceInput): readonly PriorSessionRevealedCapability[] {
-  const cached = input.surfaceCache?.sessionRevealed
-  if (cached?.occurrenceID === input.occurrenceID) return cached.capabilities
-  const persisted = persistedPriorSessionRevealedCapabilities({
-    sessionID: input.session.id,
-    agentID: input.agentID,
-    occurrenceID: input.occurrenceID,
-  })
-  const inMemory = priorSessionRevealedCapabilities({
-    messages: input.messages,
-    sessionID: input.session.id,
-    agentID: input.agentID,
-    occurrenceID: input.occurrenceID,
-  })
-  const merged = new Map<string, PriorSessionRevealedCapability>()
-  for (const item of [...persisted, ...inMemory]) {
-    const key = CapabilityRefCodec.encode(item.executableRef)
-    if (!merged.has(key)) merged.set(key, item)
-  }
-  const capabilities = [...merged.values()]
-  if (input.surfaceCache) {
-    input.surfaceCache.sessionRevealed = { occurrenceID: input.occurrenceID, capabilities }
-  }
-  return capabilities
 }
 
 export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promise<Record<string, AITool>> {
@@ -1284,7 +1259,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   }
   const searchEnabled = routineRegistryIDSet.has(CAPABILITY_SEARCH_TOOL_ID)
   const sessionContinuedCapabilities = searchEnabled
-    ? sessionRevealedCarryForward(input).filter((entry) =>
+    ? persistedPriorSessionRevealedCapabilities({
+        sessionID: input.session.id,
+        agentID: input.agentID,
+        occurrenceID: input.occurrenceID,
+        cache: input.surfaceCache?.searchReceipts,
+      }).filter((entry) =>
         !isSkillLoader(entry.providerName) && !routineRegistryIDSet.has(entry.providerName) &&
         !excludedProfileTools.has(entry.providerName) && canRestore(entry))
     : []

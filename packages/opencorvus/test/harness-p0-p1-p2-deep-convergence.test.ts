@@ -13,12 +13,12 @@ import {
   capabilityRevealBaseDefinitions,
   createCapabilityRevealReceipt,
   foldCapabilityRevealReceipts,
-  priorSessionRevealedCapabilities,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
   providerToolDefinitionTokens,
   reduceCapabilityRevealCandidate,
 } from "@/capability/reveal-receipt"
+import { persistedPriorSessionRevealedCapabilities } from "@/capability/reveal-owner"
 import { Config } from "@/config/config"
 import { Format } from "@/format"
 import { Identifier } from "@/id/id"
@@ -170,7 +170,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     })
   }, 30_000)
 
-  test("P0-3: priorSessionRevealedCapabilities and SessionLoop.resolveTools carry revealed capabilities monotonically across turns and respect per-message switches", async () => {
+  test("P0-3: persisted searches retain activation order across turns under current grants and switches", async () => {
     await using project = await memoryProject("p0-3-session-scoped-monotonic-reveal")
     await Instance.provide({
       directory: project.path,
@@ -296,8 +296,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           ),
         )
 
-        const carried = priorSessionRevealedCapabilities({
-          messages: history,
+        const carried = persistedPriorSessionRevealedCapabilities({
           sessionID: session.id,
           agentID: "coding",
           occurrenceID: turn2.user.id,

@@ -6,11 +6,11 @@ import path from "node:path"
 import {
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
   createCapabilityRevealReceipt,
-  priorSessionRevealedCapabilities,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
   providerToolDefinitionTokens,
 } from "../../src/capability/reveal-receipt"
+import { persistedPriorSessionRevealedCapabilities } from "../../src/capability/reveal-owner"
 import { createRightSidebarConversationSession } from "../../src/chat/session"
 import { Identifier } from "../../src/id/id"
 import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
@@ -677,8 +677,7 @@ describe("SOTA Session Fork contracts", () => {
         }
         const fork1Messages = await Session.messages({ sessionID: fork1.id })
         const nextOccurrenceID = Identifier.ascending("message")
-        const revealedOnFork1 = priorSessionRevealedCapabilities({
-          messages: fork1Messages,
+        const revealedOnFork1 = persistedPriorSessionRevealedCapabilities({
           sessionID: fork1.id,
           agentID: "coding",
           occurrenceID: nextOccurrenceID,

@@ -353,68 +353,58 @@ export type PriorSessionRevealedCapability = Readonly<{
   providerName: string
 }>
 
-/**
- * Collect capabilities activated by earlier `capability_search` receipts within
- * the current post-compaction Session history for `(sessionID, agentID)` strictly
- * before `occurrenceID`, preserving original monotonic activation order so later
- * turns retain a byte-stable Byte-0 tool prefix without re-searching.
- */
-export function priorSessionRevealedCapabilities(input: {
-  messages: readonly Message.WithParts[]
-  sessionID: string
-  agentID: string
+type PriorSearch = { parentID: string | null; callID: string | null; receipt: string | null }
+type SearchBinding = {
   occurrenceID: string
-}): PriorSessionRevealedCapability[] {
-  const boundary = input.messages.findIndex(({ info }) => info.role === "user" && info.id === input.occurrenceID)
-  const limit = boundary >= 0 ? boundary : input.messages.length
-  const searches: PriorSearch[] = []
-  for (let i = 0; i < limit; i += 1) {
-    const { info, parts } = input.messages[i]!
-    if (info.role !== "assistant" || info.sessionID !== input.sessionID || info.agent !== input.agentID) continue
-    if (info.parentID === input.occurrenceID) continue
-    for (const part of parts) {
-      if (part.type !== "tool" || part.tool !== "capability_search" || part.state.status !== "completed") continue
-      searches.push({
-        parentID: info.parentID,
-        callID: part.callID,
-        receipt: part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY],
-      })
-    }
-  }
-  return priorCapabilitiesFromSearches(searches)
+  callID: string
+  revision: number
+  capabilities: PriorSessionRevealedCapability[]
 }
 
-type PriorSearch = { parentID: string | null; callID: string | null; receipt: unknown }
+export type SearchReceiptCache = Map<string, SearchBinding>
 
-export function priorCapabilitiesFromSearches(searches: readonly PriorSearch[]): PriorSessionRevealedCapability[] {
+// Memoize decoding only. Each step selects the current rows and checks their
+// owners again. Keep neither the serialized text nor the old tool definitions.
+function decodeSearch(raw: string, cache?: SearchReceiptCache): SearchBinding | undefined {
+  const key = cache && createHash("sha256").update(raw).digest("hex")
+  const cached = key && cache?.get(key)
+  if (cached) return cached
+  const parsed = CapabilityRevealReceiptV3.safeParse(JSON.parse(raw))
+  if (!parsed.success) return
+  const { occurrence_id, search_call_id, revision, activated } = parsed.data
+  const binding = {
+    occurrenceID: occurrence_id,
+    callID: search_call_id,
+    revision,
+    capabilities: activated.map(({ requested_ref, executable_ref, provider_name }) => ({
+      requestedRef: requested_ref, executableRef: executable_ref, providerName: provider_name,
+    })),
+  }
+  if (key) cache?.set(key, binding)
+  return binding
+}
+
+export function priorCapabilitiesFromSearches(searches: readonly PriorSearch[], cache?: SearchReceiptCache) {
   const candidates = new Map<string, PriorSessionRevealedCapability>()
-  const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
+  const byOccurrence = new Map<string, SearchBinding[]>()
   for (const { parentID, callID, receipt } of searches) {
     if (!parentID || !callID || receipt == null) continue
-    const parsed = CapabilityRevealReceiptV3.safeParse(receipt)
-    if (!parsed.success || parsed.data.occurrence_id !== parentID || parsed.data.search_call_id !== callID) continue
-    const bucket = receiptsByOccurrence.get(parentID)
-    if (bucket) bucket.push(parsed.data)
-    else receiptsByOccurrence.set(parentID, [parsed.data])
+    const binding = decodeSearch(receipt, cache)
+    if (!binding || binding.occurrenceID !== parentID || binding.callID !== callID) continue
+    const bucket = byOccurrence.get(parentID)
+    if (bucket) bucket.push(binding)
+    else byOccurrence.set(parentID, [binding])
   }
-
-  for (const receipts of receiptsByOccurrence.values()) {
+  for (const receipts of byOccurrence.values()) {
     receipts.sort((left, right) => left.revision - right.revision)
     for (const receipt of receipts) {
-      for (const activation of receipt.activated) {
+      for (const capability of receipt.capabilities) {
         // A replacement with the same public name can have a different owner.
-        // Select the first usable binding only after checking live grants.
-        const key = CapabilityRefCodec.encode(activation.executable_ref)
-        if (candidates.has(key)) continue
-        candidates.set(key, {
-          requestedRef: activation.requested_ref,
-          executableRef: activation.executable_ref,
-          providerName: activation.provider_name,
-        })
+        const key = CapabilityRefCodec.encode(capability.executableRef)
+        if (!candidates.has(key)) candidates.set(key, capability)
       }
     }
   }
-
   return [...candidates.values()]
 }
 

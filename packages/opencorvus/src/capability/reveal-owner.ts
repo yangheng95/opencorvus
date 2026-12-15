@@ -24,6 +24,7 @@ import {
   type CapabilityRevealState,
   type NormalizedProviderToolDefinition,
   type PriorSessionRevealedCapability,
+  type SearchReceiptCache,
 } from "./reveal-receipt"
 import { canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
 import { TOOL_SELF_COMMITTED_METADATA_KEY } from "@/tool/execution-mode"
@@ -284,56 +285,52 @@ export function persistedPriorSessionRevealedCapabilities(input: {
   sessionID: string
   agentID: string
   occurrenceID: string
+  cache?: SearchReceiptCache
 }): PriorSessionRevealedCapability[] {
-  try {
-    return Database.use((db) => {
-      const boundary = db
-        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(and(eq(MessageTable.session_id, input.sessionID), eq(MessageTable.id, input.occurrenceID)))
-        .get()
+  return Database.use((db) => {
+    const boundary = db
+      .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+      .from(MessageTable)
+      .where(and(eq(MessageTable.session_id, input.sessionID), eq(MessageTable.id, input.occurrenceID)))
+      .get()
 
-      const conditions = [
-        eq(MessageTable.session_id, input.sessionID),
-        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-        sql`json_extract(${MessageTable.data}, '$.agent') = ${input.agentID}`,
-        sql`json_extract(${MessageTable.data}, '$.parentID') != ${input.occurrenceID}`,
-        sql`json_extract(${ToolPartRequestTable.data}, '$.tool') = 'capability_search'`,
-        sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
-      ]
-      if (boundary) {
-        conditions.push(
-          or(
-            lt(MessageTable.time_created, boundary.timeCreated),
-            and(eq(MessageTable.time_created, boundary.timeCreated), lt(MessageTable.id, boundary.id)),
-          )!,
-        )
-      }
+    const conditions = [
+      eq(MessageTable.session_id, input.sessionID),
+      sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+      sql`json_extract(${MessageTable.data}, '$.agent') = ${input.agentID}`,
+      sql`json_extract(${MessageTable.data}, '$.parentID') != ${input.occurrenceID}`,
+      sql`json_extract(${ToolPartRequestTable.data}, '$.tool') = 'capability_search'`,
+      sql`json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'`,
+    ]
+    if (boundary) {
+      conditions.push(
+        or(
+          lt(MessageTable.time_created, boundary.timeCreated),
+          and(eq(MessageTable.time_created, boundary.timeCreated), lt(MessageTable.id, boundary.id)),
+        )!,
+      )
+    }
 
-      const rows = db
-        .select({
-          parentID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')`,
-          callID: sql<string | null>`json_extract(${ToolPartRequestTable.data}, '$.callID')`,
-          receipt: sql`${ToolPartOutcomeTable.data} -> ${"$.metadata." + CAPABILITY_REVEAL_RECEIPT_METADATA_KEY}`
-            .mapWith((value: string): unknown => JSON.parse(value)),
-        })
-        .from(ToolPartRequestTable)
-        .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
-        .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-        .where(and(...conditions))
-        .orderBy(
-          asc(MessageTable.time_created),
-          asc(MessageTable.id),
-          asc(ToolPartRequestTable.time_created),
-          asc(ToolPartRequestTable.id),
-        )
-        .all()
+    const rows = db
+      .select({
+        parentID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')`,
+        callID: sql<string | null>`json_extract(${ToolPartRequestTable.data}, '$.callID')`,
+        receipt: sql<string | null>`${ToolPartOutcomeTable.data} -> ${"$.metadata." + CAPABILITY_REVEAL_RECEIPT_METADATA_KEY}`,
+      })
+      .from(ToolPartRequestTable)
+      .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
+      .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+      .where(and(...conditions))
+      .orderBy(
+        asc(MessageTable.time_created),
+        asc(MessageTable.id),
+        asc(ToolPartRequestTable.time_created),
+        asc(ToolPartRequestTable.id),
+      )
+      .all()
 
-      return priorCapabilitiesFromSearches(rows)
-    })
-  } catch {
-    return []
-  }
+    return priorCapabilitiesFromSearches(rows, input.cache)
+  })
 }
 
 function toolPartByID(db: Database.TxOrDb, messageID: string, partID: string): Message.ToolPart {

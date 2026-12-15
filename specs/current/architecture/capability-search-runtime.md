@@ -77,7 +77,10 @@ universal executable interface.
    The script worker receives its exact bindings from the filtered active tool
    surface. Its inventory and dispatch share those bindings.
    Between inputs (including across compaction checkpoints), prior persisted search
-   receipts from the same session and role retain activation order. Each candidate must
+   receipts from the same session and role retain activation order. Each step
+   reads earlier completed searches from the durable message history. Deleting
+   a message retires its activations even if the caller holds an older context
+   or reuses the step cache. Each candidate must
    still be authorized, enabled, and materializable. Rebuilds measure current
    definitions. Connection state and old permissions do not transfer.
    A caller-requested JSON-schema
