@@ -3,6 +3,8 @@ import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { operatorInputStop } from "@/session/completed-reply"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
@@ -245,6 +247,76 @@ describe("durable continuous goal contracts", () => {
       },
     })
   })
+
+  test("resuming an operator-stopped goal starts a fresh budgeted turn after reopening", async () => {
+    await using project = await memoryProject()
+    const controls = { autoRelease: false }
+    const provider = startControlledStreamingProvider(controls)
+    const directory = project.path
+    try {
+      await configurePermissionProject(directory, { providerID: "goal-stop", modelID: "controlled" }, provider.apiURL)
+      const stopped = await Instance.provide({ directory, fn: async () => {
+        ensureTaskMessageProtocolBridge()
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review itinerary" })
+        const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
+        const goal = createContinuousGoal(owner, {
+          requestID: "begin", objective: "Collect the itinerary reviews.", turnBudget: 2,
+        }, "user")
+        expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+        const first = goalContinuationIdentity(readGoalExecutionState(owner)!.previous!)
+        const limit = AbortSignal.timeout(45_000)
+        while (!provider.promptRequests().length) {
+          limit.throwIfAborted()
+          await Bun.sleep(25)
+        }
+        const stop = await SessionHarnessDriver.open(sessionID).submit({ type: "interrupt", reason: "Stop for review" })
+        await SessionPromptState.release(sessionID, directory)
+        expect(operatorInputStop(sessionID, first.messageID)).toMatchObject({ requestID: stop.submissionID, actor: "user" })
+        expect(readContinuousGoal(owner)).toMatchObject({ status: "paused", reason: "owner_cancelled", turnsAccepted: 1 })
+        expect(await reconcileContinuousGoal(owner)).toBe("paused")
+        return { sessionID, goal, first, stop }
+      } })
+      await Instance.disposeAll()
+      controls.autoRelease = true
+      await Instance.provide({ directory, fn: async () => {
+        const { sessionID, goal, first, stop } = stopped
+        const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
+        expect(await reconcileContinuousGoal(owner)).toBe("paused")
+        const aborted = ProtocolStore.latestSessionOccurrenceEvent(sessionID, "agent.execution.lifecycle", first.messageID)
+        expect(aborted?.payload?.status).toMatchObject({ type: "terminal", reason: "aborted" })
+        const stale = planGoalContinuation(goal, aborted!.id)
+        expect(errorCode(() => admitGoalContinuation(owner, goal, stale))).toBe("revision_conflict")
+        const resumed = updateContinuousGoal(owner, {
+          requestID: "continue", goalID: goal.id, expectedRevision: goal.revision,
+          status: "active", reason: "Review complete, continue",
+        }, "user")
+        expect(resumed).toMatchObject({ status: "active", turnsAccepted: 1 })
+        expect(await projectGoalExecutionCandidates()).toEqual([{ kind: "chat", id: sessionID }])
+        try {
+          expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+          const current = readGoalExecutionState(owner)!
+          const next = goalContinuationIdentity(current.previous!)
+          const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: next.messageID })
+          expect(reply.info).toMatchObject({ parentID: next.messageID, acceptedInputMessageIDs: [next.messageID], finish: "stop" })
+          expect(current.goal).toMatchObject({ id: goal.id, status: "budget_limited", turnsAccepted: 2 })
+          expect(current.previous).toMatchObject({ revision: resumed.revision, number: 2, frontier: aborted!.id })
+          expect(operatorInputStop(sessionID, first.messageID)).toMatchObject({ requestID: stop.submissionID })
+          const replies = (await Session.messages({ sessionID })).filter(row => row.info.role === "assistant")
+          expect(replies.map(row => row.info)).toMatchObject([
+            { parentID: first.messageID, error: { name: "MessageAbortedError" } },
+            { parentID: next.messageID, finish: "stop" },
+          ])
+          expect(provider.promptRequests()).toHaveLength(2)
+        } finally {
+          await SessionPromptState.release(sessionID, directory)
+        }
+      } })
+    } finally {
+      controls.autoRelease = true
+      for (const request of provider.requests) request.release()
+      await provider.server.stop(true)
+    }
+  }, 180_000)
 
   test("replacing a queued goal keeps the old input and concurrent reconcilers admit one new turn", async () => {
     await using project = await memoryProject()

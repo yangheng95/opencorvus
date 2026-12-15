@@ -226,6 +226,10 @@ requires the same current Goal, intent revision and accepted continuation.
 The final budgeted turn remains eligible. A pause, completion or replacement
 between planning and acquisition invalidates the stale attempt. An explicit resume
 can recover the accepted input under the current revision.
+An operator stop seals the addressed Chat input. A later active Goal revision
+can use that input's recorded aborted execution as the frontier for one new
+budgeted turn. The stop and the decision belong to the same Session and are
+ordered by protocol sequence. The stopped input keeps its cancellation record.
 When the last input belongs to a completed Goal, its completion event can start a
 replacement Goal even after a physical interruption. This requires the original
 controller Message, wake reason and matching accepted continuation in that owner.

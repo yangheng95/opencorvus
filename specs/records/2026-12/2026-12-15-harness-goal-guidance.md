@@ -417,3 +417,12 @@
 
 - 管道与伪终端仅在原有 handedOffToBackground 真值成立时创建通知。伪终端在正式交接时先标记归属，再登记可能已在异步结尾退出的进程。收件箱和提交前检查与持久终端共用，真实登记保留一次性领取动作，读取成功或显式停止后调用。移除退出时复制的读取标志及工具层再按字符串查找的清理，保留读者计数、物理停止及实例清理的独立语义。生产文件净减 93 行。
 - 后台命令文件 33 项 306 断言通过，含两种真实提前退出与交接、额度回收、交接前后大输出、项目和任务、排队与取消、停止与重开。发布前取回、下一条真实投递与领取 1 项 18 断言。后端类型、文档 370 项、架构索引及差异通过。第 39 轮推送成功，第 40 轮已核对为上游 4c25e7ce7 的祖先。其单独推送遇到并行权限订阅导致的五模块环，已复查 a1b2a92bd 由事件日志直接订阅的修复。在 32bb6b872 重跑模块检查 1,223 个模块通过，另独立重跑双进程真实权限决定 1 项 7 断言通过。
+
+## 第四十二轮 Recall 与方案，操作员停止后实际恢复持续目标
+
+- 延续总 Recall、第 1 至 3 轮和第 36、37 轮。第 41 轮 ff1e0a5c2 提交，已核对权限与压缩并行验收后开始普通推送。重读 continuous-goal、03-control、持久化目标与中断恢复、12 月评审和同输入重试记录。全仓查 goalOwnerBoundary、readGoalExecutionState、completedControllerFrontier、goalContinuationFrontier、planGoalReconciliation、goalRecoveryHints、admitGoalContinuation、SessionWake、settledRecoveryReplyExistsInTransaction、operatorInputStop、operatorStopForReply、recordOperatorInputStop、agent.execution.lifecycle、SessionHarnessDriver interrupt、Prompt 取消和 Task、Mission 的恢复及终止入口。对照 [Codex 目标管理](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex) 与 [Codex 续跑说明](https://github.com/openai/codex/blob/main/codex-rs/ext/goal/templates/goals/continuation.md)，本仓库的停止、显式恢复和预算以持久事件为准。无委托。
+- Chat 的停止由执行生命周期事件使目标暂停，更新到活动状态按事件先后解除暂停。但会话最新输入仍可能保留已停止的终态。重试读取明确将用户停止判为已结算，普通目标前沿只接收成功和可重试错误。已有重开验收只验证状态投影，未核对再次实际执行。须保留用户停止、失败和物理中断的区别，严禁重新执行被用户停止的那一条消息。Task 以执行代次和接入队列为准，Mission 还须受开放执行轮次约束。核对冷重开、原执行权、并行扫描、预算耗尽和后续新输入，避免静态模型判断或只看最后一个错误名称。
+- 先让一个受控本地流式请求真正启动，正式会话接口停止，检查持久消息、停止来源与目标状态，重新打开后从用户目标更新入口恢复。验证投影、候选和真实第二请求。若复现，以原执行确已停止和用户后续明确决定为依据，在同一目标、同一所有者的下一轮生成独立可见输入，只消耗实际新接收的一轮。禁止清除旧停止、自动唤起暂停目标或把普通业务失败重新解释为可重试。保持原有队列与预算规则，不改数据格式、界面或调度基础设施。
+
+- 正式受控流式请求中通过 Harness 的 interrupt 停止，核对原始请求编号、user 来源、owner_cancelled 暂停以及冷重开后暂停。原实现明确恢复后 status 为 active、已使用 1 轮，但正式候选为空。停过的输入被正确禁止原地重试，前沿却未给新用户决定留下独立输入。Chat 现在同时验证本会话实际输入的操作员停止记录、该输入终态为 aborted，以及同一会话协议顺序中在其后的活动目标版本，使用终止事件编号作为新边界。旧版本提交返回 revision_conflict。两个真实请求各有独立输入，第一条保留同一停止原因，第二条 stop，原目标只计 2 次且转入 budget_limited。
+- Mission 有独立的关闭、重开与操作员新消息受理，Task 依照代次和接入处置。保持这两类规则。目标候选、并发、停止、恢复、配额、故障和多项目合跑 17 项 127 断言；补充旧版本提交后单项再跑 16 断言。使命关闭与受理 2 项 3 断言，暂停竞态、重开和项目隔离 3 项 6 断言，去重 22 项 137 断言。文档 370 项、架构索引、后端类型及差异通过。模块检查默认读取提交，b83b89708 已通过，本轮在提交后复核。第 41 轮推送通过本地检查后因上游并行更新被拒，已重新拉取、合并并复核后续待推送集合。

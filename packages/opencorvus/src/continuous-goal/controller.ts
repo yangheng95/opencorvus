@@ -1,6 +1,8 @@
 import { alias } from "drizzle-orm/sqlite-core"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { Instance } from "@/project/instance"
+import { ProtocolStore } from "@/protocol/store"
+import { SessionStatus } from "@/session/status"
 import { MessageTable } from "@/session/session.sql"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionInbox } from "@/session/inbox"
@@ -9,6 +11,7 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import {
   completedAssistantForInput,
+  operatorInputStop,
   settledRecoveryReplyExistsInTransaction,
   settledRecoveryReplyPredicateSql,
 } from "@/session/completed-reply"
@@ -212,6 +215,15 @@ export function goalContinuationFrontier(
       return undefined
     }
     return info.id
+  }
+  // Stopping seals that input. Only a later active goal decision may start
+  // a new turn, even when stop and resume share a millisecond.
+  if (owner.kind === "chat" && goal?.status === "active" && operatorInputStop(owner.sessionID, user.id)) {
+    const stop = ProtocolStore.latestSessionOccurrenceEvent(owner.sessionID, "agent.execution.lifecycle", user.id)
+    if (stop?.aggregate === "session" && stop.sequence < ProtocolStore.requireEvent(goal.revision).sequence) {
+      const status = SessionStatus.Info.parse(stop.payload?.status)
+      if (status.type === "terminal" && status.reason === "aborted") return stop.id
+    }
   }
   // Only the first turn of a replacement can follow an earlier goal's completion.
   if (goal?.turnsAccepted) return
