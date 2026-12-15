@@ -2,11 +2,11 @@ import { createReadStream } from "node:fs"
 import path from "node:path"
 import { finished } from "node:stream/promises"
 import { createTextDecoder, textEncoding } from "@opencorvus-ai/util/text-decoding"
+import { decodeUtf8Prefix, sliceUtf16, splitsSurrogatePair } from "../util/utf8"
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
 export const MAX_TEXT_FILE_PAGE_BYTES = 50 * 1024
-const MAX_BYTES = MAX_TEXT_FILE_PAGE_BYTES
 
 function formatByteCapLabel(byteCap: number): string {
   return byteCap % 1024 === 0 ? `${byteCap / 1024} KB` : `${byteCap} bytes`
@@ -157,7 +157,7 @@ function textFilePageCollector(input: TextFilePageInput) {
   const limit = input.limit ?? DEFAULT_TEXT_FILE_LIMIT
   const offset = input.offset ?? 1
   const column = input.column ?? 1
-  const maxBytes = input.maxBytes !== undefined && input.maxBytes > 0 ? input.maxBytes : MAX_BYTES
+  const maxBytes = input.maxBytes !== undefined && input.maxBytes > 0 ? input.maxBytes : MAX_TEXT_FILE_PAGE_BYTES
   if (!Number.isSafeInteger(column) || column < 1) throw new Error("Column must be a positive safe integer")
   const start = offset - 1
   const raw: string[] = []
@@ -182,33 +182,26 @@ function textFilePageCollector(input: TextFilePageInput) {
     },
     add(text: string) {
       lines += 1
-      // Count the whole input while keeping one contiguous, bounded page.
-      if (lines <= start || raw.length >= limit || truncatedByBytes || lineContinues || (column > 1 && raw.length > 0)) return
       const begin = lines === offset ? column - 1 : 0
       if (begin >= Math.max(1, text.length)) {
         throw new Error(`Column ${column} is out of range for line ${offset} (${text.length} UTF-16 code units)`)
       }
-      const preceding = text.charCodeAt(begin - 1)
-      const first = text.charCodeAt(begin)
-      if (preceding >= 0xd800 && preceding <= 0xdbff && first >= 0xdc00 && first <= 0xdfff) {
+      if (splitsSurrogatePair(text, begin)) {
         throw new Error(`Column ${column} splits a Unicode character on line ${offset}`)
       }
-      let end = Math.min(text.length, begin + MAX_LINE_LENGTH)
-      // The code-unit budget must end between complete Unicode code points.
-      const last = text.charCodeAt(end - 1)
-      const next = text.charCodeAt(end)
-      if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
-      const line = text.slice(begin, end)
+      let line = sliceUtf16(text, begin, begin + MAX_LINE_LENGTH)
       const size = Buffer.byteLength(line, "utf8") + (raw.length > 0 ? 1 : 0)
       if (bytes + size > maxBytes) {
         truncatedByBytes = true
-        return
-      }
+        // Prefer complete lines. A small batch share must still advance the first line.
+        if (raw.length) return
+        line = decodeUtf8Prefix(Buffer.from(line), maxBytes)
+        if (!line) throw new Error(`Byte limit ${maxBytes} cannot fit the character at line ${offset}, column ${column}`)
+      } else bytes += size
 
       raw.push(line)
-      bytes += size
-      lastReadColumn = end
-      lineContinues = end < text.length
+      lastReadColumn = begin + line.length
+      lineContinues = lastReadColumn < text.length
     },
     finish(): TextFilePage {
       if (lines < offset && !(lines === 0 && offset === 1)) {
@@ -359,7 +352,7 @@ export function renderTextFilePage(page: TextFilePage) {
       : `End of file - total ${page.totalLines} lines`
     output += `\n\n(Showing line ${page.offset}, columns ${page.column}-${page.lastReadColumn}. ${end})`
   } else if (page.truncatedByBytes) {
-    const capLabel = formatByteCapLabel(page.maxBytes ?? MAX_BYTES)
+    const capLabel = formatByteCapLabel(page.maxBytes ?? MAX_TEXT_FILE_PAGE_BYTES)
     output += `\n\n(Output capped at ${capLabel}. Showing lines ${page.offset}-${page.lastReadLine}. Use offset=${page.nextOffset} to continue.)`
   } else if (page.truncated) {
     output += `\n\n(Showing lines ${page.offset}-${page.lastReadLine} of ${page.totalLines}. Use offset=${page.nextOffset} to continue.)`

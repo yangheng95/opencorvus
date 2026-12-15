@@ -412,6 +412,25 @@ test.each(["production", "mission"] as const)(
   30_000,
 )
 
+test("small byte windows advance by complete characters across columns and preserve physical lines", async () => {
+  await using project = await memoryProject()
+  const file = path.join(project.path, "columns.txt")
+  const content = "中🙂文🙂尾\r\nend"
+  await fs.writeFile(file, content)
+  const pieces: string[] = []
+  let cursor = { offset: 1, column: 1, maxBytes: 5 }
+  for (const column of [2, 4, 5, 7, 1]) {
+    const page = await readTextFilePage(file, cursor)
+    expect(page).toEqual(readTextFilePageContent(content, cursor))
+    expect(page).toMatchObject({ lines: 1, totalLines: 2, nextOffset: column === 1 ? 2 : 1, nextColumn: column })
+    pieces.push(page.raw[0])
+    cursor = { ...cursor, offset: page.nextOffset, column: page.nextColumn }
+  }
+  expect(pieces.join("")).toBe("中🙂文🙂尾")
+  expect((await readTextFilePage(file, cursor)).raw).toEqual(["end"])
+  expect(() => readTextFilePageContent("🙂", { maxBytes: 3 })).toThrow("Byte limit 3 cannot fit the character at line 1, column 1")
+})
+
 test("physical line and column cursors reconstruct every original character across mixed pages", async () => {
   await using project = await memoryProject()
   const file = path.join(project.path, "mixed-long.txt")

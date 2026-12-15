@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionHarnessDriver } from "../../src/session/harness-driver"
@@ -101,10 +102,10 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
   await Instance.provide({ directory: project.path, fn: async () => fn(project.path, await context(project.path)) })
 }
 
-async function failedReadTurn(directory: string, sessionID: string, filePath: string, diagnostic: string) {
+async function readTurn(directory: string, sessionID: string, input: { filePath: string } | { files: string[] }) {
   const model = { providerID: "local-read", modelID: "session-prompt-owner-model" }
   const provider = startControlledStreamingProvider({
-    firstPromptToolCall: { id: "read-source", name: "read", arguments: { filePath } },
+    firstPromptToolCall: { id: "read-source", name: "read", arguments: input },
   })
   const release = setInterval(() => {
     for (const request of provider.promptRequests()) request.release()
@@ -112,22 +113,40 @@ async function failedReadTurn(directory: string, sessionID: string, filePath: st
   try {
     await configurePermissionProject(directory, model, provider.apiURL)
     await SessionHarnessDriver.open(sessionID).submit({
-      type: "user_turn", text: "Read nested/source.txt", model, agent: "coding", wait: true,
+      type: "user_turn", text: `Read ${JSON.stringify(input)}`, model, agent: "coding", wait: true,
     })
     const saved = (await Session.messages({ sessionID })).flatMap(message => message.parts)
       .find(part => part.type === "tool" && part.callID === "read-source")
-    expect(saved).toMatchObject({
-      tool: "read", state: { status: "error", failure: { message: expect.stringContaining(diagnostic) } },
-    })
+    if (saved?.type !== "tool" || saved.tool !== "read") throw new Error("Expected a persisted read")
     const next = provider.promptRequests()[1].body as { messages: { role: string; tool_call_id?: string; content: string }[] }
-    expect(next.messages.find(message => message.tool_call_id === "read-source")).toMatchObject({
-      role: "tool", content: expect.stringContaining(diagnostic),
-    })
+    const message = next.messages.find(message => message.role === "tool" && message.tool_call_id === saved.callID)
+    return { state: saved.state, content: message?.content }
   } finally {
     clearInterval(release)
     await provider.server.stop(true)
   }
 }
+
+test("a full batch delivers a resumable first line through the stored read and the next model request", async () => {
+  await scope(async (directory, ctx) => {
+    const files = Array.from({ length: 16 }, (_, index) => `source-${index}.txt`)
+    const head = "中".repeat(1066)
+    const tail = "🙂" + "后".repeat(800)
+    await Promise.all(files.map((file, index) =>
+      fs.writeFile(path.join(directory, file), index === 0 ? head + tail : "short")))
+    const { state, content } = await readTurn(directory, ctx.sessionID, { files })
+    if (state.status !== "completed") throw new Error(`Expected completed read, received ${state.status}`)
+    expect(content).toBe(state.output)
+    expect(state.metadata).toMatchObject({ batchCount: 16, lines: 16, totalLines: 16, truncated: true })
+    const first = decodeReadOutput(state.output, state.metadata)?.sections[0]
+    expect(first).toMatchObject({
+      body: "1: " + head,
+      note: "(Showing text through line 1, column 1066 of 1 lines. Use offset=1, column=1067 to continue.)",
+    })
+    const next = await (await ReadTool.init()).execute({ filePath: files[0], offset: 1, column: 1067 }, ctx)
+    expect(next.metadata).toMatchObject({ preview: tail, startColumn: 1067, endColumn: (head + tail).length })
+  })
+})
 
 test.each(["single", "batch"] as const)("a %s read commits file revisions only after scoped instructions succeed", async kind => {
   await scope(async (directory, ctx) => {
@@ -150,8 +169,11 @@ test.each(["single", "batch"] as const)("a %s read commits file revisions only a
     await fs.mkdir(reference)
     const input = kind === "batch" ? { files: [other, target] } : { filePath: target }
     const diagnostic = `Failed to read instruction file ${reference}`
-    if (kind === "single") await failedReadTurn(directory, ctx.sessionID, target, diagnostic)
-    else await expect(reader.execute(input, ctx)).rejects.toThrow(diagnostic)
+    if (kind === "single") {
+      const { state, content } = await readTurn(directory, ctx.sessionID, { filePath: target })
+      expect(state).toMatchObject({ status: "error", failure: { message: expect.stringContaining(diagnostic) } })
+      expect(content).toContain(diagnostic)
+    } else await expect(reader.execute(input, ctx)).rejects.toThrow(diagnostic)
     if (kind === "batch") {
       const conflict = await writer.execute({ filePath: other, content: "new" }, ctx).catch(error => error)
       expect(conflict).toMatchObject({ name: "FileWriteConflictError", data: { path: other } })
