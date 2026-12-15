@@ -6,7 +6,16 @@ import { Database } from "../../src/storage/db"
 import { declareNativeTaskProcessDeployment } from "../../src/runtime/task-process-deployment"
 import { copyFixtureGit, runFixtureGit } from "./fixture"
 
-async function settleMemoryInstances() {
+let retirement: Promise<void> | undefined
+
+function settleMemoryInstances() {
+  // Project disposers and the database reset share the same process-wide publication owners.
+  return retirement ??= retireMemoryInstances().finally(() => {
+    retirement = undefined
+  })
+}
+
+async function retireMemoryInstances() {
   const { Bus } = await import("../../src/bus")
   const { RuntimeExecutionSettlement } = await import("../../src/runtime/execution-settlement")
   using execution = RuntimeExecutionSettlement.acquireSettlementGate()

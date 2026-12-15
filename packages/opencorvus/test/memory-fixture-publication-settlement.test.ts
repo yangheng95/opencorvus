@@ -1,15 +1,45 @@
 import { afterEach, expect, test } from "bun:test"
+import fs from "node:fs/promises"
 import z from "zod"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Instance } from "@/project/instance"
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Database, eq } from "@/storage/db"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const Source = BusEvent.define("test.memory-fixture.publication", z.object({ value: z.string() }))
 
 afterEach(resetMemoryDatabase)
+
+test("simultaneous project retirements and database reset release both directories and admit new publications", async () => {
+  {
+    using owner = RuntimeExecutionSettlement.acquireSettlementGate()
+    await expect(resetMemoryDatabase()).rejects.toThrow("Runtime execution settlement is already in progress")
+  }
+  const projects = await Promise.all([memoryDirectory(), memoryDirectory()])
+  const outcomes = await Promise.allSettled([
+    ...projects.map((project) => project[Symbol.asyncDispose]()),
+    resetMemoryDatabase(),
+  ])
+  for (const result of outcomes) {
+    if (result.status === "rejected") throw result.reason
+  }
+  for (const project of projects) {
+    await expect(fs.stat(project.path)).rejects.toMatchObject({ code: "ENOENT", path: project.path })
+  }
+
+  await using next = await memoryDirectory()
+  await Instance.provideProjectIdentity({ directory: next.path, fn: async () => {
+    const observed: string[] = []
+    Bus.subscribe(Source, ({ properties }) => {
+      observed.push(properties.value)
+    }, { durableID: "test.memory-fixture.after-reset", effect: "idempotent_by_occurrence" })
+    await Bus.publishOwned(Source, { value: "after reset" }).retry()
+    expect(observed).toEqual(["after reset"])
+  } })
+}, 60_000)
 
 test("fixture retirement retains original durable input and admits the next Project's exact publication", async () => {
   let original!: { occurrenceID: string; projectID: string; directory: string }
