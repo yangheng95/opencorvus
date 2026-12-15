@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fsSync from "node:fs"
 import fs from "node:fs/promises"
 import http from "node:http"
@@ -347,6 +347,68 @@ describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Sing
         expect(await locations()).toEqual(["system"])
       },
     })
+  }, 30_000)
+
+  test("parallel observations share physical rule reads and keep their own pages", async () => {
+    await using project = await memoryDirectory()
+    const dir = path.join(project.path, "orders")
+    const guide = path.join(dir, "AGENT.md")
+    const shared = path.join(project.path, "shared.md")
+    await fs.mkdir(dir)
+    await fs.writeFile(guide, "Keep the original order.\n@../shared.md\n")
+    await fs.writeFile(shared, "Count once.\n@./orders/AGENT.md\n")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = Identifier.ascending("session")
+      const messageID = Identifier.ascending("message")
+      const context = { sessionID, messageID, messages: [] }
+      const pages = Array.from({ length: 8 }, (_, i) => `image ${i}`)
+      const reads = spyOn(Filesystem, "readText")
+      try {
+        const results = await Promise.all(pages.map((page, i) =>
+          InstructionPrompt.deliver(context, [path.join(dir, `${i}.png`)], page),
+        ))
+        expect(results.map(result => result.output.split("\n")[0])).toEqual(pages)
+        expect(results.flatMap(result => result.metadata.loaded)).toEqual([guide, shared])
+        expect(results.find(result => result.metadata.loaded.length)?.output).toContain("Count once.")
+        expect(reads.mock.calls.map(([file]) => file).filter(file => file === guide || file === shared))
+          .toEqual([guide, shared])
+        InstructionPrompt.clear(messageID)
+        await fs.writeFile(shared, "Use the updated rate.")
+        const retry = await InstructionPrompt.deliver(context, [path.join(dir, "next.png")], "next")
+        expect(retry.metadata.loaded).toEqual([guide, shared])
+        expect(retry.output).toContain("Use the updated rate.")
+      } finally {
+        reads.mockRestore()
+      }
+    } })
+  }, 30_000)
+
+  test("a late rule read belongs to the cleared attempt when its message retries", async () => {
+    await using project = await memoryDirectory()
+    const folder = path.join(project.path, "regional")
+    const guide = path.join(folder, "AGENT.md")
+    const files = [path.join(folder, "order.png")]
+    await fs.mkdir(folder)
+    await fs.writeFile(guide, "Use 137 basis points.")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const context = {
+        sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message"), messages: [],
+      }
+      const previous = InstructionPrompt.deliver(context, files, "old page")
+      InstructionPrompt.clear(context.messageID)
+      expect((await previous).output).toContain("Use 137 basis points.")
+      await fs.writeFile(guide, "Use 194 basis points.")
+      const retry = await InstructionPrompt.deliver(context, files, "new page")
+      expect(retry.metadata).toEqual({ loaded: [guide], instructionStart: "new page".length })
+      expect(retry.output).toContain("Use 194 basis points.")
+      const nested = path.join(folder, "export")
+      const inner = path.join(nested, "AGENTS.md")
+      await fs.mkdir(nested)
+      await fs.writeFile(inner, "Export cents.")
+      const later = await InstructionPrompt.deliver(context, [path.join(nested, "item.png")], "later page")
+      expect(later.metadata).toEqual({ loaded: [inner], instructionStart: "later page".length })
+      expect(later.output).toContain("Export cents.")
+    } })
   }, 30_000)
 
   test("concurrent scoped reads share included files and record the delivered sources", async () => {

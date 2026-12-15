@@ -16,6 +16,7 @@ import { Flag } from "@/flag/flag"
 import { Log } from "../util/log"
 import { Glob } from "../util/glob"
 import { AsyncLruCache, LruCache } from "../util/lru-cache"
+import { defer } from "../util/defer"
 import type { Message } from "./message"
 import { ConfigMarkdown } from "@/config/markdown"
 
@@ -92,13 +93,26 @@ export namespace InstructionPrompt {
   type Snapshot = { sections: string[]; files: ReadonlySet<string> }
   type ReadContext = { sessionID: string; messageID: string; messages: Message.WithParts[] }
 
+  function readAttempt(claimed = new Set<string>()) {
+    // Zero retention shares overlapping I/O and lets later reads see new files and edits.
+    return {
+      claimed,
+      readers: 0,
+      directories: new AsyncLruCache<string, string | undefined>(0),
+      references: new AsyncLruCache<string, string | undefined>(0),
+      sources: new AsyncLruCache<string, Awaited<ReturnType<typeof readInstructionSource>>>(0),
+    }
+  }
+
   const state = createInstanceState(
     () => ({
       claims: new LruCache<string, Set<string>>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
+      active: new Map<string, ReturnType<typeof readAttempt>>(),
       sessions: new AsyncLruCache<string, Snapshot>(MAX_SESSION_INSTRUCTION_SNAPSHOTS),
     }),
     async (current) => {
       current.claims.clear()
+      current.active.clear()
       current.sessions.clear()
     },
     "session-instruction",
@@ -109,7 +123,9 @@ export namespace InstructionPrompt {
   }
 
   export function clear(messageID: string) {
-    state().claims.delete(messageID)
+    const { claims, active } = state()
+    active.delete(messageID)
+    claims.delete(messageID)
   }
 
   type RemoteInstruction = { url: string }
@@ -174,9 +190,7 @@ export namespace InstructionPrompt {
     return findNamedFile(path.dirname(target), [path.basename(target)])
   }
 
-  async function renderInstructionFile(filepath: string, visited: Set<string>, result: Instruction[]) {
-    const key = Filesystem.normalizeForCompare(filepath)
-    if (visited.has(key)) return
+  async function readInstructionSource(filepath: string) {
     const content = await Filesystem.readText(filepath).catch((error) => {
       throw new Error(
         `Failed to read instruction file ${filepath}: ${error instanceof Error ? error.message : String(error)}`,
@@ -184,14 +198,28 @@ export namespace InstructionPrompt {
       )
     })
     if (!content) return
-    visited.add(key)
-    result.push({ filepath, content: "Instructions from: " + filepath + "\n" + content })
+    return { content, references: ConfigMarkdown.files(content).map(match => match[1]!) }
+  }
 
-    for (const match of ConfigMarkdown.files(content)) {
-      const ref = match[1]
+  async function renderInstructionFile(
+    filepath: string, visited: Set<string>, result: Instruction[], attempt?: ReturnType<typeof readAttempt>,
+  ) {
+    const key = Filesystem.normalizeForCompare(filepath)
+    if (visited.has(key)) return
+    // Traversal stays local. Sharing recursive promises would deadlock on cyclic imports.
+    const source = await (attempt
+      ? attempt.sources.load(filepath, () => readInstructionSource(filepath))
+      : readInstructionSource(filepath))
+    if (!source) return
+    visited.add(key)
+    result.push({ filepath, content: "Instructions from: " + filepath + "\n" + source.content })
+
+    for (const ref of source.references) {
       if (ref.startsWith("https://") || ref.startsWith("http://")) continue
-      const resolved = await resolveReference(filepath, ref)
-      if (resolved) await renderInstructionFile(resolved, visited, result)
+      const resolved = await (attempt
+        ? attempt.references.load(JSON.stringify([filepath, ref]), () => resolveReference(filepath, ref))
+        : resolveReference(filepath, ref))
+      if (resolved) await renderInstructionFile(resolved, visited, result, attempt)
     }
   }
 
@@ -315,26 +343,37 @@ export namespace InstructionPrompt {
       for (const dir of projectInstructionDirectories(file)) candidateDirs.add(dir)
     }
     if (candidateDirs.size === 0) return []
-    const { claims, sessions } = state()
+    const { claims, sessions, active } = state()
     const { messageID } = ctx
+    // Claim ownership before the first await. A cleared attempt may still finish,
+    // but must never publish its claims into a retry of the same Message.
+    const attempt = active.get(messageID) ?? readAttempt(claims.get(messageID))
+    if (attempt.readers++ === 0) {
+      claims.delete(messageID)
+      active.set(messageID, attempt)
+    }
+    using _release = defer(() => {
+      if (--attempt.readers || active.get(messageID) !== attempt) return
+      active.delete(messageID)
+      if (attempt.claimed.size) claims.set(messageID, attempt.claimed)
+    })
+    const { claimed } = attempt
     // Input materialization can precede the first system request. Never start a
     // remote instruction load from a file read or infer what the model saw.
     const system = await sessions.get(ctx.sessionID)
     // Reading a page of a rule file does not deliver its full instructions or imports.
     const visited = new Set(system?.files)
     for (const file of loaded(ctx.messages)) visited.add(Filesystem.normalizeForCompare(file))
-    for (const key of claims.get(messageID) ?? []) visited.add(key)
+    for (const key of claimed) visited.add(key)
     const results: Instruction[] = []
     for (const dir of candidateDirs) {
-      const found = await find(dir)
-      if (found) await renderInstructionFile(found, visited, results)
+      const found = await attempt.directories.load(dir, () => find(dir))
+      if (found) await renderInstructionFile(found, visited, results, attempt)
     }
 
     // A competing read may have finished during rendering. Claim only after
     // the entire batch succeeds, so failed reads can be retried.
     if (results.length === 0) return []
-    const claimed = claims.get(messageID) ?? new Set<string>()
-    claims.set(messageID, claimed)
     return results.filter(({ filepath }) => {
       const key = Filesystem.normalizeForCompare(filepath)
       if (claimed.has(key)) return false

@@ -1,6 +1,7 @@
-Read files, directories or project attachments. Prefer workspace-relative paths. To preserve upload names use the upload's `read/write` locator or history_context `attachmentRefs[].locator`. Stored bytes also accept `/attachment/<projectID>/<sha>.<ext>` or `attachment:<sha>.<ext>`.
-- `files: ["a.ts", {filePath:"b.ts",offset:1,limit:200}]` reads 1–16 workspace targets, records edit revisions and shares 2000 lines/50 KB. Use single `filePath` for external paths or `asAttachment`.
-- Mixed batches keep missing positions (`<type>missing</type>`, zero-based `metadata.missingIndexes`) without numbering them as attachments. The call fails if all are missing.
-- `offset` and UTF-16 `column` start at 1. Column window 2000 units. Default `limit` 2000 lines, 50 KB cap. Strict UTF-8 or BOM UTF-16. NUL outside UTF-16 returns a binary error.
+Read files, directories and attachments. Prefer workspace-relative paths. Preserve upload names with the `read/write` locator or history_context `attachmentRefs[].locator`. Byte locators include `/attachment/<projectID>/<sha>.<ext>` and `attachment:<sha>.<ext>`.
+- With project rules enabled, workspace file reads include new directory rules and local imports. Reuse these unless you need line numbers, edit revisions or a fresh check.
+- `files:["a.ts",{filePath:"b.ts",offset:1,limit:200}]` reads 1–16 workspace targets, records edit revisions and shares 2000 lines/50 KB. Use single `filePath` for external paths or `asAttachment`.
+- Missing items (`<type>missing</type>`, zero-based `metadata.missingIndexes`) skip attachment numbering. If all are missing, the call fails.
+- `offset` and UTF-16 `column` start at 1. Column window 2000 units. Default `limit` 2000 lines/50 KB. Strict UTF-8 or BOM UTF-16. NUL outside UTF-16 raises a binary error.
 - Images/PDFs return attachments. `asAttachment:true` snapshots any file with `url` and `downloadUrl`. PPTX/DOCX/XLSX include source and profile for `work_artifact_inspect`.
-- For raster details add `imageRegion:{x1:100,y1:200,x2:600,y2:350,zoom:4}` to a single or batch entry. Use 0–1000 from top left of the full oriented image. Zoom defaults to 1 within image limits. Omit text pagination and asAttachment.
+- Add `imageRegion:{x1:100,y1:200,x2:600,y2:350,zoom:4}` per raster image. Use 0–1000 from top left of full oriented image. Zoom defaults to 1 within image limits. Omit pagination and asAttachment.
