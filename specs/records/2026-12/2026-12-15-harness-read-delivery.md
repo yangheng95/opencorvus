@@ -57,3 +57,15 @@
 
 - 真实宿主按顺序发出两次工具定义、一次消息转换、工具执行前后以及聊天参数六个事件。改动前六次均读入项目声明。按映射键注册同一个处理函数后，通配扩展仍收到六个事件，项目配置读入两次，分别对应执行前后。全局信任与项目内联配置共用一处来源解析，三个生产文件净减 50 行。
 - 隔离运行器选取 runtime/extension-host 和 declarative-hooks 中的事件顺序、实例释放、执行反馈、压缩上下文、未受信任项目与实际终止等 5 项 18 断言通过。重跑第三轮目录案例，临时在数据库和模型请求比对前调用 Log.flush 并汇总 config.load completed，两个模型请求、19 次加载及 19 条路径日志，目录续读 10 断言通过。已删除临时计量。作为对照，前一轮保留的 c6GF3m 最初红测完整两次流共 49 次加载，7ZrQmy 第二次流被时限终止前已有 48 次。目录样本与运行时负载有差异，不能用次数差推断等比例端到端提速。包类型、文档及架构索引通过。
+
+## 第五轮 Recall 与计划，脚本与直接工具的声明
+
+- 延续首段要求。前三轮已核实在上游，第四轮 f7da53fe9。重读 04-extensions 脚本自省、权限和插件契约，12 月 14 日批量工具、注册表调整和运行时自省记录。全仓搜索 ToolRegistry.all / tools / exactRuntimeTools / projectableRuntimeToolIDs、tool.definition、scriptBindings、buildAvailableToolDescriptors、resultConsumer、initialized、extractSyncJsonSchema、extractToolInputJsonSchema、canonicalToolInputSchema、bindReadOnlySurfaceTools / bindSurfaceTools 及调用与测试。已读 registry、surface-resolver、tool、run-script、脚本协议和工作线程、execution-surface、tool-manifest、provider/tool-execution-input 与插件定义。
+- 注册表和技能工具各自初始化后调用 tool.definition，脚本声明和调用却直接使用原始初始化结果。宿主调用与工作线程声明分别尝试初始化，实际上只有生成全部描述后才会启动线程。两处同步读取参数结构的代码相同。另有 readOnly 命名的桥接接口和三个等价名称，实际已支持显式受控写入，两个测试各用一种名称。需保持挂载集合、动态提供方、权限和身份、参数还原、脚本专用完整输出以及检查原始参数的工具边界。无持久化格式、工具权限、调度和界面变更。
+- 用真实插件为 read 添加说明和默认单行窗口，核对第一步流式声明、脚本的 tools.describe、tools.schema、实际读取行数、第二次模型输入和数据库回执。证实后让注册表、技能及脚本经同一初始化与定义处理，在同一脚本内只准备一次并复用，合并重复结构转换，收敛仓库内部的桥接名称。验证两种模式的明确结果与权限错误、动态扩展、提供方联合参数、批量及技能加载。若出现额外成本或契约分歧，优先保留实际已授权的定义与调用语义。使用前述检查与提交流程。
+
+### 交付证据
+
+- 同一隔离会话的第一步请求中 read 的说明已是项目声明，limit 上限为 4。旧实现的脚本却返回原始说明、9007199254740991、2 行和两行正文。真实插件没有为脚本提供预期的默认单行读取。修改后两次独立运行第一步均为插件定义，工作线程返回项目说明、4、1 和 first，第二次流式请求的工具结果等于落库内容，末次 27.04 秒。
+- ToolRegistry.initialize 统一处理注册表工具、脚本和技能的声明。脚本保持专用消费方式，工作线程的有序描述与执行绑定在同一批准备完成，删除可选初始化、重复的同步参数转换、只读别名及多余错误分支。两种模式均在宿主按既有约束执行。5 个生产文件净减 76 行。声明在每次定义初始化时读取，未承诺有副作用或非确定性的插件跨多次初始化会生成相同内容。
+- 五文件回归选取 run-script-thread、run-script-result-integrity、harness-intuitiveness-subtraction、sota-harness-deep-overhaul 和 capability/skill-reveal。9 项中 8 项先通过，当前消息开关用例超过内置 30 秒。按原时限独立重跑 18.90 秒通过，连同桥接错误分类 2 项 7 断言。覆盖真实 QuickJS 内部读写、联合参数、规则交付、扩展注册和受控写入、技能重建及精确拒绝原因。类型、文档及架构索引通过。第四轮 f7da53fe9 已在上游。

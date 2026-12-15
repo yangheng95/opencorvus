@@ -37,6 +37,14 @@ export namespace ToolRegistry {
     return all().then((x) => x.map((t) => t.id))
   }
 
+  export async function initialize(item: Tool.Info, options: Tool.InitContext) {
+    using _ = log.timeDebug(item.id)
+    const tool = await item.init(options)
+    const output = { description: tool.description, parameters: tool.parameters }
+    await Plugin.trigger("tool.definition", { toolID: item.id }, output)
+    return { ...tool, id: item.id, description: output.description, parameters: output.parameters }
+  }
+
   async function materialize(
     items: readonly Tool.Info[],
     config: Config.Info,
@@ -46,13 +54,7 @@ export namespace ToolRegistry {
     return Promise.all(
       items
         .filter((item) => builtInToolProviderState(item.id, config) === "available")
-        .map(async (item) => {
-          using _ = log.timeDebug(item.id)
-          const tool = await item.init({ ...options, config })
-          const output = { description: tool.description, parameters: tool.parameters }
-          await Plugin.trigger("tool.definition", { toolID: item.id }, output)
-          return { ...tool, id: item.id, description: output.description, parameters: output.parameters }
-        }),
+        .map((item) => initialize(item, { ...options, config })),
     )
   }
 

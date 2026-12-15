@@ -1,6 +1,6 @@
 import z from "zod"
+import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import {
-  asSchema,
   tool,
   type Tool as AITool,
   type ToolExecutionOptions,
@@ -45,10 +45,10 @@ import { SessionStatus } from "@/session/status"
 import { Truncate } from "@/tool/truncation"
 import {
   applyToolExecutionPolicy,
-  bindReadOnlySurfaceTools,
+  bindSurfaceTools,
   createToolExecutionSurface,
   visibleExecutionToolIDs,
-  type ReadOnlySurfaceBridgedTool,
+  type SurfaceBridgedTool,
   type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
@@ -366,21 +366,8 @@ async function resolveSkillTool(input: {
     }
   }
   const loader = surface.family === "mission" ? MissionSkillTool : SkillTool
-  const skillTool = await loader.init({ config: input.config, skillSurface: surface })
-  const output = {
-    description: skillTool.description,
-    parameters: skillTool.parameters,
-  }
-  await Plugin.trigger("tool.definition", { toolID: loader.id }, output)
-  return {
-    surface,
-    tool: {
-      id: loader.id,
-      ...skillTool,
-      description: output.description,
-      parameters: output.parameters,
-    },
-  }
+  const tool = await ToolRegistry.initialize(loader, { config: input.config, skillSurface: surface })
+  return { surface, tool }
 }
 
 function wrapExtraTool(
@@ -571,19 +558,6 @@ function wrapExtraTool(
   return wrappedTool
 }
 
-function extractSyncJsonSchema(schemaSource: unknown): Record<string, unknown> | undefined {
-  if (!schemaSource) return undefined
-  try {
-    const raw = asSchema(schemaSource as never).jsonSchema
-    if (raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { then?: unknown }).then !== "function") {
-      return raw as Record<string, unknown>
-    }
-  } catch {
-    // Non-standard schema wrapper; omit introspection schema gracefully.
-  }
-  return undefined
-}
-
 export type ResolveToolSurfaceInput = {
   agent: SessionAgentRuntime
   agentID: string
@@ -688,7 +662,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const registerMcpAppLifecycle = (toolName: string, candidate: McpAppToolLifecycleController) =>
     input.processor.registerMcpAppToolLifecycle(toolName, candidate)
 
-  const readOnlyDynamicSurfaceTools = new Map<string, ReadOnlySurfaceBridgedTool>()
+  const dynamicSurfaceTools = new Map<string, SurfaceBridgedTool>()
 
   const buildExecutionSurface = () => {
     const surface = createToolExecutionSurface({
@@ -702,8 +676,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         session: input.session.permission,
       },
     })
-    if (readOnlyDynamicSurfaceTools.size > 0) {
-      bindReadOnlySurfaceTools(surface, readOnlyDynamicSurfaceTools.values())
+    if (dynamicSurfaceTools.size > 0) {
+      bindSurfaceTools(surface, dynamicSurfaceTools.values())
     }
     return surface
   }
@@ -1129,8 +1103,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     tools[key] = prepared
     toolSources.set(key, "mcp")
     if (!mcpAppLifecycle) {
-      const mcpInputSchema = extractSyncJsonSchema((item as { inputSchema?: unknown }).inputSchema)
-      readOnlyDynamicSurfaceTools.set(key, {
+      const mcpInputSchema = scriptInputJsonSchema((item as { inputSchema?: unknown }).inputSchema)
+      dynamicSurfaceTools.set(key, {
         name: key,
         source: "mcp",
         readonly: mcpAuthorityBinding.readOnlyHint === true,

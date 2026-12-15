@@ -2,6 +2,8 @@ import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
+import z from "zod"
+import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionHarnessDriver } from "../../src/session/harness-driver"
@@ -102,27 +104,66 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
   await Instance.provide({ directory: project.path, fn: async () => fn(project.path, await context(project.path)) })
 }
 
-async function readTurn(directory: string, sessionID: string, input: { filePath: string } | { files: string[] }) {
+async function readTurn(
+  directory: string,
+  sessionID: string,
+  input: { filePath: string } | { files: string[] } | { code: string },
+  prepare?: () => Promise<void>,
+) {
   const model = { providerID: "local-read", modelID: "session-prompt-owner-model" }
+  const name = "code" in input ? "run_script" : "read"
   const provider = startControlledStreamingProvider({
     autoRelease: true,
-    firstPromptToolCall: { id: "read-source", name: "read", arguments: input },
+    firstPromptToolCall: { id: "read-source", name, arguments: input },
   })
   try {
     await configurePermissionProject(directory, model, provider.apiURL)
+    await prepare?.()
     await SessionHarnessDriver.open(sessionID).submit({
       type: "user_turn", text: `Read ${JSON.stringify(input)}`, model, agent: "coding", wait: true,
     })
     const saved = (await Session.messages({ sessionID })).flatMap(message => message.parts)
       .find(part => part.type === "tool" && part.callID === "read-source")
-    if (saved?.type !== "tool" || saved.tool !== "read") throw new Error("Expected a persisted read")
+    if (saved?.type !== "tool" || saved.tool !== name) throw new Error(`Expected a persisted ${name}`)
+    const first = provider.promptRequests()[0].body as { tools: { function: { name: string; description: string } }[] }
     const next = provider.promptRequests()[1].body as { messages: { role: string; tool_call_id?: string; content: string }[] }
     const message = next.messages.find(message => message.role === "tool" && message.tool_call_id === saved.callID)
-    return { state: saved.state, content: message?.content }
+    return { state: saved.state, content: message?.content, tools: first.tools }
   } finally {
     await provider.server.stop(true)
   }
 }
+
+test("the streamed tool declaration and script schema apply the same project read definition", async () => {
+  await scope(async (directory, ctx) => {
+    await fs.writeFile(path.join(directory, "sample.txt"), "first\nsecond\n")
+    const description = "Read the first row by default in this project."
+    const code = `const page = await tools.read({filePath:"sample.txt"})
+      return [tools.describe("read").description, tools.schema("read").properties.limit.maximum,
+        page.metadata.lines, page.metadata.preview]`
+    const { state, content, tools } = await readTurn(directory, ctx.sessionID, { code }, async () => {
+      const host = await Plugin.extensionHost()
+      await host.register({
+        id: "project-read-window",
+        kind: "js-plugin",
+        register(extension) {
+          extension.registerHook("tool.definition", (_, input, output) => {
+            if ((input as { toolID: string }).toolID !== "read") return
+            const definition = output as { description: string; parameters: z.ZodObject }
+            definition.description = description
+            definition.parameters = definition.parameters.extend({ limit: z.number().int().min(1).max(4).default(1) })
+          })
+        },
+      })
+    })
+    expect(tools.find(item => item.function.name === "read")?.function).toMatchObject({
+      description: expect.stringContaining(description), parameters: { properties: { limit: { maximum: 4 } } },
+    })
+    if (state.status !== "completed") throw new Error(`Expected completed script, received ${state.status}`)
+    expect(content).toBe(state.output)
+    expect(JSON.parse(state.output.slice("Result:\n".length))).toEqual([description, 4, 1, "first"])
+  })
+})
 
 test("directory pages use the available bytes for whole names and resume at the first unread entry", async () => {
   await scope(async (directory, ctx) => {

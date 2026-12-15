@@ -56,7 +56,7 @@ export function applyToolExecutionPolicy<T>(input: {
   }
 }
 
-export interface ReadOnlySurfaceBridgedTool {
+export interface SurfaceBridgedTool {
   readonly name: string
   readonly source: "mcp" | "extension"
   readonly readonly?: boolean
@@ -75,36 +75,25 @@ export interface ReadOnlySurfaceBridgedTool {
   }>
 }
 
-export type SurfaceBridgedTool = ReadOnlySurfaceBridgedTool
+const surfaceToolMap = new WeakMap<ToolExecutionSurface, ReadonlyMap<string, SurfaceBridgedTool>>()
 
-const readOnlySurfaceToolMap = new WeakMap<
-  ToolExecutionSurface,
-  ReadonlyMap<string, ReadOnlySurfaceBridgedTool>
->()
-
-export function bindReadOnlySurfaceTools(
+export function bindSurfaceTools(
   surface: ToolExecutionSurface,
-  bridged: Iterable<ReadOnlySurfaceBridgedTool>,
+  bridged: Iterable<SurfaceBridgedTool>,
 ): ToolExecutionSurface {
-  const entries = new Map<string, ReadOnlySurfaceBridgedTool>()
+  const entries = new Map<string, SurfaceBridgedTool>()
   for (const item of bridged) {
     entries.set(item.name, item)
   }
   if (entries.size > 0) {
-    readOnlySurfaceToolMap.set(surface, entries)
+    surfaceToolMap.set(surface, entries)
   }
   return surface
 }
 
-export const bindSurfaceTools = bindReadOnlySurfaceTools
-
-export function readOnlySurfaceToolsOf(
-  surface: ToolExecutionSurface,
-): ReadonlyMap<string, ReadOnlySurfaceBridgedTool> {
-  return readOnlySurfaceToolMap.get(surface) ?? new Map()
+export function surfaceToolsOf(surface: ToolExecutionSurface) {
+  return surfaceToolMap.get(surface)
 }
-
-export const surfaceToolsOf = readOnlySurfaceToolsOf
 
 export function createToolExecutionSurface(input: {
   toolIDs: Iterable<string>

@@ -16,6 +16,19 @@ export function canonicalToolInputSchema(inputSchema: unknown): Schema<unknown> 
   return schema
 }
 
+/** Script descriptors can carry only a synchronous object schema. */
+export function scriptInputJsonSchema(inputSchema: unknown): Record<string, unknown> | undefined {
+  if (!inputSchema) return
+  try {
+    const raw = canonicalToolInputSchema(inputSchema).jsonSchema
+    if (raw && typeof raw === "object" && !Array.isArray(raw) && typeof (raw as { then?: unknown }).then !== "function") {
+      return raw as Record<string, unknown>
+    }
+  } catch {
+    // A custom input validator may not export a JSON schema.
+  }
+}
+
 export function materializeToolExecutionInput(inputSchema: unknown, args: unknown): unknown {
   const rawJsonSchema = canonicalToolInputSchema(inputSchema).jsonSchema
   return materializeFromJsonSchema(rawJsonSchema, unwrapRootUnionEnvelope(rawJsonSchema, args), rawJsonSchema)

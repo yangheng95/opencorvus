@@ -20,7 +20,7 @@ import type { Message } from "@/session/message"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { BashTool } from "@/tool/bash"
-import { bindReadOnlySurfaceTools } from "@/tool/execution-surface"
+import { bindSurfaceTools } from "@/tool/execution-surface"
 import { ProcessTool } from "@/tool/process"
 import { ToolRegistry } from "@/tool/registry"
 import { RunScriptTool } from "@/tool/run-script"
@@ -254,7 +254,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
           // 2. Dynamic PTC orchestrating local `read`, HTTP `webfetch`, and a read-only MCP surface tool via `tools.call` & `tools.available()`
           const session = await Session.create({ kind: "assistant", title: "Dynamic PTC Code Mode v2" })
           const surface = Tool.executionSurface(["read", "webfetch", "mcp_docs-lookup", "run_script"], [])
-          bindReadOnlySurfaceTools(surface, [
+          bindSurfaceTools(surface, [
             {
               name: "mcp_docs-lookup",
               source: "mcp",
