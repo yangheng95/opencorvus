@@ -80,9 +80,9 @@ export class ProcessOutput {
     return { output, nextCursor, hasMore: nextCursor < this.end, truncated: cursor < this.start }
   }
 
-  notificationTail() {
+  notificationTail(from = 0) {
     // Include an entire character that overlaps the beginning of the preview.
-    return this.page(Math.max(0, this.end - 1600), 1601).output
+    return this.page(Math.max(from, this.end - 1600), 1601).output
   }
 
   stopPage() {

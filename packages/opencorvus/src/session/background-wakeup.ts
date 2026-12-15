@@ -6,6 +6,7 @@ import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-s
 import { Database, and, eq } from "@/storage/db"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
+import { sliceUtf16 } from "@/util/utf8"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
 import { MessageTable } from "./session.sql"
@@ -68,7 +69,7 @@ function boundedPreview(raw: string | undefined, maxChars = 1200): string | unde
   if (!raw) return undefined
   const clean = redactInlinePayloads(raw).trim()
   if (!clean) return undefined
-  return clean.length <= maxChars ? clean : `...${clean.slice(-maxChars)}`
+  return clean.length <= maxChars ? clean : `...${sliceUtf16(clean, clean.length - maxChars)}`
 }
 
 export namespace BackgroundWakeup {

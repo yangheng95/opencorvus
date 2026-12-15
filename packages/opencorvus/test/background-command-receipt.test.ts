@@ -381,7 +381,7 @@ async function withProcessProvider(
   }
 }
 
-test.each(["input", "reset"])("unclaimed shell commands keep their own notifications across %s", async mode => {
+test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their own notifications across %s", async mode => {
   await using project = await memoryDirectory()
   await withProcessProvider(project.path, async () => {
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -402,7 +402,7 @@ test.each(["input", "reset"])("unclaimed shell commands keep their own notificat
       const pending = () => SessionInbox.state(sessionID).nextTurn
       async function commandReport(text: string, reset_shell: boolean, count: number) {
         const result = await bash.execute({
-          shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: text,
+          shell_id, reset_shell, yield_time_ms: 100, timeout: 60_000, description: "Prepare a report",
           command: waitForReleaseCommand(Shell.preferred()) + "; echo " + text,
         }, call())
         expect(result.metadata).toMatchObject({ process_id, background: true })
@@ -414,26 +414,30 @@ test.each(["input", "reset"])("unclaimed shell commands keep their own notificat
       }
       try {
         const [first] = await commandReport("FirstReport", false, 1)
-        expect(first).toMatchObject({ sourceKind: "tool_context", textPreview: expect.stringContaining("FirstReport") })
+        expect(first?.sourceKind).toBe("tool_context")
         if (mode === "input") {
           const reply = await proc.execute({ action: "input", process_id, input: "echo Interactive", wait_ms: 10_000 }, call())
           expect(reply.output).toContain("Interactive")
           expect(pending().map(item => item.id)).toEqual([first!.id])
         }
-        const notices = await commandReport("SecondReport", mode === "reset", 2)
+        const suffix = "SecondReport".padStart(1199, "单")
+        const text = mode === "unicode" ? "🧾" + suffix : "SecondReport"
+        const notices = await commandReport(text, mode === "reset", 2)
         expect(notices).toMatchObject([
           { id: first!.id, requestID: first!.requestID, metadata: { backgroundWakeup: { commandCount: 1 } } },
           {
-            sourceKind: "tool_context", textPreview: expect.stringContaining("SecondReport"),
-            metadata: { backgroundWakeup: { commandCount: mode === "reset" ? 1 : 3 } },
+            sourceKind: "tool_context",
+            metadata: { backgroundWakeup: { commandCount: mode === "reset" ? 1 : mode === "input" ? 3 : 2 } },
           },
         ])
+        expect(notices.map(notice => notice.textPreview.split("Recent output tail: ")[1]?.split(" Call process(")[0]))
+          .toEqual(["FirstReport", mode === "unicode" ? "..." + suffix : text])
         if (mode === "reset") {
           const stopped = await proc.execute({ action: "stop", process_id }, call())
           expect(stopped.metadata).toMatchObject({ stoppedPersistentShellID: shell_id })
         } else {
           const output = await proc.execute({ action: "output", process_id }, call())
-          expect(output.output).toContain("SecondReport")
+          expect(output.output).toContain(text)
         }
         expect(pending().map(item => item.id)).toEqual([first!.id])
       } finally {

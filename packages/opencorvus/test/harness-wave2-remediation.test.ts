@@ -101,8 +101,10 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
   test("Wave2-P0-1: background subagents and background processes enqueue reactive SessionInbox wake items and retire them on synchronous consumption", async () => {
     await using proj = await memoryDirectory()
     const model = { providerID: "local-wake", modelID: "session-prompt-owner-model" }
+    const summary = "Completed deep audit of 12 modules.".padStart(2399, "验")
+    const handoff = "🧾" + summary
     const provider = startControlledStreamingProvider({
-      autoRelease: true, promptDeltas: [{ content: "Completed deep audit of 12 modules." }],
+      autoRelease: true, promptDeltas: [{ content: handoff }],
     })
     using server = provider.server
     await configurePermissionProject(proj.path, model, provider.apiURL)
@@ -160,7 +162,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           expect(afterSubagent.nextTurn[0]?.sourceKind).toBe("subagent")
           expect(afterSubagent.nextTurn[0]?.author).toBe("subagent")
           expect(afterSubagent.nextTurn[0]?.editable).toBe(false)
-          expect(afterSubagent.nextTurn[0]?.textPreview).toContain("Completed deep audit of 12 modules.")
+          expect(afterSubagent.nextTurn[0]?.textPreview).toContain("..." + summary)
 
           const latestEvent = () => Database.use(db => db.select().from(SessionInboxEventTable)
             .where(eq(SessionInboxEventTable.session_id, parent.id)).orderBy(desc(SessionInboxEventTable.seq)).limit(1).get())
@@ -169,7 +171,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           })
           expect(receipt.detail).toMatchObject({
             allSettled: true,
-            snapshots: [{ sessionID: child.id, status: "completed", handoff: "Completed deep audit of 12 modules." }],
+            snapshots: [{ sessionID: child.id, status: "completed", handoff }],
           })
           expect(latestEvent()).toMatchObject({ kind: "removed", payload: { itemID: afterSubagent.nextTurn[0]!.id } })
 
@@ -195,14 +197,15 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
               })
             },
           })
-          reg.append("24 pass, 0 fail\n")
+          const report = "24 pass, 0 fail".padStart(1199, "测")
+          reg.append("🧾" + report + "\n")
           reg.markExited(0)
           const afterProc = await waitForInboxNextTurn(1)
           expect(afterProc.nextTurn.length).toBe(1)
           expect(afterProc.nextTurn[0]?.sourceKind).toBe("tool_context")
           expect(afterProc.nextTurn[0]?.author).toBe("process")
           expect(afterProc.nextTurn[0]?.editable).toBe(false)
-          expect(afterProc.nextTurn[0]?.textPreview).toContain("24 pass, 0 fail")
+          expect(afterProc.nextTurn[0]?.textPreview).toContain("..." + report)
 
           const followUp = SessionInbox.enqueue({
             sessionID: parent.id,

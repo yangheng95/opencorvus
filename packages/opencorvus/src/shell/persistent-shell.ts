@@ -581,6 +581,7 @@ function startFrameOnEntry(
   entry.busy = true
   entry.lastUsedAt = Date.now()
   entry.lastCommand = { text: input.command, startedAt: entry.lastUsedAt }
+  const outputStart = entry.output.end
   if (entry.idleTimer) {
     clearTimeout(entry.idleTimer)
     entry.idleTimer = undefined
@@ -748,7 +749,7 @@ function startFrameOnEntry(
           entry.output.notify()
           if (callerReturned) {
             if (!stop && input.onBackgroundSettled) {
-              const outputTail = entry.output.notificationTail()
+              const outputTail = entry.output.notificationTail(outputStart)
               const settledEvent: PersistentShellBackgroundSettledEvent = {
                 sessionID: entry.sessionID,
                 shellID: entry.shellID,
