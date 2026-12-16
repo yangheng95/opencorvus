@@ -18,7 +18,10 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-test.each(["manual_summarize", "compaction_request"] as const)("a published checkpoint settles its original control after another turn (%s)", async kind => {
+const handoffs = (["manual_summarize", "compaction_request"] as const).flatMap(kind =>
+  (["released", "consumed", "failed"] as const).map(action => ({ kind, action })),
+)
+test.each(handoffs)("a published checkpoint settles its original control after another turn ($kind, $action)", async ({ kind, action }) => {
   const auto = kind === "compaction_request"
   await using project = await memoryProject()
   const model = { providerID: "local-recover-control", modelID: "session-prompt-owner-model" }
@@ -50,23 +53,37 @@ test.each(["manual_summarize", "compaction_request"] as const)("a published chec
       using observer = SessionLoop.TestHooks.installStandbyObserver(id => {
         if (id !== sessionID || SessionControl.get(control.id)?.status !== "pending") return
         waiters.push(SessionPromptOwner.current(id)!.generation)
-        expect(releaseControlLease({
-          target: "session_control", targetID: control.id, leaseID: lease.id,
-          ownerOccurrenceID: lease.owner_occurrence_id, now: Date.now(),
-        })).toBe(true)
+        const held = { leaseID: lease.id, ownerOccurrenceID: lease.owner_occurrence_id, now: Date.now() }
+        if (action === "released") {
+          expect(releaseControlLease({ target: "session_control", targetID: control.id, ...held })).toBe(true)
+        } else if (action === "consumed") {
+          SessionControl.consume({
+            sessionID, id: control.id, lease: held,
+            payload: { ...control.payload, result_summary_message_id: published.summaryMessageID },
+          })
+        } else {
+          SessionControl.fail({ sessionID, id: control.id, lease: held, error: "Peer failed during publication" })
+        }
       })
-      const result = await SessionLoop.loop({
+      const result = SessionLoop.loop({
         sessionID, result_mode: "summary", summary_source_message_id: source.id, summary_control_id: control.id,
       })
-      expect(result.info.id).toBe(published.summaryMessageID)
+      if (action === "failed") {
+        await expect(result).rejects.toMatchObject({
+          name: "SessionPromptSummaryControlError",
+          message: `Session ${sessionID} summary control ${control.id} failed: Peer failed during publication`,
+        })
+      } else expect((await result).info.id).toBe(published.summaryMessageID)
       Database.close()
-      expect(SessionControl.get(control.id)).toMatchObject({
+      expect(SessionControl.get(control.id)).toMatchObject(action === "failed" ? {
+        status: "failed", payload: { error: "Peer failed during publication" },
+      } : {
         status: "consumed",
         payload: { source_user_message_id: source.id, result_summary_message_id: published.summaryMessageID },
       })
       const settled = currentControlLease("session_control", control.id)!
       expect({ waiters, owner: settled.owner_occurrence_id, released: settled.expires_at <= Date.now() })
-        .toEqual({ waiters: [expect.any(String)], owner: waiters[0], released: true })
+        .toEqual({ waiters: [expect.any(String)], owner: action === "released" ? waiters[0] : lease.owner_occurrence_id, released: true })
       const replay = await Message.filterCompacted(MessageStore.stream(sessionID))
       expect(replay.map(message => message.info.id)).toEqual([source.id, published.summaryMessageID, next.id, reply.id])
     } })

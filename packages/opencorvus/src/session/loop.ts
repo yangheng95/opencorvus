@@ -534,11 +534,13 @@ export namespace SessionLoop {
     return error
   }
 
-  async function settledSummaryForControl(input: {
+  type SummaryTarget = {
     sessionID: string
     sourceMessageID: string
     controlID: string
-  }): Promise<Message.WithParts | undefined> {
+  }
+
+  function summaryControl(input: SummaryTarget) {
     const control = SessionControl.get(input.controlID)
     if (!control || control.sessionID !== input.sessionID) {
       throw new Error(`Session ${input.sessionID} summary control ${input.controlID} is missing`)
@@ -551,6 +553,10 @@ export namespace SessionLoop {
         `Session ${input.sessionID} summary control ${input.controlID} does not belong to source ${input.sourceMessageID}`,
       )
     }
+    return control
+  }
+
+  async function settledSummaryForControl(input: SummaryTarget, control = summaryControl(input)): Promise<Message.WithParts | undefined> {
     if (control.status === "pending") return undefined
     if (control.status === "failed") throw summaryControlFailure(control)
     const summaryMessageID = control.payload.result_summary_message_id
@@ -1623,15 +1629,35 @@ export namespace SessionLoop {
       return true
     }
 
+    type Standby = {
+      type: "standby"
+      waitForWake: Promise<void>
+      summary?: SummaryTarget
+    }
+    type ActiveTurnOutcome = Standby | { type: "stop"; finalized: boolean }
+
+    const deliverSummary = async (target: SummaryTarget) => {
+      const control = summaryControl(target)
+      if (control.status === "failed") {
+        SessionPromptState.rejectAttachedCallbacks(
+          sessionID, summaryControlFailure(control), directory, "summary", undefined, control.id,
+        )
+        return true
+      }
+      const message = await settledSummaryForControl(target, control)
+      if (!message) throw new Error(`Session ${sessionID} completed compaction without a durable summary for ${target.sourceMessageID}`)
+      if (control.kind === "manual_summarize") {
+        return finalizePrompt(undefined, { message, controlID: target.controlID })
+      }
+      flushCallbacks(sessionID, message, directory, "summary", target.controlID)
+      return true
+    }
+
     void (async () => {
-      let needsReentry = false
+      let standby: Standby | undefined
       const taskRootCoordinator = createTaskRootTurnCoordinator()
       try {
         while (true) {
-          type ActiveTurnOutcome =
-            | { type: "standby"; waitForWake: Promise<void> }
-            | { type: "stop"; finalized: boolean }
-
           const runActiveTurn = async (): Promise<ActiveTurnOutcome> => {
             const toolLoop = SessionProcessor.createToolLoopState(sessionID)
             const surfaceCache = createTurnToolSurfaceCache()
@@ -1654,8 +1680,18 @@ export namespace SessionLoop {
                 if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
                 const ownerGeneration = promptOwner.durableOwner.generation
                 activeOwnerGeneration = ownerGeneration
+                const pending = SessionControl.pending(sessionID)
+                if (standby?.summary) {
+                  const target = standby.summary
+                  delete standby.summary
+                  // The releasing owner may have settled this control before reentry.
+                  if (!pending.some(control => control.id === target.controlID)) {
+                    if (await deliverSummary(target)) return { kind: "continue" }
+                    return { kind: "break", result: { type: "stop", finalized: true } }
+                  }
+                }
                 let compaction: { control: SessionControl.Record; sourceUserMessageID: string } | undefined
-                for (const control of SessionControl.pending(sessionID)) {
+                for (const control of pending) {
                   const actionable = isActionableSessionControl(control)
                   if (actionable && compaction) continue
                   const source = control.payload.source_user_message_id
@@ -1697,7 +1733,7 @@ export namespace SessionLoop {
                 // real input instead of continuing an interrupted tool step.
                 const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)
                 const startingInbox =
-                  inboxWake && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
+                  inboxWake && !standby && currentStep === 0 && !attachedTargets.size && !deliver.length &&
                   tail?.role === "user"
                 const priorWake = startingInbox && input.resume_mission_from && !compaction && isPriorConversationWake(session, tail)
                 const startsWithQueuedInput = startingInbox && !tail.deliveryLane && !tail.extra?.wake_reason && !continuationSource(tail)
@@ -1874,6 +1910,7 @@ export namespace SessionLoop {
                       })
                     },
                   })
+                  const target = { sessionID, sourceMessageID: sourceUserMessageID, controlID: compactionControl.id }
                   if (typeof result === "object") {
                     const observedOrderKey = msgs.reduce((latest, message) => {
                       const key = timelineMessageOrderKey(message)
@@ -1887,24 +1924,12 @@ export namespace SessionLoop {
                       observedRuntimeContract: runRuntimeContractTurn ? currentRuntimeContract : undefined,
                       wakeAt: result.expiresAt,
                     })
-                    return { kind: "break", result: { type: "standby", waitForWake } }
+                    return { kind: "break", result: { type: "standby", waitForWake, summary: target } }
                   }
-                  const publishedSummary = await settledSummaryForControl({
-                    sessionID,
-                    sourceMessageID: sourceUserMessageID,
-                    controlID: compactionControl.id,
-                  })
-                  if (!publishedSummary) {
-                    throw new Error(
-                      `Session ${sessionID} completed compaction without a durable summary for ${sourceUserMessageID}`,
-                    )
-                  }
-                  if (result === "stop") {
-                    if (await finalizePrompt(undefined, { message: publishedSummary, controlID: compactionControl.id }))
-                      return { kind: "continue" }
+                  if (!(await deliverSummary(target))) {
                     return { kind: "break", result: { type: "stop", finalized: true } }
                   }
-                  flushCallbacks(sessionID, publishedSummary, directory, "summary", compactionControl.id)
+                  if (result === "stop") return { kind: "continue" }
                   if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
                     acceptedInputMessageIDs = undefined
                   }
@@ -2067,12 +2092,12 @@ export namespace SessionLoop {
               throw error
             }
           }
-          const outcome = needsReentry
+          const outcome = standby
             ? await runInActiveInstance(runAcceptedTurn)
             : await lifecycle.runAsActivity(runAcceptedTurn)
 
           if (outcome.type === "stop") break
-          needsReentry = true
+          standby = outcome
           await lifecycle.runOutside(async () => outcome.waitForWake)
           if (abort.aborted) {
             await runInActiveInstance(finalizePrompt)
