@@ -12,12 +12,13 @@ import { SkillMarket } from "@/skill/market"
 import { serverErrorResponse } from "@/server/error-handler"
 import { SkillMarketTool } from "@/tool/skill-market"
 import { Tool } from "@/tool/tool"
+import { resetMemoryDatabase } from "./fixture/memory"
 
 const originalFetch = globalThis.fetch
 const temporaryProjectDirectories: string[] = []
 
 afterAll(async () => {
-  await Instance.disposeAll()
+  await resetMemoryDatabase()
   for (const directory of temporaryProjectDirectories) {
     await rm(directory, { recursive: true, force: true })
   }

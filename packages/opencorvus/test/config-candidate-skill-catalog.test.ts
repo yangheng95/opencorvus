@@ -152,6 +152,35 @@ test.each(["project", "global", "file"])("warmed Skill and role catalogs follow 
   } })
 })
 
+test("installed Skill source and policy use one global read when a peer changes both", async () => {
+  await using project = await memoryProject()
+  const name = "switched-global"
+  const version = async (label: string, policy: "allow" | "deny") => {
+    const source = await skill(path.join(project.path, label), name)
+    return {
+      json: JSON.stringify({ ...baseline, skills: { paths: [source] }, skill_policy: { [name]: policy } }),
+      item: { name, policy, source_type: "config_path", source, location: path.join(source, "SKILL.md") },
+    }
+  }
+  const before = await version("before", "allow")
+  const after = await version("after", "deny")
+  await fs.writeFile(globalFile, before.json)
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    const getGlobal = Config.getGlobal
+    let reads = 0
+    using reader = spyOn(Config, "getGlobal").mockImplementation(async () => {
+      const selected = await getGlobal()
+      if (++reads === 1) await fs.writeFile(globalFile, after.json)
+      return selected
+    })
+    const read = async () => (await SkillManager.installed()).find(entry => entry.name === name)
+    expect(await read()).toMatchObject(before.item)
+    expect(await fs.readFile(globalFile, "utf8")).toBe(after.json)
+    expect(await read()).toMatchObject(after.item)
+    expect(reader.mock.calls.length).toBe(2)
+  } })
+})
+
 test("a global username save retains each project's own configured Skill assignment", async () => {
   await using first = await memoryProject()
   await using second = await memoryProject()

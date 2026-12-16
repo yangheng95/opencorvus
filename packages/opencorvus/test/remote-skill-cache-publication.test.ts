@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { createServer, type Server } from "node:http"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
@@ -7,10 +7,10 @@ import { Discovery } from "@/skill/discovery"
 import { Skill } from "@/skill/skill"
 import { SkillManager } from "@/skill/manager"
 import { Config } from "@/config/config"
-import { Global } from "@/global"
+import { defer } from "@/util/defer"
 import { Filesystem } from "@/util/filesystem"
 import { Instance } from "@/project/instance"
-import { memoryProject } from "./fixture/memory"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 type RemoteSkillFixture = {
   server: Server
@@ -19,6 +19,8 @@ type RemoteSkillFixture = {
 }
 
 const fixtures: RemoteSkillFixture[] = []
+
+afterEach(resetMemoryDatabase)
 
 afterAll(async () => {
   await Promise.all(fixtures.map((fixture) => new Promise<void>((resolve) => fixture.server.close(() => resolve()))))
@@ -112,6 +114,11 @@ describe.serial("Remote Skill cache publication", () => {
       skillRequests: fixture.requestCount(`/${encodeURIComponent(name)}/SKILL.md`),
       supportingRequests: fixture.requestCount(`/${encodeURIComponent(name)}/references/guide.md`),
     }).toEqual({ skillRequests: 2, supportingRequests: 2 })
+    const before = await Config.getGlobal()
+    await using restore = defer(async () => {
+      await Config.writeGlobal(before)
+      await SkillManager.refreshDiscoveryState()
+    })
     const installation = await SkillManager.install({ kind: "url", value: fixture.source, policy: "allow" })
     Config.global.reset()
     await Config.state.resetAll()

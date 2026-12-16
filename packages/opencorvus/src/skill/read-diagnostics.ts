@@ -34,7 +34,6 @@ type Phase =
   | "skill.config"
   | "skill.configured-scan"
   | "skill.remote"
-  | "inventory.skills"
   | "inventory.config"
   | "inventory.projection"
   | "config.load"

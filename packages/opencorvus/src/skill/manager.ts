@@ -321,16 +321,17 @@ export namespace SkillManager {
     )
   }
 
+  type InventoryInput = { catalog: Awaited<ReturnType<typeof Skill.state>>; sources: Config.Info["skills"] }
+  const inventoryInput = Context.create<InventoryInput>("installed-skill-input")
   const installedInventoryState = createInstanceState(
     () =>
       SkillReadDiagnostics.initialize("inventory", async () => {
-        const global = await SkillReadDiagnostics.phase("inventory.config", () => Config.getGlobal())
-        const configuredPaths = (global.skills?.paths ?? []).map(resolveSource)
-        const configuredUrls = global.skills?.urls ?? []
+        const { catalog, sources } = inventoryInput.use()
+        const configuredPaths = (sources?.paths ?? []).map(resolveSource)
+        const configuredUrls = sources?.urls ?? []
         const root = managedRoot()
         const cache = Discovery.dir()
 
-        const catalog = await SkillReadDiagnostics.phase("inventory.skills", () => Skill.state())
         const entries = await SkillReadDiagnostics.phase("inventory.projection", () =>
           Promise.all(
             Object.values(catalog.skills).map(async (skill) => {
@@ -344,13 +345,7 @@ export namespace SkillManager {
                 !skill.builtin && dir
                   ? await SkillReadDiagnostics.aggregate("inventory.manifest", () => readManifest(dir, root, cache))
                   : undefined
-              const sourceType = skill.builtin
-                ? "builtin"
-                : remoteSource
-                  ? "config_url"
-                  : dir
-                    ? sourceTypeFor(dir, configuredPaths, cache, manifest?.kind)
-                    : "builtin"
+              const sourceType = sourceTypeFor(dir, configuredPaths, manifest?.kind, remoteSource)
               const trust = trustFor(skill, remoteSource ?? manifest?.source)
               const risk = skill.builtin
                 ? Skill.builtinRisk(skill.name)
@@ -366,14 +361,7 @@ export namespace SkillManager {
               return {
                 ...skill,
                 dir,
-                source_type:
-                  manifest?.kind === "market"
-                    ? ("managed_market" as const)
-                    : manifest?.kind === "git"
-                      ? ("managed_git" as const)
-                      : manifest?.kind === "url"
-                        ? ("config_url" as const)
-                        : sourceType,
+                source_type: sourceType,
                 source:
                   (manifest?.kind === "market" ? manifest.market_id : undefined) ??
                   remoteSource ??
@@ -393,7 +381,7 @@ export namespace SkillManager {
             }),
           ),
         )
-        return { catalog, sources: global.skills, entries }
+        return { catalog, sources, entries }
       }),
     undefined,
     "installed-skill-inventory",
@@ -406,14 +394,16 @@ export namespace SkillManager {
     await CapabilityCatalogCache.invalidate("skill-manager")
   }
 
-  async function installedForCatalog(catalog: Awaited<ReturnType<typeof Skill.state>>) {
-    const global = await Config.getGlobal()
+  async function installedForCatalog(catalog: InventoryInput["catalog"]) {
+    const global = await SkillReadDiagnostics.phase("inventory.config", () => Config.getGlobal())
     const current = await installedInventoryState.peek(Instance.directory)
     if (current && (current.catalog !== catalog || !isDeepStrictEqual(current.sources, global.skills))) {
       await SkillReadDiagnostics.phase("catalog.inventory-reset", () => installedInventoryState.reset())
     }
     const rules = CapabilityRules.fromConfig({ skill: global.skill_policy ?? {} })
-    const { entries } = await SkillReadDiagnostics.readState("inventory", installedInventoryState)
+    const { entries } = await inventoryInput.provide({ catalog, sources: global.skills }, () =>
+      SkillReadDiagnostics.readState("inventory", installedInventoryState),
+    )
     return Installed.array().parse(
       entries.map((skill) => ({
         ...skill,
@@ -978,10 +968,11 @@ function applyPolicyToConfig(
   next.skill_policy = table
 }
 
-function sourceTypeFor(dir: string, configuredPaths: string[], _cache: string, kind?: string) {
+function sourceTypeFor(dir: string | undefined, configuredPaths: string[], kind?: string, remoteSource?: string) {
+  if (!dir) return "builtin"
   if (kind === "market") return "managed_market"
   if (kind === "git") return "managed_git"
-  if (kind === "url") return "config_url"
+  if (kind === "url" || remoteSource) return "config_url"
   if (Filesystem.contains(SkillManager.managedRoot(), dir)) return "managed_git"
   if (configuredPaths.some((item) => Filesystem.contains(item, dir))) return "config_path"
   if (
