@@ -15,6 +15,7 @@ import { ProcessSupervisor } from "../../src/shell/process-supervisor"
 import { SearchCodeExecutionError, SearchCodeTool } from "../../src/tool/grep"
 import { Tool } from "../../src/tool/tool"
 import { GlobTool, GLOB_MAX_SCAN_FILES } from "../../src/tool/glob"
+import { ListTool } from "../../src/tool/ls"
 import * as SearchLines from "../../src/tool/search-code-lines"
 import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES } from "../../src/file/ripgrep"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
@@ -383,22 +384,60 @@ describe("search_code bounded execution", () => {
     } })
   }, 60_000)
 
-  test("an offset at the actual glob scan limit reports the bounded sample", async () => {
+  test("bounded file pages keep a stable sample across streamed and Task calls at the actual glob scan limit", async () => {
     await using project = await memoryProject()
+    const cap = GLOB_MAX_SCAN_FILES
+    const directory = path.join(project.path, "tree")
+    const early = path.join(directory, "a")
+    const late = path.join(directory, "z")
+    await fs.mkdir(early, { recursive: true })
+    await fs.mkdir(late)
+    const names = [path.join(early, "1.page"), path.join(early, "2.page")]
+    const outside = path.join(directory, "middle.page")
+    await fs.writeFile(outside, "")
+    for (let start = 0; start < 9_999; start += 64) {
+      await Promise.all(Array.from({ length: Math.min(64, 9_999 - start) }, (_, i) => {
+        const n = start + i
+        return fs.writeFile(path.join(n < cap ? early : late, `${n}.page`), "")
+      }))
+    }
+    for (const [index, name] of [outside, ...names].entries()) {
+      const time = 2_000_000_000 - index
+      await fs.utimes(name, time, time)
+    }
+    const input = { path: directory, pattern: "*.page" }
+    const beforeStream = performance.now()
+    const pages = await streamedSearch(project.path, "Page through the file sample and check its limit.", [
+      { id: "first", name: "glob", arguments: { ...input, limit: 1 } },
+      { id: "second", name: "glob", arguments: { ...input, offset: 1, limit: 1 } },
+      { id: "bound", name: "glob", arguments: { ...input, offset: cap } },
+    ])
+    expect(pages[2]).toMatchObject({
+      metadata: { count: 0, offset: cap, totalMatches: cap, truncated: true },
+      output: `No files at offset=${cap} within the scan limit of ${cap} files. Narrow the path or pattern.`,
+    })
     await Instance.provide({ directory: project.path, fn: async () => {
-      const cap = GLOB_MAX_SCAN_FILES
-      for (let start = 0; start <= cap; start += 64) {
-        await Promise.all(Array.from({ length: Math.min(64, cap + 1 - start) },
-          (_, i) => fs.writeFile(path.join(project.path, `${start + i}.page`), "")))
-      }
-      const ctx = await conversationContext(await Session.create({ kind: "assistant", title: "Bounded file page" }))
-      const page = await (await GlobTool.init()).execute({ pattern: "*.page", offset: cap }, ctx)
-      expect(page).toMatchObject({
-        metadata: { count: 0, offset: cap, totalMatches: cap, truncated: true },
-        output: `No files at offset=${cap} within the scan limit of ${cap} files. Narrow the path or pattern.`,
+      const beforeTask = performance.now()
+      const ctx = await taskContext(project.path)
+      const start = performance.now()
+      console.log("Stream and Task preparation ms", Math.round(beforeTask - beforeStream), Math.round(start - beforeTask))
+      const sample = await (await GlobTool.init()).execute({ ...input, limit: 2 }, ctx)
+      const middle = performance.now()
+      const tree = await (await ListTool.init()).execute({ path: directory, depth: 1, limit: 1 }, ctx)
+      console.log("Task file enumeration ms", Math.round(middle - start), Math.round(performance.now() - middle))
+      expect({
+        streamed: pages.slice(0, 2).map(page => page.output.split("\n")[0]),
+        task: sample.output.split("\n").slice(0, 2),
+        tree: tree.output,
+      }).toEqual({
+        streamed: names, task: names,
+        tree: directory + "/\n  a/ (1 file)\n\n(Showing 1 of 10000 files. Narrow the path or increase limit up to 1000.)",
       })
+      expect(sample.output.split("\n").at(-1)).toBe(
+        `Showing files 1..2 within the first ${cap} files scanned. Pass offset=2 for the next page.`,
+      )
     } })
-  }, 120_000)
+  }, 180_000)
 
   test("publishes each real matching CR line from one ripgrep record", async () => {
     await using project = await memoryProject()

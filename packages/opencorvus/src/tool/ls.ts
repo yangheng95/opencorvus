@@ -3,7 +3,7 @@ import { Tool } from "./tool"
 import * as path from "path"
 import DESCRIPTION from "./ls.txt"
 import { Instance } from "../project/instance"
-import { Ripgrep } from "../file/ripgrep"
+import { collectSearchFiles } from "./search-page"
 import { Filesystem } from "../util/filesystem"
 import { assertExternalDirectory } from "./external-directory"
 
@@ -155,40 +155,20 @@ export const ListTool = Tool.define("list", {
     const extraIgnoreGlobs = (params.ignore ?? []).map((p) => (p.startsWith("!") ? p : `!${p}`))
     const ignoreGlobs = [...defaultIgnoreGlobs, ...extraIgnoreGlobs]
 
-    const collected: string[] = []
-    let hitCollectCap = false
-    const executionAuthority = Tool.requireExecutionAuthority(ctx)
-    const matches =
-      executionAuthority.kind === "task"
-        ? Ripgrep.filesForTask({
-            cwd: searchPath,
-            glob: ignoreGlobs,
-            signal: ctx.abort,
-            taskID: executionAuthority.taskID,
-          })
-        : Ripgrep.filesForHost({ cwd: searchPath, glob: ignoreGlobs, signal: ctx.abort })
-
-    for await (const file of matches) {
-      collected.push(file.replaceAll("\\", "/"))
-      if (collected.length >= MAX_COLLECT_FILES) {
-        hitCollectCap = true
-        break
-      }
-    }
-
-    collected.sort()
-    const truncated = hitCollectCap || collected.length > limit
-    const selected = truncated ? collected.slice(0, limit) : collected
+    const { files, capped } = await collectSearchFiles(ctx, searchPath, ignoreGlobs, MAX_COLLECT_FILES)
+    const truncated = capped || files.length > limit
+    const selected = files.map(file => file.replaceAll("\\", "/")).sort().slice(0, limit)
     let output = renderDirectoryTree(searchPath, selected, { maxDepth: params.depth })
     if (truncated) {
-      output += `\n(Showing ${selected.length} of ${collected.length}${hitCollectCap ? "+" : ""} files; pass a narrower \`path\`, \`depth\`, or higher \`limit\` up to ${MAX_LIMIT}.)`
+      const hint = limit < MAX_LIMIT ? ` or increase limit up to ${MAX_LIMIT}` : ""
+      output += `\n(Showing ${selected.length} of ${files.length}${capped ? "+" : ""} files. Narrow the path${hint}.)`
     }
 
     return {
       title: path.relative(Instance.worktree, searchPath),
       metadata: {
         count: selected.length,
-        totalScanned: collected.length,
+        totalScanned: files.length,
         truncated,
       },
       output,

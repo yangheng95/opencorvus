@@ -1,7 +1,7 @@
 import z from "zod"
 import path from "path"
 import { Tool } from "./tool"
-import { searchPage } from "./search-page"
+import { collectSearchFiles, searchPage } from "./search-page"
 import { Filesystem } from "../util/filesystem"
 import DESCRIPTION from "./glob.txt"
 import { Ripgrep } from "../file/ripgrep"
@@ -70,31 +70,12 @@ export const GlobTool = Tool.define("glob", {
     const limit = params.limit ?? DEFAULT_GLOB_RESULT_LIMIT
     const offset = params.offset ?? 0
 
-    const candidates = new Set<string>()
-    let hitScanCap = false
-    const executionAuthority = Tool.requireExecutionAuthority(ctx)
-    const matches =
-      executionAuthority.kind === "task"
-        ? Ripgrep.filesForTask({
-            cwd: search,
-            glob: activePatterns,
-            signal: ctx.abort,
-            taskID: executionAuthority.taskID,
-          })
-        : Ripgrep.filesForHost({ cwd: search, glob: activePatterns, signal: ctx.abort })
-    for await (const file of matches) {
-      const full = path.resolve(search, file)
-      if (candidates.has(full)) continue
-      if (candidates.size >= GLOB_MAX_SCAN_FILES) {
-        hitScanCap = true
-        break
-      }
-      candidates.add(full)
-    }
-
-    const files = await Ripgrep.filesByModificationTime([...candidates], () => ctx.abort.throwIfAborted())
-    const selected = files.slice(offset, offset + limit)
-    const { truncated, notice } = searchPage("files", offset, selected.length, files.length, hitScanCap)
+    const { files, capped } = await collectSearchFiles(ctx, search, activePatterns, GLOB_MAX_SCAN_FILES)
+    const sorted = offset >= files.length ? [] : await Ripgrep.filesByModificationTime(
+      files.map(file => path.resolve(search, file)), () => ctx.abort.throwIfAborted(),
+    )
+    const selected = sorted.slice(offset, offset + limit)
+    const { truncated, notice } = searchPage("files", offset, selected.length, files.length, capped)
     const output = selected.map(file => file.path)
     if (notice) {
       if (output.length) output.push("")

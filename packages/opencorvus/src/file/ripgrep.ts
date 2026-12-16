@@ -240,7 +240,9 @@ export namespace Ripgrep {
     }
 
     const executable = await filepath(input.owner)
-    const args = ["--files", "--null"]
+    // Callers stop after a bounded prefix. Sort each directory during the
+    // walk so worker scheduling cannot change which files enter that prefix.
+    const args = ["--files", "--null", "--sort=path"]
     if (input.follow) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
     if (input.maxDepth !== undefined) args.push(`--max-depth=${input.maxDepth}`)
