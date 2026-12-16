@@ -83,7 +83,9 @@ test("Session standby wakes for queued input older than the prior Turn final ass
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 2_000)
     try {
-      await SessionLoop.TestHooks.waitForUserMessage(session.id, controller.signal, timelineMessageOrderKey({ info: final }))
+      await SessionLoop.TestHooks.waitForUserMessage({
+        sessionID: session.id, abort: controller.signal, afterOrderKey: timelineMessageOrderKey({ info: final }),
+      })
       expect({ awakened: !controller.signal.aborted, pending: MessageStore.hasPendingInput(session.id) })
         .toEqual({ awakened: true, pending: true })
       const stored = await MessageStore.get({ sessionID: session.id, messageID: queuedID })
@@ -469,7 +471,9 @@ test("Session standby wakes from a later durable Message whose deterministic ID 
       }
       await Session.persistMessage({ info: assistant, parts: [] })
       const afterOrderKey = timelineMessageOrderKey({ info: assistant })
-      const waiting = SessionLoop.TestHooks.waitForUserMessage(session.id, new AbortController().signal, afterOrderKey)
+      const waiting = SessionLoop.TestHooks.waitForUserMessage({
+        sessionID: session.id, abort: new AbortController().signal, afterOrderKey,
+      })
       const deterministicMessageID = "msg_automation_00000000000000000000000000000000"
       await Session.persistMessage({
         info: {

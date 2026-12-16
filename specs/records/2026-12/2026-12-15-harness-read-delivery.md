@@ -765,3 +765,17 @@
 - 并行任务 1961bb259 的验收记录随后明确了上面一处类型故障的原因。该任务编辑中一度遗漏自动化间接调用，已保留显式 variant 并验证两种调度请求。flPsvz 仍在清退后才进入主循环。三次均在原时限内未到压缩分支，最后一次从目录准入到清退前的 35 秒有配置、模型和技能投影的重复活动，嵌套阶段不可直接累加，另列调查。
 - 只为本轮新建的独立 Bun 检查器和它直接创建、身份核对过的测试工作进程设临时 AboveNormal 调度等级。原脚本 run-with-inactivity、数据库、服务、测试、断言和时限都保留，未变动现有进程与系统设置。首次仅有退出码不计。捕获完整输出后真实 Task 的 foreign-control 在原 45 秒内用时 17.38 秒、18 断言，跨进程失败和持久化回执在原 90 秒内用时 35.76 秒、4 断言。
 - 8 个实际进程的成功、重复压缩及后续输入在 73.55 秒内完成，13 断言。合计 32 项 226 断言。回归路径为 compaction-standby-wake、compaction-recovery-boundary、failed-history-replay、session-memory、control-lease-settlement、prompt-owner-capture、session-event-log、session-loop-execution-occurrence、delegate-agent-isolation-and-lifecycle、compaction-task-runtime 及 session-prompt-cross-process-owner 中上述场景。复审保留订阅先于初探的顺序，继续核对待投递输入与当前模型分区。
+
+## 第七十七轮 Recall 与计划，2026-12-16 区分已观察输入与本轮投递
+
+- 延续原要求和第 76 轮 5e80ae395 复审。对照 02-data 与 03-control、a603bc75f、d780cc5ce、f42484e43、49028f70c、da0b02c95，复阅前述第 71 至 76 轮、目标分支复制与交付归属记录。全仓查 partitionPendingDelivery、markPendingDeliveryIfTurnInFlight、attachedReplyTargets、latestPosition、hasUserMessageAfter、observedOrderKey、filterCompacted、afterOrderKey、SessionWake、standby 观察及压缩时间线、任务入口、运行时唤醒、待交付和工具并发表现。无委托。
+- 用户和使命的一般未准入提交由 SessionInbox 持久化。已预物化的宿主唤醒、会话直接调用、调度器与任务入口按真实消息身份投递。首条输入已有回调或步骤已受理时，后到的待投递消息保留在历史里，当前模型请求的输入分区暂不交付它。主循环在外部持有压缩控制时用这个分区计算观察位置，等待条件却用数据库全会话的最新用户位置。若同一条排队输入持续被误认为新到达，可能在租约和输入均未改变时反复加载历史。第 76 轮控制队列的处理不能替代用户输入分区。
+- 用真实项目、流式请求、会话持久化及控制交还观察首次等待与新输入到达后的复查。观察实际查询位置与两次答复各自的受理范围。若复现，只调整维护等待的已观察位置来源。重开、同刻排序、分叉历史、跨项目、实际新消息唤醒、原控制终态、下一步投递、取消、重试与普通待命均须维持原合同。不增存储、订阅、轮询、配置或消息。
+
+### 第七十七轮证据与减法复审
+
+- 修前 7fZitw 在实际自动压缩争用期间通过 SessionPrompt 写入下一条用户消息。两次进入等待时持久待投递数是 0 与 1，调用真实 hasUserMessageAfter 时却连续给出 1797416269836 的第一条位置，第二条是 1797416269928。等待在订阅后立即探测，查询的比较对象仍是已见的新输入。修后仅用本轮读取的 durableMessages 计算位置，后到的输入仍可唤醒一次，交还后两次真实流式答复分别只受理自己的用户编号。调整未引入第二次查询，避免吞掉读取之后的新输入。
+- 回验 38 项 177 断言及 16 项 127 断言后，复审全仓 waitForUserMessage、beginStandby、SessionWakeHub.subscribe/waitUntil/createSignalWaiter、control_lease_release，核对 d2e473cba、eb4e0322f、316350c5f。唯一生产等待入口重复传参、两种“忽略”编号实际都代表必须等待的那条控制。相同字段在订阅、单次等待、连续观察三处重复。计划只合并传参定义、直接传递等待输入并统一字段名。路由、Harness、主循环及子代理订阅仍按各自来源监听，保留终态、时限和退出清理。五处测试调用按现契约同步，外部协议、数据、配置均不变。
+- 合并后生产差异增加 26 行、删除 48 行。一次输入对象贯通 beginStandby 和 waitForUserMessage，等待的控制与订阅统一为 waitingControlID。三种监听入口共用 Subscription 字段，删除重复的逐字段组装。初探仍在订阅之后，清退仍按原定时器和解绑规则。单次等待不持有第二份队列或唤醒状态。
+- 合并后再次运行，主循环、任务、使命、精确控制、到期、同刻用户输入、后续工具轮、跨项目和重开交接 25 项 187 断言。监听汇合、长时限、事件端与取消子会话批量等待 5 项 55 断言。跨进程成功与失败、11 个实际测试工作进程 2 项 17 断言。此阶段合计 32 项 259 断言，与调整前不重复累计。沿用第 76 轮隔离子进程的临时调度，保留测试原限。第 76 轮已在上游 38e03ef88，由远端分支与祖先核对。
+- 文档、架构、控制租约所有者、范围差异复验通过。两个生产文件、新的重开用例、记忆与压缩唤醒测试均零类型诊断。扩展到五个测试文件时共见 24 条，基线 session-event-log 5 条、session-loop-execution-occurrence 19 条，含历史断言重载、助手处理器测试对象和助手联合类型访问。只改本轮等待的真实调用点，未用宽类型转换或跳过检查处理其他用例。

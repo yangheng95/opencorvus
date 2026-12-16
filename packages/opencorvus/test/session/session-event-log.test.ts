@@ -478,7 +478,9 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           setImmediate(() => order.push("next turn"))
         })
         try {
-          const waiting = SessionLoop.TestHooks.waitForUserMessage(session.id, controller.signal, afterOrderKey).then(() => {
+          const waiting = SessionLoop.TestHooks.waitForUserMessage({
+            sessionID: session.id, abort: controller.signal, afterOrderKey,
+          }).then(() => {
             order.push("awake")
             return SessionEventLog.list(session.id, { afterSeq })
           })

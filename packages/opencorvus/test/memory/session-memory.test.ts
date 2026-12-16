@@ -213,8 +213,11 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         if (typeof first !== "object") throw new Error("Contended compaction did not enter lease standby")
         const executionsBeforeExpiry = executions
 
-        await SessionLoop.TestHooks.waitForUserMessage(session.id, AbortSignal.timeout(2_000), "", {
-          ignoredActionableControlID: control.id,
+        await SessionLoop.TestHooks.waitForUserMessage({
+          sessionID: session.id,
+          abort: AbortSignal.timeout(2_000),
+          afterOrderKey: "",
+          waitingControlID: control.id,
           wakeAt: first.expiresAt,
         })
         const second = await SessionLoop.TestHooks.executeCompactionControl({

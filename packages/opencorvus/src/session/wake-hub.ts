@@ -208,10 +208,13 @@ export namespace SessionWakeHub {
     }
   }
 
-  export function subscribe(input: {
+  type Subscription = {
     sessionID: string
     sources: readonly SessionWakeSource[]
-    ignoredControlID?: string
+    waitingControlID?: string
+  }
+
+  export function subscribe(input: Subscription & {
     onWake: (notification: SessionWakeNotification) => void
   }): () => void {
     const unsubscribers: Array<() => void> = []
@@ -246,9 +249,9 @@ export namespace SessionWakeHub {
         }),
       )
     }
-    if (requested.has("control_lease_release") && input.ignoredControlID !== undefined) {
+    if (requested.has("control_lease_release") && input.waitingControlID !== undefined) {
       unsubscribers.push(
-        subscribeControlLeaseRelease("session_control", input.ignoredControlID, () =>
+        subscribeControlLeaseRelease("session_control", input.waitingControlID, () =>
           input.onWake({ source: "control_lease_release" }),
         ),
       )
@@ -270,10 +273,7 @@ export namespace SessionWakeHub {
    * Subscribes before the initial `isReady()` probe so concurrent mutations
    * committed while subscribing can never be missed.
    */
-  export function waitUntil(input: {
-    sessionID: string
-    sources: readonly SessionWakeSource[]
-    ignoredControlID?: string
+  export function waitUntil(input: Subscription & {
     abort?: AbortSignal
     wakeAt?: number
     isReady: (notification?: SessionWakeNotification) => boolean
@@ -313,12 +313,7 @@ export namespace SessionWakeHub {
         }
       }
 
-      unsubscribe = subscribe({
-        sessionID: input.sessionID,
-        sources: input.sources,
-        ignoredControlID: input.ignoredControlID,
-        onWake: check,
-      })
+      unsubscribe = subscribe({ ...input, onWake: check })
       input.abort?.addEventListener("abort", onAbort, { once: true })
 
       const scheduleWakeDeadline = () => {
@@ -345,12 +340,7 @@ export namespace SessionWakeHub {
    * waiting on a peer prompt owner). Any wake emitted between iterations is
    * latched so the next `waitNext()` returns immediately without losing edges.
    */
-  export function createSignalWaiter(input: {
-    sessionID: string
-    sources: readonly SessionWakeSource[]
-    ignoredControlID?: string
-    fallbackIntervalMs?: number
-  }): {
+  export function createSignalWaiter(input: Subscription & { fallbackIntervalMs?: number }): {
     waitNext(): Promise<void>
     dispose(): void
   } {
@@ -369,12 +359,7 @@ export namespace SessionWakeHub {
         pendingWake = true
       }
     }
-    const unsubscribe = subscribe({
-      sessionID: input.sessionID,
-      sources: input.sources,
-      ignoredControlID: input.ignoredControlID,
-      onWake: triggerWake,
-    })
+    const unsubscribe = subscribe({ ...input, onWake: triggerWake })
 
     return {
       waitNext() {

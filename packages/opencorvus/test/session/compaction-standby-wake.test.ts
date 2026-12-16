@@ -333,15 +333,13 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
           }
           const controller = new AbortController()
           const observations = ["pending"]
-          const waiting = SessionLoop.TestHooks.waitForUserMessage(
-            session.id,
-            controller.signal,
-            timelineMessageOrderKey({ info: source }),
-            {
-              ignoredActionableControlID: control.id,
-              wakeAt: acquisition.lease.expires_at,
-            },
-          ).then(() => {
+          const waiting = SessionLoop.TestHooks.waitForUserMessage({
+            sessionID: session.id,
+            abort: controller.signal,
+            afterOrderKey: timelineMessageOrderKey({ info: source }),
+            waitingControlID: control.id,
+            wakeAt: acquisition.lease.expires_at,
+          }).then(() => {
             observations.push("resumed")
             return SessionControl.get(control.id)
           })

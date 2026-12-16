@@ -596,21 +596,19 @@ export namespace SessionLoop {
     return control.seq > checkpoint.seq ? "compact" : "reuse"
   }
 
-  async function beginStandby(input: {
+  type StandbyInput = {
     sessionID: string
     abort: AbortSignal
     afterOrderKey: string
-    ignoredActionableControlID?: string
+    waitingControlID?: string
     observedRuntimeContract?: RuntimeContract
     wakeAt?: number
-  }) {
+  }
+
+  async function beginStandby(input: StandbyInput) {
     log.info("entering standby", { sessionID: input.sessionID })
     touch(input.sessionID)
-    const waitForWake = waitForUserMessage(input.sessionID, input.abort, input.afterOrderKey, {
-      ignoredActionableControlID: input.ignoredActionableControlID,
-      observedRuntimeContract: input.observedRuntimeContract,
-      wakeAt: input.wakeAt,
-    })
+    const waitForWake = waitForUserMessage(input)
     await SessionPromptState.enterStandby(input.sessionID, input.abort)
     SessionRuntimeContractStore.settleConsumedWake(input.sessionID)
     await standbyObserverForTest?.(input.sessionID)
@@ -1904,7 +1902,8 @@ export namespace SessionLoop {
                   })
                   const target = { sessionID, sourceMessageID: sourceUserMessageID, controlID: compactionControl.id }
                   if (typeof result === "object") {
-                    const observedOrderKey = msgs.reduce((latest, message) => {
+                    // Deferred input was observed even though it belongs to the next turn.
+                    const observedOrderKey = durableMessages.reduce((latest, message) => {
                       const key = timelineMessageOrderKey(message)
                       return compareTimelineOrderKeys(key, latest) > 0 ? key : latest
                     }, timelineMessageOrderKey({ info: lastUser }))
@@ -1912,7 +1911,7 @@ export namespace SessionLoop {
                       sessionID,
                       abort,
                       afterOrderKey: observedOrderKey,
-                      ignoredActionableControlID: compactionControl.id,
+                      waitingControlID: compactionControl.id,
                       observedRuntimeContract: runRuntimeContractTurn ? currentRuntimeContract : undefined,
                       wakeAt: result.expiresAt,
                     })
@@ -2145,17 +2144,11 @@ export namespace SessionLoop {
     return firstResult
   }
 
-  function waitForUserMessage(
-    sessionID: string,
-    abort: AbortSignal,
-    afterOrderKey: string,
-    options?: { ignoredActionableControlID?: string; observedRuntimeContract?: RuntimeContract; wakeAt?: number },
-  ): Promise<void> {
-    const waitingControlID = options?.ignoredActionableControlID
+  function waitForUserMessage(input: StandbyInput): Promise<void> {
+    const { sessionID, abort, afterOrderKey, waitingControlID, observedRuntimeContract } = input
     const observedRuntimeWake =
-      shouldRunRuntimeContractTurn(sessionID) &&
-      SessionRuntimeContractStore.get(sessionID) === options?.observedRuntimeContract
-        ? options?.observedRuntimeContract
+      shouldRunRuntimeContractTurn(sessionID) && SessionRuntimeContractStore.get(sessionID) === observedRuntimeContract
+        ? observedRuntimeContract
         : undefined
     const hasUnobservedRuntimeWake = () =>
       shouldRunRuntimeContractTurn(sessionID) && SessionRuntimeContractStore.get(sessionID) !== observedRuntimeWake
@@ -2163,8 +2156,8 @@ export namespace SessionLoop {
     return SessionWakeHub.waitUntil({
       sessionID,
       abort,
-      wakeAt: options?.wakeAt,
-      ignoredControlID: waitingControlID,
+      wakeAt: input.wakeAt,
+      waitingControlID,
       sources: [
         "message_updated",
         "event_log",

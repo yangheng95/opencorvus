@@ -10,8 +10,10 @@ import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionLoop } from "@/session/loop"
+import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
+import { timelineMessageOrderKey } from "@/timeline/order"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -94,6 +96,60 @@ test.each(handoffs)("a published checkpoint settles its original control after a
         .toEqual({ waiters: [expect.any(String)], owner: action === "released" ? waiters[0] : lease.owner_occurrence_id, released: true })
       const replay = await Message.filterCompacted(MessageStore.stream(sessionID))
       expect(replay.map(message => message.info.id)).toEqual([source.id, published.summaryMessageID, next.id, reply.id])
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
+test("maintenance observes a new queued input once and delivers it on its own turn", async () => {
+  await using project = await memoryProject()
+  const model = { providerID: "local-recover-control", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ compaction: { tail_turns: 0 } })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Queued during maintenance" })
+      const history = await CompactionPolicyCase.history({ target: model, project: project.path })
+      const prior = await history.user(sessionID, "Check the prior invoices.")
+      await history.assistant(sessionID, prior.id, "Reconciled line item. ".repeat(500))
+      const current = await history.user(sessionID, "Report the balance.")
+      const control = await SessionCompaction.create({ sessionID, source: current, auto: true, model })
+      const held = acquireControlLease({
+        target: "session_control", targetID: control.id, ownerOccurrenceID: "pending-owner",
+        now: Date.now(), leaseMilliseconds: 120_000,
+      })
+      expect(held.acquired).toBe(true)
+      const observed: { after: string | undefined; pending: number }[] = []
+      let queued: Message.WithParts | undefined
+      using positions = spyOn(MessageStore, "hasUserMessageAfter")
+      using observer = SessionLoop.TestHooks.installStandbyObserver(async id => {
+        if (id !== sessionID || SessionControl.get(control.id)?.status !== "pending") return
+        observed.push({ after: positions.mock.calls.at(-1)?.[1], pending: MessageStore.pendingInputCount(id) })
+        if (!queued) {
+          queued = await SessionPrompt.prompt({
+            sessionID, model, agent: "chat", author: "user", noReply: true,
+            parts: [{ type: "text", text: "Check the next invoice." }],
+          })
+          return
+        }
+        expect(releaseControlLease({
+          target: "session_control", targetID: control.id, leaseID: held.lease.id,
+          ownerOccurrenceID: held.lease.owner_occurrence_id, now: Date.now(),
+        })).toBe(true)
+      })
+      const reply = (id: string) => SessionLoop.loop({ sessionID, result_mode: "reply", reply_to_message_id: id })
+      const first = await reply(current.id)
+      if (!queued) throw new Error("Expected the next input to arrive while waiting for compaction")
+      const next = await reply(queued.info.id)
+      expect(first.info).toMatchObject({ parentID: current.id, acceptedInputMessageIDs: [current.id], finish: "stop" })
+      expect(next.info).toMatchObject({ parentID: queued.info.id, acceptedInputMessageIDs: [queued.info.id], finish: "stop" })
+      expect(SessionControl.get(control.id)).toMatchObject({ status: "consumed" })
+      expect(observed).toEqual([
+        { after: timelineMessageOrderKey({ info: current }), pending: 0 },
+        { after: timelineMessageOrderKey(queued), pending: 1 },
+      ])
     } })
   } finally {
     await provider.server.stop(true)
