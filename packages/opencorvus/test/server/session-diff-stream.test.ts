@@ -13,6 +13,7 @@ import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
 import { SessionSummary } from "@/session/summary"
 import { Session } from "@/session"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPrompt } from "@/session/prompt"
@@ -91,9 +92,14 @@ async function publishFromPeer(directory: string, sessionID: string, messageID: 
   expect(code, diagnostic).toBe(0)
 }
 
-test.each(["complete", "interrupt", "resume", "retry"] as const)("a peer reply settles the exact wake on %s", async (action) => {
+test.each(["complete", "interrupt", "resume", "retry", "steer"] as const)("a peer reply settles the exact wake on %s", async (action) => {
   await using project = await memoryDirectory()
-  const controls = { autoRelease: false, failPromptFrom: action === "retry" ? 1 : undefined }
+  const filePath = path.join(project.path, "review.txt")
+  if (action === "steer") await Bun.write(filePath, "Three entries changed.")
+  const controls = {
+    autoRelease: false, failPromptFrom: action === "retry" ? 1 : undefined,
+    promptToolCalls: action === "steer" ? [{ id: "read_changes", name: "read", arguments: { filePath } }] : undefined,
+  }
   const provider = startControlledStreamingProvider(controls)
   const model = { providerID: "local-peer-wake", modelID: "session-prompt-owner-model" }
   try {
@@ -168,6 +174,37 @@ test.each(["complete", "interrupt", "resume", "retry"] as const)("a peer reply s
         stop.abort(new Error("Stop observing the child"))
         await expect(abandoned).rejects.toBe(stop.signal.reason)
         const childResult = SubagentRuntime.waitManagedRuns({ ...target, waitMs: 60_000 })
+        if (action === "steer") {
+          const correction = await SessionHarnessDriver.open(sessionID).submit({
+            type: "steer", agent: "coding", text: "Include the count.", model, wakeup: true,
+          })
+          provider.promptRequests()[0]!.release()
+          while (!provider.promptRequests()[1]) {
+            if (peer.exitCode !== null) throw new Error(await diagnostic)
+            startup.throwIfAborted()
+            await Bun.sleep(25)
+          }
+          const history = await Session.messages({ sessionID })
+          const step = history.find(row => row.info.role === "user" && row.info.extra?.sessionInboxItemID === correction.detail?.itemID)
+          const final = history.at(-1)!.info
+          expect(final).toMatchObject({
+            role: "assistant", parentID: step!.info.id, acceptedInputMessageIDs: [messageID, step!.info.id],
+          })
+          expect(SessionPromptOwner.activeExecution(sessionID)).toMatchObject({
+            inputMessageID: step!.info.id, assistantMessageID: final.id, authority: { owner_pid: peer.pid },
+          })
+          const during = await SubagentRuntime.waitManagedRuns({ ...target, waitMs: SessionWakeHub.PEER_LIVENESS_INTERVAL_MS * 2 })
+          expect(during).toMatchObject({
+            timedOut: true, snapshots: [{ sessionID, status: "running", startedAt: message.info.time.created }],
+          })
+          provider.promptRequests()[1]!.release()
+          expect(await childResult).toMatchObject({
+            allSettled: true, timedOut: false, snapshots: [{
+              sessionID, status: "completed", startedAt: message.info.time.created, finalMessageID: final.id, handoff: "provider reply 2",
+            }],
+          })
+          return
+        }
         if (action === "resume" || action === "retry") {
           provider.promptRequests()[previous]!.release()
           const settled = await childResult

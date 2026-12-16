@@ -6,7 +6,7 @@ import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
-import { completedReplyPredicateSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { assistantAcceptsInputSql, completedReplyPredicateSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import {
@@ -20,7 +20,7 @@ import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { SessionWakeHub } from "@/session/wake-hub"
-import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
@@ -826,6 +826,8 @@ export namespace SubagentRuntime {
         SessionPromptOwner.executionCandidate(db, sql`${SessionTable.id}`),
       )).all())
     const active = new Set<string>()
+    const liveReplies = new Set<string>()
+    const preparing: string[] = []
     // The latest user row may be queued for a later turn. A wait keeps the
     // input it first observed even after that owner becomes idle or advances.
     const inputs = options.waitInputs ?? new Map<string, string>()
@@ -834,8 +836,10 @@ export namespace SubagentRuntime {
       const execution = SessionPromptOwner.activeExecution(id)
       if (!execution) continue
       const inputID = execution.inputMessageID
+      if (execution.assistantMessageID) liveReplies.add(execution.assistantMessageID)
       if (inputID && !inputs.has(id)) inputs.set(id, inputID)
       if (!inputs.has(id) || inputs.get(id) === inputID) active.add(id)
+      else if (inputID && !execution.assistantMessageID) preparing.push(inputID)
     }
     const selected = targetSessionIDs && [...new Set([...targetSessionIDs, ...active])]
     if (selected?.length === 0) return []
@@ -857,7 +861,14 @@ export namespace SubagentRuntime {
           ORDER BY accepted.key DESC LIMIT 1
         ) END, ${delegatedInput.time_created}, ${SessionTable.time_created}
       )`
-      const rows = db
+      // Only a physically observed live step can extend the wait for an earlier
+      // input. A later independent reply still has to match its own batch.
+      const target = { data: sql`m.data`, userMessageID: sql`${delegatedInput.id}` }
+      const reply = or(
+        liveReplies.size ? and(inArray(sql`m.id`, [...liveReplies]), assistantAcceptsInputSql(target)) : undefined,
+        completedReplyPredicateSql({ ...target, messageID: sql`m.id`, includeFailedReply: true }),
+      )
+      const observed = db
         .select({
           id: SessionTable.id,
           title: SessionTable.title,
@@ -883,26 +894,31 @@ export namespace SubagentRuntime {
           SELECT m.id FROM message AS m
           WHERE m.session_id = ${SessionTable.id}
             AND (m.time_created, m.id) > (${delegatedInput.time_created}, ${delegatedInput.id})
-            AND ${completedReplyPredicateSql({
-              data: sql`m.data`,
-              messageID: sql`m.id`,
-              userMessageID: sql`${delegatedInput.id}`,
-              includeFailedReply: true,
-            })}
+            AND ${reply}
           ORDER BY m.time_created DESC, m.id DESC LIMIT 1
         )`))
         .where(and(scope, selected ? inArray(SessionTable.id, selected) : undefined))
         .orderBy(...(running ? [desc(running)] : []), desc(startedAt), desc(SessionTable.id))
         .limit(selected?.length ?? MAX_MANAGED_RUNS_PER_PARENT + active.size)
         .all()
-        .filter(row => {
-          const local = options.local?.get(row.id)
-          if (!local || active.has(row.id)) return true
-          if (local.status === "running" || !row.inputID) return false
-          if (row.inputID !== local.handle.inputMessageID) return true
-          // An aborted handle without a reply still owns its late completion.
-          return !!local.finalMessageID && !!row.replyID && row.replyID !== local.finalMessageID
-        })
+      // Between admitting a correction and opening its assistant step, keep
+      // the original waiter only if its input still lacks a settled reply.
+      const steering = preparing.length
+        ? new Set(db.select({ sessionID: MessageTable.session_id }).from(MessageTable)
+            .where(and(inArray(MessageTable.id, preparing), sql`json_extract(${MessageTable.data}, '$.deliveryLane') = 'next_step'`))
+            .all().map(row => row.sessionID))
+        : undefined
+      for (const row of observed) {
+        if (row.replyID ? liveReplies.has(row.replyID) : steering?.has(row.id)) active.add(row.id)
+      }
+      const rows = observed.filter(row => {
+        const local = options.local?.get(row.id)
+        if (!local || active.has(row.id)) return true
+        if (local.status === "running" || !row.inputID) return false
+        if (row.inputID !== local.handle.inputMessageID) return true
+        // An aborted handle without a reply still owns its late completion.
+        return !!local.finalMessageID && !!row.replyID && row.replyID !== local.finalMessageID
+      })
 
       const replyIDs = rows.flatMap((row) => row.replyID && !active.has(row.id) ? [row.replyID] : [])
       const chunks = new Map<string, string[]>()
