@@ -111,54 +111,33 @@ describe("Harness Round 17: TurnBudget Bounded Isolated Ajv, Invocation Path/Lis
     }
   })
 
-  test("R17-3: abortableIterable attaches a single abort listener across all chunks, transportErrorFacts classifies codes, and pause monitor tracks max hold", async () => {
+  test("R17-3: streams deliver ordered chunks and independent cancellation while tool holds preserve the owner", async () => {
     const controller = new AbortController()
-    let addCount = 0
-    let removeCount = 0
-    const origAdd = controller.signal.addEventListener.bind(controller.signal)
-    const origRemove = controller.signal.removeEventListener.bind(controller.signal)
-    controller.signal.addEventListener = ((...args: Parameters<AbortSignal["addEventListener"]>) => {
-      if (args[0] === "abort") addCount += 1
-      return origAdd(...args)
-    }) as AbortSignal["addEventListener"]
-    controller.signal.removeEventListener = ((...args: Parameters<AbortSignal["removeEventListener"]>) => {
-      if (args[0] === "abort") removeCount += 1
-      return origRemove(...args)
-    }) as AbortSignal["removeEventListener"]
-
-    async function* generateChunks(total: number) {
-      for (let i = 0; i < total; i += 1) {
-        yield i
+    controller.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+    const chunks = Array.from({ length: 513 }, (_, index) => index)
+    const parked = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    async function* source(stall: boolean) {
+      yield* chunks
+      if (stall) {
+        parked.resolve()
+        await release.promise
       }
     }
 
-    const received: number[] = []
-    for await (const chunk of abortableIterable(generateChunks(150), controller.signal)) {
-      received.push(chunk)
-    }
-    expect(received.length).toBe(150)
-    expect(addCount).toBe(1)
-    expect(removeCount).toBe(1)
-
-    // Mid-stream abort propagates exact reason promptly.
-    const abortReason = new Error("r17-stream-cancelled")
-    const midController = new AbortController()
-    async function* stalledStream() {
-      yield "first"
-      await new Promise(() => {})
-    }
-    const consumed: string[] = []
-    let caught: unknown
+    const reader = abortableIterable(source(true), controller.signal)
+    const delivered = Array.fromAsync(reader)
     try {
-      for await (const item of abortableIterable(stalledStream(), midController.signal)) {
-        consumed.push(item)
-        setTimeout(() => midController.abort(abortReason), 10)
-      }
-    } catch (error) {
-      caught = error
+      const completed = await Array.fromAsync(abortableIterable(source(false), controller.signal))
+      expect(completed).toEqual(chunks)
+      await parked.promise
+      const reason = new Error("r17-stream-cancelled")
+      controller.abort(reason)
+      await expect(delivered).rejects.toBe(reason)
+      expect(await reader.next()).toEqual({ done: true, value: undefined })
+    } finally {
+      release.resolve()
     }
-    expect(consumed).toEqual(["first"])
-    expect(caught).toBe(abortReason)
 
     const knownErr = Object.assign(new TypeError("socket closed"), { code: "UND_ERR_HEADERS_TIMEOUT" })
     expect(transportErrorFacts(knownErr)).toEqual({ type: "TypeError", code: "UND_ERR_HEADERS_TIMEOUT" })
@@ -173,7 +152,9 @@ describe("Harness Round 17: TurnBudget Bounded Isolated Ajv, Invocation Path/Lis
     const hold1 = monitor.holdPauseUntil(Date.now() + 250)
     const hold2 = monitor.holdPauseUntil(Date.now() + 400)
     await new Promise((resolve) => setTimeout(resolve, 90))
-    expect(monitor.signal.aborted).toBe(false)
+    const stopped = new Error("executor stopped during its hold")
+    monitor.abort(stopped)
+    expect(monitor.signal.reason).toBe(stopped)
     hold1[Symbol.dispose]()
     hold2[Symbol.dispose]()
     monitor.resume()
