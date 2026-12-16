@@ -33,13 +33,7 @@ type MeasuredToolDefinition = Readonly<{
   tokens: number
 }>
 
-const frozenToolDefinitionMetrics = new WeakMap<object, MeasuredToolDefinition>()
-
 function measureParsedToolDefinition(parsed: NormalizedProviderToolDefinition): MeasuredToolDefinition {
-  if (Object.isFrozen(parsed)) {
-    const cached = frozenToolDefinitionMetrics.get(parsed)
-    if (cached) return cached
-  }
   const canonicalSchema = canonicalJSONValue(parsed.input_schema)
   // Keys are strictly ordered: description < input_schema < name < strict.
   const canonicalPayload = `{"description":${JSON.stringify(parsed.description)},"input_schema":${canonicalSchema},"name":${JSON.stringify(parsed.name)},"strict":${parsed.strict ? "true" : "false"}}`
@@ -48,28 +42,15 @@ function measureParsedToolDefinition(parsed: NormalizedProviderToolDefinition): 
     .update(canonicalPayload)
     .update("}")
     .digest("hex")
-  const measured: MeasuredToolDefinition = {
+  return {
     digest,
     chars: canonicalPayload.length,
     tokens: Token.estimate(parsed.name) + Token.estimate(parsed.description) + Token.estimate(canonicalSchema),
   }
-  if (Object.isFrozen(parsed)) {
-    frozenToolDefinitionMetrics.set(parsed, measured)
-  }
-  return measured
 }
 
-function measureToolDefinition(definition: NormalizedProviderToolDefinition): MeasuredToolDefinition {
-  if (Object.isFrozen(definition)) {
-    const cached = frozenToolDefinitionMetrics.get(definition)
-    if (cached) return cached
-  }
-  const parsed = NormalizedProviderToolDefinition.parse(definition)
-  const measured = measureParsedToolDefinition(parsed)
-  if (Object.isFrozen(definition)) {
-    frozenToolDefinitionMetrics.set(definition, measured)
-  }
-  return measured
+export function measureToolDefinition(definition: NormalizedProviderToolDefinition): MeasuredToolDefinition {
+  return measureParsedToolDefinition(NormalizedProviderToolDefinition.parse(definition))
 }
 
 export function providerToolDefinitionDigest(definition: NormalizedProviderToolDefinition): string {
@@ -286,12 +267,14 @@ export type ActivatedCapability = z.infer<typeof ActivatedCapability>
 export function activatedCapability(
   requested: CapabilityRef,
   executable: CapabilityRef,
-  definition: NormalizedProviderToolDefinition,
+  current: NormalizedProviderToolDefinition,
 ): ActivatedCapability {
-  const { digest, chars, tokens } = measureToolDefinition(definition)
+  // Keep the exact inputs measured for this occurrence, including the nested schema.
+  const definition = NormalizedProviderToolDefinition.parse(current)
+  const { digest, chars, tokens } = measureParsedToolDefinition(definition)
   return {
-    requested_ref: requested,
-    executable_ref: executable,
+    requested_ref: CapabilityRef.parse(requested),
+    executable_ref: CapabilityRef.parse(executable),
     provider_name: definition.name,
     definition,
     definition_digest: digest,

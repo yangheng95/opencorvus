@@ -101,9 +101,8 @@ import {
   capabilityRevealState,
   readCapabilityRevealReceipts,
   type ActivatedCapability,
-  providerToolDefinitionChars,
+  measureToolDefinition,
   providerToolDefinitionDigest,
-  providerToolDefinitionTokens,
   type PriorSessionRevealedCapability,
   type SearchReceiptCache,
   type TurnCapabilityProjectionV3,
@@ -1268,8 +1267,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   if (searchRegistryTool) {
     const preparedSearchTool = mountRegistryTool(searchRegistryTool.id, prepareRegistryTool(searchRegistryTool))
     searchDefinition = normalizedProviderToolDefinition(CAPABILITY_SEARCH_TOOL_ID, preparedSearchTool)
-    const searchPayloadChars = providerToolDefinitionChars(searchDefinition)
-    const searchPayloadTokens = providerToolDefinitionTokens(searchDefinition)
+    const { chars: searchPayloadChars, tokens: searchPayloadTokens } = measureToolDefinition(searchDefinition)
     if (
       searchPayloadChars > CAPABILITY_SEARCH_INITIAL_MAX_CHARS ||
       searchPayloadTokens > CAPABILITY_SEARCH_INITIAL_MAX_TOKENS

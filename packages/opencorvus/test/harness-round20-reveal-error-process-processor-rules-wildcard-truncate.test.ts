@@ -1,73 +1,66 @@
 import { describe, expect, test } from "bun:test"
+import { CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import {
   ActivatedCapability,
+  activatedCapability,
+  assertCapabilityToolDefinitionBudget,
   capabilityRevealBaseDefinitions,
-  providerToolDefinitionChars,
-  providerToolDefinitionDigest,
-  providerToolDefinitionTokens,
-  type NormalizedProviderToolDefinition,
+  carriedToolUsage,
 } from "../src/capability/reveal-receipt"
-import { canonicalDigestSource, canonicalJSONValue } from "../src/util/canonical-digest"
 import { ProviderError } from "../src/provider/error"
 import { Process } from "../src/util/process"
 import { SessionProcessor } from "../src/session/processor"
 import { CapabilityRules } from "../src/capability/rules"
 import { Wildcard } from "../src/util/wildcard"
 import { Truncate } from "../src/tool/truncation"
-import { Token } from "../src/util/token"
+
+function lookupRef(): CapabilityRef {
+  return { kind: "tool", source: "platform", owner_ref: "runtime-projection:worker", local_ref: "lookup" }
+}
 
 describe("Harness Round 20: Single-Pass Reveal Measurement, Linear ProviderError JSONC Redaction, Zero-Copy Process Buffers, Safe Processor Failure Keys, Zero-Alloc CapabilityRules/Wildcard & Lazy Truncate Cleanup", () => {
-  test("R20-1 & R20-7: Single-pass tool definition metrics match canonicalDigestSource bit-for-bit and never serve stale data for mutated objects", () => {
-    const mutableDef: NormalizedProviderToolDefinition = {
-      name: "read",
-      description: "Read workspace file 内容",
-      input_schema: {
-        type: "object",
-        properties: {
-          filePath: { type: "string" },
-          limit: { type: "number" },
-        },
-        required: ["filePath"],
-      },
-      strict: true,
-    }
-
-    const expectedDigest = canonicalDigestSource("provider-tool-definition-v2", mutableDef).sha256
-    const expectedChars = canonicalJSONValue(mutableDef).length
-    const expectedTokens =
-      Token.estimate(mutableDef.name) +
-      Token.estimate(mutableDef.description) +
-      Token.estimate(canonicalJSONValue(mutableDef.input_schema))
-
-    expect(providerToolDefinitionDigest(mutableDef)).toBe(expectedDigest)
-    expect(providerToolDefinitionChars(mutableDef)).toBe(expectedChars)
-    expect(providerToolDefinitionTokens(mutableDef)).toBe(expectedTokens)
-
-    // Mutating an unfrozen object in place immediately updates all measurements.
-    mutableDef.description = "Updated description v2"
-    const updatedDigest = canonicalDigestSource("provider-tool-definition-v2", mutableDef).sha256
-    const updatedChars = canonicalJSONValue(mutableDef).length
-    expect(providerToolDefinitionDigest(mutableDef)).toBe(updatedDigest)
-    expect(providerToolDefinitionChars(mutableDef)).toBe(updatedChars)
-
-    // Frozen immutable definitions cache cleanly across repeated base-definition builds.
-    const frozenA = Object.freeze({ ...mutableDef, name: "alpha" })
-    const frozenB = Object.freeze({ ...mutableDef, name: "beta", strict: false })
-    const base = capabilityRevealBaseDefinitions([frozenB, frozenA])
-    expect(base.providerNames).toEqual(["alpha", "beta"])
-    expect(base.payloadChars).toBe(providerToolDefinitionChars(frozenA) + providerToolDefinitionChars(frozenB))
-    expect(base.payloadTokens).toBe(providerToolDefinitionTokens(frozenA) + providerToolDefinitionTokens(frozenB))
-
-    const activated = ActivatedCapability.parse({
-      requested_ref: { kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: "alpha" },
-      executable_ref: { kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: "alpha" },
-      provider_name: "alpha",
-      definition: frozenA,
-      definition_digest: providerToolDefinitionDigest(frozenA),
-      payload_chars: providerToolDefinitionChars(frozenA),
-      payload_tokens: providerToolDefinitionTokens(frozenA),
+  test("R20-1: a prior activation retains the accepted schema after the caller edits nested fields", () => {
+    const ref = lookupRef()
+    const field = { type: "string", description: "Original path" }
+    const definition = Object.freeze({
+      name: "lookup", description: "Find a record", strict: false,
+      input_schema: { type: "object", properties: { path: field }, required: ["path"] },
     })
-    expect(activated.provider_name).toBe("alpha")
+    const prior = activatedCapability(ref, ref, definition)
+    field.description = "New path with a longer name"
+    const next = activatedCapability(ref, ref, definition)
+    ref.local_ref = "subsequent"
+    expect([prior.requested_ref.local_ref, prior.executable_ref.local_ref]).toEqual(["lookup", "lookup"])
+    expect(ActivatedCapability.parse(prior).definition.input_schema)
+      .toMatchObject({ properties: { path: { description: "Original path" } } })
+    expect(ActivatedCapability.parse(next).definition.input_schema)
+      .toMatchObject({ properties: { path: { description: field.description } } })
+    const base = capabilityRevealBaseDefinitions([definition])
+    expect(base.providerNames).toEqual(["lookup"])
+    expect([next.payload_chars, next.payload_tokens]).toEqual([base.payloadChars, base.payloadTokens])
+  })
+
+  test("R20-7: carrying a shallow-frozen definition charges the live schema and enforces the leaf limit", () => {
+    const ref = lookupRef()
+    const field = { type: "string", description: "Short" }
+    const definition = Object.freeze({
+      name: "lookup", description: "Find a record", strict: false,
+      input_schema: { type: "object", properties: { path: field } },
+    })
+    const first = assertCapabilityToolDefinitionBudget(ref, definition)
+    expect(carriedToolUsage(ref, definition)).toEqual({ count: 1, chars: first.chars, tokens: first.tokens })
+    field.description = "界".repeat(32_001)
+    const live = capabilityRevealBaseDefinitions([definition])
+    let outcome: unknown
+    try {
+      outcome = carriedToolUsage(ref, definition)
+    } catch (error) {
+      outcome = error
+    }
+    expect(outcome).toMatchObject({
+      code: "capability_tool_definition_budget_exceeded", capabilityRef: CapabilityRefCodec.encode(ref),
+      chars: live.payloadChars, tokens: live.payloadTokens,
+    })
   })
 
   test("R20-2: ProviderError.redactSensitiveProviderPayload handles plain text, JSONC comments, nested JSON strings, and multi-secret objects linearly", () => {

@@ -300,6 +300,9 @@ and stale contenders receive a typed conflict.
   32,000 characters and 8,000 estimated tokens. Tool search reports
   `tool_budget` for routine, carried, added and total definitions. The routine
   surface counts toward the request budget only.
+  Each activation takes a snapshot of the requested and executable references
+  and the definition used for its measurements. Admission accounts for the
+  current nested input schema even when the outer object is frozen.
   Reveal admission uses the same exact permanent Registry identity/definition
   predicate as receipt reduction and reconstruction before applying the
   individual extension limit. An exact repeated base definition stays in the
