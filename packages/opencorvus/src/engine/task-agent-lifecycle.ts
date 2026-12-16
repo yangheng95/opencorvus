@@ -16,38 +16,17 @@ export type TaskAgentLifecycleReport = {
 }
 
 export async function collectTaskAgentLifecycleHandles(
-  task: TaskRow,
+  task: Pick<TaskRow, "id" | "project_id" | "session_id">,
   signal?: AbortSignal,
 ): Promise<{
   taskID: string
   sessionIDs: string[]
   promptSessions: TaskAgentPromptSession[]
 }> {
-  const rootSessionIDs = new Set<string>()
-  if (task.session_id) rootSessionIDs.add(task.session_id)
-
-  const sessionIDs = new Set<string>()
-  for (const sessionID of rootSessionIDs) {
-    signal?.throwIfAborted()
-    const tree = await Session.treeInProject({ sessionID, projectID: task.project_id })
-    signal?.throwIfAborted()
-    for (const id of tree) sessionIDs.add(id)
-  }
-
-  const promptSessions = await Promise.all(
-    [...sessionIDs].map(async (sessionID) => {
-      signal?.throwIfAborted()
-      const session = await Session.getInProject({ sessionID, projectID: task.project_id })
-      signal?.throwIfAborted()
-      return session
-    }),
-  )
-
-  return {
-    taskID: task.id,
-    sessionIDs: [...sessionIDs],
-    promptSessions: promptSessions.map((session) => ({ id: session.id, directory: session.directory })),
-  }
+  signal?.throwIfAborted()
+  if (!task.session_id) return { taskID: task.id, sessionIDs: [], promptSessions: [] }
+  const tree = Session.promptTreeInProject({ sessionID: task.session_id, projectID: task.project_id })
+  return { taskID: task.id, ...tree }
 }
 
 export async function requestTaskAgentLifecycleCancellation(input: {

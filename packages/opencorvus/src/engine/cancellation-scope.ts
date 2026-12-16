@@ -168,17 +168,14 @@ export async function requestSessionPromptSubtreeCancellation(input: {
   /** Optional durable owner assertion held under the same immediate write
    * transaction that admits the in-memory prompt cancellations. */
   admission?: (db: Database.TxOrDb) => void
-}): Promise<{ sessionIDs: string[]; cancelledSessions: PromptSession[]; failures: unknown[] }> {
+}) {
   const handle = input.handle ?? "SessionPrompt.cancel"
-  const sessionIDs = await Session.treeInProject({ sessionID: input.sessionID, projectID: input.projectID })
-  const sessions = await Promise.all(
-    sessionIDs.map((sessionID) => Session.getInProject({ sessionID, projectID: input.projectID })),
-  )
+  const tree = Session.promptTreeInProject(input)
   const cancelledSessions: PromptSession[] = []
   const failures: unknown[] = []
 
   const admit = () => {
-    for (const session of sessions.slice().reverse()) {
+    for (const session of tree.promptSessions.toReversed()) {
       try {
         const cancelled = cancelSessionPromptInScope({
           session,
@@ -204,7 +201,7 @@ export async function requestSessionPromptSubtreeCancellation(input: {
     admit()
   }
 
-  return { sessionIDs, cancelledSessions, failures }
+  return { ...tree, cancelledSessions, failures }
 }
 
 export async function assertSessionPromptSubtreeFinished(input: {

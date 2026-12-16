@@ -3419,20 +3419,7 @@ export namespace EngineService {
       origin: executionCancellationOrigin,
     })
     let ids = requested.sessionIDs
-    const sessionsByDirectory = new Map<string, string[]>()
-    const deletionSessions: Array<{ id: string; directory: string }> = []
-    const refreshDeletionSessions = async (sessionIDs: readonly string[]) => {
-      sessionsByDirectory.clear()
-      deletionSessions.length = 0
-      for (const id of sessionIDs) {
-        const session = await Session.getInProject({ sessionID: id, projectID: root.projectID })
-        deletionSessions.push({ id, directory: session.directory })
-        const directorySessions = sessionsByDirectory.get(session.directory)
-        if (directorySessions) directorySessions.push(id)
-        else sessionsByDirectory.set(session.directory, [id])
-      }
-    }
-    await refreshDeletionSessions(ids)
+    const deletionSessions = requested.promptSessions
     const settleRuntime = async (options: { allowTreeExpansion?: boolean; deadline?: number } = {}) => {
       const cancellation = await requestSessionPromptSubtreeCancellation({
         sessionID,
@@ -3443,8 +3430,11 @@ export namespace EngineService {
       if (cancellation.sessionIDs.length !== ids.length || cancellation.sessionIDs.some((id) => !ids.includes(id))) {
         if (!options.allowTreeExpansion) throw new Error(`Session tree ${sessionID} changed during deletion settlement`)
         ids = cancellation.sessionIDs
-        await refreshDeletionSessions(ids)
       }
+      if (!options.allowTreeExpansion && cancellation.promptSessions.length !== ids.length) {
+        throw new SessionDeletionRuntimeNotSettledError(`Session tree ${sessionID} gained retained history before physical deletion`)
+      }
+      const sessionsByDirectory = Map.groupBy(cancellation.promptSessions, session => session.directory)
       const reason = `Session tree ${sessionID} deleted before the Tool invocation ran`
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
@@ -3465,12 +3455,12 @@ export namespace EngineService {
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),
       })
       await Promise.all(
-        [...sessionsByDirectory].map(([directory, sessionIDs]) =>
+        [...sessionsByDirectory].map(([directory, sessions]) =>
           Instance.tryProvideActive({
             directory,
             fn: async () => {
               await Promise.all(
-                sessionIDs.map(async (id) => {
+                sessions.map(async ({ id }) => {
                   const [{ getBrowserUseService }, { getComputerUseService }] = await Promise.all([
                     import("@/browser-use/service"),
                     import("@/computer-use/service"),
@@ -3489,6 +3479,7 @@ export namespace EngineService {
     }
     const rootMetadata = root.metadata as Record<string, unknown> | undefined
     if (
+      deletionSessions.length !== ids.length ||
       boundTasks.length > 0 ||
       root.kind === "mission" ||
       rootMetadata?.panelCreation !== undefined ||

@@ -81,9 +81,8 @@ const MAX_ENTRIES_PER_SESSION = 32
 const MAX_TOTAL_ENTRIES = 128
 const STANDALONE_STATE_KEY = "__standalone_background_process_registry__"
 
-function currentRegistryScopeKey(): string {
-  const active = ProjectInstanceContext.tryUse()
-  return active ? Filesystem.resolve(active.directory) : STANDALONE_STATE_KEY
+function currentRegistryScopeKey(directory = ProjectInstanceContext.tryUse()?.directory): string {
+  return directory === undefined ? STANDALONE_STATE_KEY : Filesystem.resolve(directory)
 }
 
 function settleEntry(s: BackgroundRegistryState, entry: ManagedBackgroundProcess, exitCode: number | null) {
@@ -348,8 +347,8 @@ async function stop(input: {
   return { snapshot: toSnapshot(entry), ...entry.output.stopPage() }
 }
 
-async function disposeSession(sessionID: string): Promise<void> {
-  const s = registryState.peek(currentRegistryScopeKey())
+async function disposeSession(sessionID: string, directory?: string): Promise<void> {
+  const s = registryState.peek(currentRegistryScopeKey(directory))
   if (!s) return
   const ids = s.bySession.get(sessionID)
   if (!ids) return

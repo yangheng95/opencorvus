@@ -1867,6 +1867,26 @@ export namespace Session {
     return Database.use((db) => treeInProjectInTransaction(db, { sessionID, projectID }))
   })
 
+  /** Retained history belongs to the physical tree, but cannot own a live prompt. */
+  export const promptTreeInProject = fn(SessionProjectInput, input => Database.transaction(db => {
+    const sessionIDs = treeInProjectInTransaction(db, input)
+    const promptSessions: Pick<Info, "id" | "directory">[] = []
+    for (let offset = 0; offset < sessionIDs.length; offset += TREE_QUERY_PAGE_SIZE) {
+      const ids = sessionIDs.slice(offset, offset + TREE_QUERY_PAGE_SIZE)
+      // These exact keys were scoped to the project in this same read snapshot.
+      const rows = db.select({ id: SessionTable.id, directory: SessionTable.directory })
+        .from(SessionTable)
+        .where(and(inArray(SessionTable.id, ids), sessionNotDeletedSql(SessionTable.id)))
+        .all()
+      const byID = new Map(rows.map(row => [row.id, row]))
+      for (const id of ids) {
+        const session = byID.get(id)
+        if (session) promptSessions.push(session)
+      }
+    }
+    return { sessionIDs, promptSessions }
+  }))
+
   export function deleteExactTreeInProject(
     tx: Database.TxOrDb,
     input: {
@@ -1912,9 +1932,7 @@ export namespace Session {
         .where(and(eq(SessionTable.project_id, input.projectID), inArray(SessionTable.id, sessionIDs)))
         .returning({ id: SessionTable.id, directory: SessionTable.directory })
         .all()
-      for (const row of deleted) {
-        if (row.directory) deletedDirs.set(row.id, row.directory)
-      }
+      for (const row of deleted) deletedDirs.set(row.id, row.directory)
       input.observePage?.({ stage: "delete", inputCount: sessionIDs.length, rowCount: deleted.length })
       deletedCount += deleted.length
     }
@@ -1925,21 +1943,23 @@ export namespace Session {
     }
     Database.effect(async () => {
       for (const sessionID of currentSessionIDs) {
+        // The deleting caller's lease can close before these effects finish.
+        const directory = deletedDirs.get(sessionID)!
         try {
           SystemPrompt.clearSession(sessionID)
           FileTime.clearSession(sessionID)
-          await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
-          await PersistentShellRegistry.disposeSession(sessionID).catch(() => undefined)
+          await BackgroundProcessRegistry.disposeSession(sessionID, directory).catch(() => undefined)
+          await PersistentShellRegistry.disposeSession(sessionID, "session deleted", directory).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
           void dispatchLifecycleHook({
             name: "session.end",
-            projectDir: deletedDirs.get(sessionID),
+            projectDir: directory,
             input: { sessionID },
             output: {},
           }).catch(() => undefined)
           SessionStatusLifecycle.release(sessionID)
         } finally {
-          await SessionPromptState.release(sessionID)
+          await SessionPromptState.release(sessionID, directory)
         }
       }
     })

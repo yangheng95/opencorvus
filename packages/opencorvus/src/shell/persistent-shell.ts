@@ -130,9 +130,8 @@ interface PersistentShellRegistryState {
   retiring: Map<string | undefined, Promise<void>>
 }
 
-function currentScopeKey(): string {
-  const active = ProjectInstanceContext.tryUse()
-  return active ? Filesystem.resolve(active.directory) : STANDALONE_STATE_KEY
+function currentScopeKey(directory = ProjectInstanceContext.tryUse()?.directory): string {
+  return directory === undefined ? STANDALONE_STATE_KEY : Filesystem.resolve(directory)
 }
 
 export type PersistentShellFlavor = "posix" | "powershell" | "unsupported"
@@ -1117,8 +1116,8 @@ async function stop(sessionID: string, identifier: string | number, signal?: Abo
   return entry.shellID
 }
 
-function disposeSession(sessionID: string, reason = "session disposed") {
-  const s = registryState.peek(currentScopeKey())
+function disposeSession(sessionID: string, reason = "session disposed", directory?: string) {
+  const s = registryState.peek(currentScopeKey(directory))
   return s ? disposeInState(s, reason, sessionID) : Promise.resolve()
 }
 

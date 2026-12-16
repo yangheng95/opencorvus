@@ -65,7 +65,7 @@ export interface SubagentCancelOptions {
   readonly origin: ExecutionCancellationOrigin
   /**
    * When true (or when `signalReason` satisfies `isTaskWideCancellationReason`),
-   * traverses `Session.treeInProject` in bottom-up order so descendants cancel
+   * traverses `Session.promptTreeInProject` in bottom-up order so descendants cancel
    * before their parent. Transient wake aborts must keep `cascade: false` so
    * detached workers stay isolated.
    */
@@ -307,47 +307,23 @@ export namespace SubagentRuntime {
    */
   export async function cancel(input: SubagentCancelOptions): Promise<void> {
     const cancelFn = input.cancelSession ?? defaultCancelSession
-    if (!input.cascade) {
-      await cancelFn({
-        session: input.session,
-        origin: { ...input.origin, targetSessionID: input.session.id },
-        cascaded: false,
-      })
-      return
-    }
-    if (!input.projectID) {
-      await cancelFn({
-        session: input.session,
-        origin: { ...input.origin, targetSessionID: input.session.id },
-        cascaded: true,
-      })
-      return
-    }
-    try {
-      const ids = await Session.treeInProject({
-        sessionID: input.session.id,
-        projectID: input.projectID,
-      })
-      for (const descendantID of ids.slice().reverse()) {
-        const descendant = descendantID === input.session.id ? input.session : await Session.get(descendantID)
+    const targets = input.cascade && input.projectID
+      ? Session.promptTreeInProject({ sessionID: input.session.id, projectID: input.projectID }).promptSessions.reverse()
+      : [input.session]
+    const failures: unknown[] = []
+    for (const session of targets) {
+      try {
         await cancelFn({
-          session: { id: descendant.id, directory: descendant.directory },
-          origin: { ...input.origin, targetSessionID: descendant.id },
-          cascaded: true,
+          session,
+          origin: { ...input.origin, targetSessionID: session.id },
+          cascaded: input.cascade === true,
         })
+      } catch (error) {
+        failures.push(error)
       }
-    } catch (err) {
-      log.warn("subagent cascade cancellation failed; falling back to target session cancel", {
-        sessionID: input.session.id,
-        error: err instanceof Error ? err.message : String(err),
-      })
-      await cancelFn({
-        session: input.session,
-        origin: { ...input.origin, targetSessionID: input.session.id },
-        cascaded: true,
-      })
-      throw err
     }
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, "Subagent cancellation failed")
   }
 
   /**
@@ -380,7 +356,7 @@ export namespace SubagentRuntime {
       })
     }
     const listener = () => {
-      void trigger()
+      void trigger().catch(error => log.warn("subagent cancellation failed", { sessionID: input.session.id, error }))
     }
     signal?.addEventListener("abort", listener, { once: true })
     const dispose = () => signal?.removeEventListener("abort", listener)
