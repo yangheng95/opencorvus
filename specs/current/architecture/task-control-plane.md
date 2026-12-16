@@ -120,6 +120,10 @@ Source identities, original text Part IDs and tool summaries are separate fields
 The complete reference array in `full` fits 40,000 UTF-16 units of compact JSON.
 Larger indexes return their count and `complete=false` with paged inventories.
 These limits apply to the named fields. Encoded response size varies by content.
+The reader applies the same structured sensitive-field redaction to each report
+text Part for full text, inventory previews and exact reads. Digests join the
+redacted Parts before computing lengths and excerpts. The original Message and
+Part identities and their stored text remain unchanged.
 
 ## Task lifecycle and execution epoch
 

@@ -51,8 +51,9 @@ describe("read_agent_message causal evidence projection", () => {
       request: "inspect source record",
     })
     expect(preview.input_preview).toBe('{"headers":{"Authorization":"<redacted>"},"request":"inspect source record"}')
-    expect(ReadAgentMessageTestHooks.safeTextPreview('{"Authorization":"Bearer SYNTHETIC_REVIEW_CANARY"}')).toEqual({
-      text_preview: '{"Authorization":"<redacted>"}', text_chars: 30, text_preview_truncated: false,
+    expect(ReadAgentMessageTestHooks.projectEvidenceText('{"Authorization":"Bearer SYNTHETIC_REVIEW_CANARY"}')).toEqual({
+      text: '{"Authorization":"<redacted>"}',
+      preview: { text_preview: '{"Authorization":"<redacted>"}', text_chars: 30, text_preview_truncated: false },
     })
     expect(ReadAgentMessageInputSchema.parse({
       sources: [{ kind: "dispatch_result", message_id: "msg_final" }],
@@ -109,9 +110,12 @@ describe("read_agent_message causal evidence projection", () => {
   })
 
   test("evidence previews and digest omission counts use the retained character boundaries", () => {
-    const { safeInputPreview, safeTextPreview, compactDigestText } = ReadAgentMessageTestHooks
+    const { safeInputPreview, projectEvidenceText, compactDigestText } = ReadAgentMessageTestHooks
     expect(safeInputPreview({ q: "🪶" }, 7)).toMatchObject({ input_preview: '{"q":"', input_preview_truncated: true })
-    expect(safeTextPreview("甲🪶乙", 2)).toEqual({ text_preview: "甲", text_chars: 4, text_preview_truncated: true })
+    expect(projectEvidenceText("甲🪶乙", 2)).toEqual({
+      text: "甲🪶乙",
+      preview: { text_preview: "甲", text_chars: 4, text_preview_truncated: true },
+    })
     const head = "甲".repeat(1099)
     const tail = "乙".repeat(449)
     const middle = "🪶" + "文".repeat(200) + "🪶"

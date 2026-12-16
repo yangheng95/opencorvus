@@ -142,6 +142,8 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
         let reviewerStep = 0
         let reviewedInput = ""
         let reviewedOutput = ""
+        let reviewedReport: string | undefined
+        let deliveredReport: string | undefined
         const syntheticQuery = `synthetic evidence ${"x".repeat(300)} source records`
         const producerInput = { queries: [{ query: { text: syntheticQuery, mode: "substring" }, limit: 25, version_scope: "current" }] }
         let failedDispatchID: string | undefined
@@ -302,6 +304,13 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
                 const last = reads.at(-1)
                 if (!last) throw new Error("Reviewer did not receive the real shared reader result")
                 if (reviewerStep === 2) {
+                  reviewedReport = last.messages[0].text[0]
+                  const receipt = options.prompt.flatMap(message => message.role === "tool"
+                    ? message.content.filter(part => part.type === "tool-result" && part.toolName === "read_agent_message")
+                    : []).at(-1)
+                  if (receipt?.type === "tool-result" && receipt.output.type === "text") {
+                    deliveredReport = JSON.parse(receipt.output.value).messages[0].text[0]
+                  }
                   expect(last.causal_part_reference_index).toMatchObject({ complete: true, part_count: 18 })
                   expect(last.causal_part_reference_index.refs).toHaveLength(18)
                   expect(last.causal_part_message_inventory).toHaveLength(16)
@@ -466,6 +475,13 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
             message.parts.map((part) => ({ type: part.type, text: part.type === "text" ? part.text : undefined })),
           ).toEqual([{ type: "text", text: expectedText }])
           if (delegatedSelection) {
+            const original = await MessageStore.get({ sessionID: descriptor.sessionID, messageID: finalID })
+            expect(original.parts.filter(part => part.type === "text").map(part => part.text)).toEqual([reportText])
+            const quoted = reportQuotes.reports[0]!.text.content
+            expect([reviewedReport, deliveredReport].map(text => text?.split("\n")[1]))
+              .toEqual(['{"Authorization":"<redacted>"}', '{"Authorization":"<redacted>"}'])
+            expect(deliveredReport?.slice(0, quoted.length)).toBe(quoted)
+            expect(deliveredReport).toBe(reviewedReport)
             expect(lineages[0]!.payload.delivery_slice_revision_ids).toEqual([initialGoalID])
             expect(latest.payload.delivery_slice_revision_ids).toEqual([goalID])
             expect(JSON.stringify(workerPrompts[0])).toContain("Preserve original values outside the selected write range")

@@ -143,12 +143,15 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         id: "msg_gMfinal",
         time: { created: now + 4 },
       })
-      await Session.updatePart({
+      const reportBody = "The sheet contains an eligible candidate; inspect the rows before accepting the failure claim."
+      const reportText = reportBody + '\n{"Authorization":"example","column":"eligible"}'
+      const safeReport = reportBody + '\n{"Authorization":"<redacted>","column":"eligible"}'
+      const reportPart = await Session.updatePart({
         id: Identifier.ascending("part"),
         sessionID: worker.id,
         messageID: workerFinal.id,
         type: "text",
-        text: "The sheet contains an eligible candidate; inspect the rows before accepting the failure claim.",
+        text: reportText,
       })
       await Session.updateMessage({
         ...workerFinal,
@@ -454,7 +457,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       expect(inventory).toMatchObject({
         taskID,
         task_observation: observationAnchor,
-        messages: [{ message_id: workerFinal.id, text: [expect.stringContaining("eligible candidate")] }],
+        messages: [{ message_id: workerFinal.id }],
         causal_part_message_inventory: [
           { message_id: toolMessage.id },
           { message_id: earlier.message_id, part_facts: [{ part_id: earlier.part_id, text_preview: earlier.text }] },
@@ -471,6 +474,16 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         message: `Evidence Part ${later.part_id} of Message ${later.message_id} is not causal to the selected sources`,
       })
       const digest = await executeRead({ ...selected, mode: "digest" }, "read-failed-worker-digest")
+      const reportRead = await executeRead({
+        ...selected, mode: "reads_only",
+        evidence_reads: [{ message_id: workerFinal.id, part_id: reportPart.id, field: "text" }],
+      }, "read-failed-worker-report")
+      const original = await MessageStore.get({ sessionID: worker.id, messageID: workerFinal.id })
+      expect(original.parts).toMatchObject([{ id: reportPart.id, text: reportText }])
+      expect(reportRead.evidence_reads[0]).toMatchObject({
+        redacted: true, content: safeReport, total_chars: safeReport.length, next_offset: null,
+      })
+      expect(inventory.messages[0].text).toEqual([safeReport])
       using batchRead = spyOn(MessageStore, "byIDs")
       const evidence = await executeRead(
         {
@@ -488,7 +501,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         taskID, task_observation: observationAnchor,
         digests: [{
           message_id: workerFinal.id, session_id: worker.id,
-          text_digest: { text: inventory.messages[0].text[0], truncated: false },
+          text_digest: { text: safeReport, total_chars: safeReport.length, truncated: false },
           tool_summary: { total_calls: 1, completed_calls: 1 },
         }],
       })

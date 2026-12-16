@@ -157,12 +157,15 @@ type CausalPartReference = { source: EvidenceSource; message_id: string } & (
   | CausalTextFact
 )
 
-function safeTextPreview(text: string, limit = TOOL_INPUT_PREVIEW_CHARS) {
-  const redacted = ProviderError.redactSensitiveProviderPayload(text)
+function projectEvidenceText(raw: string, limit = TOOL_INPUT_PREVIEW_CHARS) {
+  const text = ProviderError.redactSensitiveProviderPayload(raw)
   return {
-    text_preview: sliceUtf16(redacted, 0, limit),
-    text_chars: redacted.length,
-    text_preview_truncated: redacted.length > limit,
+    text,
+    preview: {
+      text_preview: sliceUtf16(text, 0, limit),
+      text_chars: text.length,
+      text_preview_truncated: text.length > limit,
+    },
   }
 }
 
@@ -268,7 +271,7 @@ function compactDigestText(fullText: string): {
 
 export const ReadAgentMessageTestHooks = Object.freeze({
   safeInputPreview,
-  safeTextPreview,
+  projectEvidenceText,
   compactDigestText,
   causalInventoryPage,
   evidenceOutputChunk,
@@ -401,7 +404,7 @@ const READ_AGENT_MESSAGE_DESCRIPTION =
   "Read exact Task participant evidence. sources accepts {kind:'dispatch_result',message_id} for exact physically settled worker final reports, " +
   "or {kind:'dispatch_origin',dispatch_id} for the root's completed Tool facts strictly before that dispatch's Provider step. " +
   "Use current_dispatch_id from your real dispatch context for root evidence. Discover other exact dispatch/result identities in Task dispatch facts. " +
-  "Use 'digest' to inspect settlements, 'reads_only' with evidence_reads for exact fields or excerpts, and 'full' for complete reports and paged evidence. " +
+  "Use 'digest' to inspect settlements, 'reads_only' with evidence_reads for exact fields or excerpts, and 'full' for complete reports and paged evidence. Sensitive fields are redacted before excerpts and offsets are computed. " +
   "Origin facts are historical observations, not a final report or proof of current state. Same-step calls and outcomes at/after the boundary are outside that source; absence does not prove an operation never occurred. " +
   "The full result includes a compact redacted causal Part index plus pages of at most 16 Parts per source. Worker result sources include that worker's visible text and Tool facts from the exact accepted input occurrence through the final; intermediate prose remains attributed to its original Message and is not a final decision. Root origin sources contain only the bounded Tool facts. part_type distinguishes text from Tool Parts. If complete=false, follow the exact inventory_next_before Message/Part cursors. " +
   EVIDENCE_READS_DESCRIPTION +
@@ -530,6 +533,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
       }
     }
     if (mode === "reads_only") continue
+    const reportText = new Map<Message.TextPart, ReturnType<typeof projectEvidenceText>>()
     const reportTools = new Map<Message.ToolPart, ReturnType<typeof toolFact>>()
     if (!origin) {
       const report: Report = {
@@ -539,12 +543,15 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         finish: info.finish ?? null,
         time_completed: info.time.completed ?? null,
       }
-      const text = message.parts.filter(part => part.type === "text")
+      for (const part of message.parts) {
+        if (part.type === "text") reportText.set(part, projectEvidenceText(part.text))
+      }
+      const text = [...reportText.values()].map(item => item.text)
       if (mode === "digest") {
         digests.push({
           ...report,
-          text_part_ids: text.map(part => part.id),
-          text_digest: compactDigestText(text.map(part => part.text).join("\n\n")),
+          text_part_ids: [...reportText.keys()].map(part => part.id),
+          text_digest: compactDigestText(text.join("\n\n")),
           tool_summary: summarizeTools(occurrenceMessages),
         })
       } else {
@@ -552,7 +559,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         for (const part of tools.slice(0, CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE)) reportTools.set(part, toolFact(part))
         messages.push({
           ...report,
-          text: text.map(part => part.text),
+          text,
           tool_facts_complete: tools.length <= CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE,
           tool_facts: [...reportTools.values()],
         })
@@ -573,7 +580,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         if (!referenceIndex.complete && !onPage) continue
         const fact: CausalPartFact = part.type === "tool"
           ? { ...(reportTools.get(part) ?? toolFact(part)), part_type: "tool" }
-          : { part_id: part.id, part_type: "text", ...safeTextPreview(part.text) }
+          : { part_id: part.id, part_type: "text", ...(reportText.get(part) ?? projectEvidenceText(part.text)).preview }
         if (onPage) facts.push(fact)
         if (!referenceIndex.complete) continue
         const ref = causalPartReference(source, candidate.info.id, fact)
