@@ -715,6 +715,31 @@ describe("search_code bounded execution", () => {
     } })
   }, 120_000)
 
+  test("batched glob preserves literal spaces, final inclusion order and the scope of exclusions", async () => {
+    await using project = await memoryProject()
+    const directory = project.path
+    const name = "  brief.page"
+    const expected = path.join(directory, name)
+    const plain = path.join(directory, "brief.page")
+    const other = path.join(directory, ".opencorvus-worktrees", "mirror.page")
+    await fs.mkdir(path.dirname(other), { recursive: true })
+    await fs.writeFile(other, "copy")
+    await fs.writeFile(expected, "original")
+    await fs.writeFile(plain, "same basename")
+    await fs.utimes(plain, 1_700_000_000, 1_700_000_000)
+    const pages = await streamedSearch(directory, "Find the exact file and the current project pages.", [
+      { id: "one", name: "glob", arguments: { pattern: name } },
+      { id: "batch", name: "glob", arguments: { patterns: [name] } },
+      { id: "again", name: "glob", arguments: { patterns: ["*.page", "!*.page", "*.page"] } },
+      { id: "exclude", name: "glob", arguments: { patterns: ["**/*.page", "!.opencorvus/.r/**"] } },
+      { id: "prefix", name: "glob", arguments: { patterns: ["*.page", ".opencorvus/.rules/*.page"] } },
+      { id: "specific", name: "glob", arguments: { pattern: ".opencorvus-worktrees/*.page" } },
+    ])
+    const current = [expected, plain].join("\n")
+    expect(pages.map(page => page.output)).toEqual([expected, expected, current, current, current, other])
+    expect(pages.map(page => page.metadata?.count)).toEqual([1, 1, 2, 2, 2, 1])
+  }, 120_000)
+
   test("keeps repository ignore boundaries when include is broad", async () => {
     await using project = await memoryProject()
     await Instance.provide({

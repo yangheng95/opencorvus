@@ -52,9 +52,8 @@ export const GlobTool = Tool.define("glob", {
     if (!hasSingle && !hasBatch) {
       throw new Error("Either `pattern` (non-empty string) or `patterns` (non-empty array of glob strings) is required.")
     }
-    const activePatterns = hasBatch
-      ? [...new Set(params.patterns!.map((item) => item.trim()).filter(Boolean))]
-      : [params.pattern!]
+    // Re-inclusions are order-sensitive, and spaces can be part of a name.
+    const activePatterns = hasBatch ? params.patterns!.filter(item => item.trim()) : [params.pattern!]
     if (activePatterns.length === 0) {
       throw new Error("At least one non-empty glob pattern is required.")
     }

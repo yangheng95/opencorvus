@@ -74,6 +74,11 @@ export namespace FileIgnore {
     ".gradle",
   ])
 
+  const RUNTIME_DIRS = [".opencorvus/.r", ".opencorvus-worktrees"]
+  const RUNTIME_META = ".opencorvus-meta.json"
+  const RUNTIME_GLOBS = [...RUNTIME_DIRS.map(dir => `**/${dir}/**`), `**/${RUNTIME_META}`]
+  export const INTERNAL_RUNTIME_RIPGREP_GLOBS = RUNTIME_GLOBS.map(glob => `!${glob}`)
+
   const FILES = [
     "**/*.swp",
     "**/*.swo",
@@ -94,49 +99,17 @@ export namespace FileIgnore {
     "**/coverage/**",
     "**/.nyc_output/**",
 
-    // OpenCorvus internal runtime state (excluded from ambient search unless explicitly targeted)
-    "**/.opencorvus/.r/**",
-    "**/.opencorvus-worktrees/**",
-    "**/.opencorvus-meta.json",
+    ...RUNTIME_GLOBS,
   ]
 
-  export const INTERNAL_RUNTIME_RIPGREP_GLOBS = [
-    "!**/.opencorvus/.r/**",
-    "!**/.opencorvus-worktrees/**",
-    "!**/.opencorvus-meta.json",
-  ] as const
+  function targetsRuntime(value: string) {
+    const normalized = "/" + value.replaceAll("\\", "/")
+    return normalized.endsWith("/" + RUNTIME_META) || RUNTIME_DIRS.some(dir => (normalized + "/").includes("/" + dir + "/"))
+  }
 
-  /**
-   * Returns true when ambient file/content searches should hide OpenCorvus's
-   * internal runtime directories. Explicitly targeting a path or glob inside
-   * `.opencorvus/.r`, `.opencorvus-worktrees`, or `.opencorvus-meta.json`
-   * opts out so task-directed inspection keeps working.
-   */
-  export function shouldExcludeInternalRuntimePaths(
-    searchRoot: string,
-    patterns?: readonly string[],
-  ): boolean {
-    const normalizedRoot = searchRoot.replace(/\\/g, "/")
-    if (
-      /(^|\/)\.opencorvus\/\.r(\/|$)/.test(normalizedRoot) ||
-      /(^|\/)\.opencorvus-worktrees(\/|$)/.test(normalizedRoot) ||
-      /(^|\/)\.opencorvus-meta\.json$/.test(normalizedRoot)
-    ) {
-      return false
-    }
-    if (patterns) {
-      for (const raw of patterns) {
-        const normalized = raw.replace(/\\/g, "/")
-        if (
-          normalized.includes(".opencorvus/.r") ||
-          normalized.includes(".opencorvus-worktrees") ||
-          normalized.includes(".opencorvus-meta.json")
-        ) {
-          return false
-        }
-      }
-    }
-    return true
+  /** Only a search root or a positive pattern can explicitly request runtime files. */
+  export function shouldExcludeInternalRuntimePaths(searchRoot: string, patterns?: readonly string[]): boolean {
+    return !targetsRuntime(searchRoot) && !patterns?.some(raw => !raw.startsWith("!") && targetsRuntime(raw))
   }
 
   export const PATTERNS = [...FILES, ...FOLDERS]
