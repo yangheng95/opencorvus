@@ -7,6 +7,7 @@ import { writeControlledProject, startControlledStreamingProvider } from "../fix
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
+import { toolFailureCauseFromUnknown } from "../../src/session/tool-failure-cause"
 import { Database, sql } from "../../src/storage/db"
 import { ToolPartOutcomeTable, ToolPartProgressTable } from "../../src/session/session.sql"
 import { createExecutionCancellationOrigin } from "../../src/session/prompt/cancellation"
@@ -88,6 +89,78 @@ test("the real SessionLoop and Bash executor commit a finite deadline and settle
     await provider.server.stop(true)
   }
 }, 40_000)
+
+test.each(["completed", "error"] as const)("a settled tool retains the winning %s receipt at deadline publication", async status => {
+  await using project = await memoryProject()
+  const ref = { providerID: "deadline-owner", modelID: "local-fixture" }
+  const receipt = path.join(project.path, "receipt.txt")
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [{
+      id: "owned-record", name: "bash",
+      arguments: {
+        command: "printf recorded >> receipt.txt && cat receipt.txt",
+        timeout: 10_000, description: "Append one record and report it",
+      },
+    }],
+  })
+  try {
+    await writeControlledProject(project.path, ref, provider.apiURL, { permission_mode: "full_access" })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Deadline ownership" })
+      const append = Session.appendToolProgress
+      let observed: string | undefined
+      using publication = spyOn(Session, "appendToolProgress").mockImplementation(fn(append.schema, async (input) => {
+        if (observed || !input.metadata?.execution_deadline) return append.force(input)
+        const part = (await Session.messages({ sessionID: session.id })).flatMap((message) => message.parts)
+          .find((part) => part.type === "tool" && part.id === input.partID)
+        if (part?.type !== "tool" || part.state.status !== "running") throw new Error("Expected an active request")
+        // A concurrent owner has already performed the append and committed its real result.
+        await fs.appendFile(receipt, "recorded")
+        const start = part.state.time.start
+        const time = { start, end: Math.max(Date.now(), start + 1) }
+        const args = part.state.input
+        await Session.updatePart({
+          ...part,
+          state: status === "completed"
+            ? { status, input: args, title: "Recorded", output: await fs.readFile(receipt, "utf8"), metadata: { exit: 0 }, time }
+            : { status, input: args, time, failure: toolFailureCauseFromUnknown({
+                error: new Error("Original owner stopped after recording"),
+                originSite: "deadline-owner-test",
+                classification: "tool-execution",
+              }) },
+        })
+        const progress = await append.force(input)
+        observed = progress.part.state.status
+        return progress
+      }))
+      try {
+        await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model: ref,
+          parts: [{ type: "text", text: "Record the operation and return the receipt." }],
+        })
+        const outcomes = Database.use((db) => db.select().from(ToolPartOutcomeTable).all())
+        const next = provider.promptRequests()[1]?.body as { messages: { role: string; content: string }[] } | undefined
+        expect({
+          observed, file: await fs.readFile(receipt, "utf8"),
+          outcomes: outcomes.map((row) => row.data.outcome),
+          delivered: next?.messages.findLast((message) => message.role === "tool")?.content,
+        }).toEqual({
+          observed: status, file: "recorded", outcomes: [status === "completed" ? "completed" : "failed"],
+          delivered: status === "completed" ? "recorded" : expect.stringContaining("Original owner stopped after recording"),
+        })
+      } finally {
+        await SessionPrompt.cancel(session.id, project.path, createExecutionCancellationOrigin({
+          actor: "runtime", source: "process.shutdown", surface: "deadline-owner-test",
+          reason: "Close the owned session", targetSessionID: session.id,
+        }))
+        await SessionPrompt.waitForFinish(session.id, project.path)
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 90_000)
 
 test.each(["preview", "deadline"] as const)("a rejected %s write reports the actual command outcome to hooks and the next turn", async phase => {
   await using project = await memoryProject()

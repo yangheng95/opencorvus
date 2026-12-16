@@ -700,7 +700,10 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     let execution: ToolExecutionDeadline | undefined
     const metadataSink = new ToolLiveMetadataSink<Parameters<Tool.Context["metadata"]>[0]>(async (value) => {
       const match = input.processor.partFromToolCall(options.toolCallId)
-      if (!match || match.state.status !== "running") return
+      if (!match || match.id !== invocation.toolPartID || match.state.status !== "running") {
+        if (execution) throw new Error("Execution deadline lost its running Tool Part")
+        return
+      }
       const progress = await Session.appendToolProgress({
         sessionID: input.session.id,
         messageID: match.messageID,
@@ -714,6 +717,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           },
         } : value.metadata,
       })
+      // An identical running snapshot also returns persisted=false. Only the
+      // projected request can distinguish it from a competing terminal outcome.
+      if (execution && progress.part.state.status !== "running") {
+        throw new Error(`Tool Part ${match.id} already settled as ${progress.part.state.status}`)
+      }
       if (progress.persisted) SessionStatus.observeActivity(input.session.id)
     })
     const ctx: Tool.Context = {
@@ -725,7 +733,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         ...toolExecutionExtra({ messageExtra: input.extra, model: input.model }),
         toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline) => {
           const match = input.processor.partFromToolCall(options.toolCallId)
-          if (!match || match.state.status !== "running")
+          if (!match || match.id !== invocation.toolPartID || match.state.status !== "running")
             throw new Error("Execution deadline requires a running Tool Part")
           input.processor.holdToolExecutionDeadline(options.toolCallId, deadline)
           execution = deadline

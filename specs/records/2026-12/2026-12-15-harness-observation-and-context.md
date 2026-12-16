@@ -1102,3 +1102,15 @@
 - 初次运行 G3f1hJ 四个能力用例通过，另一文件中新增 await 的回调缺 async 已修正，四项原子读写和本地停用连接的源层验收通过。类型核对发现同一能力文件旧测试服务有一个从未消费的 model 字段，强转为未引入的 Provider.Model。全文件仅两个私有调用点，均只使用服务端口与收到的请求，项目配置才定义实际请求模型。删除该对象和返回字段，复核两项本地流式执行及所有新旧能力用例。
 
 - 最终 bun run test 定向 conversation/capability-and-live-skills 6 项 54 断言，含两项真实流式请求及持久工具结果；config-read-write-ownership 中全局与项目原子访问、停用本地连接的原始配置及迁移 4 项 8 断言。10 项 62 断言通过。8 文件类型、路由、文档、架构索引和范围差异通过。生产净减 8 行。复审确认配置承诺与当前技能、连接观测区分，未在写锁下等待新连接状态。下一轮核实工具已有终态时，执行期限写入返回的持久事实与执行行为。
+
+## 第九十四轮 Recall 与工具执行期限的持久化归属（2026-12-16）
+
+- 接续 9a8ab43c2 与此前第 83、84 轮。复读 02-data、03-control、04-extensions、task-control-plane 的请求、进度、不可变终态、工具批次和执行期限以及实际 SessionLoop 与恢复验收。全仓查 ToolLiveMetadataSink、appendToolProgressBundle、appendToolProgressWithCommit、partFromToolCall、holdToolExecutionDeadline、observeToolExecutionDeadline、ToolPartOutcomeTable、recoverCompletedToolResult、persistToolCallError、failRecoveredToolPart、执行包装、权限续行、意外退出与直接命令恢复。内存 activeToolParts 可能仍在运行，事务返回的进度已携带终态。persisted 为 false 同时表示相同运行中进度和已结束的请求；只观察这一位或者只看进程内状态都不足以判定是否可以继续。
+- 主循环、任务根、使命、工作角色和恢复执行共用工具包装。Bash、运行脚本、委派与进程等待在实际执行前登记期限，独立 Session shell 另有持有者和启动回执。普通输出、编排器与连接元数据写入属于进度，不能改写完成结果。并行调用必须依各自的会话、消息和请求部件身份，释放、失败、重试、重开与跨项目不共享内存。控制器已保留单个终态与不可变错误，但只靠末端不可变检查可能晚于真实效果。共享收尾还涉及权限回执、意外中断、成功和失败写入。单独核对首项拒绝值为 undefined 时诊断队列的错误状态，按运行证据分轮处理。
+- 在隔离 SQLite（嵌入式关系数据库）和本地流式模型请求上控制先后顺序。期限登记前用实际 Session 写入同一请求的终态，检查文件执行凭据、持久请求与结果、下一次模型输入。先复现，再以事务返回的真实部件为依据，保留相同运行中进度和正常诊断处理。不得合成消息、伪造结果给模型或将冲突扩大为忽略不同输入。若回归暴露额外覆盖问题，跟进其共享根因。无数据格式、配置或界面变更。
+
+- c2roWt 证实追加进度事务已返回 completed，数据库仅一条完成结果，真实命令仍再次追加导致文件为 recordedrecorded，随后结果冲突打断下一次请求。检查处理器发现正常失败与许可续行失败都优先取内存中的运行部件。执行期限必须确认事务中的相同请求仍在运行，失败收尾若遇同一部件已提交的终态应释放旧运行记录并沿正式结果继续，不改写终态。仅在收尾验证对应持久请求，保留未提交的输入草稿和不同身份的冲突。
+
+- 修复后原竞争、进度预览与登记失败三项通过。补测已有失败终态，验证已写操作的执行次数和首个错误原文。处理器同一结算函数中 alreadyCommitted 的两个分支原样返回同一个 control，锁内布尔值无其他消费者。删去重复返回与布尔传递，保留原有自提交身份比较、附件、记录跟踪和控制信号。
+
+- 成功和失败两个持久终态均保留单份记录，命令效果恰好一次，模型分别获得原输出及首个错误。三文件类型、文档、架构索引和差异检查通过。packages/opencorvus 的 bun run test 定向 session/session-loop-tool-deadline 5 项、session/processor-producer-boundary 4 项、session/permission-message-recovery 4 项、tool-failure-progress 2 项、tool-execution-deadline 3 项，共 18 项 68 断言，含跨进程与存活原持有者、串并行、流中断重试、时钟回拨、归档与分叉。结论限于登记事务已见终态，不赋予已开始操作跨进程撤销能力。9a8ab43c2 本地推送遇连接中断，重拉并合并后证实远端 52157204d 已含第 92、93 轮。

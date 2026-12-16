@@ -762,6 +762,17 @@ export namespace SessionProcessor {
       MessageStore.toolPartByCall({ sessionID: input.sessionID, messageID: input.assistantMessage.id, callID })
     const priorToolPart = (callID: string) => activeToolParts.get(callID) ?? persistedToolPart(callID)
 
+    // A concurrent owner may have finalized this exact request while execution
+    // was being admitted. Drafts still live only in the current processor.
+    const openPartForFailure = (callID: string) => {
+      const active = activeToolParts.get(callID)
+      if (active?.state.status === "pending") return active
+      const stored = persistedToolPart(callID)
+      if (active && stored?.id !== active.id) throw new Error(`Tool request changed for call ${callID}`)
+      if (stored?.state.status === "running") return stored
+      activeToolParts.delete(callID)
+    }
+
     const preserveSelfCommittedToolPart = (
       part: Message.ToolPart | undefined,
       toolName: string,
@@ -960,7 +971,7 @@ export namespace SessionProcessor {
       const sourcePayloads = Array.isArray(value.output.sources)
         ? value.output.sources.map((source) => Message.SourcePayload.parse(source))
         : []
-      const alreadyCommitted = await withToolPartLock(value.toolCallId, async () => {
+      await withToolPartLock(value.toolCallId, async () => {
         const persisted = persistedToolPart(value.toolCallId)
         const persistedSelfCommitted =
           persisted?.state.status === "completed" &&
@@ -968,7 +979,7 @@ export namespace SessionProcessor {
         const match = persistedSelfCommitted ? persisted : (activeToolParts.get(value.toolCallId) ?? persisted)
         if (match && confirmSelfCommittedCompletion(match, value, toolDef)) {
           activeToolParts.delete(value.toolCallId)
-          return true
+          return
         }
         if (!match || (match.state.status !== "running" && match.state.status !== "pending")) {
           throw new Error(`Open ToolPart not found for Tool call ${value.toolCallId}`)
@@ -989,10 +1000,8 @@ export namespace SessionProcessor {
         })
         activeToolParts.delete(value.toolCallId)
         for (const part of completed.parts) onPartCreated(part.id)
-        return false
       })
       mcpAppCalls.delete(value.toolCallId)
-      if (alreadyCommitted) return control
       return control
     }
 
@@ -1159,9 +1168,8 @@ export namespace SessionProcessor {
       },
       async failRecoveredToolPart(toolCallID: string, failure: ToolFailureCause) {
         await withToolPartLock(toolCallID, async () => {
-          const match = priorToolPart(toolCallID)
-          if (!match || (match.state.status !== "running" && match.state.status !== "pending")) return
-          await failToolPart(match, failure)
+          const match = openPartForFailure(toolCallID)
+          if (match) await failToolPart(match, failure)
         })
       },
       async process(
@@ -1507,8 +1515,8 @@ export namespace SessionProcessor {
             }): Promise<boolean> => {
               let accepted = false
               await withToolPartLock(errorInput.toolCallId, async () => {
-                const match = priorToolPart(errorInput.toolCallId)
-                if (match && (match.state.status === "running" || match.state.status === "pending")) {
+                const match = openPartForFailure(errorInput.toolCallId)
+                if (match) {
                   const resolvedInput =
                     errorInput.input === undefined ? match.state.input : cloneToolInputForPersistence(errorInput.input)
                   const kind =
