@@ -1,14 +1,12 @@
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
-import { persistedExecutionIdentity } from "@/agent/persisted-execution-identity"
+import { executionIdentityForSession, readExecutionSession } from "@/agent/persisted-execution-identity"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { sessionParentID, sessionRole } from "@/engine/task-session-lineage"
 import {
   type MissionCallerReceiptParticipantEvidence,
   resolveMissionCallerReceiptParticipant,
 } from "@/mission/caller-participant"
-import { SessionTable, type SessionKind } from "@/session/session.sql"
-import { Database, eq } from "@/storage/db"
+import type { SessionKind } from "@/session/session.sql"
 
 // ── Overlay rendering metadata ──
 //
@@ -53,6 +51,7 @@ export function overlayMeta(
   channel: OverlayChannel
   agentID: string
   sessionAgentID: string
+  parentSessionID?: string
   participantEvidence?: MissionCallerReceiptParticipantEvidence
 } {
   // No "assistant" fallback (rule: 一个萝卜一个坑). Every message MUST carry
@@ -74,7 +73,8 @@ export function overlayMeta(
   const declaredAgentID = typeof info.agent === "string" ? info.agent.trim() : ""
   if (!declaredAgentID) throw new Error(`overlayMeta: message on session ${sessionID} has no info.agent`)
 
-  const kind = sessionRole(sessionID)
+  const sessionRow = readExecutionSession(sessionID)
+  const kind = sessionRow?.kind
   if (!kind) {
     throw new Error(
       `overlayMeta: session ${sessionID} has no kind in the DB. Every session ` +
@@ -82,7 +82,7 @@ export function overlayMeta(
         `means a code path bypassed createNext or the row was inserted directly.`,
     )
   }
-  const parentID = sessionParentID(sessionID)
+  const { parentID } = sessionRow
   const isRoot = (!!rootSessionID && sessionID === rootSessionID) || (!rootSessionID && kind === "root" && !parentID)
 
   if (isRoot) {
@@ -97,6 +97,7 @@ export function overlayMeta(
       channel: "main",
       agentID: declaredAgentID,
       sessionAgentID: declaredAgentID,
+      ...(parentID ? { parentSessionID: parentID } : {}),
     }
   }
 
@@ -122,10 +123,6 @@ export function overlayMeta(
     agentID: declaredAgentID,
   })
   const externalParticipant = helperParticipant || participantEvidence !== undefined
-  const sessionRow = Database.use((db) =>
-    db.select({ metadata: SessionTable.metadata }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
-  )
-  if (!sessionRow) throw new Error(`overlayMeta: session ${sessionID} disappeared while resolving its owner`)
   const sessionAgentID =
     role === "user"
       ? persistedSessionAgentID({
@@ -138,7 +135,7 @@ export function overlayMeta(
             inputMessageID: occurrenceInputMessageID,
           })?.payload.identity,
         })
-      : persistedExecutionIdentity({ sessionID, inputMessageID: occurrenceInputMessageID }).agentID
+      : executionIdentityForSession(sessionRow, occurrenceInputMessageID).agentID
   const agentID = externalParticipant ? declaredAgentID : sessionAgentID
   if (declaredAgentID !== agentID) {
     throw new Error(
@@ -155,6 +152,7 @@ export function overlayMeta(
     channel: kind,
     agentID,
     sessionAgentID,
+    ...(parentID ? { parentSessionID: parentID } : {}),
     ...(participantEvidence ? { participantEvidence } : {}),
   }
 }

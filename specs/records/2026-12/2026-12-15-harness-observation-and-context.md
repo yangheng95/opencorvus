@@ -1235,3 +1235,16 @@
 - 回滚重试和第 100 轮跨项目原例 2 项 7 断言通过，重开后角色、父与任务均正确。复审消息桥发现消息移动、已移动消息的过期事件归属和实时桥接均已读取相同祖先，再通过标识查任务会重复遍历。复用刚取得的真实 sessionLineageIdentity；保持已有任务与目录校验、错误、消息和事件结构。检索全部调用，持续目标另需多条任务与使命元数据，不合并成单任务。
 
 - 第 102 轮最终回滚重试与项目树 2 项 7 断言，compaction-task-authority 三次工作者检查点 1 项 15 断言，orchestrator-mission-root-message-read 的使命唤醒与后继运行时消息移动重放 2 项 19 断言，task-event-projection-contract 的部件、复用轮次及聚合生命周期 3 项 15 断言。共 8 项 56 断言，三个文件类型、架构索引、控制租约与差异通过。生产净减 20 行。文档检查受另一项尚未提交的 global.ts 三条 providers/discovery 路由与生成文档不一致影响，保留其工作，后续重跑。确认上游 98a076a68 已含第 99 至 101 轮。复审发现历史会话与实时消息重复读取身份且父会话交付方式不同，下一轮实测。
+
+## 第 103 轮　子会话历史与实时消息身份
+
+### Recall
+
+- 承接总 Recall 及第 102 轮 3f9cd70f5。已读 task-control-plane、02-data、12 月 11 日会话装载记录、protocol/message-identity、session-mirror、orchestrator/protocol/message-bridge、agent/persisted-execution-identity、conversation/transport 与 view、server/routes/session 和 mission、session/execution-actor-identity、server/session-conversation-history。全仓核对 overlayMeta、enrichStandaloneSessionTranscript、enrichMessageEventProperties、persistedExecutionIdentity、projectPersistedSessionMessage、parentSessionID 和调用。无委托。
+- 现象待证。实时事件和单消息投影会带父会话，独立会话及使命的尾页和历史页自己重组消息属性，遗漏父会话。显示层可以从会话台账补全部分关系，消息自身交付仍可能不同。第 102 轮已消除跨事务缓存，暴露了同一消息的角色、父、元数据及助手归属分别查相同会话多次。不能用进程缓存解决。
+- 先通过真实后端路由读取父会话中的子输入，比较尾页、历史页和单消息身份。若证实，角色和父标识及所需元数据取自同一会话行，由既有身份解析结果携带父标识。保留输入消息的执行者、助手与辅助参与者、使命收件人、根收件箱、删除快照、已移交输入、生命周期、权限和描述符校验。历史批量读取沿用已装配的部件及顺序，不引入单条回读的每部件三次查询。核对详细消息、父子、重连及不同项目。仅后端投影，不改数据库、工具、页面或模型请求。
+- 第 102 轮首次拉取连接失败后已重试并合并，确认第 101 轮上游。另一项服务商发现改动尚未同步接口文档和清单，原推送检查已在八项类型全部通过后明确报出六个接口差异。保留未提交的并行工作并重跑实际检查。根仓库与 packages/opencorvus 当前 Git 顶层不同，根索引确认本轮五文件原本已跟踪且无差异，范围提交只在根仓库执行。
+
+- wdtx8K 真实 Server.App 对父会话打开 /conversation?tail_limit=1，再用服务返回的游标取上一页。两条原始消息的详情投影都返回 ses_-zUM1zv5FzzDPmwSpqvj，重开后两页均只剩子标识与角色，父字段丢失。合并 overlayMeta 的父与参与者输出，历史与事件显式共用。会话错误、独立会话事件的角色和顺序也重复取同一行，沿用同一会话主键读取字段，保留交互事件传入的独立顺序和根会话身份。
+
+- 修复后会话分页 4 项 31 断言、输入身份及助手 7 项 20 断言、权限冷读与连接切换 4 项 23 断言、session-event-connection-snapshot 中历史错误、两个输入、普通与使命子会话及跨项目流 5 项 26 断言。合计 20 项 100 断言。冷启动两页的消息身份均与单消息投影一致。五文件类型与架构索引通过，生产净减 24 行。复跑接口和文档检查仍只报告并行任务的两组发现路由，未修改其源码或生成物。复查同一响应时发现会话级错误可能被复制给每条输入，下一轮核对。

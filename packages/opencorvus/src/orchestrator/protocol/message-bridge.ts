@@ -24,7 +24,6 @@ import {
   taskIDForSession,
   taskSession,
   sessionRole,
-  sessionParentID,
   sessionLineageIdentity,
 } from "@/engine/task-session-lineage"
 import {
@@ -34,6 +33,7 @@ import {
   requireTimelineEntityOrderKey,
 } from "@/timeline/order"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
+import { readExecutionSession } from "@/agent/persisted-execution-identity"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { Project } from "@/project/project"
@@ -362,8 +362,7 @@ export function enrichMessageEventProperties(
     rootSessionID = persistedRootSessionID
   }
   const meta = overlayMeta(sessionID, rootSessionID, info)
-  const parentSessionID = sessionParentID(sessionID)
-  const enriched = { ...properties }
+  const enriched: Record<string, unknown> = { ...properties, ...meta }
 
   if (type === Message.Event.PartUpdated.type) {
     const { messageOrderKey, partOrderKey } = partOrderKeysForEvent(properties)
@@ -372,13 +371,8 @@ export function enrichMessageEventProperties(
   } else if (enriched.info && typeof enriched.info === "object") {
     const infoWithMeta = {
       ...(enriched.info as any),
-      resolvedRole: meta.resolvedRole,
-      channel: meta.channel,
-      agentID: meta.agentID,
-      sessionAgentID: meta.sessionAgentID,
-      ...(meta.participantEvidence ? { participantEvidence: meta.participantEvidence } : {}),
+      ...meta,
       originSource: info.originSource,
-      ...(parentSessionID ? { parentSessionID } : {}),
     }
     if (typeof infoWithMeta.orderKey !== "string" || infoWithMeta.orderKey.length === 0) {
       throw new Error(`bridge: message ${String((infoWithMeta as any).id || "<unknown>")} missing info.orderKey`)
@@ -391,16 +385,10 @@ export function enrichMessageEventProperties(
   } else {
     enriched.orderKey = info.orderKey
   }
-  enriched.resolvedRole = meta.resolvedRole
-  enriched.channel = meta.channel
-  enriched.agentID = meta.agentID
-  enriched.sessionAgentID = meta.sessionAgentID
-  if (meta.participantEvidence) enriched.participantEvidence = meta.participantEvidence
   enriched.role = info.role
   enriched.author = info.author
   enriched.originSource = info.originSource
   if (info.parentID) enriched.parentMessageID = info.parentID
-  if (parentSessionID) enriched.parentSessionID = parentSessionID
   return enriched
 }
 
@@ -505,17 +493,14 @@ function enrichSessionErrorProperties(
   sessionID: string,
   input: { orderKey: string },
 ): Record<string, unknown> {
-  const kind = sessionRole(sessionID)
+  const row = readExecutionSession(sessionID)
+  const kind = row?.kind
   if (!kind) {
     throw new Error(
       `bridge: session error for session ${sessionID} has no kind in the database. ` +
         `Every session error must target a persisted Session row.`,
     )
   }
-  const row = Database.use((db) =>
-    db.select({ metadata: SessionTable.metadata }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
-  )
-  if (!row) throw new Error(`bridge: session error for session ${sessionID} has no persisted Session row`)
   const projectedIdentity = RuntimeTemplateRegistry.isWorkerSessionKind(kind)
     ? WorkerTurnDescriptor.latestForSession(sessionID)?.payload.identity
     : undefined
@@ -529,7 +514,7 @@ function enrichSessionErrorProperties(
   if (provided && provided !== input.orderKey) {
     throw new Error(`bridge: session error for session ${sessionID} orderKey drift between input and session row`)
   }
-  const parentSessionID = sessionParentID(sessionID)
+  const parentSessionID = row.parentID
   return {
     ...properties,
     orderKey: input.orderKey,

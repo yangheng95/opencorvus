@@ -6,6 +6,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
+import { projectPersistedSessionMessage } from "../../src/orchestrator/protocol/message-bridge"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -14,6 +15,67 @@ afterEach(async () => {
 })
 
 describe("session conversation history", () => {
+  test("child messages retain their parent and actor on cold tail and history pages", async () => {
+    await using project = await memoryProject("child-history-parent")
+    const saved = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const root = await Session.create({ kind: "assistant", title: "Parent conversation" })
+        const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Delegated conversation" })
+        const ids: string[] = []
+        for (const text of ["First child input", "Second child input"]) {
+          const info = await Session.updateMessage({
+            id: Identifier.ascending("message"),
+            sessionID: child.id,
+            role: "user",
+            author: "user",
+            agent: "work",
+            time: { created: Date.now() },
+            model: { providerID: "historical", modelID: "historical" },
+          })
+          const part = await Session.updatePart({
+            id: Identifier.ascending("part"),
+            sessionID: child.id,
+            messageID: info.id,
+            type: "text",
+            text,
+          })
+          expect(projectPersistedSessionMessage({ info, parts: [part] }).info).toMatchObject({
+            parentSessionID: root.id,
+            agentID: "work",
+            sessionAgentID: "work",
+          })
+          ids.push(info.id)
+        }
+        return { rootID: root.id, childID: child.id, ids }
+      },
+    })
+    await Instance.disposeAll()
+    const headers = { "x-opencorvus-directory": project.path }
+    const url = `/session/${saved.rootID}/conversation`
+    const tail = await Server.App().request(`${url}?tail_limit=1`, { headers })
+    expect(tail.status).toBe(200)
+    const { transcript, history } = await tail.json()
+    const before = new URLSearchParams({
+      before: String(history.oldestTimestamp),
+      before_order_key: history.oldestOrderKey,
+      before_id: history.oldestMessageID,
+      limit: "1",
+    })
+    const previous = await Server.App().request(`${url}/history?${before}`, { headers })
+    expect(previous.status).toBe(200)
+    const page = await previous.json()
+    expect([...page.transcript, ...transcript].map((entry) => entry.info)).toMatchObject(
+      saved.ids.map((id) => ({
+        id,
+        sessionID: saved.childID,
+        parentSessionID: saved.rootID,
+        agentID: "work",
+        sessionAgentID: "work",
+      })),
+    )
+  }, 60_000)
+
   test.each(["assistant", "mission"] as const)(
     "cold %s history advances a bounded real control-only identity window",
     async (kind) => {

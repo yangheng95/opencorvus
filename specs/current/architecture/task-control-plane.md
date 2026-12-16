@@ -158,6 +158,8 @@ Execution actor identity is resolved from the exact durable user Message named b
 
 Persisted history resolves that execution identity once for each parent Message. Its Parts must name the same Message and Session, and retain the shared durable Part/Tool-request ownership and timeline-order checks. History does not recompute discarded actor metadata per Part; live events still expose and validate their complete actor metadata. Descriptor schema and immutable hash validation remain part of the parent identity resolution.
 
+The standalone conversation tail, earlier pages, individual Message projection and live events use the same actor and parent Session metadata. Each child Message identifies its direct parent Session through `parentSessionID`. The Message's own `parentID` continues to identify its input Message. Role, parent and Session metadata for a Message come from one Session read.
+
 Session-local delegates classify the returned canonical assistant Message before
 publishing a terminal fact. They use the same hard-error conversion as Task
 workers and Orchestrator, preserve the original error as its cause, handle

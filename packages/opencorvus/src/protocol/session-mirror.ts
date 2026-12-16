@@ -7,8 +7,8 @@ import { Message, Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { isStandaloneInteractionSession, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { originSourceFromMessageExtra, overlayMeta } from "./message-identity"
-import { Database, eq } from "@/storage/db"
-import { SessionTable } from "@/session/session.sql"
+import { Database } from "@/storage/db"
+import { readExecutionSession } from "@/agent/persisted-execution-identity"
 import {
   compareTimelineOrderKeys,
   timelineInteractionResponseOrderKey,
@@ -83,16 +83,9 @@ function sessionBusEventSessionID(event: SessionBusEvent): string | undefined {
   return undefined
 }
 
-function sessionEventMeta(sessionID: string): { channel: string; resolvedRole: string; agentID: string } {
-  const row = Database.use((db) =>
-    db
-      .select({ kind: SessionTable.kind, metadata: SessionTable.metadata })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, sessionID))
-      .get(),
-  )
-  const kind = row?.kind
-  if (!kind) throw new Error(`session-mirror: session ${sessionID} has no kind for overlay enrichment`)
+function sessionEventMeta(row: NonNullable<ReturnType<typeof readExecutionSession>>) {
+  const sessionID = row.id
+  const kind = row.kind
   if (kind === "root") return { channel: "main", resolvedRole: "user", agentID: "user" }
   const agentID = persistedSessionAgentID({
     sessionID,
@@ -101,22 +94,6 @@ function sessionEventMeta(sessionID: string): { channel: string; resolvedRole: s
     projectedIdentity: WorkerTurnDescriptor.latestForSession(sessionID)?.payload.identity,
   })
   return { channel: kind, resolvedRole: agentID, agentID }
-}
-
-function sessionOrderKey(sessionID: string): string {
-  const row = Database.use((db) =>
-    db
-      .select({ timeCreated: SessionTable.time_created })
-      .from(SessionTable)
-      .where(eq(SessionTable.id, sessionID))
-      .get(),
-  )
-  if (!row) throw new Error(`session-mirror: session ${sessionID} missing persisted row for overlay enrichment`)
-  return timelineOrderKey({
-    domain: "session",
-    time: row.timeCreated,
-    id: sessionID,
-  })
 }
 
 function questionRequestID(props: Record<string, unknown>): string {
@@ -236,9 +213,14 @@ function stampPayloadWithMeta(
 function stampSessionEventPayload(
   sessionID: string,
   props: Record<string, unknown>,
-  orderKey = sessionOrderKey(sessionID),
+  orderKey?: string,
 ): Record<string, unknown> {
-  return stampPayloadWithMeta(props, { ...sessionEventMeta(sessionID), orderKey })
+  const session = readExecutionSession(sessionID)
+  if (!session) throw new Error(`session-mirror: session ${sessionID} missing persisted row for overlay enrichment`)
+  return stampPayloadWithMeta(props, {
+    ...sessionEventMeta(session),
+    orderKey: orderKey ?? timelineOrderKey({ domain: "session", time: session.timeCreated, id: sessionID }),
+  })
 }
 
 export function enrichStandaloneSessionTranscript(messages: Message.WithParts[]): Message.WithParts[] {
@@ -249,14 +231,10 @@ export function enrichStandaloneSessionTranscript(messages: Message.WithParts[])
       ...message,
       info: {
         ...message.info,
-        channel: meta.channel,
-        resolvedRole: meta.resolvedRole,
-        agentID: meta.agentID,
-        sessionAgentID: meta.sessionAgentID,
-        ...(meta.participantEvidence ? { participantEvidence: meta.participantEvidence } : {}),
+        ...meta,
         originSource: source,
         orderKey: timelineMessageOrderKey(message),
-      } as unknown as Message.Info,
+      },
       parts: message.parts,
     }
   })

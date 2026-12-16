@@ -3,16 +3,31 @@ import { MessageTable, SessionTable } from "@/session/session.sql"
 import { persistedSessionAgentID } from "./persisted-session-identity"
 import { WorkerTurnDescriptor } from "./worker-turn-descriptor"
 
-/** Resolve an occurrence from its own persisted input, never the latest turn. */
-export function persistedExecutionIdentity(input: { sessionID: string; inputMessageID: string }) {
-  const session = Database.use((db) =>
+export function readExecutionSession(sessionID: string) {
+  return Database.use((db) =>
     db
-      .select({ kind: SessionTable.kind, parentID: SessionTable.parent_id, metadata: SessionTable.metadata })
+      .select({
+        id: SessionTable.id,
+        kind: SessionTable.kind,
+        parentID: SessionTable.parent_id,
+        metadata: SessionTable.metadata,
+        timeCreated: SessionTable.time_created,
+      })
       .from(SessionTable)
-      .where(eq(SessionTable.id, input.sessionID))
+      .where(eq(SessionTable.id, sessionID))
       .get(),
   )
+}
+
+/** Resolve an occurrence from its own persisted input, never the latest turn. */
+export function persistedExecutionIdentity(input: { sessionID: string; inputMessageID: string }) {
+  const session = readExecutionSession(input.sessionID)
   if (!session) throw new Error(`Execution identity ${input.sessionID} requires a persisted Session`)
+  return executionIdentityForSession(session, input.inputMessageID)
+}
+
+export function executionIdentityForSession(session: NonNullable<ReturnType<typeof readExecutionSession>>, inputMessageID: string) {
+  const input = { sessionID: session.id, inputMessageID }
   const message = Database.use((db) =>
     db
       .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
