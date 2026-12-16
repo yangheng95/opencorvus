@@ -23,6 +23,7 @@ import { LLM } from "@/session/llm"
 import type { Message } from "@/session/message"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { SystemPrompt } from "@/session/system"
+import { withTimeout } from "@/util/await-with-timeout"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -428,7 +429,75 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     }
   }, 90_000)
 
-  test.each(["caller", "shutdown", "attached caller", "empty caller", "blank shutdown"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
+  test("a waiting submission cancels its own stream and the next caller receives a fresh reply", async () => {
+    await using project = await memoryDirectory()
+    const model = { providerID: "local-interrupt", modelID: "session-prompt-owner-model" }
+    const controls = { autoRelease: false }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Synchronous cancellation" })
+        const port = SessionHarnessDriver.open(sessionID)
+        const controller = new AbortController()
+        const messageID = Identifier.ascending("message")
+        const submitted = port.submit({
+          type: "user_turn", messageID, model, text: "Review the first version.", wait: true,
+        }, { signal: controller.signal })
+        const request = await waitFor(() => provider.promptRequests()[0], 30_000)
+        const reason = new Error("Stop the first review")
+        try {
+          controller.abort(reason)
+          await expect(withTimeout(submitted, 5_000, "cancel synchronous turn")).rejects.toBe(reason)
+          await request.responded
+        } finally {
+          controls.autoRelease = true
+          request.release()
+          await submitted.catch(() => undefined)
+        }
+        const reply = (await Session.messages({ sessionID })).at(-1)!.info
+        expect(reply).toMatchObject({
+          parentID: messageID, finish: "error", time: { completed: expect.any(Number) },
+          error: { name: "MessageAbortedError", data: { cancellation: {
+            surface: "harness-user-turn", source: "runtime.prompt_owner", targetSessionID: sessionID,
+            messageID, reason: reason.message,
+          } } },
+        })
+        const next = await port.submit({ type: "user_turn", model, text: "Review the revision." })
+        expect(next.detail?.reply).toMatchObject({ info: { role: "assistant", finish: "stop" } })
+        const latest = (await Session.messages({ sessionID })).at(-1)!
+        expect(latest.parts.find(part => part.type === "text")).toMatchObject({ text: "provider reply 2" })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("closing execution admission preserves explicit save-only turns", async () => {
+    await using project = await memoryDirectory()
+    const model = { providerID: "local-admission", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id } = await Session.create({ kind: "assistant", title: "Closing execution" })
+        const port = SessionHarnessDriver.open(id)
+        using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+        gate.closeAdmission(["session_wake_loop"])
+        for (const wait of [true, false]) {
+          await expect(port.submit({ type: "user_turn", model, text: "Start a review.", wait }))
+            .rejects.toMatchObject({ name: "RuntimeExecutionAdmissionClosedError", kind: "session_wake_loop" })
+        }
+        const saved = await port.submit({ type: "user_turn", model, text: "Record the note.", noReply: true })
+        const history = await Session.messages({ sessionID: id })
+        expect(history.map(m => [m.info.role, m.info.id])).toEqual([["user", saved.detail?.messageID]])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
+
+  test.each(["caller", "shutdown", "attached caller", "attached waiter", "empty caller", "blank shutdown"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
     await using project = await memoryDirectory()
     const model = { providerID: "local-r2-drain", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider()
@@ -453,15 +522,17 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
             const message = `Controlled ${source} cancellation`
             const caller = source === "caller" || source === "empty caller"
             const reason = source === "empty caller" ? new Error() : source === "blank shutdown" ? "  " : new Error(message)
-            if (source === "attached caller") {
+            if (source === "attached caller" || source === "attached waiter") {
               const attached = new AbortController()
               const secondID = Identifier.ascending("message")
-              const second = await port.submit({
-                type: "user_turn", text: "Continue after the first reply", messageID: secondID, model, wait: false,
+              const wait = source === "attached waiter"
+              const second = port.submit({
+                type: "user_turn", text: "Continue after the first reply", messageID: secondID, model, wait,
               }, { signal: attached.signal })
-              expect(second.detail?.messageID).toBe(secondID)
+              if (!wait) expect((await second).detail?.messageID).toBe(secondID)
               await waitFor(() => SessionPromptState.attachedReplyTargets(session.id).includes(secondID))
               attached.abort(reason)
+              if (wait) await expect(withTimeout(second, 5_000, "withdraw attached wait")).rejects.toBe(reason)
               const release = setInterval(() => {
                 for (const request of provider.promptRequests()) request.release()
               }, 20)

@@ -23,6 +23,7 @@ import {
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { awaitWithAbort } from "@/util/abort"
 import { Log } from "@/util/log"
 import { Database } from "@/storage/db"
 import { Session } from "."
@@ -106,6 +107,7 @@ export namespace SessionHarnessDriver {
             ) as SessionPrompt.PromptInput["parts"]
             const promptInput: SessionPrompt.PromptInput = {
               sessionID,
+              noReply: true,
               ...(op.messageID ? { messageID: op.messageID } : {}),
               author: op.author ?? "user",
               ...(op.agent ? { agent: op.agent } : {}),
@@ -118,7 +120,6 @@ export namespace SessionHarnessDriver {
               ...(op.byteMaterializationProjectID
                 ? { byteMaterializationProjectID: op.byteMaterializationProjectID }
                 : {}),
-              ...(op.noReply !== undefined ? { noReply: op.noReply } : {}),
               parts,
             }
             if (op.wait === false && op.noReply !== true) {
@@ -162,90 +163,72 @@ export namespace SessionHarnessDriver {
                   },
                 }
               }
-              const persisted = await SessionPrompt.prompt(
-                {
-                  ...promptInput,
-                  noReply: true,
-                },
-                options?.signal ? { signal: options.signal } : undefined,
-              )
-              const reservation = RuntimeExecutionSettlement.reserve(
-                "session_wake_loop",
-                `harness-user-turn:${sessionID}`,
-              )
-              const cancellationBridge = SessionPromptState.bindWakeCancellation({
-                reservation,
-                sessionID,
-                directory: session.directory,
-                messageID: persisted.info.id,
-                surface: "harness-user-turn",
-                signal: options?.signal,
-              })
+            }
+            const receipt = (message: Message.WithParts, pending = false): HarnessSubmissionReceipt => ({
+              submissionID, sessionID, opType: op.type, acceptedAt,
+              latestSeq: SessionEventLog.latestSeq(sessionID),
+              detail: {
+                messageID: message.info.id, role: message.info.role,
+                ...(pending ? { pending: true } : { reply: message }),
+              },
+            })
+            const reservation = op.noReply ? undefined : RuntimeExecutionSettlement.reserve(
+              "session_wake_loop", `harness-user-turn:${sessionID}`,
+            )
+            try {
+              const signal = reservation && options?.signal
+                ? AbortSignal.any([reservation.signal, options.signal])
+                : reservation?.signal ?? options?.signal
+              const persisted = await SessionPrompt.prompt(promptInput, { signal })
+              if (!reservation) return receipt(persisted)
 
-              const turnRun = SessionContext.provide(session, () =>
+              const messageID = persisted.info.id
+              const cancellation = SessionPromptState.bindWakeCancellation({
+                reservation, sessionID, messageID, directory: session.directory,
+                surface: "harness-user-turn", signal: options?.signal,
+              })
+              const run = SessionContext.provide(session, () =>
                 provideInitializedProjectExecution({
                   directory: session.directory,
                   signal: reservation.signal,
-                  fn: () =>
-                    SessionPrompt.withPromptOwnerCapture(
-                      sessionID,
-                      cancellationBridge.captureOwner,
-                      () =>
-                        SessionPrompt.loop({
-                          sessionID,
-                          reply_to_message_id: persisted.info.id,
-                          peer_wait_signal: reservation.signal,
-                        }),
-                      () => reservation.signal.throwIfAborted(),
-                    ),
-                }),
-              )
-                .catch((error) => {
-                  if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
-                    log.info("async harness user_turn cancelled", {
-                      sessionID,
-                      messageID: persisted.info.id,
-                    })
-                    return
-                  }
-                  log.warn("async harness user_turn failed", {
+                  fn: () => SessionPrompt.withPromptOwnerCapture(
                     sessionID,
-                    messageID: persisted.info.id,
-                    error: error instanceof Error ? error.message : String(error),
-                  })
-                })
-                .finally(cancellationBridge.finish)
-              SessionInboxRunner.trackTurn(sessionID, {
-                kind: "user_turn", directory: session.directory, reservation, done: turnRun,
-              })
-              return {
-                submissionID,
-                sessionID,
-                opType: op.type,
-                acceptedAt,
-                latestSeq: SessionEventLog.latestSeq(sessionID),
-                detail: {
-                  messageID: persisted.info.id,
-                  role: persisted.info.role,
-                  pending: true,
-                },
+                    cancellation.captureOwner,
+                    () => SessionPrompt.loop({
+                      sessionID, reply_to_message_id: messageID, peer_wait_signal: reservation.signal,
+                    }),
+                    () => reservation.signal.throwIfAborted(),
+                  ),
+                }),
+              ).finally(cancellation.finish)
+              if (op.wait !== false) {
+                // A caller attached behind a different input may withdraw its
+                // wait while the already accepted turn continues to completion.
+                reservation.settleWith(run)
+                try {
+                  return receipt(await awaitWithAbort(run, options?.signal))
+                } catch (error) {
+                  if (reservation.signal.aborted) await Promise.allSettled([run])
+                  throw error
+                }
               }
-            }
-            const reply = await SessionPrompt.prompt(
-              promptInput,
-              options?.signal ? { signal: options.signal } : undefined,
-            )
-            return {
-              submissionID,
-              sessionID,
-              opType: op.type,
-              acceptedAt,
-              latestSeq: SessionEventLog.latestSeq(sessionID),
-              detail: {
-                messageID: reply.info.id,
-                role: reply.info.role,
-                reply,
-              },
+
+              const done = run.catch(error => {
+                if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
+                  log.info("async harness user_turn cancelled", { sessionID, messageID })
+                  return
+                }
+                log.warn("async harness user_turn failed", {
+                  sessionID, messageID, error: error instanceof Error ? error.message : String(error),
+                })
+              })
+              SessionInboxRunner.trackTurn(sessionID, {
+                kind: "user_turn", directory: session.directory, reservation, done,
+              })
+              return receipt(persisted, true)
+            } finally {
+              // Release an unassigned reservation if admission failed.
+              reservation?.settle()
             }
           }
 
