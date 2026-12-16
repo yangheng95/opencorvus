@@ -17,6 +17,22 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script i
   ])
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("linked originals supply exact image names to scripts in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: "const selected = sources[region]" },
+  ], { directory, path: "review/index.html" }, undefined, [
+    { href: "./图/北/区域%20%231.png", path: "review/图/北/区域 #1.png", fragment: "" },
+    { href: "图/南/区域%20%231.png", path: "review/图/南/区域 #1.png", fragment: "" },
+    { href: "../map.svg?v=1#西", path: "map.svg", fragment: "#%E8%A5%BF" },
+    { href: "grid.json", path: "review/grid.json", fragment: "" },
+  ])
+  expect(images!.names.map((name, index) => ({ name, ...images!.resolve(index) }))).toEqual([
+    { name: "../map.svg?v=1#西", path: "map.svg", fragment: "#%E8%A5%BF" },
+    { name: "图/北/区域%20%231.png", path: "review/图/北/区域 #1.png", fragment: "" },
+    { name: "图/南/区域%20%231.png", path: "review/图/南/区域 #1.png", fragment: "" },
+  ])
+})
+
 test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("inline JSON image values share the script index in %s", async directory => {
   const images = await projectScriptImages([
     { sourceType: "json", source: '["incomplete.jpg",]' },

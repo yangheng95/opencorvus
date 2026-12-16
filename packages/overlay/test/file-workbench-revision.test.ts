@@ -4,6 +4,7 @@ import { __setHostTransportForTest } from "../src/services/host-transport-runtim
 import {
   closeFileEditor,
   createFileItem,
+  currentFileDocumentEntry,
   fileEditorDiskChangeRevision,
   fileEditorRevealRevision,
   fileWorkbenchRevision,
@@ -167,6 +168,39 @@ test("following document links preserves each previous document's reading positi
   expect(await returnToFileDocument()).toBe(true)
   expect(selectedFileTarget()).toMatchObject({ path: "manual/guide.md", documentPosition: guidePosition })
   expect(fileEditorRevealRevision()).toBe(reveal + 3)
+})
+
+test("an open project page follows its own return entry through nested file links", async () => {
+  const scope = { directory: "C:/Dispatch" }
+  await openFileEditor("index.html", scope)
+  const page = selectedFileTarget()!
+  expect(currentFileDocumentEntry(page)).toBe(page)
+  await openFileReference("notes.md", scope, undefined, { target: page })
+  const notes = selectedFileTarget()!
+  const origin = notes.previousDocument!
+  expect(currentFileDocumentEntry(page)).toBe(origin)
+  const position = { scrollTop: 18, linkOffset: 4, linkIndex: 0, linkPath: "grid.json", linkLabel: "Grid" }
+  await openFileReference("grid.json", scope, undefined, { target: notes, position })
+  expect(currentFileDocumentEntry(origin)).toBe(origin)
+  await returnToFileDocument()
+  expect(selectedFileTarget()?.documentPosition).toEqual(position)
+  await returnToFileDocument()
+  expect(selectedFileTarget()).toBe(origin)
+  expect(currentFileDocumentEntry(origin)).toBe(origin)
+})
+
+test("revisiting a page in a document cycle tracks the most recent visit on return", async () => {
+  const scope = { directory: "/project" }
+  await openFileEditor("index.html", scope)
+  await openFileReference("notes.md", scope, undefined, { target: selectedFileTarget()! })
+  await openFileReference("index.html", scope, undefined, { target: selectedFileTarget()! })
+  const revisit = selectedFileTarget()!
+  await openFileReference("source.py", scope, undefined, { target: revisit })
+  const back = selectedFileTarget()!.previousDocument!
+  expect(currentFileDocumentEntry(revisit)).toBe(back)
+  await returnToFileDocument()
+  expect(selectedFileTarget()).toBe(back)
+  expect(selectedFileTarget()?.previousDocument?.path).toBe("notes.md")
 })
 
 test("revealing a heading in the current file keeps the previous document's exact identity", async () => {

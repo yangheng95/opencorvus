@@ -414,6 +414,7 @@ code .file-link:focus-visible {
 }
 
 .file-editor-body {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   display: flex;
@@ -470,6 +471,8 @@ code .file-link:focus-visible {
 }
 
 .file-editor-html-preview {
+  --preview-width: 100%;
+  --preview-height: 100%;
   flex: 1 1 0;
   display: block;
   width: 100%;
@@ -478,6 +481,15 @@ code .file-link:focus-visible {
   border: 0;
   color-scheme: light;
   background: canvas;
+}
+
+.file-editor-html-preview[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: var(--preview-width);
+  height: var(--preview-height);
 }
 
 .file-editor-section-feedback {

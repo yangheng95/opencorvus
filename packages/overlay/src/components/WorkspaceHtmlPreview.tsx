@@ -18,9 +18,11 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 
 export function WorkspaceHtmlPreview(props: {
+  active: boolean
   title: string
   draft: string
   target: FileEditorTarget
+  resourceID?: string
   authority: ApiAuthority
   refresh: number
   dependencies: ReturnType<typeof createDocumentReads<FileContent>>
@@ -28,9 +30,11 @@ export function WorkspaceHtmlPreview(props: {
   download: (path: string, current: () => boolean) => Promise<void>
 }) {
   const [document, setDocument] = createSignal<string>()
+  const [ready, setReady] = createSignal(false)
   const [failure, setFailure] = createSignal<{ names: string[]; cause: unknown }>()
   const [retry, setRetry] = createSignal(0)
   let owner: FileEditorTarget | undefined
+  let resourceID: string | undefined
   let frame: HTMLIFrameElement | undefined
   let displayed: ProjectMarkup | undefined
   let revision = 0
@@ -38,6 +42,21 @@ export function WorkspaceHtmlPreview(props: {
   let requestImage: ((index: ScriptImageKey) => void) | undefined
   let reportMissing: (() => void) | undefined
   const requested = new Map<ScriptImageKey, { value?: string; error?: ProjectAssetError }>()
+
+  function mountFrame(element: HTMLIFrameElement) {
+    frame = element
+    // Removing the frame's layout can reset its scroll offset. Keep the last
+    // visible viewport even when a linked file has a different toolbar height.
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry || element.inert) return
+      const { width, height } = entry.contentRect
+      if (!width || !height) return
+      element.style.setProperty("--preview-width", width + "px")
+      element.style.setProperty("--preview-height", height + "px")
+    })
+    observer.observe(element)
+    onCleanup(() => observer.disconnect())
+  }
 
   function releaseImage(index: ScriptImageKey) {
     const file = displayed?.images?.resolve(index)
@@ -94,7 +113,7 @@ export function WorkspaceHtmlPreview(props: {
       } else if (Number.isSafeInteger(data?.link) || requested.has(data?.preview)) {
         const source = selectedFileTarget()
         const { authority, target } = props
-        const current = () => channel === port && isApiAuthorityCurrent(authority) &&
+        const current = () => channel === port && ready() && props.active && isApiAuthorityCurrent(authority) &&
           owner?.directory === target.directory && owner.path === target.path
         if (!current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
             !source || source.path !== target.path || source.directory !== target.directory) return
@@ -139,13 +158,22 @@ export function WorkspaceHtmlPreview(props: {
 
   // Only a disk check on the same accepted draft may reuse its successful reads.
   const reader = createMemo(() => {
-    const { target, authority, draft, dependencies } = props
+    if (!props.active) return
+    const { target, authority, draft, dependencies, resourceID } = props
     retry()
     onCleanup(() => dependencies.invalidate())
-    return { target, authority, draft, dependencies }
+    return { target, authority, draft, dependencies, resourceID }
   })
   createEffect(() => {
-    const { target, authority, draft, dependencies } = reader()
+    const input = reader()
+    if (!input) {
+      // Preserve the frame, but cancel all project reads. On return, compare
+      // the fresh dependency graph before revealing the running document.
+      setReady(false)
+      setFailure(undefined)
+      return
+    }
+    const { target, authority, draft, dependencies } = input
     props.refresh
     const controller = new AbortController()
     const { signal } = controller
@@ -154,12 +182,17 @@ export function WorkspaceHtmlPreview(props: {
       reportMissing = undefined
       controller.abort()
     })
-    if (target.directory !== owner?.directory || target.path !== owner.path) replaceDocument()
+    if (target.directory !== owner?.directory || target.path !== owner.path || resourceID !== input.resourceID) {
+      replaceDocument()
+      setReady(false)
+    }
     owner = target
+    resourceID = input.resourceID
     setFailure(undefined)
     if (target.sourceAbsolutePath || target.attachment) {
       if (displayed) replaceDocument()
       setDocument(draft)
+      setReady(true)
       return
     }
     const current = () => !signal.aborted && isApiAuthorityCurrent(authority)
@@ -171,6 +204,7 @@ export function WorkspaceHtmlPreview(props: {
     void projectHtml({ html: draft, directory: target.directory, path: target.path, read: pass.read }).then(result => {
       if (!current()) return
       present(result.markup)
+      setReady(true)
       reportMissing = () => {
         const missing = new Map(result.missing)
         for (const image of requested.values()) {
@@ -212,7 +246,7 @@ export function WorkspaceHtmlPreview(props: {
 
   return (
     <>
-      <Show when={failure()}>
+      <Show when={props.active && failure()}>
         {(error) => (
           <Feedback class="file-editor-load-feedback" tone={document() === undefined ? "error" : "warning"}
             details={formatErrorDetails(error().cause)}
@@ -224,10 +258,11 @@ export function WorkspaceHtmlPreview(props: {
           </Feedback>
         )}
       </Show>
-      <Show when={document() !== undefined} fallback={
-        <Show when={!failure()}><div class="file-editor-empty"><p>{t("common.loading")}</p></div></Show>
-      }>
-        <iframe ref={frame} class="file-editor-html-preview" title={props.title} sandbox="allow-scripts allow-forms"
+      <Show when={props.active && !failure() && (!ready() || document() === undefined)}>
+        <div class="file-editor-empty"><p>{t("common.loading")}</p></div>
+      </Show>
+      <Show when={document() !== undefined}>
+        <iframe ref={mountFrame} class="file-editor-html-preview" inert={!props.active || !ready()} title={props.title} sandbox="allow-scripts allow-forms"
           referrerPolicy="no-referrer" srcdoc={document()} />
       </Show>
     </>

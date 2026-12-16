@@ -9,6 +9,7 @@ import { showAppDialog } from "../services/app-dialog"
 import {
   closeFileEditor,
   createFileItem,
+  currentFileDocumentEntry,
   fileEditorDiskChangeRevision,
   fileEditorRevealRevision,
   fileEditorAdmissionPhase,
@@ -352,6 +353,29 @@ export function FileEditorPane(props: {
   }
   const previewVisible = () => previewableFile() && textView() === "preview"
   const markdownPreviewVisible = () => previewableFile() === "markdown" && textView() === "preview"
+  // Keep just the last project page mounted across Source and linked files.
+  // Its draft always comes from the active editor, never from the return stack.
+  const htmlPage = createMemo<{
+    target: FileEditorTarget
+    authority: ApiAuthority
+    resourceID?: string
+    active: boolean
+  } | undefined>((previous) => {
+    const file = target()
+    if (!file) return
+    const loaded = acceptedContent()
+    if (loaded && sameFileResourceTarget(file, loaded.target) && isApiAuthorityCurrent(loaded.readerAuthority) &&
+        !loading() && !loadFailure()) {
+      if (previewableFile() === "html" && textView() === "preview") {
+        return { target: file, authority: loaded.readerAuthority, resourceID: loaded.value.resourceID, active: true }
+      }
+      if (previous?.target === file && previewableFile() !== "html") return
+    }
+    if (!previous || previous.target.sourceAbsolutePath || previous.target.attachment ||
+        !isApiAuthorityCurrent(previous.authority)) return
+    const entry = currentFileDocumentEntry(previous.target)
+    if (entry) return { ...previous, target: entry, active: false }
+  })
   const previewImages = createMemo<(MarkdownImageReader & { reads: Map<string, SharedResourceRead | undefined> }) | undefined>(() => {
     if (!markdownPreviewVisible()) return
     const loaded = acceptedContent()
@@ -1435,6 +1459,22 @@ export function FileEditorPane(props: {
           </Feedback>
         </Show>
         <div class="file-editor-body">
+          <Show when={htmlPage()}>
+            {(page) => (
+              <WorkspaceHtmlPreview
+                active={page().active}
+                title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
+                draft={draft()}
+                target={page().target}
+                resourceID={page().resourceID}
+                authority={page().authority}
+                refresh={previewRevision()}
+                dependencies={htmlDependencies}
+                read={readFileContent}
+                download={(path, current) => downloadCurrentFile({ path, current })}
+              />
+            )}
+          </Show>
           <Show
             when={!loading()}
             fallback={
@@ -1535,7 +1575,7 @@ export function FileEditorPane(props: {
                     onGoToLineShortcut={() => runTextNavigation("goToLine")}
                     readOnly={!writable() || fileEditorReserved()}
                   />
-                  <Show when={previewVisible()}>
+                  <Show when={previewVisible() && previewableFile() !== "html"}>
                     <Switch
                       fallback={
                         <>
@@ -1556,18 +1596,6 @@ export function FileEditorPane(props: {
                         </>
                       }
                     >
-                      <Match when={previewableFile() === "html"}>
-                        <WorkspaceHtmlPreview
-                          title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
-                          draft={draft()}
-                          target={acceptedContent()!.target}
-                          authority={acceptedContent()!.readerAuthority}
-                          refresh={previewRevision()}
-                          dependencies={htmlDependencies}
-                          read={readFileContent}
-                          download={(path, current) => downloadCurrentFile({ path, current })}
-                        />
-                      </Match>
                       <Match when={tableFormat()}>{(format) => (
                         <WorkspaceTablePreview
                           title={fileTitleLabel()}

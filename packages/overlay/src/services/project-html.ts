@@ -4,7 +4,7 @@ import { escapeAttribute } from "entities"
 import { html as markupNames, parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
 import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
-import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript, type ScriptImageKey, type ScriptImages } from "../utils/project-modules"
+import { projectModules, projectScriptImages, type ModuleEntry, type ProjectLink, type ProjectScript, type ScriptImageKey, type ScriptImages } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 import { normalizedExtension } from "../utils/file-extension"
 
@@ -29,7 +29,7 @@ export type ProjectMarkup = {
   literals: string[]
   resources: { field: ResourceField; value: string }[]
   images?: ScriptImages
-  links?: { path: string; fragment: string; download: boolean; original?: string }[]
+  links?: (ProjectLink & { download: boolean; original?: string })[]
   scriptStart?: { literal: number; offset: number }
 }
 
@@ -85,16 +85,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       const { port1, port2 } = new MessageChannel()
-      // The parent owns each link's action and project path. A click in
-      // this document can select only an entry in that document's list.
-      document.addEventListener("click", event => {
-        const link = event.target.closest?.("a[data-project-page]")
-        if (!link || event.defaultPrevented || !event.isTrusted) return
-        const index = Number(link.dataset.projectPage)
-        if ((link.getAttribute("href") ?? link.getAttribute("xlink:href")) !== "#project-page-" + index) return
-        event.preventDefault()
-        port1.postMessage({ link: index })
-      })
+      const links = ${JSON.stringify(page.links?.map(link => link.href) ?? []).replaceAll("<", "\\u003c")}
       const files = ${JSON.stringify(images?.names ?? []).replaceAll("<", "\\u003c")}
       const directories = ${JSON.stringify(images?.directories ?? []).replaceAll("<", "\\u003c")}
       const templates = ${JSON.stringify(images?.templates ?? []).replaceAll("<", "\\u003c")}
@@ -137,6 +128,28 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
       }
       const bindings = new WeakMap()
       const images = new Map()
+      // The parent owns paths and actions. Keep the real href for page
+      // scripts and select only an unchanged link or a loaded original.
+      document.addEventListener("click", event => {
+        const link = event.target.closest?.("a")
+        if (!link || event.defaultPrevented) return
+        const href = link.getAttribute("href") ?? link.getAttribute("xlink:href")
+        if (!href) return
+        const index = Number(link.dataset.projectPage)
+        const declared = links[index] === href
+        if (declared) event.preventDefault()
+        if (!event.isTrusted) return
+        if (images.size && !link.hasAttribute("download") &&
+            ["", "_self", "_blank"].includes((link.getAttribute("target") || "").toLowerCase())) {
+          const image = imageIndex(href)
+          if (images.get(image)?.value?.startsWith("data:image/")) {
+            event.preventDefault()
+            port1.postMessage({ preview: image })
+            return
+          }
+        }
+        if (declared) port1.postMessage({ link: index })
+      })
       let observer
       if (files.length || templates.length) {
         const prototype = HTMLImageElement.prototype
@@ -210,17 +223,6 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
             return decode.call(this)
           })
         }
-        // Keep the running page for both ordinary and new-tab links to
-        // an already displayed original. Never forward a frame-supplied URL.
-        document.addEventListener("click", event => {
-          const link = event.target.closest?.("a[href]")
-          if (!link || !event.isTrusted || event.defaultPrevented || link.hasAttribute("download") ||
-              !["", "_self", "_blank"].includes((link.getAttribute("target") || "").toLowerCase())) return
-          const index = imageIndex(link.getAttribute("href"))
-          if (!images.get(index)?.value?.startsWith("data:image/")) return
-          event.preventDefault()
-          port1.postMessage({ preview: index })
-        })
         function visit(nodes, callback) {
           for (const child of nodes) {
             if (child.localName === "img") callback(child)
@@ -509,9 +511,9 @@ export async function projectHtml(input: {
           break
         }
         if (!page) break
-        const index = links.push({ ...page, download }) - 1
-        spans.push({ start: range.startOffset, end: range.endOffset,
-          value: Promise.resolve(`${hrefName}="#project-page-${index}" data-project-page="${index}"`) })
+        const index = links.push({ ...page, href, download }) - 1
+        spans.push({ start: range.startOffset, end: range.startOffset,
+          value: Promise.resolve(`data-project-page="${index}" `) })
         break
       }
       case "script": {
@@ -605,7 +607,7 @@ export async function projectHtml(input: {
     }
     markup.links = links
   }
-  markup.images = await projectScriptImages(sources, { directory, path: owner }, dataAttributes)
+  markup.images = await projectScriptImages(sources, { directory, path: owner }, dataAttributes, links)
   const loadImage = markup.images ? imageContent : undefined
   return { markup, missing, loadImage }
 }

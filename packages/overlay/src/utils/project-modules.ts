@@ -4,6 +4,7 @@ import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 export type ModuleEntry = { src: string } | { source: string }
 export type ProjectScript = { source: string; sourceType: "script" | "module" | "json" }
+export type ProjectLink = { href: string; path: string; fragment: string }
 export type ScriptImageKey = number | string
 export type ScriptImages = {
   names: string[]
@@ -43,11 +44,19 @@ export async function projectScriptImages(
   scripts: ProjectScript[],
   document: { directory: string; path: string },
   attributes?: ReadonlyMap<string, ReadonlySet<string>>,
+  links: readonly ProjectLink[] = [],
 ): Promise<ScriptImages | undefined> {
   const entries = new Map<string, { path: string; fragment: string }>()
   const folders = new Set<string>()
   const patterns = new Map<string, [string, string]>()
   if (!scripts.some(script => script.sourceType !== "json")) return
+  // A gallery can assign a link's authored href to an image without ever
+  // repeating it as a script literal. Reuse the document's resolved targets.
+  for (const { href, path, fragment } of links) {
+    if (IMAGE_EXTENSIONS.has(normalizedExtension(path))) {
+      entries.set(href.trim().replace(/^(?:\.\/)+/, ""), { path, fragment })
+    }
+  }
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
   // Enumerate only strings already fixed by the source. The frame selects
   // an exact image index and never supplies a directory over the channel.

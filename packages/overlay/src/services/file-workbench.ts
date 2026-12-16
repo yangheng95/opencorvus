@@ -535,6 +535,18 @@ export function returnToFileDocument(): Promise<boolean> {
   return previous ? requestFileEditorTarget(previous, captureApiAuthority()) : Promise.resolve(false)
 }
 
+/** Following a link projects the source into a new entry with the same
+ * predecessor. A path alone cannot distinguish repeated visits to a page. */
+export function currentFileDocumentEntry(source: FileEditorTarget): FileEditorTarget | undefined {
+  const current = selectedFileTarget()
+  if (!current || current.directory !== source.directory) return
+  if (current === source) return current
+  for (let entry = current.previousDocument; entry; entry = entry.previousDocument) {
+    if (entry.directory !== source.directory) return
+    if (entry.previousDocument === source.previousDocument && sameFileEditorResource(entry, source)) return entry
+  }
+}
+
 export function openSourceFileEditor(
   absolutePath: string,
   scope: FileOperationScope,

@@ -2062,7 +2062,11 @@ Both keep the focused document and its selection in place without granting
 the sandbox popup access.
 Static project page links and local links with a `download` attribute use
 the same private document channel. The workbench owns the indexed path
-and action. A trusted click supplies only the link index. Page links open
+and action. Keep the authored link address available to scripts. A trusted
+click on an unchanged link supplies only its index. Resolved image links
+also supply exact entries to the script image index so a gallery can select
+the original by reading a link's address. Load image bytes on use only.
+Page links open
 in the file workbench. Downloads use the editor's original file reader and
 the on-disk filename. Retiring the preview discards outstanding results.
 A changed or removed image cannot be overwritten
@@ -2106,6 +2110,14 @@ The resource channel belongs to one preview document and is retired on replaceme
 Relative file links with an extension, including pages, data and source files, are indexed by the accepted
 preview. Only its focused sandbox can request one of these entries through
 the workbench's file navigation, unsaved-draft and document return flow.
+The editor keeps at most one live project page while viewing its source
+or following its links through other files. The selected target and its
+document return chain identify that visit, including the predecessor when
+a path occurs more than once. Hide the frame and cancel its project reads
+while away. Recheck the current draft and dependencies before revealing it.
+An unchanged page retains its own selection and scroll position. Opening
+another page, leaving that history, closing the file or changing authority
+retires the old frame. This does not persist script state across reloads.
 The parent resolves the index and owns the project path. Standalone attachments, absolute
 source snapshots and historical artifact readers do not import files from
 the current project. This is a static preview, without a development server,
