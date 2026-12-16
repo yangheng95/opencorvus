@@ -430,6 +430,12 @@ purpose、Token 分量、total、成本和价格覆盖。共享 stream wrapper �
 旧 Part 没有覆盖字段时写成 `unknown`。Session 继续保留 Part/assistant aggregate 只服务于
 对话投影，统计不再双读它们。
 
+命令行 `stats` 的范围是现存会话，项目筛选使用会话所属项目。按请求账本的事件时间汇总
+实际调用、模型、缓存读写、推理、价格覆盖与历史费用，均值和中位数使用记录的总量，
+窗口内更新的零请求会话计入分母。缓存命中率按总读取量除以未缓存输入、缓存读取与写入之和计算。
+消息和工具请求分别按自己的创建时间计数，排除有 `copySources` 的副本，包括空来源数组。
+分叉、旁聊仍可回看原文；无会话归属的调用和已删除会话的账本记录由全局用量统计。
+
 Evolution Lab 的 Trial 用量同样只读这张账本：`TaskRunEvidenceHost.usage` 按 Task 的 durable
 Session 树求和已记录 token，所有已记录 step 均为 `priced` 时才给出 USD 估计（否则为 null，
 表示未知而非免费），并返回实际服务过这些 step 的 `provider/model` 集合。未完成的 upstream

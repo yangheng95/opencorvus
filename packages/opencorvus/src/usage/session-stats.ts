@@ -1,0 +1,91 @@
+import { MessageTable, SessionTable, ToolPartRequestTable } from "@/session/session.sql"
+import { Database, and, asc, count, eq, gte, inArray, lte, sql } from "@/storage/db"
+import { UsageStats } from "./index"
+import { ProviderUsageEventTable as usage } from "./usage.sql"
+
+const DAY = 86_400_000
+
+/** The CLI describes existing sessions. Only the request ledger measures
+ * provider work; a fork's copy of a conversation is not another execution. */
+export function readSessionStats(input: { days?: number; projectID?: string; now?: number } = {}) {
+  const now = input.now ?? Date.now()
+  const start =
+    input.days === undefined ? 0 : input.days === 0 ? new Date(now).setHours(0, 0, 0, 0) : now - input.days * DAY
+
+  const { sessions, records, messages, tools } = Database.transaction((db) => {
+    const project = input.projectID === undefined ? undefined : eq(SessionTable.project_id, input.projectID)
+    const scope = db.select({ id: SessionTable.id }).from(SessionTable).where(project)
+    const sessions = db
+      .select({
+        id: SessionTable.id,
+        created: SessionTable.time_created,
+        updated: SessionTable.time_updated,
+      })
+      .from(SessionTable)
+      .where(project)
+      .all()
+    const records = db
+      .select()
+      .from(usage)
+      .where(and(inArray(usage.session_id, scope), gte(usage.occurred_at, start), lte(usage.occurred_at, now)))
+      .orderBy(asc(usage.occurred_at), asc(usage.id))
+      .all()
+
+    // An empty provenance array also identifies a copy. Count requests at
+    // their own time, even if the parent message began before the window.
+    const original = and(
+      inArray(MessageTable.session_id, scope),
+      sql`json_type(${MessageTable.data}, '$.copySources') IS NULL`,
+    )
+    const messages = db
+      .select({ count: count() })
+      .from(MessageTable)
+      .where(and(original, gte(MessageTable.time_created, start), lte(MessageTable.time_created, now)))
+      .get()!.count
+    const tool = sql<string>`json_extract(${ToolPartRequestTable.data}, '$.tool')`
+    const tools = db
+      .select({ tool, count: count() })
+      .from(ToolPartRequestTable)
+      .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
+      .where(and(original, gte(ToolPartRequestTable.time_created, start), lte(ToolPartRequestTable.time_created, now)))
+      .groupBy(tool)
+      .orderBy(tool)
+      .all()
+    return { sessions, records, messages, tools }
+  })
+
+  const totals = new Map<string, number>()
+  let earliest = now
+  let latest = 0
+  for (const session of sessions) {
+    if (session.updated < start || session.created > now) continue
+    totals.set(session.id, 0)
+    earliest = Math.min(earliest, session.created)
+    latest = Math.max(latest, session.updated)
+  }
+  const { summary, models } = UsageStats.summarize(
+    records.map((row) => {
+      // The membership subquery already requires a non-null session ID.
+      const id = row.session_id!
+      totals.set(id, (totals.get(id) ?? 0) + row.total_tokens)
+      earliest = Math.min(earliest, row.occurred_at)
+      latest = Math.max(latest, row.occurred_at)
+      return UsageStats.fromLedgerRow(row)
+    }),
+  )
+  const sorted = [...totals.values()].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  const median = sorted.length === 0 ? 0 : sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
+  const days =
+    input.days === undefined ? (totals.size ? Math.max(1, Math.ceil((latest - earliest) / DAY)) : 0) : input.days || 1
+  return {
+    totalSessions: totals.size,
+    totalMessages: messages,
+    days,
+    summary,
+    models,
+    tools,
+    tokensPerSession: totals.size ? summary.tokens.total / totals.size : 0,
+    medianTokensPerSession: median,
+  }
+}

@@ -302,6 +302,17 @@ export namespace UsageStats {
     }
   }
 
+  function totalsFor(records: readonly Record[]) {
+    const summary = emptySummary()
+    for (const record of records) addRecord(summary, record)
+    return finishSummary(summary)
+  }
+
+  export function summarize(records: readonly Record[]) {
+    const summary = totalsFor(records)
+    return { summary, ...summaryRows(records, summary.tokens.total) }
+  }
+
   export function aggregate(
     records: readonly Record[],
     window: Window,
@@ -313,18 +324,8 @@ export namespace UsageStats {
     const previousRecords = records.filter(
       (record) => record.occurredAt >= window.previous.start && record.occurredAt < window.previous.end,
     )
-    const currentSummary = finishSummary(
-      currentRecords.reduce((summary, record) => {
-        addRecord(summary, record)
-        return summary
-      }, emptySummary()),
-    )
-    const previousSummary = finishSummary(
-      previousRecords.reduce((summary, record) => {
-        addRecord(summary, record)
-        return summary
-      }, emptySummary()),
-    )
+    const { summary: currentSummary, ...rows } = summarize(currentRecords)
+    const previousSummary = totalsFor(previousRecords)
     const orderedRecords = [...currentRecords].sort((left, right) => left.occurredAt - right.occurredAt)
     let recordIndex = 0
     const buckets: z.infer<typeof Bucket>[] = []
@@ -347,7 +348,6 @@ export namespace UsageStats {
       })
       cursor = next
     }
-    const rows = summaryRows(currentRecords, currentSummary.tokens.total)
     return Response.parse({
       period: window.period,
       timeZone: window.timeZone,
@@ -365,23 +365,28 @@ export namespace UsageStats {
     })
   }
 
+  export function fromLedgerRow(row: typeof ProviderUsageEventTable.$inferSelect): Record {
+    return {
+      id: row.id,
+      occurredAt: row.occurred_at,
+      providerID: row.provider_id,
+      modelID: row.model_id,
+      tokens: {
+        input: row.input_tokens,
+        output: row.output_tokens,
+        reasoning: row.reasoning_tokens,
+        cache: { read: row.cache_read_tokens, write: row.cache_write_tokens },
+        total: row.total_tokens,
+      },
+      costUSD: row.cost_usd,
+      billing: row.billing_status === "unknown" ? undefined : { status: row.billing_status },
+    }
+  }
+
   function records(window: Window): Record[] {
-    const rows = Database.use((db) =>
+    return Database.use((db) =>
       db
-        .select({
-          id: ProviderUsageEventTable.id,
-          occurredAt: ProviderUsageEventTable.occurred_at,
-          providerID: ProviderUsageEventTable.provider_id,
-          modelID: ProviderUsageEventTable.model_id,
-          input: ProviderUsageEventTable.input_tokens,
-          output: ProviderUsageEventTable.output_tokens,
-          reasoning: ProviderUsageEventTable.reasoning_tokens,
-          cacheRead: ProviderUsageEventTable.cache_read_tokens,
-          cacheWrite: ProviderUsageEventTable.cache_write_tokens,
-          total: ProviderUsageEventTable.total_tokens,
-          costUSD: ProviderUsageEventTable.cost_usd,
-          billing: ProviderUsageEventTable.billing_status,
-        })
+        .select()
         .from(ProviderUsageEventTable)
         .where(
           and(
@@ -390,23 +395,9 @@ export namespace UsageStats {
           ),
         )
         .orderBy(asc(ProviderUsageEventTable.occurred_at), asc(ProviderUsageEventTable.id))
-        .all(),
+        .all()
+        .map(fromLedgerRow),
     )
-    return rows.map((row) => ({
-      id: row.id,
-      occurredAt: row.occurredAt,
-      providerID: row.providerID,
-      modelID: row.modelID,
-      tokens: {
-        input: row.input,
-        output: row.output,
-        reasoning: row.reasoning,
-        cache: { read: row.cacheRead, write: row.cacheWrite },
-        total: row.total,
-      },
-      costUSD: row.costUSD,
-      billing: row.billing === "unknown" ? undefined : { status: row.billing },
-    }))
   }
 
   export async function read(input: z.input<typeof Query>): Promise<Response> {
