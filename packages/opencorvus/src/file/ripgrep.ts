@@ -9,6 +9,9 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
 import { FileIgnore } from "./ignore"
 
+export const SEARCH_CODE_TIMEOUT_MS = 30_000
+export const SEARCH_CODE_MAX_OUTPUT_BYTES = 2 * 1024 * 1024
+
 export namespace Ripgrep {
   const Stats = z.object({
     elapsed: z.object({
@@ -174,18 +177,20 @@ export namespace Ripgrep {
     return { filepath: runtime.filepath }
   })
 
-  function outputText(input: Buffer | Uint8Array | undefined) {
-    return input ? new TextDecoder().decode(input).trim() : ""
+  function ripgrepFailure(action: string, code: number, stderr: Buffer) {
+    const detail = stderr.toString().trim()
+    return `ripgrep ${action} failed with code ${code}` + (detail ? `: ${detail}` : "")
   }
 
-  function ripgrepFailure(action: string, code: number, stderr?: Buffer | Uint8Array, stdout?: Buffer | Uint8Array) {
-    const detail = [outputText(stderr), outputText(stdout)].filter(Boolean).join("\n")
-    return detail ? `ripgrep ${action} failed with code ${code}: ${detail}` : `ripgrep ${action} failed with code ${code}`
+  export function searchText({ code, stdout, stderr }: Process.Result) {
+    if (code === 0) return stdout.toString()
+    if (code === 1 && !stderr.toString().trim()) return ""
+    throw new Error(ripgrepFailure("search", code, stderr))
   }
 
-  export async function filepath() {
-    const { filepath } = await state()
-    return filepath
+  export async function filepath(owner: "host" | "task" = "host") {
+    const taskPath = owner === "task" ? (await activeExecutionCapsuleRuntimeFact())?.ripgrepPath : undefined
+    return taskPath ?? (await state()).filepath
   }
 
   type FilesInput = {
@@ -214,9 +219,7 @@ export namespace Ripgrep {
       throw new RangeError(`Ripgrep maxDepth must be a non-negative integer, got ${input.maxDepth}`)
     }
 
-    const executable = input.owner === "task"
-      ? (await activeExecutionCapsuleRuntimeFact())?.ripgrepPath ?? (await filepath())
-      : await filepath()
+    const executable = await filepath(input.owner)
     const args = ["--files", "--null"]
     if (input.follow) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
@@ -330,13 +333,6 @@ export namespace Ripgrep {
     args.push(input.pattern)
 
     const result = await Process.runHost(args, { cwd: input.cwd, nothrow: true })
-    if (result.code === 1) {
-      return []
-    }
-    if (result.code !== 0) {
-      throw new Error(ripgrepFailure("search", result.code, result.stderr, result.stdout))
-    }
-
-    return parseSearchOutput(result.stdout.toString()).map((match) => match.data)
+    return parseSearchOutput(searchText(result)).map((match) => match.data)
   }
 }

@@ -9,14 +9,11 @@ import z from "zod"
 import path from "path"
 import { Instance } from "@/project/instance"
 import { FileTime } from "@/file/time"
-import { Ripgrep } from "@/file/ripgrep"
+import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES, SEARCH_CODE_TIMEOUT_MS } from "@/file/ripgrep"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { createPluginToolFilesHost } from "@/tool/plugin-tool-files-host"
-import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
-import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
-import { text } from "node:stream/consumers"
+import { Process } from "@/util/process"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 import { readTextFilePageContent, renderTextFilePage } from "@/tool/text-file"
 
@@ -171,35 +168,25 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
         if (!target) return "Error: search path is outside the project boundary."
         try {
           const scope = execution(options)
-          const capsuleRuntime = await activeExecutionCapsuleRuntimeFact()
-          const rgPath = capsuleRuntime?.ripgrepPath ?? (await Ripgrep.filepath())
-          const proc = await ProcessSupervisor.spawnTaskCommand({ taskID: scope.taskID, cwd: dir }, {
-            executable: rgPath,
-            args: [
-              "--no-heading",
-              "--line-number",
-              "--max-columns",
-              "200",
-              "--glob",
-              "!node_modules",
-              "--glob",
-              "!.git",
-              "--",
-              pattern,
-              target,
-            ],
-            owner: "codebase-search",
+          const abort = options.abortSignal
+          abort?.throwIfAborted()
+          const result = await Process.runTask({ taskID: scope.taskID, cwd: dir }, [
+            await Ripgrep.filepath("task"), "--no-heading", "--with-filename", "--line-number",
+            "--max-columns", "200", "--max-count", String(Math.min(limit + 1, Number.MAX_SAFE_INTEGER)),
+            "--glob", "!node_modules", "--glob", "!.git", "--", pattern, target,
+          ], {
+            owner: "codebase-search", abort, nothrow: true,
+            timeoutMs: SEARCH_CODE_TIMEOUT_MS, maxOutputBytes: SEARCH_CODE_MAX_OUTPUT_BYTES,
           })
-          const output = proc.stdout ? await text(proc.stdout) : ""
-          await proc.exited
-          await proc.dispose()
-          const lines = output.split(/\r?\n/).filter(Boolean)
+          abort?.throwIfAborted()
+          const lines = Ripgrep.searchText(result).split(/\r?\n/).filter(Boolean)
           const limited = lines.length > limit
           const trimmed = redactInlinePayloads(lines.slice(0, limit).join("\n").trim())
           if (!trimmed) return "No matches found."
           return limited ? `${trimmed}\n(limited to ${limit} results)` : trimmed
         } catch (e) {
-          return `Error searching code: ${e instanceof Error ? e.message : String(e)}`
+          options.abortSignal?.throwIfAborted()
+          return `Error searching code: ${redactInlinePayloads(e instanceof Error ? e.message : String(e))}`
         }
       },
     }),

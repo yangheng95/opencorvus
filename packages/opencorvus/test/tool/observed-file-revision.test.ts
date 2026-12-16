@@ -120,6 +120,34 @@ test("Task codebase glob respects a withdrawn invocation and a fresh call enumer
   })
 }, 60_000)
 
+test("Task code search distinguishes no matches, regex errors and cancellation before a fresh bounded search", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const file = "记录.txt"
+    const target = path.join(directory, file)
+    // A full listing with these filenames would exceed the search output budget.
+    await fs.writeFile(target, "first entry\nsecond entry\n" + "another entry\n".repeat(100_000))
+    const search = createCodebaseToolFactory(directory).materializeExact("search_code")!
+    const run = async (pattern: string, call: string, abortSignal?: AbortSignal) => search.execute!(
+      { pattern, path: file, max_results: 2 },
+      { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId: call, abortSignal },
+    )
+    const stop = new Error("Search owner stopped")
+    const empty = await run("unrecorded", "empty")
+    const invalid = await run("[", "invalid")
+    const cancelled = await run("entry", "stopped", AbortSignal.abort(stop)).catch(error => error)
+    const page = await run("entry", "page")
+    expect({ empty, invalid, cancelled, page }).toEqual({
+      empty: "No matches found.",
+      invalid: expect.stringContaining("Error searching code: ripgrep search failed with code 2"),
+      cancelled: stop,
+      page: `${target}:1:first entry\n${target}:2:second entry\n(limited to 2 results)`,
+    })
+    expect(invalid).toContain("regex parse error")
+    expect(cancelled).toBe(stop)
+  })
+}, 60_000)
+
 async function readTurn(
   directory: string,
   sessionID: string,

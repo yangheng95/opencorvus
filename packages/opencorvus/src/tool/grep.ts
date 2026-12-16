@@ -2,7 +2,7 @@ import z from "zod"
 import { braceExpand, Minimatch } from "minimatch"
 import { Tool } from "./tool"
 import { Filesystem } from "../util/filesystem"
-import { Ripgrep } from "../file/ripgrep"
+import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES, SEARCH_CODE_TIMEOUT_MS } from "../file/ripgrep"
 import { FileIgnore } from "../file/ignore"
 import { Process } from "../util/process"
 import { fileSource } from "./source"
@@ -14,7 +14,6 @@ import path from "path"
 import fs from "node:fs/promises"
 import { assertExternalDirectory } from "./external-directory"
 import { redactInlinePayloads } from "../util/inline-base64"
-import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
 
 const MAX_LINE_LENGTH = 2000
 const MATCH_CONTEXT_BEFORE = 40
@@ -22,11 +21,9 @@ const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
 const MAX_INCLUDE_PATTERN_LENGTH = 4096
 const MAX_INCLUDE_EXPANSIONS = 256
 const MAX_INCLUDE_GLOBSTARS = 32
-const SEARCH_CODE_TIMEOUT_MS = 30_000
 const DEFAULT_SEARCH_LIMIT = 100
 const MAX_SEARCH_LIMIT = 500
 const MAX_CONTEXT_LINES = 20
-export const SEARCH_CODE_MAX_OUTPUT_BYTES = 2 * 1024 * 1024
 
 export class SearchCodeExecutionError extends Error {
   readonly code = "SEARCH_CODE_EXECUTION_FAILED"
@@ -225,10 +222,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     if (!commandCwd) throw new Error(`Search path is not a file or directory: ${searchPath}`)
 
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
-    const rgPath =
-      executionAuthority.kind === "task"
-        ? ((await activeExecutionCapsuleRuntimeFact())?.ripgrepPath ?? (await Ripgrep.filepath()))
-        : await Ripgrep.filepath()
+    const rgPath = await Ripgrep.filepath(executionAuthority.kind === "task" ? "task" : "host")
     const deadlineAt = Date.now() + SEARCH_CODE_TIMEOUT_MS
     const includeFilter = parseIncludeFilter(searchPath, searchStat.isFile(), params.include)
     const matchesInclude = includeFilter.match
