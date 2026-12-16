@@ -2,6 +2,7 @@ import { Database, eq } from "@/storage/db"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { persistedSessionAgentID } from "./persisted-session-identity"
 import { WorkerTurnDescriptor } from "./worker-turn-descriptor"
+import { RuntimeTemplateRegistry } from "./runtime-template-registry"
 
 export function readExecutionSession(sessionID: string) {
   return Database.use((db) =>
@@ -17,6 +18,18 @@ export function readExecutionSession(sessionID: string) {
       .where(eq(SessionTable.id, sessionID))
       .get(),
   )
+}
+
+/** Session-level notifications have no execution input. */
+export function sessionNotificationAgentID(session: NonNullable<ReturnType<typeof readExecutionSession>>) {
+  return persistedSessionAgentID({
+    sessionID: session.id,
+    sessionKind: session.kind,
+    metadata: session.metadata,
+    projectedIdentity: RuntimeTemplateRegistry.isWorkerSessionKind(session.kind)
+      ? WorkerTurnDescriptor.latestForSession(session.id)?.payload.identity
+      : undefined,
+  })
 }
 
 /** Resolve an occurrence from its own persisted input, never the latest turn. */

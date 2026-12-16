@@ -677,6 +677,8 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
           type: "session.error",
           payload: expect.objectContaining({
             channel: "assistant",
+            agentID: "work",
+            resolvedRole: "work",
             summary: "Error: non-Task provider incident",
           }),
         }),
@@ -688,6 +690,8 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
           sessionID: work.id,
           payload: expect.objectContaining({
             channel: "assistant",
+            agentID: "work",
+            resolvedRole: "work",
             summary: "Error: non-Task provider incident",
           }),
         },
@@ -769,6 +773,7 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
       const replayedError = await reconnectEvents.next("session.error")
       await reconnectEvents.cancel()
       reconnectAbort.abort()
+      expect(replayedError.payload).toMatchObject({ channel: "assistant", agentID: "work", resolvedRole: "work" })
       expect({
         connectedSessionIDs: reconnected.payload.conversationSnapshot.view.sessions.map(
           (entry: { sessionID?: string }) => entry.sessionID,

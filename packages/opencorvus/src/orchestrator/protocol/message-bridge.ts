@@ -32,10 +32,6 @@ import {
   timelinePartOrderKey,
   requireTimelineEntityOrderKey,
 } from "@/timeline/order"
-import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
-import { readExecutionSession } from "@/agent/persisted-execution-identity"
-import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
-import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { Project } from "@/project/project"
 import { ProjectTable } from "@/project/project.sql"
 import { Context } from "@/util/context"
@@ -482,49 +478,6 @@ function enrichLifecycleProperties(
   return projectLifecycleProperties(properties, sessionID, { orderKey })
 }
 
-/**
- * Stamp Session-scoped routing metadata without inventing an execution
- * input-message authority. Provider stream errors can occur before or between
- * message execution facts; a worker's latest durable Turn descriptor supplies
- * its projected identity while the Session row remains the routing authority.
- */
-function enrichSessionErrorProperties(
-  properties: Record<string, unknown>,
-  sessionID: string,
-  input: { orderKey: string },
-): Record<string, unknown> {
-  const row = readExecutionSession(sessionID)
-  const kind = row?.kind
-  if (!kind) {
-    throw new Error(
-      `bridge: session error for session ${sessionID} has no kind in the database. ` +
-        `Every session error must target a persisted Session row.`,
-    )
-  }
-  const projectedIdentity = RuntimeTemplateRegistry.isWorkerSessionKind(kind)
-    ? WorkerTurnDescriptor.latestForSession(sessionID)?.payload.identity
-    : undefined
-  const agentID = persistedSessionAgentID({
-    sessionID,
-    sessionKind: kind,
-    metadata: row.metadata,
-    projectedIdentity,
-  })
-  const provided = typeof properties.orderKey === "string" ? properties.orderKey.trim() : ""
-  if (provided && provided !== input.orderKey) {
-    throw new Error(`bridge: session error for session ${sessionID} orderKey drift between input and session row`)
-  }
-  const parentSessionID = row.parentID
-  return {
-    ...properties,
-    orderKey: input.orderKey,
-    channel: kind === "root" ? "main" : kind,
-    agentID,
-    ...(kind === "root" ? {} : { resolvedRole: agentID }),
-    ...(parentSessionID ? { parentSessionID } : {}),
-  }
-}
-
 function bridgeFailureSummary(type: string, error: string) {
   return `Session bridge failed to persist ${type}: ${error}`
 }
@@ -829,7 +782,10 @@ async function bridgeSessionError(type: string, properties: Record<string, unkno
     if (!sessionID) return
     const taskID = taskIDForSession(sessionID)
     const orderKey = sessionLifecycleOrderKey(sessionID)
-    const enriched = enrichSessionErrorProperties(properties, sessionID, { orderKey })
+    const provided = typeof properties.orderKey === "string" ? properties.orderKey.trim() : ""
+    if (provided && provided !== orderKey) {
+      throw new Error(`bridge: session error for session ${sessionID} orderKey drift between input and session row`)
+    }
     event = {
       type,
       aggregate: taskID ? "task" : "session",
@@ -837,7 +793,7 @@ async function bridgeSessionError(type: string, properties: Record<string, unkno
       sessionID,
       orderKey,
       payload: {
-        ...enriched,
+        ...properties,
         summary: sessionErrorSummary(properties),
       },
     }

@@ -1290,3 +1290,15 @@
 
 - 8YtRRT 第一版测试先写了助手完成时间再写正文，被真实 immutable_part 契约拒绝。改为先落助手、写部件、完成助手再排队，生产契约不变。完整和两条窗口均得到 memory 发言、work 执行和 chat 待处理，前两条单独存在时分别为 coding 和 work。合并解析消息发言者与执行者，去掉双重身份检查中的冗余变量，与第 105 轮的消息集合一起保存执行者。
 - 最终后端历史 4 项 39 断言，执行者与重开 7 项 20 断言，接收批次和归属 11 项 18 断言，真实 65 次执行活动 1 项 10 断言，共 23 项 87 断言。两文件类型、文档、架构索引、路由通过。接下来核对会话重开时每份输入单独查询完整生命周期的问题。
+
+## 第 107 轮　会话错误的真实所属角色
+
+### Recall
+
+- 承接总 Recall 与第 106 轮 cbe8fd53a。查第 106 轮后续的逐输入生命周期回读时先发现同入口的会话错误角色分歧。已读 task-control-plane、02-data、protocol/store、protocol/lifecycle-projection、session/events、stream-request、session-mirror、agent/persisted-session-identity、persisted-execution-identity、worker-turn-descriptor、message-bridge、server/routes/session 及 session-error-bridge、provider-error-request-attribution、session-event-connection-snapshot。全仓查 session.error、enrichSessionErrorProperties、durableBridgePayload、eventView、latestForSession 与各路由和测试。无委托。
+- 错误桥按持久会话解析角色，写入前删除所有派生身份；ProtocolStore 在写入事务返回和历史回放时都改用原始描述符索引或会话 kind。工作会话容器是 assistant，真实角色应为 work。旧的双重计算可能丢掉有效身份，并为泛用会话多查一次工作者表。前轮只核对错误摘要、通道与编号，未断言归属。
+- 先对正式错误事件核对真实订阅、持久事件读取和重连的同一事件。若复现，把身份解析合并到协议读时投影，沿用现有角色和工作者描述符权威，保留写入顺序键的一致性检查。工作者、任务根、使命、普通会话、重试与重开都按会话级通知约定处理。保留物理请求的独立来源、失败锚点和执行输入身份。无用户界面、工具选择、凭据使用或存储格式变化。下一轮再核查逐输入回读。
+
+- KRlmq1 真实订阅取得 pev_g0VdyGGcW00tgIqw3xRM：同一工作会话上一条生命周期事件的 agentID 为 work，错误的 agentID 和 resolvedRole 却都是 assistant。消息桥只保留顺序核验和错误原始数据，现有 insertProtocolEvent 在同一写事务调用 eventView，所有订阅和重开都由此还原。会话镜像对非根通知也按同一角色计算，根收件箱的用户通知与根会话错误各自保留原语义。
+
+- 修后 Work 通道保持 assistant，订阅、持久读取及再次连接的 agentID、resolvedRole 均为 work，根收件箱与真实工作树工作者仍有原身份。server/session-event-connection-snapshot 冷读、差异和错误 3 项 19 断言，session-error-bridge 根会话、租约结束和工作树 3 项 3 断言，provider-error-request-attribution 的 memory、title、coding 受控流式请求 3 项 12 断言。合计 9 项 34 断言。6 文件类型、架构索引、文档、路由及范围差异通过，生产净减 47 行。第 104 轮推送检查完成时远端已前进，重拉合并并核实 99c91106f 包含第 102 至 106 轮。

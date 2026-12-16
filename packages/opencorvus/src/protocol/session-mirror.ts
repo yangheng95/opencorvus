@@ -8,15 +8,13 @@ import { SessionInbox } from "@/session/inbox"
 import { isStandaloneInteractionSession, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { originSourceFromMessageExtra, overlayMeta } from "./message-identity"
 import { Database } from "@/storage/db"
-import { readExecutionSession } from "@/agent/persisted-execution-identity"
+import { readExecutionSession, sessionNotificationAgentID } from "@/agent/persisted-execution-identity"
 import {
   compareTimelineOrderKeys,
   timelineInteractionResponseOrderKey,
   timelineMessageOrderKey,
   timelineOrderKey,
 } from "@/timeline/order"
-import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
-import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { Instance } from "@/project/instance"
 import { currentProjectDirectory } from "@/project/instance-context"
 import { isDeepStrictEqual } from "node:util"
@@ -84,15 +82,9 @@ function sessionBusEventSessionID(event: SessionBusEvent): string | undefined {
 }
 
 function sessionEventMeta(row: NonNullable<ReturnType<typeof readExecutionSession>>) {
-  const sessionID = row.id
   const kind = row.kind
   if (kind === "root") return { channel: "main", resolvedRole: "user", agentID: "user" }
-  const agentID = persistedSessionAgentID({
-    sessionID,
-    sessionKind: kind,
-    metadata: row.metadata,
-    projectedIdentity: WorkerTurnDescriptor.latestForSession(sessionID)?.payload.identity,
-  })
+  const agentID = sessionNotificationAgentID(row)
   return { channel: kind, resolvedRole: agentID, agentID }
 }
 

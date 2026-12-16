@@ -4,11 +4,11 @@ import { Context } from "@/util/context"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { runOutsideInstanceContext } from "@/project/instance"
-import { MessageTable, SessionTable, WorkerTurnDescriptorTable } from "@/session/session.sql"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "./protocol.sql"
 import { ProtocolAggregate, type ProtocolKind } from "./schema"
 import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
-import { projectLifecycleProperties } from "./lifecycle-projection"
+import { projectLifecycleProperties, projectSessionErrorProperties } from "./lifecycle-projection"
 import { projectMailboxAcknowledgementPayload, projectMailboxAgentMessagePayload } from "@/engine/mailbox-event"
 import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -323,31 +323,8 @@ function eventView(row: EventRow) {
       if (!sessionID) throw new Error(`Protocol event ${row.id} (${row.type}) has no Session identity`)
       return projectLifecycleProperties(row.payload ?? {}, sessionID, { orderKey })
     }
-    if (!sessionID || row.type !== "session.error") return row.payload
-    const session = Database.use((db) =>
-      db
-        .select({ kind: SessionTable.kind, parentID: SessionTable.parent_id })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, sessionID))
-        .get(),
-    )
-    if (!session) return row.payload
-    const descriptor = Database.use((db) =>
-      db
-        .select({ agent: WorkerTurnDescriptorTable.agent })
-        .from(WorkerTurnDescriptorTable)
-        .where(eq(WorkerTurnDescriptorTable.session_id, sessionID))
-        .orderBy(desc(WorkerTurnDescriptorTable.time_created), desc(WorkerTurnDescriptorTable.id))
-        .get(),
-    )
-    const agentID = descriptor?.agent ?? session.kind
-    return {
-      ...(row.payload ?? {}),
-      channel: session.kind === "root" ? "main" : session.kind,
-      agentID,
-      ...(session.kind === "root" ? {} : { resolvedRole: agentID }),
-      ...(session.parentID ? { parentSessionID: session.parentID } : {}),
-    }
+    if (sessionID && row.type === "session.error") return projectSessionErrorProperties(row.payload ?? {}, sessionID)
+    return row.payload
   })()
   return {
     id: row.id,
