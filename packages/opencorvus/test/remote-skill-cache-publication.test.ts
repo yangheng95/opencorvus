@@ -94,7 +94,36 @@ async function remoteSkillFixture(input: {
   return fixture
 }
 
+async function restoreGlobalOnDispose() {
+  const before = await Config.getGlobal()
+  return defer(async () => {
+    await Config.writeGlobal(before)
+    await SkillManager.refreshDiscoveryState()
+  })
+}
+
 describe.serial("Remote Skill cache publication", () => {
+  test("inventory binds the sole configured URL to its published Skill alongside a local Skill", async () => {
+    await using project = await memoryProject()
+    const local = "local-skill"
+    const directory = path.join(project.path, ".opencorvus", "skill", local)
+    const location = path.join(directory, "SKILL.md")
+    await Filesystem.write(location, `---\nname: ${local}\ndescription: Local Skill\n---\n\nRead the project.\n`)
+    await Filesystem.writeJson(path.join(directory, ".opencorvus-skill-source.json"), { kind: "url" })
+    const name = `remote-${crypto.randomUUID()}`
+    const { source } = await remoteSkillFixture({ name, supportingContent: "published" })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await using restore = await restoreGlobalOnDispose()
+      await SkillManager.install({ kind: "url", value: source })
+      expect((await Config.getGlobal()).skills?.urls).toEqual([source])
+      const inventory = await SkillManager.installed()
+      expect(inventory.find(item => item.name === name)).toMatchObject({ source_type: "config_url", source })
+      expect(inventory.find(item => item.name === local)).toMatchObject({
+        source_type: "external", location, trust: "external", writable: true,
+      })
+    } })
+  }, 30_000)
+
   test("a failed stream retries every file and installs one verified production snapshot", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
@@ -114,11 +143,7 @@ describe.serial("Remote Skill cache publication", () => {
       skillRequests: fixture.requestCount(`/${encodeURIComponent(name)}/SKILL.md`),
       supportingRequests: fixture.requestCount(`/${encodeURIComponent(name)}/references/guide.md`),
     }).toEqual({ skillRequests: 2, supportingRequests: 2 })
-    const before = await Config.getGlobal()
-    await using restore = defer(async () => {
-      await Config.writeGlobal(before)
-      await SkillManager.refreshDiscoveryState()
-    })
+    await using restore = await restoreGlobalOnDispose()
     const installation = await SkillManager.install({ kind: "url", value: fixture.source, policy: "allow" })
     Config.global.reset()
     await Config.state.resetAll()
