@@ -136,6 +136,7 @@ import {
 } from "./services/api"
 import type { AutomationRunSession } from "./services/automations"
 import { openAttachmentPreview } from "./services/attachment-preview"
+import { citedProjectPaths } from "./utils/conversation-source"
 import { t } from "./utils/i18n"
 import {
   captureFileDocumentPosition,
@@ -2133,7 +2134,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
-async function openRenderedLink(element: HTMLElement, open: () => void | Promise<void>): Promise<void> {
+async function openRenderedLink(element: HTMLElement, open: (source?: string) => void | Promise<void>, paths?: string[]): Promise<void> {
   const authority = captureApiAuthority()
   const epoch = boardStore.selectEpoch
   const reveal = fileEditorRevealRevision()
@@ -2143,7 +2144,24 @@ async function openRenderedLink(element: HTMLElement, open: () => void | Promise
   if (document.fullscreenElement?.contains(element)) await document.exitFullscreen()
   assertApiAuthorityCurrent(authority)
   if (!ownsWorkspaceSelection(epoch) || fileEditorRevealRevision() !== reveal) return
-  await open()
+  if (paths && paths.length > 1) {
+    const choice = await showAppDialog({
+      title: t("file_editor.choose_source"),
+      select: true,
+      selectLabel: t("file_editor.source_path"),
+      selectOptions: paths.map(value => ({ value, label: value })),
+      selectValue: paths[0],
+      cancel: true,
+      okLabel: t("common.open"),
+      returnFocusTarget: () => element.isConnected ? element : null,
+    })
+    if (!choice.confirmed || !choice.value || !paths.includes(choice.value)) return
+    assertApiAuthorityCurrent(authority)
+    if (!ownsWorkspaceSelection(epoch) || fileEditorRevealRevision() !== reveal) return
+    await open(choice.value)
+    return
+  }
+  await open(paths?.[0])
 }
 
 // Delegate clicks on rendered-markdown file links (see utils/markdown.ts —
@@ -2187,10 +2205,17 @@ document.addEventListener(
     const documentOrigin = preview && documentTarget
       ? { target: documentTarget, position: captureFileDocumentPosition(preview, link, reference.path) }
       : undefined
+    const owner = codeReference && !preview && reference.line
+      ? link.closest<HTMLElement>("[data-quotation-message][data-quotation-session]") : null
+    const bubble = owner?.closest<HTMLElement>("[data-card-id]")
+    const card = bubble?.dataset.cardId && bubble.dataset.role !== "user" ? cardTreeStore.cards[bubble.dataset.cardId] : undefined
+    const paths = card && owner?.dataset.quotationSession && owner.dataset.quotationMessage
+      ? citedProjectPaths(reference, activeDirectory().trim(), card.parts, owner.dataset.quotationSession, owner.dataset.quotationMessage)
+      : undefined
     runMainAsync(codeReference ? "workspace.open-file-link" : "workspace.open-project-file", () =>
-      openRenderedLink(link, async () => {
+      openRenderedLink(link, async (source) => {
         if (codeReference) {
-          await openPathInSelectedEditor(reference.path, reference, documentOrigin)
+          await openPathInSelectedEditor(source ?? reference.path, reference, documentOrigin)
           return
         }
         if (documentOrigin) {
@@ -2199,7 +2224,7 @@ document.addEventListener(
         } else {
           await openProjectFile(reference.path, reference)
         }
-      }),
+      }, paths),
     )
   },
   listenerOpts,

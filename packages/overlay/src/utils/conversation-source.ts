@@ -1,4 +1,7 @@
 import type { SourceFilePart } from "@opencorvus-ai/sdk"
+import type { FileReference } from "./file-reference"
+import { isWindowsPath } from "./server-path"
+import { relativePathFrom } from "./tool"
 
 export type ConversationSourcePart = {
   type: "source-url" | "source-document" | "source-file"
@@ -21,6 +24,29 @@ export type ConversationSourcePart = {
 
 export function isConversationSourcePart(part: any): part is ConversationSourcePart {
   return part?.type === "source-url" || part?.type === "source-document" || part?.type === "source-file"
+}
+
+/** Resolve a shorthand line citation only from earlier evidence in its own answer. */
+export function citedProjectPaths(
+  reference: FileReference,
+  directory: string,
+  parts: readonly { type: string; messageID?: string; sessionID?: string }[],
+  sessionID: string,
+  messageID: string,
+): string[] {
+  if (!reference.line || /[\\/]/.test(reference.path)) return []
+  const windows = isWindowsPath(directory)
+  const key = (path: string) => windows ? path.toLowerCase() : path
+  const name = key(reference.path)
+  const matches = new Map<string, string>()
+  for (const part of parts) {
+    if (part.sessionID !== sessionID) continue
+    if (part.type === "text" && part.messageID === messageID) return [...matches.values()]
+    if (!isConversationSourcePart(part) || part.type !== "source-file" || part.origin === "attachment" || !part.path) continue
+    const path = relativePathFrom(directory, part.path)
+    if (path && key(path.slice(path.lastIndexOf("/") + 1)) === name) matches.set(key(path), path)
+  }
+  return []
 }
 
 export function conversationSourceIdentity(source: ConversationSourcePart): string {

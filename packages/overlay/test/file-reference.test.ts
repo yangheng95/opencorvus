@@ -2,6 +2,30 @@ import { expect, test } from "bun:test"
 import { fileReferenceRange, fileReferenceReveal, parseFileReference } from "../src/utils/file-reference"
 import { markdownProjectFileReference } from "../src/utils/markdown"
 import { resolveDocumentFilePath } from "../src/utils/server-path"
+import { citedProjectPaths } from "../src/utils/conversation-source"
+
+test("line citations select the exact earlier project sources within the answer's session", () => {
+  const source = (path: string, sessionID = "here") => ({ type: "source-file", sessionID, path, sourceId: path })
+  const answer = { type: "text", sessionID: "here", messageID: "answer" }
+  const parts = [
+    source("/project/other/app.js", "other"),
+    source("/project2/unrelated/app.js"),
+    { ...source("/project/files/app.js"), origin: "attachment" },
+    source("/project/scripts/APP.js"),
+    source("/project/src/app.js"),
+    source("/project/src/app.js"),
+    answer,
+    source("/project/future/app.js"),
+  ]
+  expect(citedProjectPaths(parseFileReference("app.js:182–184"), "/project", parts, "here", "answer"))
+    .toEqual(["src/app.js"])
+  const paths = [source("C:\\repo\\甲\\App.js"), source("C:/repo/乙/app.js"), answer]
+  expect(citedProjectPaths(parseFileReference("app.js#L43"), "c:/REPO", paths, "here", "answer"))
+    .toEqual(["甲/App.js", "乙/app.js"])
+  const network = [source("\\\\host\\share\\图表\\app.js"), answer]
+  expect(citedProjectPaths(parseFileReference("app.js:54:5"), "//HOST/share", network, "here", "answer"))
+    .toEqual(["图表/app.js"])
+})
 
 test.each([
   ["output/订单%20账本.sqlite", "output/订单 账本.sqlite"],

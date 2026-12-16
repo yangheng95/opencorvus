@@ -5009,8 +5009,15 @@ An inline code span containing a canonical attachment address uses the same
 preview or named download as its explicit Markdown link. Resource recognition
 precedes local path recognition. Code inside an explicit link label retains
 its formatting and the enclosing link owns the action.
-Bare filenames remain code
-prose; explicit Markdown file links retain their authored destinations.
+Bare filenames without a location remain code prose. Explicit paths and
+Markdown file links retain their authored destinations. For an assistant
+codespan with a bare filename and a line location, the click handler matches
+earlier project file sources in the same conversation card and session.
+It uses server path semantics, excludes attachments and external sources, and
+opens the unique matching path at the authored location. Multiple distinct
+matches use the shared selection dialog. The workspace and reveal revision
+must still own the click after selection. An unmatched reference keeps its
+project-relative meaning. Document links retain their document context.
 An authored file destination with a nonempty filename suffix can open a project
 file without a recognized extension. An explicit `./` or `../` prefix also
 identifies an extensionless local filename. The workbench handles links admitted
