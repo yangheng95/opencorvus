@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -241,9 +241,11 @@ test.each(["idle", "mixed"] as const)("ordinary Session hydrate, history and rec
           status: event.payload.status,
         }))
       const headers = { "x-opencorvus-directory": project.path }
+      using reads = spyOn(ProtocolStore, "latestSessionOccurrenceEvents")
       const fullResponse = await Server.App().request(`/session/${work.id}/conversation`, { headers })
       expect(fullResponse.status).toBe(200)
       const full = await fullResponse.json()
+      expect(reads.mock.calls).toEqual([[work.id, "agent.execution.lifecycle", inputs.map((input) => input.id)]])
       expect({
         rows: rows(full.agentView.sessions),
         events: eventFacts(full.events),

@@ -311,6 +311,12 @@ test("projects each reused Session lifecycle event from its exact occurrence des
       }
       const first = await appendOccurrence("occurrence-one", 10)
       const second = await appendOccurrence("occurrence-two", 20)
+      const inputs = [first, second, first].map((event) => String(event.payload?.inputMessageID))
+      const receipts = ProtocolStore.latestSessionOccurrenceEvents(worker.id, "agent.execution.lifecycle", inputs)
+      expect(receipts.map((event) => [event.id, event.payload?.agentID])).toEqual([
+        [second.id, "occurrence-two"],
+        [first.id, "occurrence-one"],
+      ])
       const events = ProtocolStore.listTaskEvents(taskID)
       expect(taskExecutionProjectionForTask(taskID).occurrences.map(({ agent, sessionID }) => ({ agent, sessionID }))).toEqual([
         { agent: "occurrence-one", sessionID: worker.id },
@@ -450,6 +456,11 @@ test("resolves latest session lifecycle across session and task aggregates and p
       )
       expect(latest?.id).toBe(taskTerminalEvent.id)
       expect(latestOccurrence?.id).toBe(taskTerminalEvent.id)
+      const receipts = ProtocolStore.latestSessionOccurrenceEvents(child.id, "agent.execution.lifecycle", [
+        message.id,
+        Identifier.ascending("message"),
+      ])
+      expect(receipts.map((event) => event.id)).toEqual([taskTerminalEvent.id])
       expect(sessionEvent).toMatchObject({ aggregate: "session", time: { emitted: now + 10 } })
 
       const sessions = listTaskConversationAgentSessions(taskID)

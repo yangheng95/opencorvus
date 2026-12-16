@@ -1302,3 +1302,17 @@
 - KRlmq1 真实订阅取得 pev_g0VdyGGcW00tgIqw3xRM：同一工作会话上一条生命周期事件的 agentID 为 work，错误的 agentID 和 resolvedRole 却都是 assistant。消息桥只保留顺序核验和错误原始数据，现有 insertProtocolEvent 在同一写事务调用 eventView，所有订阅和重开都由此还原。会话镜像对非根通知也按同一角色计算，根收件箱的用户通知与根会话错误各自保留原语义。
 
 - 修后 Work 通道保持 assistant，订阅、持久读取及再次连接的 agentID、resolvedRole 均为 work，根收件箱与真实工作树工作者仍有原身份。server/session-event-connection-snapshot 冷读、差异和错误 3 项 19 断言，session-error-bridge 根会话、租约结束和工作树 3 项 3 断言，provider-error-request-attribution 的 memory、title、coding 受控流式请求 3 项 12 断言。合计 9 项 34 断言。6 文件类型、架构索引、文档、路由及范围差异通过，生产净减 47 行。第 104 轮推送检查完成时远端已前进，重拉合并并核实 99c91106f 包含第 102 至 106 轮。
+
+## 第 108 轮　同一会话的可见执行回执一次取齐
+
+### Recall
+
+- 承接总 Recall 和第 107 轮 21c5d5d67。读 task-control-plane、02-data、protocol/store 与 protocol.sql、lifecycle-projection、server/routes/session、conversation/history-window、task-event-projection-contract、session-event-connection-snapshot、session-event-log 与第 97、104、105 轮记录。全仓查 latestSessionOccurrenceEvent、latestSessionEvent、sessionConversationExecutionEvents 和各投影调用。无委托。
+- 首屏、翻页、重连按输入去重后每条独立读取同一会话。默认窗口 80、历史页 160，分别允许到 2000 和 1000 条消息。输入编号位于事件负载，聚合序号与会话类型索引不能按输入定位。每轮都重复找头部事件，多个语句也缺少同一读取边界。此前修复按聚合序号选最新值和终态归属，只验证每项结果。并发拼接的实际影响尚未知。
+- 先用正式会话写入与服务读取，在数据库端测量头部查询数。复现后按会话合并同窗输入，在一条语句内每个聚合、每条输入取最大序号，跨聚合按时间与全局事件编号取胜。保留单次读取的直接索引路径，桥接、持续目标、工作者恢复、任务入站和运行器使用同一选取逻辑。重开单会话过滤失去所有者的运行中事件，任务和使命保留其执行事实。会话树与项目隔离、串并行发布和重试语义不变。验收首屏、历史分页、连接、时钟回拨、混合来源与工作者。独立的消息和身份解析不计入头部查询，不宣称全请求一条语句。无界面、模型请求、持久结构或公共响应格式变化。
+
+- WcAvnf 的两轮输入各出现两条回执查询，另有一条独立的会话树账本读取。Wp248R 把同一正式会话扩到 64 条输入，每条都发布 streaming 与 idle。首屏回执编号和输入状态逐条通过，实际记录 64 次聚合头查询。SQLite 查询计划每次都走聚合序号、会话类型两个索引。整次冷请求共准备 7154 条语句，需分开核查其余来源。
+
+- 64 条原输入复测，所有持久回执事实通过，聚合头查询从 64 降到 1，执行计划仍分别使用 protocol_event_aggregate_seq_idx 与 protocol_event_session_type_status_order_idx。冷读总量包含并行的消息总线投递、收件箱与租约，不能作为首屏成本。预热后仍观察到会话和工作者各读 128 次、消息时间和角色各读 64 次，下一轮追查。
+
+- 删除临时采样，保留窗口一次交付精确输入和返回真实事件的联合断言。正式 session-event-connection-snapshot 全文件 14 项 61 断言，涵盖普通、使命、跨项目、连接切换、翻页和历史，task-event-projection-contract 4 项 26 断言，包括重复输入、工作者角色和跨聚合时钟回拨。共 18 项 87 断言。四文件类型、架构索引、文档、路由和范围差异检查通过。

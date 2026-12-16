@@ -176,29 +176,21 @@ export const SessionEventStreamTestHooks: {
 } = {}
 
 function sessionConversationExecutionEvents(view: ReturnType<typeof projectConversationView>) {
-  const occurrences = new Map<string, { sessionID: string; inputMessageID: string }>()
-  for (const message of view.messages) {
-    occurrences.set(message.inputMessageID, {
-      sessionID: message.sessionID,
-      inputMessageID: message.inputMessageID,
-    })
-  }
-  return [...occurrences.values()]
-    .flatMap(({ sessionID, inputMessageID }) => {
-      const event = ProtocolStore.latestSessionOccurrenceEvent(sessionID, "agent.execution.lifecycle", inputMessageID)
-      if (!event) return []
-      const status = SessionStatus.Info.parse(event.payload?.status)
-      // Historical transport activity is not a surviving prompt owner after
-      // restart. Task-owned execution facts retain their own durable authority.
-      if (
-        event.aggregate === "session" &&
-        SessionStatus.isExecuting(status) &&
-        (SessionStatus.executionOccurrence(sessionID)?.inputMessageID !== inputMessageID ||
-          !SessionStatus.isExecuting(resolveSessionLifecycleSnapshot(sessionID).status))
-      )
-        return []
-      return [event]
-    })
+  const sessions = Map.groupBy(view.messages, (message) => message.sessionID)
+  return [...sessions]
+    .flatMap(([sessionID, messages]) =>
+      ProtocolStore.latestSessionOccurrenceEvents(
+        sessionID,
+        SessionStatus.Event.Status.type,
+        messages.map((message) => message.inputMessageID),
+      ).filter((event) => {
+        const status = SessionStatus.Info.parse(event.payload?.status)
+        // Only a live prompt can own historical standalone transport activity.
+        if (event.aggregate !== "session" || !SessionStatus.isExecuting(status)) return true
+        return SessionStatus.executionOccurrence(sessionID)?.inputMessageID === event.payload?.inputMessageID &&
+          SessionStatus.isExecuting(resolveSessionLifecycleSnapshot(sessionID).status)
+      }),
+    )
     .sort(
       (left, right) =>
         left.time.emitted - right.time.emitted || left.sequence - right.sequence || left.id.localeCompare(right.id),

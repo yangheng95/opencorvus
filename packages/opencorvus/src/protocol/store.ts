@@ -1,5 +1,5 @@
 import { Identifier } from "@/id/id"
-import { Database, and, asc, desc, eq, gt, lte, or, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lte, or, sql, type SQL } from "@/storage/db"
 import { Context } from "@/util/context"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
@@ -494,40 +494,50 @@ export namespace ProtocolStore {
     return eventView(row)
   }
 
-  function readLatestSessionEvent(sessionID: string, type: string, inputMessageID?: string) {
-    const row = Database.use((db) => {
+  function readLatestSessionEvents(sessionID: string, type: string, inputs?: string[]) {
+    if (inputs?.length === 0) return []
+    return Database.use((db) => {
       const events = ProtocolEventTable
-      const occurrence = inputMessageID === undefined
-        ? undefined
-        : sql`json_extract(${events.payload}, '$.inputMessageID') = ${inputMessageID}`
-      const matches = and(eq(events.type, type), occurrence)
-      // Keep the aggregate and session indexes separate. Sequence is authoritative
-      // within one aggregate, even when a later publication has an earlier clock.
+      const inputID = sql<string>`json_extract(${events.payload}, '$.inputMessageID')`
+      const matches = and(eq(events.type, type), inputs && inArray(inputID, inputs))
+      const batch = inputs && inputs.length > 1
+      // A sequence only orders events within its aggregate. Keep both indexed
+      // scopes in one statement so a page sees all its inputs at the same cut.
       const identity = { aggregate_type: events.aggregate_type, aggregate_id: events.aggregate_id }
-      const direct = db.select({ ...identity, seq: events.seq }).from(events)
-        .where(and(eq(events.aggregate_type, "session"), eq(events.aggregate_id, sessionID), matches))
-        .orderBy(desc(events.seq)).limit(1).as("direct")
-      const scoped = db.select({ ...identity, seq: sql<number>`max(${events.seq})`.as("seq") }).from(events)
-        .where(and(eq(events.session_id, sessionID), matches))
-        .groupBy(events.aggregate_type, events.aggregate_id)
-      const heads = db.select().from(direct).unionAll(scoped).as("heads")
-      return db.select({ event: events }).from(heads)
+      const grouped = (scope: SQL | undefined) =>
+        db.select({ ...identity, seq: sql<number>`max(${events.seq})`.as("seq") }).from(events)
+          .where(and(scope, matches))
+          .groupBy(events.aggregate_type, events.aggregate_id, ...(batch ? [inputID] : []))
+      const session = and(eq(events.aggregate_type, "session"), eq(events.aggregate_id, sessionID))
+      const direct = (batch
+        ? grouped(session)
+        : db.select({ ...identity, seq: events.seq }).from(events)
+            .where(and(session, matches)).orderBy(desc(events.seq)).limit(1)
+      ).as("direct")
+      const heads = db.select().from(direct).unionAll(grouped(eq(events.session_id, sessionID))).as("heads")
+      const query = db.select({ event: events }).from(heads)
         .innerJoin(events, and(
           eq(events.aggregate_type, heads.aggregate_type),
           eq(events.aggregate_id, heads.aggregate_id),
           eq(events.seq, heads.seq),
         ))
-        .orderBy(desc(events.emitted_at), desc(events.id)).limit(1).get()?.event
+        .orderBy(desc(events.emitted_at), desc(events.id))
+      if (!batch) return query.limit(1).all().map(({ event }) => eventView(event))
+      const byInput = Map.groupBy(query.all(), ({ event }) => event.payload?.inputMessageID)
+      return Array.from(byInput.values(), ([latest]) => eventView(latest!.event))
     })
-    return row ? eventView(row) : undefined
   }
 
   export function latestSessionEvent(sessionID: string, type: string) {
-    return readLatestSessionEvent(sessionID, type)
+    return readLatestSessionEvents(sessionID, type).at(0)
   }
 
   export function latestSessionOccurrenceEvent(sessionID: string, type: string, inputMessageID: string) {
-    return readLatestSessionEvent(sessionID, type, inputMessageID)
+    return readLatestSessionEvents(sessionID, type, [inputMessageID]).at(0)
+  }
+
+  export function latestSessionOccurrenceEvents(sessionID: string, type: string, inputMessageIDs: readonly string[]) {
+    return readLatestSessionEvents(sessionID, type, [...new Set(inputMessageIDs)])
   }
 
   export async function appendEvent(input: EventInput, existing?: () => ProtocolEventView | undefined) {
