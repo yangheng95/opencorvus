@@ -1,3 +1,4 @@
+import type { Expression } from "acorn"
 import { decodeMarkdownFilePath, projectWebResource } from "./server-path"
 import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
@@ -35,7 +36,18 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   const patterns = new Map<string, [string, string]>()
   if (!scripts.some(script => script.sourceType !== "json")) return
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
-  function collectTemplate(start: unknown, end: unknown) {
+  // Enumerate only strings already fixed by the source. The frame selects
+  // an exact image index and never supplies a directory over the channel.
+  function collectAlternatives(prefix: string, value: Expression, suffix: string) {
+    const choices = value.type === "ConditionalExpression" ? [value.consequent, value.alternate] : [value]
+    const literals = choices.map(choice => choice.type === "Literal" ? choice.value
+      : choice.type === "TemplateLiteral" && !choice.expressions.length ? choice.quasis[0]!.value.cooked : undefined)
+    if (literals.every(item => typeof item === "string")) {
+      for (const item of literals) collect(prefix + item + suffix)
+    }
+  }
+  const pendingDirectories = new Map<object, [string, string]>()
+  function collectTemplate(start: unknown, slot: Expression, end: unknown) {
     if (typeof start !== "string" || typeof end !== "string") return
     // A complete filename in the final expression uses the same declared
     // directory/name index as string concatenation. Quasis aren't Literals.
@@ -45,7 +57,12 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
     const tail = suffix.split(/[?#]/, 1)[0]!
     const dot = tail.lastIndexOf(".")
     if (dot < 0 || !IMAGE_EXTENSIONS.has(tail.slice(dot + 1).toLowerCase()) ||
-        /[?#]/.test(prefix) || /[\\/]/.test(tail)) return
+        /[?#]/.test(prefix)) return
+    if (/[\\/]/.test(tail)) {
+      if (slot.type === "Identifier") pendingDirectories.set(slot, [prefix, suffix])
+      else collectAlternatives(prefix, slot, suffix)
+      return
+    }
     try {
       if (!projectWebResource(prefix + suffix, document)) return
       const template: [string, string] = [prefix, suffix]
@@ -85,19 +102,36 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
         }
         continue
       }
-      simple(parse(source, { ecmaVersion: "latest", sourceType }), {
+      pendingDirectories.clear()
+      const tree = parse(source, { ecmaVersion: "latest", sourceType, ranges: true })
+      simple(tree, {
         Literal(node) { collect(node.value) },
         TemplateLiteral(node) {
           if (!node.expressions.length) collect(node.quasis[0]!.value.cooked)
-          if (node.expressions.length === 1) collectTemplate(node.quasis[0]!.value.cooked, node.quasis[1]!.value.cooked)
+          if (node.expressions.length === 1) {
+            collectTemplate(node.quasis[0]!.value.cooked, node.expressions[0]!, node.quasis[1]!.value.cooked)
+          }
         },
         BinaryExpression(node) {
           if (node.operator === "+" && node.right.type === "Literal" &&
               node.left.type === "BinaryExpression" && node.left.operator === "+" && node.left.left.type === "Literal") {
-            collectTemplate(node.left.left.value, node.right.value)
+            collectTemplate(node.left.left.value, node.left.right, node.right.value)
           }
         },
       })
+      if (!pendingDirectories.size) continue
+      const { analyze } = await import("eslint-scope")
+      const { scopes } = analyze(tree as Parameters<typeof analyze>[0], { ecmaVersion: 2026, sourceType })
+      for (const scope of scopes) {
+        for (const ref of scope.references) {
+          const pattern = pendingDirectories.get(ref.identifier)
+          if (!pattern || ref.resolved?.defs.length !== 1) continue
+          const [definition] = ref.resolved.defs
+          if (definition?.type !== "Variable" || definition.parent.kind !== "const" ||
+            definition.node.id.type !== "Identifier" || !definition.node.init) continue
+          collectAlternatives(pattern[0], definition.node.init as Expression, pattern[1])
+        }
+      }
     } catch (cause) {
       // Leave script syntax and execution to the browser.
       if (!(cause instanceof SyntaxError || cause instanceof RangeError)) throw cause

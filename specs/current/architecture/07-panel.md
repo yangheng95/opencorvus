@@ -2033,7 +2033,11 @@ directory pair uses its numeric index. A template literal or concatenation
 can also name a variable within a single filename. The frame supplies the
 template index and that filename fragment. The parent validates the fragment
 and reconstructs the path from the script's fixed directory, filename
-affixes and image extension. Variable directories are outside this scope.
+affixes and image extension. The frame cannot supply a directory. A single
+directory substitution in a template or concatenation can name a literal
+or a conditional with two literal strings, directly or through a lexically
+resolved, simple const binding. These complete paths use the ordinary exact
+image index. The resolver does not evaluate code or expand combinations.
 For indexed images, install the bridge in the isolated preview before
 the first page script. A detached image used for preloading or Canvas
 drawing shares the same request as a visible copy. When `decode()` is

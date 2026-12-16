@@ -73,6 +73,25 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("runtime 
   expect(images!.resolve("1:part.2")).toEqual({ path: "gallery/assets/part.2.jpg", fragment: "" })
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("fixed image alternatives resolve within their lexical scope in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: [
+      "const view = active ? '对比' : '详情'",
+      "function open() { const view = alternate ? '本地' : '新版'; return `./refs/${view}/线路%20参考.jpg` }",
+      "const item = 'local/' + view + '/地图.svg#东'",
+    ].join("\n") },
+    { sourceType: "module", source: "export const pick = flag => `../${flag ? 'day' : 'night'}/map.png`" },
+  ], { directory, path: "gallery/index.html" })
+  expect(images!.names.map((name, i) => ({ name, ...images!.resolve(i) }))).toEqual([
+    { name: "../day/map.png", path: "day/map.png", fragment: "" },
+    { name: "../night/map.png", path: "night/map.png", fragment: "" },
+    { name: "local/对比/地图.svg#东", path: "gallery/local/对比/地图.svg", fragment: "#%E4%B8%9C" },
+    { name: "local/详情/地图.svg#东", path: "gallery/local/详情/地图.svg", fragment: "#%E4%B8%9C" },
+    { name: "refs/新版/线路%20参考.jpg", path: "gallery/refs/新版/线路 参考.jpg", fragment: "" },
+    { name: "refs/本地/线路%20参考.jpg", path: "gallery/refs/本地/线路 参考.jpg", fragment: "" },
+  ])
+})
+
 function dependencies(source: string) {
   return parse(source)[0].map(item => item.specifier)
 }

@@ -241,6 +241,43 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
+  test("transcript keeps quoted JSON in text and references only exact file versions", () => {
+    const info: Message.Assistant = {
+      id: "msg_reply", sessionID: "ses_text", role: "assistant", author: "chat", agent: "chat",
+      parentID: "msg_user", ...target, time: { created: 1, completed: 4 }, path: { cwd: ".", root: "." },
+      cost: 0, tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }
+    const before = 'const title = "北区";\n'.repeat(12)
+    const after = 'const title = "南区";\n'.repeat(12)
+    const comparison = { file: "name.js", comparisonKind: "text", before, after }
+    const render = (input: Record<string, string>, filediff = comparison) => {
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript([{ info, parts: [{
+        id: "prt_call", messageID: info.id, sessionID: info.sessionID, type: "tool",
+        tool: "content" in input ? "write" : "edit", callID: 'c&"1',
+        state: { status: "completed", input, output: 'saved "name.js" <ok> & ]]>', title: "save",
+          metadata: { filediff }, time: { start: 2, end: 3 } },
+      }] }])
+      const body = transcript.render({ system: [], promptText: "continue", maxTokens: 5000 }).messages[0]!.content
+      const text = (body[0] as { text: string }).text
+      expect(text.match(/<tool [^>]*>/)?.[0]).toBe(
+        '<tool part_id="prt_call" call_id="c&amp;&quot;1" name="' + ("content" in input ? "write" : "edit") + '" status="completed">',
+      )
+      expect(text.split("<output>")[1]!.split("</output>")[0]).toBe('saved "name.js" &lt;ok&gt; &amp; ]]&gt;')
+      expect(JSON.parse(text.split("<input>")[1]!.split("</input>")[0]!)).toEqual(input)
+      return JSON.parse(text.split("<metadata>")[1]!.split("</metadata>")[0]!).state.filediff
+    }
+    const reference = (location: string) => ({ kind: "compaction_repeated_tool_field", location })
+    expect(render({ content: after })).toEqual({ ...comparison, after: reference("input.content") })
+    expect(render({ oldString: before, newString: after })).toEqual({
+      ...comparison, before: reference("input.oldString"), after: reference("input.newString"),
+    })
+    expect(render({ content: after.trimEnd() })).toEqual(comparison)
+    expect(render({ oldString: "北区", newString: "南区" })).toEqual(comparison)
+    const short = { ...comparison, after: "ok" }
+    expect(render({ content: "ok" }, short)).toEqual(short)
+    expect(comparison).toEqual({ file: "name.js", comparisonKind: "text", before, after })
+  })
+
   test("compaction represents exact duplicate tool fields once and preserves divergent receipts", () => {
     const command = "inspect --source " + "输入".repeat(100)
     const output = "原始结果".repeat(70)
@@ -273,17 +310,19 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     expect(metadata).toEqual({ command, output, files, diff })
   })
 
-  test.each(["transcript", "prefix", "fork", "fork-text", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
+  test.each(["transcript", "prefix", "fork", "fork-text", "fork-quoted", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const withPrefix = mode !== "transcript"
     const reusePrefix = mode === "prefix" || mode === "fork"
-    const fork = mode === "fork" || mode === "fork-text" || mode === "fork-large" || mode === "fork-restricted"
+    const fork = mode === "fork" || mode.startsWith("fork-")
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
-    // Rendering markup-heavy logs in an escaped transcript can cost more
-    // than the original messages with a compact inherited system and tools.
-    const firstReply = fork && mode !== "fork-text"
+    // Quotes alone no longer expand the transcript. Dense tags still can
+    // cost more than replaying a small inherited system and tool table.
+    const firstReply = mode === "fork-quoted"
       ? '<service name="audit" status="ready"/>\n'.repeat(900)
-      : "Detailed staging log. ".repeat(1_500)
+      : fork && mode !== "fork-text"
+        ? '<service name="audit" status="ready"><run/><stop/></service>\n'.repeat(900)
+        : "Detailed staging log. ".repeat(1_500)
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,

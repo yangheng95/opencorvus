@@ -189,7 +189,11 @@ export namespace SessionCompaction {
   }
 
   function escapeTranscriptText(text: string) {
-    return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
+    return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  }
+
+  function escapeTranscriptAttribute(text: string) {
+    return escapeTranscriptText(text).replaceAll('"', "&quot;")
   }
 
   function jsonForTranscript(value: unknown) {
@@ -338,16 +342,27 @@ export namespace SessionCompaction {
 
   function transcriptMetadata(state: Record<string, unknown>, input: unknown, output: string | undefined) {
     const result = { ...state }
-    const reference = (key: string, location: string) => {
+    const reference = (target: Record<string, unknown>, key: string, location: string) => {
       const marker = { kind: "compaction_repeated_tool_field", location }
-      const value = state[key]
-      if (typeof value === "string" && value.length > jsonForTranscript(marker).length) result[key] = marker
+      const value = target[key]
+      if (typeof value === "string" && value.length > jsonForTranscript(marker).length) target[key] = marker
     }
-    if (typeof state.command === "string" && input && typeof input === "object" &&
-      "command" in input && input.command === state.command) {
-      reference("command", "input.command")
+    if (input && typeof input === "object") {
+      if ("command" in input && input.command === state.command) reference(result, "command", "input.command")
+
+      // A formatter or a partial edit can make the committed version differ
+      // from the submitted text. Only reference an identical, complete version.
+      const comparison = state.filediff
+      if (comparison && typeof comparison === "object" &&
+        "comparisonKind" in comparison && comparison.comparisonKind === "text") {
+        const copy: Record<string, unknown> = { ...comparison }
+        if ("oldString" in input && input.oldString === copy.before) reference(copy, "before", "input.oldString")
+        if ("content" in input && input.content === copy.after) reference(copy, "after", "input.content")
+        else if ("newString" in input && input.newString === copy.after) reference(copy, "after", "input.newString")
+        result.filediff = copy
+      }
     }
-    if (output !== undefined && output === state.output) reference("output", "output")
+    if (output !== undefined && output === state.output) reference(result, "output", "output")
 
     // A patch's aggregate diff is each per-file diff followed by a newline.
     // Check the entire sequence without materializing a second aggregate.
@@ -359,7 +374,7 @@ export namespace SessionCompaction {
         offset += file.diff.length
         if (diff[offset++] !== "\n") return result
       }
-      if (offset === diff.length) reference("diff", "metadata.state.files[*].diff + LF per file")
+      if (offset === diff.length) reference(result, "diff", "metadata.state.files[*].diff + LF per file")
     }
     return result
   }
@@ -373,14 +388,14 @@ export namespace SessionCompaction {
       case "text": {
         const textPriority = role === "user" ? 0 : 2
         return [
-          `<text part_id="${escapeTranscriptText(part.id)}">\n`,
+          `<text part_id="${escapeTranscriptAttribute(part.id)}">\n`,
           field(escapeTranscriptText(part.text), largeTextProjection(part.text), textPriority),
           "\n</text>",
         ]
       }
       case "file":
         return [
-          `<file mime="${escapeTranscriptText(part.mime)}" filename="${escapeTranscriptText(part.filename ?? "")}">`,
+          `<file mime="${escapeTranscriptAttribute(part.mime)}" filename="${escapeTranscriptAttribute(part.filename ?? "")}">`,
           jsonForTranscript({
             source: part.source?.type ?? "attachment",
             url: part.url.startsWith("data:") ? undefined : part.url,
@@ -389,16 +404,16 @@ export namespace SessionCompaction {
         ]
       case "source-url":
         return [
-          `<source-url id="${escapeTranscriptText(part.sourceId)}" url="${escapeTranscriptText(part.url)}">${escapeTranscriptText(part.title ?? part.url)}</source-url>`,
+          `<source-url id="${escapeTranscriptAttribute(part.sourceId)}" url="${escapeTranscriptAttribute(part.url)}">${escapeTranscriptText(part.title ?? part.url)}</source-url>`,
         ]
       case "source-document":
         return [
-          `<source-document id="${escapeTranscriptText(part.sourceId)}" media-type="${escapeTranscriptText(part.mediaType)}">${escapeTranscriptText(part.title)}</source-document>`,
+          `<source-document id="${escapeTranscriptAttribute(part.sourceId)}" media-type="${escapeTranscriptAttribute(part.mediaType)}">${escapeTranscriptText(part.title)}</source-document>`,
         ]
       case "source-file": {
         const range = part.range ? ` lines="${part.range.startLine}-${part.range.endLine}"` : ""
         return [
-          `<source-file id="${escapeTranscriptText(part.sourceId)}" path="${escapeTranscriptText(part.path)}"${range}>${escapeTranscriptText(part.title)}</source-file>`,
+          `<source-file id="${escapeTranscriptAttribute(part.sourceId)}" path="${escapeTranscriptAttribute(part.path)}"${range}>${escapeTranscriptText(part.title)}</source-file>`,
         ]
       }
       case "patch":
@@ -409,7 +424,7 @@ export namespace SessionCompaction {
           ? materializedToolOutputPath({ id: part.id, state: part.state })
           : undefined
         const lines: TranscriptSegment[] = [
-          `<tool part_id="${escapeTranscriptText(part.id)}" call_id="${escapeTranscriptText(part.callID)}" name="${escapeTranscriptText(part.tool)}" status="${part.state.status}">\n<input>`,
+          `<tool part_id="${escapeTranscriptAttribute(part.id)}" call_id="${escapeTranscriptAttribute(part.callID)}" name="${escapeTranscriptAttribute(part.tool)}" status="${part.state.status}">\n<input>`,
           field(jsonForTranscript(input), projectToolInputForCompaction(input), 3),
           "</input>\n",
         ]
@@ -476,7 +491,7 @@ export namespace SessionCompaction {
       case "snapshot":
         return [`<snapshot>${escapeTranscriptText(part.snapshot)}</snapshot>`]
       case "interactive-artifact":
-        return [`<interactive-artifact id="${escapeTranscriptText(part.artifactID)}" />`]
+        return [`<interactive-artifact id="${escapeTranscriptAttribute(part.artifactID)}" />`]
       case "reasoning":
       case "step-start":
       case "step-finish":
@@ -565,8 +580,8 @@ export namespace SessionCompaction {
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(messages)
     const entries = messages.map((msg): TranscriptRow => {
       const info = msg.info
-      const replyTo = info.role === "assistant" ? ` parent_id="${escapeTranscriptText(info.parentID)}"` : ""
-      const header = `<message id="${escapeTranscriptText(info.id)}" role="${info.role}" agent="${escapeTranscriptText(info.agent)}" author="${escapeTranscriptText(info.author)}"${replyTo}>\n`
+      const replyTo = info.role === "assistant" ? ` parent_id="${escapeTranscriptAttribute(info.parentID)}"` : ""
+      const header = `<message id="${escapeTranscriptAttribute(info.id)}" role="${info.role}" agent="${escapeTranscriptAttribute(info.agent)}" author="${escapeTranscriptAttribute(info.author)}"${replyTo}>\n`
       const lines: TranscriptSegment[] = [header]
       const diagnostics =
         info.role === "assistant" && !coveredDiagnostics.has(info.id) ? AssistantDiagnostics.project(info) : undefined
