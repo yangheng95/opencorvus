@@ -448,11 +448,15 @@ export namespace SkillMount {
     expertSquadID?: string
   }): Promise<Matrix> {
     if (input?.refresh) await SkillManager.refreshDiscoveryState()
+    const catalog = await SkillReadDiagnostics.phase("matrix.config", () => EffectiveConfig.catalog(input?.sessionID))
+    return projectMatrix(catalog, input)
+  }
+
+  async function projectMatrix(
+    { effectiveConfig, projectConfig, projectDirectory, sessionOverlay }: Omit<Awaited<ReturnType<typeof EffectiveConfig.catalog>>, "owner">,
+    input?: { sessionID?: string; expertSquadID?: string },
+  ): Promise<Matrix> {
     const scope = input?.sessionID ? "session" : "project"
-    const { effectiveConfig, projectConfig, projectDirectory, sessionOverlay } = await SkillReadDiagnostics.phase(
-      "matrix.config",
-      () => EffectiveConfig.catalog(input?.sessionID),
-    )
     const packageRevision = input?.sessionID ? taskPackageRevisionForSession(input.sessionID) : undefined
     const activeExpertSquadID = packageRevision?.id ?? PromptProfile.activeID(effectiveConfig)
     if (input?.sessionID && input.expertSquadID && input.expertSquadID !== activeExpertSquadID) {
@@ -600,24 +604,6 @@ export namespace SkillMount {
 
   export async function setOverride(raw: z.input<typeof SetOverrideInput>): Promise<Matrix> {
     const input = SetOverrideInput.parse(raw)
-    const [config, projectDirectory] =
-      input.scope === "session"
-        ? await Promise.all([
-            EffectiveConfig.effective({ sessionID: input.sessionID }),
-            EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
-          ])
-        : [await Config.get(), Instance.project.worktree]
-    const active = PromptProfile.activeID(config)
-    if (input.scope === "session" && input.expertSquadID !== active) {
-      throw new Error(
-        `Skill mount mutation targets expert squad ${input.expertSquadID}, but scope ${input.scope} is active on ${active}.`,
-      )
-    }
-    const candidate =
-      input.scope === "project"
-        ? await matrix({ expertSquadID: input.expertSquadID })
-        : await matrix({ sessionID: input.sessionID, expertSquadID: input.expertSquadID })
-    assertOverrideTarget(candidate, input)
     const patch = {
       skill_mounts: {
         [input.expertSquadID]: {
@@ -628,18 +614,31 @@ export namespace SkillMount {
       },
     }
     if (input.scope === "project") {
+      const target = { expertSquadID: input.expertSquadID }
+      assertOverrideTarget(await matrix(target), input)
       await Config.updateProjectPatch(patch)
-      return matrix({ expertSquadID: input.expertSquadID })
+      return matrix(target)
     }
-    await Instance.provide({
+    const projectDirectory = await EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID })
+    return Instance.provide({
       directory: projectDirectory,
-      fn: () =>
-        Session.mergeConfigOverlayInProject({
-          sessionID: input.sessionID,
-          projectID: Instance.project.id,
-          patch: Config.Overlay.parse(patch),
-        }),
+      fn: async () => {
+        let validated!: Matrix
+        await Session.mergeConfigOverlayInProject(
+          { sessionID: input.sessionID, projectID: Instance.project.id, patch: Config.Overlay.parse(patch) },
+          async (projectConfig, effectiveConfig, sessionOverlay) => {
+            const active = PromptProfile.activeID(effectiveConfig)
+            if (input.expertSquadID !== active) {
+              throw new Error(
+                `Skill mount mutation targets expert squad ${input.expertSquadID}, but scope session is active on ${active}.`,
+              )
+            }
+            validated = await projectMatrix({ projectConfig, effectiveConfig, sessionOverlay, projectDirectory }, input)
+            assertOverrideTarget(validated, input)
+          },
+        )
+        return validated
+      },
     })
-    return matrix({ sessionID: input.sessionID })
   }
 }

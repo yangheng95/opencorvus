@@ -1074,3 +1074,12 @@
 
 - d1KtIT 首跑三项失败。项目包 constructor 被当成同名内建冲突，详情返回 400 ExpertSquadPackageError 和读取 capability_projection 的内部错误，单个 base 安装的相同路径和错误在两个阶段重复。修后项目详情与技能挂载可用，选择器只列一次，按内建范围查询得到 404 NotFoundError，物理冲突只报告 identity.duplicate。复审确认注册表的 effectiveItems 源自按根路径建立的 installations，筛选返回新数组，排序只操作当前调用的副本。
 - 20 项 103 断言通过。bun run test 定向运行 expert-squad/builtin-collision-authority 和 server/expert-squad-selection-eligibility 的新三项及重名、归属、任务固定共 9 项，expert-squad/catalog-index 的百包分页、精确读取、路由和覆盖 7 项，expert-squad/discovery-diagnostic 的项目与全局、损坏清单及运行时技能挂载 4 项。三文件类型、路由、文档、架构索引与差异通过，生产增加 59 行、删除 193 行。复审发现技能写入在锁释放后又查询最新状态，下一轮验证两次覆盖下的响应归属。
+
+## 第九十一轮 Recall 与会话技能写入的响应归属（2026-12-16）
+
+- 续第 90 轮 2780ba4c4。复读 03-control、04-extensions 的角色归属与技能挂载，05-config、此前 a29c71f00 会话配置写入、实际挂载与任务固定版本回归。查全仓 SkillMount.setOverride、SetOverrideInput、assertOverrideTarget、EffectiveConfig.catalog、capabilityProjectDirectory、ValidateOverlay、prepareConfigOverlayMergeInProject、mergeConfigOverlayInProject、updateProjectPatch、writeConfigFile、taskPackageRevisionForSession。唯一服务端 PATCH /skill/mount 先按项目查谱系。会话分支之后并行读取两次所有者，在锁外验证当前角色、再次读取完整矩阵，然后只在写入时持有项目与会话键锁，提交后第三次投影所需配置来自最新会话。甲验证后乙可切换活动档案，或甲提交后乙写入另一个覆盖。行内覆盖比较只保护从准备到同步落库，不保护两端。返回值与真实承诺不符的风险跨普通会话、固定任务和使命共享写入口。
+- 横查上层任务消息、使命闭包、根和子会话、重试、终态清理和多项目。独立准备的任务与使命仍在自己的接收事务复核行、绑定和删除准入。写锁按项目和会话隔离，串行无交错时两次投影一致。跨进程抢写仍由事务比较决定，重启只读取已提交覆盖，不增加队列或响应缓存。项目级文件写入由单独的跨进程文件锁与配置协调控制，返回原始源层而非有效配置，先单独保留其原有校验和响应，下一轮独立核对。
+- 用真实服务请求和 SQLite 会话行，在实际提交前切换活动档案、提交后再写相反覆盖，核对准确错误、两次落库和响应归属。把会话目标校验与矩阵计算放入现有锁内校验回调，提供同一候选的下一份覆盖，成功提交才返回已验证矩阵。复用读路径的组装函数，保持同项目与子会话准入、固定版本、配置模型和独立任务事务，检查项目挂载、普通会话与任务运行时。无持久化或界面协议更改。
+
+- WZgAm5 原路径两个回归均失败。第一项服务请求中两个真实事务后分别读取 Session.get，session_override 先 true 后 false，首个响应却返回 false 且 effective 为 false。第二项在进入原写入前把档案改为 advanced，原请求仍成功。修后首个响应保留 true，后续写入保持 false。切换档案时旧请求得到原有目标不匹配错误，持久化配置精确等于切换后的 advanced。矩阵从两次构建降为一次，锁内校验后只有落库成功才返回。
+- 聚焦 13 项 87 断言通过。packages/opencorvus 的 bun run test 定向 server/expert-squad-selection-eligibility 4 项、mission/session-initial-overlay 3 项、task-package-revision-binding 3 项、expert-squad/advanced-package 2 项、expert-squad/discovery-diagnostic 1 项。覆盖实际调度器和工作角色、项目文件、固定任务、跨层继承、使命和并发。四文件类型、路由、文档、架构索引和差异通过。复审确认项目配置服务端 configResponse 再次读取配置且 EngineConfig.get 还会重复获取，和项目挂载的响应重算一并在下一轮复现。

@@ -15,6 +15,7 @@ import { Identifier } from "@/id/id"
 import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
+import { SkillMount } from "@/skill/mounts"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -157,6 +158,64 @@ test("inactive builtin, project and global winners support real Project and ordi
     prompt_profile: { active: "project-select89" },
   })
 })
+
+async function sessionMount(directory: string) {
+  const session = await Instance.provideProjectIdentity({
+    directory,
+    fn: () => Session.create({
+      kind: "assistant",
+      metadata: { configOverlay: { prompt_profile: { active: "base" } } },
+    }),
+  })
+  return {
+    scope: "session" as const,
+    sessionID: session.id,
+    expertSquadID: "base",
+    agentID: "universal-build",
+    defaultSkillRef: "default/skill/design-taste-frontend",
+    override: true,
+  }
+}
+
+test("the skill mount response describes its own committed overlay across a second real write", async () => {
+  await using project = await memoryProject()
+  const input = await sessionMount(project.path)
+  const mounts = (value: boolean) => ({ base: { [input.agentID]: { [input.defaultSkillRef]: value } } })
+  const merge = Session.mergeConfigOverlayInProject
+  const committed: unknown[] = []
+  using writes = spyOn(Session, "mergeConfigOverlayInProject").mockImplementationOnce(async (command, validate) => {
+    const first = await merge(command, validate)
+    const stored = async () => Config.parseStoredOverlay((await Session.get(input.sessionID)).metadata?.configOverlay)
+    committed.push((await stored()).skill_mounts)
+    await merge({ ...command, patch: { skill_mounts: mounts(false) } })
+    committed.push((await stored()).skill_mounts)
+    return first
+  })
+  const result = await request(project.path, "/skill/mount", "PATCH", input)
+  expect(committed).toEqual([mounts(true), mounts(false)])
+  expect(result.status).toBe(200)
+  const grant = SkillMount.Matrix.parse(result.body).matrix.find((row) => row.agent_id === input.agentID)
+    ?.grants.find((item) => item.ref === input.defaultSkillRef)
+  expect(grant).toMatchObject({ session_override: true, effective: true })
+}, 60_000)
+
+test("a session skill mount validates the active profile when its write takes ownership", async () => {
+  await using project = await memoryProject()
+  const input = await sessionMount(project.path)
+  const merge = Session.mergeConfigOverlayInProject
+  const changed = { prompt_profile: { active: "advanced" } }
+  using writes = spyOn(Session, "mergeConfigOverlayInProject").mockImplementationOnce(async (command, validate) => {
+    await merge({ ...command, patch: changed })
+    return merge(command, validate)
+  })
+  await Instance.provide({
+    directory: project.path,
+    fn: () => expect(SkillMount.setOverride(input)).rejects.toThrow(
+      "Skill mount mutation targets expert squad base, but scope session is active on advanced.",
+    ),
+  })
+  expect((await Session.get(input.sessionID)).metadata?.configOverlay).toEqual(changed)
+}, 60_000)
 
 test("selected physical global package reports project winner and preserves reservations and duplicate errors", async () => {
   await using project = await memoryProject("eligibility89-precedence")

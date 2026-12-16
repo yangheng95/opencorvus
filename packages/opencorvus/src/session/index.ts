@@ -1272,7 +1272,7 @@ export namespace Session {
 
   const configOverlayLocks = new Map<string, Promise<unknown>>()
 
-  type ValidateOverlay = (base: Config.Info, effective: Config.Info) => Promise<void>
+  type ValidateOverlay = (base: Config.Info, effective: Config.Info, overlay: Config.Overlay) => Promise<void>
 
   type PreparedConfigOverlayMerge = {
     readonly effective: Config.Info
@@ -1305,7 +1305,7 @@ export namespace Session {
         })
         const patch = typeof input.patch === "function" ? input.patch(current) : input.patch
         const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, patch)
-        if (input.validate) await input.validate(baseConfig, effective)
+        if (input.validate) await input.validate(baseConfig, effective, nextOverlay)
         const currentProfileID = current.prompt_profile?.active ?? baseConfig.prompt_profile.active
         const nextProfileID = effective.prompt_profile.active
         const engineSql = await import("@/engine/engine.sql")
