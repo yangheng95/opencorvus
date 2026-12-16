@@ -6,7 +6,6 @@
     "types": [],
     "noImplicitAny": false,
     "noUncheckedIndexedAccess": false,
-    "customConditions": ["browser"],
     "paths": {
       "@/*": ["./src/*"],
       // Built-in Expert Squad packages, so their behavior tests name what they

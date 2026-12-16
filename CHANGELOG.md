@@ -4,10 +4,59 @@
 
 ## 未发布
 
-### 专家团包 2026.12.14.1（2026-12-14）
+## 0.2.1beta - 2026-12-16
 
-- `advanced` 和 `frontend-replica` 使用已授权的原生 Browser Use 工具进行页面交互。修复视觉审查角色在旧的 MCP 工具目录中找不到浏览器动作的问题，保留 Browser Preview 的证据登记要求。
-- `squad-sdk` 明确说明将经确认的外部本地 MCP 服务映射为原生浏览器工具。工具授权范围保持不变，已有任务继续使用创建时锁定的专家团版本。
+### zh-CN
+
+#### 升级前请读
+
+- **从 0.2.0beta 或更早版本升级后，历史会话不会自动导入。** 首次打开旧数据库时，OpenCorvus 会先把快照保存到数据库同级的 `legacy-backups/`，再按第二代数据库格式（OCV2）创建空库。需要继续查看旧会话的用户，请在升级前另行备份数据目录并保留旧版。已使用 OCV2 的数据库会自动逐版迁移。
+
+#### 新增
+
+- 可从已有对话分叉，查看来源会话，并选择在独立的 Git 工作树中继续。项目历史引用可直接打开对应消息，核对当时的原文。
+- 输入区的上下文用量条按完整窗口容量显示各类内容占用和剩余空间，还能逐个查看子智能体的上下文构成。
+- 浏览器实时视图可查看智能体当前操作的页面。浏览器与计算机控制工具接入原生扩展宿主，相关选项可在设置中管理。
+- 工作台侧栏支持搜索和阅读 PDF 文档及 Office 原件，浏览演示文稿缩略图，查看并复制电子表格公式。逗号或制表符分隔的文本草稿可按表格排序，并跳回对应源码。
+- 同组图片支持连续浏览和联动对照。文件版本替换后，可在审阅时分别打开前后两份原件。
+
+#### 调整
+
+- 文件读取和路径查找支持批量请求，图片可按区域读取。部分只读工具可在流式响应期间并行执行，批量操作之间也可接收用户引导。
+- 专家团包 2026.12.14.1 中，`advanced` 与 `frontend-replica` 使用已授权的原生 Browser Use 工具，视觉审查仍需通过 Browser Preview 登记证据。`squad-sdk` 说明了如何将经确认的本地模型上下文协议（Model Context Protocol，MCP）服务映射到原生工具。已有任务继续使用创建时锁定的专家团版本。
+
+#### 修复
+
+- 排队输入保留指定的模型变体。修复暂停、重排或恢复时队列编辑位置跳动，以及子会话删除后遗留的通知阻塞持续目标的问题。
+- 修复长会话待机后遗漏压缩结果、进度预览出错时丢失命令结果的问题。
+- 修复工作区网页预览中的相对链接、脚本模块和项目图片加载问题。首次提交后保留项目文件与未保存的编辑。
+- 修复原生程序启动时因 Markdown 解析依赖访问浏览器文档对象而退出的问题。
+
+### en-US
+
+#### Before you upgrade
+
+- **Upgrades from 0.2.0beta or earlier do not import past conversations.** When OpenCorvus first opens an older database, it saves a snapshot in `legacy-backups/` beside the database, then creates an empty database in the second-generation format (OCV2). If you need to consult past conversations, make a separate copy of your data directory and keep the previous app version before upgrading. Existing OCV2 databases migrate in place.
+
+#### Added
+
+- Fork a conversation, trace it back to its source, and optionally continue in a separate Git worktree. Open a project history citation to read the original message.
+- The composer shows how much of the full context window each category uses and how much room remains. You can also inspect each subagent’s context separately.
+- Browser Live View shows the page an agent is using. Browser and computer controls now run through the native extension host and can be managed in Settings.
+- Search and read original PDF and Office files in a side panel, browse slide thumbnails, and inspect or copy spreadsheet formulas. Sort comma- or tab-separated drafts as tables and jump back to the corresponding source.
+- Browse grouped images and compare them with linked views. When reviewing a file replacement, open the original files from both sides of the change.
+
+#### Changed
+
+- File reads and path searches accept batches, and image reads can target a region. Some read-only tools can run concurrently while a response streams. Users can steer work between operations in a batch.
+- In Expert Squad revision 2026.12.14.1, `advanced` and `frontend-replica` use authorized native Browser Use tools while retaining Browser Preview evidence requirements. The `squad-sdk` guide explains how confirmed local Model Context Protocol (MCP) services map to native tools. Existing tasks keep their original squad revision.
+
+#### Fixed
+
+- Queued messages retain the requested model variant. Queue editing keeps its selection across pauses, reordering and resumption. Stale notifications from deleted child sessions no longer block continuous goals.
+- Long sessions can pick up completed compaction results after standby. Command results survive progress preview errors.
+- Workspace web previews resolve relative links, script modules and project images. Project files and unsaved edits survive the first submission.
+- Fixed a native startup failure caused by a Markdown dependency accessing the browser document.
 
 ## 0.2.0beta - 2026-12-12
 

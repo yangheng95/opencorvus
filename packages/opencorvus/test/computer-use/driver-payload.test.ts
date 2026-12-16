@@ -83,7 +83,6 @@ test.skipIf(process.platform !== "win32")("the compiled host loads its own nativ
     entrypoints: [path.join(import.meta.dir, "../fixture/native-driver-metadata.ts")],
     compile: { outfile, autoloadPackageJson: true, autoloadTsconfig: true, autoloadDotenv: false, autoloadBunfig: false },
     tsconfig: path.join(root, "tsconfig.json"),
-    conditions: ["browser"],
     external: artifactExternalModules(),
   })
   expect(build.success, build.logs.map((item) => item.message).join("\n")).toBe(true)

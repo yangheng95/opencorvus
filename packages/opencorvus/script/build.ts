@@ -342,7 +342,6 @@ for (const item of targets) {
 
   await runTimedStage(`${name} executable compile`, async () => {
     await Bun.build({
-      conditions: ["browser"],
       tsconfig: "./tsconfig.json",
       sourcemap: artifactSourcemap(),
       external: artifactExternalModules(),

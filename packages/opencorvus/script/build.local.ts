@@ -370,7 +370,6 @@ for (const item of targets) {
   if (executablePath) compile.executablePath = executablePath
 
   await Bun.build({
-    conditions: ["browser"],
     tsconfig: "./tsconfig.json",
     sourcemap: artifactSourcemap(),
     external: artifactExternalModules(),
