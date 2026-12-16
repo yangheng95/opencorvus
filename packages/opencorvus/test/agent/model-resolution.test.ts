@@ -1,12 +1,16 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { resolveAgentModel, resolveAgentModelRef, resolveProjectedWorkerModel, resolveProjectedWorkerModelRef } from "@/agent/model"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Database } from "@/storage/db"
 import { Session } from "@/session"
 import { materializeUserMessage, persistMaterializedUserMessage, prepareUserMessage } from "@/session/prompt/parts"
-import { controlledProviderDefinition, writeControlledProject } from "../fixture/controlled-streaming-provider"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptState } from "@/session/prompt/state"
+import { SessionShell } from "@/session/shell-exec"
+import { controlledProviderDefinition, startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -37,7 +41,7 @@ test.each(["a projected worker", "a fixed role", "a prepared input"] as const)("
       return previous
     })
     if (role === "a prepared input") {
-      const choices = []
+      const choices: Array<[string | undefined, typeof initial]> = []
       for (const text of ["First question", "Next question"]) {
         const input = {
           ...opts, author: "user", agent: "coding", parts: [{ type: "text" as const, text }],
@@ -66,6 +70,71 @@ test.each(["a projected worker", "a fixed role", "a prepared input"] as const)("
     expect(ref).toEqual(revised)
   } })
 }, 90_000)
+
+test.each(["command", "shell"] as const)("%s keeps the model from role selection through admission", async surface => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await writeControlledProject(directory, initial, provider.apiURL)
+    await Instance.provide({ directory, fn: async () => {
+      const config = controlledProviderDefinition(initial.modelID, provider.apiURL)
+      const next = { ...initial, modelID: "revised" }
+      config.models![next.modelID] = { ...config.models![initial.modelID]! }
+      await Config.updateProjectPatch({
+        provider: { [initial.providerID]: config },
+        command: { review: { template: "Review the current changes.", agent: "chat" } },
+      })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Model change during preparation" })
+      let changed = false
+      const switchModel = async () => {
+        if (changed) return
+        changed = true
+        await Session.mergeConfigOverlay({ sessionID, patch: { model: next.providerID + "/" + next.modelID } })
+      }
+      if (surface === "shell") {
+        SessionShell.TestHooks.afterPromptOwnerAcquired = switchModel
+        try {
+          for (let turn = 0; turn < 2; turn++) {
+            const result = await SessionShell.shell({ sessionID, agent: "chat", command: "exit 0" })
+            expect(result.parts[0]).toMatchObject({ type: "tool", state: { status: "completed", metadata: { exit: 0 } } })
+          }
+        } finally {
+          SessionShell.TestHooks.afterPromptOwnerAcquired = undefined
+        }
+      } else {
+        const get = PrimaryAssistantRegistry.get
+        using selection = spyOn(PrimaryAssistantRegistry, "get").mockImplementation(async (...args) => {
+          const role = await get(...args)
+          if (args[0] === "chat") await switchModel()
+          return role
+        })
+        try {
+          for (let turn = 0; turn < 2; turn++) {
+            await SessionPrompt.command({ sessionID, command: "review", arguments: "" })
+          }
+        } finally {
+          await SessionPromptState.release(sessionID, directory)
+        }
+        const requests = provider.promptRequests().map(({ body }) => {
+          const { model, stream } = body as { model: string; stream: boolean }
+          return { model, stream }
+        })
+        expect(requests).toEqual([
+          { model: initial.modelID, stream: true }, { model: next.modelID, stream: true },
+        ])
+      }
+      Database.close()
+      const history = await Session.messages({ sessionID })
+      expect(history.map(({ info }) => [info.role, info.role === "user" ? info.model.modelID : info.modelID])).toEqual([
+        ["user", initial.modelID], ["assistant", initial.modelID],
+        ["user", next.modelID], ["assistant", next.modelID],
+      ])
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
 
 test("projected selection honors explicit, per-agent, template and project models", async () => {
   await using project = await memoryDirectory()

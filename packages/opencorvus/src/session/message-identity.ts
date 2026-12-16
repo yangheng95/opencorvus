@@ -4,6 +4,9 @@ import { AgentRoleContract } from "@/agent/role-contract"
 import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { sessionRuntimeFromNativeAgent, type SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import type { Config } from "@/config/config"
+import type { EffectiveConfig } from "@/config/effective"
+import type { Message } from "./message"
+import { resolveAgentModelRef, resolveProjectedWorkerModelRef } from "@/agent/model"
 import type { Session } from "@/session"
 import {
   SessionRuntimeContractStore,
@@ -18,6 +21,18 @@ export type SessionMessageIdentity = {
   baseRole: string
   runtime: SessionAgentRuntime
   runtimeContract?: SessionRuntimeContract
+}
+
+export function resolveSessionMessageModel(input: {
+  identity: SessionMessageIdentity
+  config: Config.Info
+  layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>
+}, explicitModel?: Message.User["model"]) {
+  const { identity, config, layers } = input
+  const runtime = identity.runtimeContract?.identity
+  return runtime?.identityKind === "projected-worker"
+    ? resolveProjectedWorkerModelRef(runtime, { config, explicitModel })
+    : resolveAgentModelRef(identity.baseRole, { layers, explicitModel })
 }
 
 async function requirePrimaryRuntime(agentID: PrimaryAssistantID, config: Config.Info): Promise<SessionAgentRuntime> {

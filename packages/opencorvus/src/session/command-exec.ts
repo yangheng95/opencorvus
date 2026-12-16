@@ -94,7 +94,8 @@ export namespace SessionCommand {
     log.info("command", input)
     const cmd = await Command.get(input.command)
     const session = await Session.get(input.sessionID)
-    const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
+    const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
+    const config = await layers.effective()
     const requestedAgentID = cmd.agent ?? input.agent ?? (await PrimaryAssistantRegistry.defaultID({ config }))
     if (!PrimaryAssistantRegistry.isID(requestedAgentID)) {
       const error = new NamedError.Unknown({
@@ -118,19 +119,10 @@ export namespace SessionCommand {
         ? { text: await readMcpTemplate(cmd, args, input.arguments), files: [] }
         : renderStaticTemplate(cmd.template, args, input.arguments)
 
-    // Single model resolver (spec §13.1). Deliberately normalizes the old
-    // ad-hoc order (cmd.model > cmd.agent.model > input.model > default) to
-    // the canonical precedence: per-request explicit (cmd.model, else
-    // input.model) > session overlay > base agent.<name>.model > base model.
-    // Consolidating the parallel derivation is the rule 8 goal.
-    const explicitModel = cmd.model
-      ? Provider.parseModel(cmd.model)
-      : input.model
-        ? Provider.parseModel(input.model)
-        : null
+    const selected = cmd.model || input.model
     const taskModel = await resolveAgentModelRef(agentName, {
-      explicitModel,
-      sessionID: input.sessionID,
+      explicitModel: selected ? Provider.parseModel(selected) : undefined,
+      layers,
     })
 
     try {

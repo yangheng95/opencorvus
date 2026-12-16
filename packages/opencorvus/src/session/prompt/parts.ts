@@ -14,7 +14,6 @@ import { Message } from "../message"
 import { Log } from "../../util/log"
 import { Session } from ".."
 import { Provider } from "../../provider/provider"
-import { resolveAgentModelRef, resolveProjectedWorkerModelRef } from "../../agent/model"
 import { Instance } from "../../project/instance"
 import { InstructionPrompt } from "../instruction"
 import { Plugin } from "../../plugin"
@@ -34,8 +33,7 @@ import { canonicalWireSha256 } from "@/util/canonical-digest"
 import type { PromptInput } from "./schema"
 import { decodeDataUrlBase64Bytes } from "../text-mime"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { resolveSessionMessageIdentity } from "../message-identity"
-import type { SessionMessageIdentity } from "../message-identity"
+import { resolveSessionMessageIdentity, resolveSessionMessageModel, type SessionMessageIdentity } from "../message-identity"
 import type { SessionControl } from "../control"
 import { SessionRuntimeContractStore } from "../runtime-contract"
 import { SessionPromptState } from "./state"
@@ -210,13 +208,7 @@ export async function preflightUserMessageModel(input: {
         'use agent "chat" or "work" for the matching right-sidebar conversation, or agent "coding" for direct coding sessions.',
     )
   }
-  const projectedIdentity =
-    identity.runtimeContract?.identity.identityKind === "projected-worker"
-      ? identity.runtimeContract.identity
-      : undefined
-  const model = projectedIdentity
-    ? await resolveProjectedWorkerModelRef(projectedIdentity, { config, explicitModel: prompt.model })
-    : await resolveAgentModelRef(identity.baseRole, { layers: input.layers, explicitModel: prompt.model })
+  const model = await resolveSessionMessageModel(input, prompt.model)
   const agent = identity.runtime
   const full =
     input.requireAvailableModel || (!prompt.variant && agent.variant)

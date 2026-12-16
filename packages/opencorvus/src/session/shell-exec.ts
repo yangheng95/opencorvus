@@ -22,8 +22,7 @@ import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message
 import { gitCeilingEnvForWorktree } from "@/worktree/git-ceiling"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
-import { resolveAgentModelRef, resolveProjectedWorkerModelRef } from "@/agent/model"
-import { SessionRuntimeContractStore, isProjectedWorkerRuntimeContract } from "./runtime-contract"
+import { SessionRuntimeContractStore } from "./runtime-contract"
 import { LocalEnvironment } from "@/config/local-environment"
 import { sanitizeShellEnvironment } from "@/shell/environment"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
@@ -340,13 +339,11 @@ export namespace SessionShell {
   })
   export type ShellInput = z.infer<typeof ShellInput>
   export async function shell(input: ShellInput) {
-    const { resolveSessionMessageIdentity } = await import("./message-identity")
+    const { resolveSessionMessageIdentity, resolveSessionMessageModel } = await import("./message-identity")
     const session = await Session.get(input.sessionID)
-    const identity = await resolveSessionMessageIdentity({
-      session,
-      requestedAgentID: input.agent,
-      config: await EffectiveConfig.effective({ sessionID: input.sessionID }),
-    })
+    const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
+    const config = await layers.effective()
+    const identity = await resolveSessionMessageIdentity({ session, requestedAgentID: input.agent, config })
     using _runtimeOperation = SessionRuntimeContractStore.claimOperation(
       input.sessionID,
       identity.runtimeContract,
@@ -374,25 +371,7 @@ export namespace SessionShell {
 
     const occurrence = await (async () => {
       using _runtimeIdentity = SessionRuntimeContractStore.claimMessageWrite(input.sessionID, identity.runtimeContract)
-      const projectedIdentity =
-        identity.runtimeContract && isProjectedWorkerRuntimeContract(identity.runtimeContract)
-          ? identity.runtimeContract.identity
-          : undefined
-      const model = await SessionContext.provide(session, () =>
-        projectedIdentity
-          ? resolveProjectedWorkerModelRef(
-              {
-                expertSquadID: projectedIdentity.expertSquadID,
-                agentID: projectedIdentity.agentID,
-                baseRole: projectedIdentity.baseRole,
-              },
-              { explicitModel: input.model, sessionID: input.sessionID },
-            )
-          : resolveAgentModelRef(identity.baseRole, {
-              explicitModel: input.model,
-              sessionID: input.sessionID,
-            }),
-      )
+      const model = await resolveSessionMessageModel({ identity, config, layers }, input.model)
       const userMsg: Message.User = {
         id: input.messageID ?? Identifier.ascending("message"),
         sessionID: input.sessionID,
@@ -402,10 +381,7 @@ export namespace SessionShell {
         },
         role: "user",
         agent: identity.agentID,
-        model: {
-          providerID: model.providerID,
-          modelID: model.modelID,
-        },
+        model,
         extra: {
           ...ProjectMemory.userInputExtra({ surface: "session.shell", literalText: input.command }),
           ...input.extra,
