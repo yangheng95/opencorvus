@@ -15,6 +15,7 @@ import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { ProtocolStore } from "@/protocol/store"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { serverErrorResponse } from "@/server/error-handler"
+import { MissionRoutes } from "@/server/routes/mission"
 import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
@@ -85,6 +86,80 @@ afterEach(async () => {
 })
 
 describe("Session inbox HTTP and SSE routes", () => {
+  test.each(["append", "resume", "notification only"])("stopped Mission with a queued handoff handles %s", async operation => {
+    await using project = await memoryProject("mission-handoff")
+    const model = { providerID: "local-handoff", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        ensureSessionProtocolBridge()
+        const app = createApp().route("/mission", MissionRoutes())
+        const initial = await app.request("/mission/wake", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestID: "initial", text: "Prepare the report.", productPillar: "work", expertSquadIDs: ["base"],
+            model: model.providerID + "/" + model.modelID,
+          }),
+        })
+        expect(initial.status).toBe(200)
+        const identity = await initial.json() as { sessionID: string; missionID: string }
+        const session = await Session.get(identity.sessionID)
+        const limit = AbortSignal.timeout(45_000)
+        while (!(await Session.messages({ sessionID: session.id })).some(({ info }) => info.role === "assistant" && info.finish === "stop")) {
+          limit.throwIfAborted()
+          await Bun.sleep(30)
+        }
+        const url = `/session/${session.id}/inbox`
+        const send = (suffix: string, body: unknown, method = "POST") => app.request(url + suffix, {
+          method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        })
+        const handoff = SessionInbox.enqueue({
+          sessionID: session.id, sourceKind: "subagent", author: "subagent", agent: "mission", model,
+          requestID: "prior-report", parts: [{ type: "text", text: "The report is available." }],
+        }, { wakeup: false })
+        const closed = await closeMissionExecutionOperation({
+          sessionID: session.id, missionID: identity.missionID, source: "mission.abort", requestID: "pause",
+          provenance: { kind: "request", surface: "api", reason: "Pause before reviewing" },
+        })
+        expect(closed.state).toBe("closed")
+        if (operation === "notification only") {
+          const resume = await send("/resume", {})
+          expect(await resume.json()).toMatchObject({
+            resumed: false, view: { parked: true, revision: 1, capabilities: { resume: false }, nextTurn: [{ id: handoff.item.id }] },
+          })
+          const selected = await send("/" + handoff.item.id, { kind: "send_now" }, "PATCH")
+          expect(selected.status).toBe(409)
+          expect(await selected.json()).toMatchObject({
+            name: "SessionInboxSteerUnavailableError", data: { itemID: handoff.item.id },
+          })
+          expect(currentMissionExecutionClosure(session.id)).toEqual(closed)
+          expect(SessionInbox.view(session.id)).toMatchObject({ parked: true, revision: 1 })
+          return
+        }
+        const response = await send("", {
+          model, lane: "next_turn", requestID: "review", wakeup: operation === "append",
+          parts: [{ type: "text", text: "Review the pending report." }],
+        })
+        expect(response.status).toBe(200)
+        const receipt = await response.json() as { item: { id: string } }
+        if (operation === "resume") expect((await send("/resume", {})).status).toBe(200)
+        await SessionInboxRunner.waitForDrainForTest(session.id)
+        const current = currentMissionExecutionClosure(session.id)
+        expect(current).toMatchObject({ state: "opened", requestID: receipt.item.id })
+        const history = await Session.messages({ sessionID: session.id })
+        const admitted = history.flatMap(({ info }) => info.role === "user" && info.extra?.sessionInboxItemID ? [info] : [])
+        expect(admitted.map(user => user.extra?.sessionInboxItemID)).toEqual([receipt.item.id, handoff.item.id])
+        expect(admitted[0]?.extra?.wake_reason).toMatchObject({ source: "mission.operator", openedEventID: current!.eventID })
+        expect(admitted[1]?.author).toBe("subagent")
+        expect(history.at(-1)?.info).toMatchObject({ role: "assistant", parentID: admitted[1]!.id, finish: "stop" })
+        expect(provider.promptRequests()).toHaveLength(3)
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test.each(["resume", "send_now", "append"])("Mission %s opens the stopped queue on its first actual user input", async (operation) => {
     await using project = await memoryProject("mission-inbox")
     await Instance.provide({

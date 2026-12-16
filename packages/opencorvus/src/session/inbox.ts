@@ -4,6 +4,7 @@ import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure-facts"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Database, and, asc, desc, eq, ne, sql, type SQL } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
@@ -434,12 +435,22 @@ export namespace SessionInbox {
     applyEvent(queue, { ...event, enqueuedID: kind === "enqueued" ? String(payload.itemID) : null })
   }
 
-  function capabilitiesForSessionInTransaction(
-    db: Database.TxOrDb,
-    sessionID: string,
-    activeExecution: boolean,
-  ): Capabilities {
-    const session = db.select({ kind: SessionTable.kind }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get()
+  export function isMissionOperator(item: Entry) {
+    return item.sourceKind === "mission" && item.author === "user"
+  }
+
+  // A parked notification is valid work but cannot authorize a new Mission occurrence.
+  function resumeEntry(db: Database.TxOrDb, state: ProjectionState, stoppedAt?: string) {
+    const first = state.nextStep[0] ?? state.nextTurn[0]
+    if (!first) return
+    const current = currentMissionExecutionClosureInTransaction(db, state.sessionID)
+    if (!current || current.state === "opened") return first
+    if (current.state !== "closed" || current.source !== "mission.abort" || (stoppedAt && current.eventID !== stoppedAt)) return
+    return state.nextStep.find(isMissionOperator) ?? state.nextTurn.find(isMissionOperator)
+  }
+
+  function capabilitiesForSessionInTransaction(db: Database.TxOrDb, state: ProjectionState, activeExecution: boolean): Capabilities {
+    const session = db.select({ kind: SessionTable.kind }).from(SessionTable).where(eq(SessionTable.id, state.sessionID)).get()
     const writable = session?.kind === "assistant" || session?.kind === "mission"
     return {
       enqueue: writable,
@@ -447,7 +458,7 @@ export namespace SessionInbox {
       remove: writable,
       reorder: writable,
       steer: writable && activeExecution,
-      resume: writable && !activeExecution,
+      resume: writable && !activeExecution && (session.kind !== "mission" || !!resumeEntry(db, state)),
       clear: writable,
     }
   }
@@ -460,7 +471,7 @@ export namespace SessionInbox {
       nextTurn: [...state.nextTurn],
       nextStep: [...state.nextStep],
       parked: !activeExecution && hasPendingItems,
-      capabilities: capabilitiesForSessionInTransaction(db, state.sessionID, activeExecution),
+      capabilities: capabilitiesForSessionInTransaction(db, state, activeExecution),
     }
   }
 
@@ -591,9 +602,10 @@ export namespace SessionInbox {
     const active = isSessionActive(sessionID)
     return Database.immediateTransaction((db) => {
       const queue = readPositions(db, sessionID)
-      const resumed = queue.nextStep.length + queue.nextTurn.length > 0
+      const state = materialize(db, queue)
+      const resumed = !!resumeEntry(db, state)
       if (resumed) requestWake(db, queue)
-      return { resumed, view: buildViewInTransaction(db, materialize(db, queue), resumed || active) }
+      return { resumed, view: buildViewInTransaction(db, state, resumed || active) }
     })
   }
 
@@ -845,8 +857,15 @@ export namespace SessionInbox {
         }
         appendEvent(db, current, "moved", { itemID: input.itemID, toIndex })
       }
+      const state = materialize(db, current)
+      if (send && !steered && resumeEntry(db, state)?.id !== input.itemID) {
+        throw new SteerUnavailableError({
+          sessionID: input.sessionID, itemID: input.itemID,
+          message: "Select a queued operator message to resume a stopped Mission",
+        })
+      }
       if (send) requestWake(db, current)
-      return { steered, view: buildViewInTransaction(db, materialize(db, current), active || send) }
+      return { steered, view: buildViewInTransaction(db, state, active || send) }
     })
     publishView(result.view, result.steered)
     return result
@@ -945,12 +964,13 @@ export namespace SessionInbox {
   /**
    * Atomically claim pending inbox items for the active prompt owner.
    * - `target = "next_step"`: drains all `nextStep` items (mid-turn steering + passive injections).
-   * - `target = "next_turn"`: carries outstanding steers forward and claims just the head.
+   * - `target = "next_turn"`: claims the first eligible input after carrying outstanding steers forward.
    */
   export function claim(input: {
     sessionID: string
     target: Lane
     ownerGeneration: string
+    resumeMissionFrom?: string
   }): { claim: ActiveClaim; view: View } | undefined {
     const result = Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.ownerGeneration)
@@ -965,16 +985,23 @@ export namespace SessionInbox {
         }
       }
       if (input.target === "next_turn") prepareTurnQueue(db, queue)
-      const selected = input.target === "next_turn" ? queue.nextTurn.slice(0, 1) : queue.nextStep
-      if (selected.length === 0) return undefined
+      const pending = input.target === "next_turn" ? queue.nextTurn : queue.nextStep
+      if (!pending.length) return undefined
+      const originals = readOriginals(db, queue)
+      let first = pending[0]!.id
+      if (input.target === "next_turn" && input.resumeMissionFrom) {
+        const entry = resumeEntry(db, materialize(db, queue, originals), input.resumeMissionFrom)
+        if (!entry) throw new Error(`Mission ${input.sessionID} requires a current operator resume to admit its inbox`)
+        first = entry.id
+      }
       const claimID = Identifier.ascending("session_inbox_event")
       appendEvent(db, queue, "claimed", {
         claimID,
         ownerGeneration: input.ownerGeneration,
         targetLane: input.target,
-        itemIDs: selected.map((entry) => entry.id),
+        itemIDs: input.target === "next_turn" ? [first] : pending.map(entry => entry.id),
       })
-      const updated = materialize(db, queue)
+      const updated = materialize(db, queue, originals)
       return {
         claim: updated.activeClaim!,
         view: buildViewInTransaction(db, updated, true),

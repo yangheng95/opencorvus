@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 import z from "zod"
-import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
+import { ProtocolStore } from "@/protocol/store"
 import { ProtocolDeliveryReceiptTable, ProtocolEventTable, ProtocolInboxTable } from "@/protocol/protocol.sql"
 import { schedulerWakeMessageMatchesInTransaction } from "@/protocol/session-wake-state"
 import { Database, NotFoundError, and, asc, desc, eq, gt, lt, sql } from "@/storage/db"
@@ -34,11 +34,15 @@ import { runWithIndependentProjectIdentity } from "@/project/independent-project
 import type { UserMessagePersistenceHooks } from "@/session/prompt/parts"
 import { PersistedWakeReplay } from "@/session/persisted-wake-replay"
 import type { SessionWake } from "@/session/wake"
+import { MissionExecutionCloseProvenance, MissionExecutionCloseSource, MissionExecutionOpenSource } from "./execution-closure-schema"
 import {
-  MissionExecutionCloseProvenance,
-  MissionExecutionCloseSource,
-  MissionExecutionOpenSource,
-} from "./execution-closure-schema"
+  MISSION_EXECUTION_CLOSURE_EVENT_TYPES,
+  MissionExecutionOpenedPayload,
+  MissionExecutionTerminalPayload,
+  closureFromEvent,
+  currentMissionExecutionClosureInTransaction,
+  type MissionExecutionClosure,
+} from "./execution-closure-facts"
 import { MissionOperatorWakeReason } from "./operator-wake-reason"
 import { Bus } from "@/bus"
 import {
@@ -47,10 +51,13 @@ import {
 } from "./retention-facts"
 
 export {
+  MISSION_EXECUTION_CLOSURE_EVENT_TYPES,
+  currentMissionExecutionClosureInTransaction,
+  type MissionExecutionClosure,
   MissionExecutionCloseProvenance,
   MissionExecutionCloseSource,
   MissionExecutionOpenSource,
-} from "./execution-closure-schema"
+}
 
 const log = Log.create({ service: "mission.execution-closure" })
 let afterCloseLeaseAcquiredForTest:
@@ -59,53 +66,6 @@ let afterCloseLeaseAcquiredForTest:
 let afterClosedCommittedForTest:
   | ((closure: Extract<MissionExecutionClosure, { state: "closed" }>) => void | Promise<void>)
   | undefined
-
-export const MISSION_EXECUTION_CLOSURE_EVENT_TYPES = {
-  opened: "mission.execution.opened",
-  closing: "mission.execution.closing",
-  closed: "mission.execution.closed",
-} as const
-
-const MissionExecutionOpenedPayload = z
-  .object({
-    missionID: z.string().min(1),
-    requestID: z.string().min(1),
-    requestFingerprint: z.string().regex(/^[0-9a-f]{64}$/),
-  })
-  .strict()
-
-const MissionExecutionTerminalPayload = z
-  .object({
-    missionID: z.string().min(1),
-    requestID: z.string().min(1),
-    provenance: MissionExecutionCloseProvenance,
-  })
-  .strict()
-
-type MissionExecutionClosureBase = {
-  missionID: string
-  requestID: string
-  eventID: string
-  sessionID: string
-  operationID: string
-}
-
-export type MissionExecutionClosure =
-  | (MissionExecutionClosureBase & {
-      state: "opened"
-      source: "mission.dispatch" | "mission.wake"
-      requestFingerprint: string
-    })
-  | (MissionExecutionClosureBase & {
-      state: "closing"
-      source: z.infer<typeof MissionExecutionCloseSource>
-      provenance: z.infer<typeof MissionExecutionCloseProvenance>
-    })
-  | (MissionExecutionClosureBase & {
-      state: "closed"
-      source: z.infer<typeof MissionExecutionCloseSource>
-      provenance: z.infer<typeof MissionExecutionCloseProvenance>
-    })
 
 export const MissionExecutionClosingError = NamedError.create(
   "MissionExecutionClosingError",
@@ -215,67 +175,8 @@ function deterministicOperationUUID(material: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-function closureFromEvent(event: ProtocolEventView | undefined): MissionExecutionClosure | undefined {
-  if (!event) return undefined
-  const state = (
-    Object.entries(MISSION_EXECUTION_CLOSURE_EVENT_TYPES) as Array<
-      [keyof typeof MISSION_EXECUTION_CLOSURE_EVENT_TYPES, string]
-    >
-  ).find(([, type]) => type === event.type)?.[0]
-  if (
-    !state ||
-    event.aggregate !== "session" ||
-    event.aggregateID !== event.sessionID ||
-    !event.sessionID ||
-    !event.correlationID
-  ) {
-    throw new Error(`Mission execution closure event ${event.id} has conflicting Session identity`)
-  }
-  if (state === "opened") {
-    return {
-      ...MissionExecutionOpenedPayload.parse(event.payload),
-      eventID: event.id,
-      sessionID: event.sessionID,
-      operationID: z.string().uuid().parse(event.correlationID),
-      state,
-      source: MissionExecutionOpenSource.parse(event.source),
-    }
-  }
-  const terminal = {
-    ...MissionExecutionTerminalPayload.parse(event.payload),
-    eventID: event.id,
-    sessionID: event.sessionID,
-    operationID: z.string().uuid().parse(event.correlationID),
-    source: MissionExecutionCloseSource.parse(event.source),
-  }
-  return state === "closing" ? { ...terminal, state: "closing" } : { ...terminal, state: "closed" }
-}
-
 export function currentMissionExecutionClosure(sessionID: string): MissionExecutionClosure | undefined {
   return Database.use((db) => currentMissionExecutionClosureInTransaction(db, sessionID))
-}
-
-export function currentMissionExecutionClosureInTransaction(
-  db: Database.TxOrDb,
-  sessionID: string,
-): MissionExecutionClosure | undefined {
-  const row = db
-    .select({ id: ProtocolEventTable.id })
-    .from(ProtocolEventTable)
-    .where(
-      and(
-        eq(ProtocolEventTable.aggregate_type, "session"),
-        eq(ProtocolEventTable.aggregate_id, sessionID),
-        sql`${ProtocolEventTable.type} IN (${sql.join(
-          Object.values(MISSION_EXECUTION_CLOSURE_EVENT_TYPES).map((type) => sql`${type}`),
-          sql`, `,
-        )})`,
-      ),
-    )
-    .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.id))
-    .limit(1)
-    .get()
-  return closureFromEvent(row ? ProtocolStore.requireEvent(row.id) : undefined)
 }
 
 function assertMissionRetentionAdmissionInTransaction(

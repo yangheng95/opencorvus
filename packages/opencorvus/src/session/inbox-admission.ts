@@ -52,7 +52,7 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
   const current = currentMissionExecutionClosure(sessionID)
   if (current?.state === "opened") return
   if (current?.state !== "closed" || current.eventID !== resumeFrom || current.missionID !== session.missionID ||
-    entry.sourceKind !== "mission" || entry.author !== "user") {
+    !SessionInbox.isMissionOperator(entry)) {
     throw new Error(`Mission ${session.missionID} requires a current operator resume to admit its inbox`)
   }
   const text = prompt.parts.find((part) => part.type === "text")
@@ -94,6 +94,7 @@ export async function claimAndAdmitSessionInbox(input: {
     sessionID: session.id,
     target: input.target,
     ownerGeneration: input.ownerGeneration,
+    resumeMissionFrom: input.resumeMissionFrom,
   })
   if (!claimed) return undefined
   const { claim } = claimed
