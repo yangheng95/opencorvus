@@ -61,7 +61,11 @@ const log = Log.create({ service: "runtime.agent-loop" })
 // Turn message state, delivery partitioning & prompt projection helpers
 // -----------------------------------------------------------------------------
 
-export function collectLoopState(msgs: Message.WithParts[], deliver: readonly Message.WithParts[] = []) {
+export function collectLoopState(
+  msgs: Message.WithParts[],
+  deliver: readonly Message.WithParts[] = [],
+  settledBeforeCompaction?: (messageID: string) => boolean,
+) {
   let lastUser: Message.User | undefined
   let lastUserIndex = -1
   let lastAssistant: Message.WithParts | undefined
@@ -84,19 +88,22 @@ export function collectLoopState(msgs: Message.WithParts[], deliver: readonly Me
   // After a restart an earlier queued input may still need delivery even though
   // the newer user has a receipt. Keep the transcript in its original order.
   const queued = deliver.at(-1)?.info
-  if (lastAssistant?.info.role === "assistant" && !lastAssistant.info.summary) {
+  if (lastAssistant?.info.role === "assistant" && !lastUser.pendingDelivery && lastUserIndex < msgs.length - 1) {
     const latestID = lastUser.id
-    const parentID = lastAssistant.info.parentID
-    if (queued?.role === "user" && isSettledReplyToUserMessage(lastAssistant, latestID)) {
+    const { parentID, summary } = lastAssistant.info
+    // A checkpoint can retain the input but cover the receipt that settled it.
+    const coveredReply = () => completedCompactionForSource(msgs, latestID) && settledBeforeCompaction?.(latestID)
+    if (queued?.role === "user" && (isSettledReplyToUserMessage(lastAssistant, latestID) || (summary && coveredReply()))) {
       lastUser = queued
-    } else if (parentID !== latestID && !lastUser.pendingDelivery && lastUserIndex < msgs.length - 1) {
-      // Admission cleared the queue marker. Resume the actual tool step or
-      // settle the finished reply instead of answering the newer input twice.
-      for (let index = lastUserIndex + 1; index < msgs.length; index++) {
-        if (!isSettledReplyToUserMessage(msgs[index]!, latestID)) continue
-        const parent = msgs.findLast((message) => message.info.id === parentID)?.info
+    } else if (!summary && parentID !== latestID) {
+      // The first tool step consumed the queue marker. Its parent still owns the turn.
+      let settled = false
+      for (let i = lastUserIndex + 1; i < msgs.length && !settled; i++) {
+        settled = isSettledReplyToUserMessage(msgs[i]!, latestID)
+      }
+      if (settled || coveredReply()) {
+        const parent = msgs.findLast(message => message.info.id === parentID)?.info
         if (parent?.role === "user") lastUser = parent
-        break
       }
     }
   }
@@ -163,19 +170,21 @@ export function currentUnacceptedInputBatch(
       break
     }
   }
-  const deliveredIDs = new Set(deliver.map((message) => message.info.id))
+  const previous = msgs[newestAssistantIndex]
+  const currentIDs = new Set(deliver.map(message => message.info.id))
+  // The checkpoint itself did not accept its source. Keep the selected target in the batch.
+  if (previous?.info.role === "assistant" && previous.info.summary) currentIDs.add(lastUser.id)
   const ids = msgs
     .filter(
       (message, index): message is Message.WithParts & { info: Message.User } =>
         message.info.role === "user" &&
         message.info.copySources === undefined &&
-        (index > newestAssistantIndex || deliveredIDs.has(message.info.id)) &&
+        (index > newestAssistantIndex || currentIDs.has(message.info.id)) &&
         (message.info.id === lastUser.id || !alreadySettled?.(message.info)),
     )
     .map((message) => message.info.id)
   // A next-step correction continues the pending reply. Reconstruct its
   // entire input batch from the persisted tool step, including after re-entry.
-  const previous = msgs[newestAssistantIndex]
   if (
     previous?.info.role === "assistant" &&
     previous.info.copySources === undefined &&

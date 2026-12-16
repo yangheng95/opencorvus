@@ -45,7 +45,7 @@ import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
 import { MemoryInjection } from "@/memory/injection"
-import type { Database } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { SessionPromptLoopFinishedError, SessionPromptReplyError, SessionPromptState } from "./prompt/state"
@@ -111,6 +111,7 @@ import {
   isCompletedReplyToUserMessage,
   isSettledReplyToUserMessage,
   operatorInputStop,
+  settledRecoveryReplyExistsInTransaction,
   throwIfOperatorStoppedInput,
 } from "./completed-reply"
 import { SessionRuntimeContext } from "./runtime-context"
@@ -1718,7 +1719,9 @@ export namespace SessionLoop {
                 // that history, just as a direct submission would.
                 const tail = msgs.at(-1)?.info
                 const hasUser = tail?.role === "user" || msgs.some((message) => message.info.role === "user")
-                const turn = hasUser ? collectLoopState(msgs, deliver) : undefined
+                const turn = hasUser ? collectLoopState(msgs, deliver, messageID =>
+                  Database.use(db => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID })),
+                ) : undefined
                 // A queue wake has no reply attachment. Advance to the next
                 // real input instead of continuing an interrupted tool step.
                 const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)

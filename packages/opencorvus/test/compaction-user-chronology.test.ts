@@ -1,4 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
+import path from "node:path"
+import { writeFile } from "node:fs/promises"
+import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
+import { SessionPrompt } from "../src/session/prompt"
+import { SessionPromptState } from "../src/session/prompt/state"
+import { completedReplyToUserMessage } from "../src/session/completed-reply"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -195,6 +201,58 @@ test("a full checkpoint retains pending originals in order through their subsequ
   } })
 }, 60_000)
 
+test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers its earlier queue through a tool step when the later input is %s", async status => {
+  const settled = status === "settled"
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const receipt = path.join(directory, "receipt.txt")
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [{ name: "read", id: "review_receipt", arguments: { filePath: receipt } }],
+  })
+  try {
+    await writeFile(receipt, "Receipt 204 approved.")
+    await writeControlledProject(directory, target, provider.apiURL)
+    const batch = await Instance.provide({ directory, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Open receipts" })
+      const history = await CompactionPolicyCase.history({ target, project: directory })
+      const anchor = await history.user(sessionID, "Reconcile the latest receipts.")
+      const earlier = await history.user(sessionID, "Read receipt.txt.")
+      await Session.updateMessage({ ...earlier, pendingDelivery: true })
+      const later = await history.user(sessionID, "Confirm the review date.")
+      const answer = settled ? await history.assistant(sessionID, later.id, "Date confirmed.") : undefined
+      const summary = await checkpoint(history, sessionID, later.id, anchor.id)
+      return { sessionID, earlier: earlier.id, later: later.id, answer: answer?.id, summary: summary.id }
+    } })
+    await Instance.disposeAll()
+    Database.close()
+    const { sessionID, earlier, later, answer, summary } = batch
+    await Instance.provide({ directory, fn: async () => {
+      const projected = await Message.filterCompacted(MessageStore.stream(sessionID))
+      expect(projected.slice(-3).map(m => m.info.id)).toEqual([earlier, later, summary])
+      const expected = settled ? [earlier] : [earlier, later]
+      try {
+        const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: earlier })
+        const turns = (await Session.messages({ sessionID })).slice(-2)
+        expect(turns.map(({ info }) => info.role === "assistant" && [info.parentID, info.acceptedInputMessageIDs, info.finish])).toEqual([
+          [expected.at(-1), expected, "tool-calls"], [expected.at(-1), expected, "stop"],
+        ])
+        expect(turns[0]?.parts.find(part => part.type === "tool")).toMatchObject({
+          tool: "read", state: { status: "completed", output: expect.stringContaining("Receipt 204 approved.") },
+        })
+        expect((await completedReplyToUserMessage(sessionID, later, false))?.info.id).toBe(answer ?? reply.info.id)
+        expect((await completedReplyToUserMessage(sessionID, earlier, false))?.info.id).toBe(reply.info.id)
+        expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+        expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true, true])
+      } finally {
+        await SessionPromptState.release(sessionID, directory)
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
 test("a user queued during compaction retains its separate pending delivery", async () => {
   await using project = await memoryProject("chronology-queued-input")
   await Instance.provide({
@@ -308,14 +366,14 @@ test("independent Projects retain their own covered user and checkpoint", async 
       }),
     ),
   )
-  const projects = []
+  const projects = new Set<string>()
   for (const result of outcomes) {
     if (result.status === "rejected") throw result.reason
     expect(result.value.actual).toEqual(result.value.expected)
     expect(result.value.owner).toBe(result.value.project)
-    projects.push(result.value.project)
+    projects.add(result.value.project)
   }
-  expect(new Set(projects).size).toBe(2)
+  expect(projects.size).toBe(2)
 })
 
 test("covered user and checkpoint submitted with an identical creation millisecond keep canonical order", async () => {
