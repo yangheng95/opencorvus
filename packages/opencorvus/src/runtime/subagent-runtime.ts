@@ -405,9 +405,12 @@ export namespace SubagentRuntime {
           parts: [{ type: "text", text: input.promptText }],
         }, {
           signal,
-          onInputPersisted(created) {
-            receipt.time.created = created
-            executionInputID = messageID
+          beforeVisibilityEffects(created) {
+            // Own the committed input even if the subsequent Part read fails.
+            Database.effect(() => {
+              receipt.time.created = created
+              executionInputID = messageID
+            })
           },
         })
       }

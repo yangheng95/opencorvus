@@ -4,6 +4,9 @@ import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
+import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
+import { ProtocolStore } from "@/protocol/store"
+import { MessageStore } from "@/session/message-store"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -251,6 +254,47 @@ describe("SubagentRuntime unified seam", () => {
       await provider.server.stop(true)
     }
   }, 90_000)
+
+  test("a committed child input retains its failure when reading its parts fails", async () => {
+    await using project = await memoryProject()
+    const directory = project.path
+    const model = { providerID: "local-delegation", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const failure = new Error("Failed to read the committed child input")
+      const child = await Instance.provide({ directory, fn: async () => {
+        ensureTaskMessageProtocolBridge()
+        const parent = await Session.create({ kind: "assistant", title: "Review owner" })
+        const run = await SubagentRuntime.spawn({
+          directory, parentID: parent.id, parentSessionID: parent.id, title: "Review",
+          agent: "coding", model, promptText: "Review this session.",
+          fallbackCancellation: {
+            actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Stop the review",
+          },
+          withExecutionContext: async (execute) => {
+            using read = spyOn(MessageStore, "parts").mockRejectedValueOnce(failure)
+            return await execute()
+          },
+        })
+        await expect(run.completion).rejects.toBe(failure)
+        return { sessionID: run.session.id, inputID: run.inputMessageID, created: run.time.created }
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const input = await MessageStore.get({ sessionID: child.sessionID, messageID: child.inputID })
+        expect(input.info).toMatchObject({ role: "user", id: child.inputID, sessionID: child.sessionID })
+        expect(input.parts.find(part => part.type === "text")?.text).toBe("Review this session.")
+        const receipt = ProtocolStore.latestSessionOccurrenceEvent(child.sessionID, "agent.execution.lifecycle", child.inputID)
+        expect(receipt?.payload).toMatchObject({
+          inputMessageID: child.inputID, status: { type: "terminal", reason: "error", error: failure.message },
+        })
+        expect(child.created).toBe(input.info.time.created)
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 60_000)
 
   test("spawn, resume, and fork return their own persisted inputs and real child replies", async () => {
     await using project = await memoryProject()

@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { EngineGit } from "@/engine/git"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { requireTask } from "@/engine/store"
@@ -18,6 +18,7 @@ import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { SessionLoop } from "@/session/loop"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
@@ -86,7 +87,8 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
         let standbyOwner: AbortSignal | undefined
         using runner = TaskControlTestHooks.replaceTaskIngressRunner({
           runner: async (input) => {
-            expect(input.signal.aborted).toBe(false)
+            if (!input.signal) throw new Error("Expected the Task ingress owner signal")
+            input.signal.throwIfAborted()
             try {
               return {
                 finalMessageID: await Orchestrator.processTask(
@@ -104,8 +106,6 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
           },
         })
         spyOn(Provider, "getModel").mockResolvedValue(model)
-        spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
-        spyOn(EngineGit, "complete").mockImplementation(async (task) => ({ task }))
         let sessionID = "",
           inputID = "",
           taskID = ""
@@ -136,7 +136,7 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
             SessionRuntimeContractStore.settleConsumedWake(sessionID)
           }
           if (source === "provider") throw new Error(reason)
-          const origin = createExecutionCancellationOrigin({
+          const origin = {
             actor: source === "mission" ? "mission" : "user",
             source: source === "mission" ? "mission.abort" : "task.stop",
             surface: "runtime",
@@ -144,7 +144,7 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
             taskID,
             requestID: `${taskID}:original-cancel`,
             ...(source === "mission" ? { missionID: "mission-lifecycle-contract" } : {}),
-          })
+          } as const
           const requested = Database.immediateTransaction((db) => {
             const frontier = latestTaskIngressFrontierInTransaction(db, taskID)
             return EngineProtocol.emitInTransaction(
@@ -166,7 +166,7 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
             source: "session_prompt",
             sessionID,
             message: reason,
-            origin: { ...origin, causationEventID: requested.id },
+            origin: createExecutionCancellationOrigin({ ...origin, causationEventID: requested.id }),
           })
           if (source === "standby") {
             const receipt = SessionPromptState.cancel(sessionID, project.path, {
@@ -222,6 +222,7 @@ for (const source of ["user", "mission", "provider"] as const) {
       fn: async () => {
         ensureTaskMessageProtocolBridge()
         const parent = await Session.create({ kind: "assistant", title: "Independent parent" })
+        const parentInput = await inputOccurrence(parent.id, "work")
         const parentAbort = new AbortController()
         const reason = `Original ${source} rejection`
         const failure =
@@ -237,30 +238,24 @@ for (const source of ["user", "mission", "provider"] as const) {
                   reason,
                 }),
               })
-        let childID = "",
-          inputID = ""
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
-          childID = input.sessionID
-          inputID = await inputOccurrence(childID, "work")
-          throw failure
-        })
+        // Keep real Prompt admission, including its durable occurrence and commit notification.
+        const loop = spyOn(SessionLoop, "loop").mockRejectedValue(failure)
         const tool = await DelegateAgentTool.init()
         const actual = await tool
           .execute(
             { instruction: "Verify one original rejection" },
             {
               sessionID: parent.id,
-              messageID: "msg_parent",
+              messageID: parentInput,
               callID: "call_disposition",
               agent: "work",
               abort: parentAbort.signal,
               extra: { model: { providerID: model.providerID, id: model.id } },
               messages: [],
-              executionAuthority: Object.freeze({
-                kind: "conversation",
+              executionAuthority: await resolveSessionExecutionAuthority({
                 sessionID: parent.id,
                 projectID: Instance.project.id,
-                rootDirectory: Instance.directory,
+                expected: { kind: "conversation" },
               }),
               executionSurface: Tool.executionSurface(["delegate_agent"], []),
               metadata() {},
@@ -274,7 +269,9 @@ for (const source of ["user", "mission", "provider"] as const) {
           )
         await awaitTaskMessageProtocolBridgeIdle()
         expect(actual).toBe(failure)
-        expect(parentAbort.signal.aborted).toBe(false)
+        const { sessionID: childID, reply_to_message_id: inputID } = loop.mock.calls[0]![0]
+        if (!inputID) throw new Error("Expected the admitted child input")
+        expect(lifecycle(parent.id, parentInput)).toMatchObject({ status: { type: "streaming" } })
         expect(lifecycle(childID, inputID)).toMatchObject({
           inputMessageID: inputID,
           status: { type: "terminal", reason: source === "provider" ? "error" : "aborted", error: reason },

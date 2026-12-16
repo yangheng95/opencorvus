@@ -2435,11 +2435,11 @@ export namespace Session {
     { info, parts }: Pick<PersistMessageInput, "info" | "parts">,
     options: {
       publish: boolean
-      beforeVisibilityEffects?: () => void
+      beforeVisibilityEffects?: (createdAt: number) => void
       copiedTools?: ReadonlyMap<string, CopiedToolFacts>
     },
   ) {
-    const existing = db.select({ sessionID: MessageTable.session_id })
+    const existing = db.select({ sessionID: MessageTable.session_id, createdAt: MessageTable.time_created })
       .from(MessageTable).where(eq(MessageTable.id, info.id)).get()
     assertMessageOwner(info, existing)
     const writtenParts: Message.Part[] = []
@@ -2453,7 +2453,7 @@ export namespace Session {
     if (completing) for (const part of parts) if (streamFirst(part)) write(part)
 
     const initial = existing ? info : initialMessageForPartWrite(info)
-    if (existing) options.beforeVisibilityEffects?.()
+    if (existing) options.beforeVisibilityEffects?.(existing.createdAt)
     const stored = upsertMessageRow(initial, {
       publishCreated: false,
       publishUpdated: existing && options.publish ? "changed" : false,
@@ -2461,7 +2461,7 @@ export namespace Session {
     })
     const visible = initial === info ? stored : MessageStore.messageWithPersistedCreated(info, stored.time.created)
     if (!existing && options.publish) {
-      options.beforeVisibilityEffects?.()
+      options.beforeVisibilityEffects?.(visible.time.created)
       Bus.publishOwnedInTransaction(Message.Event.Created, { info: visible })
     }
     const context = !existing && options.publish && !options.copiedTools
@@ -2484,7 +2484,7 @@ export namespace Session {
   function persistMessageBundleRows(
     input: PersistMessageInput,
     commit?: () => void,
-    beforeVisibilityEffects?: () => void,
+    beforeVisibilityEffects?: (createdAt: number) => void,
     preflightBundle?: () => void,
     options?: { copiedTools: ReadonlyMap<string, CopiedToolFacts> },
   ) {
@@ -2600,7 +2600,7 @@ export namespace Session {
   export async function persistMessageWithCommit(
     input: PersistMessageInput,
     commit: () => void,
-    beforeVisibilityEffects?: () => void,
+    beforeVisibilityEffects?: (createdAt: number) => void,
     preflightBundle?: () => void,
   ) {
     const persisted = persistMessageWithCommitInTransaction(input, commit, beforeVisibilityEffects, preflightBundle)
@@ -2610,7 +2610,7 @@ export namespace Session {
   export function persistMessageWithCommitInTransaction(
     input: PersistMessageInput,
     commit: () => void,
-    beforeVisibilityEffects?: () => void,
+    beforeVisibilityEffects?: (createdAt: number) => void,
     preflightBundle?: () => void,
   ) {
     const parsed = PersistMessageInput.parse(input)

@@ -119,8 +119,8 @@ export type UserMessagePersistenceHooks = {
   /** Fail-closed identity/ownership check executed inside the persistence
    * transaction before any Message, Part, or control row is written. */
   preflightBundle?: (message: Message.User, parts: Message.Part[]) => void
-  /** Register post-commit ownership effects before Message visibility effects. */
-  beforeVisibilityEffects?: (message: Message.User, parts: Message.Part[]) => void
+  /** Register ownership effects with the stored timestamp before Message visibility effects. */
+  beforeVisibilityEffects?: (createdAt: number) => void
   /** Durable inbox lane admitting this message (`next_step` marks mid-turn steering). */
   deliveryLane?: "next_turn" | "next_step"
   /** Inbox-admitted messages are already delivered at the current turn/step boundary. */
@@ -732,7 +732,7 @@ function consumeMaterializedUserMessageForPersistence(
   return [
     { info, parts, controls: persistence.controls?.(info) },
     () => persistence.commitBundle?.(info, parts),
-    beforeVisibilityEffects && (() => beforeVisibilityEffects(info, parts)),
+    beforeVisibilityEffects,
     (signal || preflightBundle) && (() => {
       signal?.throwIfAborted()
       preflightBundle?.(info, parts)
