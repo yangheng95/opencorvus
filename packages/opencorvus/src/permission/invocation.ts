@@ -412,7 +412,12 @@ async function readLocator(candidate: unknown) {
 /** Keep explicit deny rules effective for both the submitted locator and the stored file. */
 export async function readAttachmentRuleScope(args: unknown) {
   const paths: string[] = []
-  for (const path of new Set(readInputPaths(args))) {
+  const record = inputRecord(args)
+  const candidates = [
+    ...readInputPaths(args),
+    ...(typeof record.comparePath === "string" ? [record.comparePath] : []),
+  ]
+  for (const path of new Set(candidates)) {
     const located = await readLocator(path)
     if (located) paths.push(located.path)
   }
@@ -424,9 +429,31 @@ async function externalReadScope(
   args: unknown,
   owner?: { sessionID?: string; taskID?: string | null },
 ): Promise<Record<string, unknown> | undefined> {
-  if (!["read", "glob", "search_code", "list"].includes(toolName)) return undefined
+  if (!["read", "glob", "search_code", "list", "vision_inspect"].includes(toolName)) return undefined
   if (!args || typeof args !== "object" || Array.isArray(args)) return undefined
   const input = args as Record<string, unknown>
+  if (toolName === "vision_inspect") {
+    const externalPaths: string[] = []
+    for (const raw of [input.filePath, input.comparePath]) {
+      if (typeof raw !== "string" || raw.trim().length === 0) continue
+      const attachment = await readLocator(raw)
+      const resolved = canonicalPath(attachment?.path ?? raw)
+      if (!resolved) continue
+      if (!attachment || attachment.projectID === Instance.project.id) {
+        if (workspaceRootForPaths([resolved])) continue
+        if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) continue
+      }
+      externalPaths.push(resolved)
+    }
+    if (externalPaths.length === 0) return undefined
+    return {
+      scope_type: "filesystem",
+      operation: toolName,
+      paths: [...new Set(externalPaths)].sort(),
+      working_directory: canonicalPath(Instance.directory),
+      payload_sha256: sha256(args),
+    }
+  }
   const candidate = toolName === "read" ? input.filePath : input.path
   if (typeof candidate !== "string" || candidate.trim().length === 0) return undefined
   const attachment = toolName === "read" ? await readLocator(candidate) : undefined

@@ -47,6 +47,8 @@ const TOOL_ALIASES: Readonly<Record<string, string>> = {
   codeintel: "code_intel",
   run_script: "run_script",
   runscript: "run_script",
+  vision_inspect: "vision_inspect",
+  visioninspect: "vision_inspect",
 }
 
 function normalizeToolPattern(rawTool: string): string {
@@ -268,7 +270,7 @@ function extractPaths(input: PermissionRuleEvaluationInput): string[] {
       ? (input.args as Record<string, unknown>)
       : undefined
   if (args) {
-    for (const key of ["filePath", "file_path", "path", "targetPath", "workdir"]) {
+    for (const key of ["filePath", "file_path", "path", "targetPath", "comparePath", "workdir"]) {
       const value = args[key]
       if (typeof value === "string" && value.trim()) paths.push(value)
     }
@@ -335,6 +337,7 @@ function matchNonBashRule(
   const tool = evalContext.normalizedTool
   if (
     tool === "read" ||
+    tool === "vision_inspect" ||
     tool === "edit" ||
     tool === "write" ||
     tool === "apply_patch" ||

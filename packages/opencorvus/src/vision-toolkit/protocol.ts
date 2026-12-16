@@ -1,0 +1,119 @@
+import { NamedError } from "@opencorvus-ai/util/error"
+import z from "zod"
+
+export const VISION_TOOLKIT_TOOL_IDS = ["vision_inspect"] as const
+export type VisionToolkitToolID = (typeof VISION_TOOLKIT_TOOL_IDS)[number]
+export const VISION_TOOLKIT_TOOL_ID_SET = new Set<string>(VISION_TOOLKIT_TOOL_IDS)
+
+export const MAX_VISION_IMAGE_DIMENSION = 16_384
+export const MAX_VISION_IMAGE_PIXELS = 67_108_864
+
+export const VisionErrorCodeSchema = z.enum([
+  "VISION_INVALID_ARGUMENT",
+  "VISION_COMPARE_PATH_REQUIRED",
+  "VISION_UNSUPPORTED_MEDIA",
+  "VISION_IMAGE_TOO_LARGE",
+  "VISION_DECODE_FAILED",
+])
+export type VisionErrorCode = z.infer<typeof VisionErrorCodeSchema>
+
+export class VisionToolkitError extends NamedError.create(
+  "VisionToolkitError",
+  z.object({
+    code: VisionErrorCodeSchema,
+    message: z.string(),
+  }),
+) {
+  constructor(code: VisionErrorCode, message: string, options?: ErrorOptions) {
+    super({ code, message }, options)
+    this.message = message
+  }
+
+  get code() {
+    return this.data.code
+  }
+}
+
+export const VisionInspectActionSchema = z.enum(["inspect", "grid", "diff"])
+export type VisionInspectAction = z.infer<typeof VisionInspectActionSchema>
+
+export const VisionInspectParamsSchema = z
+  .object({
+    action: VisionInspectActionSchema.describe(
+      "`inspect`: dimensions, non-background bounds (px + 0..1000), dominant hex palette & WCAG contrast. `grid`: overlay 0..1000 + px coordinate ruler grid. `diff`: SSIM + pixelmatch score, diff regions (px + 0..1000) & heatmap.",
+    ),
+    filePath: z
+      .string()
+      .trim()
+      .min(1)
+      .describe("Raster image path or project attachment locator (reference/baseline image for `diff`)."),
+    comparePath: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("Candidate raster image path or attachment locator (required when `action` is `diff`)."),
+    maxColors: z.coerce
+      .number()
+      .int()
+      .min(3)
+      .max(16)
+      .optional()
+      .describe("Max dominant palette colors for `inspect` (3..16, default 8)."),
+    gridDivisions: z.coerce
+      .number()
+      .int()
+      .min(4)
+      .max(20)
+      .optional()
+      .describe("Grid divisions per axis for `grid` (4..20, default 10 -> step 100 in 0..1000 coords)."),
+    threshold: z.coerce
+      .number()
+      .min(0)
+      .max(1)
+      .optional()
+      .describe("Per-channel pixelmatch tolerance 0..1 for `diff` (default 0.1)."),
+  })
+  .strict()
+
+export type VisionInspectParams = z.infer<typeof VisionInspectParamsSchema>
+
+export interface NormalizedBox1000 {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+export interface PixelBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface DominantColorEntry {
+  hex: string
+  rgb: readonly [number, number, number]
+  share: number
+  relativeLuminance: number
+  contrastVsWhite: number
+  contrastVsBlack: number
+  contrastVsBackground: number
+  wcagAA: {
+    onWhite: boolean
+    onBlack: boolean
+    onBackground: boolean
+  }
+  wcagAALarge: {
+    onWhite: boolean
+    onBlack: boolean
+    onBackground: boolean
+  }
+}
+
+export interface DiffRegionEntry {
+  pixels: PixelBox
+  normalized1000: NormalizedBox1000
+  changedPixels: number
+}

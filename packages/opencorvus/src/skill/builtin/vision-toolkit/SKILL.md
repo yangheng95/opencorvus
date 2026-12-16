@@ -1,0 +1,76 @@
+---
+name: vision-toolkit
+description: Quantitative visual diagnostics, coordinate ruler grounding, palette & WCAG contrast extraction, long-screenshot region reading, and SSIM/pixel-diff verification using `vision_inspect` and `read` (`imageRegion`).
+license: MIT
+aliases:
+  - vision inspect
+  - visual diff
+  - pixel diff
+  - screenshot grounding
+  - color palette extractor
+  - UI screenshot restoration
+  - 视觉工具箱
+  - 图像诊断
+  - 像素对比
+  - 截图坐标定位
+  - 色板与对比度提取
+auto_detect:
+  task_signals:
+    has_attachment_image: true
+    request_text_any:
+      - 像素对比
+      - 视觉差异
+      - 截图复刻
+      - 按图还原
+      - 提取色板
+      - 提取颜色
+      - 对比度检查
+      - 坐标网格
+      - pixel diff
+      - visual diff
+      - screenshot clone
+      - extract palette
+      - contrast audit
+      - coordinate grid
+priority: 59
+required_tools:
+  - vision_inspect
+  - read
+---
+
+# Vision Toolkit — Quantitative Image Diagnostics, Grounding & Visual Diff Loop
+
+Use this Skill whenever working with UI reference screenshots, design mockups, long scrolling captures, chart/diagram images, or before/after visual regression comparisons.
+
+> **Tool Availability**: `vision_inspect` is a deferred specialist tool. If `vision_inspect` is not yet in your active callable tool list for this session, call `capability_search({ query: "vision_inspect" })` once to reveal it, then invoke `vision_inspect` directly.
+
+## Single-Source Tool Division (`vision_inspect` + `read`)
+
+OpenCorvus splits visual engineering cleanly across two complementary tools — never use shell scripts or guesswork when these deterministic native primitives apply:
+
+1. **`vision_inspect({ action: "inspect", filePath, maxColors? })`** — **Quantitative Metadata, Bounds & Palette**:
+   - Returns exact oriented pixel dimensions (`width`, `height`, `aspectRatio`), modal background color, non-background `contentBounds` (in both `pixels` and `normalized1000` `0..1000` coordinates), `contentPixelRatio`, and top `palette` colors (`hex`, `rgb`, `share`, `relativeLuminance`, and WCAG 2.1 contrast ratios vs `#FFFFFF`, `#000000`, and modal background).
+2. **`vision_inspect({ action: "grid", filePath, gridDivisions? })`** — **Spatial Coordinate Grounding**:
+   - Composites a high-contrast dual-halo coordinate grid over the image (`0..1000` normalized ticks on top/left, exact `px` ticks on bottom/right) and returns the annotated image attachment so you can read exact target bounding boxes without guessing coordinates.
+3. **`read({ filePath, imageRegion: { x1, y1, x2, y2, zoom? } })`** (or batch `read({ files: [...] })`) — **Precision Cropping & Magnification**:
+   - Crops and optionally zooms (`zoom: 2` or `3`) any `0..1000` normalized region identified via `vision_inspect(inspect/grid/diff)`.
+4. **`vision_inspect({ action: "diff", filePath, comparePath, threshold? })`** — **SSIM + Pixel-Diff Heatmap & Changed Regions**:
+   - Compares `filePath` (reference/before) against `comparePath` (candidate/after), returning `overallScore`, `ssimScore`, `pixelDiffPercent`, `mismatchedPixels`, top clustered `diffRegions` (each with `pixels` and `normalized1000` bounding boxes), and the visual diff heatmap image attachment.
+
+---
+
+## Core Visual Workflows
+
+### 1. Screenshot-to-Code / Reference UI Parity Restoration
+1. Call `vision_inspect({ action: "inspect", filePath, maxColors: 12 })` on the reference image to lock exact canvas dimensions, aspect ratio, background hex, accent hexes, and contrast ratios — never eyeball hex codes!
+2. Call `vision_inspect({ action: "grid", filePath, gridDivisions: 10 })` to map exact layout column proportions (`x1..x2` in `0..1000`) and vertical section rhythm (`y1..y2`).
+3. For dense typography, icons, tables, or micro-controls, batch-crop focal regions at `zoom: 2` via `read({ files: [{ filePath, imageRegion: { x1, y1, x2, y2, zoom: 2 } }, ...] })`.
+4. After rendering your implementation at the matching viewport (`browser_session` / `browser_observe` with `screenshot: true`), run `vision_inspect({ action: "diff", filePath: referencePath, comparePath: renderedAttachmentUrl })` to inspect `ssimScore`, `diffRegions`, and the heatmap, then zoom into top `diffRegions` and fix layout/color discrepancies.
+
+### 2. Long Scrolling Screenshots & High-Density Diagrams
+- Full-page captures (`e.g., 1440×6000`) lose small text if read only as one whole image.
+- First call `vision_inspect({ action: "inspect", filePath })` to check exact `width × height`. When `height > 2000`, read overlapping horizontal bands cleanly in one batch call via `read`:
+  - e.g., `[{ filePath, imageRegion: { x1: 0, y1: 0, x2: 1000, y2: 280 } }, { filePath, imageRegion: { x1: 0, y1: 250, x2: 1000, y2: 530 } }, ...]`.
+
+### 3. Visual Accessibility & Contrast Audit
+- Run `vision_inspect({ action: "inspect", filePath, maxColors: 16 })` on the rendered light and dark mode screenshots to verify `contrastVsBackground` meets WCAG AA (`>= 4.5` for body text, `>= 3.0` for large display headings and UI boundaries).

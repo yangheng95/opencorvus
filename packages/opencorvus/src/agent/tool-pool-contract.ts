@@ -2,6 +2,7 @@ import type { AgentRoleID } from "./role-contract"
 import {
   BROWSER_USE_TOOL_IDS,
   COMPUTER_USE_TOOL_IDS,
+  VISION_TOOLKIT_TOOL_IDS,
   TASK_ARTIFACT_TOOL_IDS,
   TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
 } from "@/tool/tool-id-catalog"
@@ -52,6 +53,7 @@ export namespace AgentToolPool {
       ...TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
       ...BROWSER_USE_TOOL_IDS,
       ...COMPUTER_USE_TOOL_IDS,
+      ...VISION_TOOLKIT_TOOL_IDS,
       ...(PACKAGE_PROJECTABLE_BUILT_IN_TOOL_IDS[exactID] ?? []),
     ])
   }

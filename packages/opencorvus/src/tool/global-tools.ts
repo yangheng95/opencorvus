@@ -4,6 +4,7 @@ import { Flag } from "@/flag/flag"
 import { Plugin } from "@/plugin"
 import { BROWSER_USE_TOOL_ID_SET } from "@/browser-use/protocol"
 import { COMPUTER_USE_TOOL_ID_SET } from "@/computer-use/protocol"
+import { VISION_TOOLKIT_TOOL_ID_SET } from "@/vision-toolkit/protocol"
 import { requireControlPlaneToolLoaders } from "./control-plane-tool-provider"
 import { isSkillFamilyToolID } from "./skill"
 
@@ -19,6 +20,9 @@ export function builtInToolProviderState(
   }
   if (COMPUTER_USE_TOOL_ID_SET.has(toolID)) {
     return config?.computer?.enabled !== false && Plugin.activeRuntimeProfile().features.computerUse ? "available" : "unavailable"
+  }
+  if (VISION_TOOLKIT_TOOL_ID_SET.has(toolID)) {
+    return Plugin.activeRuntimeProfile().features.coreTools ? "available" : "unavailable"
   }
   if (toolID === "question") {
     return ["app", "cli", "desktop"].includes(Flag.OPENCORVUS_CLIENT) || Flag.OPENCORVUS_ENABLE_QUESTION_TOOL

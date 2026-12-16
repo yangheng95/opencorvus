@@ -391,6 +391,11 @@ export const BUILTIN_TOOL_MANIFEST = Object.freeze({
     workspaceReadOnly: true,
     ptcAccess: "none",
   },
+  vision_inspect: {
+    observationOnly: true,
+    workspaceReadOnly: true,
+    ptcAccess: "readonly",
+  },
 } as const satisfies Record<GlobalToolID, BuiltinToolManifestEntry>)
 
 const catalogIDs = new Set<string>(GLOBAL_TOOL_IDS)

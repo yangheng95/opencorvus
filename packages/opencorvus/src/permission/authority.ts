@@ -1232,7 +1232,7 @@ export namespace PermissionAuthority {
           {
             toolName: input.toolName,
             args: input.args,
-            scope: input.providerKind === "builtin" && input.toolName === "read"
+            scope: input.providerKind === "builtin" && (input.toolName === "read" || input.toolName === "vision_inspect")
               ? await readAttachmentRuleScope(input.args)
               : undefined,
             workspaceRoot: Instance.directory,

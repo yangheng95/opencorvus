@@ -9,6 +9,7 @@ import {
 import {
   BROWSER_USE_TOOL_IDS,
   COMPUTER_USE_TOOL_IDS,
+  VISION_TOOLKIT_TOOL_IDS,
   GLOBAL_TOOL_IDS,
   GLOBAL_TOOL_ID_SET,
   NATIVE_MISSION_TRANSPORT_TOOL_IDS,
@@ -110,6 +111,7 @@ const TASK_OWNER_EXECUTION_TOOL_IDS = [
   "browser_preview", "browser_preview_capture",
   ...BROWSER_USE_TOOL_IDS,
   ...COMPUTER_USE_TOOL_IDS,
+  ...VISION_TOOLKIT_TOOL_IDS,
 ] as const
 
 export const TASK_OWNER_REGISTRY_TOOL_IDS: readonly string[] = [
@@ -201,6 +203,7 @@ const codingGlobal = [
   ...CONTINUOUS_GOAL_TOOL_IDS,
   ...BROWSER_USE_TOOL_IDS,
   ...COMPUTER_USE_TOOL_IDS,
+  ...VISION_TOOLKIT_TOOL_IDS,
   ...primaryExecutionGlobal,
 ] as const
 

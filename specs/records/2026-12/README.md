@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [原生内建四大高热度社区插件核心能力方案（`vision_inspect` + `archify` + `open-design` + `nuwa`）](2026-12-16-builtin-flagship-community-capabilities.md)
+
 - [本地 Auth、API Key 与可用模型全生态自动扫描及无感引导方案](2026-12-16-local-auth-apikey-model-auto-discovery.md)
 
 - [OpenCorvus 兼容 DeepSeek Harness 插件的可行性调查](2026-12-16-dsh-plugin-feasibility.md)

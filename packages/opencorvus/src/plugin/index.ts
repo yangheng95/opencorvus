@@ -756,6 +756,8 @@ export namespace Plugin {
           })
         },
       })
+      const { VisionToolkitExtension } = await import("@/vision-toolkit/extension")
+      await host.register(VisionToolkitExtension)
     }
     if (host.profile.features.agentLoop) {
       await host.register({

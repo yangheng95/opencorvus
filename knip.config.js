@@ -58,6 +58,9 @@ export default {
         "src/overlay-launcher.ts!",
         // Node.js Playwright sidecar worker bundled dynamically by BrowserRuntimeHost and build scripts.
         "src/browser-use/worker-entry.ts!",
+        // Worker thread entrypoints resolved dynamically via resolvePackagedWorker.
+        "src/tool/run-script-worker.ts!",
+        "src/util/which-worker.ts!",
         // Entry point loaded by `script/check-work-artifact-profile.ts` (`check:work-artifact-profile`).
         "src/work-artifact/qualification-registry.ts!",
       ],

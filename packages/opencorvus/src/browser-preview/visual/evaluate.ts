@@ -31,6 +31,8 @@ const EvaluateInputSchema = z.object({
   originalImage: z.string(),
   /** Rendered screenshot — data URL or file path. */
   renderedImage: z.string(),
+  /** Optional pixelmatch per-channel sensitivity in [0, 1] (default 0.1). */
+  threshold: z.number().min(0).max(1).optional(),
 })
 export type EvaluateInput = z.infer<typeof EvaluateInputSchema>
 
@@ -150,7 +152,7 @@ export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationRe
     diffPng.data as unknown as Uint8Array,
     compWidth,
     compHeight,
-    { threshold: 0.1 },
+    { threshold: parsed.threshold ?? 0.1 },
   )
   const pixelDiffPercent = totalPixels > 0 ? (mismatchedPixels / totalPixels) * 100 : 100
 

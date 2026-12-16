@@ -12,10 +12,12 @@ import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
 import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import { BROWSER_USE_TOOL_IDS } from "@/browser-use/protocol"
 import { COMPUTER_USE_TOOL_IDS } from "@/computer-use/protocol"
+import { VISION_TOOLKIT_TOOL_IDS } from "@/vision-toolkit/protocol"
 
 export { WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"
 export { BROWSER_USE_TOOL_IDS } from "@/browser-use/protocol"
 export { COMPUTER_USE_TOOL_IDS } from "@/computer-use/protocol"
+export { VISION_TOOLKIT_TOOL_IDS } from "@/vision-toolkit/protocol"
 
 export const SKILL_MARKET_TOOL_ID = "skill_market" as const
 export const PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS = ["capability_search"] as const
@@ -39,6 +41,7 @@ export const GLOBAL_TOOL_IDS = [
   "browser_preview_capture_interaction_state",
   ...BROWSER_USE_TOOL_IDS,
   ...COMPUTER_USE_TOOL_IDS,
+  ...VISION_TOOLKIT_TOOL_IDS,
   ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
   SKILL_MARKET_TOOL_ID,
   ...TASK_ARTIFACT_TOOL_IDS,

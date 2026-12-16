@@ -1,0 +1,551 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capability-sets"
+import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
+import { AgentToolPool } from "../../src/agent/tool-pool-contract"
+import { Config } from "../../src/config/config"
+import { ConversationCapability } from "../../src/conversation/capability"
+import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
+import { Identifier } from "../../src/id/id"
+import { PermissionAuthority } from "../../src/permission/authority"
+import { permissionDescriptor } from "../../src/permission/invocation"
+import { Plugin } from "../../src/plugin"
+import { Instance } from "../../src/project/instance"
+import { ExtensionHost } from "../../src/runtime/extension-host"
+import { requireRuntimePackage } from "../../src/runtime/package-require"
+import { Session } from "../../src/session"
+import { AttachmentStore } from "../../src/storage/attachment-store"
+import { visibleExecutionToolIDs } from "../../src/tool/execution-surface"
+import { ToolRegistry } from "../../src/tool/registry"
+import { SkillTool } from "../../src/tool/skill"
+import { Tool } from "../../src/tool/tool"
+import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
+import { VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
+import { VisionInspectTool } from "../../src/vision-toolkit/tools"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+type SharpFactory = typeof import("sharp", { with: { "resolution-mode": "require" } })
+
+function getSharp(): SharpFactory {
+  return requireRuntimePackage<SharpFactory>("sharp")
+}
+
+interface SyntheticRect {
+  x: number
+  y: number
+  width: number
+  height: number
+  rgba: readonly [number, number, number, number]
+}
+
+async function createSyntheticPng(input: {
+  width: number
+  height: number
+  background: readonly [number, number, number, number]
+  rects: readonly SyntheticRect[]
+}): Promise<Buffer> {
+  const raw = Buffer.alloc(input.width * input.height * 4)
+  for (let i = 0; i < raw.length; i += 4) {
+    raw[i] = input.background[0]
+    raw[i + 1] = input.background[1]
+    raw[i + 2] = input.background[2]
+    raw[i + 3] = input.background[3]
+  }
+  for (const rect of input.rects) {
+    for (let dy = 0; dy < rect.height; dy++) {
+      const py = rect.y + dy
+      if (py < 0 || py >= input.height) continue
+      for (let dx = 0; dx < rect.width; dx++) {
+        const px = rect.x + dx
+        if (px < 0 || px >= input.width) continue
+        const offset = (py * input.width + px) * 4
+        raw[offset] = rect.rgba[0]
+        raw[offset + 1] = rect.rgba[1]
+        raw[offset + 2] = rect.rgba[2]
+        raw[offset + 3] = rect.rgba[3]
+      }
+    }
+  }
+  return getSharp()(raw, {
+    raw: {
+      width: input.width,
+      height: input.height,
+      channels: 4,
+    },
+  })
+    .png()
+    .toBuffer()
+}
+
+async function createSessionToolContext(agentID = "coding"): Promise<Tool.Context> {
+  const session = await Session.create({ kind: "assistant", title: `vision-toolkit-${agentID}` })
+  const authority = await resolveSessionExecutionAuthority({
+    sessionID: session.id,
+    projectID: Instance.project.id,
+    expected: { kind: "conversation" },
+  })
+  return {
+    sessionID: session.id,
+    messageID: Identifier.ascending("message"),
+    callID: Identifier.ascending("part"),
+    agent: agentID,
+    abort: new AbortController().signal,
+    messages: [],
+    executionAuthority: authority,
+    executionSurface: Tool.executionSurface(["vision_inspect", "read"], []),
+    metadata() {},
+  }
+}
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("ExtensionHost mounts builtin:vision-toolkit reversibly and registers the vision platform capability set", async () => {
+    const standalone = ExtensionHost.create({ profile: "cli-minimal" })
+    const summary = await standalone.register(VisionToolkitExtension)
+    expect(summary).toEqual({
+      id: "builtin:vision-toolkit",
+      kind: "tool-group",
+      status: "registered",
+    })
+    const dynamicTools = await standalone.resolveDynamicTools<{ id: string }>()
+    expect(dynamicTools.map((tool) => tool.id)).toEqual(["vision_inspect"])
+    expect(await standalone.unregister(VISION_TOOLKIT_EXTENSION_ID)).toBe(true)
+
+    const capabilitySet = PlatformCapabilitySetRegistry.get(PlatformCapabilitySetRegistry.visionRef())
+    expect(capabilitySet).toMatchObject({
+      name: "Vision Toolkit",
+      ref: {
+        kind: "capability_set",
+        local_ref: "vision",
+        owner_ref: "tool-registry",
+        source: "platform",
+      },
+      member_refs: VISION_TOOLKIT_TOOL_IDS.map((toolID) => ({
+        kind: "tool",
+        local_ref: toolID,
+        owner_ref: "tool-registry",
+        source: "platform",
+      })),
+    })
+
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const host = await Plugin.extensionHost()
+        expect(host.listExtensions()).toEqual(
+          expect.arrayContaining([
+            {
+              id: "builtin:vision-toolkit",
+              kind: "tool-group",
+              status: "registered",
+            },
+          ]),
+        )
+        const ids = await ToolRegistry.ids()
+        expect(ids).toEqual(expect.arrayContaining(["vision_inspect", "read"]))
+      },
+    })
+  }, 60_000)
+
+  test("vision_inspect inspect, grid, and diff produce exact bounds, WCAG contrast, grid attachments, and clustered diff regions", async () => {
+    await using project = await memoryProject()
+    const uiDir = path.join(project.path, "ui")
+    await fs.mkdir(uiDir, { recursive: true })
+
+    // 200x100 white canvas with a 60x40 royal-blue (#1D4ED8) card at (40, 30)
+    const baselineBuffer = await createSyntheticPng({
+      width: 200,
+      height: 100,
+      background: [255, 255, 255, 255],
+      rects: [{ x: 40, y: 30, width: 60, height: 40, rgba: [29, 78, 216, 255] }],
+    })
+    // Candidate adds a 20x20 crimson (#DC2626) badge at (140, 60) -> 400 changed pixels
+    const candidateBuffer = await createSyntheticPng({
+      width: 200,
+      height: 100,
+      background: [255, 255, 255, 255],
+      rects: [
+        { x: 40, y: 30, width: 60, height: 40, rgba: [29, 78, 216, 255] },
+        { x: 140, y: 60, width: 20, height: 20, rgba: [220, 38, 38, 255] },
+      ],
+    })
+
+    await fs.writeFile(path.join(uiDir, "baseline.png"), baselineBuffer)
+    await fs.writeFile(path.join(uiDir, "candidate.png"), candidateBuffer)
+    await fs.writeFile(
+      path.join(uiDir, "diagram.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="#1D4ED8"/></svg>',
+    )
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const ctx = await createSessionToolContext("coding")
+        const tool = await VisionInspectTool.init()
+
+        // 1. inspect action
+        const inspected = await tool.execute(
+          { action: "inspect", filePath: "ui/baseline.png", maxColors: 5 },
+          ctx,
+        )
+        expect(inspected.metadata).toMatchObject({
+          action: "inspect",
+          width: 200,
+          height: 100,
+          aspectRatio: 2,
+          format: "png",
+          opaqueRatio: 1,
+          background: {
+            hex: "#FFFFFF",
+            rgb: [255, 255, 255],
+          },
+          contentBounds: {
+            pixels: { x: 40, y: 30, width: 60, height: 40 },
+            normalized1000: { x1: 200, y1: 300, x2: 500, y2: 700 },
+          },
+        })
+        const palette = inspected.metadata.palette as Array<{
+          hex: string
+          share: number
+          contrastVsWhite: number
+          wcagAA: { onWhite: boolean; onBackground: boolean }
+        }>
+        expect(palette.map((entry) => ({ hex: entry.hex, share: entry.share }))).toEqual([
+          { hex: "#FFFFFF", share: 0.88 },
+          { hex: "#1D4ED8", share: 0.12 },
+        ])
+        const blueEntry = palette[1]!
+        expect(blueEntry.contrastVsWhite).toBeGreaterThan(6)
+        expect(blueEntry.wcagAA).toMatchObject({
+          onWhite: true,
+          onBackground: true,
+        })
+
+        // 2. grid action + AttachmentStore round-trip inspection
+        const gridded = await tool.execute(
+          { action: "grid", filePath: "ui/baseline.png", gridDivisions: 10 },
+          ctx,
+        )
+        expect(gridded.metadata).toMatchObject({
+          action: "grid",
+          width: 200,
+          height: 100,
+          gridDivisions: 10,
+          normalizedStep: 100,
+          pixelStepX: 20,
+          pixelStepY: 10,
+        })
+        expect(gridded.attachments).toHaveLength(1)
+        const gridAttachment = gridded.attachments![0]!
+        expect(gridAttachment).toMatchObject({
+          type: "file",
+          mime: "image/png",
+          filename: "baseline.grid-10x10.png",
+        })
+        expect(gridAttachment.url.startsWith(`/attachment/${Instance.project.id}/`)).toBe(true)
+
+        const roundTrip = await tool.execute(
+          { action: "inspect", filePath: gridAttachment.url, maxColors: 6 },
+          ctx,
+        )
+        expect(roundTrip.metadata).toMatchObject({
+          action: "inspect",
+          file: "baseline.grid-10x10.png",
+          width: 200,
+          height: 100,
+        })
+        expect(roundTrip.sources?.[0]).toMatchObject({
+          origin: "attachment",
+          provider: "opencorvus-vision-toolkit",
+        })
+
+        // 3. diff action
+        const diffed = await tool.execute(
+          {
+            action: "diff",
+            filePath: "ui/baseline.png",
+            comparePath: "ui/candidate.png",
+            threshold: 0.05,
+          },
+          ctx,
+        )
+        expect(diffed.metadata).toMatchObject({
+          action: "diff",
+          dimensionsMatch: true,
+          comparisonDimensions: { width: 200, height: 100 },
+          mismatchedPixels: 400,
+          totalPixels: 20_000,
+          pixelDiffPercent: 2,
+          diffRegionCount: 1,
+          diffRegions: [
+            {
+              pixels: { x: 140, y: 60, width: 20, height: 20 },
+              normalized1000: { x1: 700, y1: 600, x2: 800, y2: 800 },
+              changedPixels: 400,
+            },
+          ],
+        })
+        expect(Number(diffed.metadata.ssimScore)).toBeLessThan(1)
+        expect(Number(diffed.metadata.ssimScore)).toBeGreaterThan(0.8)
+        expect(diffed.attachments).toHaveLength(1)
+        expect(diffed.attachments![0]).toMatchObject({
+          type: "file",
+          mime: "image/png",
+          filename: "baseline-vs-candidate.diff.png",
+        })
+
+        // 4. Positive typed error contract mappings
+        let missingCompareError: unknown
+        try {
+          await tool.execute({ action: "diff", filePath: "ui/baseline.png" }, ctx)
+        } catch (error) {
+          missingCompareError = error
+        }
+        expect(missingCompareError).toBeInstanceOf(VisionToolkitError)
+        expect((missingCompareError as VisionToolkitError).code).toBe("VISION_COMPARE_PATH_REQUIRED")
+
+        let svgMediaError: unknown
+        try {
+          await tool.execute({ action: "inspect", filePath: "ui/diagram.svg" }, ctx)
+        } catch (error) {
+          svgMediaError = error
+        }
+        expect(svgMediaError).toBeInstanceOf(VisionToolkitError)
+        expect((svgMediaError as VisionToolkitError).code).toBe("VISION_UNSUPPORTED_MEDIA")
+      },
+    })
+  }, 60_000)
+
+  test("permission boundaries classify external comparePath as read_local and enforce deny rules across comparePath and attachment locators", async () => {
+    await using project = await memoryProject()
+    await using externalDir = await memoryDirectory()
+
+    const pngBytes = await createSyntheticPng({
+      width: 40,
+      height: 40,
+      background: [255, 255, 255, 255],
+      rects: [{ x: 10, y: 10, width: 20, height: 20, rgba: [16, 185, 129, 255] }],
+    })
+    const workspaceImage = path.join(project.path, "public.png")
+    const workspaceSecret = path.join(project.path, "secret-design.png")
+    const externalCandidate = path.join(externalDir.path, "outside-candidate.png")
+    await fs.writeFile(workspaceImage, pngBytes)
+    await fs.writeFile(workspaceSecret, pngBytes)
+    await fs.writeFile(externalCandidate, pngBytes)
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const internalDescriptor = await permissionDescriptor({
+          providerKind: "builtin",
+          providerID: "builtin",
+          toolName: "vision_inspect",
+          args: {
+            action: "diff",
+            filePath: "public.png",
+            comparePath: "secret-design.png",
+          },
+        })
+        expect(internalDescriptor).toBeUndefined()
+
+        const externalCompareDescriptor = await permissionDescriptor({
+          providerKind: "builtin",
+          providerID: "builtin",
+          toolName: "vision_inspect",
+          args: {
+            action: "diff",
+            filePath: "public.png",
+            comparePath: externalCandidate,
+          },
+        })
+        expect(externalCompareDescriptor).toMatchObject({
+          providerKind: "builtin",
+          toolName: "vision_inspect",
+          effectClass: "read_local",
+          scope: {
+            tool_name: "vision_inspect",
+            effect_class: "read_local",
+            resource: {
+              scope_type: "filesystem",
+              operation: "vision_inspect",
+              paths: [await fs.realpath(externalCandidate)],
+            },
+          },
+        })
+
+        await Config.updateProjectPatch({
+          permission_rules: {
+            deny: ["vision_inspect(*secret*)", "vision_inspect(**/.opencorvus/**)"],
+          },
+        })
+        const session = await Session.create({ kind: "assistant", title: "vision-permission-rules" })
+
+        // Deny rule enforced on comparePath even when both files live inside workspace
+        await expect(
+          PermissionAuthority.authorizeAndExecute(
+            {
+              projectID: Instance.project.id,
+              sessionID: session.id,
+              messageID: "msg_vision_compare_deny",
+              toolCallID: "call_vision_compare_deny",
+              providerKind: "builtin",
+              providerID: "builtin",
+              toolName: "vision_inspect",
+              args: {
+                action: "diff",
+                filePath: "public.png",
+                comparePath: "secret-design.png",
+              },
+            },
+            async () => "executed",
+          ),
+        ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+
+        // Deny rule enforced on AttachmentStore locators (both filePath and comparePath) via readAttachmentRuleScope
+        const confidentialStored = await AttachmentStore.write(
+          Instance.project.id,
+          pngBytes,
+          "image/png",
+          "confidential-board.png",
+        )
+        await expect(
+          PermissionAuthority.authorizeAndExecute(
+            {
+              projectID: Instance.project.id,
+              sessionID: session.id,
+              messageID: "msg_vision_attachment_deny",
+              toolCallID: "call_vision_attachment_deny",
+              providerKind: "builtin",
+              providerID: "builtin",
+              toolName: "vision_inspect",
+              args: {
+                action: "inspect",
+                filePath: confidentialStored.url,
+              },
+            },
+            async () => "executed",
+          ),
+        ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+        await expect(
+          PermissionAuthority.authorizeAndExecute(
+            {
+              projectID: Instance.project.id,
+              sessionID: session.id,
+              messageID: "msg_vision_attachment_compare_deny",
+              toolCallID: "call_vision_attachment_compare_deny",
+              providerKind: "builtin",
+              providerID: "builtin",
+              toolName: "vision_inspect",
+              args: {
+                action: "diff",
+                filePath: "public.png",
+                comparePath: confidentialStored.url,
+              },
+            },
+            async () => "executed",
+          ),
+        ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+      },
+    })
+  }, 60_000)
+
+  test.each(["coding", "work"] as const)(
+    "%s session discovers and progressively loads archify, open-design, nuwa, and vision-toolkit skills and references",
+    async (agentID) => {
+      await using project = await memoryProject()
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const config = await Config.get()
+          const native = await PrimaryAssistantRegistry.get(agentID, { config })
+          const runtime = sessionRuntimeFromNativeAgent(native)
+          const toolIDs = visibleExecutionToolIDs({
+            toolIDs: [...AgentToolPool.visibleToolIDs(runtime.tools)],
+            permission: native.permission,
+          })
+          const surface = await ConversationCapability.resolveSkillSurface({
+            agentID,
+            config,
+            runtime,
+            availableToolNames: toolIDs,
+            scope: "session",
+          })
+          expect(
+            surface.skills.map(({ name, enabled, skill }) => ({
+              name,
+              enabled,
+              required: skill.required_tools,
+            })),
+          ).toEqual(
+            expect.arrayContaining([
+              { name: "archify", enabled: true, required: [] },
+              { name: "open-design", enabled: true, required: [] },
+              { name: "nuwa", enabled: true, required: [] },
+              { name: "vision-toolkit", enabled: true, required: ["vision_inspect", "read"] },
+            ]),
+          )
+
+          const session = await Session.create({ kind: "assistant", title: `${agentID} flagship skills` })
+          const context: Tool.Context = {
+            sessionID: session.id,
+            messageID: Identifier.ascending("message"),
+            agent: agentID,
+            abort: new AbortController().signal,
+            messages: [],
+            executionSurface: Tool.executionSurface(toolIDs, native.permission),
+            metadata() {},
+          }
+          const loader = await SkillTool.init({ agentID, config, skillSurface: surface })
+
+          const archifyMain = await loader.execute({ name: "archify" }, context)
+          expect(archifyMain.metadata).toMatchObject({ name: "archify", agent: agentID, scope: "session" })
+          const archifyViewer = await loader.execute(
+            { name: "archify", file: "references/interactive-viewer-blueprint.md" },
+            context,
+          )
+          expect(archifyViewer.metadata).toMatchObject({
+            name: "archify",
+            file: "references/interactive-viewer-blueprint.md",
+          })
+          expect(archifyViewer.output).toContain("# Archify Interactive Standalone HTML + SVG Viewer Blueprint")
+
+          const openDesignMain = await loader.execute({ name: "open-design" }, context)
+          expect(openDesignMain.metadata).toMatchObject({ name: "open-design", agent: agentID, scope: "session" })
+          const openDesignCanvas = await loader.execute(
+            { name: "open-design", file: "references/artboard-canvas-architecture.md" },
+            context,
+          )
+          expect(openDesignCanvas.metadata).toMatchObject({
+            name: "open-design",
+            file: "references/artboard-canvas-architecture.md",
+          })
+          expect(openDesignCanvas.output).toContain("# Interactive Multi-Direction Artboard Canvas Blueprint")
+
+          const nuwaMain = await loader.execute({ name: "nuwa" }, context)
+          expect(nuwaMain.metadata).toMatchObject({ name: "nuwa", agent: agentID, scope: "session" })
+          const nuwaCouncil = await loader.execute(
+            { name: "nuwa", file: "references/decision-council-matrix.md" },
+            context,
+          )
+          expect(nuwaCouncil.metadata).toMatchObject({
+            name: "nuwa",
+            file: "references/decision-council-matrix.md",
+          })
+          expect(nuwaCouncil.output).toContain("# Multi-Lens Decision Council Matrix")
+
+          const visionSkill = await loader.execute({ name: "vision-toolkit" }, context)
+          expect(visionSkill.metadata).toMatchObject({ name: "vision-toolkit", agent: agentID, scope: "session" })
+          expect(visionSkill.output).toContain("vision_inspect")
+        },
+      })
+    },
+    60_000,
+  )
+})

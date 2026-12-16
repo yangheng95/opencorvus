@@ -4,6 +4,7 @@ import type { CapabilitySetDescriptor } from "@/capability/descriptor"
 import {
   BROWSER_USE_TOOL_IDS,
   COMPUTER_USE_TOOL_IDS,
+  VISION_TOOLKIT_TOOL_IDS,
   TASK_ARTIFACT_SCHEDULER_TOOL_IDS,
   TASK_ARTIFACT_TOOL_IDS,
   TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
@@ -17,6 +18,7 @@ const SCHEDULER_TRANSPORT = "scheduler-transport"
 const WORKER_TRANSPORT = "worker-transport"
 const BROWSER_USE_SET = "browser"
 const COMPUTER_USE_SET = "computer"
+const VISION_TOOLKIT_SET = "vision"
 
 function toolRef(toolID: string): CapabilityRef {
   return capabilityRef({ kind: "tool", source: "platform", owner_ref: OWNER_REF, local_ref: toolID })
@@ -94,6 +96,12 @@ const definitions = Object.freeze([
     "Native OpenCorvus host desktop automation tools (window-first UIA/AX discovery, observation, zoom, and background-first batched actions).",
     COMPUTER_USE_TOOL_IDS,
   ),
+  definition(
+    VISION_TOOLKIT_SET,
+    "Vision Toolkit",
+    "Native OpenCorvus raster image diagnostics (dimensions, content bounds, dominant palette & WCAG contrast, 0..1000 + pixel grid grounding, SSIM + pixelmatch diff heatmap).",
+    VISION_TOOLKIT_TOOL_IDS,
+  ),
 ])
 
 const byRef = new Map(definitions.map((set) => [CapabilityRefCodec.encode(set.ref), set]))
@@ -113,6 +121,10 @@ export namespace PlatformCapabilitySetRegistry {
 
   export function computerRef() {
     return setRef(COMPUTER_USE_SET)
+  }
+
+  export function visionRef() {
+    return setRef(VISION_TOOLKIT_SET)
   }
 
   export function all(): readonly CapabilitySetDescriptor[] {
