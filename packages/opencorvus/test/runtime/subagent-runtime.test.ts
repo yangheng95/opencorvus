@@ -43,7 +43,11 @@ describe("SubagentRuntime unified seam", () => {
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
         })
         const sessionID = child.session.id
-        SubagentRuntime.registerManagedRun({ parentSessionID, handle: child, agent: "coding", model })
+        const notification = Promise.withResolvers<() => boolean>()
+        SubagentRuntime.registerManagedRun({
+          parentSessionID, handle: child, agent: "coding", model,
+          onSettled: (_run, isConsumed) => notification.resolve(isConsumed),
+        })
         const deadline = AbortSignal.timeout(60_000)
         while (!provider.promptRequests()[0]) {
           deadline.throwIfAborted()
@@ -70,6 +74,14 @@ describe("SubagentRuntime unified seam", () => {
         })
         expect(outcome.inputMessageID).toBe(child.inputMessageID)
         expect(outcome.handoff).toBe("provider reply 2")
+        const isConsumed = await notification.promise
+        const collected = await SessionHarnessDriver.open(parentSessionID).submit({
+          type: "subagent", action: "wait", sessionID, waitMs: 0,
+        })
+        expect(collected.detail).toMatchObject({
+          allSettled: true, snapshots: [{ sessionID, finalMessageID: outcome.finalMessageID, handoff: outcome.handoff }],
+        })
+        expect(isConsumed()).toBe(true)
         expect(SessionStatus.get(sessionID)).toMatchObject({
           type: "terminal", reason: "completed", final_message_id: outcome.finalMessageID,
         })

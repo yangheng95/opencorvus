@@ -915,9 +915,11 @@ export namespace SubagentRuntime {
         const local = options.local?.get(row.id)
         if (!local || active.has(row.id)) return true
         if (local.status === "running" || !row.inputID) return false
-        if (row.inputID !== local.handle.inputMessageID) return true
+        // A correction can change the parent input without creating another
+        // handoff. Keep its local notification attached to the same reply.
+        if (row.replyID && local.finalMessageID) return row.replyID !== local.finalMessageID
         // An aborted handle without a reply still owns its late completion.
-        return !!local.finalMessageID && !!row.replyID && row.replyID !== local.finalMessageID
+        return row.inputID !== local.handle.inputMessageID
       })
 
       const replyIDs = rows.flatMap((row) => row.replyID && !active.has(row.id) ? [row.replyID] : [])
