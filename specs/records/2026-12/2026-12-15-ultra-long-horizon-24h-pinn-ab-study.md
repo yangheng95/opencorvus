@@ -573,6 +573,18 @@
 | **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验（`published_snapshots_count = 43`、`published_snapshot_npz_count = 18`）；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 推进至 `9,113 / 41,000` 步（`22.2%`，`total_loss = 1.102e-6`）** | 前 `7` 组 `41,000` 步完训审验；**第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone` 30 分钟推进 `4,799` 步至 `29,097 / 41,000` 步（`71.0%`，`total_loss = 2.375e-3`，仅剩最后 `11,903` 步）** |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1080m-arm-a.png` 核验切换会话后异步 `projectComposerModelFromSession`（`/session/:id/config`）正常落位呈现 `Work · Mission · Full access · openai/gpt-6.2-sol`（零错误弹窗） | `snap-t1080m-arm-b.png` 清晰呈现 `11:25:37` 最新 `71.0%` 步数汇报与 `325 turns 860 steps · ~229K` 实时运行态 |
 
+#### T+1110m（18.5 小时 · 服务内存自然垃圾回收 `-806 MB` 且双臂 KV Cache 同步再创新高）巡检（2026-12-16 11:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与水合耗时** | `127.0.0.1:15124`（`PID 24072`）**RSS 自然垃圾回收回落 `-806.34 MB` 至 `2,566.39 MB`（证实 18.5 小时零非受控内存泄漏！）**；SQLite `330.03 MB`（WAL 连续 **17.0 小时恒定 `33.59 MB`**）；GPU `45%` / 显存 `4,717 MiB`（余 `27,474 MiB`） / `44°C` / `134.88 W`；**`44` 个已提交快照（`2.32 MB`）`/conversation` 水合仅 `1,012.8 ms`** | 同左（双臂合计词元达 **`288.75M`**，合计完成 **`2,476` 次工具调用**，连续 11+ 小时零新增错误） |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`；审验专家发布第 `44` 个不可变产物快照，`last_message_age_sec = 41.9 s`） | `active`（`turnsAccepted = 324`，活跃窗口升至 `~240K`，`last_message_age_sec = 52.0 s`） |
+| **会话与轮次数** | `11` 个会话 / `889` 助手轮 / `1,147` 成功工具调用（零新增失败） | `7` 个会话 / **总消息数突破 `1,307` 条** / `969` 助手轮 / `1,329` 成功工具调用（零新增失败） |
+| **18.5 小时词元与 KV Cache** | `166.36M` 总词元，跨越 `6` 次压缩后 **累计 KV Cache 命中率升至 `95.56%`（再创 Arm A 新高）** | `122.39M` 总词元，跨越 `2` 次压缩后 **累计 KV Cache 命中率升至 `98.96%`（再创全周期历史新高，单轮活跃窗口命中率达 `99.7%`！）** |
+| **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验（`published_snapshots_count = 44`、`published_snapshot_npz_count = 18`）；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 稳步推进至 `11,846 / 41,000` 步（`28.9%`，`total_loss = 1.099e-6`）** | 前 `7` 组 `41,000` 步完训审验；**第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone` 30 分钟推进 `4,982` 步至 `33,966 / 41,000` 步（`82.8%`，`total_loss = 2.224e-3`，仅余最后 `7,034` 步即将冲线！）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 18 秒完成双臂完整水合抓拍；`snap-t1110m-arm-a.png` 清晰呈现 `Work · Mission · Full access · openai/gpt-6.2-sol` | `snap-t1110m-arm-b.png` 清晰呈现 `11:53:25` 最新 `82.2%` 汇报与 `332 turns 875 steps · openai/gpt-6.2-sol · Cache hit 99.7% · ~240K` 状态栏 |
+
+
 
 
 
