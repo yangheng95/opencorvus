@@ -593,6 +593,8 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 ## Session 交互消息队列（SessionInbox）
 
+驱动器在繁忙用户轮次和插话入队时，按会话的有效配置与运行契约解析助手身份，沿用直接输入的默认助手、显式选择与固定角色校验。解析期间撤回输入或停止当前持有者会取消该次接收。准入使用条目已记录的身份，仍须符合执行时的运行契约。
+
 异步 `user_turn` 在繁忙时进入可编辑队列。模型标识和显式变体 `variant` 分别随原始提交保存，编辑、重排、停泊和恢复保留选择。省略模型时仍在准入时解析模型。同一会话内重放请求编号会核对初始车道和原始提交内容，返回相同条目的当前投影。改变变体属于不同请求内容，返回 `SessionInboxRequestConflictError`。
 
 普通交互会话（`assistant`）与开放中的 `mission` 会话通过唯一持久化的 `SessionInbox`（`src/session/inbox.ts`、`src/session/inbox-admission.ts`、`src/session/inbox-runner.ts`）承接运行期提交的未准入消息，不再把运行期排队输入提前写入 `MessageTable` 的可变 `pendingDelivery` 行（内部宿主预物化唤醒如调度器 `SessionWake` 与 Task 根消息迁移保持原预绑定身份契约不变）：

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
+import { EffectiveConfig } from "@/config/effective"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
@@ -34,6 +35,7 @@ import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
 import { Message } from "./message"
+import { resolveSessionMessageIdentity } from "./message-identity"
 import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt"
 import { SessionPromptState } from "./prompt/state"
@@ -101,21 +103,66 @@ export namespace SessionHarnessDriver {
         const acceptedAt = Date.now()
 
         switch (op.type) {
+          case "steer":
           case "user_turn": {
-            const parts = (
-              op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
-            ) as SessionPrompt.PromptInput["parts"]
-            const selection = {
+            const input = {
+              author: op.author ?? "user",
               ...(op.model ? { model: op.model } : {}),
-              ...(op.variant ? { variant: op.variant } : {}),
+              ...(op.type === "user_turn" && op.variant ? { variant: op.variant } : {}),
+              parts: (op.parts?.length ? op.parts : [{ type: "text", text: op.text! }]) as SessionPrompt.PromptInput["parts"],
+            }
+            if (
+              op.type === "steer" ||
+              (op.wait === false && !op.noReply && !op.messageID && !op.tools && op.includeMcpTools === undefined &&
+                !op.format && !op.byteMaterializationProjectID && (busy() || SessionStatus.isActive(sessionID)))
+            ) {
+              const withdraw = new AbortController()
+              using preparation = SessionInboxRunner.preparing(session, reason => withdraw.abort(reason))
+              const owner = SessionPromptState.promptPhase(sessionID, session.directory) === "open"
+                ? SessionPromptState.promptOwner(sessionID)
+                : undefined
+              const { agentID } = await resolveSessionMessageIdentity({
+                session,
+                requestedAgentID: op.agent,
+                config: await EffectiveConfig.effective({ sessionID, expectedProjectID: session.projectID }),
+              })
+              // A stop or withdrawal during role resolution precedes this admission.
+              options?.signal?.throwIfAborted()
+              withdraw.signal.throwIfAborted()
+              owner?.throwIfAborted()
+              const { item, view, position, deduplicated } = SessionInboxRunner.enqueueAndWake({
+                ...input,
+                sessionID,
+                directory: session.directory,
+                agent: agentID,
+                admitNew: db => Session.readLiveInTransaction(db, { sessionID, projectID: session.projectID }),
+                ...(op.type === "steer" ? {
+                  requestID: op.requestID ?? op.submissionID,
+                  lane: op.lane ?? "next_step",
+                  sourceKind: op.sourceKind,
+                  metadata: op.metadata,
+                  wakeup: op.wakeup === true,
+                } : {
+                  requestID: submissionID,
+                  metadata: op.extra,
+                  wakeup: true,
+                }),
+              })
+              return {
+                submissionID, sessionID, opType: op.type, acceptedAt,
+                latestSeq: SessionEventLog.latestSeq(sessionID),
+                detail: {
+                  itemID: item.id, lane: item.lane, revision: view.revision, position, deduplicated,
+                  ...(op.type === "steer" ? { item, view } : { queuedInInbox: true, pending: true }),
+                },
+              }
             }
             const promptInput: SessionPrompt.PromptInput = {
               sessionID,
               noReply: true,
               ...(op.messageID ? { messageID: op.messageID } : {}),
-              author: op.author ?? "user",
+              ...input,
               ...(op.agent ? { agent: op.agent } : {}),
-              ...selection,
               ...(op.tools ? { tools: op.tools } : {}),
               ...(op.includeMcpTools !== undefined ? { includeMcpTools: op.includeMcpTools } : {}),
               ...(op.format ? { format: op.format as SessionPrompt.PromptInput["format"] } : {}),
@@ -123,49 +170,6 @@ export namespace SessionHarnessDriver {
               ...(op.byteMaterializationProjectID
                 ? { byteMaterializationProjectID: op.byteMaterializationProjectID }
                 : {}),
-              parts,
-            }
-            if (op.wait === false && op.noReply !== true) {
-              const sessionBusy = busy() || SessionStatus.isActive(sessionID)
-              const canRouteThroughInbox =
-                sessionBusy &&
-                !op.messageID &&
-                !op.tools &&
-                op.includeMcpTools === undefined &&
-                !op.format &&
-                !op.byteMaterializationProjectID
-              if (canRouteThroughInbox) {
-                const inboxParts = parts as Parameters<typeof SessionInboxRunner.enqueueAndWake>[0]["parts"]
-                const enqueued = SessionInboxRunner.enqueueAndWake({
-                  sessionID,
-                  directory: session.directory,
-                  requestID: submissionID,
-                  lane: "next_turn",
-                  sourceKind: "user",
-                  author: op.author ?? "user",
-                  agent: op.agent ?? "coding",
-                  ...selection,
-                  parts: inboxParts,
-                  ...(op.extra ? { metadata: op.extra } : {}),
-                  wakeup: true,
-                })
-                return {
-                  submissionID,
-                  sessionID,
-                  opType: op.type,
-                  acceptedAt,
-                  latestSeq: SessionEventLog.latestSeq(sessionID),
-                  detail: {
-                    queuedInInbox: true,
-                    itemID: enqueued.item.id,
-                    lane: enqueued.item.lane,
-                    revision: enqueued.view.revision,
-                    position: enqueued.position,
-                    deduplicated: enqueued.deduplicated,
-                    pending: true,
-                  },
-                }
-              }
             }
             const receipt = (message: Message.WithParts, pending = false): HarnessSubmissionReceipt => ({
               submissionID, sessionID, opType: op.type, acceptedAt,
@@ -235,42 +239,6 @@ export namespace SessionHarnessDriver {
             }
           }
 
-          case "steer": {
-            const parts = (
-              op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
-            ) as Parameters<typeof SessionInboxRunner.enqueueAndWake>[0]["parts"]
-            const explicitRequestID = op.requestID ?? op.submissionID
-            const enqueued = SessionInboxRunner.enqueueAndWake({
-              sessionID,
-              directory: session.directory,
-              ...(explicitRequestID ? { requestID: explicitRequestID } : {}),
-              lane: op.lane ?? "next_step",
-              sourceKind: op.sourceKind ?? "user",
-              author: op.author ?? "user",
-              agent: op.agent ?? "coding",
-              ...(op.model ? { model: op.model } : {}),
-              parts,
-              ...(op.metadata ? { metadata: op.metadata } : {}),
-              wakeup: op.wakeup === true,
-            })
-            return {
-              submissionID,
-              sessionID,
-              opType: op.type,
-              acceptedAt,
-              latestSeq: SessionEventLog.latestSeq(sessionID),
-              detail: {
-                itemID: enqueued.item.id,
-                lane: enqueued.item.lane,
-                revision: enqueued.view.revision,
-                deduplicated: enqueued.deduplicated,
-                position: enqueued.position,
-                item: enqueued.item,
-                view: enqueued.view,
-              },
-            }
-          }
-
           case "interrupt": {
             const wasActive =
               SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || busy()
@@ -294,7 +262,7 @@ export namespace SessionHarnessDriver {
               acceptedAt,
               latestSeq: SessionEventLog.latestSeq(sessionID),
               detail: {
-                interrupted: wasActive,
+                interrupted: wasActive || aborted.interrupted,
                 aborted: aborted.aborted,
                 inboxRevision: aborted.view.revision,
               },

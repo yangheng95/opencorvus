@@ -8,6 +8,7 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
 import { MemoryInjection } from "@/memory/injection"
+import { ensureMissionSession } from "@/mission/session"
 import { Plugin } from "@/plugin"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
@@ -394,6 +395,75 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     }
   }, 90_000)
 
+  test("an immediate stop withdraws steering during preparation and preserves the next submission", async () => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id } = await Session.create({ kind: "assistant", title: "Stop during preparation" })
+      const port = SessionHarnessDriver.open(id)
+      const first = port.submit({ type: "steer", text: "Review the draft.", wakeup: true }).catch(error => error)
+      const stopped = SessionHarnessDriver.open(id).submit({
+        type: "interrupt", reason: "Withdraw the draft.", clearInbox: true, submissionID: "stop-draft",
+      })
+      const later = await port.submit({ type: "steer", text: "Keep the revision.", lane: "next_turn" })
+      expect((await stopped).detail).toMatchObject({ interrupted: true, aborted: true })
+      expect(await first).toMatchObject({
+        name: "ExecutionCancellationError",
+        origin: { source: "session.abort", requestID: "stop-draft", targetSessionID: id, reason: "Withdraw the draft." },
+      })
+      expect(SessionInbox.view(id)).toMatchObject({
+        parked: true, nextTurn: [{ id: later.detail?.itemID, textPreview: "Keep the revision." }],
+      })
+    } })
+  }, 60_000)
+
+  test("busy turns and steering enforce the same assistant identity as direct turns", async () => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-identity", modelID: "session-prompt-owner-model" }
+    const controls = { autoRelease: false }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      await Instance.provide({ directory, fn: async () => {
+        await Config.updateProjectPatch({ default_agent: "chat" })
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Assistant selection" })
+        const port = SessionHarnessDriver.open(sessionID)
+        const turn = { type: "user_turn", text: "Check the draft.", model, wait: false } as const
+        const hidden = 'default agent "chat" is hidden'
+        await expect(port.submit(turn)).rejects.toThrow(hidden)
+        await port.submit({ ...turn, agent: "chat" })
+        await waitFor(() => provider.promptRequests()[0], 30_000)
+        await expect(port.submit(turn)).rejects.toThrow(hidden)
+        await expect(port.submit({ type: "steer", text: "Review the edits." })).rejects.toThrow(hidden)
+        await expect(port.submit({ ...turn, agent: "mission" })).rejects.toThrow(
+          "Session message agent mission requires mission session, found assistant",
+        )
+        const cancel = new AbortController()
+        const pending = port.submit({ ...turn, agent: "chat" }, { signal: cancel.signal })
+        cancel.abort(new Error("Withdraw during identity lookup"))
+        await expect(pending).rejects.toBe(cancel.signal.reason)
+        const accepted = await port.submit({ ...turn, text: "Review the revision.", agent: "work" })
+        expect(accepted.detail).toMatchObject({ position: 0, revision: 1 })
+        controls.autoRelease = true
+        for (const request of provider.requests) request.release()
+        await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(60_000) }))
+        expect((await Session.messages({ sessionID })).map(row => row.info.agent)).toEqual(["chat", "chat", "work", "work"])
+
+        const mission = await ensureMissionSession({
+          missionID: "harness-agent", defaultCwd: directory, productPillar: "work", heldExpertSquadIDs: ["base"],
+        })
+        const parked = await SessionHarnessDriver.open(mission.id).submit({
+          type: "steer", lane: "next_turn", sourceKind: "mission", text: "Review this mission.", wakeup: false,
+        })
+        expect(parked.detail?.item).toMatchObject({ sessionID: mission.id, agent: "mission", sourceKind: "mission" })
+      } })
+    } finally {
+      controls.autoRelease = true
+      for (const request of provider.requests) request.release()
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test("queued variants survive edits and replay for explicit and default models", async () => {
     await using project = await memoryDirectory()
     const directory = project.path
@@ -502,9 +572,12 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         }, { signal: controller.signal })
         const request = await waitFor(() => provider.promptRequests()[0], 30_000)
         const reason = new Error("Stop the first review")
+        const owner = SessionPromptState.promptOwner(sessionID)!
+        const steering = port.submit({ type: "steer", text: "Review the introduction." }).catch(error => error)
         try {
           controller.abort(reason)
           await expect(withTimeout(submitted, 5_000, "cancel synchronous turn")).rejects.toBe(reason)
+          expect(await steering).toBe(owner.reason)
           await withTimeout(request.responded, 5_000, "release cancelled stream")
         } finally {
           controls.autoRelease = true

@@ -27,15 +27,28 @@ export namespace SessionInboxRunner {
     retryThrough?: number
   }
 
-  const turns = new Map<string, Set<BackgroundTurn>>()
+  type LocalTurn = BackgroundTurn | { kind: "preparing"; directory: string; cancel: (reason: ExecutionCancellationError) => void }
+  const turns = new Map<string, Set<LocalTurn>>()
 
-  export function trackTurn(sessionID: string, turn: BackgroundTurn) {
-    const current = turns.get(sessionID) ?? new Set<BackgroundTurn>()
+  function register(sessionID: string, turn: LocalTurn) {
+    const current = turns.get(sessionID) ?? new Set<LocalTurn>()
     current.add(turn)
     turns.set(sessionID, current)
-    turn.done = turn.done.finally(() => {
+    return () => {
       current.delete(turn)
       if (!current.size) turns.delete(sessionID)
+    }
+  }
+
+  /** Stop can withdraw a submission during preflight, before it has a durable identity. */
+  export function preparing(session: Pick<Session.Info, "id" | "directory">, cancel: (reason: ExecutionCancellationError) => void) {
+    return { [Symbol.dispose]: register(session.id, { kind: "preparing", directory: session.directory, cancel }) }
+  }
+
+  export function trackTurn(sessionID: string, turn: BackgroundTurn) {
+    const release = register(sessionID, turn)
+    turn.done = turn.done.finally(() => {
+      release()
       if (turn.retryThrough && !turn.reservation.signal.aborted) {
         wakeReleased(sessionID, turn.directory, turn.retryThrough)
       }
@@ -46,11 +59,13 @@ export namespace SessionInboxRunner {
   }
 
   function currentDrain(sessionID: string) {
-    return [...(turns.get(sessionID) ?? [])].find((turn) => turn.kind === "inbox" && !turn.reservation.signal.aborted)
+    for (const turn of turns.get(sessionID) ?? []) {
+      if (turn.kind === "inbox" && !turn.reservation.signal.aborted) return turn
+    }
   }
 
   export function isDraining(sessionID: string) {
-    if (turns.has(sessionID)) return true
+    for (const turn of turns.get(sessionID) ?? []) if (turn.kind !== "preparing") return true
     if (SessionPromptState.hasOwnedPromptInAnyDirectory(sessionID)) return false
     // A peer may have accepted the wake but not yet created an assistant row.
     return Boolean(SessionPromptOwner.livePeer(sessionID)?.inbox_wake_seq)
@@ -220,10 +235,11 @@ export namespace SessionInboxRunner {
     session: Pick<Session.Info, "id" | "directory">
     origin: ExecutionCancellationOrigin
     clearInbox?: boolean
-  }): Promise<{ aborted: true; view: SessionInbox.View }> {
+  }): Promise<{ aborted: true; interrupted: boolean; view: SessionInbox.View }> {
     // Freeze this stop's scope before cancellation can synchronously accept another turn.
     const starting = [...(turns.get(input.session.id) ?? [])].filter((turn) => turn.directory === input.session.directory)
-    for (const turn of starting) turn.retryThrough = undefined
+    const running = starting.filter(turn => turn.kind !== "preparing")
+    for (const turn of running) turn.retryThrough = undefined
     const generation = SessionPromptState.localOwnerGeneration(input.session.id, input.session.directory)
     if (generation && SessionPromptState.promptPhase(input.session.id, input.session.directory) === "closing") {
       // A repeated stop can join a retained cancellation receipt without aborting again.
@@ -241,20 +257,23 @@ export namespace SessionInboxRunner {
       origin: input.origin,
       settleBeforeReuse: true,
     })
-    if (!cancellation && starting.length) {
+    if (starting.length) {
       const reason = new ExecutionCancellationError({
         source: "session_prompt", sessionID: input.session.id, message: input.origin.reason, origin: input.origin,
       })
-      for (const turn of starting) turn.reservation.cancel(reason)
+      for (const turn of starting) {
+        if (turn.kind === "preparing") turn.cancel(reason)
+        else if (!cancellation) turn.reservation.cancel(reason)
+      }
     }
     await awaitSessionPromptFinishedInScope({
       session: input.session,
       handle: "session.abort",
     })
-    if (!cancellation) await Promise.all(starting.map((turn) => turn.done))
+    if (!cancellation) await Promise.all(running.map((turn) => turn.done))
     SessionInbox.recoverDeadOwnerClaim(input.session.id)
     const view = SessionInbox.publishCurrentView(input.session.id)
-    return { aborted: true, view }
+    return { aborted: true, interrupted: starting.length > 0 || Boolean(cancellation), view }
   }
 
   export async function waitForDrainForTest(sessionID: string): Promise<void> {
