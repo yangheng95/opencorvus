@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import path from "node:path"
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
-import { SessionPrompt } from "@/session/prompt"
 import { createExecutionCancellationOrigin, ExecutionCancellationError } from "@/session/prompt/cancellation"
 import { SessionStatus } from "@/session/status"
 import { timelineOrderKey } from "@/timeline/order"
@@ -18,43 +19,72 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-function fakeAssistantReply(input: {
-  sessionID: string
-  parentMessageID: string
-  text: string
-}): Message.WithParts {
-  const messageID = Identifier.ascending("message")
-  const now = Date.now()
-  return {
-    info: {
-      id: messageID,
-      sessionID: input.sessionID,
-      role: "assistant",
-      parentID: input.parentMessageID,
-      agent: "coding",
-      author: "coding",
-      providerID: "test-provider",
-      modelID: "test-model",
-      mode: "coding",
-      path: { cwd: "/tmp", root: "/tmp" },
-      cost: 0,
-      tokens: { input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
-      finish: "stop",
-      time: { created: now, completed: now },
-    },
-    parts: [
-      {
-        id: Identifier.ascending("part"),
-        sessionID: input.sessionID,
-        messageID,
-        type: "text",
-        text: input.text,
-      },
-    ],
-  }
-}
-
 describe("SubagentRuntime unified seam", () => {
+  test("a tool-step correction keeps the original delegation identity through handoff", async () => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-correction", modelID: "session-prompt-owner-model" }
+    const filePath = path.join(directory, "review.txt")
+    await Bun.write(filePath, "The change affects three entries.")
+    const controls = {
+      autoRelease: false,
+      promptToolCalls: [{ id: "read_changes", name: "read", arguments: { filePath } }],
+    }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const expected = await Instance.provide({ directory, fn: async () => {
+        const { id: parentSessionID } = await Session.create({ kind: "assistant", title: "Review owner" })
+        const child = await SubagentRuntime.spawn({
+          directory, parentID: parentSessionID, parentSessionID, title: "Review the file",
+          metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+          agent: "coding", model, promptText: "Review review.txt.", dispatchStopHook: false,
+          permission: CapabilityRules.fromConfig({ read: "allow" }),
+          fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
+        })
+        const sessionID = child.session.id
+        const deadline = AbortSignal.timeout(60_000)
+        while (!provider.promptRequests()[0]) {
+          deadline.throwIfAborted()
+          await Bun.sleep(20)
+        }
+        const steer = await SessionHarnessDriver.open(sessionID).submit({
+          type: "steer", text: "Include the entry count.", model, agent: "coding", wakeup: true,
+        })
+        controls.autoRelease = true
+        for (const request of provider.requests) request.release()
+        const outcome = await SubagentRuntime.awaitResult(child)
+        const history = await Session.messages({ sessionID })
+        expect(history.map(row => row.info.role)).toEqual(["user", "assistant", "user", "assistant"])
+        expect(history[1]!.parts.find(part => part.type === "tool")).toMatchObject({
+          callID: "read_changes", state: { status: "completed", output: expect.stringContaining("three entries") },
+        })
+        const correctionID = history[2]!.info.id
+        expect(history[2]!.info).toMatchObject({ extra: { sessionInboxItemID: steer.detail?.itemID } })
+        expect(outcome.finalMessage.info).toMatchObject({
+          parentID: correctionID, acceptedInputMessageIDs: [child.inputMessageID, correctionID],
+        })
+        expect(outcome.inputMessageID).toBe(child.inputMessageID)
+        expect(outcome.handoff).toBe("provider reply 2")
+        expect(SessionStatus.get(sessionID)).toMatchObject({
+          type: "terminal", reason: "completed", final_message_id: outcome.finalMessageID,
+        })
+        return { sessionID, parentSessionID, finalMessageID: outcome.finalMessageID }
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const restored = await SubagentRuntime.waitManagedRuns({
+          parentSessionID: expected.parentSessionID, sessionIDs: [expected.sessionID], waitMs: 0,
+        })
+        expect(restored.snapshots).toMatchObject([{ ...expected, status: "completed", handoff: "provider reply 2" }])
+      } })
+    } finally {
+      controls.autoRelease = true
+      for (const request of provider.requests) request.release()
+      await provider.server.stop(true)
+    }
+  }, 150_000)
+
   test.each(["context", "input commit"] as const)("cancellation during %s preserves the successor's reply across restart", async phase => {
     await using project = await memoryDirectory()
     const directory = project.path
@@ -175,117 +205,60 @@ describe("SubagentRuntime unified seam", () => {
     }
   }, 90_000)
 
-  test("spawn, resume, and fork execute child turns and settle terminal status cleanly", async () => {
+  test("spawn, resume, and fork return their own persisted inputs and real child replies", async () => {
     await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const parent = await Session.createNext({
-          kind: "assistant",
-          directory: project.path,
-          title: "Parent session",
+    const directory = project.path
+    const model = { providerID: "local-delegation", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      await Instance.provide({ directory, fn: async () => {
+        const parent = await Session.createNext({ kind: "assistant", directory, title: "Parent session" })
+        const turn = {
+          parentSessionID: parent.id, agent: "coding", model, dispatchStopHook: false,
+          fallbackCancellation: {
+            actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled",
+          },
+        } as const
+        const spawned = await SubagentRuntime.spawn({
+          ...turn, parentID: parent.id, directory, title: "Spawned child", promptText: "first brief",
         })
-        const calls: Array<{ sessionID: string; promptText: string }> = []
-        const promptSpy = spyOn(SessionPrompt, "prompt").mockImplementation(async (args) => {
-          const textPart = args.parts.find((part) => part.type === "text") as { text: string } | undefined
-          calls.push({ sessionID: args.sessionID, promptText: textPart?.text ?? "" })
-          const userMsgID = Identifier.ascending("message")
-          await Session.updateMessage({
-            id: userMsgID,
-            sessionID: args.sessionID,
-            role: "user",
-            author: "user",
-            agent: "coding",
-            model: { providerID: "test-provider", modelID: "test-model" },
-            time: { created: Date.now() },
-          })
-          return fakeAssistantReply({
-            sessionID: args.sessionID,
-            parentMessageID: userMsgID,
-            text: `handoff for ${textPart?.text ?? ""}`,
-          })
+        const initial = await SubagentRuntime.awaitResult(spawned)
+        expect(initial.session.parentID).toBe(parent.id)
+        expect(SessionStatus.get(initial.session.id)).toMatchObject({
+          type: "terminal", reason: "completed", final_message_id: initial.finalMessageID,
         })
-        try {
-          // 1. spawn fresh child session
-          const spawned = await SubagentRuntime.spawn({
-            parentID: parent.id,
-            parentSessionID: parent.id,
-            directory: project.path,
-            title: "Spawned child",
-            agent: "coding",
-            model: { providerID: "test-provider", modelID: "test-model" },
-            promptText: "first brief",
-            dispatchStopHook: false,
-            fallbackCancellation: {
-              actor: "runtime",
-              source: "delegate_agent.parent_signal",
-              surface: "agent",
-              reason: "spawn cancelled",
-            },
+        const resumed = await SubagentRuntime.resume({
+          ...turn, sessionID: initial.session.id, promptText: "follow-up brief",
+        })
+        const next = await SubagentRuntime.awaitResult(resumed)
+        expect(next.session.id).toBe(initial.session.id)
+        const forked = await SubagentRuntime.fork({
+          ...turn, sourceSessionID: parent.id, promptText: "forked investigation",
+          permission: CapabilityRules.fromConfig({ edit: "deny", write: "deny", bash: "deny" }),
+        })
+        const branch = await SubagentRuntime.awaitResult(forked)
+        const reloaded = await Session.get(branch.session.id)
+        expect(reloaded).toMatchObject({ parentID: parent.id, title: "Parent session (fork #1)" })
+        expect(CapabilityRules.evaluate("edit", "*", reloaded.permission).action).toBe("deny")
+        for (const [handle, outcome, ordinal, prompt] of [
+          [spawned, initial, 1, "first brief"], [resumed, next, 2, "follow-up brief"],
+          [forked, branch, 3, "forked investigation"],
+        ] as const) {
+          expect(outcome.inputMessageID).toBe(handle.inputMessageID)
+          expect(outcome.handoff).toBe(`provider reply ${ordinal}`)
+          const history = await Session.messages({ sessionID: handle.session.id })
+          const input = history.find(row => row.info.id === handle.inputMessageID)
+          expect(input?.parts.find(part => part.type === "text")?.text).toBe(prompt)
+          expect(history.find(row => row.info.id === outcome.finalMessageID)?.info).toMatchObject({
+            role: "assistant", parentID: handle.inputMessageID, finish: "stop",
           })
-          const spawnOutcome = await SubagentRuntime.awaitResult(spawned)
-          expect(spawnOutcome.session.parentID).toBe(parent.id)
-          expect(spawnOutcome.handoff).toBe("handoff for first brief")
-          expect(SessionStatus.get(spawnOutcome.session.id)).toMatchObject({
-            type: "terminal",
-            reason: "completed",
-            final_message_id: spawnOutcome.finalMessageID,
-          })
-
-          // 2. resume the same child session
-          const resumed = await SubagentRuntime.resume({
-            sessionID: spawnOutcome.session.id,
-            parentSessionID: parent.id,
-            agent: "coding",
-            model: { providerID: "test-provider", modelID: "test-model" },
-            promptText: "follow-up brief",
-            dispatchStopHook: false,
-            fallbackCancellation: {
-              actor: "runtime",
-              source: "delegate_agent.parent_signal",
-              surface: "agent",
-              reason: "resume cancelled",
-            },
-          })
-          const resumeOutcome = await SubagentRuntime.awaitResult(resumed)
-          expect(resumeOutcome.session.id).toBe(spawnOutcome.session.id)
-          expect(resumeOutcome.handoff).toBe("handoff for follow-up brief")
-
-          // 3. fork parent session with read-only permission overlay
-          const readOnlyRules = CapabilityRules.fromConfig({ edit: "deny", write: "deny", bash: "deny" })
-          const forked = await SubagentRuntime.fork({
-            sourceSessionID: parent.id,
-            parentSessionID: parent.id,
-            agent: "coding",
-            model: { providerID: "test-provider", modelID: "test-model" },
-            promptText: "forked investigation",
-            permission: readOnlyRules,
-            dispatchStopHook: false,
-            fallbackCancellation: {
-              actor: "runtime",
-              source: "delegate_agent.parent_signal",
-              surface: "agent",
-              reason: "fork cancelled",
-            },
-          })
-          const forkOutcome = await SubagentRuntime.awaitResult(forked)
-          expect(forkOutcome.handoff).toBe("handoff for forked investigation")
-          const reloadedFork = await Session.get(forkOutcome.session.id)
-          expect(reloadedFork).toMatchObject({
-            id: forkOutcome.session.id, parentID: parent.id, title: "Parent session (fork #1)",
-          })
-          expect(CapabilityRules.evaluate("edit", "*", reloadedFork.permission).action).toBe("deny")
-          expect(calls.map((entry) => entry.promptText)).toEqual([
-            "first brief",
-            "follow-up brief",
-            "forked investigation",
-          ])
-        } finally {
-          promptSpy.mockRestore()
         }
-      },
-    })
-  })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 150_000)
 
   test("bridgeAbortSignal isolates transient wake aborts and cascades task-wide cancellations bottom-up", async () => {
     await using project = await memoryProject()

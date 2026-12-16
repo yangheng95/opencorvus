@@ -383,7 +383,7 @@ export namespace SubagentRuntime {
     })
     const { signal } = input
     let promptGenerationOwner: AbortSignal | undefined
-    let inputMessageID: string | undefined
+    let executionInputID: string | undefined
     let finalMessageID: string | undefined
     try {
       input.onSessionStarted?.(session)
@@ -402,15 +402,19 @@ export namespace SubagentRuntime {
           signal,
           onInputPersisted(created) {
             time.created = created
-            inputMessageID = messageID
+            executionInputID = messageID
           },
         })
       }
       const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
-      if (result.info.role !== "assistant" || result.info.sessionID !== session.id) {
+      if (
+        result.info.role !== "assistant" || result.info.sessionID !== session.id ||
+        !Message.acceptsInputMessage(result.info, messageID)
+      ) {
         throw new AgentRunError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
       }
-      inputMessageID = result.info.parentID
+      // A correction can own the last model step while the handoff still answers the original brief.
+      executionInputID = result.info.parentID
       finalMessageID = result.info.id
       time.completed = result.info.time.completed
       promptGenerationOwner = verifyPromptGenerationOwner({
@@ -425,7 +429,7 @@ export namespace SubagentRuntime {
       if (result.info.error && Message.AbortedError.isInstance(result.info.error)) {
         throw new Message.AbortedError(result.info.error.data, { cause: result.info.error })
       }
-      if (!isCompletedReplyToUserMessage(result, inputMessageID)) {
+      if (!isCompletedReplyToUserMessage(result, messageID)) {
         throw new AgentRunError(session.kind, `${input.agent} returned an unsettled child reply`)
       }
       const handoff = extractTextHandoff(result)
@@ -433,7 +437,7 @@ export namespace SubagentRuntime {
       await SessionStatus.set(
         session.id,
         { type: "terminal", reason: "completed", final_message_id: finalMessageID },
-        { promptGenerationOwner, inputMessageID },
+        { promptGenerationOwner, inputMessageID: executionInputID },
       )
       if (input.dispatchStopHook !== false) {
         await dispatchLifecycleHook({
@@ -452,13 +456,13 @@ export namespace SubagentRuntime {
         session,
         finalMessage: result,
         finalMessageID,
-        inputMessageID,
+        inputMessageID: messageID,
         handoff,
         streamErrors,
       }
     } catch (error) {
       // Before admission there is no execution to settle on this session.
-      if (!inputMessageID) throw error
+      if (!executionInputID) throw error
       if (
         signal.aborted ||
         isExecutionCancellationError(error) ||
@@ -472,7 +476,7 @@ export namespace SubagentRuntime {
             error: signal.aborted ? defaultAbortError(signal).message : (error as Error).message,
             ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
           },
-          { promptGenerationOwner, inputMessageID },
+          { promptGenerationOwner, inputMessageID: executionInputID },
         )
       } else {
         await SessionStatus.set(
@@ -483,7 +487,7 @@ export namespace SubagentRuntime {
             error: error instanceof Error ? error.message : String(error),
             ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
           },
-          { promptGenerationOwner, inputMessageID },
+          { promptGenerationOwner, inputMessageID: executionInputID },
         )
       }
       throw error
