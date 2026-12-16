@@ -45,6 +45,7 @@ import { sliceUtf16 } from "@/util/utf8"
 import { LruCache } from "@/util/lru-cache"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { toolFailureModelText } from "./tool-failure-cause"
+import { readInputPaths } from "./tool-input-norm"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -910,11 +911,10 @@ export namespace SessionCompaction {
         }
 
         if (part.tool === "read" && state.status === "completed") {
-          const entries = Array.isArray(toolInput.files) ? toolInput.files : [toolInput.filePath]
-          const missing = state.metadata.missingIndexes
-          for (const [index, entry] of entries.entries()) {
+          const { redirectedReadPaths, missingIndexes: missing } = state.metadata
+          const paths = Array.isArray(redirectedReadPaths) ? redirectedReadPaths : readInputPaths(toolInput)
+          for (const [index, file] of paths.entries()) {
             if (Array.isArray(missing) && missing.includes(index)) continue
-            const file = typeof entry === "string" ? entry : entry?.filePath
             if (typeof file !== "string" || !file) continue
             // A path may return to the window after many other reads. Keep its full count.
             const reads = readCounts.get(file) ?? 0

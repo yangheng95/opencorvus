@@ -21,6 +21,16 @@ function isPlainObject(value: unknown): value is NormalizedInput {
   return true
 }
 
+/** Preserve positions for partial batches, including repeated paths and window objects. */
+export function readInputPaths(input: unknown) {
+  if (!isPlainObject(input)) return []
+  const entries: unknown[] = Array.isArray(input.files) ? input.files : [input.filePath]
+  return entries.map(entry => {
+    const path = isPlainObject(entry) ? entry.filePath : entry
+    return typeof path === "string" ? path : undefined
+  })
+}
+
 /**
  * Normalize a tool-call `input` (or tool-result `input` echo) into a plain
  * object. `null`/`undefined`/`""` → empty object. Plain object → passthrough.

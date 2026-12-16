@@ -1,6 +1,7 @@
 import { permissionProjectGrantEligible } from "./ledger-facts"
 import { getBuiltinToolManifest, type BuiltinToolManifestEntry } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
+import { readInputPaths } from "@/session/tool-input-norm"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
@@ -433,11 +434,9 @@ async function readLocator(candidate: unknown) {
 
 /** Keep explicit deny rules effective for both the submitted locator and the stored file. */
 export async function readAttachmentRuleScope(args: unknown) {
-  const input = inputRecord(args)
-  const entries = Array.isArray(input.files) ? input.files : [input.filePath]
   const paths: string[] = []
-  for (const entry of entries) {
-    const located = await readLocator(typeof entry === "string" ? entry : inputRecord(entry).filePath)
+  for (const path of readInputPaths(args)) {
+    const located = await readLocator(path)
     if (located) paths.push(located.path)
   }
   return { resource: { paths } }

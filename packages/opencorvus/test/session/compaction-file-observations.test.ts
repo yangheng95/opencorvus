@@ -203,7 +203,7 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
     const request = mode === "refused command"
       ? { name: "bash", arguments: { command, description: "Probe an unused name", shell_id: "requested" } }
       : mode === "mixed read"
-        ? { name: "read", arguments: { files: ["missing.txt", { filePath: "source.txt", limit: 1 }] } }
+        ? { name: "read", arguments: { files: ["original.txt", "requested.txt"] } }
         : { name: "run_script", arguments: {
             allow_mutations: true,
             code: `${mode === "repeated write" ? `await tools.apply_patch({patchText:${JSON.stringify(patch)}})` : ""}
@@ -222,6 +222,9 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           } },
         ] : []),
         { id: "inspect", ...request },
+        ...(mode === "mixed read" ? [
+          { id: "next", name: "read", arguments: { filePath: "requested.txt", offset: 2 } },
+        ] : []),
         ...(mode === "script failure" ? [{ id: "independent", name: "run_script", arguments: { code: "return 17" } }] : []),
       ],
     })
@@ -233,6 +236,20 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           provider: { [model.providerID]: { models: { [model.modelID]: { options: { preferred_edit_tool: "apply_patch" } } } } },
         })
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "File handoff" })
+        if (mode === "mixed read") {
+          await (await Plugin.extensionHost()).register({
+            id: "test:read-receipt",
+            kind: "js-plugin",
+            register(ctx) {
+              ctx.registerHook("tool.execute.before", (_event, request, output) => {
+                const { callID } = request as { callID: string }
+                const { args } = output as { args: Record<string, unknown> }
+                if (callID === "inspect") args.files = [".", "missing.txt", { filePath: "source.txt", limit: 1 }]
+                if (callID === "next") args.filePath = "source.txt"
+              })
+            },
+          })
+        }
         await SessionHarnessDriver.open(sessionID).submit({
           type: "user_turn", text: `Execute the ${mode} and report the result`, agent: "coding", model, wait: true,
         })
@@ -242,7 +259,14 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
         if (mode === "refused command") {
           expect(call).toMatchObject({ state: { status: "completed", metadata: { refused: true, exit: null } } })
         } else if (mode === "mixed read") {
-          expect(call).toMatchObject({ state: { status: "completed", metadata: { missingIndexes: [0] } } })
+          expect(call).toMatchObject({ state: {
+            status: "completed", input: request.arguments, metadata: { batchCount: 3, missingIndexes: [1] },
+            output: expect.stringContaining("1: first"),
+          } })
+          const next = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "next")
+          expect(next).toMatchObject({ state: {
+            status: "completed", input: { filePath: "requested.txt", offset: 2 }, output: expect.stringContaining("2: second"),
+          } })
         } else if (mode === "repeated write") {
           if (call?.type === "tool" && call.state.status === "error") throw new Error(call.state.failure.message)
           expect(await fs.readFile(saved, "utf8")).toBe("recorded")
@@ -276,8 +300,8 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           ])
           expect(prompt).toContain(`- [refused] ${command}`)
         } else if (mode === "mixed read") {
-          expect(ledger.filesRead).toEqual([{ path: "source.txt", reads: 1 }])
-          expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- source.txt")
+          expect(ledger.filesRead).toEqual([{ path: ".", reads: 1 }, { path: "source.txt", reads: 2 }])
+          expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- .\n- source.txt (read 2x)")
         } else if (mode === "repeated write") {
           const paths = [...names.slice(2).map(name => path.join(project.path, name)), saved]
           expect(ledger.filesMutated).toEqual(paths)
@@ -295,10 +319,15 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
         }
         return sessionID
       } })
-      if (mode === "refused command") {
+      if (mode === "refused command" || mode === "mixed read") {
         await Instance.disposeAll()
         await Instance.provide({ directory: project.path, fn: async () => {
           const messages = await Session.messages({ sessionID: id })
+          if (mode === "mixed read") {
+            expect(SessionCompaction.extractDeterministicExecutionLedger({ sessionID: id, selectedHead: messages }).filesRead)
+              .toEqual([{ path: ".", reads: 1 }, { path: "source.txt", reads: 2 }])
+            return
+          }
           const exit = messages.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "closed")
           const recovery = SessionRuntimeContext.ephemeralHandlesUpdate({
             messages, liveProcesses: [], liveShells: PersistentShellRegistry.list(id), resolveSubagents: () => [],

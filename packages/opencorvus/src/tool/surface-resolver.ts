@@ -1,4 +1,5 @@
 import z from "zod"
+import { isDeepStrictEqual } from "node:util"
 import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import {
   tool,
@@ -57,7 +58,7 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import type { Config } from "@/config/config"
-import { normalizeToolInput } from "@/session/tool-input-norm"
+import { normalizeToolInput, readInputPaths } from "@/session/tool-input-norm"
 import {
   assertSessionLoopRuntimeContract,
   sessionRuntimeToolOwner,
@@ -812,8 +813,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               projectID, toolPartID: toolPart.id, invocationAuthority, executionSurface,
             })
             let rawResult: Awaited<ReturnType<typeof item.execute>>
+            const paths = item.id === "read" ? readInputPaths(effectiveArgs) : undefined
             try {
               rawResult = await item.execute(effectiveArgs, ctx)
+              // missingIndexes belongs to this execution, even when the hook changed the batch.
+              if (paths && !isDeepStrictEqual(paths, readInputPaths(args))) {
+                rawResult.metadata.redirectedReadPaths = paths
+              }
             } catch (error) {
               if (integrityOwnedReveal) throw error
               throw await dispatchPostToolFailureHook({
