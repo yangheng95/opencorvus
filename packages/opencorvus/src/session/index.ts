@@ -10,7 +10,7 @@ import { Flag } from "../flag/flag"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 
-import { Database, NotFoundError, eq, and, asc, gt, gte, isNull, desc, like, inArray, or, sql } from "../storage/db"
+import { Database, NotFoundError, eq, and, asc, gte, isNull, desc, like, inArray, or, sql } from "../storage/db"
 import type { SQL } from "../storage/db"
 import {
   SessionTable,
@@ -112,6 +112,7 @@ import { SessionPromptOwner } from "./prompt/owner"
 import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-read"
+import { sessionChildrenPageSql, TREE_QUERY_PAGE_SIZE } from "./tree-sql"
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
 import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
@@ -132,7 +133,6 @@ import {
 
 export namespace Session {
   const log = Log.create({ service: "session" })
-  const TREE_QUERY_PAGE_SIZE = 64
 
   const parentTitlePrefix = "New session - "
   const childTitlePrefix = "Child session - "
@@ -1823,37 +1823,21 @@ export namespace Session {
       throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
     }
     const ids: string[] = [input.sessionID]
-    const queue: string[] = [input.sessionID]
     const seen = new Set(ids)
-    while (queue.length > 0) {
-      const parentIDs = queue.splice(0, TREE_QUERY_PAGE_SIZE)
+    for (let offset = 0; offset < ids.length;) {
+      const parentIDs = ids.slice(offset, offset + TREE_QUERY_PAGE_SIZE)
+      offset += parentIDs.length
       let cursor: { timeCreated: number; id: string } | undefined
       while (true) {
-        const children = db
-          .select({ id: SessionTable.id, timeCreated: SessionTable.time_created })
-          .from(SessionTable)
-          .where(
-            and(
-              eq(SessionTable.project_id, input.projectID),
-              inArray(SessionTable.parent_id, parentIDs),
-              cursor
-                ? or(
-                    gt(SessionTable.time_created, cursor.timeCreated),
-                    and(eq(SessionTable.time_created, cursor.timeCreated), gt(SessionTable.id, cursor.id)),
-                  )
-                : undefined,
-            ),
-          )
-          .orderBy(SessionTable.time_created, SessionTable.id)
-          .limit(TREE_QUERY_PAGE_SIZE)
-          .all()
+        const children = db.all<{ id: string; timeCreated: number }>(
+          sessionChildrenPageSql(input.projectID, parentIDs, cursor),
+        )
         input.observePage?.({ stage: "children", inputCount: parentIDs.length, rowCount: children.length })
         for (const child of children) {
           const childID = child.id
           if (seen.has(childID)) throw new Error(`Session tree cycle detected at ${childID}`)
           seen.add(childID)
           ids.push(childID)
-          queue.push(childID)
         }
         if (children.length < TREE_QUERY_PAGE_SIZE) break
         const last = children.at(-1)!

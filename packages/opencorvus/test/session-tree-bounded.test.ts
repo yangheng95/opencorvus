@@ -10,6 +10,7 @@ import { Session } from "@/session"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionTable } from "@/session/session.sql"
+import { sessionChildrenPageSql } from "@/session/tree-sql"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -117,6 +118,8 @@ describe("bounded Session tree traversal", () => {
 
   test("pages a high-fan-out tree and bounds owner checks and deletion batches", async () => {
     await using project = await memoryProject()
+    await using other = await memoryProject("independent tree")
+    const otherID = await Instance.provide({ directory: other.path, fn: () => Instance.project.id })
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -138,6 +141,9 @@ describe("bounded Session tree traversal", () => {
         })
         Database.transaction((db) => {
           db.insert(SessionTable).values(row(rootID, null, 1)).run()
+          db.insert(SessionTable).values({
+            ...row("ses_tree_independent", rootID, 2), project_id: otherID, directory: other.path,
+          }).run()
           for (const childID of directChildren) db.insert(SessionTable).values(row(childID, rootID, 2)).run()
           for (const [index, childID] of grandchildren.entries()) {
             db.insert(SessionTable).values(row(childID, directChildren[index % 2]!, 3)).run()
@@ -152,7 +158,7 @@ describe("bounded Session tree traversal", () => {
             observePage: (page) => traversalPages.push(page),
           }),
         )
-        expect(new Set(ids)).toEqual(new Set([rootID, ...directChildren, ...grandchildren]))
+        expect(ids).toEqual([rootID, ...directChildren, ...grandchildren])
         const tree = Session.promptTreeInProject({ sessionID: rootID, projectID })
         expect(tree.promptSessions).toEqual(ids.map(id => ({ id, directory: project.path })))
         expect({
@@ -161,14 +167,12 @@ describe("bounded Session tree traversal", () => {
           maxRows: Math.max(...traversalPages.map((page) => page.rowCount)),
         }).toEqual({ highFanOutPages: [64, 64, 12, 64, 6], maxParents: 64, maxRows: 64 })
 
-        const plan = Database.Client().all<{ detail: string }>(sql`
-          EXPLAIN QUERY PLAN
-          SELECT id,time_created FROM session
-          WHERE project_id=${projectID} AND parent_id IN (${rootID})
-            AND (time_created>${0} OR (time_created=${0} AND id>${""}))
-          ORDER BY time_created,id LIMIT 64
-        `)
-        expect(plan.some((entry) => entry.detail.includes("session_parent_idx"))).toBe(true)
+        for (const parents of [[rootID], directChildren.slice(0, 64)]) {
+          const query = sessionChildrenPageSql(projectID, parents, { timeCreated: 2, id: directChildren[63]! })
+          const plan = Database.Client().all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${query}`)
+          const lookup = plan.find(row => row.detail.includes("session_parent_idx"))
+          expect(lookup?.detail).toContain("time_created,id")
+        }
 
         const deletionPages: typeof traversalPages = []
         const deleted = Database.transaction((db) =>
@@ -183,8 +187,9 @@ describe("bounded Session tree traversal", () => {
           deleted,
           maxOwnerInputs: Math.max(...deletionPages.filter((page) => page.stage === "task_owner").map((page) => page.inputCount)),
           maxDeleteInputs: Math.max(...deletionPages.filter((page) => page.stage === "delete").map((page) => page.inputCount)),
-          remaining: Database.use((db) => db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.project_id, projectID)).all()),
-        }).toEqual({ deleted: 211, maxOwnerInputs: 64, maxDeleteInputs: 64, remaining: [] })
+          independent: Database.use(db => db.select({ projectID: SessionTable.project_id })
+            .from(SessionTable).where(eq(SessionTable.id, "ses_tree_independent")).get()),
+        }).toEqual({ deleted: 211, maxOwnerInputs: 64, maxDeleteInputs: 64, independent: { projectID: otherID } })
       },
     })
   })
