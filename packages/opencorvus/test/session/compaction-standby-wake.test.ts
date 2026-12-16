@@ -320,6 +320,12 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
             leaseMilliseconds: 5000,
           })
           if (!acquisition.acquired) throw Error("The real foreign maintenance lease must be acquired")
+          const enqueue = () => SessionControl.create({
+            sessionID: session.id,
+            kind: "manual_summarize",
+            payload: { source_user_message_id: source.id },
+          })
+          const queued = status === "released" ? enqueue() : undefined
           const lease = {
             leaseID: acquisition.lease.id,
             ownerOccurrenceID: acquisition.lease.owner_occurrence_id,
@@ -340,6 +346,8 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
             return SessionControl.get(control.id)
           })
           try {
+            const second = queued ?? enqueue()
+            expect(SessionControl.pending(session.id).map(item => item.id)).toEqual([control.id, second.id])
             await Bun.sleep(20)
             if (status === "consumed")
               SessionControl.consume({ id: control.id, sessionID: session.id, lease: { ...lease, now: Date.now() } })
@@ -369,6 +377,9 @@ for (const kind of ["assistant", "mission", "orchestrator"] as const) {
             })
             expect(currentControlLease("session_control", control.id)!.expires_at).toBeLessThanOrEqual(Date.now())
             expect(observations).toEqual(["pending", status, "resumed"])
+            expect(SessionControl.pending(session.id).map(item => item.id)).toEqual(
+              status === "released" ? [control.id, second.id] : [second.id],
+            )
           } finally {
             controller.abort()
             await waiting

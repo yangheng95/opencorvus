@@ -40,6 +40,7 @@ test.each(handoffs)("a published checkpoint settles its original control after a
         now: Date.now(), leaseMilliseconds: 120_000,
       })
       expect(acquired).toBe(true)
+      const queued = await SessionCompaction.create({ sessionID, source, auto: false, model })
       // Stop at the durable boundary between publication and control settlement.
       const published = await SessionCompaction.process({
         sessionID, parentID: source.id, auto, model, abort: AbortSignal.timeout(60_000),
@@ -65,16 +66,23 @@ test.each(handoffs)("a published checkpoint settles its original control after a
           SessionControl.fail({ sessionID, id: control.id, lease: held, error: "Peer failed during publication" })
         }
       })
-      const result = SessionLoop.loop({
-        sessionID, result_mode: "summary", summary_source_message_id: source.id, summary_control_id: control.id,
+      const summarize = (id: string) => SessionLoop.loop({
+        sessionID, result_mode: "summary", summary_source_message_id: source.id, summary_control_id: id,
       })
+      const result = summarize(control.id)
+      const nextResult = summarize(queued.id)
       if (action === "failed") {
         await expect(result).rejects.toMatchObject({
           name: "SessionPromptSummaryControlError",
           message: `Session ${sessionID} summary control ${control.id} failed: Peer failed during publication`,
         })
       } else expect((await result).info.id).toBe(published.summaryMessageID)
+      expect((await nextResult).info.id).toBe(published.summaryMessageID)
       Database.close()
+      expect(SessionControl.get(queued.id)).toMatchObject({
+        status: "consumed",
+        payload: { source_user_message_id: source.id, result_summary_message_id: published.summaryMessageID },
+      })
       expect(SessionControl.get(control.id)).toMatchObject(action === "failed" ? {
         status: "failed", payload: { error: "Peer failed during publication" },
       } : {

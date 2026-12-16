@@ -2151,6 +2151,7 @@ export namespace SessionLoop {
     afterOrderKey: string,
     options?: { ignoredActionableControlID?: string; observedRuntimeContract?: RuntimeContract; wakeAt?: number },
   ): Promise<void> {
+    const waitingControlID = options?.ignoredActionableControlID
     const observedRuntimeWake =
       shouldRunRuntimeContractTurn(sessionID) &&
       SessionRuntimeContractStore.get(sessionID) === options?.observedRuntimeContract
@@ -2163,13 +2164,12 @@ export namespace SessionLoop {
       sessionID,
       abort,
       wakeAt: options?.wakeAt,
-      ignoredControlID: options?.ignoredActionableControlID,
+      ignoredControlID: waitingControlID,
       sources: [
         "message_updated",
         "event_log",
         "runtime_contract",
-        "inbox",
-        ...(options?.ignoredActionableControlID !== undefined ? (["control_lease_release"] as const) : []),
+        waitingControlID === undefined ? "inbox" : "control_lease_release",
         "external_db",
       ],
       isReady(notification) {
@@ -2181,22 +2181,20 @@ export namespace SessionLoop {
         ) {
           return true
         }
-        if (notification?.source === "runtime_contract") {
-          return hasUnobservedRuntimeWake()
-        }
-        return (
-          hasUnobservedRuntimeWake() ||
-          (options?.ignoredActionableControlID !== undefined &&
-            (SessionControl.get(options.ignoredActionableControlID)?.status !== "pending" ||
-              (currentControlLease("session_control", options.ignoredActionableControlID)?.expires_at ?? 0) <=
-                Date.now())) ||
-          (options?.ignoredActionableControlID === undefined &&
-            (MessageStore.hasPendingInput(sessionID) || SessionInbox.shouldWakeFromStandby(sessionID, abort))) ||
-          SessionControl.pending(sessionID).some(
-            (control) => isActionableSessionControl(control) && control.id !== options?.ignoredActionableControlID,
-          ) ||
-          MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
-        )
+        if (hasUnobservedRuntimeWake()) return true
+        if (notification?.source === "runtime_contract") return false
+        // Later controls cannot pass the control holding this turn.
+        if (waitingControlID !== undefined) {
+          if (
+            SessionControl.get(waitingControlID)?.status !== "pending" ||
+            (currentControlLease("session_control", waitingControlID)?.expires_at ?? 0) <= Date.now()
+          ) return true
+        } else if (
+          MessageStore.hasPendingInput(sessionID) ||
+          SessionInbox.shouldWakeFromStandby(sessionID, abort) ||
+          SessionControl.pending(sessionID).some(isActionableSessionControl)
+        ) return true
+        return MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
       },
     })
   }
