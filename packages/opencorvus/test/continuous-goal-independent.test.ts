@@ -4,12 +4,11 @@ import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
-import { EngineTaskTable } from "@/engine/engine.sql"
-import { ensureMissionSession } from "@/mission/session"
+import { missionOwner, taskOwner } from "./fixture/continuous-goal-owner"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
 import { UsageLedger } from "@/usage"
-import { type ContinuousGoalOwner } from "@/continuous-goal/schema"
+import { type ContinuousGoalOwner, type ContinuousGoalView } from "@/continuous-goal/schema"
 import {
   captureContinuousGoalUsage,
   continuousGoalSystem,
@@ -32,49 +31,13 @@ afterEach(resetMemoryDatabase)
 
 async function ownerFixture(kind: ContinuousGoalOwner["kind"], mission?: GoalOwner) {
   if (kind === "task") {
-    const session = await Session.create({ kind: "root", title: "Independent Task goal audit" })
-    const id = Identifier.ascending("task")
-    Database.immediateTransaction((db) => {
-      db.insert(EngineTaskTable)
-        .values({
-          id,
-          project_id: Instance.project.id,
-          session_id: session.id,
-          source: mission ? "mission" : "test",
-          product_pillar: "code",
-          title: "Independent Task goal audit",
-          request: "Verify durable identity",
-          time_created: Date.now(),
-          time_updated: Date.now(),
-          ...(mission
-            ? { metadata: { actor: "mission", mission: { id: mission.missionID, session_id: mission.id } } }
-            : {}),
-        })
-        .run()
-    })
+    const { owner, root: session } = await taskOwner(mission)
     const agent = await Session.create({ kind: "orchestrator", parentID: session.id })
-    return { owner: resolveGoalOwner({ kind, id }), session, agent }
+    return { owner, session, agent }
   }
   if (kind === "mission") {
-    const missionID = randomUUID()
-    const session = await ensureMissionSession({
-      missionID,
-      defaultCwd: Instance.directory,
-      productPillar: "work",
-      heldExpertSquadIDs: ["base"],
-    })
-    Database.immediateTransaction(() =>
-      ProtocolStore.appendEventInTransaction({
-        kind: "event",
-        type: "mission.execution.opened",
-        aggregate: "session",
-        aggregate_id: session.id,
-        source: "mission.wake",
-        correlation_id: randomUUID(),
-        payload: { missionID, requestID: "audit-open", requestFingerprint: "c".repeat(64) },
-      }),
-    )
-    return { owner: resolveGoalOwner({ kind, id: session.id }), session, agent: session }
+    const { owner, session } = await missionOwner()
+    return { owner, session, agent: session }
   }
   const session = await Session.create({ kind: "assistant", title: "Independent Chat goal audit" })
   return { owner: resolveGoalOwner({ kind, id: session.id }), session, agent: session }
@@ -362,7 +325,7 @@ describe("independent continuous goal persistence and authority audit", () => {
         { parent: standalone.agent, owner: standalone.owner, tokens: 47 },
         { parent: chat.session, owner: chat.owner, tokens: 53 },
       ]
-      const active = []
+      const active: Array<{ owner: GoalOwner; goal: ContinuousGoalView; leaf: Session.Info; tokens: number }> = []
       for (const { parent, owner, tokens } of branches) {
         const goal = createContinuousGoal(owner, { requestID: "start", objective: "Track " + owner.kind }, "user")
         const child = await Session.create({ kind: "assistant", parentID: parent.id })
@@ -487,7 +450,7 @@ describe("independent continuous goal persistence and authority audit", () => {
     const owners = await Instance.provide({
       directory: first.path,
       fn: async () => {
-        const result = []
+        const result: Array<{ owner: GoalOwner; goal: ContinuousGoalView }> = []
         for (const kind of ["chat", "task", "mission"] as const) {
           const { owner } = await ownerFixture(kind)
           const goal = createContinuousGoal(owner, { requestID: "local", objective: "Current Project goal" }, "user")

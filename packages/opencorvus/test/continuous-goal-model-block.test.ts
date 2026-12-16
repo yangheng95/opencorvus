@@ -12,12 +12,11 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Session } from "@/session"
 import { Database, sql } from "@/storage/db"
-import { EngineTaskTable } from "@/engine/engine.sql"
-import { ensureMissionSession } from "@/mission/session"
+import { missionOwner, taskOwner } from "./fixture/continuous-goal-owner"
 import { ProtocolStore } from "@/protocol/store"
-import { Identifier } from "@/id/id"
 import { UsageLedger } from "@/usage"
 import { ContinuousGoalError, type ContinuousGoalOwner } from "@/continuous-goal/schema"
+import { joinAll } from "@/util/queue"
 import {
   captureContinuousGoalUsage,
   createContinuousGoal,
@@ -28,7 +27,7 @@ import {
   updateContinuousGoal,
 } from "@/continuous-goal/store"
 import { initializeContinuousGoals, reconcileContinuousGoal } from "@/continuous-goal/controller"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
   await Scheduler.disposeGlobal()
@@ -37,48 +36,8 @@ afterEach(async () => {
 
 async function ownerFor(kind: ContinuousGoalOwner["kind"], model?: string) {
   const metadata = model ? { configOverlay: { model } } : undefined
-  if (kind === "task") {
-    const session = await Session.create({ kind: "root", metadata })
-    const id = Identifier.ascending("task")
-    Database.immediateTransaction((db) => {
-      db.insert(EngineTaskTable)
-        .values({
-          id,
-          project_id: Instance.project.id,
-          session_id: session.id,
-          source: "test",
-          product_pillar: "code",
-          title: "Model configuration contract",
-          request: "Return a result",
-          time_created: Date.now(),
-          time_updated: Date.now(),
-        })
-        .run()
-    })
-    return resolveGoalOwner({ kind, id })
-  }
-  if (kind === "mission") {
-    const missionID = randomUUID()
-    const session = await ensureMissionSession({
-      missionID,
-      defaultCwd: Instance.directory,
-      productPillar: "work",
-      heldExpertSquadIDs: ["base"],
-      initialConfigOverlay: metadata?.configOverlay,
-    })
-    Database.immediateTransaction(() =>
-      ProtocolStore.appendEventInTransaction({
-        kind: "event",
-        type: "mission.execution.opened",
-        aggregate: "session",
-        aggregate_id: session.id,
-        source: "mission.wake",
-        correlation_id: randomUUID(),
-        payload: { missionID, requestID: "model-block-open", requestFingerprint: "b".repeat(64) },
-      }),
-    )
-    return resolveGoalOwner({ kind, id: session.id })
-  }
+  if (kind === "task") return (await taskOwner(undefined, model)).owner
+  if (kind === "mission") return (await missionOwner(model)).owner
   const session = await Session.create({ kind: "assistant", metadata })
   return resolveGoalOwner({ kind, id: session.id })
 }
@@ -132,21 +91,21 @@ for (const kind of ["chat", "task", "mission"] as const) {
 }
 
 test("parallel Projects retain their own unavailable-model Goal blockers", async () => {
-  await using first = await memoryProject("goal-block-first")
-  await using second = await memoryProject("goal-block-second")
-  const fixtures = []
-  for (const project of [first, second]) {
+  await using first = await memoryDirectory()
+  await using second = await memoryDirectory()
+  const fixtures = await joinAll([first, second].map(async project => {
     const initial = await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
       const owner = await ownerFor("chat")
       return { owner, goal: createContinuousGoal(owner, { requestID: "create", objective: project.path }, "user") }
     } })
     await unavailableProjectModel(project.path)
-    fixtures.push({ directory: project.path, ...initial })
-  }
+    return { directory: project.path, ...initial }
+  }))
+  expect(new Set(fixtures.map(fixture => fixture.owner.projectID)).size).toBe(2)
   await Instance.disposeAll()
   initializeContinuousGoals()
   try {
-    const blocked = await Promise.all(fixtures.map(fixture => awaitModelBlock(fixture.directory, fixture.owner)))
+    const blocked = await joinAll(fixtures.map(fixture => awaitModelBlock(fixture.directory, fixture.owner)))
     expect(blocked.map(goal => ({ id: goal.id, projectID: goal.projectID, status: goal.status, reason: goal.reason })))
       .toEqual(fixtures.map(fixture => ({ id: fixture.goal.id, projectID: fixture.owner.projectID, status: "blocked", reason: "model_unavailable" })))
   } finally {

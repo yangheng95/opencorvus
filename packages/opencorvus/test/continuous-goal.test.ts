@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
 import { Config } from "@/config/config"
 import { Session } from "@/session"
+import { requireTask } from "@/engine/store"
+import { Message } from "@/session/message"
 import { operatorInputStop } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
@@ -15,7 +17,7 @@ import { configurePermissionProject, controlledProviderDefinition, startControll
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database, eq } from "@/storage/db"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { ensureMissionSession } from "@/mission/session"
+import { missionOwner, taskOwner } from "./fixture/continuous-goal-owner"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { taskRootIngressID } from "@/engine/task-root-ingress-identity"
 import { Event } from "@/engine/model"
@@ -99,52 +101,6 @@ function recordUsage(sessionID: string, total: number, onRecorded?: (id: string)
   })
 }
 
-async function taskOwner(mission?: { id: string; missionID: string }) {
-  const root = await Session.create({ kind: "root", title: "Goal contract Task" })
-  const id = Identifier.ascending("task")
-  Database.immediateTransaction((db) => {
-    db.insert(EngineTaskTable)
-      .values({
-        id,
-        project_id: Instance.project.id,
-        session_id: root.id,
-        source: mission ? "mission" : "test",
-        product_pillar: "code",
-        title: "Goal contract Task",
-        request: "Deliver result",
-        time_created: Date.now(),
-        time_updated: Date.now(),
-        ...(mission
-          ? { metadata: { actor: "mission", mission: { id: mission.missionID, session_id: mission.id } } }
-          : {}),
-      })
-      .run()
-  })
-  return { owner: resolveGoalOwner({ kind: "task", id }), root }
-}
-
-async function missionOwner() {
-  const missionID = randomUUID()
-  const session = await ensureMissionSession({
-    missionID,
-    defaultCwd: Instance.directory,
-    productPillar: "work",
-    heldExpertSquadIDs: ["base"],
-  })
-  Database.immediateTransaction(() =>
-    ProtocolStore.appendEventInTransaction({
-      kind: "event",
-      type: "mission.execution.opened",
-      aggregate: "session",
-      aggregate_id: session.id,
-      source: "mission.wake",
-      correlation_id: randomUUID(),
-      payload: { missionID, requestID: "goal-test-open", requestFingerprint: "a".repeat(64) },
-    }),
-  )
-  return { owner: resolveGoalOwner({ kind: "mission", id: session.id }), session, missionID }
-}
-
 describe("durable continuous goal contracts", () => {
   test("an idle goal ancestor observes an executing grandchild and yields to its parked input", async () => {
     await using project = await memoryProject()
@@ -173,12 +129,12 @@ describe("durable continuous goal contracts", () => {
             id: Identifier.ascending("message"), role: "user", sessionID: leaf.id,
             author: "user", time: { created: Date.now() }, agent: "chat", model,
           })
-          const assistant = await Session.beginAssistantReply({
+          const assistant = Message.Assistant.parse(await Session.beginAssistantReply({
             id: Identifier.ascending("message"), sessionID: leaf.id, role: "assistant",
             author: "chat", agent: "chat", parentID: input.id, acceptedInputMessageIDs: [input.id],
             ...model, path: { cwd: project.path, root: project.path }, time: { created: Date.now() }, cost: 0,
             tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          })
+          }))
           expect(goalScopeCandidates(owner, new Set())).toEqual([{ id: leaf.id, execution: 1, inbox: 0 }])
           expect(await reconcileContinuousGoal(owner)).toBe("waiting")
           await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
@@ -756,9 +712,8 @@ describe("durable continuous goal contracts", () => {
           })
           if (kind === "task")
             Database.immediateTransaction((db) => {
-              const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, owner.id)).get()!
               persistTaskRootMessageIngressInTransaction(db, {
-                task,
+                task: requireTask(owner.id),
                 messageID: identity.messageID,
                 kind: "goal-controller",
                 now,
@@ -1856,8 +1811,8 @@ describe("durable continuous goal contracts", () => {
         await appendFailedTurn(3, false)
         expect(await reconcileContinuousGoal(owner)).toBe("waiting")
 
-        const failures = []
-        const eligible = []
+        const failures: Array<Awaited<ReturnType<typeof appendFailedTurn>>> = []
+        const eligible: string[] = []
         for (let i = 1; i <= MAX_CONSECUTIVE_TRANSIENT_GOAL_RECOVERIES + 1; i++) {
           const turn = await appendFailedTurn(10 + i, true)
           failures.push(turn)
