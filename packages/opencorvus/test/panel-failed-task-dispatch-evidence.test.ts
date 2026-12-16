@@ -14,6 +14,7 @@ import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { panelLeafToolID } from "@/panel/action-ids"
 import { Instance } from "@/project/instance"
+import { ProviderError } from "@/provider/error"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
@@ -205,7 +206,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       const siblingID = Identifier.ascending("part")
       const lateID = Identifier.ascending("part")
       const coincidentID = Identifier.ascending("part")
-      const bulkIDs = Array.from({ length: 33 }, () => Identifier.ascending("part"))
+      const bulkIDs: string[] = []
       Database.use((db) => {
         db.insert(PartTable)
           .values({
@@ -231,7 +232,7 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
                 type: "tool-request",
                 tool: "read",
                 callID: `call-${id}`,
-                input: { source: "approval" },
+                input: { source: "approval" + "界".repeat(25), Authorization: "example" },
                 time: { start },
               },
             })
@@ -246,8 +247,10 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
             .run()
         }
       })
-      Database.use((db) => {
-        for (const [slot, id] of bulkIDs.entries()) {
+      const fillTo = (count: number) => Database.immediateTransaction((db) => {
+        for (let slot = bulkIDs.length; slot < count; slot++) {
+          const id = Identifier.ascending("part")
+          bulkIDs.push(id)
           db.insert(ToolPartRequestTable).values({ id, message_id: rootMessageID, time_created: now + 1,
             data: { type: "tool-request", tool: "read", callID: `bulk-${slot}`, input: { slot }, time: { start: now + 1 } },
           }).run()
@@ -258,7 +261,20 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       })
       const originSource = { kind: "dispatch_origin" as const, dispatch_id: lineage.dispatchID }
       const originInput = { sources: [originSource] }
-      const originEvidence = JSON.parse(await readAgentMessages(taskID, originInput))
+      // The approval and 142 slots fill the compact index exactly, including escaped JSON.
+      fillTo(142)
+      const readWithSlots = async () => {
+        using previews = spyOn(ProviderError, "redactSensitiveProviderValue")
+        const evidence = JSON.parse(await readAgentMessages(taskID, originInput))
+        const slots = previews.mock.calls.flatMap(([input]) =>
+          input && typeof input === "object" && "slot" in input ? [input.slot] : [],
+        )
+        return { evidence, slots }
+      }
+      const { evidence: originEvidence, slots: completeSlots } = await readWithSlots()
+      expect(JSON.stringify(originEvidence.causal_part_reference_index.refs).length).toBe(40_000)
+      expect(JSON.parse(originEvidence.causal_part_reference_index.refs[0].input_preview))
+        .toEqual({ source: "approval" + "界".repeat(25), Authorization: "<redacted>" })
       expect(originEvidence.messages).toEqual([])
       expect(originEvidence.origins).toEqual([
         {
@@ -280,6 +296,22 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         page = JSON.parse(await readAgentMessages(taskID, { ...originInput, inventory_before: page.inventory_next_before }))
       }
       expect(new Set(visitedParts)).toEqual(new Set([rootReadID, ...bulkIDs]))
+      fillTo(398)
+      const { evidence: large, slots: largeSlots } = await readWithSlots()
+      expect(large.causal_part_reference_index).toEqual({ complete: false, part_count: 399, refs: [] })
+      expect(large.causal_part_message_inventory[0].part_facts.map((part: { part_id: string }) => part.part_id))
+        .toEqual(bulkIDs.slice(-16))
+      expect(completeSlots).toEqual(Array.from({ length: 142 }, (_, i) => i))
+      expect(largeSlots).toEqual([
+        ...Array.from({ length: 143 }, (_, i) => i),
+        ...Array.from({ length: 16 }, (_, i) => i + 382),
+      ])
+      await expect(readAgentMessages(taskID, {
+        ...originInput,
+        inventory_before: [{ source: originSource, before_message_id: rootMessageID, before_part_id: siblingID }],
+      })).rejects.toMatchObject({
+        code: "TASK_EVIDENCE_SOURCE_INVALID", message: "Inventory cursor is not a causal Part of the selected source",
+      })
       const readOrigin = JSON.parse(
         await readAgentMessages(taskID, {
           ...originInput,
@@ -410,6 +442,14 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         return JSON.parse((await read.tool.execute(input, context(read.id, callID))).output)
       }
       const selected = { taskID, sources: [{ kind: "dispatch_result" as const, message_id: workerFinal.id }] }
+      const mixedPage = JSON.parse(await readAgentMessages(taskID, {
+        sources: [originSource, ...selected.sources],
+        evidence_reads: [{ message_id: earlier.message_id, part_id: earlier.part_id, field: "text" }],
+      }))
+      expect(mixedPage.causal_part_reference_index).toEqual({ complete: false, part_count: 402, refs: [] })
+      expect(mixedPage.causal_part_message_inventory.map((message: { message_id: string }) => message.message_id))
+        .toEqual([rootMessageID, toolMessage.id, earlier.message_id, workerFinal.id])
+      expect(mixedPage.evidence_reads[0].content).toBe(earlier.text)
       const inventory = await executeRead(selected, "read-failed-worker-inventory")
       expect(inventory).toMatchObject({
         taskID,

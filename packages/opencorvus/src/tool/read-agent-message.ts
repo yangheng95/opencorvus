@@ -177,11 +177,6 @@ function toolFact(part: Message.ToolPart): Omit<CausalToolFact, "part_type"> {
   }
 }
 
-function causalPartFact(part: Message.ToolPart | Message.TextPart): CausalPartFact {
-  if (part.type === "text") return { part_id: part.id, part_type: "text", ...safeTextPreview(part.text) }
-  return { ...toolFact(part), part_type: "tool" }
-}
-
 function causalPartReference(source: EvidenceSource, messageID: string, fact: CausalPartFact): CausalPartReference {
   if (fact.part_type === "text")
     return {
@@ -205,15 +200,6 @@ function causalPartReference(source: EvidenceSource, messageID: string, fact: Ca
   }
 }
 
-function compactCausalPartReferenceIndex(refs: CausalPartReference[]) {
-  const complete = JSON.stringify(refs).length <= CAUSAL_PART_REFERENCE_INDEX_MAX_CHARS
-  return {
-    complete,
-    part_count: refs.length,
-    refs: complete ? refs : [],
-  }
-}
-
 function causalInventoryPage<T extends { message_id: string; part_id: string }>(
   entries: T[],
   before?: { message_id: string; part_id: string },
@@ -222,13 +208,13 @@ function causalInventoryPage<T extends { message_id: string; part_id: string }>(
     ? entries.findIndex((entry) => entry.message_id === before.message_id && entry.part_id === before.part_id)
     : entries.length
   if (beforeIndex < 0) throw new TaskEvidenceSourceError("Inventory cursor is not a causal Part of the selected source")
-  const eligible = entries.slice(0, beforeIndex)
-  const page = eligible.slice(-CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE)
+  const start = Math.max(0, beforeIndex - CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE)
+  const page = entries.slice(start, beforeIndex)
   const first = page[0]
   return {
     page,
     next_before:
-      eligible.length > page.length && first
+      start > 0 && first
         ? { before_message_id: first.message_id, before_part_id: first.part_id }
         : null,
   }
@@ -286,7 +272,6 @@ export const ReadAgentMessageTestHooks = Object.freeze({
   compactDigestText,
   causalInventoryPage,
   evidenceOutputChunk,
-  compactCausalPartReferenceIndex,
   causalPartInventoryLimitPerSource: CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE,
   evidenceOutputDefaultChars: EVIDENCE_OUTPUT_DEFAULT_CHARS,
   evidenceOutputMaxCharsPerCall: EVIDENCE_OUTPUT_MAX_CHARS_PER_CALL,
@@ -507,7 +492,8 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     ]),
   )
   const causalPartMessageInventory: CausalPartMessage[] = []
-  const causalPartReferences: CausalPartReference[] = []
+  const referenceIndex = { complete: true, part_count: 0, refs: [] as CausalPartReference[] }
+  let indexChars = 2 // Array brackets. Each subsequent entry also needs a comma.
   const inventoryNextBefore: Array<{ source: EvidenceSource; before_message_id: string; before_part_id: string }> = []
   const readable = new Map<z.infer<typeof EvidenceRead>, Message.ToolPart | Message.TextPart>()
   for (const selection of selections) {
@@ -544,6 +530,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
       }
     }
     if (mode === "reads_only") continue
+    const reportTools = new Map<Message.ToolPart, ReturnType<typeof toolFact>>()
     if (!origin) {
       const report: Report = {
         source, session_id, message_id,
@@ -562,39 +549,47 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
         })
       } else {
         const tools = message.parts.filter(part => part.type === "tool")
+        for (const part of tools.slice(0, CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE)) reportTools.set(part, toolFact(part))
         messages.push({
           ...report,
           text: text.map(part => part.text),
           tool_facts_complete: tools.length <= CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE,
-          tool_facts: tools.slice(0, CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE).map(toolFact),
+          tool_facts: [...reportTools.values()],
         })
       }
     }
-    if (mode === "full") {
-      for (const candidate of occurrenceMessages) {
-        for (const part of candidate.parts) {
-          causalPartReferences.push(causalPartReference(source, candidate.info.id, causalPartFact(part)))
+    if (mode !== "full") continue
+    const entries = occurrenceMessages.flatMap(candidate =>
+      candidate.parts.map(part => ({ message_id: candidate.info.id, part_id: part.id, part })),
+    )
+    referenceIndex.part_count += entries.length
+    const { page, next_before } = causalInventoryPage(entries, cursorBySource.get(sourceKey(source)))
+    if (next_before) inventoryNextBefore.push({ source, ...next_before })
+    const visible = new Set(page.map(entry => entry.part))
+    for (const candidate of occurrenceMessages) {
+      const facts: CausalPartFact[] = []
+      for (const part of candidate.parts) {
+        const onPage = visible.has(part)
+        if (!referenceIndex.complete && !onPage) continue
+        const fact: CausalPartFact = part.type === "tool"
+          ? { ...(reportTools.get(part) ?? toolFact(part)), part_type: "tool" }
+          : { part_id: part.id, part_type: "text", ...safeTextPreview(part.text) }
+        if (onPage) facts.push(fact)
+        if (!referenceIndex.complete) continue
+        const ref = causalPartReference(source, candidate.info.id, fact)
+        indexChars += JSON.stringify(ref).length + (referenceIndex.refs.length ? 1 : 0)
+        if (indexChars <= CAUSAL_PART_REFERENCE_INDEX_MAX_CHARS) referenceIndex.refs.push(ref)
+        else {
+          referenceIndex.complete = false
+          referenceIndex.refs.length = 0
         }
       }
-      const entries = occurrenceMessages.flatMap((candidate) =>
-        candidate.parts.map((part) => ({ message_id: candidate.info.id, part_id: part.id, part })),
-      )
-      const inventoryPage = causalInventoryPage(entries, cursorBySource.get(sourceKey(selection.source)))
-      const visibleParts = new Set(inventoryPage.page.map((entry) => entry.part))
-      if (inventoryPage.next_before) inventoryNextBefore.push({ source: selection.source, ...inventoryPage.next_before })
-      for (const candidate of occurrenceMessages) {
-        const visibleCausalParts = candidate.parts.filter((part) => visibleParts.has(part))
-        if (visibleCausalParts.length === 0) continue
-        const projected: CausalPartMessage = {
-          source: selection.source,
-          session_id: selection.session_id,
-          message_id: candidate.info.id,
-          author: candidate.info.agent,
-          time_created: candidate.info.time.created,
-          part_facts: visibleCausalParts.map(causalPartFact),
-        }
-        causalPartMessageInventory.push(projected)
-      }
+      if (facts.length) causalPartMessageInventory.push({
+        source, session_id, message_id: candidate.info.id,
+        author: candidate.info.agent,
+        time_created: candidate.info.time.created,
+        part_facts: facts,
+      })
     }
   }
   const evidenceReads = await Promise.all(
@@ -669,7 +664,7 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
   return {
     messages,
     origins,
-    causal_part_reference_index: compactCausalPartReferenceIndex(causalPartReferences),
+    causal_part_reference_index: referenceIndex,
     causal_part_message_inventory: causalPartMessageInventory,
     inventory_next_before: inventoryNextBefore,
     evidence_reads: evidenceReads,
