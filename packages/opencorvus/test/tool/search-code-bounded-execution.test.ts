@@ -14,7 +14,7 @@ import { configurePermissionProject, startControlledStreamingProvider } from "..
 import { ProcessSupervisor } from "../../src/shell/process-supervisor"
 import { SearchCodeExecutionError, SearchCodeTool } from "../../src/tool/grep"
 import { Tool } from "../../src/tool/tool"
-import { GlobTool } from "../../src/tool/glob"
+import { GlobTool, GLOB_MAX_SCAN_FILES } from "../../src/tool/glob"
 import * as SearchLines from "../../src/tool/search-code-lines"
 import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES } from "../../src/file/ripgrep"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
@@ -23,6 +23,30 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 afterAll(async () => {
   await resetMemoryDatabase()
 })
+
+async function streamedSearch(directory: string, text: string, calls: {
+  id: string; name: string; arguments: Record<string, unknown>
+}[]) {
+  const model = { providerID: "context-search", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({ autoRelease: true, promptToolCalls: calls })
+  try {
+    await configurePermissionProject(directory, model, provider.apiURL)
+    return await Instance.provide({ directory, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: text })
+      await SessionHarnessDriver.open(session.id).submit({ type: "user_turn", text, model, agent: "coding", wait: true })
+      const parts = (await Session.messages({ sessionID: session.id })).flatMap(row => row.parts)
+      return calls.map(({ id }, index) => {
+        const saved = parts.find(part => part.type === "tool" && part.callID === id)
+        if (saved?.type !== "tool" || saved.state.status !== "completed") throw Error(`Expected completed search ${id}`)
+        const next = provider.promptRequests()[index + 1]!.body as { messages: { tool_call_id?: string; content: string }[] }
+        expect(next.messages.find(message => message.tool_call_id === id)?.content).toBe(saved.state.output)
+        return saved.state
+      })
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}
 
 async function conversationContext(session: Session.Info): Promise<Tool.Context> {
   const executionAuthority = await resolveSessionExecutionAuthority({
@@ -301,32 +325,80 @@ describe("search_code bounded execution", () => {
     await using project = await memoryProject()
     const file = path.join(project.path, "first.txt")
     await fs.writeFile(file, "before\rHIT 1\r\rHIT 2\r\nafter\nend")
-    const model = { providerID: "context-search", modelID: "session-prompt-owner-model" }
-    const provider = startControlledStreamingProvider({
-      autoRelease: true,
-      promptToolCalls: [{ id: "search-page", name: "search_code", arguments: { path: file, pattern: "HIT", context_lines: 2 } }],
-    })
-    try {
-      await configurePermissionProject(project.path, model, provider.apiURL)
-      await Instance.provide({ directory: project.path, fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Overlapping windows" })
-        await SessionHarnessDriver.open(session.id).submit({
-          type: "user_turn", text: "Show both hits and their two adjacent lines.", model, agent: "coding", wait: true,
-        })
-        const saved = (await Session.messages({ sessionID: session.id })).flatMap(row => row.parts)
-          .find(part => part.type === "tool" && part.callID === "search-page")
-        if (saved?.type !== "tool" || saved.state.status !== "completed") throw Error("Expected a saved code search")
-        const next = provider.promptRequests()[1]!.body as { messages: { tool_call_id?: string; content: string }[] }
-        expect(next.messages.find(message => message.tool_call_id === saved.callID)?.content).toBe(saved.state.output)
-        expect(saved.state.output.split("\n")).toEqual([
-          "Found 2 matches", file + ":", "    Line 1: before", "  Line 2: HIT 1",
-          "    Line 3: ", "  Line 4: HIT 2", "    Line 5: after", "    Line 6: end",
-        ])
-      } })
-    } finally {
-      await provider.server.stop(true)
-    }
+    const [page] = await streamedSearch(project.path, "Show both hits and their two adjacent lines.", [
+      { id: "search-page", name: "search_code", arguments: { path: file, pattern: "HIT", context_lines: 2 } },
+    ])
+    expect(page!.output.split("\n")).toEqual([
+      "Found 2 matches", file + ":", "    Line 1: before", "  Line 2: HIT 1",
+      "    Line 3: ", "  Line 4: HIT 2", "    Line 5: after", "    Line 6: end",
+    ])
   }, 60_000)
+
+  test("past the final page the next streamed request identifies the offset and actual totals", async () => {
+    await using project = await memoryProject()
+    await fs.writeFile(path.join(project.path, "one.page"), "hit\nhit")
+    await fs.writeFile(path.join(project.path, "two.page"), "hit")
+    const search = { pattern: "hit", include: "*.page" }
+    const pages = await streamedSearch(project.path, "Check the page after both files in each search mode.", [
+      { id: "paths", name: "glob", arguments: { pattern: search.include, offset: 2 } },
+      { id: "files", name: "search_code", arguments: { ...search, offset: 2, output_mode: "files_with_matches" } },
+      { id: "counts", name: "search_code", arguments: { ...search, offset: 7, output_mode: "count" } },
+      { id: "lines", name: "search_code", arguments: { ...search, offset: 3 } },
+    ])
+    expect(pages.map(page => page.output)).toEqual([
+      "No files at offset=2 (total files: 2)",
+      "No files at offset=2 (total files: 2)\nTotal matches: 3",
+      "No files at offset=7 (total files: 2)\nTotal matches: 3",
+      "No matches at offset=3 (total matches: 3)",
+    ])
+    expect(pages.map(page => page.metadata)).toMatchObject([
+      { count: 0, totalMatches: 2, offset: 2, truncated: false },
+      { matches: 3, files: 2, offset: 2, truncated: false },
+      { matches: 3, files: 2, offset: 7, truncated: false },
+      { matches: 3, offset: 3, truncated: false },
+    ])
+  }, 90_000)
+
+  test("a final Task page names the actual range and a genuinely empty glob reports zero", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const file = path.join(project.path, "older.page")
+      await fs.writeFile(file, "hit")
+      await fs.utimes(file, 1_700_000_000, 1_700_000_000)
+      await fs.writeFile(path.join(project.path, "newer.page"), "hit")
+      const ctx = await taskContext(project.path)
+      const search = await SearchCodeTool.init()
+      const glob = await GlobTool.init()
+      const input = { pattern: "hit", include: "*.page", offset: 1, limit: 1 }
+      const last = await glob.execute({ pattern: input.include, offset: 1 }, ctx)
+      const empty = await glob.execute({ pattern: "*.absent", offset: 2 }, ctx)
+      const count = await search.execute({ ...input, output_mode: "count" }, ctx)
+      const text = await search.execute(input, ctx)
+      expect([last.output, count.output, text.output]).toEqual([
+        file + "\n\nShowing files 2..2 of 2.",
+        "Showing files 2..2 of 2.\nTotal matches: 2\n" + file + ": 1",
+        "Showing matches 2..2 of 2.\n" + file + ":\n  Line 1: hit",
+      ])
+      expect(empty).toMatchObject({ output: "No files found", metadata: { count: 0, totalMatches: 0, truncated: false } })
+    } })
+  }, 60_000)
+
+  test("an offset at the actual glob scan limit reports the bounded sample", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const cap = GLOB_MAX_SCAN_FILES
+      for (let start = 0; start <= cap; start += 64) {
+        await Promise.all(Array.from({ length: Math.min(64, cap + 1 - start) },
+          (_, i) => fs.writeFile(path.join(project.path, `${start + i}.page`), "")))
+      }
+      const ctx = await conversationContext(await Session.create({ kind: "assistant", title: "Bounded file page" }))
+      const page = await (await GlobTool.init()).execute({ pattern: "*.page", offset: cap }, ctx)
+      expect(page).toMatchObject({
+        metadata: { count: 0, offset: cap, totalMatches: cap, truncated: true },
+        output: `No files at offset=${cap} within the scan limit of ${cap} files. Narrow the path or pattern.`,
+      })
+    } })
+  }, 120_000)
 
   test("publishes each real matching CR line from one ripgrep record", async () => {
     await using project = await memoryProject()
@@ -650,7 +722,7 @@ describe("search_code bounded execution", () => {
     })
   })
 
-  test("preserves partial enumeration results across argument batches under one deadline and output budget", async () => {
+  test.each([0, 1])("preserves partial enumeration across batches at offset %i within one budget", async offset => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -689,7 +761,7 @@ describe("search_code bounded execution", () => {
         const context = await conversationContext(session)
         try {
           const result = await SearchCodeTool.init().then((tool) =>
-            tool.execute({ pattern: marker, path: project.path, include: "**/*.ts" }, context),
+            tool.execute({ pattern: marker, path: project.path, include: "**/*.ts", offset }, context),
           )
           const contentCalls = spawned.slice(1)
 
@@ -705,15 +777,14 @@ describe("search_code bounded execution", () => {
           }).toEqual({
             result: {
               title: marker,
-              metadata: { matches: 1, truncated: false },
-              output: [
-                `Found 1 matches`,
-                `${visible}:`,
-                `  Line 1: ${marker}`,
-                "",
-                "(Some paths were inaccessible and skipped)",
-              ].join("\n"),
-              sources: [expectedSearchSource(visible, 1, marker)],
+              ...(offset === 0 ? {
+                metadata: { matches: 1, truncated: false },
+                output: `Found 1 matches\n${visible}:\n  Line 1: ${marker}\n\n(Some paths were inaccessible and skipped)`,
+                sources: [expectedSearchSource(visible, 1, marker)],
+              } : {
+                metadata: { matches: 1, truncated: false, offset: 1, limit: 100 },
+                output: "No matches at offset=1 (total matches: 1)\n\n(Some paths were inaccessible and skipped)",
+              }),
             },
             multipleContentBatches: true,
             argumentBounds: contentCalls.map(() => true),

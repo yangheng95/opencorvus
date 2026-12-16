@@ -1,6 +1,7 @@
 import z from "zod"
 import { braceExpand, Minimatch } from "minimatch"
 import { Tool } from "./tool"
+import { searchPage } from "./search-page"
 import { Filesystem } from "../util/filesystem"
 import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES, SEARCH_CODE_TIMEOUT_MS } from "../file/ripgrep"
 import { FileIgnore } from "../file/ignore"
@@ -385,49 +386,30 @@ export const SearchCodeTool = Tool.define("search_code", {
       return noFiles(params.pattern)
     }
 
-    if (outputMode === "files_with_matches" || outputMode === "count") {
-      const fileItems = files.map(({ path }) => ({ path, count: countsByFile.get(path)! }))
-      const totalMatches = fileItems.reduce((sum, item) => sum + item.count, 0)
-      const slicedFiles = fileItems.slice(offset, offset + limit)
-      const hasMoreAfterPage = offset + slicedFiles.length < fileItems.length
-      const truncated = hasMoreAfterPage
-
-      const lines: string[] = [
-        outputMode === "count"
-          ? `Found ${totalMatches} matches across ${fileItems.length} files${
-              truncated ? ` (showing files ${offset + 1}..${offset + slicedFiles.length})` : ""
-            }`
-          : `Found ${fileItems.length} matching files (${totalMatches} total matches)${
-              truncated ? ` (showing ${offset + 1}..${offset + slicedFiles.length})` : ""
-            }`,
-      ]
+    const skipped = hasErrors ? "\n\n(Some paths were inaccessible and skipped)" : ""
+    if (outputMode !== "content") {
+      const totalMatches = files.reduce((sum, file) => sum + countsByFile.get(file.path)!, 0)
+      const slicedFiles = files.slice(offset, offset + limit)
+      const { truncated, notice } = searchPage("files", offset, slicedFiles.length, files.length)
+      const summary = outputMode === "count"
+        ? `Found ${totalMatches} matches across ${files.length} files`
+        : `Found ${files.length} matching files (${totalMatches} total matches)`
+      const lines = notice ? [notice, `Total matches: ${totalMatches}`] : [summary]
       for (const item of slicedFiles) {
         const safePath = item.path.includes("data:") ? redactInlinePayloads(item.path) : item.path
-        lines.push(outputMode === "count" ? `${safePath}: ${item.count}` : safePath)
-      }
-      if (truncated) {
-        lines.push("")
-        lines.push(
-          `(Results truncated: showing ${offset + 1}..${offset + slicedFiles.length} of ${fileItems.length} files. Pass offset=${
-            offset + slicedFiles.length
-          } for the next page.)`,
-        )
-      }
-      if (hasErrors) {
-        lines.push("")
-        lines.push("(Some paths were inaccessible and skipped)")
+        lines.push(outputMode === "count" ? `${safePath}: ${countsByFile.get(item.path)}` : safePath)
       }
       return {
         title: params.pattern,
         metadata: {
           matches: totalMatches,
-          files: fileItems.length,
+          files: files.length,
           offset,
           limit,
           outputMode,
           truncated,
         },
-        output: lines.join("\n"),
+        output: lines.join("\n") + skipped,
         sources: slicedFiles.map((item) =>
           fileSource({
             path: item.path,
@@ -454,17 +436,12 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    const truncated = offset + pageEntries.length < totalMatches
-    if (pageEntries.length === 0) {
+    const { truncated, notice } = searchPage("matches", offset, pageEntries.length, totalMatches)
+    if (!pageEntries.length) {
       return {
         title: params.pattern,
-        metadata: {
-          matches: totalMatches,
-          offset,
-          limit,
-          truncated: false,
-        },
-        output: `No matches at offset=${offset} (total matches: ${totalMatches})`,
+        metadata: { matches: totalMatches, offset, limit, truncated },
+        output: notice + skipped,
       }
     }
 
@@ -497,9 +474,7 @@ export const SearchCodeTool = Tool.define("search_code", {
         snippet: clampLinePreview(line.lineText, line.matchOffset),
       }
     })
-    const shown = presentedMatches.length
-    const headerRange = offset === 0 ? `showing first ${shown}` : `showing ${offset + 1}..${offset + shown}`
-    const outputLines: string[] = [`Found ${totalMatches} matches${truncated ? ` (${headerRange})` : ""}`]
+    const outputLines = [notice || `Found ${totalMatches} matches`]
 
     // Reserve only visible lines. Overlapping context windows share their
     // position and cannot replace an adjacent match or split a matched span.
@@ -538,20 +513,6 @@ export const SearchCodeTool = Tool.define("search_code", {
       for (const row of rows.values()) if (row !== undefined) outputLines.push(row)
     }
 
-    if (truncated) {
-      outputLines.push("")
-      outputLines.push(
-        `(Results truncated: showing ${shown} of ${totalMatches} matches (${
-          totalMatches - (offset + shown)
-        } remaining). Pass offset=${offset + shown} for the next page, or narrow \`path\`/\`pattern\`.)`,
-      )
-    }
-
-    if (hasErrors) {
-      outputLines.push("")
-      outputLines.push("(Some paths were inaccessible and skipped)")
-    }
-
     return {
       title: params.pattern,
       metadata: {
@@ -559,7 +520,7 @@ export const SearchCodeTool = Tool.define("search_code", {
         ...(offset > 0 ? { offset } : {}),
         truncated,
       },
-      output: outputLines.join("\n"),
+      output: outputLines.join("\n") + skipped,
       sources: presentedMatches.map((match) =>
         fileSource({
           path: match.path,

@@ -1,6 +1,7 @@
 import z from "zod"
 import path from "path"
 import { Tool } from "./tool"
+import { searchPage } from "./search-page"
 import { Filesystem } from "../util/filesystem"
 import DESCRIPTION from "./glob.txt"
 import { Ripgrep } from "../file/ripgrep"
@@ -93,20 +94,11 @@ export const GlobTool = Tool.define("glob", {
 
     const files = await Ripgrep.filesByModificationTime([...candidates], () => ctx.abort.throwIfAborted())
     const selected = files.slice(offset, offset + limit)
-    const hasMoreAfterPage = offset + selected.length < files.length
-    const truncated = hitScanCap || hasMoreAfterPage
-
-    const output: string[] = []
-    if (selected.length === 0) output.push("No files found")
-    if (selected.length > 0) {
-      output.push(...selected.map((f) => f.path))
-      if (truncated) {
-        output.push("")
-        const nextOffsetHint = hasMoreAfterPage ? ` Pass offset=${offset + selected.length} for the next page.` : ""
-        output.push(
-          `(Results are truncated: showing ${offset + 1}..${offset + selected.length} of ${files.length}${hitScanCap ? "+" : ""} matches.${nextOffsetHint})`,
-        )
-      }
+    const { truncated, notice } = searchPage("files", offset, selected.length, files.length, hitScanCap)
+    const output = selected.map(file => file.path)
+    if (notice) {
+      if (output.length) output.push("")
+      output.push(notice)
     }
 
     return {
