@@ -23,6 +23,8 @@ import { Database } from "@/storage/db"
 export type PromptRuntimeHooks = UserMessagePersistenceHooks & {
   signal?: AbortSignal
   runtimeClaim?: PreparedUserMessageRuntimeClaim
+  /** The committed input may have advanced to preserve the session's message order. */
+  onInputPersisted?: (createdAt: number) => void
 }
 
 export type NoReplyUserMessageSequenceEntry = {
@@ -150,6 +152,7 @@ export async function continuePersistedUserMessage(
   ) {
     throw new Error(`Persisted user message does not match prompt input for session ${input.sessionID}`)
   }
+  runtime.onInputPersisted?.(message.info.time.created)
   return continueUserMessage(input, message, runtime)
 }
 

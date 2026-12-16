@@ -326,6 +326,7 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
           handle: {
             session: slowChild,
             inputMessageID: Identifier.ascending("message"),
+            time: { created: slowChild.time.created },
             completion: lateCompletion,
             cancel: async () => undefined,
           },
@@ -346,7 +347,8 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
         await Bun.sleep(10)
         expect(SubagentRuntime.getManagedRun(parent.id, slowChild.id)?.status).toBe("aborted")
 
-        // 2. Persist two completed delegated child sessions and reload them after Instance disposal.
+        // A live cache entry and two persisted children share one start time.
+        const now = slowChild.time.created
         for (const [idx, label] of ["Alpha", "Beta"].entries()) {
           const child = await Session.createNext({
             kind: "assistant",
@@ -359,7 +361,6 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
           else childB = child.id
           const userMsgID = Identifier.ascending("message")
           const asstMsgID = Identifier.ascending("message")
-          const now = Date.now()
           await Session.updateMessage({
             id: userMsgID,
             sessionID: child.id,
@@ -398,6 +399,10 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
             time: { created: now + 1, completed: now + 2 },
           } as Message.Assistant)
         }
+        const mixed = SubagentRuntime.listManagedRuns(parentID)
+        expect(mixed.map(item => [item.sessionID, item.startedAt])).toEqual(
+          [slowChild.id, childA, childB].sort().reverse().map(id => [id, now]),
+        )
       },
     })
 
@@ -407,6 +412,7 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
       directory: project.path,
       fn: async () => {
         const listed = SubagentRuntime.listManagedRuns(parentID)
+        expect(listed.map(item => item.sessionID)).toEqual([childA, childB].sort().reverse())
         const byID = new Map(listed.map((item) => [item.sessionID, item]))
         expect(byID.get(childA)).toMatchObject({
           status: "completed",

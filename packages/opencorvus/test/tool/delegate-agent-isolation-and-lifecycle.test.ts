@@ -412,6 +412,7 @@ test("a reopened parent can list long reviews in one model turn and collect each
   const target = { providerID: "local-p1", modelID: "coder" }
   const reviews = ["train", "hotel"].map(topic => `${topic} verified. `.repeat(1900).trim())
   const children: { sessionID: string; finalMessageID: string }[] = []
+  const recorded: { sessionID: string; startedAt: number; endedAt: number }[] = []
   const batch = { action: "wait" as const, session_ids: [] as string[] }
   const delivered: string[] = []
   const third = Promise.withResolvers<void>()
@@ -440,9 +441,15 @@ test("a reopened parent can list long reviews in one model turn and collect each
         const receipt = await delegate.execute({ instruction }, ctx)
         const result = JSON.parse(receipt.output)
         expect(result.handoff).toBe(reviews[children.length])
+        const history = await Session.messages({ sessionID: result.session_id })
+        const input = history.find(message => message.info.role === "user")!.info
+        const reply = history.find(message => message.info.id === result.final_message_id)!.info
+        if (reply.role !== "assistant" || !reply.time.completed) throw new Error("Expected a completed review")
+        recorded.unshift({ sessionID: result.session_id, startedAt: input.time.created, endedAt: reply.time.completed })
         children.push({ sessionID: result.session_id, finalMessageID: result.final_message_id })
         batch.session_ids.push(result.session_id)
       }
+      expect(SubagentRuntime.listManagedRuns(parentID)).toMatchObject(recorded)
       return parentID
     } })
     await Instance.disposeAll()
@@ -457,6 +464,7 @@ test("a reopened parent can list long reviews in one model turn and collect each
       const expected = [...children].reverse().map(child => ({ ...child, status: "completed" }))
       for (const output of [call.state.output, delivered[0]!]) {
         expect(JSON.parse(output)).toMatchObject({ kind: "subagent_list", count: 2, subagents: expected })
+        expect(JSON.parse(output).subagents).toMatchObject(recorded)
       }
       const summary = children.map(child => ({ ...child, status: "completed" }))
       const preview = { kind: "wait_settled", all_settled: true, timed_out: false, truncated: true, subagents: summary }
@@ -604,6 +612,10 @@ test("cancelling concurrent batch waits delivers the completed child's original 
     try {
       const train = await launch("Check the train receipt.")
       const first = await review.request(1)
+      const input = (await Session.messages({ sessionID: train })).find(message => message.info.role === "user")!
+      expect(SubagentRuntime.getManagedRun(parentID, train)).toMatchObject({
+        status: "running", startedAt: input.info.time.created,
+      })
       const hotel = await launch("Check the hotel receipt.")
       await review.request(2)
       const port = SessionHarnessDriver.open(parentID)

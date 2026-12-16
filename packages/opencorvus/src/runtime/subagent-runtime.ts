@@ -21,6 +21,7 @@ import { SessionStatus } from "@/session/status"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
+import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "./run-error"
 
@@ -94,6 +95,7 @@ export interface SubagentTurnOutcome {
 export interface SubagentRunHandle {
   readonly session: Session.Info
   readonly inputMessageID: string
+  readonly time: Readonly<Message.Assistant["time"]>
   readonly completion: Promise<SubagentTurnOutcome>
   cancel(fallback?: Partial<SubagentCancellationFallback>): Promise<void>
 }
@@ -398,6 +400,7 @@ export namespace SubagentRuntime {
   async function executeTurnOnSession(
     session: Session.Info,
     messageID: string,
+    time: Message.Assistant["time"],
     input: SubagentTurnExecutionInput,
     cancelOrigin: () => ExecutionCancellationOrigin,
   ): Promise<SubagentTurnOutcome> {
@@ -432,13 +435,14 @@ export namespace SubagentRuntime {
           author: input.author ?? input.agent,
           ...(input.tools ? { tools: { ...input.tools } } : {}),
           parts: [{ type: "text", text: input.promptText }],
-        })
+        }, { onInputPersisted: created => { time.created = created } })
       const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
       if (result.info.role !== "assistant" || result.info.sessionID !== session.id) {
         throw new AgentRunError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
       }
       inputMessageID = result.info.parentID
       finalMessageID = result.info.id
+      time.completed = result.info.time.completed
       promptGenerationOwner = verifyPromptGenerationOwner({
         sessionID: session.id,
         finalMessageID: result.info.id,
@@ -532,10 +536,13 @@ export namespace SubagentRuntime {
       fallback: input.fallbackCancellation,
     })
     const inputMessageID = Identifier.ascending("message")
-    const completion = executeTurnOnSession(session, inputMessageID, input, cancelOrigin)
+    // Report launch until the prompt returns its durable input timestamp.
+    const time = { created: Date.now() }
+    const completion = executeTurnOnSession(session, inputMessageID, time, input, cancelOrigin)
     return {
       session,
       inputMessageID,
+      time,
       completion,
       cancel: async (override) => {
         const origin = override
@@ -624,9 +631,10 @@ export namespace SubagentRuntime {
     }
   }
 
-  type RunOrder = Pick<ManagedSubagentRunSnapshot, "status" | "startedAt">
+  type RunOrder = Pick<ManagedSubagentRunSnapshot, "status" | "startedAt" | "sessionID">
   function compareManagedRuns(left: RunOrder, right: RunOrder) {
-    return Number(right.status === "running") - Number(left.status === "running") || right.startedAt - left.startedAt
+    return Number(right.status === "running") - Number(left.status === "running") ||
+      right.startedAt - left.startedAt || compareCanonicalStrings(right.sessionID, left.sessionID)
   }
 
   function pruneSettledManagedRuns(store: ManagedSubagentStore, parentSessionID: string): void {
@@ -732,7 +740,7 @@ export namespace SubagentRuntime {
       readOnly: input.readOnly === true,
       forked: input.forked === true || existing?.forked === true,
       status: "running",
-      startedAt: Date.now(),
+      get startedAt() { return this.handle.time.created },
       handle: input.handle,
       controller: input.controller,
       activeWaiters: 0,
@@ -747,7 +755,7 @@ export namespace SubagentRuntime {
         if (entry.status !== "running") return
         entry.title = outcome.session.title
         entry.status = "completed"
-        entry.endedAt = Date.now()
+        entry.endedAt = entry.handle.time.completed
         entry.finalMessageID = outcome.finalMessageID
         entry.handoff = outcome.handoff
         entry.error = undefined
@@ -761,7 +769,7 @@ export namespace SubagentRuntime {
           (error != null && Message.AbortedError.isInstance(error)) ||
           (error instanceof DOMException && error.name === "AbortError")
         entry.status = isAbort ? "aborted" : "error"
-        entry.endedAt = Date.now()
+        entry.endedAt = entry.handle.time.completed ?? Date.now()
         const execution = SessionStatus.getExecution(sessionID, entry.handle.inputMessageID)
         if (execution.type === "terminal") entry.finalMessageID = execution.final_message_id
         entry.error = error instanceof Error ? error.message : String(error)
