@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { Config } from "../../src/config/config"
 import { EffectiveConfig } from "../../src/config/effective"
 import { ensureMissionSession } from "../../src/mission/session"
 import { Instance } from "../../src/project/instance"
+import { Provider } from "../../src/provider/provider"
 import { serverErrorResponse } from "../../src/server/error-handler"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
@@ -52,6 +53,40 @@ describe("Mission Session creation commits its model overlay", () => {
       expect(await EffectiveConfig.effective({ sessionID: side.id })).toMatchObject(inherited)
     } })
   }, 120_000)
+
+  test("each overlapping configuration update returns its own committed values and origins", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ agent: { coding: { temperature: 0.4 } } })
+      const session = await Session.create({ kind: "assistant" })
+      const app = new Hono().onError(serverErrorResponse).route("/session", SessionRoutes())
+      const url = "/session/" + session.id + "/config"
+      const update = (temperature: number | null) => app.request(url, {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agent: { coding: { temperature } } }),
+      })
+      const reset = Provider.reset
+      let second: Response | undefined
+      // Both writes use the production route. Only the order of the post-commit work is controlled.
+      using overlap = spyOn(Provider, "reset").mockImplementationOnce(async () => {
+        await reset()
+        second = await update(null)
+      })
+      const first = await update(0.6)
+      expect([first.status, second?.status]).toEqual([200, 200])
+      expect((await Session.get(session.id)).metadata?.configOverlay).toEqual({ agent: { coding: {} } })
+      const inherited = {
+        config: { agent: { coding: { temperature: 0.4 } } },
+        origin: { agent: { coding: { temperature: "project" } } },
+      }
+      expect(await second!.json()).toMatchObject(inherited)
+      expect(await (await app.request(url)).json()).toMatchObject(inherited)
+      expect(await first.json()).toMatchObject({
+        config: { agent: { coding: { temperature: 0.6 } } },
+        origin: { agent: { coding: { temperature: "session" } } },
+      })
+    } })
+  }, 90_000)
 
   test("a Mission Session is published already carrying its title and model overlay", async () => {
     await using project = await memoryProject()

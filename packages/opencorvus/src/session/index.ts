@@ -1272,6 +1272,8 @@ export namespace Session {
 
   const configOverlayLocks = new Map<string, Promise<unknown>>()
 
+  type ValidateOverlay = (base: Config.Info, effective: Config.Info) => Promise<void>
+
   type PreparedConfigOverlayMerge = {
     readonly effective: Config.Info
     commitInTransaction(db: Database.TxOrDb): Info
@@ -1289,16 +1291,9 @@ export namespace Session {
     sessionID: string
     projectID: string
     patch: Config.Overlay | ((current: Readonly<Config.Overlay>) => Config.Overlay)
+    validate?: ValidateOverlay
   }): Promise<PreparedConfigOverlayMerge> {
-        const initialRow = Database.use((db) =>
-          db
-            .select()
-            .from(SessionTable)
-            .where(and(eq(SessionTable.id, input.sessionID), eq(SessionTable.project_id, input.projectID)))
-            .get(),
-        )
-        if (!initialRow) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
-        const initialSession = fromRow(initialRow)
+        const initialSession = Database.use((db) => readLiveInTransaction(db, input))
         assertConfigurableRoot(initialSession)
         const current = Config.parseStoredOverlay(initialSession.metadata?.configOverlay)
         const owningProject = Project.get(input.projectID)
@@ -1310,7 +1305,8 @@ export namespace Session {
         })
         const patch = typeof input.patch === "function" ? input.patch(current) : input.patch
         const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, patch)
-        const currentProfileID = Config.mergeOverlay(baseConfig, current).prompt_profile.active
+        if (input.validate) await input.validate(baseConfig, effective)
+        const currentProfileID = current.prompt_profile?.active ?? baseConfig.prompt_profile.active
         const nextProfileID = effective.prompt_profile.active
         const engineSql = await import("@/engine/engine.sql")
         const initialTask = Database.use((db) =>
@@ -1397,21 +1393,21 @@ export namespace Session {
         }
   }
 
-  export const mergeConfigOverlayInProject = fn(
-    MergeConfigOverlayInput.extend({
-      projectID: z.string().min(1),
-    }),
-    async (input) => {
-      const lockKey = `${input.projectID}:${input.sessionID}`
-      return withKeyedLock(configOverlayLocks, lockKey, async () => {
-        const prepared = await prepareConfigOverlayMergeInProject(input)
-        return Database.immediateTransaction((db) => prepared.commitInTransaction(db))
-      })
-    },
-  )
+  const ProjectOverlayInput = MergeConfigOverlayInput.extend({ projectID: z.string().min(1) })
+
+  export async function mergeConfigOverlayInProject(raw: z.input<typeof ProjectOverlayInput>, validate?: ValidateOverlay) {
+    const input = ProjectOverlayInput.parse(raw)
+    const lockKey = `${input.projectID}:${input.sessionID}`
+    return withKeyedLock(configOverlayLocks, lockKey, async () => {
+      const prepared = await prepareConfigOverlayMergeInProject({ ...input, validate })
+      const session = Database.immediateTransaction((db) => prepared.commitInTransaction(db))
+      return { session, effective: prepared.effective }
+    })
+  }
 
   export const mergeConfigOverlay = fn(MergeConfigOverlayInput, async (input) => {
-    return mergeConfigOverlayInProject({ ...input, projectID: Instance.project.id })
+    const { session } = await mergeConfigOverlayInProject({ ...input, projectID: Instance.project.id })
+    return session
   })
 
   export const setArchived = fn(

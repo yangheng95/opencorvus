@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono"
+import { HTTPException } from "hono/http-exception"
 import { listSideChats } from "@/chat/side-chat"
 import { SideChatSourceError } from "@/chat/side-chat-identity"
 import { streamGlobalSSE, streamProjectSSE } from "../sse"
@@ -784,37 +785,21 @@ function originTree(effective: unknown, overlay: unknown): unknown {
   return out
 }
 
-async function validatedSessionConfigBase(sessionID: string): Promise<Config.Info> {
-  return withSkillCatalogReferenceRead(() =>
-    withConversationCapabilityReferenceRead(async () => {
-      const config = await EffectiveConfig.base({ sessionID })
-      const { validateConfigCandidate } = await import("@/config/candidate-validation")
-      await validateConfigCandidate({
-        config,
-        root: "config",
-        projectDirectory: Instance.project.worktree,
-        projectOwnedCapabilities: true,
-      })
-      return config
-    }),
-  )
+function withSessionConfigReferences<T>(read: () => Promise<T>) {
+  return withSkillCatalogReferenceRead(() => withConversationCapabilityReferenceRead(read))
 }
 
-async function sessionConfig(input: {
-  sessionID: string
-  projectID: string
-  validateProject?: true
-}): Promise<z.output<typeof SessionConfigResponse>> {
-  const { sessionID, projectID } = input
-  const session = await Session.assertLineageInProject({ sessionID, projectID })
-  // R5.1 item 2: only a root session (task root or standalone root) owns a
-  // config overlay; a child session is rejected (same guard as the write path).
-  Session.assertConfigurableRoot(session)
-  const base = input.validateProject
-    ? await validatedSessionConfigBase(sessionID)
-    : await EffectiveConfig.base({ sessionID })
-  const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
-  const config = Config.mergeOverlay(base, overlay)
+async function validateSessionConfigBase(config: Config.Info) {
+  const { validateConfigCandidate } = await import("@/config/candidate-validation")
+  await validateConfigCandidate({
+    config,
+    root: "config",
+    projectDirectory: Instance.project.worktree,
+    projectOwnedCapabilities: true,
+  })
+}
+
+function sessionConfig(config: Config.Info, overlay: Config.Overlay): z.output<typeof SessionConfigResponse> {
   return {
     config,
     origin: originTree(config, overlay) as Record<string, unknown>,
@@ -987,13 +972,16 @@ export const SessionRoutes = lazy(() =>
         }),
       ),
       async (c) => {
-        return c.json(
-          await sessionConfig({
-            sessionID: c.req.valid("param").sessionID,
-            projectID: Instance.project.id,
-            validateProject: true,
-          }),
-        )
+        const sessionID = c.req.valid("param").sessionID
+        const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
+        Session.assertConfigurableRoot(session)
+        const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
+        const base = await withSessionConfigReferences(async () => {
+          const config = await EffectiveConfig.base({ sessionID })
+          await validateSessionConfigBase(config)
+          return config
+        })
+        return c.json(sessionConfig(Config.mergeOverlay(base, overlay), overlay))
       },
     )
     .patch(
@@ -1029,25 +1017,24 @@ export const SessionRoutes = lazy(() =>
         const patch = c.req.valid("json")
         const projectID = Instance.project.id
         await Session.assertLineageInProject({ sessionID, projectID })
-        const [baseConfig, currentOverlay, projectDirectory] = await Promise.all([
-          validatedSessionConfigBase(sessionID),
-          EffectiveConfig.overlay({ sessionID }),
-          EffectiveConfig.capabilityProjectDirectory({ sessionID }),
-        ])
-        const preview = Config.previewOverlayUpdate(baseConfig, currentOverlay ?? {}, patch)
-        await validateConfigModelReferences(preview.effective, "configOverlay")
-        try {
-          await PromptProfileResolver.assertKnownProfileID({
-            projectDirectory,
-            profileID: PromptProfile.activeID(preview.effective),
-            config: preview.effective,
-          })
-        } catch (error) {
-          return c.json(badRequestBody(error instanceof Error ? error.message : String(error)), 400)
-        }
-        await Session.mergeConfigOverlayInProject({ sessionID, projectID, patch })
+        const { session, effective } = await withSessionConfigReferences(() =>
+          Session.mergeConfigOverlayInProject({ sessionID, projectID, patch }, async (base, config) => {
+            await validateSessionConfigBase(base)
+            await validateConfigModelReferences(config, "configOverlay")
+            try {
+              await PromptProfileResolver.assertKnownProfileID({
+                projectDirectory: Instance.project.worktree,
+                profileID: PromptProfile.activeID(config),
+                config,
+              })
+            } catch (error) {
+              const body = badRequestBody(error instanceof Error ? error.message : String(error))
+              throw new HTTPException(400, { res: c.json(body, 400), cause: error })
+            }
+          }),
+        )
         await Promise.all([Provider.reset(), NativeAgentRegistryLifecycle.reset()])
-        return c.json(await sessionConfig({ sessionID, projectID }))
+        return c.json(sessionConfig(effective, Config.parseStoredOverlay(session.metadata?.configOverlay)))
       },
     )
     .get(
