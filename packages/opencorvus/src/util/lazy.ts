@@ -1,23 +1,19 @@
 export function lazy<T>(fn: () => T): (() => T) & { reset(): void } {
-  let value: T | undefined
-  let loaded = false
+  let current: { value: T } | undefined
 
-  const result = (): T => {
-    if (loaded) return value as T
-    try {
-      value = fn()
-      loaded = true
-      return value as T
-    } catch (e) {
-      // Don't mark as loaded if initialization failed
-      throw e
+  function load(): T {
+    if (current) return current.value
+    const entry = { value: fn() }
+    current = entry
+    if (entry.value instanceof Promise) {
+      // A reset can install a new load while the previous one is in flight.
+      void entry.value.catch(() => {
+        if (current === entry) current = undefined
+      })
     }
+    return entry.value
   }
 
-  result.reset = () => {
-    loaded = false
-    value = undefined
-  }
-
-  return result as (() => T) & { reset(): void }
+  load.reset = () => { current = undefined }
+  return load
 }

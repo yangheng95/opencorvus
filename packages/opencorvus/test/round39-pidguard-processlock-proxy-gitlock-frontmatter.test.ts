@@ -8,24 +8,18 @@ import { withSharedJsonFactLock } from "@/util/process-lock"
 import { tmpdir } from "./fixture/fixture"
 
 describe("Round 39: PidGuard lazy recovery and non-POSIX shell fast path", () => {
-  test("skips guard script creation for cmd/powershell and recovers after a transient filesystem write failure", async () => {
-    const mkdirSpy = spyOn(fs, "mkdir")
-    try {
-      const cmdEnv = await PidGuard.env("C:\\Windows\\System32\\cmd.exe")
-      const pwshEnv = await PidGuard.env("pwsh.exe")
-      expect(Object.keys(cmdEnv)).toEqual(["OPENCORVUS_PROTECTED_PIDS"])
-      expect(Object.keys(pwshEnv)).toEqual(["OPENCORVUS_PROTECTED_PIDS"])
-      expect(mkdirSpy).toHaveBeenCalledTimes(0)
-
-      mkdirSpy.mockRejectedValueOnce(new Error("transient guard mkdir fault"))
+  test("provides the platform environment and recovers both files after a transient directory fault", async () => {
+    const base = { OPENCORVUS_PROTECTED_PIDS: PidGuard.protectedPids() }
+    {
+      using failure = spyOn(fs, "mkdir").mockRejectedValueOnce(new Error("transient guard mkdir fault"))
+      expect(await PidGuard.env("C:\\Windows\\System32\\cmd.exe")).toEqual(base)
+      expect(await PidGuard.env("pwsh.exe")).toEqual(base)
       await expect(PidGuard.env("/bin/bash")).rejects.toThrow("transient guard mkdir fault")
-    } finally {
-      mkdirSpy.mockRestore()
     }
-
-    const recovered = await PidGuard.env("/bin/bash")
-    expect(recovered.OPENCORVUS_PROTECTED_PIDS).toBe(PidGuard.protectedPids())
-    expect(recovered.BASH_ENV).toContain("pid-guard.sh")
+    const [bash, zsh] = await Promise.all([PidGuard.env("/bin/bash"), PidGuard.env("/bin/zsh")])
+    expect(bash).toMatchObject(base)
+    expect((await fs.stat(bash.BASH_ENV!)).size).toBeGreaterThan(0)
+    expect((await fs.stat(path.join(zsh.ZDOTDIR!, ".zshenv"))).size).toBeGreaterThan(0)
   })
 })
 

@@ -7,6 +7,7 @@ import path from "path"
 import fs from "fs/promises"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
+import { lazy } from "@/util/lazy"
 
 // POSIX-compatible kill() wrapper — works in both bash and zsh.
 // Skips signal flags (-9, -TERM), job specs (%1), and non-numeric args.
@@ -59,24 +60,14 @@ fi
 ${GUARD_SCRIPT}`
 
 export namespace PidGuard {
-  let statePromise: Promise<{ bashEnvPath: string; zshDir: string }> | undefined
-
-  // Write guard files once per process and recover if an earlier attempt failed.
-  function ensureGuardFiles(): Promise<{ bashEnvPath: string; zshDir: string }> {
-    statePromise ??= (async () => {
-      const dir = Global.Path.state
-      const bashEnvPath = path.join(dir, "pid-guard.sh")
-      const zshDir = path.join(dir, "pid-guard-zsh")
-      const zshEnvPath = path.join(zshDir, ".zshenv")
-      await fs.mkdir(zshDir, { recursive: true })
-      await Promise.all([Filesystem.write(bashEnvPath, GUARD_SCRIPT), Filesystem.write(zshEnvPath, GUARD_ZSHENV)])
-      return { bashEnvPath, zshDir }
-    })().catch((error) => {
-      statePromise = undefined
-      throw error
-    })
-    return statePromise
-  }
+  const ensureGuardFiles = lazy(async () => {
+    const bashEnvPath = path.join(Global.Path.state, "pid-guard.sh")
+    const zshDir = path.join(Global.Path.state, "pid-guard-zsh")
+    await fs.mkdir(zshDir, { recursive: true })
+    await Filesystem.write(bashEnvPath, GUARD_SCRIPT)
+    await Filesystem.write(path.join(zshDir, ".zshenv"), GUARD_ZSHENV)
+    return { bashEnvPath, zshDir }
+  })
 
   /** Comma-separated PIDs that must not be killed by child processes. */
   export function protectedPids(): string {

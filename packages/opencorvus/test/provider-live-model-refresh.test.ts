@@ -66,6 +66,23 @@ afterEach(async () => {
 })
 
 describe.serial("Provider live model refresh authority", () => {
+  test("concurrent readers recover in the same process once a malformed local catalog is repaired", async () => {
+    const catalog = await catalogBytes()
+    try {
+      ModelsDev.Data.reset()
+      await writeFile(ModelsDev.catalogPath(), "{")
+      const failed = ModelsDev.Data()
+      expect(ModelsDev.Data()).toBe(failed)
+      await expect(failed).rejects.toThrow("is unreadable")
+    } finally {
+      await writeFile(ModelsDev.catalogPath(), catalog)
+    }
+    const [first, second] = await Promise.all([ModelsDev.get(), ModelsDev.get()])
+    expect(first.opencorvus).toMatchObject({ id: "opencorvus", api: "https://opencorvus.ai/zen/v1" })
+    expect(second).toBe(first)
+    expect(await ModelsDev.get()).toBe(first)
+  })
+
   test("the default catalog migration adds the bundled OpenCorvus declaration and explicit overrides stay strict", async () => {
     const current = await ModelsDev.get()
     const { opencorvus: _opencorvus, ...legacy } = current
