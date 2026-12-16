@@ -194,6 +194,56 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
+  test("reopening a deleted child's old handoff gives the goal and the next operator their own turn", async () => {
+    await using project = await memoryProject()
+    const saved = await Instance.provide({ directory: project.path, fn: async () => {
+      const root = await Session.create({ kind: "assistant" })
+      const child = await Session.create({ kind: "assistant", parentID: root.id })
+      const owner = goalOwnerForAgent(root.id)
+      createContinuousGoal(owner, { requestID: "goal", objective: "Finish the review" }, "user")
+      const input = {
+        sessionID: root.id, sourceKind: "subagent", author: "subagent", agent: "coding", lane: "next_turn",
+        requestID: "subagent-settled:" + child.id + ":previous",
+        parts: [{ type: "text", text: "Earlier handoff" }],
+        metadata: { backgroundWakeup: { kind: "subagent", childSessionID: child.id, status: "completed" } },
+      } satisfies SessionInbox.EnqueueInput
+      const queued = SessionInbox.enqueue(input, { wakeup: false })
+      expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+      // Simulate a prior writer that committed a deletion without the parent inbox retirement.
+      Database.immediateTransaction(() => ProtocolStore.appendEventInTransaction({
+        kind: "event", type: "session.deleted", aggregate: "session", aggregate_id: child.id,
+        source: "session.delete", payload: null,
+      }))
+      return { input, itemID: queued.item.id, revision: queued.view.revision }
+    } })
+    await Instance.disposeAll()
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const sessionID = saved.input.sessionID
+      const owner = goalOwnerForAgent(sessionID)
+      const frontier = goalContinuationFrontier(owner)
+      const replay = SessionInbox.enqueue(saved.input, { wakeup: false })
+      const next = SessionInbox.enqueue({
+        sessionID, requestID: "current", parts: [{ type: "text", text: "One more correction." }],
+      }, { wakeup: false })
+      const urgent = SessionInbox.enqueue({
+        sessionID, requestID: "urgent", parts: [{ type: "text", text: "Check the total first." }],
+      }, { wakeup: false })
+      const moved = SessionInbox.move({ sessionID, itemID: next.item.id, toIndex: 1, expectedNeighborID: urgent.item.id })
+      expect(moved.view.nextTurn.map(item => item.id)).toEqual([urgent.item.id, next.item.id])
+      using lease = holdPromptOwner(sessionID)
+      const taken = SessionInbox.claim({ sessionID, ownerGeneration: lease.generation, target: "next_turn" })!
+      expect({
+        frontier, replay: [replay.item.id, replay.position, replay.view.revision],
+        position: next.position, claimed: taken.claim.items.map(item => item.id),
+      }).toEqual({
+        frontier: "start", replay: [saved.itemID, -1, saved.revision], position: 0, claimed: [urgent.item.id],
+      })
+      expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+    } })
+  }, 90_000)
+
   test.each(["owner", "descendant"])("a claimed %s input makes a preplanned goal turn wait", async (scope) => {
     await using project = await memoryProject()
     await Instance.provide({

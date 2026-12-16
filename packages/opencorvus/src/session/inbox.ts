@@ -250,10 +250,15 @@ export namespace SessionInbox {
     }
   }
 
-  type Position = Pick<Entry, "id" | "lane" | "timeUpdated"> & { enqueueSeq: number; edit?: PartInput[] }
+  type Position = Pick<Entry, "id" | "lane" | "timeUpdated"> & {
+    enqueueSeq: number
+    edit?: PartInput[]
+    deletedChild?: boolean
+  }
 
   type QueueEvent = Pick<typeof SessionInboxEventTable.$inferSelect, "seq" | "kind" | "payload" | "time_created"> & {
     enqueuedID: string | null
+    deletedChild?: number
   }
 
   interface Queue {
@@ -282,7 +287,7 @@ export namespace SessionInbox {
         if (!itemID) return
         const lane: Lane = payload.lane === "next_step" ? "next_step" : "next_turn"
         if (nextTurn.some((e) => e.id === itemID) || nextStep.some((e) => e.id === itemID)) return
-        const entry = { id: itemID, lane, enqueueSeq: event.seq, timeUpdated: event.time_created }
+        const entry = { id: itemID, lane, enqueueSeq: event.seq, timeUpdated: event.time_created, deletedChild: !!event.deletedChild }
         if (lane === "next_step") nextStep.push(entry)
         else nextTurn.push(entry)
         break
@@ -372,10 +377,12 @@ export namespace SessionInbox {
   function readEvents(db: Database.TxOrDb, sessionID: string | readonly string[], filter?: SQL) {
     const event = SessionInboxEventTable
     const item = SessionInboxItemTable
+    const childID = sql`json_extract(${item.metadata}, '$.backgroundWakeup.childSessionID')`
     return db
       .select({
         sessionID: event.session_id, seq: event.seq, kind: event.kind, payload: event.payload, time_created: event.time_created,
         enqueuedID: item.id,
+        deletedChild: sql<number>`CASE WHEN ${item.source_kind} = 'subagent' THEN NOT (${sessionNotDeletedSql(childID)}) ELSE 0 END`,
       })
       .from(event)
       .leftJoin(item, and(
@@ -390,9 +397,26 @@ export namespace SessionInbox {
       .all()
   }
 
-  function readPositions(db: Database.TxOrDb, sessionID: string, events = readEvents(db, sessionID)): Queue {
+  function replayPositions(sessionID: string, events: readonly QueueEvent[]): Queue {
     const queue: Queue = { sessionID, revision: 0, nextTurn: [], nextStep: [] }
     for (const event of events) applyEvent(queue, event)
+    return queue
+  }
+
+  // Positional edits must replay against exactly the lanes used to calculate
+  // their offsets. Record outstanding removals before the next mutation.
+  function positionsForUpdate(db: Database.TxOrDb, sessionID: string, events = readEvents(db, sessionID)) {
+    const queue = replayPositions(sessionID, events)
+    retireDeletedChildWakes(db, queue)
+    return queue
+  }
+
+  function readPositions(db: Database.TxOrDb, sessionID: string, events = readEvents(db, sessionID)): Queue {
+    // Earlier writers could leave a deleted child's notification pending.
+    // Replay moves and claims in full before deciding which positions are live.
+    const queue = replayPositions(sessionID, events)
+    queue.nextTurn = queue.nextTurn.filter(entry => !entry.deletedChild)
+    queue.nextStep = queue.nextStep.filter(entry => !entry.deletedChild)
     return queue
   }
 
@@ -602,7 +626,7 @@ export namespace SessionInbox {
   export function requestResume(sessionID: string) {
     const active = isSessionActive(sessionID)
     return Database.immediateTransaction((db) => {
-      const queue = readPositions(db, sessionID)
+      const queue = positionsForUpdate(db, sessionID)
       const state = materialize(db, queue)
       const resumed = !!resumeEntry(db, state)
       if (resumed) requestWake(db, queue)
@@ -679,7 +703,7 @@ export namespace SessionInbox {
 
       const now = Date.now()
       const itemID = Identifier.ascending("session_inbox_item")
-      const queue = readPositions(db, input.sessionID, events)
+      const queue = positionsForUpdate(db, input.sessionID, events)
       // Exact replays above acknowledge the original receipt. Only a new
       // append needs approval from the current execution occurrence.
       options?.admitNew?.(db, queue)
@@ -729,7 +753,7 @@ export namespace SessionInbox {
     }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const queue = readPositions(db, input.sessionID)
+      const queue = positionsForUpdate(db, input.sessionID)
       const originals = readOriginals(db, queue)
       const current = materialize(db, queue, originals)
       const target =
@@ -829,7 +853,7 @@ export namespace SessionInbox {
         })
       }
       const steered = send && active
-      const current = readPositions(db, input.sessionID)
+      const current = positionsForUpdate(db, input.sessionID)
       if (!active) prepareTurnQueue(db, current)
       const fromIndex = current.nextTurn.findIndex((entry) => entry.id === input.itemID)
       if (fromIndex < 0 && !current.nextStep.some((entry) => entry.id === input.itemID)) {
@@ -875,7 +899,7 @@ export namespace SessionInbox {
   export function remove(input: { sessionID: string; itemID: string }): { view: View } {
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = readPositions(db, input.sessionID)
+      const current = positionsForUpdate(db, input.sessionID)
       const exists =
         current.nextTurn.some((entry) => entry.id === input.itemID) ||
         current.nextStep.some((entry) => entry.id === input.itemID)
@@ -900,7 +924,7 @@ export namespace SessionInbox {
   }): { removedCount: number; view: View } {
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const queue = readPositions(db, input.sessionID)
+      const queue = positionsForUpdate(db, input.sessionID)
       const originals = readOriginals(db, queue)
       const matching = [...queue.nextTurn, ...queue.nextStep].filter(entry => {
         const item = originals.get(entry.id)
@@ -919,23 +943,14 @@ export namespace SessionInbox {
   // A claimed notification stays with its owner. If the owner returns it,
   // the child may have disappeared while the receipt was out of the queue.
   function retireDeletedChildWakes(db: Database.TxOrDb, queue: Queue) {
-    const pending = [...queue.nextTurn, ...queue.nextStep].map(entry => entry.id)
-    if (!pending.length) return false
-    const item = SessionInboxItemTable
-    const childID = sql`json_extract(${item.metadata}, '$.backgroundWakeup.childSessionID')`
-    const stale = db.select({ id: item.id }).from(item).where(and(
-      eq(item.session_id, queue.sessionID),
-      eq(item.source_kind, "subagent"),
-      sql`${item.id} IN (SELECT value FROM json_each(${JSON.stringify(pending)}))`,
-      sql`NOT (${sessionNotDeletedSql(childID)})`,
-    )).all()
+    const stale = [...queue.nextTurn, ...queue.nextStep].filter(entry => entry.deletedChild)
     for (const { id } of stale) appendEvent(db, queue, "removed", { itemID: id })
     return stale.length > 0
   }
 
   export function retireDeletedChildWakesInTransaction(db: Database.TxOrDb, parentID: string) {
     Database.requireActiveTransaction("SessionInbox.retireDeletedChildWakesInTransaction")
-    return retireDeletedChildWakes(db, readPositions(db, parentID))
+    return retireDeletedChildWakes(db, replayPositions(parentID, readEvents(db, parentID)))
   }
 
   function restoreClaim(db: Database.TxOrDb, queue: Queue, claimID: string, reason: string) {
@@ -967,7 +982,7 @@ export namespace SessionInbox {
     const active = isSessionActive(input.sessionID)
     const observed = SessionPromptOwner.observeCurrent(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = readPositions(db, input.sessionID)
+      const current = positionsForUpdate(db, input.sessionID)
       // Include this interrupt's unadmitted inputs at the clear boundary.
       // A later cancellation callback can only return a still-active claim.
       reclaimInTransaction(db, current, observed, input.interruptGeneration)
@@ -999,7 +1014,7 @@ export namespace SessionInbox {
   }): { claim: ActiveClaim; view: View } | undefined {
     const result = Database.immediateTransaction((db) => {
       SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.ownerGeneration)
-      const queue = readPositions(db, input.sessionID)
+      const queue = positionsForUpdate(db, input.sessionID)
       if (queue.activeClaim) {
         if (queue.activeClaim.ownerGeneration !== input.ownerGeneration) return undefined
         const current = materialize(db, queue)
@@ -1049,7 +1064,7 @@ export namespace SessionInbox {
     },
   ): void {
     Database.requireActiveTransaction("SessionInbox.markAdmittedInTransaction")
-    const current = readPositions(db, input.sessionID)
+    const current = positionsForUpdate(db, input.sessionID)
     if (current.activeClaim?.claimID !== input.claimID) {
       throw new Error(`Session ${input.sessionID} inbox claim ${input.claimID} is not active during admission`)
     }
@@ -1069,7 +1084,7 @@ export namespace SessionInbox {
   }): View | undefined {
     const active = input.activeExecution ?? isSessionActive(input.sessionID)
     const viewAfter = Database.immediateTransaction((db) => {
-      const current = readPositions(db, input.sessionID)
+      const current = positionsForUpdate(db, input.sessionID)
       if (current.activeClaim?.claimID !== input.claimID) return undefined
       restoreClaim(db, current, input.claimID, input.reason)
       return buildViewInTransaction(db, materialize(db, current), active)
@@ -1091,7 +1106,7 @@ export namespace SessionInbox {
 
     const active = isSessionActive(sessionID)
     const recoveredView = Database.immediateTransaction((db) => {
-      const current = readPositions(db, sessionID)
+      const current = positionsForUpdate(db, sessionID)
       if (current.activeClaim?.claimID !== claim.claimID || !reclaimInTransaction(db, current, observedOwner)) return
       return buildViewInTransaction(db, materialize(db, current), active)
     })
