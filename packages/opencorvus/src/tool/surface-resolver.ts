@@ -594,7 +594,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     providerToolNameOwners,
   }
   resolvedToolSurfaces.set(tools, surfaceState)
-  const toolSources = new Map<string, ProviderToolSource>()
   for (const reservation of input.reservedProviderTools ?? []) {
     admitProviderToolName(providerToolNameOwners, reservation.name, reservation.owner)
   }
@@ -865,7 +864,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {
     admitProviderToolName(providerToolNameOwners, name, { source: "registry", ref: name }, options)
     tools[name] = prepared
-    toolSources.set(name, "registry")
     return prepared
   }
 
@@ -973,19 +971,23 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     throw new Error(`MCP Tool ${CapabilityRefCodec.encode(ref)} has no live materializer.`)
   }
 
+  const mcpProviderBinding = (key: string, item: AITool) => {
+    const authority = MCP.toolAuthorityBinding(item)
+    if (!authority) throw new Error(`MCP Tool ${key} is missing its authorization binding`)
+    const owner: ProviderToolNameOwner = {
+      source: "mcp",
+      ref: `${authority.serverID}:${authority.configDigest}:${authority.toolDigest}`,
+    }
+    return { authority, owner }
+  }
+
   const bindMcpTool = (key: string, item: AITool): AITool | undefined => {
     const execute = item.execute
     if (!execute) return undefined
     const mcpAppBinding = MCP.appToolBinding(item)
-    const mcpAuthorityBinding = MCP.toolAuthorityBinding(item)
+    const { authority: mcpAuthorityBinding, owner } = mcpProviderBinding(key, item)
     const assertExactMcpCurrent = MCP.exactToolAssertion(item)
-    if (!mcpAuthorityBinding) {
-      throw new Error(`MCP Tool ${key} is missing its authorization binding`)
-    }
-    admitProviderToolName(providerToolNameOwners, key, {
-      source: "mcp",
-      ref: `${mcpAuthorityBinding.serverID}:${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
-    })
+    admitProviderToolName(providerToolNameOwners, key, owner)
     const mcpAppLifecycle = mcpAppBinding
       ? registerMcpAppLifecycle(
           key,
@@ -1074,7 +1076,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     } as AITool
     const prepared = prepareProviderTool({ name: key, source: "mcp", model: input.model, tool: mcpTool })
     tools[key] = prepared
-    toolSources.set(key, "mcp")
     if (!mcpAppLifecycle) {
       const mcpInputSchema = scriptInputJsonSchema((item as { inputSchema?: unknown }).inputSchema)
       dynamicSurfaceTools.set(key, {
@@ -1143,6 +1144,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return prepared
   }
 
+  const extraProviderOwner = (name: string): ProviderToolNameOwner => ({
+    source: runtimeToolOwner?.kind(name) === "stage" ? "stage" : "projected",
+    ref: `${runtimeContract?.identity.agentID ?? input.agentID}:${name}`,
+  })
+
   const bindExtraTool = (name: string, extraTool: AITool): AITool => {
     const mcpAppBinding = MCP.appToolBinding(extraTool as object)
     const mcpAppLifecycle = mcpAppBinding
@@ -1163,19 +1169,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       ensureToolPart: (toolCallID, toolName, toolInput) => input.processor.ensureToolPart(toolCallID, toolName, toolInput),
       mcpAppLifecycle,
     })
-    const declaredStageShadow = runtimeToolOwner?.kind(name) === "stage"
-    admitProviderToolName(
-      providerToolNameOwners,
-      name,
-      {
-        source: declaredStageShadow ? "stage" : "projected",
-        ref: `${runtimeContract?.identity.agentID ?? input.agentID}:${name}`,
-      },
-      { declaredRuntimeShadow: true },
-    )
+    admitProviderToolName(providerToolNameOwners, name, extraProviderOwner(name), { declaredRuntimeShadow: true })
     const prepared = prepareProviderTool({ name, source: "extra", model: input.model, tool: wrapped })
     tools[name] = prepared
-    toolSources.set(name, "extra")
     return prepared
   }
 
@@ -1504,7 +1500,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   })
 
   // Phase C: Bind live CapabilityRevealOwner for subsequent capability_search calls.
-  const materializedCandidates: Record<string, AITool> = { ...tools }
   const materializeRevealCandidate = async (
     requestedRef: CapabilityRef,
     executableRef: CapabilityRef,
@@ -1512,8 +1507,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   ) => {
     currentCatalog = catalog
     const providerName = executableRef.local_ref
-    let executable = materializedCandidates[providerName]
-    let source = toolSources.get(providerName)
 
     if (requestedRef.kind === "skill" || requestedRef.kind === "mission_skill") {
       const candidateNames = new Set(Object.keys(tools))
@@ -1526,20 +1519,30 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           `Current execution projection does not permit Skill ${selectedName} through ${providerName}.`,
         )
       }
-      executable = tools[providerName]
-      source = toolSources.get(providerName)
-      if (executable) materializedCandidates[providerName] = executable
     }
-    if (!executable) {
-      const owned = await runtimeToolOwner?.exact(providerName)
-      if (owned) {
-        executable = prepareProviderTool({ name: providerName, source: "extra", model: input.model, tool: owned })
-        source = "extra"
-        materializedCandidates[providerName] = executable
-      }
+
+    // A later search in this batch may select the same leaf against a new catalog.
+    // Only mounted tools have a binding on this surface.
+    const owner = providerToolNameOwners.get(providerName)
+    if (owner && owner.source !== "structured" && Object.hasOwn(tools, providerName)) {
+      return { providerName, executableRef, tool: tools[providerName]! }
     }
-    if (!executable && executableRef.kind === "tool" && executableRef.owner_ref === "tool-registry") {
-      const [registryCandidate] = await ToolRegistry.exactRuntimeTools(
+
+    const candidate = (tool: AITool, incoming: ProviderToolNameOwner) => {
+      if (owner?.source === "structured") throw new ProviderToolNameCollisionError(providerName, owner, incoming)
+      return { providerName, executableRef, tool }
+    }
+    const registry = executableRef.kind === "tool" && executableRef.owner_ref === "tool-registry"
+    const extra = (await runtimeToolOwner?.exact(providerName)) ??
+      (registry ? undefined : await materializeExactProjectedExtension(providerName))
+    if (extra) {
+      return candidate(
+        prepareProviderTool({ name: providerName, source: "extra", model: input.model, tool: extra }),
+        extraProviderOwner(providerName),
+      )
+    }
+    if (registry) {
+      const [item] = await ToolRegistry.exactRuntimeTools(
         { modelID: input.model.api.id, providerID: input.model.providerID },
         input.agent,
         input.agentID,
@@ -1547,69 +1550,18 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         [providerName],
         { artifactSnapshotSource },
       )
-      if (registryCandidate) {
-        executable = prepareRegistryTool(registryCandidate).tool
-        source = "registry"
-        materializedCandidates[providerName] = executable
-      }
+      if (item) return candidate(prepareRegistryTool(item).tool, { source: "registry", ref: providerName })
     }
-    if (!executable && executableRef.kind === "tool" && executableRef.owner_ref !== "tool-registry") {
-      const projected = await materializeExactProjectedExtension(providerName)
-      if (projected) {
-        executable = prepareProviderTool({ name: providerName, source: "extra", model: input.model, tool: projected })
-        source = "extra"
-        materializedCandidates[providerName] = executable
-      }
-    }
-    if (!executable && Object.hasOwn(extras, providerName)) {
-      executable = prepareProviderTool({
-        name: providerName,
-        source: "extra",
-        model: input.model,
-        tool: extras[providerName]!,
-      })
-      source = "extra"
-      materializedCandidates[providerName] = executable
-    }
-    if (!executable && executableRef.kind === "mcp_tool") {
-      const projected = await materializeExactProjectedExtension(providerName)
-      if (projected) {
-        executable = prepareProviderTool({ name: providerName, source: "extra", model: input.model, tool: projected })
-        source = "extra"
-      } else {
-        const rawMcp = await materializeLiveMcp(executableRef, catalog)
-        executable = prepareProviderTool({ name: providerName, source: "mcp", model: input.model, tool: rawMcp })
-        source = "mcp"
-      }
-      materializedCandidates[providerName] = executable
-    }
-    if (!executable) {
-      throw new Error(
-        `Capability ${requestedRef.local_ref} resolves to ${providerName}, which is absent from the materialized owner surface.`,
+    if (executableRef.kind === "mcp_tool") {
+      const raw = await materializeLiveMcp(executableRef, catalog)
+      return candidate(
+        prepareProviderTool({ name: providerName, source: "mcp", model: input.model, tool: raw }),
+        mcpProviderBinding(providerName, raw).owner,
       )
     }
-    if (!source) throw new Error(`Capability executable ${providerName} has no exact Tool source binding.`)
-    const reservedOwner = providerToolNameOwners.get(providerName)
-    if (reservedOwner?.source === "structured") {
-      const mcpAuthority = MCP.toolAuthorityBinding(executable as object)
-      const stageAuthority = stageToolMaterializerBindingOf(executable as object)
-      const incomingOwner: ProviderToolNameOwner =
-        source === "registry"
-          ? { source: "registry", ref: providerName }
-          : source === "mcp"
-            ? {
-                source: "mcp",
-                ref: mcpAuthority
-                  ? `${mcpAuthority.serverID}:${mcpAuthority.configDigest}:${mcpAuthority.toolDigest}`
-                  : providerName,
-              }
-            : {
-                source: stageAuthority ? "stage" : "projected",
-                ref: `${runtimeContract?.identity.agentID ?? input.agentID}:${providerName}`,
-              }
-      throw new ProviderToolNameCollisionError(providerName, reservedOwner, incomingOwner)
-    }
-    return { providerName, executableRef, tool: executable }
+    throw new Error(
+      `Capability ${requestedRef.local_ref} resolves to ${providerName}, which is absent from the materialized owner surface.`,
+    )
   }
 
   capabilityRevealOwner = createCapabilityRevealOwner({

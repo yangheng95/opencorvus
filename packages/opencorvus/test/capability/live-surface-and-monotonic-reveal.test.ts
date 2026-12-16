@@ -153,10 +153,16 @@ describe("live capability surface and monotonic-append reveal", () => {
 
           if (step === 1) {
             const params = { queries: ["mono_zeta"], exact_refs: [], limit: 5 }
+            const zeta = HostSessionMcpRuntime.catalogToolRefs(session.id).find((ref) => ref.local_ref === "mono_zeta")
+            if (!zeta) throw new Error("Missing zeta in the live MCP catalog")
             return {
               stream: (async function* () {
                 yield { type: "start" }
                 yield { type: "tool-call", toolCallId: "call_search_zeta", toolName: "capability_search", input: params }
+                yield {
+                  type: "tool-call", toolCallId: "call_select_zeta", toolName: "capability_search",
+                  input: { queries: [""], exact_refs: [zeta], limit: 5 },
+                }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as unknown as Awaited<ReturnType<typeof LLM.stream>>
@@ -216,21 +222,18 @@ describe("live capability surface and monotonic-append reveal", () => {
           expect(userText?.type === "text" ? userText.metadata : undefined).toEqual({ client_tag: "kept" })
 
           const allMessages = await Session.messages({ sessionID: session.id })
-          const completedToolParts = allMessages
-            .flatMap((entry) => entry.parts)
-            .filter(
-              (part): part is Extract<(typeof allMessages)[number]["parts"][number], { type: "tool" }> =>
-                part.type === "tool" && part.state.status === "completed",
-            )
-          const byCallID = new Map(completedToolParts.map((part) => [part.callID, part]))
-          expect(byCallID.get("call_search_zeta")?.state.status === "completed" ? byCallID.get("call_search_zeta")?.state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined).toMatchObject({
-            schema_version: 3,
-            revision: 1,
+          const toolParts = allMessages.flatMap((entry) => entry.parts).filter((part) => part.type === "tool")
+          const byCallID = new Map(toolParts.map((part) => [part.callID, part]))
+          const receipts = ["call_search_zeta", "call_select_zeta", "call_search_alpha"].map((callID) => {
+            const state = byCallID.get(callID)?.state
+            if (state?.status === "error") throw new Error(`${callID}: ${state.failure.message}`)
+            return state?.status === "completed" ? state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined
           })
-          expect(byCallID.get("call_search_alpha")?.state.status === "completed" ? byCallID.get("call_search_alpha")?.state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined).toMatchObject({
-            schema_version: 3,
-            revision: 2,
-          })
+          expect(receipts).toMatchObject([
+            { schema_version: 3, revision: 1, activated: [{ provider_name: "mono_zeta" }] },
+            { schema_version: 3, revision: 2, activated: [{ provider_name: "mono_zeta" }] },
+            { schema_version: 3, revision: 3, activated: [{ provider_name: "mono_alpha" }] },
+          ])
           const executedOutputs = ["call_run_zeta", "call_run_alpha"].map((callID) => {
             const part = byCallID.get(callID)
             return part?.state.status === "completed" ? part.state.output : undefined

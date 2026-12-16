@@ -149,6 +149,28 @@ async function executeSearch(
   return { params, options, result, completed, request, receipt }
 }
 
+test("selecting an extension twice on one surface commits both calls and charges one active definition", async () => {
+  await using project = await memoryProject("repeat-exact-selection")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const context = await occurrence()
+    const core = Object.keys(context.resolved.tools)
+    const ref = context.resolved.occurrence.ref("apply_patch")
+    const first = await executeSearch(context, "by_name", ["apply_patch"], {})
+    const second = await executeSearch(context, "by_ref", [], {}, { exact_refs: [ref] })
+    const { active_payload_chars, active_payload_tokens } = JSON.parse(first.result.output)
+    expect(second.receipt).toMatchObject({
+      prior_revision: 1, revision: 2, active_refs: [ref], active_payload_chars, active_payload_tokens,
+      activated: [{ requested_ref: ref, executable_ref: ref, provider_name: "apply_patch" }],
+    })
+    expect(await context.resolved.tools.capability_search!.execute!(first.params, first.options)).toEqual(first.result)
+    const { tools } = await context.resolve()
+    expect(Object.keys(tools)).toEqual([...core, "apply_patch"])
+    expect(SessionLoop.capabilityProjectionForResolvedTools(tools)).toMatchObject({
+      revision: 2, active_payload_chars, active_payload_tokens,
+    })
+  } })
+})
+
 test("one search loads a combined native tool set and preserves the whole receipt", async () => {
   await using project = await memoryProject("combined-native-discovery")
   await Instance.provide({ directory: project.path, fn: async () => {
