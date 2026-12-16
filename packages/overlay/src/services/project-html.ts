@@ -4,7 +4,7 @@ import { escapeAttribute } from "entities"
 import { html as markupNames, parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
 import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
-import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript, type ScriptImages } from "../utils/project-modules"
+import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript, type ScriptImageKey, type ScriptImages } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
 
 type AssetKind = "style" | "script" | "image"
@@ -323,21 +323,12 @@ export async function projectHtml(input: {
   html: string
   directory: string
   path: string
-  read: (path: string) => Promise<FileContent>
+  read: (path: string, consumer?: ScriptImageKey) => Promise<FileContent>
 }) {
-  const { html, directory } = input
-  const reads = new Map<string, Promise<FileContent>>()
+  const { html, directory, read } = input
   const sources: ProjectScript[] = []
   const pages: string[] = []
   const missing = new Map<string, ProjectAssetError>()
-  function read(path: string) {
-    let pending = reads.get(path)
-    if (!pending) {
-      pending = input.read(path)
-      reads.set(path, pending)
-    }
-    return pending
-  }
 
   async function script(path: string) {
     if (!/\.(?:m?js|cjs)$/i.test(path)) throw new TypeError("Expected a static script")
@@ -351,9 +342,9 @@ export async function projectHtml(input: {
     return UNAVAILABLE_IMAGE
   }
 
-  async function imageContent({ path, fragment }: { path: string; fragment: string }) {
+  async function imageContent({ path, fragment }: { path: string; fragment: string }, consumer?: ScriptImageKey) {
     try {
-      const file = await read(path)
+      const file = await read(path, consumer)
       if (file.encoding !== "base64" || !file.mimeType?.startsWith("image/")) throw new TypeError("Unsupported preview resource")
       return { value: "data:" + file.mimeType + ";base64," + file.content + fragment }
     } catch (cause) {

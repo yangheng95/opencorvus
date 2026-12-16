@@ -40,3 +40,71 @@ export function shareResourceRead(load: (signal: AbortSignal) => Promise<string>
 }
 
 export type SharedResourceRead = ReturnType<typeof shareResourceRead>
+
+/** One open document owns these reads. A refresh can retain completed files
+ * outside the reported change, but each pass claims its own dependencies. */
+export function createDocumentReads<T>() {
+  type Entry = {
+    pass: AbortSignal
+    promise: Promise<T>
+    pending?: AbortController
+    consumers: Set<number | string | undefined>
+  }
+  const entries = new Map<string, Entry>()
+
+  function remove(path: string) {
+    const entry = entries.get(path)
+    entries.delete(path)
+    entry?.pending?.abort()
+  }
+
+  function begin(pass: AbortSignal, load: (path: string, signal: AbortSignal) => Promise<T>) {
+    function read(path: string, consumer?: number | string): Promise<T> {
+      pass.throwIfAborted()
+      let entry = entries.get(path)
+      if (entry && entry.pass !== pass) {
+        if (entry.pending) {
+          remove(path)
+          entry = undefined
+        } else {
+          entry.pass = pass
+          entry.consumers.clear()
+        }
+      }
+      if (!entry) {
+        const pending = new AbortController()
+        const signal = AbortSignal.any([pass, pending.signal])
+        const promise = load(path, signal).then(value => {
+          signal.throwIfAborted()
+          const active = entries.get(path)
+          if (active?.pending === pending) active.pending = undefined
+          return value
+        })
+        entry = { pass, promise, pending, consumers: new Set() }
+        entries.set(path, entry)
+      }
+      // A static declaration pins the file alongside any dynamic image keys.
+      entry.consumers.add(consumer)
+      return entry.promise
+    }
+
+    function prune() {
+      if (pass.aborted) return
+      for (const [path, entry] of entries) if (entry.pass !== pass) remove(path)
+    }
+    return { read, prune }
+  }
+
+  return {
+    begin,
+    get size() { return entries.size },
+    keys: () => entries.keys(),
+    invalidate(paths?: readonly string[]) {
+      for (const path of paths ?? entries.keys()) remove(path)
+    },
+    release(path: string, consumer: number | string) {
+      const entry = entries.get(path)
+      if (entry?.consumers.delete(consumer) && !entry.consumers.size) remove(path)
+    },
+  }
+}

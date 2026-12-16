@@ -1,7 +1,8 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
 import { openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
 import { openImagePreview } from "../services/image-preview"
+import type { createDocumentReads } from "../services/shared-resource-read"
 import {
   PROJECT_PAGE_LINK,
   PROJECT_RESOURCE_PORT,
@@ -23,7 +24,7 @@ export function WorkspaceHtmlPreview(props: {
   target: FileEditorTarget
   authority: ApiAuthority
   refresh: number
-  paths: Set<string>
+  dependencies: ReturnType<typeof createDocumentReads<FileContent>>
   read: (target: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal) => Promise<FileContent | null>
 }) {
   const [document, setDocument] = createSignal<string>()
@@ -36,7 +37,13 @@ export function WorkspaceHtmlPreview(props: {
   let channel: MessagePort | undefined
   let requestImage: ((index: ScriptImageKey) => void) | undefined
   let reportMissing: (() => void) | undefined
-  const requested = new Map<ScriptImageKey, { value: string; error?: ProjectAssetError } | undefined>()
+  const requested = new Map<ScriptImageKey, { value?: string; error?: ProjectAssetError }>()
+
+  function releaseImage(index: ScriptImageKey) {
+    const file = displayed?.images?.resolve(index)
+    if (file) props.dependencies.release(file.path, index)
+    requested.delete(index)
+  }
 
   function replaceDocument(page?: ProjectMarkup) {
     channel?.close()
@@ -78,16 +85,16 @@ export function WorkspaceHtmlPreview(props: {
       if (data === "retired") {
         port.close()
         channel = undefined
-        requested.clear()
+        for (const index of requested.keys()) releaseImage(index)
       } else if (requested.has(data?.release)) {
         const entry = requested.get(data.release)
-        requested.delete(data.release)
+        releaseImage(data.release)
         if (entry?.error) reportMissing?.()
       } else if (requested.has(data?.preview)) {
         const source = selectedFileTarget()
         const image = requested.get(data.preview)
         const file = displayed?.images?.resolve(data.preview)
-        if (!image || image.error || !file || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
+        if (!image?.value || image.error || !file || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
             !isApiAuthorityCurrent(props.authority) || source?.directory !== owner?.directory || source?.path !== owner?.path) return
         const filename = file.path.split("/").at(-1)!
         openImagePreview({ src: image.value, alt: filename, filename, returnFocusTarget: () => channel === port ? frame ?? null : null })
@@ -98,7 +105,7 @@ export function WorkspaceHtmlPreview(props: {
           port.postMessage({ image: data, value: UNAVAILABLE_IMAGE })
           return
         }
-        requested.set(data, undefined)
+        requested.set(data, {})
         requestImage?.(data)
       }
     }
@@ -110,17 +117,22 @@ export function WorkspaceHtmlPreview(props: {
     channel = undefined
   })
 
-  createEffect(() => {
-    const { target, authority, draft, paths } = props
-    props.refresh
+  // Only a disk check on the same accepted draft may reuse its successful reads.
+  const reader = createMemo(() => {
+    const { target, authority, draft, dependencies } = props
     retry()
+    onCleanup(() => dependencies.invalidate())
+    return { target, authority, draft, dependencies }
+  })
+  createEffect(() => {
+    const { target, authority, draft, dependencies } = reader()
+    props.refresh
     const controller = new AbortController()
     const { signal } = controller
     onCleanup(() => {
       requestImage = undefined
       reportMissing = undefined
       controller.abort()
-      paths.clear()
     })
     if (target.directory !== owner?.directory || target.path !== owner.path) replaceDocument()
     owner = target
@@ -143,18 +155,12 @@ export function WorkspaceHtmlPreview(props: {
         .catch(cause => { if (current()) setFailure({ names: [path], cause }) })
     }
     onCleanup(() => window.removeEventListener("message", navigate))
-    void projectHtml({
-      html: draft,
-      directory: target.directory,
-      path: target.path,
-      read: async (path) => {
-        signal.throwIfAborted()
-        paths.add(path)
-        const file = await props.read({ directory: target.directory, path }, authority, signal)
-        if (!file) throw new Error(path)
-        return file
-      },
-    }).then(result => {
+    const pass = dependencies.begin(signal, async (path, requestSignal) => {
+      const file = await props.read({ directory: target.directory, path }, authority, requestSignal)
+      if (!file) throw new Error(path)
+      return file
+    })
+    void projectHtml({ html: draft, directory: target.directory, path: target.path, read: pass.read }).then(result => {
       if (!current()) return
       pages = result.pages
       if (pages.length) window.addEventListener("message", navigate)
@@ -177,20 +183,22 @@ export function WorkspaceHtmlPreview(props: {
         requestImage = index => {
           const port = channel
           const file = displayed?.images?.resolve(index)
-          if (!port || !file || !current()) return
-          void load(file).then(image => {
-            if (!current() || port !== channel || !requested.has(index)) return
-            const previous = requested.get(index)
+          const previous = requested.get(index)
+          if (!port || !file || !previous || !current()) return
+          void load(file, index).then(image => {
+            if (!current() || port !== channel || requested.get(index) !== previous) return
             requested.set(index, image)
-            if (previous?.value !== image.value) port.postMessage({ image: index, value: image.value })
-            if (previous?.error || image.error) reportMissing?.()
+            if (previous.value !== image.value) port.postMessage({ image: index, value: image.value })
+            if (previous.error || image.error) reportMissing?.()
           })
         }
         // A disk check or retry keeps the running page and its selection.
         for (const index of requested.keys()) requestImage(index)
       }
+      pass.prune()
     }, cause => {
       if (!current()) return
+      pass.prune()
       replaceDocument()
       setFailure(cause instanceof ProjectAssetError ? { names: [cause.path], cause: cause.cause } : { names: [target.path], cause })
     })

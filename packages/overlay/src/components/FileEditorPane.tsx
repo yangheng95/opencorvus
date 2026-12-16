@@ -4,7 +4,7 @@ import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { delimitedTextFormat } from "@opencorvus-ai/util/mime"
 import { ApiError, apiJson, apiRequest, assertApiAuthorityCurrent, captureApiAuthority, isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
-import { shareResourceRead, type SharedResourceRead } from "../services/shared-resource-read"
+import { createDocumentReads, shareResourceRead, type SharedResourceRead } from "../services/shared-resource-read"
 import { showAppDialog } from "../services/app-dialog"
 import {
   closeFileEditor,
@@ -219,7 +219,7 @@ export function FileEditorPane(props: {
   onTextShortcutsChange: (shortcuts: FileEditorTextShortcuts | undefined) => void
 }) {
   const [draft, setDraft] = createSignal("")
-  const htmlDependencies = new Set<string>()
+  const htmlDependencies = createDocumentReads<FileContent>()
   const [previewRevision, setPreviewRevision] = createSignal(0)
   const [savedBaseline, setSavedBaseline] = createSignal<Pick<FileContent, "content" | "revision" | "resourceID"> | null>(null)
   const [saving, setSaving] = createSignal(false)
@@ -1004,7 +1004,7 @@ export function FileEditorPane(props: {
     getRevision: () => draftRevision,
     isBusy,
     resourceID: () => savedBaseline()?.resourceID,
-    previewPaths: () => previewImages()?.reads.keys() ?? htmlDependencies,
+    previewPaths: () => previewImages()?.reads.keys() ?? htmlDependencies.keys(),
     requestDiskCheck: (previewPaths) => {
       const file = target()
       if (!file) return
@@ -1081,6 +1081,7 @@ export function FileEditorPane(props: {
           setLoadedObservationKey(observed)
           const images = previewImages()
           if (images?.reads.size || htmlDependencies.size) {
+            htmlDependencies.invalidate(previewPaths)
             if (previewPaths) {
               for (const path of previewPaths) images?.reads.delete(path)
             } else {
@@ -1559,7 +1560,7 @@ export function FileEditorPane(props: {
                           target={acceptedContent()!.target}
                           authority={acceptedContent()!.readerAuthority}
                           refresh={previewRevision()}
-                          paths={htmlDependencies}
+                          dependencies={htmlDependencies}
                           read={readFileContent}
                         />
                       </Match>

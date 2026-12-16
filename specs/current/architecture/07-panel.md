@@ -2052,6 +2052,16 @@ disk checks and cancels outstanding reads when replaced. Failed reads name
 the resource and expose a localized retry. Missing images allow the remaining
 document to be read.
 
+After the workbench confirms the same document identity and revision, a
+notification naming only preview dependencies invalidates those paths.
+The same accepted draft and reader authority may reuse completed reads for
+other files while rebuilding the graph. Pending or failed reads are retried
+on the next pass. Retain only the current graph and active image selections.
+A static reference and multiple image keys can share a file. Releasing a
+key retires its pending delivery, even if that key is selected again.
+Changing the document, draft or reader authority, explicitly retrying, or
+checking without a path list starts with a fresh set of reads.
+
 An automatic disk check keeps an open project HTML preview mounted while
 re-reading the same resource. When only declarative resources change, update
 their values over the active document's message channel. These slots cover
