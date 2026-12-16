@@ -130,6 +130,7 @@ import {
   parseToolSchemaBudgetRatio,
   partitionPendingDelivery,
   predictiveCompactionDecision as predictiveCompactionDecisionImpl,
+  unfinishedToolStep,
   providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
   selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
   structuredOutputReservation,
@@ -1652,6 +1653,9 @@ export namespace SessionLoop {
           const runActiveTurn = async (): Promise<ActiveTurnOutcome> => {
             const toolLoop = SessionProcessor.createToolLoopState(sessionID)
             const surfaceCache = createTurnToolSurfaceCache()
+            const retiredInput = (user: Message.User) =>
+              completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user) ||
+              !!operatorInputStop(sessionID, user.id)
             let acceptedInputMessageIDs: readonly string[] | undefined
             let activeOwnerGeneration: string | undefined
             let activeRunRuntimeContractTurn = false
@@ -1665,6 +1669,17 @@ export namespace SessionLoop {
                 if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
                 const { messages: durableMessages, inputHistory } = await Message.compactedHistory(MessageStore.stream(sessionID))
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
+                // A new owner may be attached only to a later arrival. Restore the
+                // open step's batch before deciding which queued inputs are visible.
+                if (currentStep === 0 && !acceptedInputMessageIDs) {
+                  const step = unfinishedToolStep(inputHistory.findLast(row => !Message.isPendingInput(row)))
+                  if (step && inputHistory.some(Message.isPendingInput)) {
+                    const parent = durableMessages.findLast(row => row.info.id === step.parentID)?.info
+                    if (parent?.role === "user" && !retiredInput(parent)) {
+                      acceptedInputMessageIDs = Message.acceptedInputMessageIDs(step)
+                    }
+                  }
+                }
                 const { visible: msgs, deliver } = partitionPendingDelivery(durableMessages, attachedTargets, acceptedInputMessageIDs)
                 const promptOwner = state(directory)[sessionID]
                 if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
@@ -1945,11 +1960,7 @@ export namespace SessionLoop {
                 }
                 acceptedInputMessageIDs ??= continuationInputs(lastUser)
                 // Retain older completed inputs in history, outside this reply's acceptance set.
-                acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
-                  inputHistory, lastUser, deliver, (user) =>
-                    completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user) ||
-                    !!operatorInputStop(sessionID, user.id),
-                )
+                acceptedInputMessageIDs ??= currentUnacceptedInputBatch(inputHistory, lastUser, deliver, retiredInput)
 
                 return {
                   kind: "execute",

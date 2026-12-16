@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises"
 import { startControlledStreamingProvider, writeControlledProject } from "./fixture/controlled-streaming-provider"
 import { SessionPrompt } from "../src/session/prompt"
 import { SessionPromptState } from "../src/session/prompt/state"
-import { completedReplyToUserMessage } from "../src/session/completed-reply"
+import { completedReplyToUserMessage, operatorInputStop, recordOperatorInputStop } from "../src/session/completed-reply"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -257,7 +257,7 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
   }
 }, 120_000)
 
-test.each(["plain", "first batch", "before reply", "after tool", "later input"] as const)("a reopened multi-input turn keeps every receipt across a checkpoint (%s)", async mode => {
+test.each(["plain", "first batch", "before reply", "after tool", "later input", "queued", "compacted queue", "stopped"] as const)("a reopened multi-input turn keeps every receipt across a checkpoint (%s)", async mode => {
   await using project = await memoryDirectory()
   const directory = project.path
   const provider = startControlledStreamingProvider({ autoRelease: true })
@@ -278,7 +278,8 @@ test.each(["plain", "first batch", "before reply", "after tool", "later input"] 
       const ids = inputs.map(row => row.info.id)
       if (!done) ids.unshift(anchor.id)
       const source = ids.at(-1)!
-      if (mode === "after tool" && done) {
+      const queueAfterTool = mode === "queued" || mode === "compacted queue" || mode === "stopped"
+      if ((mode === "after tool" || queueAfterTool) && done) {
         const id = Identifier.ascending("message")
         const now = Date.now()
         await Session.persistMessage({
@@ -296,21 +297,39 @@ test.each(["plain", "first batch", "before reply", "after tool", "later input"] 
           }],
         })
       }
-      if (mode !== "plain") await checkpoint(history, sessionID, source, anchor.id)
+      if (mode !== "plain" && mode !== "queued") await checkpoint(history, sessionID, source, anchor.id)
+      const queued = queueAfterTool ? await history.user(sessionID, "Check the next invoice separately.") : undefined
+      if (queued) await Session.updateMessage({ ...queued, pendingDelivery: true })
       if (mode === "later input") ids.push((await history.user(sessionID, "Include March too.")).id)
-      return { sessionID, ids, source: ids.at(-1)!, anchor: anchor.id, done: done?.id }
+      if (mode === "stopped") {
+        Database.immediateTransaction(db => recordOperatorInputStop(db, sessionID, source, "previous-turn", {
+          actor: "user", source: "session.abort", surface: "api", targetSessionID: sessionID,
+          requestID: "stop-after-read", reason: "Stop after reading the statement.",
+        }))
+      }
+      const size = (await Session.messages({ sessionID })).length
+      return { sessionID, ids, queued: queued?.id, source: ids.at(-1)!, anchor: anchor.id, done: done?.id, size }
     } })
     await Instance.disposeAll()
     Database.close()
     const { sessionID, ids, source } = batch
     await Instance.provide({ directory, fn: async () => {
       try {
-        const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: source })
-        const info = Message.Assistant.parse(reply.info)
-        expect([info.parentID, info.finish, info.acceptedInputMessageIDs]).toEqual([source, "stop", ids])
+        const result = await SessionPrompt.loop({ sessionID, reply_to_message_id: batch.queued ?? source })
+        const replies = (await Session.messages({ sessionID })).slice(batch.size).map(row => Message.Assistant.parse(row.info))
+        const expected = mode === "stopped" ? [] : [ids]
+        if (batch.queued) expected.push([batch.queued])
+        expect(replies.map(row => [row.parentID, row.finish, row.acceptedInputMessageIDs]))
+          .toEqual(expected.map(inputs => [inputs.at(-1), "stop", inputs]))
+        expect(replies.at(-1)?.id).toBe(result.info.id)
         if (batch.done) expect((await completedReplyToUserMessage(sessionID, batch.anchor, false))?.info.id).toBe(batch.done)
-        for (const id of ids) expect((await completedReplyToUserMessage(sessionID, id, false))?.info.id).toBe(reply.info.id)
-        expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true])
+        for (const [index, inputs] of expected.entries()) {
+          for (const id of inputs) expect((await completedReplyToUserMessage(sessionID, id, false))?.info.id).toBe(replies[index]!.id)
+        }
+        if (mode === "stopped") {
+          expect(ids.map(id => operatorInputStop(sessionID, id)?.requestID)).toEqual(ids.map(() => "stop-after-read"))
+        }
+        expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual(expected.map(() => true))
       } finally {
         await SessionPromptState.release(sessionID, directory)
       }

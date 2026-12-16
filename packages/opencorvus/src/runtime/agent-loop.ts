@@ -157,6 +157,13 @@ export function failedAcceptedInputBatch(
   }
 }
 
+export function unfinishedToolStep(message: Message.WithParts | undefined) {
+  if (message?.info.role !== "assistant") return
+  const { info } = message
+  if (info.finish !== "tool-calls" || info.copySources || info.summary || info.error) return
+  if (!isSettledReplyToUserMessage(message, info.parentID)) return info
+}
+
 export function currentUnacceptedInputBatch(
   msgs: Message.WithParts[],
   lastUser: Message.User,
@@ -164,7 +171,7 @@ export function currentUnacceptedInputBatch(
   alreadySettled?: (input: Message.User) => boolean,
 ): readonly string[] {
   const newestAssistantIndex = msgs.findLastIndex(message => message.info.role === "assistant")
-  const previous = msgs[newestAssistantIndex]
+  const previous = unfinishedToolStep(msgs[newestAssistantIndex])
   const currentIDs = new Set(deliver.map(message => message.info.id))
   const ids = msgs
     .filter(
@@ -177,16 +184,8 @@ export function currentUnacceptedInputBatch(
     .map((message) => message.info.id)
   // A next-step correction continues the pending reply. Reconstruct its
   // entire input batch from the persisted tool step, including after re-entry.
-  if (
-    previous?.info.role === "assistant" &&
-    previous.info.copySources === undefined &&
-    previous.info.finish === "tool-calls" &&
-    !previous.info.summary &&
-    !previous.info.error &&
-    (ids.length === 0 ? previous.info.parentID === lastUser.id : lastUser.deliveryLane === "next_step") &&
-    !isSettledReplyToUserMessage(previous, previous.info.parentID)
-  ) {
-    return [...new Set([...Message.acceptedInputMessageIDs(previous.info), ...ids])]
+  if (previous && (ids.length === 0 ? previous.parentID === lastUser.id : lastUser.deliveryLane === "next_step")) {
+    return [...new Set([...Message.acceptedInputMessageIDs(previous), ...ids])]
   }
   return ids.length > 0 ? ids : [lastUser.id]
 }
