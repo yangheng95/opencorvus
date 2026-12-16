@@ -139,15 +139,16 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
         try {
           const scope = execution(options)
           const files: string[] = []
-          for await (const file of Ripgrep.filesForTask({ cwd, glob: [pattern], taskID: scope.taskID, signal: options.abortSignal })) {
-            if (file.includes("node_modules/") || file.includes(".git/")) continue
+          const matches = Ripgrep.filesForTask({ cwd, glob: [pattern, "!node_modules"], taskID: scope.taskID, signal: options.abortSignal })
+          for await (const file of matches) {
+            if (files.length === limit) {
+              files.push(`(limited to ${limit} results)`)
+              break
+            }
             files.push(path.relative(root, path.resolve(cwd, file)).replace(/\\/g, "/"))
-            if (files.length >= limit) break
           }
           options.abortSignal?.throwIfAborted()
-          if (files.length === 0) return "No files found matching the pattern."
-          const result = files.join("\n")
-          return files.length >= limit ? result + `\n(limited to ${limit} results)` : result
+          return files.join("\n") || "No files found matching the pattern."
         } catch (e) {
           options.abortSignal?.throwIfAborted()
           return `Error finding files: ${e instanceof Error ? e.message : String(e)}`

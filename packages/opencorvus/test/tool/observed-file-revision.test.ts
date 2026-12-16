@@ -17,6 +17,8 @@ import { Database } from "../../src/storage/db"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { prepareTaskProcessBinding, insertTaskProcessBinding } from "../../src/engine/task-execution-capsule-binding"
 import { createCodebaseToolFactory } from "../../src/engine/codebase-tools"
+import { createAgentContextToolFactory } from "../../src/agent/context-tools"
+import { createIntegrityAcceptanceToolFactory } from "../../src/integrity/acceptance-tools"
 import { Bus } from "../../src/bus"
 import { File } from "../../src/file"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -104,6 +106,31 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
   await fs.writeFile(path.join(project.path, ".opencorvus/opencorvus.jsonc"), '{"formatter":false}')
   await Instance.provide({ directory: project.path, fn: async () => fn(project.path, await context(project.path)) })
 }
+
+test("Task discovery excludes dependency directories and reports a real extra result beyond eighty", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const context = createAgentContextToolFactory(directory).materializeExact("glob")!
+    const review = createIntegrityAcceptanceToolFactory().materializeExact("glob")!
+    const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
+    const files = ["node_modules/imported.page", "src/node_modules/nested.page", "my_node_modules/local.page", "refs.git/own.page"]
+    for (const file of files) {
+      await fs.mkdir(path.dirname(path.join(directory, file)), { recursive: true })
+      await fs.writeFile(path.join(directory, file), "entry")
+    }
+    const listing = await context.execute!({ pattern: "*.page" }, { ...options, toolCallId: "context" })
+    const names = Array.from({ length: 80 }, (_, i) => `item-${String(i).padStart(2, "0")}.item`)
+    await Promise.all(names.map(name => fs.writeFile(path.join(directory, name), "entry")))
+    const exact = await review.execute!({ pattern: "*.item" }, { ...options, toolCallId: "exact" })
+    await fs.writeFile(path.join(directory, "item-80.item"), "last")
+    const extra = await review.execute!({ pattern: "*.item" }, { ...options, toolCallId: "extra" })
+    expect({ listing, rows: String(exact).split("\n").length, last: String(extra).split("\n").at(-1) }).toEqual({
+      listing: "my_node_modules/local.page\nrefs.git/own.page", rows: 80, last: "(limited to 80 results)",
+    })
+    expect(exact).toBe(names.join("\n"))
+    expect(extra).toBe(names.join("\n") + "\n(limited to 80 results)")
+  })
+}, 60_000)
 
 test("Task codebase glob respects a withdrawn invocation and a fresh call enumerates the project", async () => {
   await scope(async (directory, ctx) => {

@@ -947,3 +947,13 @@
 - LPZBlR 五次调用均真实存储并传给后继。单条返回前面有两个空格的文件，批量错指无空格文件；反复包含只报 No files found；末尾排除 .opencorvus/.r 后意外纳入 .opencorvus-worktrees 中的镜像。明确定位该镜像则返回正确路径。复查 FileIgnore 中监视列表与枚举重复的三项，统一来源并按完整目录段识别，补测 .opencorvus/.rules 同前缀普通目录。ProjectRuntimePaths 的源树管理另有历史目录集合，未将其扩展到检索。
 
 - 修复后六次原生工具结果和模型下一次请求逐字相同，数量顺序 1、1、2、2、2、1，两种写法返回同一个有前导空格的文件，负向规则和相近目录名保持当前项目范围，单独指定的镜像也可读取。批量、两种执行归属及已有内部目录回归 6 项 30 断言通过，生产净减 28 行。后端类型、文档、架构索引和范围差异通过。第 77 轮推送全部检查通过后遇并行远端更新，已重新拉取合并并确认上游 a184b8c63 含 29b70a939 及之前各轮。下一轮核对 Task 简表的目录排除和恰好 80 项时的截断提示。
+
+## 第七十九轮 Recall 与任务文件列表跨平台排除和上限（2026-12-16）
+
+- 继续修 OpenCorvus 本身。第 78 轮 867114a5e 已推送。复读 03-control、04-extensions、capability-search-runtime 的工具归属、前 65 至 70 和 77、78 轮、engine/codebase-tools、agent/context-tools、integrity/acceptance-tools、文件枚举、已观察文件版本、任务绑定测试。全仓查 createCodebaseToolFactory、createAgentContextToolFactory、createIntegrityAcceptanceToolFactory、filesForTask、limited to、node_modules 及文件名判断。上下文与验收工具按精确名称共用任务代码库只读工具。通用 glob 自有分页与范围；不改变其声明或路由。
+- 任务列表等到 80 个路径就停止并标注有限，恰好 80 项时误导模型；另在原生枚举之后用正斜杠子串排除依赖和 .git。Windows 路径分隔符可能导致错误收录，其他平台可能误删同后缀目录。代码库正文查找已在原生命令中排除 node_modules 和 .git，枚举器已统一排除 .git。将同一排除交给原生遍历，避免读出大量无需交付的文件，等再观察到 1 个匹配才显示限制。保留有界提前返回、退出结算、取消信号、真实任务作用域与相对路径。
+- 使用实际绑定和数据库 Session，通过上下文与验收的生产入口读取普通目录、依赖目录、普通同后缀目录并比较第 80 和 81 项。复查撤回、正文搜索和文件协议。无需新配置、接口、权限、持久化、调度或界面。
+
+- jmpWBn 在实际 Windows 任务中带回了 node_modules/imported.page 和 src/node_modules/nested.page。精确 80 项的结果有 81 行，已出现附加提示。通过现有排除规则在遍历中按实际目录名处理，读取下一个文件再增加提示并停止，保留最后的调用中止检查。
+
+- 修后真实任务上下文返回 my_node_modules/local.page、refs.git/own.page。验收工具提供第 80 项精确结尾，第 81 项存在时才返回同一列表和提示。原生代码库、取消与正文 4 项 22 断言，普通会话流式与任务的忽略及批量 2 项 13 断言，文件流 2 项 4 断言。共 8 项 39 断言，文档、架构索引、后端类型和范围差异通过。下一轮追查主机文本搜索把总体结果数传给每文件限制的差异。
