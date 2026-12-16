@@ -23,7 +23,7 @@ test("checkpoint excerpts compare the encoded gap with the omission notice and r
     const tail = "z".repeat(size * 0.3)
     const text = head + middle + tail
     const prompt = SessionCompaction.buildPrompt({
-      context: [], runtime: "", excerptChars: size,
+      context: "", runtime: "", excerptChars: size,
       dispatchAnchor: { id: "msg_root", text },
       coveredRequest: { userMessageID: "msg_latest", lastMessageID: undefined, lastFinish: undefined, excerpt: text },
     })

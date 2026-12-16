@@ -645,7 +645,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["plain", "files", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
+  test.each(["plain", "files", "hook evidence", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
     type WireMessage = { role: "user" | "assistant"; content: string }
     const requests: { messages: [{ role: "system"; content: string }, ...WireMessage[]]; stream: boolean }[] = []
     let segmentFinish = "stop"
@@ -699,6 +699,24 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
 
           await registerAuditPolicy()
           const session = await Session.create({ kind: "assistant", title: "Chunk fold compaction" })
+          const evidence = ["First audit note", "Retain the signed totals."]
+          let hookCalls = 0
+          if (mode === "hook evidence" || mode === "plain") {
+            if (mode === "hook evidence") {
+              evidence.splice(1, 0, ...Array.from({ length: 1_200 }, (_, i) => `第 ${i} 页已核对🙂`))
+            }
+            await (await Plugin.extensionHost()).register({
+              id: "test:fold-evidence",
+              kind: "js-plugin",
+              register(ctx) {
+                ctx.registerHook("experimental.session.compacting", (_event, _input, output) => {
+                  hookCalls++
+                  const { context } = output as { context: string[] }
+                  context.push(...evidence)
+                })
+              },
+            })
+          }
           const original = "先核对<来源>" + "逐条修正🙂".repeat(1300) + "再确认交付"
           const anchor = await persistUser(session.id, ["long anchor", "corrections", "full tail"].includes(mode) ? original : "Long session root task.")
           async function addHistory(parentID: string) {
@@ -777,6 +795,20 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           }
           expect(finalRequestSerialized).toContain("<compaction-projection>")
           expect(finalRequestSerialized).toContain("</compaction-projection>")
+          if (mode === "hook evidence" || mode === "plain") {
+            expect(hookCalls).toBe(1)
+            const prompt = requests.at(-1)!.messages.at(-1)!.content
+            const original = evidence.join("\n\n")
+            if (mode === "plain") expect(prompt).toEndWith(original)
+            else {
+              const excerpt = prompt.slice(prompt.indexOf(evidence[0]!))
+              expect(excerpt).toStartWith(evidence[0]!)
+              expect(excerpt).toEndWith(evidence.at(-1)!)
+              const [head, omitted, tail] = excerpt.split(/\n\[omitted (\d+) chars from compaction transcript\]\n/)
+              expect(head!.length + Number(omitted) + tail!.length).toBe(original.length)
+              expect([head, tail]).toEqual([original.slice(0, head!.length), original.slice(-tail!.length)])
+            }
+          }
           if (rules.length) {
             expect(finalRequestSerialized).toContain(rules[0]!)
             expect(finalRequestSerialized).toContain(rules.at(-1)!)

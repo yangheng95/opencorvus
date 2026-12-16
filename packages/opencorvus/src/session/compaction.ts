@@ -1158,7 +1158,7 @@ export namespace SessionCompaction {
     "For each manual upload, copy the exact read/write locator from that user message's attached file index in upload order. Even identical files have distinct occurrences. Historical tool arguments, replies and prior summaries can reference a different session's originals."
 
   export function buildPrompt(input: {
-    context: string[]
+    context: string
     hasUploads?: boolean
     runtime: string
     retainedBoundary?: ReturnType<typeof retainedBoundary>
@@ -1191,7 +1191,7 @@ export namespace SessionCompaction {
         `<covered-request>${coveredJSON(covered)}</covered-request>`,
       ].join("\n"),
       renderRetainedBoundary(input.retainedBoundary),
-      ...input.context,
+      compactTranscriptField(input.context, limit),
     ]
       .filter((item): item is string => typeof item === "string" && item.length > 0)
       .join("\n\n")
@@ -1445,7 +1445,8 @@ export namespace SessionCompaction {
       focus: input.focus ?? compactionPart?.focus,
     })
     const checkpoint = {
-      context: compacting.context,
+      // Budget the entire contribution together, including many short hook results.
+      context: compacting.context.filter(item => typeof item === "string" && item.length > 0).join("\n\n"),
       hasUploads: selected.head.some(({ info, parts }) =>
         info.role === "user" && parts.some(part => attachmentIndexText(part) !== undefined)),
       runtime: runtime(),
