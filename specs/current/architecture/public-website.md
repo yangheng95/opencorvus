@@ -47,12 +47,6 @@ This document is the current authority for the `opencorvus.com` runtime, Expert 
 
 ## Product entry points
 
-### Read-only run replays
-
-The public workbench lists only reviewed snapshots from `packages/web/src/content/replays/<slug>.json`. Each file produces localized static pages at `/replays/<slug>/` and `/zh-cn/replays/<slug>/`. Without records the catalog emits no pages or links. It is independent of the preset interactive scenarios. The site receives no local database, raw rollout, live session connection, or command endpoint.
-
-The offline `script/prepare-run-replay.ts` command uses the client's session event parser and timeline projection. It writes a local review file under `.scratch/run-replays/`. A replay is a single ordered session with relative times and structured event metrics. Explicitly selected tool identifiers and verbatim text excerpts are optional. Event payloads, attachment bytes, hidden reasoning, raw labels, paths and message identifiers are not copied as fields. Excerpts and human-authored titles can still contain sensitive information. Review them separately before selecting a file for publication. Ordinary signed website deployment publishes only the reviewed site content. This format is for playback only and cannot resume an execution.
-
 - Root `CHANGELOG.md` is the sole authored release-history source. Each dated version contains explicit zh-CN and en-US bodies, both required by the shared util parser alongside normalized compact/numbered beta identities. GitHub publication includes both language sections; `/changelog/` and `/zh-cn/changelog/` select the corresponding body, summary, language and calendar date. Deleted Release history stays source-linked. Changelog edits trigger the signed website workflow; no separate website history database or copied Markdown authority exists.
 
 - Public and documentation pages use one `LocaleBoot` and one `opencorvus.public-locale` preference. Explicit page URLs establish the language; only the root homepage applies the saved/browser preference before first paint. The existing Starlight language selector opens the same document in the chosen language, whose head records that choice before a return to the homepage. Language selection has no separate documentation preference or theme policy.
