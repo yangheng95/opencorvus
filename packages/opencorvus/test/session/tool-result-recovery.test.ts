@@ -11,6 +11,7 @@ import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionLoop } from "../../src/session/loop"
+import { SessionPromptState } from "../../src/session/prompt/state"
 import { completedToolExecutionResult } from "../../src/session/tool-outcome-facts"
 import { recoverCompletedToolResult } from "../../src/session/tool-result-recovery"
 import { Database, sql } from "../../src/storage/db"
@@ -43,6 +44,11 @@ async function expectComplete(value: Awaited<ReturnType<typeof completedReadResu
   return message
 }
 
+function readOutput(value: Awaited<ReturnType<typeof completedReadResult>>) {
+  const { title, output, metadata, sources } = value.result
+  return { title, output, metadata, sources }
+}
+
 test("source insert failure keeps the result retryable with its successful receipt", async () => {
   await readScope(async (value) => {
     Database.use((db) => db.run(sql.raw(`CREATE TEMP TRIGGER result_source_cut BEFORE INSERT ON part
@@ -50,16 +56,74 @@ test("source insert failure keeps the result retryable with its successful recei
       BEGIN SELECT RAISE(ABORT, 'SOURCE_RESULT_COMMIT_CUT'); END`)))
     try {
       await expect(value.processor.completeRecoveredToolPart({
-        toolCallID: value.callID, toolInput: value.args, output: value.result,
+        toolCallID: value.callID, toolInput: value.args, output: readOutput(value),
       })).rejects.toThrow("SOURCE_RESULT_COMMIT_CUT")
     } finally { Database.use((db) => db.run(sql.raw("DROP TRIGGER result_source_cut"))) }
     const interrupted = await MessageStore.parts(value.assistant.id)
     expect(interrupted.find((part) => part.id === value.part.id)).toMatchObject({ state: { status: "running" } })
     expect(Database.use((db) => completedToolExecutionResult(db, value.part))?.value).toEqual(value.result)
-    await value.processor.completeRecoveredToolPart({ toolCallID: value.callID, toolInput: value.args, output: value.result })
+    await value.processor.completeRecoveredToolPart({ toolCallID: value.callID, toolInput: value.args, output: readOutput(value) })
     await expectComplete(value)
   })
 })
+
+async function shutDownInput(session: Session.Info, inputMessageID: string) {
+  const { terminateCurrentProcessOwnedExecution } = await import("@/engine/writer")
+  const { id, directory } = session
+  const owner = SessionPromptState.start(id, directory)
+  if (!owner) throw new Error("Expected the current local prompt owner")
+  SessionPromptState.beginExecutionOccurrence(id, inputMessageID, owner)
+  let finish: ReturnType<typeof SessionPromptState.finish> | undefined
+  const complete = () => finish ??= SessionPromptState.finish(id, owner, directory)
+  owner.addEventListener("abort", () => void complete(), { once: true })
+  const shutdown = await terminateCurrentProcessOwnedExecution({ reason: "Close the approved read owner" })
+  try {
+    await complete()
+    expect(shutdown).toMatchObject({ sessions: 1, toolParts: 1 })
+  } finally {
+    shutdown.releaseHandoff()
+  }
+}
+
+test("process shutdown settles an approved read from its successful receipt before reopen", async () => {
+  await readScope(async (value) => {
+    await shutDownInput(value.session, value.assistant.parentID)
+    const settled = await expectComplete(value)
+    Database.close()
+    expect(await expectComplete(value)).toEqual(settled)
+  })
+}, 60_000)
+
+test("process shutdown interrupts the owned input while an earlier read retains its own recovery", async () => {
+  await readScope(async (value) => {
+    const sessionID = value.session.id
+    const { agent, providerID, modelID } = value.assistant
+    const user = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent,
+      time: { created: Date.now() }, model: { providerID, modelID },
+    })
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: user.id, type: "text", text: "Read the next line.",
+    })
+    const current = await Session.updateMessage({
+      ...value.assistant, id: Identifier.ascending("message"), orderKey: undefined, parentID: user.id,
+      acceptedInputMessageIDs: [user.id], time: { created: Date.now() },
+    })
+    const part = await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: current.id,
+      type: "tool", tool: "read", callID: "next-line",
+      state: { status: "running", input: { ...value.args, offset: 2 }, time: { start: Date.now() } },
+    })
+    await shutDownInput(value.session, user.id)
+    expect(MessageStore.toolPartByCall({ sessionID, messageID: current.id, callID: "next-line" })).toMatchObject({
+      id: part.id, state: { status: "error", failure: { kind: "process-execution-interrupted" } },
+    })
+    expect(MessageStore.openToolParts({ sessionID, messageID: value.assistant.id }).map((tool) => tool.id))
+      .toEqual([value.part.id])
+    await recoverCompletedToolResult(value.part)
+    await expectComplete(value)
+  })
+}, 60_000)
 
 test("interruption recovery preserves the successful output and source", async () => {
   await readScope(async (value) => {
@@ -154,7 +218,7 @@ test("forked Source bindings point to the copied Tool request", async () => {
 test("display ownership errors preserve the accepted request and successful receipt", async () => {
   await readScope(async (value) => {
     await expect(value.processor.completeRecoveredToolPart({
-      toolCallID: value.callID, toolInput: value.args, output: { ...value.result, display: [{
+      toolCallID: value.callID, toolInput: value.args, output: { ...readOutput(value), display: [{
         id: Identifier.ascending("part"), type: "interactive-artifact", artifactID: "ownership-contract",
         sessionID: value.session.id, messageID: Identifier.ascending("message"),
       }] },

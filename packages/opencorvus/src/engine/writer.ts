@@ -1,5 +1,6 @@
 /** Exact Session termination writers. */
 import { MessageStore } from "@/session/message-store"
+import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
 import { Message, Session } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Instance } from "@/project/instance"
@@ -25,35 +26,29 @@ export type TerminateOwnedExecutionResult = {
   releaseHandoff(): void
 }
 
-async function abortOpenToolParts(sessionID: string, reason: string): Promise<number> {
-  const messages = await Session.messages({ sessionID })
-  let updated = 0
-  for (const message of messages) {
-    const parts = await MessageStore.parts(message.info.id)
-    for (const part of parts) {
-      if (part.type !== "tool") continue
-      if (part.state.status === "completed" || part.state.status === "error") continue
-      await Session.updatePart({
-        ...part,
-        state: {
-          status: "error",
-          input: part.state.input,
-          failure: executionInterruptionFailure({
-            error: new Error(reason),
-            originSite: "engine.writer.abort-open-tool-parts",
-            sessionID,
-            messageID: message.info.id,
-            toolPartID: part.id,
-            toolCallID: part.callID,
-            toolName: part.tool,
-          }),
-          time: Message.completedToolTime(part.state.time.start),
-        },
-      })
-      updated += 1
-    }
+async function settleOpenToolParts(sessionID: string, inputMessageID: string, reason: string) {
+  const parts = MessageStore.openToolParts({ sessionID, inputMessageID })
+  for (const part of parts) {
+    if (await recoverCompletedToolResult(part)) continue
+    await Session.updatePart({
+      ...part,
+      state: {
+        status: "error",
+        input: part.state.input,
+        failure: executionInterruptionFailure({
+          error: new Error(reason),
+          originSite: "engine.writer.abort-open-tool-parts",
+          sessionID,
+          messageID: part.messageID,
+          toolPartID: part.id,
+          toolCallID: part.callID,
+          toolName: part.tool,
+        }),
+        time: Message.completedToolTime(part.state.time.start),
+      },
+    })
   }
-  return updated
+  return parts.length
 }
 
 /**
@@ -179,9 +174,9 @@ export async function terminateCurrentProcessOwnedExecution(input: {
       owners.map((owner) =>
         Instance.provideProjectIdentity({
           directory: owner.session.directory,
-          fn: async () => {
+          fn: () => {
             const taskID = taskIDForSession(owner.session.id)
-            const didCancel = cancelSessionPromptInScope({
+            return cancelSessionPromptInScope({
               session: owner.session,
               handle: "SessionPrompt.terminate",
               origin: createExecutionCancellationOrigin({
@@ -195,8 +190,6 @@ export async function terminateCurrentProcessOwnedExecution(input: {
               }),
               settleBeforeReuse: true,
             })
-            const settledToolParts = await abortOpenToolParts(owner.sessionID, input.reason)
-            return { didCancel, settledToolParts }
           },
         }),
       ),
@@ -207,8 +200,7 @@ export async function terminateCurrentProcessOwnedExecution(input: {
         failures.push(result.reason)
         continue
       }
-      toolParts += result.value.settledToolParts
-      if (result.value.didCancel) cancelled.push(owners[index]!.session)
+      if (result.value) cancelled.push(owners[index]!.session)
     }
 
     const finishResults = await Promise.allSettled(
@@ -219,6 +211,10 @@ export async function terminateCurrentProcessOwnedExecution(input: {
             awaitSessionPromptFinishedInScope({
               session,
               handle: "SessionPrompt.terminate",
+              async settleOpenTools(inputMessageID) {
+                const settled = await settleOpenToolParts(session.id, inputMessageID, input.reason)
+                toolParts += settled
+              },
             }),
         }),
       ),

@@ -120,13 +120,16 @@ test("a real shell retains its exit and one terminal time across a wall clock ro
   } })
 }, 60_000)
 
-test("a real running user command publishes its exact occurrence and retains its operator-stop disposition", async () => {
+test.each(["operator", "shutdown"] as const)("a real running user command retains its %s stop disposition", async (mode) => {
   await using project = await memoryProject()
   await fs.writeFile(path.join(project.path, "owned-command.cjs"),
     "require('fs').writeFileSync('started.txt', 'ready'); console.log('COMMAND_READY'); setInterval(() => {}, 1000)\n")
   await Instance.provide({ directory: project.path, fn: async () => {
     ensureTaskMessageProtocolBridge()
     const session = await Session.create({ kind: "assistant", title: "Running shell lifecycle" })
+    const cancellation = mode === "operator"
+      ? { actor: "user", source: "session.abort", requestID: "stop-owned-command" }
+      : { actor: "runtime", source: "process.shutdown", requestID: expect.any(String) }
     const messageID = Identifier.ascending("message")
     const execution = SessionShell.shell({ sessionID: session.id, messageID, agent: "chat", model,
       command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} owned-command.cjs`,
@@ -140,23 +143,33 @@ test("a real running user command publishes its exact occurrence and retains its
       expect(await occurrenceView(session.id, messageID)).toMatchObject({ inputMessageID: messageID, status: "running" })
       expect(lifecycle(session.id, messageID)).toEqual({ type: "streaming" })
     } finally {
-      await SessionPrompt.cancel(session.id, project.path, {
-        actor: "user", source: "session.abort", surface: "session.shell", requestID: "stop-owned-command",
-        reason: "Operator stopped the original command", targetSessionID: session.id,
-      })
-      await execution
+      if (mode === "operator") {
+        await SessionPrompt.cancel(session.id, project.path, {
+          actor: "user", source: "session.abort", surface: "session.shell", requestID: "stop-owned-command",
+          reason: "Operator stopped the original command", targetSessionID: session.id,
+        })
+        await execution
+      } else {
+        const { terminateCurrentProcessOwnedExecution } = await import("@/engine/writer")
+        const [shutdown] = await Promise.allSettled([
+          terminateCurrentProcessOwnedExecution({ reason: "Close a running user command" }),
+          execution,
+        ])
+        if (shutdown.status === "rejected") throw shutdown.reason
+        shutdown.value.releaseHandoff()
+      }
     }
     expect(await occurrenceView(session.id, messageID)).toMatchObject({ inputMessageID: messageID, status: "skipped" })
     expect(lifecycle(session.id, messageID)).toMatchObject({ type: "terminal", reason: "aborted" })
     const stopped = await execution
     expect(stopped.info).toMatchObject({
       role: "assistant", finish: "error", error: { name: "MessageAbortedError", data: {
-        cancellation: { actor: "user", source: "session.abort", requestID: "stop-owned-command" },
+        cancellation,
       } },
     })
     expect(stopped.parts[0]).toMatchObject({ type: "tool", state: {
       status: "error", failure: { kind: "MessageAbortedError", name: "MessageAbortedError", data: {
-        canonical_error_metadata: { cancellation: { actor: "user", source: "session.abort", requestID: "stop-owned-command" } },
+        canonical_error_metadata: { cancellation },
       } }, metadata: { output: expect.stringContaining("COMMAND_READY"), exit: expect.any(Number) },
     } })
     const next = await SessionShell.shell({ sessionID: session.id, agent: "chat", model, command: "exit 0" })

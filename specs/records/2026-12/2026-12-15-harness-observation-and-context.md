@@ -1155,3 +1155,17 @@
 
 - 最终原表 streaming → terminal 时间倒序、持久助手与命令、按输入与整会话查询、会话树、任务执行投影和重连均正确。组合 O97OLr 并行期限用例 09:48:44 开始目录装配、09:49:06 才进入处理器，超过 30 秒并在清理时读空。原限额单跑 28.77 秒，两个执行者持有原期限，各自文件和完成输出均通过。15 文件类型、文档、路由、索引与范围差异通过。第 95 轮已上游。并行 7cc0150fe 独立提交后确认仅有本轮时间差异。
 - 去重后共 24 项。bun run test 指定 session-shell-lifecycle 的正常、取消、并行、回拨、导入五项，server/session-event-connection-snapshot 的跨聚合重连一项、task-event-projection-contract 三项，session/tool-result-recovery 三项、capability/reveal-owner 两项，settled-terminal-publication 三项、session/prompt-cancellation-occurrence 两项、continuous-goal 两项、session/processor-producer-boundary 三项。未做产品界面操作。下一轮验证进程关闭时已成功而尚未结算的工具。
+
+## 第九十八轮 Recall 与关闭时工具成功回执的归属（2026-12-16）
+
+- 续前轮 fae66d891 的任务 writer 复审。复读 02-data、03-control、task-control-plane、12 月 12 日长会话恢复及前述第 83、94 轮，查全仓 terminateCurrentProcessOwnedExecution、abortOpenToolParts、cancelSessionPromptInScope、awaitSessionPromptFinishedInScope、recoverCompletedToolResult、completedToolExecutionResult、openToolParts、messageToolRequests、Session.messages、MessageStore.parts、process.shutdown、真实 permission-message-recovery 与 completed-read-result。服务器关闭先按本进程持有的提示控制器查会话，再保存任务根交接、发送取消、等待。取消后直接遍历全部消息并逐条重读部件，给所有未闭合调用写入中断。一般失败及重启会先恢复已落库的成功回执。若工具真实读取已获批并成功，结果部件或来源尚未提交，关闭可能永久记为失败。一次关闭的读取成本还随全部历史增长。
+- 横查任务、使命、原生会话和子执行。多项目按物理会话归属，已结束输入与仍在运行轮次独立；不因一个调用关闭而为另一个项目或新输入生成结果。正常、提前结束和重启路径保留精确工具身份、权限执行回执、来源和未结请求，串并行先送出取消再等待。先在真实单次获批外部文件读取与当前持有者的生产关停入口核对数据库、执行次数、来源、未完请求和再次打开。复用原有回执恢复和按会话或精确消息筛选未结请求的批量投影，删除完整历史读取及逐消息重查，保留真实未完成的中断原因和交接回收。若退出时已经有物理执行者在收尾，再按证据核验时序。无架构迁移、界面、凭据或客户端协议变更。
+
+- dQ8dd7 确认实体 read 已返回首行和源定位，关闭后同一请求的数据库结果却是 process-execution-interrupted。进一步查独立命令：进程关闭在发送取消后、等待物理拥有者清理前就写入未结调用，可能与命令本身的终止事务竞争。用相同公开命令生命周期回归增加生产进程关闭路径。以原取消来源、原始输出、工具和助手、协议终态、下次命令为验收，保留发布前对所有控制器先发取消的两阶段顺序。
+
+- t9myid、JdQeWU 两次关停都出现原始 process.shutdown 取消后命令的真实终止与 immutable_tool_outcome 冲突。横查 completeCancelledPrompt、awaitSessionPromptFinishedInScope、joinCancellationSettlement、terminatePromptResources 及归档、使命关闭、子树与独立命令。现有 receipt.finished 确认物理完成，随后发布取消并解除复用阻挡。把关闭方的未结工具收尾放到这两步之间，按回执的精确输入 parentID 选择；无输入不猜测历史。其他现有取消调用不负责进程关停的剩余请求。SQL（结构化查询语言）只投影对应输入下仍缺结果的部件，保留单消息调用和同一输入内多条助手消息的顺序。
+
+- 修后原命令分别保留操作员与进程关闭取消来源、输出和退出，原审批读取经数据库重开仍只有一次执行。追加同会话不同输入回归，只有后一个仍未执行的请求写入明确中断，先前读取保持等待自身恢复，随后恢复原输出及来源。类型核查发现原工具恢复测试直接将原始工具文件传给要求已绑定文件的处理器，按真实 toolResultFileParts 补齐所属请求信息，保留展示与来源事务。
+
+- 复查工具文件类型后修正前述测试方案。toolResultFileParts 接受已物化的附件库引用，原始文件类型不能直接套用。两项纯文本读取只传真实标题、正文、元数据和来源；生产文件绑定不变。来源写入失败重试、显示绑定错误原样重跑通过。最终 7 文件类型、文档、架构索引、控制租约与差异通过。
+- 去重后 15 项 84 断言。bun run test 指定 session/tool-result-recovery 的当前与先前输入、来源、分支和并发 8 项、session-shell-lifecycle 两种停止 2 项、session/prompt-cancellation-occurrence 跨项目与待处理输入 2 项、session/processor-producer-boundary 终态批量选择 1 项、session/permission-message-recovery 同消息续行 2 项。第 96 轮并发推送拒绝后重新拉取合并，确认 19b99a987 已包含 53acfb943。下一轮查关闭时逐项读取会话及隐藏读取失败的问题。

@@ -47,8 +47,12 @@ function completeCancelledPrompt(input: {
   receipt: SessionPromptState.CancellationReceipt
   projectDeletionAdmission?: ProjectDeletionAdmissionSource
   publishTerminalStatus?: boolean
+  settleOpenTools?: (inputMessageID: string) => Promise<void>
 }): Promise<void> {
   const completion = input.receipt.finished.then(async () => {
+    if (input.settleOpenTools && input.receipt.inputMessageID) {
+      await input.settleOpenTools(input.receipt.inputMessageID)
+    }
     if (input.publishTerminalStatus !== false) await publishCancelledInputOccurrence(input)
     SessionPromptState.clearCancellationReceipt(input.session.id, input.receipt.owner)
   })
@@ -108,6 +112,8 @@ export async function awaitSessionPromptFinishedInScope(input: {
   inactivityTimeoutMs?: number
   signal?: AbortSignal
   projectDeletionAdmission?: ProjectDeletionAdmissionSource
+  /** Run after the physical owner has finished and before the cancellation receipt releases reuse. */
+  settleOpenTools?: (inputMessageID: string) => Promise<void>
   /** Retention controls preserve historical lifecycle facts instead of making status publication a veto. */
   publishTerminalStatus?: boolean
 }): Promise<boolean> {

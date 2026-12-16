@@ -736,12 +736,16 @@ export namespace MessageStore {
     })
   }
 
-  function messageToolRequests(db: Database.TxOrDb, input: { sessionID: string; messageID: string }) {
+  type ToolRequestScope = { sessionID: string } & ({ messageID: string } | { inputMessageID: string })
+
+  function messageToolRequests(db: Database.TxOrDb, input: ToolRequestScope) {
     return db.select({ request: ToolPartRequestTable }).from(ToolPartRequestTable)
       .innerJoin(MessageTable, and(
         eq(MessageTable.id, ToolPartRequestTable.message_id),
         eq(MessageTable.session_id, input.sessionID),
-        eq(ToolPartRequestTable.message_id, input.messageID),
+        "messageID" in input
+          ? eq(ToolPartRequestTable.message_id, input.messageID)
+          : sql`json_extract(${MessageTable.data}, '$.parentID') = ${input.inputMessageID}`,
       ))
   }
 
@@ -755,14 +759,15 @@ export namespace MessageStore {
   }
 
   /** Pending drafts are transient. Only durable requests without outcomes need settlement. */
-  export function openToolParts(input: { sessionID: string; messageID: string }): Message.ToolPart[] {
+  export function openToolParts(input: ToolRequestScope): Message.ToolPart[] {
     return Database.transaction((db) => {
       const requests = messageToolRequests(db, input)
         .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
         .where(isNull(ToolPartOutcomeTable.id))
-        .orderBy(ToolPartRequestTable.time_created, ToolPartRequestTable.id)
+        .orderBy(MessageTable.time_created, MessageTable.id, ToolPartRequestTable.time_created, ToolPartRequestTable.id)
         .all().map(row => row.request)
-      const { parts: projected } = projectToolPartsInTransaction(db, requests, new Map([[input.messageID, input.sessionID]]))
+      const owners = new Map(requests.map((request) => [request.message_id, input.sessionID]))
+      const { parts: projected } = projectToolPartsInTransaction(db, requests, owners)
       return requests.map(row => orderedToolPart(row, projected.get(row.id)))
     })
   }
