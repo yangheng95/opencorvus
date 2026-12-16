@@ -330,46 +330,19 @@ const ExportResult = z.object({
   fileCount: z.number().int().nonnegative(),
 })
 
-async function rootSession(sessionID: string): Promise<Session.Info> {
-  let current = await Session.get(sessionID)
-  for (let hops = 0; current.parentID; hops++) {
-    if (hops >= 64) throw new Error(`Session parent chain for ${sessionID} exceeds 64 hops`)
-    current = await Session.get(current.parentID)
-  }
-  return current
-}
-
 async function resolvedCatalog(query: z.output<typeof CatalogQuery>) {
-  if (!query.sessionID) {
-    const config = await Config.get()
-    return await PromptProfileResolver.catalog({
-      config,
-      projectActive: PromptProfile.activeID(config),
-      sessionOverride: null,
-      scope: { kind: "project", directory: Instance.project.worktree },
-    })
-  }
-
-  await assertActiveProjectSession(query.sessionID)
-  const [projectConfig, effectiveConfig, projectDirectory, owner] = await Promise.all([
-    EffectiveConfig.base({ sessionID: query.sessionID }),
-    EffectiveConfig.effective({ sessionID: query.sessionID }),
-    EffectiveConfig.capabilityProjectDirectory({ sessionID: query.sessionID }),
-    rootSession(query.sessionID),
-  ])
-  return await PromptProfileResolver.catalog({
+  if (query.sessionID) await assertActiveProjectSession(query.sessionID)
+  const { projectConfig, effectiveConfig, projectDirectory, sessionOverlay, owner } =
+    await EffectiveConfig.catalog(query.sessionID)
+  return PromptProfileResolver.catalog({
     config: effectiveConfig,
     projectActive: PromptProfile.activeID(projectConfig),
-    sessionOverride: sessionPromptProfileOverride(owner),
-    scope: { kind: "session", directory: projectDirectory, sessionID: owner.id },
-    packageRevision: taskPackageRevisionForSession(owner.id),
+    sessionOverride: sessionOverlay?.prompt_profile?.active ?? null,
+    scope: owner
+      ? { kind: "session", directory: projectDirectory, sessionID: owner.id }
+      : { kind: "project", directory: projectDirectory },
+    packageRevision: owner ? taskPackageRevisionForSession(owner.id) : undefined,
   })
-}
-
-function sessionPromptProfileOverride(session: Session.Info): string | null {
-  const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
-  const active = overlay.prompt_profile?.active
-  return typeof active === "string" ? active : null
 }
 
 async function packageRoute<T>(run: () => Promise<T>): Promise<T> {
@@ -461,7 +434,7 @@ async function replacePackageReferences(input: {
           replaced.projects++
         }
         for (const session of Session.list({ roots: true, limit: 10_000 })) {
-          if (sessionPromptProfileOverride(session) === input.id) {
+          if (Config.parseStoredOverlay(session.metadata?.configOverlay).prompt_profile?.active === input.id) {
             if (taskRootOwnsPackageRevisionBinding({ projectID: Instance.project.id, sessionID: session.id })) continue
             await Session.mergeConfigOverlayInProject({
               sessionID: session.id,

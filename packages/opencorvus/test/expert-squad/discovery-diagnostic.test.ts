@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
@@ -65,10 +65,11 @@ for (const scope of ["project", "global"] as const) {
         message: original.slice(0, 4096 - ending.length) + ending,
       })
       expect(ExpertSquadRegistry.DiscoveryIssue.parse(issue).message.length).toBe(4096)
+      const selection = { projectDirectory: project.path, config: await Config.snapshotForProject(project.path) }
       await expect(
-        PromptProfileResolver.assertKnownProfileID({ projectDirectory: project.path, profileID: "oversized" }),
+        PromptProfileResolver.assertKnownProfileID({ ...selection, profileID: "oversized" }),
       ).rejects.toThrow(issue.message)
-      await PromptProfileResolver.assertKnownProfileID({ projectDirectory: project.path, profileID: "base" })
+      await PromptProfileResolver.assertKnownProfileID({ ...selection, profileID: "base" })
       const catalog = await PromptProfileResolver.searchCatalog({ projectDirectory: project.path, limit: 20 })
       expect(catalog.entries.find((entry) => entry.id === "base")).toMatchObject({ id: "base", built_in: true })
     } finally {
@@ -183,14 +184,16 @@ test("serves catalog inspection and skill assignment while a required project MC
     ),
   )
   await ExpertSquadRegistry.invalidateAvailable()
-  const session = await Instance.provide({
+  const { session, child } = await Instance.provide({
     directory: project.path,
     async fn() {
       await Config.updateProjectPatch({
         prompt_profile: { active: "mcp-dependent" },
         mcp: { sample_ext: { enabled: false } },
       })
-      return Session.create({ kind: "assistant", title: "Disabled MCP settings" })
+      const session = await Session.create({ kind: "assistant", title: "Disabled MCP settings" })
+      const child = await Session.create({ kind: "assistant", parentID: session.id, title: "Child tools" })
+      return { session, child }
     },
   })
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch, idleTimeout: 0 })
@@ -198,8 +201,18 @@ test("serves catalog inspection and skill assignment while a required project MC
   const headers = { "x-opencorvus-directory": project.path, "Content-Type": "application/json" }
   const agentID = "mcp-worker"
   const skillRef = "default/skill/grill-me"
+  const traversals: { route: string; reads: string[]; parents: string[] }[] = []
+  async function inspect(route: string) {
+    using reads = spyOn(Session, "get")
+    using parents = spyOn(Session, "getInProject")
+    const response = await fetch(`${origin}/${route}?sessionID=${child.id}`, { headers })
+    traversals.push({
+      route, reads: reads.mock.calls.map(([id]) => id), parents: parents.mock.calls.map(([input]) => input.sessionID),
+    })
+    return response
+  }
   try {
-    const catalog = await fetch(`${origin}/expert-squad/catalog?sessionID=${session.id}`, { headers })
+    const catalog = await inspect("expert-squad/catalog")
     expect(catalog.status).toBe(200)
     expect(await catalog.json()).toMatchObject({
       active: { effective: "mcp-dependent" },
@@ -220,7 +233,7 @@ test("serves catalog inspection and skill assignment while a required project MC
     expect(mount.status).toBe(200)
     expect(await mount.json()).toMatchObject({ scope: "project", disabled_default_mcp_servers: ["sample_ext"] })
 
-    const persisted = await fetch(`${origin}/skill/mounts?sessionID=${session.id}`, { headers })
+    const persisted = await inspect("skill/mounts")
     expect(persisted.status).toBe(200)
     expect(await persisted.json()).toMatchObject({
       scope: "session",
@@ -233,6 +246,10 @@ test("serves catalog inspection and skill assignment while a required project MC
       })]),
     })
 
+    expect(traversals).toEqual(["expert-squad/catalog", "skill/mounts"].map(route => ({
+      // Admission validates the full lineage. Configuration resolves the same parent once.
+      route, reads: [child.id], parents: [child.id, session.id, session.id],
+    })))
     await Instance.provide({
       directory: project.path,
       async fn() {

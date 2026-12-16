@@ -449,17 +449,9 @@ export namespace SkillMount {
   }): Promise<Matrix> {
     if (input?.refresh) await SkillManager.refreshDiscoveryState()
     const scope = input?.sessionID ? "session" : "project"
-    const [effectiveConfig, projectConfig, projectDirectory, sessionOverlay] = await SkillReadDiagnostics.phase(
+    const { effectiveConfig, projectConfig, projectDirectory, sessionOverlay } = await SkillReadDiagnostics.phase(
       "matrix.config",
-      () =>
-        input?.sessionID
-          ? Promise.all([
-              EffectiveConfig.effective({ sessionID: input.sessionID }),
-              EffectiveConfig.base({ sessionID: input.sessionID }),
-              EffectiveConfig.capabilityProjectDirectory({ sessionID: input.sessionID }),
-              EffectiveConfig.overlay({ sessionID: input.sessionID }),
-            ])
-          : Config.get().then((config) => [config, config, Instance.project.worktree, undefined] as const),
+      () => EffectiveConfig.catalog(input?.sessionID),
     )
     const packageRevision = input?.sessionID ? taskPackageRevisionForSession(input.sessionID) : undefined
     const activeExpertSquadID = packageRevision?.id ?? PromptProfile.activeID(effectiveConfig)

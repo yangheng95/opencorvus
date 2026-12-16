@@ -16,7 +16,7 @@ export namespace EffectiveConfig {
 
   export async function base(opts?: Scope): Promise<Config.Info> {
     const { root, local } = await source(opts)
-    return projectBase(root, local)
+    return (await projectBase(root, local)).projectConfig
   }
 
   /** Bind one selection to one owner. An overlay-only lookup can skip loading its project. */
@@ -26,20 +26,35 @@ export namespace EffectiveConfig {
       throw new Error(`Configuration owner does not match expected project ${opts.expectedProjectID}`)
     }
     const overlay = parseOverlay(root?.metadata?.configOverlay)
-    const base = lazy(() => projectBase(root, local))
-    return { overlay, base, effective: async () => Config.mergeOverlay(await base(), overlay ?? {}) }
+    const project = lazy(() => projectBase(root, local))
+    const base = async () => (await project()).projectConfig
+    return { root, project, overlay, base, effective: async () => Config.mergeOverlay(await base(), overlay ?? {}) }
   }
 
   export async function effective(opts?: Scope & { expectedProjectID?: string }): Promise<Config.Info> {
     return (await layers(opts)).effective()
   }
 
-  async function projectBase(root: Session.Info | undefined, local: boolean): Promise<Config.Info> {
-    if (local || !root) return Config.get()
-    return Instance.provideProjectIdentity({
-      directory: await projectDirectory(root),
-      fn: () => Config.get(),
-    })
+  async function projectBase(root: Session.Info | undefined, local: boolean) {
+    if (local || !root) return { projectConfig: await Config.get(), projectDirectory: Instance.project.worktree }
+    const directory = await projectDirectory(root)
+    const projectConfig = await Instance.provideProjectIdentity({ directory, fn: () => Config.get() })
+    return { projectConfig, projectDirectory: directory }
+  }
+
+  /** Catalogs display the baseline and its session override together. */
+  export async function catalog(sessionID?: string) {
+    if (!sessionID) {
+      const current = await projectBase(undefined, true)
+      return { ...current, effectiveConfig: current.projectConfig, sessionOverlay: undefined, owner: undefined }
+    }
+    const current = await layers({ sessionID })
+    return {
+      ...await current.project(),
+      effectiveConfig: await current.effective(),
+      sessionOverlay: current.overlay,
+      owner: current.root,
+    }
   }
 
   /** Bind only the fixed-role model selectors of a live Task-root Turn. Tool,
