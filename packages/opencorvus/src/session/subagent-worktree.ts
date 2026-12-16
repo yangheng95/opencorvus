@@ -6,6 +6,7 @@ import z from "zod"
 import { Bus } from "@/bus"
 import { FileTime } from "@/file/time"
 import { Global } from "@/global"
+import { Identifier } from "@/id/id"
 import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
@@ -15,7 +16,10 @@ import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/suba
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { SessionTable } from "@/session/session.sql"
 import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
+import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { gitPathBatches, hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -123,7 +127,7 @@ export interface SubagentApplyReceipt {
   readonly worktree_path: string | null
 }
 
-export function readSessionDelegationMetadata(session: Session.Info): SessionLocalDelegationMetadata {
+export function readSessionDelegationMetadata(session: Pick<Session.Info, "metadata">): SessionLocalDelegationMetadata {
   const rawDelegation =
     session.metadata && typeof session.metadata === "object" && "delegation" in session.metadata
       ? (session.metadata as { delegation?: unknown }).delegation
@@ -131,21 +135,41 @@ export function readSessionDelegationMetadata(session: Session.Info): SessionLoc
   return rawDelegation && typeof rawDelegation === "object" ? (rawDelegation as SessionLocalDelegationMetadata) : {}
 }
 
-export async function assertOwnedChildSession(
-  parentSessionID: string,
-  childSessionID: string,
-): Promise<{
-  child: Session.Info
-  delegation: SessionLocalDelegationMetadata
-}> {
-  const child = await Session.get(childSessionID)
-  const delegation = readSessionDelegationMetadata(child)
+function ownedDelegation(parentSessionID: string, child: Pick<Session.Info, "id" | "parentID" | "metadata">) {
   if (child.parentID !== parentSessionID) {
     throw new Error(
-      `delegate_agent cannot access session '${childSessionID}' because it is not owned by current session '${parentSessionID}'`,
+      `delegate_agent cannot access session '${child.id}' because it is not owned by current session '${parentSessionID}'`,
     )
   }
-  return { child, delegation }
+  return readSessionDelegationMetadata(child)
+}
+
+export async function assertOwnedChildSession(parentSessionID: string, childSessionID: string) {
+  const child = await Session.get(childSessionID)
+  return { child, delegation: ownedDelegation(parentSessionID, child) }
+}
+
+const childSessionIDs = Identifier.schema("session").array()
+
+/** Check the whole wait batch before claiming any wake, in caller order. */
+export function readOwnedChildDelegations(parentSessionID: string, sessionIDs: readonly string[]) {
+  const ids = childSessionIDs.parse(sessionIDs)
+  const rows = Database.use(db => db.select({
+    id: SessionTable.id, parentID: SessionTable.parent_id, metadata: SessionTable.metadata,
+  }).from(SessionTable).where(and(
+    inArray(SessionTable.id, ids),
+    // Prefer the exact keys over scanning every session in the project.
+    sql`likely(${eq(SessionTable.project_id, Instance.project.id)})`,
+    sessionNotDeletedSql(SessionTable.id),
+  )).all())
+  const byID = new Map(rows.map(row => [row.id, row]))
+  return new Map(ids.map(id => {
+    const child = byID.get(id)
+    if (!child) throw new NotFoundError({ message: `Session not found: ${id}` })
+    return [id, ownedDelegation(parentSessionID, {
+      id, parentID: child.parentID ?? undefined, metadata: child.metadata ?? undefined,
+    })]
+  }))
 }
 
 export function assertSubagentWorktreeResumable(

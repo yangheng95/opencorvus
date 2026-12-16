@@ -546,6 +546,41 @@ function controlledReview() {
   }
 }
 
+test("a cold batch validates ownership before collection and preserves the caller's cancellation", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  await Instance.provide({ directory, fn: async () => {
+    const parent = await Session.create({ kind: "assistant", title: "Batch owner" })
+    const other = await Session.create({ kind: "assistant", title: "Another owner" })
+    const create = (parentID: string, title: string) => Session.createNext({
+      kind: "assistant", parentID, directory, title,
+      metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+    })
+    const first = await create(parent.id, "First review")
+    const second = await create(parent.id, "Second review")
+    const foreign = await create(other.id, "Other review")
+    const missing = Identifier.ascending("session")
+    const driver = SessionHarnessDriver.open(parent.id)
+    const wait = (sessionIDs: string[], signal?: AbortSignal) =>
+      driver.submit({ type: "subagent", action: "wait", sessionIDs, waitMs: 0 }, { signal })
+    const cancelled = new Error("Stop collecting this batch")
+    await expect(wait([first.id, missing], AbortSignal.abort(cancelled))).rejects.toBe(cancelled)
+    await expect(wait([first.id, missing, foreign.id])).rejects.toMatchObject({
+      name: "NotFoundError", data: { message: `Session not found: ${missing}` },
+    })
+    await expect(wait([first.id, foreign.id, missing])).rejects.toThrow(
+      `delegate_agent cannot access session '${foreign.id}' because it is not owned by current session '${parent.id}'`,
+    )
+    const receipt = await wait([second.id, first.id, second.id])
+    expect(receipt.detail).toMatchObject({
+      allSettled: true, snapshots: [
+        { sessionID: second.id, status: "aborted", title: "Second review" },
+        { sessionID: first.id, status: "aborted", title: "First review" },
+      ],
+    })
+  } })
+}, 60_000)
+
 test("cancelling concurrent batch waits delivers the completed child's original wake once", async () => {
   await using project = await memoryDirectory()
   const directory = project.path
@@ -599,7 +634,7 @@ test("cancelling concurrent batch waits delivers the completed child's original 
       const stoppedWaiting = new Error("Withdraw the collection before reading the handoff")
       const signal = AbortSignal.abort(stoppedWaiting)
       const withdrawn = await Promise.allSettled([
-        delegate.execute({ action: "wait", session_id: train }, { ...context(), abort: signal }),
+        delegate.execute({ action: "wait", session_ids: [train, Identifier.ascending("session")] }, { ...context(), abort: signal }),
         port.submit({ type: "subagent", action: "wait", sessionID: train }, { signal }),
       ])
       const pending = SessionInbox.state(parentID)

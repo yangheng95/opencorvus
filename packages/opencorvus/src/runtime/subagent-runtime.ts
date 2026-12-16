@@ -15,6 +15,7 @@ import {
   isTaskWideCancellationReason,
   type ExecutionCancellationOrigin,
 } from "@/session/prompt/cancellation"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { SessionWakeHub } from "@/session/wake-hub"
@@ -830,10 +831,7 @@ export namespace SubagentRuntime {
       // Siblings normally share a project. Prefer the selective parent or child key.
       sql`likely(${eq(SessionTable.project_id, activeProjectID)})`,
       sql`json_extract(${SessionTable.metadata}, '$.delegation.kind') = 'session-local'`,
-      sql`NOT EXISTS (
-        SELECT 1 FROM protocol_event
-        WHERE aggregate_type = 'session' AND aggregate_id = ${SessionTable.id} AND type = 'session.deleted'
-      )`,
+      sessionNotDeletedSql(SessionTable.id),
     )
     // Check physical ownership outside the read transaction. A standby lease
     // alone is not an active execution, and an unfinished step can outlive its process.
