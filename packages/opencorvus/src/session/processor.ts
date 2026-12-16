@@ -44,6 +44,7 @@ import {
 import { toolResultControl, toolResultDisposition, type ToolResultControl } from "./tool-result-control"
 import { parsePartialJson, ToolChoiceViolationError } from "ai"
 import {
+  abortSpeculativeExecutions,
   createToolExecutionBatchMonitor,
   executeCollectedToolCalls,
   projectWireToolsForStream,
@@ -1238,12 +1239,6 @@ export namespace SessionProcessor {
               }
             | undefined
           const speculativeStepExecutions = new Map<string, SpeculativeToolExecution>()
-          const abortSpeculativeExecutions = () => {
-            for (const spec of speculativeStepExecutions.values()) {
-              spec.abort()
-            }
-            speculativeStepExecutions.clear()
-          }
           try {
             const attemptScopes = new Map<number, AttemptWriteScope>()
             const cloneTokens = (): Message.Assistant["tokens"] => ({
@@ -1299,7 +1294,7 @@ export namespace SessionProcessor {
               event: Extract<LLMActivityEvent, { type: "retry" }>,
               cause: unknown,
             ) => {
-              abortSpeculativeExecutions()
+              await abortSpeculativeExecutions(speculativeStepExecutions)
               const failedAttempt = event.attempt - 1
               const scope = attemptScopes.get(failedAttempt)
               if (!scope) return
@@ -1484,7 +1479,7 @@ export namespace SessionProcessor {
                 activityPolicy,
                 input.abort,
                 async (run) => {
-                  abortSpeculativeExecutions()
+                  await abortSpeculativeExecutions(speculativeStepExecutions)
                   pendingBatchToolCalls.clear()
                   deferredStepFinish = undefined
                   lastStepKey = undefined
@@ -2185,7 +2180,7 @@ export namespace SessionProcessor {
               // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
               const batchCalls = requestDeferred ? [] : [...pendingBatchToolCalls.values()]
               if (batchCalls.length === 0) {
-                abortSpeculativeExecutions()
+                await abortSpeculativeExecutions(speculativeStepExecutions)
               } else {
 
               let stepSnapshotPromise: Promise<void> | undefined
@@ -2378,7 +2373,7 @@ export namespace SessionProcessor {
               }
               }
           } catch (e: any) {
-            abortSpeculativeExecutions()
+            await abortSpeculativeExecutions(speculativeStepExecutions)
             // A terminal preparation error still needs a real assistant and
             // its accepted inputs before publishing the failure.
             await admit()

@@ -302,29 +302,23 @@ describe("Harness Round 8: LLM Proxy, Exa Sandbox/Abort, Bounded Attachments, Sk
     const monitor = createToolExecutionBatchMonitor({ idleMs: 5_000, signal: controller.signal })
     try {
       const errorsRecorded: string[] = []
-      let speculativeSettledBeforeReturn = false
+      const timeline: string[] = []
 
       const slowSpecTool = aiTool({
         inputSchema: z.object({ id: z.string() }),
-        execute: async (_args, options) => {
-          await new Promise<void>((resolve) => {
-            options.abortSignal?.addEventListener(
-              "abort",
-              () => {
-                setTimeout(() => {
-                  speculativeSettledBeforeReturn = true
-                  resolve()
-                }, 20)
-              },
-              { once: true },
-            )
-          })
+        execute: async ({ id }, options) => {
+          await new Promise<void>(resolve => options.abortSignal!.addEventListener("abort", () => resolve(), { once: true }))
+          await Bun.sleep(400)
+          timeline.push("settled:" + id)
           return "aborted"
         },
       })
       const okTool = aiTool({
         inputSchema: z.object({ id: z.string() }),
-        execute: async ({ id }) => `ok:${id}`,
+        execute: async ({ id }) => {
+          timeline.push("execute:" + id)
+          return `ok:${id}`
+        },
       })
 
       const spec = startSpeculativeToolExecution({
@@ -372,7 +366,7 @@ describe("Harness Round 8: LLM Proxy, Exa Sandbox/Abort, Bounded Attachments, Sk
       expect(result.outcomes[1]!.status).toBe("completed")
 
       // Verify leftover speculative execution in finally settles before executeCollectedToolCalls resolves.
-      speculativeSettledBeforeReturn = false
+      timeline.push("returned")
       const spec2 = startSpeculativeToolExecution({
         call: { toolCallId: "call_leftover", toolName: "slow_spec", input: { id: "z" } },
         execute: slowSpecTool.execute!,
@@ -391,7 +385,9 @@ describe("Harness Round 8: LLM Proxy, Exa Sandbox/Abort, Bounded Attachments, Sk
         onCompleted() {},
         onError() {},
       })
-      expect(speculativeSettledBeforeReturn).toBe(true)
+      timeline.push("finished")
+      await Promise.all([spec.promise, spec2.promise])
+      expect(timeline).toEqual(["settled:x", "execute:y", "returned", "settled:z", "finished"])
     } finally {
       monitor.dispose()
     }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
-import { APICallError, tool, type ModelMessage } from "ai"
+import { tool, type ModelMessage } from "ai"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
 import z from "zod"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
@@ -322,7 +322,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     })
   }, 30_000)
 
-  test("P1-1c: mid-stream non-retryable failure aborts in-flight speculative read immediately with zero completed tool parts", async () => {
+  test("P1-1c: a stream failure settles the open speculative file before the processor publishes its failure", async () => {
     await using project = await memoryProject("wave4-p1-1-stream-drop-abort")
     const aPath = path.join(project.path, "slow.txt")
     await fs.writeFile(aPath, "slow-content")
@@ -330,8 +330,44 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const ref = { providerID: "wave4-p1-1-abort", modelID: "gpt-5.4" }
-        await Config.updateProjectPatch(testProviderConfig(ref.providerID, ref.modelID, "@ai-sdk/openai-compatible"))
+        const ref = { providerID: "openai", modelID: "gpt-5.4" }
+        const started = Promise.withResolvers<void>()
+        const server = Bun.serve({
+          hostname: "127.0.0.1", port: 0,
+          async fetch(request) {
+            const body = await request.json() as { stream: boolean }
+            expect(body.stream).toBe(true)
+            const item = { id: "fc_read", call_id: "call_slow_read", type: "function_call", status: "completed",
+              name: "read", arguments: JSON.stringify({ filePath: aPath }) }
+            const enc = new TextEncoder()
+            return new Response(new ReadableStream({
+              async start(controller) {
+                let sequence_number = 0
+                const emit = (frame: object) => controller.enqueue(enc.encode("data: " +
+                  JSON.stringify({ ...frame, sequence_number: sequence_number++ }) + "\n\n"))
+                emit({ type: "response.created", response: { id: "resp_read", model: ref.modelID,
+                  created_at: 1, output: [], status: "in_progress" } })
+                emit({ type: "response.output_item.added", output_index: 0, item: { ...item, arguments: "", status: "in_progress" } })
+                emit({ type: "response.function_call_arguments.delta", output_index: 0, item_id: item.id, delta: item.arguments })
+                emit({ type: "response.output_item.done", output_index: 0, item })
+                await started.promise
+                if (request.signal.aborted) return
+                emit({ type: "error", error: { message: "Invalid stream frame", type: "invalid_request_error", code: "invalid_request" } })
+                controller.close()
+              },
+            }), { headers: { "content-type": "text/event-stream" } })
+          },
+        })
+        await using cleanup = { async [Symbol.asyncDispose]() {
+          started.resolve()
+          await server.stop(true)
+        } }
+        const config = testProviderConfig(ref.providerID, ref.modelID)
+        await Config.updateProjectPatch({
+          enabled_providers: [ref.providerID],
+          provider: { openai: { ...config.provider.openai!, api: "http://127.0.0.1:" + server.port + "/v1",
+            options: { apiKey: "local-read-fixture" } } },
+        })
         const model = await Provider.getModel(ref.providerID, ref.modelID)
         const agent = sessionRuntimeFromNativeAgent(
           await PrimaryAssistantRegistry.get("coding", { config: await Config.get() }),
@@ -362,65 +398,31 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         })
         if (user.role !== "user" || assistant.role !== "assistant") throw new Error("Expected user/assistant messages")
 
-        let speculativeAborted = false
-        let resolveStarted!: () => void
-        const started = new Promise<void>((resolve) => {
-          resolveStarted = resolve
-        })
-
+        const timeline: string[] = []
+        const closed = Promise.withResolvers<void>()
         const slowRead = bindToolExecutionMode(
           tool({
             description: "Slow read",
             inputSchema: z.object({ filePath: z.string() }),
-            execute: async (_input, options) => {
-              resolveStarted()
-              await new Promise<void>((_resolve, reject) => {
-                if (options.abortSignal?.aborted) {
-                  speculativeAborted = true
-                  reject(new Error("aborted"))
-                  return
-                }
-                options.abortSignal?.addEventListener(
-                  "abort",
-                  () => {
-                    speculativeAborted = true
-                    reject(new Error("aborted"))
-                  },
-                  { once: true },
-                )
-              })
-              return { title: "never", output: "never", metadata: {} }
+            execute: async ({ filePath }, { abortSignal }) => {
+              const file = await fs.open(filePath, "r")
+              try {
+                timeline.push(await file.readFile("utf8"))
+                started.resolve()
+                if (!abortSignal!.aborted) await new Promise<void>(resolve => {
+                  abortSignal!.addEventListener("abort", () => resolve(), { once: true })
+                })
+                timeline.push("cancelled")
+                throw abortSignal!.reason
+              } finally {
+                await Bun.sleep(450)
+                await file.close()
+                timeline.push("closed")
+                closed.resolve()
+              }
             },
           }),
           "ordinary",
-        )
-
-        using _providerSpy = spyOn(Provider, "getLanguage").mockResolvedValue(
-          new MockLanguageModelV3({
-            doStream: async () => ({
-              stream: new ReadableStream({
-                async start(controller) {
-                  controller.enqueue({ type: "stream-start", warnings: [] })
-                  controller.enqueue({
-                    type: "tool-call",
-                    toolCallId: "call_slow_read",
-                    toolName: "read",
-                    input: JSON.stringify({ filePath: aPath }),
-                  })
-                  await started
-                  controller.error(
-                    new APICallError({
-                      message: "Invalid stream frame",
-                      url: "http://127.0.0.1:1/v1",
-                      requestBodyValues: {},
-                      statusCode: 400,
-                      isRetryable: false,
-                    }),
-                  )
-                },
-              }),
-            }),
-          }),
         )
 
         const abort = new AbortController().signal
@@ -442,11 +444,12 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
           tools: { read: slowRead },
         })
 
-        expect(outcome).toBe("stop")
-        expect(speculativeAborted).toBe(true)
+        timeline.push(outcome)
+        if (timeline.includes("cancelled")) await closed.promise
         const parts = await MessageStore.parts(assistant.id)
-        const completed = parts.filter((part) => part.type === "tool" && part.state.status === "completed")
-        expect(completed).toHaveLength(0)
+        const toolPart = parts.find(part => part.type === "tool")
+        expect(toolPart).toMatchObject({ callID: "call_slow_read", state: { status: "error" } })
+        expect(timeline).toEqual(["slow-content", "cancelled", "closed", "stop"])
       },
     })
   }, 30_000)

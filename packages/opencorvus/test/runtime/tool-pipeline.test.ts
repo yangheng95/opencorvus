@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { setImmediate } from "node:timers/promises"
 import { tool } from "ai"
 import z from "zod"
-import { createToolExecutionBatchMonitor, executeCollectedToolCalls } from "@/runtime/tool-pipeline"
+import { createToolExecutionBatchMonitor, executeCollectedToolCalls, startSpeculativeToolExecution } from "@/runtime/tool-pipeline"
 import { bindToolExecutionMode } from "@/tool/execution-mode"
 
 function batch(ids: string[], execute: (id: string) => Promise<string>) {
@@ -24,6 +24,33 @@ function batch(ids: string[], execute: (id: string) => Promise<string>) {
     [Symbol.dispose]: () => monitor.dispose(),
   }
 }
+
+test.each(["stream", "batch"] as const)("a speculative read receives its %s owner's original cancellation", async phase => {
+  using run = batch(["early"], async id => id)
+  const { calls, monitor } = run.input
+  const owner = phase === "stream" ? run.controller : monitor.monitor
+  owner.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+  const release = Promise.withResolvers<void>()
+  const read = startSpeculativeToolExecution({
+    call: calls[0]!, messages: [], externalAbort: run.controller.signal,
+    execute: async (_args, { abortSignal }) => {
+      await release.promise
+      abortSignal!.throwIfAborted()
+      return "read completed"
+    },
+  })
+  const result = phase === "batch" ? executeCollectedToolCalls({
+    ...run.input, speculativeExecutions: new Map([["early", read]]),
+  }) : undefined
+  await setImmediate()
+  const reason = new Error("Owner withdrew the read")
+  owner.abort(reason)
+  release.resolve()
+  const settled = await read.promise
+  await result
+  expect(settled).toEqual({ ok: false, error: reason })
+  if (!settled.ok) expect(settled.error).toBe(reason)
+})
 
 test("receipt-dependent calls see sibling commits and preceding revisions while results retain request order", async () => {
   const committed: string[] = []
