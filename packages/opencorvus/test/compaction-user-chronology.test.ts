@@ -10,6 +10,7 @@ import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { collectLoopState, currentUnacceptedInputBatch, partitionPendingDelivery } from "../src/runtime/agent-loop"
 import { Session } from "../src/session"
+import { SessionEventLog } from "../src/session/event-log"
 import { SessionHarnessDriver } from "../src/session/harness-driver"
 import { SessionInboxRunner } from "../src/session/inbox-runner"
 import { SessionInbox } from "../src/session/inbox"
@@ -337,10 +338,23 @@ test.each([
         queued ??= await queue()
         if (stopped) {
           const active = mode === "stop after transfer" ? ids.at(-1)! : source
-          Database.immediateTransaction(db => recordOperatorInputStop(db, sessionID, active, owner.generation, {
-            actor: "user", source: "session.abort", surface: "api", targetSessionID: sessionID,
-            requestID: "stop-after-read", reason: "Stop after reading the statement.",
-          }))
+          await Database.awaitEffectIdle(10_000)
+          const start = SessionEventLog.latestSeq(sessionID)
+          const observed: number[] = []
+          const unsubscribe = SessionEventLog.subscribeWake(sessionID, () => observed.push(SessionEventLog.latestSeq(sessionID)))
+          try {
+            Database.immediateTransaction(db => recordOperatorInputStop(db, sessionID, active, owner.generation, {
+              actor: "user", source: "session.abort", surface: "api", targetSessionID: sessionID,
+              requestID: "stop-after-read", reason: "Stop after reading the statement.",
+            }))
+            await Database.awaitEffectIdle(10_000)
+          } finally {
+            unsubscribe()
+          }
+          const events = SessionEventLog.list(sessionID, { afterSeq: start })
+          expect(events.map(event => [event.seq, event.ref_id, event.payload.control_kind]))
+            .toEqual(ids.map((id, index) => [start + index + 1, id, "operator_input_stop"]))
+          expect(observed).toEqual([start + ids.length])
         }
       }
       if (mode === "later input") ids.push((await history.user(sessionID, "Include March too.")).id)

@@ -696,26 +696,32 @@ export namespace SessionEventLog {
     db: Database.TxOrDb,
     input: AppendSessionEventInput,
   ): SessionEventRecord {
-    const latest = db
-      .select({ seq: SessionEventTable.seq })
-      .from(SessionEventTable)
-      .where(eq(SessionEventTable.session_id, input.sessionID))
-      .orderBy(desc(SessionEventTable.seq))
-      .limit(1)
-      .get()
-    const seq = (latest?.seq ?? 0) + 1
-    const timeCreated = input.timeCreated ?? Date.now()
-    const row = {
-      session_id: input.sessionID,
-      seq,
-      kind: input.kind,
-      ref_id: input.refID,
-      payload: input.payload,
-      time_created: timeCreated,
+    return appendBatchInTransaction(db, input.sessionID, [input])[0]!
+  }
+
+  const EVENT_BATCH_SIZE = 100
+
+  /** Allocate one contiguous sequence under the writer lock. Wake readers after the whole batch commits. */
+  export function appendBatchInTransaction(
+    db: Database.TxOrDb,
+    sessionID: string,
+    events: readonly Omit<AppendSessionEventInput, "sessionID">[],
+  ): SessionEventRecord[] {
+    if (!events.length) return []
+    let seq = latestSeq(sessionID)
+    const rows = events.map(event => ({
+      session_id: sessionID,
+      seq: ++seq,
+      kind: event.kind,
+      ref_id: event.refID,
+      payload: event.payload,
+      time_created: event.timeCreated ?? Date.now(),
+    }))
+    for (let index = 0; index < rows.length; index += EVENT_BATCH_SIZE) {
+      db.insert(SessionEventTable).values(rows.slice(index, index + EVENT_BATCH_SIZE)).run()
     }
-    db.insert(SessionEventTable).values(row).run()
-    Database.effect(() => notifyWake(input.sessionID))
-    return row
+    Database.effect(() => notifyWake(sessionID))
+    return rows
   }
 
   export function append(input: AppendSessionEventInput): SessionEventRecord {
@@ -832,8 +838,6 @@ export namespace SessionEventLog {
     return parsed
   }
 
-  const IMPORT_BATCH_SIZE = 100
-
   /** Imports validated JSONL Rollout lines (and hydrates self-contained message bundles when present) into `targetSessionID` atomically. */
   export async function importJsonl(targetSessionID: string, jsonl: string): Promise<SessionEventRecord[]> {
     const lines = parseJsonl(jsonl)
@@ -845,8 +849,7 @@ export namespace SessionEventLog {
         insertRolloutMessages(db, prepared)
       }
       const { msgIdMap, partIdMap } = prepared ?? { msgIdMap: new Map<string, string>(), partIdMap: new Map<string, string>() }
-      let nextSeq = prepared ? 1 : latestSeq(targetSessionID) + 1
-      const inserted: SessionEventRecord[] = lines.map((line) => {
+      const events = lines.map((line) => {
         let cleanPayload = line.payload
         if (ROLLOUT_HYDRATION_KEY in cleanPayload || msgIdMap.size > 0 || partIdMap.size > 0) {
           const { [ROLLOUT_HYDRATION_KEY]: _stripped, ...rest } = cleanPayload
@@ -868,20 +871,9 @@ export namespace SessionEventLog {
           cleanPayload = rest
         }
         const remappedRefID = msgIdMap.get(line.ref_id) ?? partIdMap.get(line.ref_id) ?? line.ref_id
-        return {
-          session_id: targetSessionID,
-          seq: nextSeq++,
-          kind: line.kind,
-          ref_id: remappedRefID,
-          payload: cleanPayload,
-          time_created: line.time_created,
-        }
+        return { kind: line.kind, refID: remappedRefID, payload: cleanPayload, timeCreated: line.time_created }
       })
-      for (let index = 0; index < inserted.length; index += IMPORT_BATCH_SIZE) {
-        db.insert(SessionEventTable).values(inserted.slice(index, index + IMPORT_BATCH_SIZE)).run()
-      }
-      Database.effect(() => notifyWake(targetSessionID))
-      return inserted
+      return appendBatchInTransaction(db, targetSessionID, events)
     })
   }
 

@@ -78,13 +78,14 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
       directory: project.path,
       fn: async () => {
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "Paged event replay" })
-        const append = (count: number) => Database.immediateTransaction((db) =>
-          Array.from({ length: count }, (_, index) => SessionEventLog.appendInTransaction(db, {
-            sessionID, kind: index % 2 === 0 ? "tool_call" : "tool_result",
+        const append = (count: number) => Database.immediateTransaction(db =>
+          SessionEventLog.appendBatchInTransaction(db, sessionID, Array.from({ length: count }, (_, index) => ({
+            kind: index % 2 === 0 ? "tool_call" : "tool_result",
             refID: `step-${index}`, payload: { tool: "read" },
-          })),
+          }))),
         )
         const rows = append(521)
+        expect(rows.map(row => row.seq)).toEqual(Array.from({ length: 521 }, (_, i) => i + 1))
         await Database.awaitEffectIdle(10_000)
         const port = SessionHarnessDriver.open(sessionID)
         const afterSeq = rows[4]!.seq
@@ -193,7 +194,7 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           const request = { id, sessionID, kind: first.kind, payload: first.payload }
           const conflict = `Session control identity ${id} belongs to different persisted semantics`
           expect(() => SessionControl.create({ ...request, status: "consumed" })).toThrow(conflict)
-          const winner = SessionControl.fail({ id, sessionID, error: "interrupted" })
+          const winner = SessionControl.Record.parse(SessionControl.fail({ id, sessionID, error: "interrupted" }))
           expect(await create()).toEqual(winner)
           const terminal = { ...request, status: "failed" as const }
           expect(SessionControl.create({ ...terminal, payload: { ...request.payload, error: "interrupted" } })).toEqual(winner)
@@ -255,11 +256,11 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
         }))
         Database.immediateTransaction((db) => db.insert(SessionControlEventTable).values(entries.reverse()).run())
         expect(SessionControl.pending(sessionID)).toEqual([{ ...first, payload: amended }, second])
-        const failure = SessionControl.fail({ sessionID, id: first.id, error: "cancelled" })
+        const failure = SessionControl.Record.parse(SessionControl.fail({ sessionID, id: first.id, error: "cancelled" }))
         expect(failure).toMatchObject({ status: "failed", payload: { ...amended, error: "cancelled" } })
         expect(SessionControl.pending(sessionID)).toEqual([second])
         const payload = { ...second.payload, result_summary_message_id: Identifier.ascending("message") }
-        const success = SessionControl.consume({ sessionID, id: second.id, payload })
+        const success = SessionControl.Record.parse(SessionControl.consume({ sessionID, id: second.id, payload }))
         expect(success).toMatchObject({ status: "consumed", payload, time: { consumed: expect.any(Number) } })
         expect(SessionControl.get(first.id)).toEqual(failure)
         expect(SessionControl.get(second.id)).toEqual(success)
@@ -298,7 +299,6 @@ describe("Append-only SessionEventLog and event-driven standby wake", () => {
           agent: "coding",
           providerID: "test-provider",
           modelID: "test-model",
-          mode: "coding",
           path: { cwd: project.path, root: project.path },
           cost: 0,
           tokens: { total: 15, input: 10, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },

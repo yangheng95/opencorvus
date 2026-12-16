@@ -2273,12 +2273,7 @@ export namespace Session {
 
   function checkReplyInputs(db: Database.TxOrDb, msg: Message.Assistant, consume: boolean) {
     const ids = Message.acceptedInputMessageIDs(msg)
-    const rows = db
-      .select({ id: MessageTable.id, data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
-      .from(MessageTable)
-      .where(sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`)
-      .all()
-    const byID = new Map(rows.map(row => [row.id, row]))
+    const byID = MessageStore.inputRowsByIDInTransaction(db, ids)
     const inputs: Message.User[] = []
     // Admission order governs both delivery events and the first invalid input.
     for (const messageID of ids) {

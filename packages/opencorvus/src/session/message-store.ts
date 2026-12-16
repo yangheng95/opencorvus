@@ -386,6 +386,16 @@ export namespace MessageStore {
     return { ...persisted, orderKey } as Message.VisibleInfo
   }
 
+  /** Keep missing and foreign IDs distinguishable for the caller's admission checks. */
+  export function inputRowsByIDInTransaction(db: Database.TxOrDb, ids: readonly string[]) {
+    const rows = db
+      .select({ id: MessageTable.id, data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
+      .from(MessageTable)
+      .where(sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`)
+      .all()
+    return new Map(rows.map(row => [row.id, row]))
+  }
+
   /** Both reply acceptance and explicit retirement remove only the queue marker. */
   export function clearPendingDeliveryInTransaction(
     db: Database.TxOrDb,

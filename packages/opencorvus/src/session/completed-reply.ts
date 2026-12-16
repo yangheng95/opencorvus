@@ -239,21 +239,18 @@ export function recordOperatorInputStop(
       data: sql`${MessageTable.data}`, messageID: sql`${MessageTable.id}`, userMessageID: sql`${replyInput.id}`,
     }))) return
   const active = step ?? MessageStore.info({ sessionID, messageID })
-  for (const refID of stoppedInputs(db, active, position)) {
-    const row = db.select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
-      .from(MessageTable)
-      .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, refID)))
-      .get()
-    if (row?.data.role !== "user") continue
+  const ids = stoppedInputs(db, active, position)
+  const inputs = MessageStore.inputRowsByIDInTransaction(db, ids)
+  const events = ids.flatMap(refID => {
+    const row = inputs.get(refID)
+    if (row?.sessionID !== sessionID || row.data.role !== "user") return []
     if ("pendingDelivery" in row.data && row.data.pendingDelivery === true) {
       const input = Message.User.parse({ ...row.data, id: refID, sessionID })
       MessageStore.clearPendingDeliveryInTransaction(db, input, row)
     }
-    SessionEventLog.appendInTransaction(db, {
-      sessionID, kind: "session_control", refID,
-      payload: { control_kind: OPERATOR_INPUT_STOP, generation, origin },
-    })
-  }
+    return [{ kind: "session_control" as const, refID, payload: { control_kind: OPERATOR_INPUT_STOP, generation, origin } }]
+  })
+  SessionEventLog.appendBatchInTransaction(db, sessionID, events)
 }
 
 /** The target check also isolates copied or imported event history. */
