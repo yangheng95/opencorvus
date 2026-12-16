@@ -215,7 +215,7 @@ interface WorktreeStatusEntry {
 
 async function computeWorktreeFileDigest(absPath: string): Promise<string> {
   const stat = await fs.lstat(absPath).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== "ENOENT") throw error
+    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error
   })
   if (!stat) return "<deleted>"
   if (stat.isSymbolicLink()) {
@@ -237,6 +237,8 @@ function isSharedDependencyRelPath(relPath: string): boolean {
 
 async function syncParentDirtyWorkspaceToWorktree(resolvedBase: string, worktreeDir: string, baseHead: string) {
   const inherited = await worktreePaths(resolvedBase, baseHead)
+  // Git can report the new file before the old leaves below that path.
+  const copies = new Map<string, { src: string; dst: string }>()
   for (const file of inherited.paths) {
     if (isSharedDependencyRelPath(file)) continue
     const src = path.resolve(resolvedBase, file)
@@ -244,10 +246,25 @@ async function syncParentDirtyWorkspaceToWorktree(resolvedBase: string, worktree
     if (!Filesystem.contains(resolvedBase, src) || !Filesystem.contains(worktreeDir, dst)) {
       throw new Error(`Invalid worktree path: ${file}`)
     }
-    if (inherited.deleted.has(file)) {
-      await fs.rm(dst, { force: true })
-      continue
+    if (inherited.deleted.has(file)) await fs.rm(dst, { force: true })
+    else copies.set(file, { src, dst })
+  }
+
+  // Remove only empty checkout directories between deleted leaves and
+  // their replacements. An extra file from a checkout hook must survive.
+  const obsolete = new Set<string>()
+  for (const file of inherited.deleted) {
+    const parents: string[] = []
+    for (let dir = path.posix.dirname(file); dir !== "."; dir = path.posix.dirname(dir)) {
+      parents.push(dir)
+      if (!copies.has(dir) && !obsolete.has(dir)) continue
+      for (const parent of parents) obsolete.add(parent)
+      break
     }
+  }
+  for (const dir of [...obsolete].sort().reverse()) await fs.rmdir(path.join(worktreeDir, dir))
+
+  for (const [file, { src, dst }] of copies) {
     const stat = await fs.lstat(src)
     // A submodule or nested repository is a directory entry, not an ordinary file.
     if (stat.isDirectory()) {

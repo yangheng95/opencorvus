@@ -84,6 +84,56 @@ test("isolated spawn reports an unreadable parent index and retries with the act
   } })
 }, 120_000)
 
+test("an isolated checkout inherits staged and unstaged directory replacements before editing", async () => {
+  await using project = await memoryProject("shape-changes")
+  const directory = project.path
+  const replacements = ["staged", "working"]
+  for (const name of replacements) {
+    await fs.mkdir(path.join(directory, name, "nested"), { recursive: true })
+    await fs.writeFile(path.join(directory, name, "nested", "previous.txt"), "original")
+  }
+  await fs.writeFile(path.join(directory, "expanded"), "old file")
+  await git(directory, "add", "staged", "working", "expanded")
+  await git(directory, "commit", "-m", "Record the initial tree")
+  for (const name of replacements) {
+    const target = path.join(directory, name)
+    await fs.unlink(path.join(target, "nested", "previous.txt"))
+    await fs.rmdir(path.join(target, "nested"))
+    await fs.rmdir(target)
+    await fs.writeFile(target, name + " version")
+  }
+  await fs.unlink(path.join(directory, "expanded"))
+  await fs.mkdir(path.join(directory, "expanded"))
+  await fs.writeFile(path.join(directory, "expanded", "note.txt"), "new child")
+  await git(directory, "add", "-A", "--", "staged")
+  const working = path.join(directory, "working")
+  const wt = await Instance.provide({ directory, fn: () => createSubagentWorktree(directory) })
+  try {
+    const owner = await Instance.provide({ directory, fn: () => createOwners(wt) })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const inspect = async () => inspectSubagentWorktree(readSessionDelegationMetadata(await Session.get(owner.sessionID)))
+      const read = (name: string) => fs.readFile(path.join(wt.worktreeDir, name), "utf8")
+      expect(await Promise.all([...replacements, "expanded/note.txt"].map(read))).toEqual([
+        "staged version", "working version", "new child",
+      ])
+      expect((await inspect())?.changed_files).toEqual([])
+      await fs.writeFile(path.join(wt.worktreeDir, "working"), "revised version")
+      expect((await inspect())?.changed_files).toEqual(["working"])
+      expect(await fs.readFile(working, "utf8")).toBe("working version")
+      expect(await applyManagedSubagent({ ...owner, cleanup: false })).toMatchObject({
+        kind: "applied", applied_files: ["working"],
+      })
+      expect(await fs.readFile(working, "utf8")).toBe("revised version")
+      const index = await hostGit(["ls-files", "--stage", "-z", "--", ...replacements], { cwd: directory })
+      expect(index.text().split("\0").filter(Boolean).map(row => row.split("\t")[1]))
+        .toEqual(["staged", "working/nested/previous.txt"])
+    } })
+  } finally {
+    await removeSubagentWorktree(directory, wt.worktreeDir)
+  }
+}, 120_000)
+
 test("a checkout hook initializes the child only and its first deliberate revision applies to the parent", async () => {
   await using project = await memoryProject("checkout-generated")
   const hook = path.join(project.path, ".git", "hooks", "post-checkout")
