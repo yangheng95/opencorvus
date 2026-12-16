@@ -5,6 +5,7 @@ import "../styles/primitives.css"
 import Favicon from "./Favicon.astro"
 import OcHeadBoot from "./OcHeadBoot.astro"
 import OcHeader from "./OcHeader.astro"
+import type { ComponentProps } from "astro/types"
 import OcFooter from "./OcFooter.astro"
 import config from "../../config.mjs"
 import type { PublicLocale } from "../content/public-market"
@@ -19,7 +20,7 @@ import type { PublicLocale } from "../content/public-market"
 
 type Props = {
   locale: PublicLocale
-  current: "home" | "market" | "squad" | "blog" | "changelog"
+  current: ComponentProps<typeof OcHeader>["current"]
   title: string
   description: string
   languageHref: string

@@ -1,0 +1,6 @@
+---
+import OcRunReplay from "../../components/OcRunReplay.astro"
+import { replayPaths } from "../../lib/replay-catalog"
+export function getStaticPaths() { return replayPaths() }
+---
+<OcRunReplay locale="root" slug={Astro.params.slug!} replay={Astro.props.replay} />

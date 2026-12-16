@@ -2,6 +2,8 @@
 
 - [OpenCorvus 兼容 DeepSeek Harness 插件的可行性调查](2026-12-16-dsh-plugin-feasibility.md)
 
+- [官网只读运行回放准备](2026-12-16-website-run-replay.md)
+
 - [OpenCorvus 0.2.1beta 发布](2026-12-16-release-0.2.1beta.md)
 
 - [超长程（>24 小时）原创游戏开发双臂对照实证研究：`Mission + Continuous Goal` vs `Chat + Continuous Goal`（`openai/gpt-6.3-astra`）](2026-12-16-ultra-long-horizon-24h-game-ab-study.md)

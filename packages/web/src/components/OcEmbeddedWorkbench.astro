@@ -1,5 +1,7 @@
 ---
 import { getEmbeddedWorkbenchCopy } from "../content/embedded-webui"
+import { publicReplays } from "../lib/replay-catalog"
+import { publicPath } from "../content/public-market"
 import type { SiteLocale } from "../content/landing-copy"
 
 interface Props {
@@ -16,6 +18,15 @@ const { chrome, scenarios } = data
     <p class="ewb-eyebrow">{data.eyebrow}</p>
     <h2 id="ewb-heading" class="ewb-title">{data.title}</h2>
     <p class="ewb-lead">{data.lead}</p>
+    {publicReplays.length > 0 && (
+      <nav class="ewb-guides" aria-label={locale === "zh-cn" ? "只读运行回放" : "Read-only run replays"}>
+        {publicReplays.map(({ slug, replay }) => (
+          <a class="oc-link" href={publicPath(locale, `/replays/${slug}/`)}>
+            {locale === "zh-cn" ? "回放" : "Replay"} · {replay.title[locale]} →
+          </a>
+        ))}
+      </nav>
+    )}
     <div class="ewb-guides" role="list">
       {data.guidePills.map((pill) => (
         <span class="ewb-guide-pill" role="listitem">{pill}</span>

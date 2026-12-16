@@ -1,0 +1,29 @@
+---
+import OcLayout from "./OcLayout.astro"
+import RunReplayViewer from "./RunReplayViewer"
+import { publicPath, type PublicLocale } from "../content/public-market"
+import type { RunReplay } from "../lib/run-replay"
+
+interface Props { locale: PublicLocale; slug: string; replay: RunReplay }
+const { locale, slug, replay } = Astro.props
+const zh = locale === "zh-cn"
+const title = replay.title[locale]
+const description = zh
+  ? "按记录顺序查看客户端会话事件。仅展示获准公开的原文片段，播放不会执行工具。"
+  : "Explore recorded session events in order. Only reviewed excerpts are shown. Playback never runs tools."
+---
+<OcLayout {locale} current="replay" title={title + " · OpenCorvus"} {description}
+  languageHref={publicPath(zh ? "root" : "zh-cn", `/replays/${slug}/`)}>
+  <article class="oc-container run-history">
+    <a class="oc-link" href={publicPath(locale, "/#webui")}>← {zh ? "在线工作台" : "Live Web UI"}</a>
+    <h1>{title}</h1>
+    <p class="oc-text-description">{description}</p>
+    <RunReplayViewer client:load {locale} steps={replay.steps} />
+  </article>
+</OcLayout>
+
+<style>
+  .run-history { padding-block: var(--oc-space-9) var(--oc-space-7); }
+  h1 { font: 600 clamp(28px, 3.3vw, 44px)/1.18 var(--oc-font-display); margin: var(--oc-space-3) 0 var(--oc-space-2); }
+  p { line-height: 1.65; margin-bottom: var(--oc-space-4); }
+</style>
