@@ -1206,12 +1206,14 @@ export namespace SessionCompaction {
     const firstUserIdx = compactionAnchorIndex(input.messages)
     if (firstUserIdx < 0) return { head: [] }
     const anchor_id = input.messages[firstUserIdx].info.id
+    const headStart = firstUserIdx + 1
     let remaining = input.config.compaction?.tail_turns ?? ContextBudget.DEFAULT_TAIL_TURNS
     let tail = input.messages.length
     if (!input.overflow && remaining > 0) {
       const budget = ContextBudget.preserveRecent({ config: input.config, model: input.model })
       let total = 0
-      for (let start = tail - 1; start >= firstUserIdx && remaining > 0; start--) {
+      // The first post-anchor row must remain available to summarize.
+      for (let start = tail - 1; start > headStart && remaining > 0 && total < budget; start--) {
         if (!Message.isCompactionTailBoundary(input.messages[start])) continue
         const messages = await Message.toModelMessages(input.messages.slice(start, tail), input.model)
         const size = RequestBudget.estimate({ messages }).totalTokensEst
@@ -1225,11 +1227,9 @@ export namespace SessionCompaction {
       }
     }
 
-    // A retained tail must leave a non-empty interval to summarize after the anchor.
-    if (tail <= firstUserIdx + 1) tail = input.messages.length
     return {
       anchor_id,
-      head: input.messages.slice(firstUserIdx + 1, tail),
+      head: input.messages.slice(headStart, tail),
       ...(tail < input.messages.length ? { tail_start_id: input.messages[tail].info.id } : {}),
     }
   }

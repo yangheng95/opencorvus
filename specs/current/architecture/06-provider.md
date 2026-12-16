@@ -139,7 +139,7 @@ LLM.stream 请求 compaction_trigger，将真实返回的 native context 写入�
 - **动态 Reveal 零 `system[0]` 漂移**：`SessionLoop` 对 Layer 3 `capabilitySurface`、`routineSystem` 与 `projectMemoryContext` 均只消费 Phase A 不可变 Revision-0 `permanentRefs` 与（仅在含 `capability_search` 时存在的）`deferredToolNames`，确保 `capability_search` 动态激活任何延迟工具均不改写 `system[0]`，同时精简档案不向模型暴露任何不可达工具的使用指导。
 - **同前缀压缩**由 `src/session/compaction.ts` 和 `src/session/system.ts` 实现。主执行进入流式模型步并通过预算校验后，`SystemPrompt.recordActivePrefix` 将插件和该步调整后的 `providerID`、`modelID`、`system0` 和工具定义写入会话事件。定义只携带可序列化的请求字段。仅准备、延期、开始前取消的请求和共享记账会话的辅助角色保留原主执行快照。压缩只读取最新压缩点之后最后一份 `active_prefix_snapshot`。同一窗口内在写事务中去重连续相同的快照，`SystemPrompt.clearSession` 不改变持久记录。当压缩模型与续聊模型一致且原前缀、锚点、待摘要历史与尾部压缩指令都在输入预算内时，请求复用相同的 `system[0]` 和工具表，设置 `toolChoice: "none"`。跨模型或超预算请求使用精简转录本或有界并行分块摘要。文件变更台账覆盖 `edit`、`write` 与 `apply_patch`。
 
-- 压缩从最近的完整边界向前估算可原样保留的连续尾部，遇到首个超预算单元即停止。同一次压缩中，续聊和摘要使用同一模型目录条目时，已选历史的来源计价与摘要请求共用一次模型投影。同前缀请求单独投影用户锚点，候选的系统段、工具和消息整体计价后交给流式处理器。不同模型按各自的媒体与工具能力投影。
+- 压缩从最近的完整边界向前估算可原样保留的连续尾部，遇到首个超预算单元即停止。用户锚点之后的首条消息留在摘要范围内，向前扫描到此即保留已选的近期原文。同一次压缩中，续聊和摘要使用同一模型目录条目时，已选历史的来源计价与摘要请求共用一次模型投影。同前缀请求单独投影用户锚点，候选的系统段、工具和消息整体计价后交给流式处理器。不同模型按各自的媒体与工具能力投影。
 
 - `LLM.prepareSystem` 在计价前完成系统装配与 `experimental.chat.system.transform`。普通请求的每次尝试独立准备。标有 `systemPrecomposed` 的系统段已经完成变换。同前缀压缩复用已发送并保存的首段，转录压缩把本次准备的系统段用于分块、合并与最终摘要。压缩上下文钩子和每次物理请求的参数与请求头仍分别执行。
 - 同一次压缩中，`experimental.session.compacting` 追加的证据按原序合并一次。重算最终提示预算时复用合并后的正文，空间足够时保留全文，超出时与其他摘录共用首尾截取和省略计数。

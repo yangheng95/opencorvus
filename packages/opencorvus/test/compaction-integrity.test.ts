@@ -21,6 +21,7 @@ import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Database } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
 import path from "node:path"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 const target = { providerID: "compaction-local", modelID: "checkpoint-model" }
@@ -69,13 +70,14 @@ describe("compaction request and continuation contracts", () => {
           sessionID, parentID: otherSource.id, auto: false, abort: AbortSignal.timeout(5_000),
         })).rejects.toThrow(`Compaction parent must be a user message: ${otherSource.id}`)
         const receipt = await port.submit({ type: "compact", wait: false })
+        const controlID = Identifier.schema("session_control").parse(receipt.detail?.controlID)
         expect(SessionControl.pending(sessionID)).toMatchObject([{
-          id: receipt.detail?.controlID, kind: "manual_summarize", payload: { source_user_message_id: source.id },
+          id: controlID, kind: "manual_summarize", payload: { source_user_message_id: source.id },
         }])
         const replay = await Array.fromAsync(port.events({ kinds: ["session_control"] }))
-        expect(replay.map((event) => event.refID)).toEqual([receipt.detail?.controlID])
+        expect(replay.map((event) => event.refID)).toEqual([controlID])
         const frames = await Array.fromAsync(port.stream({ follow: false, kinds: ["session_control"] }))
-        expect(frames).toMatchObject([{ type: "event", event: { refID: receipt.detail?.controlID } }])
+        expect(frames).toMatchObject([{ type: "event", event: { refID: controlID } }])
       },
     })
   }, 30_000)
@@ -267,59 +269,53 @@ describe("compaction request and continuation contracts", () => {
     ).toEqual({ name: "ContextOverflowError", data: { message: "declared capacity exceeded" } })
   })
 
-  test("retains a completed assistant tool step and reconstructs the same tail", async () => {
+  test.each(["short", "large", "zero budget"])("replays the priced tail after real compaction (%s)", async mode => {
     await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, target, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const keep = mode !== "zero budget"
+        await Config.updateProjectPatch({ compaction: { tail_turns: 3, preserve_recent_tokens: keep ? 4_000 : 0 } })
         const session = await Session.create({ kind: "assistant", title: "Compaction closed-step tail" })
         const source = await user(session.id, "Keep the task contract")
-        const oldOutput = "earlier tool evidence ".repeat(25_000)
-        await assistant(session.id, source.id, "earlier evidence ".repeat(3_000), true, false, oldOutput)
+        const oldOutput = "earlier tool evidence ".repeat(mode === "large" ? 25_000 : 100)
+        const old = await assistant(session.id, source.id, "Earlier investigation.", true, false, oldOutput)
         const recent = await assistant(session.id, source.id, "Latest verified result and next action", true)
-        const history = await Session.messages({ sessionID: session.id })
-        const model = modelDefinition()
         using priced = spyOn(Message, "toModelMessages")
-        const selected = await SessionCompaction.TestHooks.selectCompactionInput({
-          messages: history,
-          config: Config.Info.parse({ compaction: { tail_turns: 3, preserve_recent_tokens: 4_000 } }),
-          model,
-          overflow: false,
+        const outcome = await SessionCompaction.process({
+          sessionID: session.id, parentID: source.id, model: target, auto: false, abort: AbortSignal.timeout(60_000),
         })
-        expect(priced.mock.calls.map(([batch]) => batch.map((msg) => msg.info.id))).toEqual([
-          [recent.id],
-          [history[1]!.info.id],
-        ])
-        expect(selected).toMatchObject({ anchor_id: source.id, tail_start_id: recent.id })
-        expect(selected.head.map((message) => message.info.id)).toEqual([history[1]!.info.id])
-        const summary = await assistant(session.id, source.id, "Earlier investigation completed.", false, true)
-        await Session.publishCompactionCheckpoint({
-          info: { ...summary, summary: true },
-          part: {
-            id: Identifier.ascending("part"),
-            sessionID: session.id,
-            messageID: summary.id,
-            type: "compaction",
-            auto: true,
-            anchor_id: source.id,
-            tail_start_id: recent.id,
-          },
-        })
-        const fullHistory = await Session.messages({ sessionID: session.id })
-        const projection = await Message.toModelMessages(fullHistory, model)
-        const result = projection.flatMap((message) => message.role === "tool" ? message.content : [])[0]
-        expect(result).toMatchObject({ type: "tool-result", output: { type: "text", value: oldOutput } })
+        if (outcome.status !== "completed") throw outcome.error
+        Database.close()
         const projected = await Message.filterCompacted(MessageStore.stream(session.id))
-        expect(projected.map((message) => message.info.id)).toEqual([source.id, summary.id, recent.id])
-        expect(projected.at(-1)?.parts.find((part) => part.type === "text")).toMatchObject({
-          text: "Latest verified result and next action",
-        })
-        expect(projected.at(-1)?.parts.find((part) => part.type === "tool")).toMatchObject({
-          state: { status: "completed", output: "Verified result" },
-        })
-      },
-    })
-  })
+        const summary = await MessageStore.get({ sessionID: session.id, messageID: outcome.summaryMessageID })
+        expect(projected.map(message => message.info.id)).toEqual([
+          source.id, summary.info.id, ...(keep ? [recent.id] : []),
+        ])
+        const prompt = JSON.stringify(provider.promptRequests().at(-1)!.body)
+        expect(prompt).toContain(old.id)
+        if (keep) {
+          expect(summary.parts.find(part => part.type === "compaction")).toMatchObject({
+            anchor_id: source.id, tail_start_id: recent.id,
+          })
+          expect(priced.mock.calls.flatMap(([batch]) => batch.map(msg => msg.info.id))).toEqual([recent.id])
+          expect(projected.at(-1)?.parts.find(part => part.type === "text")).toMatchObject({
+            text: "Latest verified result and next action",
+          })
+          expect(projected.at(-1)?.parts.find(part => part.type === "tool")).toMatchObject({
+            state: { status: "completed", output: "Verified result" },
+          })
+        } else expect(prompt).toContain(recent.id)
+        const fullHistory = await Session.messages({ sessionID: session.id })
+        const projection = await Message.toModelMessages(fullHistory, await Provider.getModel(target.providerID, target.modelID))
+        const result = projection.flatMap(message => message.role === "tool" ? message.content : [])[0]
+        expect(result).toMatchObject({ type: "tool-result", output: { type: "text", value: oldOutput } })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
 
   test("bounded summary input keeps a compact large-result projection and attachment locator", async () => {
     const part = {
@@ -364,30 +360,6 @@ describe("compaction request and continuation contracts", () => {
     expect(rendered.fits).toBe(true)
   })
 })
-
-function modelDefinition(): Provider.Model {
-  return {
-    id: target.modelID,
-    providerID: target.providerID,
-    name: "Local checkpoint transport",
-    api: { id: target.modelID, url: "http://127.0.0.1", npm: "@ai-sdk/openai-compatible" },
-    limit: { context: 1_000_000, input: 900_000, output: 16_000 },
-    capabilities: {
-      toolcall: true,
-      attachment: false,
-      reasoning: false,
-      temperature: true,
-      interleaved: false,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
-      output: { text: true, image: false, audio: false, video: false, pdf: false },
-    },
-    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
-    options: {},
-    headers: {},
-    status: "active",
-    release_date: "2026-09-30",
-  } as Provider.Model
-}
 
 async function user(sessionID: string, text: string) {
   const info = Message.User.parse(
