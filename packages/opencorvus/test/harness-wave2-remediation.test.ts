@@ -17,6 +17,7 @@ import {
 } from "@/runtime/tool-pipeline"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
+import { EngineService } from "@/task-api"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { SessionProcessor } from "@/session/processor"
@@ -102,7 +103,7 @@ afterEach(async () => {
 })
 
 describe("Wave 2 Harness Remediation Positive Contracts", () => {
-  test.each(["archive", "archive at zero", "remove origin", "stop", "reopen", "same mission"])("background queue ownership after %s during worktree inspection", async change => {
+  test.each(["archive", "archive at zero", "remove origin", "stop", "reopen", "same mission", "child deletion", "child tombstone"])("background queue ownership after %s during worktree inspection", async change => {
     await using project = await memoryProject("parent-wake")
     await Instance.provide({ directory: project.path, fn: async () => {
       const mission = change === "stop" || change === "reopen" || change === "same mission"
@@ -119,16 +120,15 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       const child = await Session.create({ kind: "assistant", parentID: sessionID })
       const checking = Promise.withResolvers<void>()
       const inspected = Promise.withResolvers<undefined>()
-      const publishing = Promise.withResolvers<void>()
-      BackgroundWakeup.notifySubagentSettled({
-        directory: project.path, parentSessionID: sessionID, originMessageID: assistantID,
+      const publishing = BackgroundWakeup.notifySubagentSettled({
+        directory: project.path, originMessageID: assistantID,
         snapshot: {
           sessionID: child.id, parentSessionID: sessionID, title: child.title, agent: "coding",
           model: { providerID: "test-provider", modelID: "test-model" }, readOnly: true, forked: false,
           status: "completed", startedAt: Date.now(), endedAt: Date.now(), handoff: "Finished the previous review.",
         },
         inspectWorktree: () => { checking.resolve(); return inspected.promise },
-        isConsumed: () => { publishing.resolve(); return false },
+        isConsumed: () => false,
       })
       await checking.promise
       if (mission && change !== "same mission") {
@@ -144,12 +144,16 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         await Session.setArchived({ sessionID, time: change === "archive" ? Date.now() : 0 })
       } else if (change === "remove origin") {
         await Session.removeMessage({ sessionID, messageID: assistantID })
+      } else if (change === "child deletion" || change === "child tombstone") {
+        if (change === "child tombstone") await Session.fork({ sessionID: child.id, purpose: "side-chat" })
+        const deletion = await EngineService.deleteSession(child.id, { projectID: parent.projectID })
+        expect(deletion.status).toBe(change === "child deletion" ? "physically_deleted" : "tombstoned")
       }
       const owner = SessionPromptState.start(sessionID, project.path)
       if (!owner) throw new Error("Expected to acquire the next prompt")
       try {
         inspected.resolve(undefined)
-        await publishing.promise
+        await publishing
         if (change === "archive" || change === "archive at zero") await Session.setArchived({ sessionID, time: null })
         const next = SessionInbox.enqueue({
           sessionID, sourceKind: mission ? "mission" : "user", agent: mission ? "mission" : "coding",
@@ -199,7 +203,7 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
         SubagentRuntime.registerManagedRun({
           parentSessionID: sessionID, handle, agent: "coding", model, readOnly: true,
           onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
-            directory: project.path, parentSessionID: sessionID, originMessageID: assistantID, snapshot,
+            directory: project.path, originMessageID: assistantID, snapshot,
             inspectWorktree: () => { checking.resolve(); return inspected.promise },
             isConsumed: () => { const claimed = isConsumed(); consumed.resolve(claimed); return claimed },
           }),
@@ -278,7 +282,6 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             readOnly: true,
             onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
               directory: proj.path,
-              parentSessionID: parent.id,
               originMessageID: assistantID,
               snapshot,
               isConsumed,

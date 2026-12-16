@@ -22,6 +22,7 @@ const SHELL_WAKE_PREFIX = "shell-settled:"
 function publish(input: {
   directory: string
   sessionID: string
+  childSessionID?: string
   originMessageID: string
   requestID: string
   isConsumed: () => boolean
@@ -31,8 +32,13 @@ function publish(input: {
   const { directory, sessionID, originMessageID: messageID, requestID } = input
   if (!messageID) return
   function target(db: Database.TxOrDb) {
-    const session = Session.readLiveInTransaction(db, { sessionID, projectID: Instance.project.id })
+    const projectID = Instance.project.id
+    const session = Session.readLiveInTransaction(db, { sessionID, projectID })
     if (session.time.archived !== undefined || (session.kind !== "assistant" && session.kind !== "mission")) return
+    if (input.childSessionID) {
+      const child = Session.readLiveInTransaction(db, { sessionID: input.childSessionID, projectID })
+      if (child.parentID !== sessionID) return
+    }
     const current = session.kind === "mission" ? currentMissionExecutionClosureInTransaction(db, sessionID) : undefined
     if (session.kind === "mission" && current?.state !== "opened") return
     const origin = MessageStore.info({ sessionID, messageID })
@@ -106,7 +112,6 @@ export namespace BackgroundWakeup {
 
   export function notifySubagentSettled(input: {
     directory: string
-    parentSessionID: string
     originMessageID: string
     inspectWorktree?: () => Promise<SubagentWorktreeSummary | undefined>
     snapshot: ManagedSubagentRunSnapshot
@@ -116,7 +121,8 @@ export namespace BackgroundWakeup {
 
     return publish({
       directory: input.directory,
-      sessionID: input.parentSessionID,
+      sessionID: input.snapshot.parentSessionID,
+      childSessionID: input.snapshot.sessionID,
       originMessageID: input.originMessageID,
       requestID: subagentRequestID(input.snapshot),
       isConsumed: input.isConsumed,
