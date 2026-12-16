@@ -559,6 +559,7 @@ export namespace SessionInbox {
   }
 
   function requestWake(db: Database.TxOrDb, queue: Queue) {
+    RuntimeExecutionSettlement.assertAdmissionOpen("session_wake_loop")
     db.update(SessionPromptOwnerTable).set({ inbox_wake_seq: queue.revision })
       .where(eq(SessionPromptOwnerTable.session_id, queue.sessionID)).run()
   }
@@ -669,7 +670,6 @@ export namespace SessionInbox {
       // Exact replays above acknowledge the original receipt. Only a new
       // append needs approval from the current execution occurrence.
       options?.admitNew?.(db, queue)
-      if (options?.wakeup !== false) RuntimeExecutionSettlement.assertAdmissionOpen("session_wake_loop")
       db.insert(SessionInboxItemTable)
         .values({ id: itemID, ...content, time_created: now })
         .run()
@@ -777,11 +777,14 @@ export namespace SessionInbox {
   }
 
   export function move(
-    input: { sessionID: string; itemID: string } & ({ toIndex: number; expectedNeighborID?: string } | { forResume: true }),
-  ): { view: View } {
-    const forResume = "forResume" in input
-    const toIndex = forResume ? 0 : input.toIndex
-    const neighborID = forResume ? undefined : input.expectedNeighborID
+    input: { sessionID: string; itemID: string } & (
+      | { toIndex: number; expectedNeighborID?: string }
+      | { kind: "steer" | "send_now" }
+    ),
+  ): { view: View; steered: boolean } {
+    const send = "kind" in input
+    const toIndex = send ? 0 : input.toIndex
+    const neighborID = send ? undefined : input.expectedNeighborID
     if (!Number.isInteger(toIndex) || toIndex < 0) {
       throw new EditUnsupportedError({
         sessionID: input.sessionID,
@@ -805,7 +808,14 @@ export namespace SessionInbox {
         if (!owner.stable) throw conflict()
         active = !!owner.active && !owner.active.authority.inbox_closing
       }
-      if (forResume && active) throw conflict()
+      if (send && input.kind === "steer" && !active) {
+        throw new SteerUnavailableError({
+          sessionID: input.sessionID,
+          itemID: input.itemID,
+          message: "Current Session is not actively running; use send_now or resume instead",
+        })
+      }
+      const steered = send && active
       const current = readPositions(db, input.sessionID)
       if (!active) prepareTurnQueue(db, current)
       const fromIndex = current.nextTurn.findIndex((entry) => entry.id === input.itemID)
@@ -816,58 +826,29 @@ export namespace SessionInbox {
           message: `Inbox item ${input.itemID} is no longer pending`,
         })
       }
-      // Arrow actions refer to the neighbor shown to the user, even when
-      // another view edits, claims or reorders messages before this write.
-      if (
-        fromIndex < 0 ||
-        (neighborID !== undefined && (Math.abs(fromIndex - toIndex) !== 1 || current.nextTurn[toIndex]?.id !== neighborID))
-      ) {
-        throw conflict()
-      }
-      appendEvent(db, current, "moved", { itemID: input.itemID, toIndex })
-      const updated = materialize(db, current)
-      return { view: buildViewInTransaction(db, updated, active) }
-    })
-    publishView(result.view)
-    return result
-  }
-
-  export function promoteToSteer(input: {
-    sessionID: string
-    itemID: string
-    requireRunning?: boolean
-  }): { item: Entry; view: View } {
-    const active = isSessionActive(input.sessionID)
-    if (input.requireRunning !== false && !active) {
-      throw new SteerUnavailableError({
-        sessionID: input.sessionID,
-        itemID: input.itemID,
-        message: "Current Session is not actively running; use send_now or resume instead",
-      })
-    }
-    const result = Database.immediateTransaction((db) => {
-      const current = readPositions(db, input.sessionID)
-      if (!current.nextTurn.some((entry) => entry.id === input.itemID)) {
-        if (current.nextStep.some((entry) => entry.id === input.itemID)) {
+      if (steered) {
+        if (fromIndex < 0) {
           throw new SteerUnavailableError({
             sessionID: input.sessionID,
             itemID: input.itemID,
             message: `Inbox item ${input.itemID} is already queued for next-step steering`,
           })
         }
-        throw new ItemNotPendingError({
-          sessionID: input.sessionID,
-          itemID: input.itemID,
-          message: `Inbox item ${input.itemID} is no longer pending`,
-        })
+        appendEvent(db, current, "promoted", { itemID: input.itemID })
+      } else {
+        // Neighbor identities bind arrow actions to the order actually shown.
+        if (
+          fromIndex < 0 ||
+          (neighborID !== undefined && (Math.abs(fromIndex - toIndex) !== 1 || current.nextTurn[toIndex]?.id !== neighborID))
+        ) {
+          throw conflict()
+        }
+        appendEvent(db, current, "moved", { itemID: input.itemID, toIndex })
       }
-      appendEvent(db, current, "promoted", { itemID: input.itemID })
-      requestWake(db, current)
-      const updated = materialize(db, current)
-      const promoted = updated.nextStep.find((entry) => entry.id === input.itemID)!
-      return { item: promoted, view: buildViewInTransaction(db, updated, active) }
+      if (send) requestWake(db, current)
+      return { steered, view: buildViewInTransaction(db, materialize(db, current), active || send) }
     })
-    publishView(result.view, true)
+    publishView(result.view, result.steered)
     return result
   }
 

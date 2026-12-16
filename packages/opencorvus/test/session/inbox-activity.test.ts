@@ -7,6 +7,7 @@ import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
+import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Session, SessionStatus } from "@/session"
 import { settleInboxOnLoopExit } from "@/session/conversation-turn-adapter"
@@ -116,7 +117,7 @@ test("compound queue changes return the exact committed order and preserve origi
       })()
       const a = enqueue("a", "next_step")
       const b = enqueue("b", "next_step")
-      const moved = SessionInbox.move({ sessionID, itemID: first.item.id, forResume: true })
+      const moved = SessionInbox.move({ sessionID, itemID: first.item.id, toIndex: 0 })
       expect(moved.view.nextTurn.map((item) => item.id)).toEqual([first.item.id, a.item.id, b.item.id])
       expect(moved.view).toEqual(SessionInbox.view(sessionID))
       expect(enqueue("deferred", "next_step")).toMatchObject({
@@ -154,6 +155,35 @@ async function withInboxModel(
     provider.server.stop(true)
   }
 }
+
+test("a rejected send preserves both lanes until the selected input can really be sent", async () => {
+  await withInboxModel(async (model, provider) => {
+    const { id: sessionID, directory } = await Session.create({ kind: "assistant", title: "Resume order" })
+    const target = { sessionID, directory }
+    const add = (lane: SessionInbox.Lane, text: string) => SessionInboxRunner.enqueueAndWake({
+      ...target, lane, model, agent: "chat", wakeup: false, parts: [{ type: "text", text }],
+    }).item
+    const first = add("next_step", "First")
+    const second = add("next_turn", "Second")
+    const send = () => SessionInboxRunner.sendNow({ ...target, itemID: second.id })
+    const parked = SessionInbox.view(sessionID)
+    {
+      using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+      gate.closeAdmission(["session_wake_loop"])
+      expect(() => SessionInboxRunner.resumeParked(target)).toThrow(RuntimeExecutionAdmissionClosedError)
+      expect(send).toThrow(RuntimeExecutionAdmissionClosedError)
+      expect(SessionInbox.view(sessionID)).toEqual(parked)
+    }
+    expect(send()).toMatchObject({
+      mode: "resumed", view: { parked: false, nextTurn: [{ id: second.id }, { id: first.id }] },
+    })
+    await SessionInboxRunner.waitForDrainForTest(sessionID)
+    const history = await Session.messages({ sessionID })
+    expect(history.map(row => row.parts.find(part => part.type === "text")?.text))
+      .toEqual(["Second", "provider reply 1", "First", "provider reply 2"])
+    expect(provider.promptRequests()).toHaveLength(2)
+  })
+}, 90_000)
 
 test("following a waking steer covers startup and standby through the final assistant event", async () => {
   await withInboxModel(async (model, provider) => {
@@ -619,6 +649,13 @@ test("inbox stays steerable between assistant steps and parks at standby", async
         const queued = SessionInbox.enqueue({ sessionID, parts, lane: "next_turn" })
         expect(queued.view).toMatchObject({ parked: false, capabilities: { steer: true } })
         expect(SessionInbox.enqueue({ sessionID: other.id, parts, lane: "next_turn" }).view.parked).toBe(true)
+        {
+          using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+          gate.closeAdmission(["session_wake_loop"])
+          expect(() => SessionInboxRunner.sendNow({ sessionID, directory: project.path, itemID: queued.item.id }))
+            .toThrow(RuntimeExecutionAdmissionClosedError)
+          expect(SessionInbox.view(sessionID)).toEqual(queued.view)
+        }
         const sent = SessionInboxRunner.sendNow({ sessionID, directory: project.path, itemID: queued.item.id })
         expect(sent).toMatchObject({ mode: "steered", view: { nextStep: [{ id: queued.item.id }] } })
         await SessionPromptState.enterStandby(sessionID, owner)

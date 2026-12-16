@@ -213,18 +213,9 @@ export namespace SessionInboxRunner {
     view: SessionInbox.View
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    const active = SessionInbox.isSessionActive(input.sessionID)
-    if (active) {
-      const { view } = SessionInbox.promoteToSteer({
-        sessionID: input.sessionID,
-        itemID: input.itemID,
-        requireRunning: true,
-      })
-      return { mode: "steered", view }
-    }
-    SessionInbox.move({ sessionID: input.sessionID, itemID: input.itemID, forResume: true })
-    const { view } = resumeParked({ sessionID: input.sessionID, directory: input.directory })
-    return { mode: "resumed", view }
+    const { view, steered } = SessionInbox.move({ sessionID: input.sessionID, itemID: input.itemID, kind: "send_now" })
+    if (!steered) wakeAfterCommit(input.sessionID, input.directory, "resume", view.revision)
+    return { mode: steered ? "steered" : "resumed", view }
   }
 
   /**

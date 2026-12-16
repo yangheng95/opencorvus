@@ -2945,7 +2945,7 @@ export const SessionRoutes = lazy(() =>
             }).view
             break
           case "steer":
-            view = SessionInbox.promoteToSteer({ sessionID, itemID, requireRunning: true }).view
+            view = SessionInbox.move({ sessionID, itemID, kind: "steer" }).view
             break
           case "send_now":
             view = SessionInboxRunner.sendNow({ sessionID, directory: session.directory, itemID }).view
