@@ -5,7 +5,6 @@ import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { sessionRuntimeFromNativeAgent, type SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import type { Config } from "@/config/config"
 import type { Session } from "@/session"
-import type { SessionKind } from "@/session/session.sql"
 import {
   SessionRuntimeContractStore,
   isProjectedSchedulerRuntimeContract,
@@ -63,36 +62,23 @@ export async function resolveSessionMessageIdentity(input: {
     }
   }
 
-  return resolveNativeSessionMessageIdentity({
-    sessionID: input.session.id,
-    sessionKind: input.session.kind,
-    requestedAgentID: input.requestedAgentID,
-    config: input.config,
-  })
-}
-
-export async function resolveNativeSessionMessageIdentity(input: {
-  sessionID: string
-  sessionKind: SessionKind
-  requestedAgentID?: string
-  config: Config.Info
-}): Promise<SessionMessageIdentity> {
-  if (RuntimeTemplateRegistry.isWorkerSessionKind(input.sessionKind)) {
-    throw new Error(`Session message runtime contract missing for ${input.sessionID} (${input.sessionKind})`)
+  const { id: sessionID, kind: sessionKind } = input.session
+  if (RuntimeTemplateRegistry.isWorkerSessionKind(sessionKind)) {
+    throw new Error(`Session message runtime contract missing for ${sessionID} (${sessionKind})`)
   }
-  if (AgentRoleContract.isRoleID(input.sessionKind)) {
-    const fixedRole = AgentRoleContract.get(input.sessionKind)
-    if (fixedRole.sessionKind === input.sessionKind) {
+  if (AgentRoleContract.isRoleID(sessionKind)) {
+    const fixedRole = AgentRoleContract.get(sessionKind)
+    if (fixedRole.sessionKind === sessionKind) {
       if (fixedRole.runtimeContractRequired) {
-        throw new Error(`Session message runtime contract missing for ${input.sessionID} (${input.sessionKind})`)
+        throw new Error(`Session message runtime contract missing for ${sessionID} (${sessionKind})`)
       }
       if (input.requestedAgentID && input.requestedAgentID !== fixedRole.id) {
         throw new Error(
-          `Session message agent mismatch for fixed ${input.sessionKind} session: expected ${fixedRole.id}, found ${input.requestedAgentID}`,
+          `Session message agent mismatch for fixed ${sessionKind} session: expected ${fixedRole.id}, found ${input.requestedAgentID}`,
         )
       }
       if (!PrimaryAssistantRegistry.isID(fixedRole.id)) {
-        throw new Error(`Fixed session ${input.sessionKind} does not resolve to a primary assistant`)
+        throw new Error(`Fixed session ${sessionKind} does not resolve to a primary assistant`)
       }
       return {
         agentID: fixedRole.id,
@@ -107,8 +93,8 @@ export async function resolveNativeSessionMessageIdentity(input: {
     throw new Error(`Session message agent ${agentID} is not a primary assistant`)
   }
   const role = AgentRoleContract.get(agentID)
-  if (role.sessionKind !== null && role.sessionKind !== input.sessionKind) {
-    throw new Error(`Session message agent ${agentID} requires ${role.sessionKind} session, found ${input.sessionKind}`)
+  if (role.sessionKind !== null && role.sessionKind !== sessionKind) {
+    throw new Error(`Session message agent ${agentID} requires ${role.sessionKind} session, found ${sessionKind}`)
   }
   return {
     agentID,

@@ -9,16 +9,13 @@ import { SessionPrompt } from "./prompt"
 import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
-import { resolveNativeSessionMessageIdentity, resolveSessionMessageIdentity } from "./message-identity"
+import { resolveSessionMessageIdentity } from "./message-identity"
 import type { UserMessagePersistenceHooks } from "./prompt/parts"
 import { preflightUserMessageModel, preparedUserMessageFromPreflight } from "./prompt/parts"
-import { Identifier } from "@/id/id"
 import { PanelSurface } from "@/panel/capability"
 import {
   applyRightSidebarConversationPromptOverlay,
   rightSidebarConversationExperience,
-  rightSidebarConversationMetadata,
-  type ConversationExperience,
 } from "@/chat/session"
 import z from "zod"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
@@ -70,8 +67,8 @@ export namespace SessionWake {
   }
 
   export interface WakeInput {
-    /** Existing session ID to wake. If omitted, creates a new session. */
-    sessionID?: string
+    /** The caller binds the target before scheduling delivery. */
+    sessionID: string
     /** Exact durable message identity owned by a scheduler fire. */
     messageID?: string
     /** Exact durable primary text-part identity owned by a scheduler fire. */
@@ -105,8 +102,6 @@ export namespace SessionWake {
     parts?: SessionPrompt.PromptInput["parts"]
     /** Explicit control-plane surface propagated to surface-authorized tools. */
     surface?: z.infer<typeof PanelSurface>
-    /** Canonical right-sidebar conversation identity used only when this wake creates a session. */
-    newConversationExperience?: ConversationExperience
     /** Stable control ID reserved by a durable ingress owner before wake persistence. */
     controlID?: string
     /** Trusted external operator ingress; runtime and scheduler wakes leave this unset. */
@@ -152,27 +147,16 @@ export namespace SessionWake {
     return `$.extra.wake_reason.${String(field)}`
   }
 
-  /**
-   * Wake a session by appending the scheduled prompt.
-   * Returns the session ID (existing or newly created).
-   */
-  export async function wake(input: WakeInput): Promise<string> {
-    return (await wakeWithReceipt(input)).sessionID
-  }
-
   /** Persist one wake and expose the exact assistant reply's truthful completion. */
   export async function wakeWithReceipt(input: WakeInput): Promise<WakeReceipt> {
     if (input.signal?.aborted) throw input.signal.reason
-    if (input.sessionID && input.newConversationExperience) {
-      throw new Error("Session wake cannot apply a new conversation identity to an existing session")
-    }
     const reason = WakeReason.parse(input.reason)
-    const sessionID = input.sessionID ?? Identifier.ascending("session")
-    const authoredPrompt: SessionPrompt.PromptInput = {
+    const { sessionID } = input
+    const promptInput = SessionPrompt.PromptInput.parse({
       sessionID,
       messageID: input.messageID,
       author: input.author,
-      agent: input.newConversationExperience && !input.agent ? input.newConversationExperience : input.agent,
+      agent: input.agent,
       model: input.model,
       variant: input.variant,
       noReply: true,
@@ -192,36 +176,25 @@ export namespace SessionWake {
         },
         ...(input.parts ?? []),
       ],
-    }
-    const promptInput = SessionPrompt.PromptInput.parse(
-      input.newConversationExperience
-        ? applyRightSidebarConversationPromptOverlay(authoredPrompt, { experience: input.newConversationExperience })
-        : authoredPrompt,
-    )
-    const existing = input.sessionID
-      ? await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
-      : undefined
-    const layers = await EffectiveConfig.layers({ sessionID: existing?.id })
+    })
+    const session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
+    const layers = await EffectiveConfig.layers({ sessionID })
     const config = await layers.effective()
-    const experience = existing && rightSidebarConversationExperience(existing)
+    const experience = rightSidebarConversationExperience(session)
     const prompt = experience
       ? SessionPrompt.PromptInput.parse(applyRightSidebarConversationPromptOverlay(promptInput, { experience }))
       : promptInput
-    const identity = existing
-      ? await resolveSessionMessageIdentity({
-          session: existing,
-          requestedAgentID: SessionPrompt.getSessionRuntimeContract(sessionID)?.identity.agentID ?? prompt.agent,
-          config,
-        })
-      : await resolveNativeSessionMessageIdentity({
-          sessionID, sessionKind: "assistant", requestedAgentID: prompt.agent, config,
-        })
+    const identity = await resolveSessionMessageIdentity({
+      session,
+      requestedAgentID: SessionPrompt.getSessionRuntimeContract(sessionID)?.identity.agentID ?? prompt.agent,
+      config,
+    })
     const resolvedPromptInput = { ...prompt, agent: identity.agentID }
     const modelPreflight = await preflightUserMessageModel({
       prompt: resolvedPromptInput, config, identity, layers,
       requireAvailableModel: reason.source === "continuous_goal",
     })
-    const prior = existing && input.carryVariantFrom
+    const prior = input.carryVariantFrom
     if (
       prior?.variant &&
       prior.model.providerID === modelPreflight.model.providerID &&
@@ -229,19 +202,9 @@ export namespace SessionWake {
     ) {
       modelPreflight.variant ??= prior.variant
     }
-    const session = existing ?? await Session.createNext({
-      id: sessionID,
-      kind: "assistant",
-      directory: Instance.directory,
-      title: `Scheduled: ${input.prompt.slice(0, 60)}`,
-      metadata: input.newConversationExperience
-        ? rightSidebarConversationMetadata(input.newConversationExperience)
-        : undefined,
-    })
     const prepared = preparedUserMessageFromPreflight({
       prompt: resolvedPromptInput, config, session, identity, modelPreflight,
     })
-    if (!existing) log.info("created new session for wake", { sessionID })
 
     return SessionContext.provide(session, async () => {
       if (input.signal?.aborted) throw input.signal.reason
@@ -261,16 +224,7 @@ export namespace SessionWake {
 
       log.info("injected wake message", { sessionID, messageID: message.info.id, wakeReason: reason.source })
 
-      // Start the session loop.
-      //
-      // For existing sessions with an active loop in standby (waitForUserMessage),
-      // the Bus event from the user message above will wake it automatically.
-      //
-      // For new sessions or sessions whose loop has ended, we need to start
-      // a fresh loop. Using resume_existing=false ensures a new loop starts.
-      // If a loop is already running, start() returns undefined and the
-      // function enters the callback path (which resolves when the loop
-      // processes our message).
+      // The committed input can also be observed by an owner already in standby.
       const directory = session.directory
       await provideInitializedProjectExecution({
         directory,
