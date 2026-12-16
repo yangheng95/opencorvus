@@ -440,6 +440,67 @@ test("an oversized handoff keeps its child and final message through direct deli
   }
 }, 180_000)
 
+test("an oversized child list keeps status and a readable original through restart and archive", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const target = { providerID: "local-p1", modelID: "coder" }
+  const title = "行程核对 ".repeat(5_000)
+  let delivered = ""
+  const stream = startControlledStreamingServer((body, step) => {
+    if (step === 1) return { text: "Receipt verified." }
+    if (step === 2) return { toolCalls: [{ id: "children", name: "delegate_agent", args: { action: "list" } }] }
+    const messages = body.messages as { role: string; content: string }[]
+    delivered = messages.findLast(message => message.role === "tool")?.content ?? ""
+    return { text: "Review located." }
+  })
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const { parentID, child } = await Instance.provide({ directory, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant", title: "Review status" })
+      const model = await Provider.getModel(target.providerID, target.modelID)
+      const ctx = makeDelegateCtx(parentID, directory, model, Identifier.ascending("call"))
+      const delegate = await DelegateAgentTool.init()
+      const result = JSON.parse((await delegate.execute({ instruction: "Verify the receipt." }, ctx)).output)
+      const child = { sessionID: result.session_id, finalMessageID: result.final_message_id, status: "completed" }
+      await Session.setTitle({ sessionID: child.sessionID, title })
+      return { parentID, child }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      await SessionPrompt.prompt({
+        sessionID: parentID, agent: "coding", author: "user", model: target,
+        parts: [{ type: "text", text: "List the reviews." }],
+      })
+      const preview = { kind: "subagent_list", count: 1, truncated: true, subagents: [child] }
+      const restored = await Session.create({ kind: "assistant", title: "Restored review" })
+      await SessionEventLog.importJsonl(restored.id, await SessionEventLog.exportJsonl(parentID))
+      for (const sessionID of [parentID, restored.id]) {
+        const call = (await Session.messages({ sessionID })).flatMap(message => message.parts)
+          .find(part => part.type === "tool" && part.callID === "children")
+        if (call?.type !== "tool" || call.state.status !== "completed") throw new Error("Expected a completed list")
+        const file = call.state.metadata.outputPath
+        if (typeof file !== "string") throw new Error("Expected a recoverable list")
+        const full = await readFile(file, "utf8")
+        expect(JSON.parse(full)).toMatchObject({
+          kind: "subagent_list", count: 1, subagents: [{ ...child, title }],
+        })
+        const receipt = { ...preview, full_output_path: file }
+        expect(JSON.parse(call.state.output)).toEqual(receipt)
+        if (sessionID === parentID) expect(JSON.parse(delivered)).toEqual(receipt)
+      }
+      const delegate = await DelegateAgentTool.init()
+      const model = await Provider.getModel(target.providerID, target.modelID)
+      const restricted = await delegate.execute({ action: "list" }, {
+        ...makeDelegateCtx(parentID, directory, model, Identifier.ascending("call")),
+        executionSurface: Tool.executionSurface(["delegate_agent"], []),
+      })
+      expect(JSON.parse(restricted.output)).toEqual({ ...preview, full_output_path: null })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
+
 test("a reopened parent can list long reviews in one model turn and collect each exact handoff", async () => {
   await using project = await memoryDirectory()
   const directory = project.path
@@ -1962,15 +2023,13 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
           expect(delegatingParentAssistant.info.role).toBe("assistant")
 
           const childMsgs = await Session.messages({ sessionID: childID })
-          const childAssistants = childMsgs.filter((m) => m.info.role === "assistant")
-          expect(childAssistants.map((m) => ({ finish: m.info.finish, error: m.info.error }))).toEqual([
+          const childAssistants = childMsgs.map(m => m.info).filter(info => info.role === "assistant")
+          expect(childAssistants.map(({ finish, error }) => ({ finish, error }))).toEqual([
             { finish: "tool-calls", error: undefined },
             { finish: "stop", error: undefined },
           ])
 
-          const forkEvents = SessionEventLog.list(childID, { kind: "session_control" }).filter(
-            (ev) => ev.payload.control_kind === "session_forked",
-          )
+          const forkEvents = SessionEventLog.list(childID, { kinds: ["session_control"], controlKind: "session_forked" })
           expect(forkEvents).toHaveLength(1)
           expect(forkEvents[0]!.payload).toMatchObject({
             purpose: "subagent",

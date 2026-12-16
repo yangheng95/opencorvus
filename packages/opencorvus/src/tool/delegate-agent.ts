@@ -10,7 +10,12 @@ import {
   SubagentSessionIDsSchema,
   validateSubagentTargets,
 } from "@/runtime/harness-protocol"
-import { SubagentRuntime, type SubagentRunHandle, type SubagentTurnExecutionInput } from "@/runtime/subagent-runtime"
+import {
+  SubagentRuntime,
+  type ManagedSubagentRunSnapshot,
+  type SubagentRunHandle,
+  type SubagentTurnExecutionInput,
+} from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
 import { BackgroundWakeup } from "@/session/background-wakeup"
@@ -285,6 +290,13 @@ function delegationOutput(result: object, preview: (recoverable: boolean) => obj
   }
 }
 
+function subagentBatchOutput(header: object, subagents: readonly ManagedSubagentRunSnapshot[]) {
+  return delegationOutput({ ...header, subagents }, () => ({
+    ...header,
+    subagents: subagents.map(({ sessionID, status, finalMessageID }) => ({ sessionID, status, finalMessageID })),
+  }))
+}
+
 function worktreePreview(worktree?: SubagentWorktreeSummary) {
   if (!worktree) return
   return {
@@ -416,7 +428,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       return {
         title: `Subagents (${runs.length})`,
         metadata: { ...owner, count: runs.length },
-        output: JSON.stringify({ kind: "subagent_list", count: runs.length, subagents: runs }),
+        ...subagentBatchOutput({ kind: "subagent_list", count: runs.length }, runs),
       }
     }
 
@@ -444,23 +456,17 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         all_settled: waited.allSettled,
         timed_out: waited.timedOut,
       }
-      const result = {
-        ...header,
-        subagents: waited.snapshots.map(snap => {
-          const worktree = waited.worktrees[snap.sessionID]
-          return worktree ? { ...snap, worktree } : snap
-        }),
-      }
+      const subagents = waited.snapshots.map(snap => {
+        const worktree = waited.worktrees[snap.sessionID]
+        return worktree ? { ...snap, worktree } : snap
+      })
       const title = waited.allSettled
         ? `Subagents settled (${waited.snapshots.length})`
         : `Subagents running (${waited.snapshots.filter(s => s.status === "running").length}/${waited.snapshots.length})`
       return {
         title,
         metadata: { ...owner, allSettled: waited.allSettled, timedOut: waited.timedOut },
-        ...delegationOutput(result, () => ({
-          ...header,
-          subagents: waited.snapshots.map(({ sessionID, status, finalMessageID }) => ({ sessionID, status, finalMessageID })),
-        })),
+        ...subagentBatchOutput(header, subagents),
       }
     }
 

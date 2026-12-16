@@ -143,7 +143,7 @@ export function rebindRolloutOutput(
   const same = (text: string) => windows ? text.replaceAll("\\", "/").toLowerCase() : text
   let output = data.output
   const receipt = tool === "delegate_agent" ? readSubagentReport(output) : undefined
-  if (receipt?.truncated === true && receipt.kind !== "subagent_list") {
+  if (receipt?.truncated === true) {
     if (typeof receipt.full_output_path !== "string" || same(receipt.full_output_path) !== same(previous)) {
       invalidRollout("Subagent result path does not match the tool output binding")
     }
