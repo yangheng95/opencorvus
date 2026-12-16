@@ -3,7 +3,7 @@ import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "./filesystem"
-import { joinAll, mapBounded } from "./queue"
+import { mapBounded } from "./queue"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { hostGit, type GitResult } from "./git"
 
@@ -30,13 +30,6 @@ function records(result: GitResult, label: string): string[] {
   if (result.stdout.length === 0) return []
   if (result.stdout.at(-1) !== 0) fail("protocol_error", label, `${label} returned an unterminated NUL record`)
   return result.stdout.subarray(0, -1).toString().split("\0")
-}
-
-async function checked(run: Runner, args: string[], input?: AsyncIterable<Uint8Array>) {
-  const result = await run(args, input)
-  if (result.exitCode !== 0)
-    fail("git_failure", args[0]!, result.stderr.toString().trim() || `Git ${args[0]} exited ${result.exitCode}`)
-  return result
 }
 
 function relativePath(value: string): string {
@@ -111,31 +104,40 @@ async function included(run: Runner, candidates: string[], root: string) {
   })
 }
 
-/** One physical entry enumeration, with the caller's index and Git ignore rules. */
-async function gitSourceIndexEntries(run: Runner) {
-  const result = await checked(run, ["ls-files", "--stage", "-z", "--", "."])
-  return records(result, "Git index entries").map((record) => {
+/** Read the index and its untracked boundaries from one Git process. */
+async function gitSourceEntries(run: Runner) {
+  const result = await run(["ls-files", "-t", "--stage", "--others", "--exclude-standard", "--directory", "-z", "--", "."])
+  if (result.exitCode !== 0) {
+    fail("git_failure", "ls-files", result.stderr.toString().trim() || `Git ls-files exited ${result.exitCode}`)
+  }
+  const indexed: Array<{ mode: string; object: string; stage: number; pathname: string }> = []
+  const other: string[] = []
+  for (const record of records(result, "Git source entries")) {
+    if (record.startsWith("? ")) {
+      const value = record.slice(2)
+      other.push(value === "./" ? "" : relativePath(value))
+      continue
+    }
     const separator = record.indexOf("\t")
-    const [mode, object, stage] = record.slice(0, separator).split(" ")
+    const [tag, mode, object, stage] = record.slice(0, separator).split(" ")
     if (
       separator < 0 ||
+      (tag !== "H" && tag !== "S" && tag !== "M") ||
       !/^[0-7]{6}$/.test(mode ?? "") ||
       !/^[a-f0-9]{40,64}$/.test(object ?? "") ||
       !/^[0-3]$/.test(stage ?? "")
     )
       fail("protocol_error", record, "Git index returned an invalid stage entry")
-    return { mode: mode!, object: object!, stage: Number(stage), pathname: relativePath(record.slice(separator + 1)) }
-  })
+    indexed.push({ mode: mode!, object: object!, stage: Number(stage), pathname: relativePath(record.slice(separator + 1)) })
+  }
+  return { indexed, other }
 }
 
 export async function gitSourceSnapshot(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
 ) {
-  const [indexed, other] = await joinAll([
-    gitSourceIndexEntries(run),
-    checked(run, ["ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", "."]),
-  ])
+  const { indexed, other } = await gitSourceEntries(run)
   const tracked = [...new Set(indexed.map((entry) => entry.pathname))].sort()
   const inspected = new Set<string>()
   await assertUniqueAncestors(root, tracked, inspected)
@@ -177,14 +179,8 @@ export async function gitSourceSnapshot(
       .map((entry) => `${pathname ? pathname + "/" : ""}${entry.name}${entry.isDirectory() && !entry.isSymbolicLink() ? "/" : ""}`)
   }
 
-  // In a subdirectory Git can aggregate all new entries as the current ./ boundary.
-  // The empty traversal prefix is internal; returned source paths remain canonical.
-  let pending = [
-    ...new Set([
-      ...records(other, "Git other paths").map((value) => (value === "./" ? "" : relativePath(value))),
-      ...replacedDirectories,
-    ]),
-  ]
+  // An empty boundary is Git's ./ aggregate for a wholly untracked subdirectory.
+  let pending = [...new Set([...other, ...replacedDirectories])]
   while (pending.length > 0) {
     // Prune only discovery. Indexed entries retain their actual Git state.
     const layer = pending.filter(ProjectRuntimePaths.isSourceEnumerationAllowed)

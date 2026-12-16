@@ -17,28 +17,39 @@ async function link(target: string, filename: string) {
   await fs.symlink(target, filename, process.platform === "win32" ? "junction" : "dir")
 }
 
-test("source discovery settles the companion Git read before reporting an index failure", async () => {
+test("a file staged during discovery belongs to each scan's own index view", async () => {
   await using root = await tmpdir({ git: true })
-  await fs.writeFile(path.join(root.path, "new.txt"), "available")
-  const indexDone = Promise.withResolvers<void>()
-  const seen: string[] = []
-  const outcome = gitSourcePaths(root.path, async args => {
-    if (args.includes("--stage")) {
-      try {
-        return await hostGit(["ls-files", "--error-unmatch", "--", "missing.txt"], { cwd: root.path })
-      } finally {
-        indexDone.resolve()
-      }
+  const name = "fresh 文件.txt"
+  await fs.writeFile(path.join(root.path, name), "pending\n")
+  const staged = Promise.withResolvers<void>()
+  let reads = 0
+  const current = await gitSourcePaths(root.path, async (args, input) => {
+    const first = ++reads === 1
+    if (!first) await staged.promise
+    try {
+      const result = await hostGit(args, { cwd: root.path, input })
+      if (first) await git(root.path, ["add", "--", name])
+      return result
+    } finally {
+      if (first) staged.resolve()
     }
-    await indexDone.promise
-    const other = await hostGit(args, { cwd: root.path })
-    seen.push(other.stdout.toString())
-    return other
   })
+  const next = await gitSourcePaths(root.path)
+  expect({ current, next, reads }).toEqual({
+    current: { tracked: [], untracked: [name], paths: [name] },
+    next: { tracked: [name], untracked: [], paths: [name] },
+    reads: 1,
+  })
+}, 60_000)
+
+test("source discovery reports the failing Git enumeration with its command", async () => {
+  await using root = await tmpdir({ git: true })
+  const outcome = gitSourcePaths(root.path, () =>
+    hostGit(["ls-files", "--error-unmatch", "--", "missing.txt"], { cwd: root.path }),
+  )
   await expect(outcome).rejects.toMatchObject({
     name: "GitSourceEnumerationError", data: { reason: "git_failure", path: "ls-files" },
   })
-  expect(seen).toEqual(["new.txt\0"])
 }, 60_000)
 
 test("source entries preserve the Git index and real nested ignore/negation rules", async () => {
@@ -103,7 +114,8 @@ test("healthy, self, ancestor, broken and outside directory links are terminal e
   const contents = new Map(snapshot.files.map((file) => [file.path, Buffer.from(file.bytes_base64, "base64")]))
   expect(contents.get("data/note.txt")).toEqual(Buffer.from("one physical file\n"))
   for (const filename of expected.filter((value) => value !== "data/note.txt")) {
-    expect(contents.get(filename)).toEqual(await fs.readlink(path.join(root.path, filename), { encoding: "buffer" }))
+    const target = await fs.readlink(path.join(root.path, filename), { encoding: "buffer" })
+    expect(contents.get(filename)).toEqual(Buffer.from(target))
   }
 }, 60_000)
 

@@ -6,10 +6,12 @@ repository configuration; Engine Git keeps its isolated index, work-tree and
 ignore environment. `GitOptions.input` forwards the existing Process byte stream
 for NUL-delimited standard input.
 
-The shared `gitSourceIndexEntries` stage projection provides tracked paths, modes,
-object identities and conflict stages, including deleted working entries.
-Git's `ls-files --others --exclude-standard --directory -z` supplies
-untracked boundaries. Real ordinary directories are expanded with `lstat` and
+Each scan uses one `git ls-files -t --stage --others --exclude-standard --directory -z`
+invocation. Tracked entries and untracked boundaries therefore reflect the
+same index read, even if another process stages a file during discovery.
+The `?` tag identifies untracked boundaries. The `H`, `S` and `M` records retain
+tracked paths, modes, object identities and conflict stages, including deleted
+working entries. Real ordinary directories are expanded with `lstat` and
 `readdir`; Git's verbose, non-matching, NUL `check-ignore --no-index --stdin`
 protocol supplies the authoritative rule for each child. Candidates from all
 ordinary directories at the same depth share one streamed ignore query. Negated rules retain
