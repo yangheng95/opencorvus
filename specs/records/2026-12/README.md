@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [OpenCorvus 兼容 DeepSeek Harness 插件的可行性调查](2026-12-16-dsh-plugin-feasibility.md)
+
 - [OpenCorvus 0.2.1beta 发布](2026-12-16-release-0.2.1beta.md)
 
 - [HUD 上下文组成（Context Composition）诊断组件与全链路精确归因方案](2026-12-16-hud-context-composition.md)
