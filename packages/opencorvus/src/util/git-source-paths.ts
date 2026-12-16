@@ -3,7 +3,7 @@ import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "./filesystem"
-import { mapBounded } from "./queue"
+import { joinAll, mapBounded } from "./queue"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { hostGit, type GitResult } from "./git"
 
@@ -132,13 +132,10 @@ export async function gitSourceSnapshot(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
 ) {
-  const [indexResult, otherResult] = await Promise.allSettled([
+  const [indexed, other] = await joinAll([
     gitSourceIndexEntries(run),
     checked(run, ["ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", "."]),
   ])
-  if (indexResult.status === "rejected") throw indexResult.reason
-  if (otherResult.status === "rejected") throw otherResult.reason
-  const indexed = indexResult.value
   const tracked = [...new Set(indexed.map((entry) => entry.pathname))].sort()
   const inspected = new Set<string>()
   await assertUniqueAncestors(root, tracked, inspected)
@@ -184,7 +181,7 @@ export async function gitSourceSnapshot(
   // The empty traversal prefix is internal; returned source paths remain canonical.
   let pending = [
     ...new Set([
-      ...records(otherResult.value, "Git other paths").map((value) => (value === "./" ? "" : relativePath(value))),
+      ...records(other, "Git other paths").map((value) => (value === "./" ? "" : relativePath(value))),
       ...replacedDirectories,
     ]),
   ]

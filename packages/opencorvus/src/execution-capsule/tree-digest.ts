@@ -4,7 +4,7 @@ import path from "node:path"
 import { workspaceTreeDigest, type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { EngineGitProcess } from "@/engine/git-process"
-import { mapBounded } from "@/util/queue"
+import { joinAll, mapBounded } from "@/util/queue"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import z from "zod"
 
@@ -56,7 +56,7 @@ function sourcePaths(paths: string[]): string[] {
 
 async function sameFilesystemPath(left: string, right: string): Promise<boolean> {
   try {
-    const [resolvedLeft, resolvedRight] = await Promise.all([realpath(left), realpath(right)])
+    const [resolvedLeft, resolvedRight] = await joinAll([realpath(left), realpath(right)])
     return process.platform === "win32"
       ? resolvedLeft.toLocaleLowerCase("en-US") === resolvedRight.toLocaleLowerCase("en-US")
       : resolvedLeft === resolvedRight

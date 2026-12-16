@@ -24,6 +24,7 @@ import { Filesystem } from "@/util/filesystem"
 import { gitPathBatches, hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
+import { joinAll, mapBounded } from "@/util/queue"
 import { decodeUtf8Prefix } from "@/util/utf8"
 
 const log = Log.create({ service: "session.subagent-worktree" })
@@ -311,7 +312,7 @@ async function worktreePaths(cwd: string, baseHead: string, selected?: string[])
     }
     return records
   }
-  const [tracked, others] = await Promise.all([
+  const [tracked, others] = await joinAll([
     list(["diff", "--no-renames", "--name-status", "-z", baseHead]),
     list(["ls-files", "--others", "-z", ...(selected ? [] : ["--exclude-standard"])]),
   ])
@@ -347,20 +348,14 @@ async function scanWorktreeFiles(
   // workspace or the last retained apply, even with a clean index.
   for (const file of Object.keys(baseline)) paths.add(file)
   const candidates = [...paths].filter((file) => file && !isSharedDependencyRelPath(file)).sort()
-  const results = new Array<WorktreeStatusEntry>(candidates.length)
-  let cursor = 0
-  await Promise.all(Array.from({ length: Math.min(WORKTREE_HASH_CONCURRENCY, candidates.length) }, async () => {
-    while (cursor < candidates.length) {
-      const index = cursor++
-      const file = candidates[index]!
-      const absolute = path.resolve(worktreeDir, file)
-      if (!Filesystem.contains(worktreeDir, absolute)) throw new Error(`Invalid worktree path: ${file}`)
-      const digest = await computeWorktreeFileDigest(absolute)
-      if (Object.hasOwn(baseline, file) && baseline[file] === digest) continue
-      results[index] = { path: file, digest, untracked: untracked.has(file) }
-    }
-  }))
-  return results.filter(Boolean)
+  const results = await mapBounded(candidates, WORKTREE_HASH_CONCURRENCY, async file => {
+    const absolute = path.resolve(worktreeDir, file)
+    if (!Filesystem.contains(worktreeDir, absolute)) throw new Error(`Invalid worktree path: ${file}`)
+    const digest = await computeWorktreeFileDigest(absolute)
+    if (Object.hasOwn(baseline, file) && baseline[file] === digest) return
+    return { path: file, digest, untracked: untracked.has(file) }
+  })
+  return results.filter(entry => entry !== undefined)
 }
 
 function worktreeVersions(entries: WorktreeStatusEntry[]) {
@@ -584,7 +579,7 @@ export async function inspectSubagentWorktree(
     })
   }
 
-  const [headRes, branchRes, changes] = await Promise.all([
+  const [headRes, branchRes, changes] = await joinAll([
     hostGit(["rev-parse", "--verify", "HEAD"], { cwd: worktreeDir, timeoutProfile: "fast" }),
     hostGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: worktreeDir, timeoutProfile: "fast" }),
     worktreeChanges(worktreeDir, baseHead ?? "HEAD", worktreeBaseline(delegation)),
@@ -627,7 +622,7 @@ export async function inspectSubagentWorktree(
     }
     return text.trim()
   }
-  const [trackedDiff, untrackedDiff] = await Promise.all([
+  const [trackedDiff, untrackedDiff] = await joinAll([
     readTrackedDiff(),
     untrackedFiles.length > 0 ? readUntrackedFilePreviews(worktreeDir, untrackedFiles) : Promise.resolve(""),
   ])

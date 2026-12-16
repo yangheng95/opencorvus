@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { FileTime } from "@/file/time"
@@ -152,7 +152,28 @@ test("committed renames keep both literal paths across inspection, retained appl
       expect(await apply()).toMatchObject({ kind: "applied", applied_files: [], deleted_files: [], worktree_path: cwd })
       await fs.writeFile(path.join(cwd, renamed), "Second draft\n")
       await git(cwd, "config", "--local", "diff.external", "git unavailable-diff-driver")
+      const draft = path.join(cwd, "untracked.txt")
+      await fs.writeFile(draft, "Review this note")
+      const events: string[] = []
+      let closing: Promise<void> | undefined
+      const open = fs.open
+      using observer = spyOn(fs, "open").mockImplementation(async (...args) => {
+        const handle = await open(...args)
+        if (args[0] === draft) {
+          const close = handle.close.bind(handle)
+          handle.close = () => closing ??= (async () => {
+            await Bun.sleep(1500)
+            await close()
+            events.push("preview closed")
+          })()
+        }
+        return handle
+      })
       await expect(inspect()).rejects.toThrow("Cannot read worktree diff:")
+      events.push("inspection failed")
+      await closing
+      expect(events).toEqual(["preview closed", "inspection failed"])
+      await fs.unlink(draft)
       await git(cwd, "config", "--local", "--unset", "diff.external")
       const revision = await inspect()
       expect(revision?.changed_files).toEqual([renamed])

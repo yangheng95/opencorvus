@@ -59,6 +59,16 @@ export async function settledWork<T, R>(input: {
   return results
 }
 
+/** Keep the owning scope open until every operation started together has settled. */
+export async function joinAll<const T extends readonly Promise<unknown>[]>(operations: T) {
+  try {
+    return await Promise.all(operations)
+  } catch (error) {
+    await Promise.allSettled(operations)
+    throw error
+  }
+}
+
 /** Stop taking inputs on error, but join the active readers before rejecting. */
 export async function mapBounded<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
   if (!items.length) return []
