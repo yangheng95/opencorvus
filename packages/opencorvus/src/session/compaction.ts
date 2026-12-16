@@ -26,7 +26,7 @@ import { resolveAgentModel } from "@/agent/model"
 import { ContextBudget } from "./context-budget"
 import { RequestBudget } from "./request-budget"
 import { CompactionHandoff } from "./compaction-handoff"
-import { compactionAnchorIndex, completedCompactionForSource } from "@/runtime/turn-budget"
+import { compactionAnchorIndex, compactionSourceEnd, completedCompactionForSource } from "@/runtime/turn-budget"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { InstructionPrompt } from "./instruction"
@@ -1294,11 +1294,8 @@ export namespace SessionCompaction {
     const continuationModel = await Provider.getModel(userMessage.model.providerID, userMessage.model.modelID, {
       config,
     })
-    const sourceIndex = history.findIndex((message) => message.info.id === input.parentID)
-    const followingInputIndex = history.findIndex(
-      (message, index) => index > sourceIndex && message.info.role === "user",
-    )
-    const replaceableHistory = followingInputIndex < 0 ? history : history.slice(0, followingInputIndex)
+    const end = compactionSourceEnd(history, input.parentID)
+    const replaceableHistory = end === history.length ? history : history.slice(0, end)
     const selected =
       repeatedCompactionInput(replaceableHistory, input.parentID) ??
       (await selectCompactionInput({
@@ -1314,9 +1311,7 @@ export namespace SessionCompaction {
       selected.tail_start_id = selected.head[pending]!.info.id
       selected.head.length = pending
     }
-    if (followingInputIndex >= 0 && selected.head.length > 0) {
-      selected.tail_start_id ??= history[followingInputIndex]!.info.id
-    }
+    if (end < history.length && selected.head.length > 0) selected.tail_start_id ??= history[end]!.info.id
     if (selected.head.length === 0) {
       if (completedSummary) {
         return {

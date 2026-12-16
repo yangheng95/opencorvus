@@ -16,6 +16,46 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test.each(["manual_summarize", "compaction_request"] as const)("a published checkpoint settles its original control after another turn (%s)", async kind => {
+  const auto = kind === "compaction_request"
+  await using project = await memoryProject()
+  const model = { providerID: "local-recover-control", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ compaction: { tail_turns: 0 } })
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Reopened source control" })
+      const history = await CompactionPolicyCase.history({ target: model, project: project.path })
+      const source = await history.user(sessionID, "Review the archived invoices.")
+      await history.assistant(sessionID, source.id, "Verified archived invoice. ".repeat(500))
+      const control = await SessionCompaction.create({ sessionID, source, auto, model })
+      // Stop at the durable boundary between publication and control settlement.
+      const published = await SessionCompaction.process({
+        sessionID, parentID: source.id, auto, model, abort: AbortSignal.timeout(60_000),
+      })
+      if (published.status !== "completed") throw published.error
+      const next = await history.user(sessionID, "Report the new order count.")
+      const reply = await history.assistant(sessionID, next.id, "Three orders.")
+      Database.close()
+      expect(SessionControl.get(control.id)).toMatchObject({ kind, status: "pending" })
+      const result = await SessionLoop.loop({
+        sessionID, result_mode: "summary", summary_source_message_id: source.id, summary_control_id: control.id,
+      })
+      expect(result.info.id).toBe(published.summaryMessageID)
+      Database.close()
+      expect(SessionControl.get(control.id)).toMatchObject({
+        status: "consumed",
+        payload: { source_user_message_id: source.id, result_summary_message_id: published.summaryMessageID },
+      })
+      const replay = await Message.filterCompacted(MessageStore.stream(sessionID))
+      expect(replay.map(message => message.info.id)).toEqual([source.id, published.summaryMessageID, next.id, reply.id])
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
 test.each(["manual_summarize", "compaction_request"] as const)("a failed preparation preserves its error across retry (%s)", async kind => {
   await using project = await memoryProject()
   const model = { providerID: "local-fold-retry", modelID: "session-prompt-owner-model" }

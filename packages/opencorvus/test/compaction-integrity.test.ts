@@ -225,12 +225,8 @@ describe("compaction request and continuation contracts", () => {
             (await Message.filterCompacted(MessageStore.stream(session.id))).map((message) => message.info.id),
           ).toEqual(projected.map((message) => message.info.id))
           await assistant(session.id, next.id, "New evidence after the persisted checkpoint", true)
-          expect(
-            SessionLoop.hasPostCompactionMaterialForSource(
-              await Message.filterCompacted(MessageStore.stream(session.id)),
-              next.id,
-            ),
-          ).toBe(true)
+          const updated = await Message.filterCompacted(MessageStore.stream(session.id))
+          expect(SessionLoop.compactionMaterial(updated, SessionLoop.completedCompactionForSource(updated, next.id)!)).toBe("new")
         },
       })
     },

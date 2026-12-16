@@ -356,10 +356,6 @@ export function completedCompactionForSource(
   )
 }
 
-export function hasCompletedCompactionForSource(messages: Message.WithParts[], sourceUserMessageID: string): boolean {
-  return completedCompactionForSource(messages, sourceUserMessageID) !== undefined
-}
-
 function hasUncoveredCompactionMaterial(message: Message.WithParts, matched?: ReadonlySet<string>): boolean {
   return message.parts.some(
     (part) =>
@@ -377,54 +373,37 @@ function hasUncoveredCompactionMaterial(message: Message.WithParts, matched?: Re
   )
 }
 
-/** Material explicitly retained by the latest checkpoint can still be compacted once. */
-export function hasUncompactedRetainedTailForSource(
-  messages: Message.WithParts[],
-  sourceUserMessageID: string,
-): boolean {
-  const summary = completedCompactionForSource(messages, sourceUserMessageID)
-  const marker = summary?.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
-  if (!marker?.tail_start_id) return false
-  const start = messages.findIndex((message) => message.info.id === marker.tail_start_id)
-  if (start < 0) return false
-  const sourceIndex = messages.findIndex((message) => message.info.id === sourceUserMessageID)
-  const followingInput = messages.findIndex((message, index) => index > sourceIndex && message.info.role === "user")
-  const coverage = new Map(marker.covered_parts?.map((entry) => [entry.messageID, entry]))
-  return messages.slice(start, followingInput < 0 ? undefined : followingInput).some((message) => {
-    if (message.info.role !== "assistant" || CompactionHandoff.isValidSummaryMessage(message.info)) return false
-    const entry = coverage.get(message.info.id)
-    return hasUncoveredCompactionMaterial(message, entry ? CompactionCoverage.matchingPartIDs(entry, message) : undefined)
-  })
+/** The original control can only replace history up to the next user input. */
+export function compactionSourceEnd(messages: readonly Message.WithParts[], sourceUserMessageID: string) {
+  const source = messages.findIndex((message) => message.info.id === sourceUserMessageID)
+  for (let index = source + 1; index < messages.length; index++) {
+    if (messages[index]!.info.role === "user") return index
+  }
+  return messages.length
 }
 
-export function hasPostCompactionMaterialForSource(
-  messages: Message.WithParts[],
-  sourceUserMessageID: string,
-): boolean {
-  const latestSummaryIndex = messages.findLastIndex(
-    (msg) =>
-      msg.info.role === "assistant" &&
-      msg.info.parentID === sourceUserMessageID &&
-      CompactionHandoff.isValidSummaryMessage(msg.info),
-  )
-  if (latestSummaryIndex < 0) return false
-  const summaryOrderKey = timelineMessageOrderKey(messages[latestSummaryIndex]!)
-  const marker = messages[latestSummaryIndex]!.parts.find((part) => part.type === "compaction")
-  const coverage = new Map(marker?.covered_parts?.map((entry) => [entry.messageID, entry]))
-  return messages.some((msg) => {
-    if (msg.info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(msg.info)) return false
-    const entry = coverage.get(msg.info.id)
-    const matched = entry ? CompactionCoverage.matchingPartIDs(entry, msg) : undefined
-    if (
-      entry &&
-      msg.info.role === "assistant" &&
-      CompactionCoverage.diagnosticsDigest(msg.info) !== entry.diagnostics_sha256
-    ) {
-      return true
-    }
-    if (!entry && compareTimelineOrderKeys(timelineMessageOrderKey(msg), summaryOrderKey) <= 0) return false
-    return hasUncoveredCompactionMaterial(msg, matched)
-  })
+export function compactionMaterial(messages: Message.WithParts[], summary: Message.WithParts): "new" | "retained" | "covered" {
+  const marker = summary.parts.find((part) => part.type === "compaction")
+  if (!marker || summary.info.role !== "assistant") throw new Error("Expected a compaction checkpoint")
+  const end = compactionSourceEnd(messages, summary.info.parentID)
+  const order = timelineMessageOrderKey(summary)
+  const coverage = new Map(marker.covered_parts?.map((entry) => [entry.messageID, entry]))
+  let inTail = false
+  let retained = false
+  for (let index = 0; index < end; index++) {
+    const message = messages[index]!
+    if (message.info.id === marker.tail_start_id) inTail = true
+    if (message.info.role !== "assistant" || CompactionHandoff.isValidSummaryMessage(message.info)) continue
+    const entry = coverage.get(message.info.id)
+    if (entry && CompactionCoverage.diagnosticsDigest(message.info) !== entry.diagnostics_sha256) return "new"
+    const newer = entry !== undefined || compareTimelineOrderKeys(timelineMessageOrderKey(message), order) > 0
+    if (!newer && (!inTail || retained)) continue
+    const matched = entry ? CompactionCoverage.matchingPartIDs(entry, message) : undefined
+    if (!hasUncoveredCompactionMaterial(message, matched)) continue
+    if (newer) return "new"
+    retained = true
+  }
+  return retained ? "retained" : "covered"
 }
 
 export type TurnRequestBudgetEstimate = {

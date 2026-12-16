@@ -11,10 +11,9 @@ import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import {
   alreadyCompactedPromptBudgetError,
   compactionAnchorIndex,
+  compactionMaterial,
+  completedCompactionForSource,
   estimateTurnRequestBudget,
-  hasCompletedCompactionForSource,
-  hasPostCompactionMaterialForSource,
-  hasUncompactedRetainedTailForSource,
   lastRequestTokenUsage,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
@@ -25,13 +24,11 @@ import {
 export {
   alreadyCompactedPromptBudgetError,
   compileStructuredOutputPayloadValidator,
+  compactionMaterial,
   completedCompactionForSource,
   createStructuredOutputTool,
   estimateTurnRequestBudget,
   formatStructuredOutputEnforcementPrompt,
-  hasCompletedCompactionForSource,
-  hasPostCompactionMaterialForSource,
-  hasUncompactedRetainedTailForSource,
   lastRequestTokenUsage,
   missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
@@ -328,9 +325,8 @@ export interface TurnCycleAdapter<TResult = void> {
 }
 
 function fullyCompacted(messages: Message.WithParts[], sourceID: string) {
-  return hasCompletedCompactionForSource(messages, sourceID) &&
-    !hasPostCompactionMaterialForSource(messages, sourceID) &&
-    !hasUncompactedRetainedTailForSource(messages, sourceID)
+  const summary = completedCompactionForSource(messages, sourceID)
+  return summary !== undefined && compactionMaterial(messages, summary) === "covered"
 }
 
 export namespace AgentLoop {

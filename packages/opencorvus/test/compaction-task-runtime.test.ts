@@ -10,7 +10,7 @@ import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
 import { SessionProcessor } from "@/session/processor"
 import { SessionLoop } from "@/session/loop"
-import { acquireControlLease } from "@/engine/control-lease"
+import { acquireControlLease, releaseControlLease, type ControlLease } from "@/engine/control-lease"
 import { Database, eq } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { TaskRootIngressIntegrityError } from "@/engine/task-root-ingress-integrity"
@@ -231,10 +231,15 @@ for (const trigger of [
       await Instance.provide({
         directory: project.path,
         fn: async () => {
+          let foreignLease: ControlLease | undefined
           using _standby = SessionLoop.TestHooks.installStandbyObserver(sessionID => {
-            if (trigger === "foreign-control" && sessionID === rootSessionID && SessionControl.get(controlID)?.status === "pending") {
+            if (foreignLease && sessionID === rootSessionID && SessionControl.get(controlID)?.status === "pending") {
               const identity = SessionLoop.getSessionRuntimeContract(sessionID)?.identity
               foreignStandbys.push(identity?.identityKind === "projected-scheduler" ? identity.inputMessageID! : "unknown")
+              expect(releaseControlLease({
+                target: "session_control", targetID: controlID, leaseID: foreignLease.id,
+                ownerOccurrenceID: foreignLease.owner_occurrence_id, now: Date.now(),
+              })).toBe(true)
             }
           })
           const createProcessor = SessionProcessor.create
@@ -307,13 +312,19 @@ for (const trigger of [
           await waitForIngressDeliveryHooksForTest()
           if (successor) {
             const first = await MessageStore.get({sessionID:rootSessionID,messageID:rootMessageID})
+            if (first.info.role !== "assistant") throw new Error("Expected the preceding Task assistant")
             expect(structuredClone(first.info)).toMatchObject({time:{completed:expect.any(Number)},finish:"stop"})
             if (trigger === "foreign-control") {
-              const source = (await MessageStore.get({sessionID:rootSessionID,messageID:first.info.parentID!})).info
+              const source = (await MessageStore.get({sessionID:rootSessionID,messageID:first.info.parentID})).info
               if(source.role!=="user")throw Error("Expected the actual compaction source")
               controlID = (await SessionCompaction.create({sessionID:rootSessionID,source,auto:true,overflow:false,model:target})).id
-              const lease = acquireControlLease({target:"session_control",targetID:controlID,ownerOccurrenceID:"test-foreign-control-owner",now:Date.now(),leaseMilliseconds:2000})
+              // Keep the lease until the actual successor has subscribed to its release.
+              const lease = acquireControlLease({
+                target: "session_control", targetID: controlID, ownerOccurrenceID: "test-foreign-control-owner",
+                now: Date.now(), leaseMilliseconds: 120_000,
+              })
               expect(lease.acquired).toBe(true)
+              foreignLease = lease.lease
             }
             await EngineService.handleTaskMessage(taskID,{text:"Read the exact evidence and settle this new input while retaining the prior completed occurrence.",source:"test.predictive-prepared"})
             await reconcileTaskControlPlane(taskID)
@@ -394,6 +405,7 @@ for (const trigger of [
           controlID = controls[0]!.id
           expect(controls[0]).toMatchObject({ status: "consumed" })
           const root = await MessageStore.get({ sessionID: rootSessionID, messageID: rootMessageID })
+          if (root.info.role !== "assistant") throw new Error("Expected the current Task assistant")
           const rootReceipt = structuredClone(root.info)
           expect(occurrences).toEqual(
             trigger === "provider-overflow" || successor
@@ -406,11 +418,8 @@ for (const trigger of [
               : [0, 1, 2, 3].map((index) => ({
                   step: index + 1,
                   id: rootMessageID,
-                  tokens:
-                    index * 18 +
-                    (trigger.startsWith("usage-") && index >= 2 ? 239_989 : 0) -
-                    (trigger === "provider-overflow" && index >= 2 ? 18 : 0),
-                  finishedSteps: index - (trigger === "provider-overflow" && index >= 2 ? 1 : 0),
+                  tokens: index * 18 + (trigger === "usage-tool" && index >= 2 ? 239_989 : 0),
+                  finishedSteps: index,
                 })),
           )
           if (trigger === "foreign-control") expect(foreignStandbys).toEqual([root.info.parentID])

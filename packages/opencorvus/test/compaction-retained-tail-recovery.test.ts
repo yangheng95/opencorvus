@@ -135,7 +135,6 @@ async function disposition(seed: Setup, control: SessionControl.Record) {
   return SessionLoop.TestHooks.completedCompactionControlDisposition({
     control,
     messages,
-    sourceUserMessageID: seed.source.id,
     summary: SessionLoop.completedCompactionForSource(messages, seed.source.id)!,
   })
 }
@@ -167,6 +166,8 @@ test("reopening the actual database preserves the renewed control's compaction d
     fn: async () => {
       const seed = await setup()
       const renewed = await SessionCompaction.create({ sessionID: seed.session.id, source: seed.source, auto: true })
+      const later = await user(seed.session.id, "Check later deliveries separately.")
+      await assistant(seed.session.id, later.id, "Delivery reviewed.")
       Database.close()
       Database.Client()
       expect(await disposition(seed, SessionControl.get(renewed.id)!)).toBe("compact")

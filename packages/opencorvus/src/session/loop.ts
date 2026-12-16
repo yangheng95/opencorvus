@@ -117,14 +117,12 @@ import { SessionRuntimeContext } from "./runtime-context"
 import {
   AgentLoop,
   collectLoopState,
+  compactionMaterial as compactionMaterialImpl,
   completedCompactionForSource as completedCompactionForSourceImpl,
   createStructuredOutputTool as createStructuredOutputToolImpl,
   currentUnacceptedInputBatch,
   failedAcceptedInputBatch,
   formatStructuredOutputEnforcementPrompt,
-  hasCompletedCompactionForSource as hasCompletedCompactionForSourceImpl,
-  hasPostCompactionMaterialForSource as hasPostCompactionMaterialForSourceImpl,
-  hasUncompactedRetainedTailForSource,
   lastRequestTokenUsage as lastRequestTokenUsageImpl,
   maintenanceSummaryFailureMessage as maintenanceSummaryFailureMessageImpl,
   missingStructuredOutputError,
@@ -449,8 +447,7 @@ export namespace SessionLoop {
   export const summarizeModelMessagePayloads = summarizeModelMessagePayloadsImpl
   export const lastRequestTokenUsage = lastRequestTokenUsageImpl
   export const completedCompactionForSource = completedCompactionForSourceImpl
-  export const hasCompletedCompactionForSource = hasCompletedCompactionForSourceImpl
-  export const hasPostCompactionMaterialForSource = hasPostCompactionMaterialForSourceImpl
+  export const compactionMaterial = compactionMaterialImpl
   export const resolveOccurrenceHarnessGrants = resolveOccurrenceHarnessGrantsImpl
   export const structuredOutputToolChoice = structuredOutputToolChoiceImpl
   export type PromptFinalMessageSelection = AgentLoopPromptFinalMessageSelection
@@ -573,10 +570,10 @@ export namespace SessionLoop {
     control: SessionControl.Record
     summary: Message.WithParts
     messages: Message.WithParts[]
-    sourceUserMessageID: string
   }): "compact" | "reuse" {
-    if (hasPostCompactionMaterialForSource(input.messages, input.sourceUserMessageID)) return "compact"
-    if (!hasUncompactedRetainedTailForSource(input.messages, input.sourceUserMessageID)) return "reuse"
+    const material = compactionMaterial(input.messages, input.summary)
+    if (material === "new") return "compact"
+    if (material === "covered") return "reuse"
     const marker = input.summary.parts.find((part) => part.type === "compaction")
     if (input.control.sessionID !== input.summary.info.sessionID || !marker) {
       throw new Error("Compaction control and checkpoint must belong to the same Session")
@@ -1856,7 +1853,6 @@ export namespace SessionLoop {
                       control: compactionControl,
                       summary: completedSummary,
                       messages: msgs,
-                      sourceUserMessageID,
                     }) === "reuse"
                   ) {
                     const disposition = consumeCompletedCompactionControl({

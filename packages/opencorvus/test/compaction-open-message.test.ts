@@ -205,7 +205,7 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
             }),
           )
           expect(projected.map((message) => message.info.id)).toEqual([source.id, summaryID, active.id])
-          expect(SessionLoop.hasPostCompactionMaterialForSource(projected, source.id)).toBe(true)
+          expect(SessionLoop.compactionMaterial(projected, projected[1]!)).toBe("new")
           expect(projected.at(-1)!.parts).toEqual([raw.parts.find((part) => part.id === afterPartID)!])
           expect(modelInput).toEqual(
             expect.arrayContaining([
@@ -320,7 +320,7 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
             Database.close()
             const afterRound = await Message.filterCompacted(MessageStore.stream(session.id))
             expect(afterRound.map((message) => message.info.id)).toEqual([source.id, latest, active.id])
-            expect(SessionLoop.hasPostCompactionMaterialForSource(afterRound, source.id)).toBe(true)
+            expect(SessionLoop.compactionMaterial(afterRound, checkpoint)).toBe("new")
             expect(afterRound.at(-1)!.parts.map((part) => part.id)).toEqual([suffixID])
             expect(
               (
@@ -459,6 +459,7 @@ test("checkpoint coverage identifies the captured result and retains independent
   const captured = part("captured", "Original evidence. ".repeat(20_000))
   const late = part("late", "TRACE-LARGE-LATE-937 " + "Later evidence. ".repeat(20_000))
   const coverage = CompactionCoverage.snapshot([{ info: base, parts: [captured] }])
+  if (!coverage) throw new Error("Expected coverage for the open assistant")
   const projected: Message.WithParts[] = [
     {
       info: {
@@ -498,7 +499,7 @@ test("checkpoint coverage identifies the captured result and retains independent
   ]
   expect(CompactionCoverage.matchingPartIDs(coverage[0]!, projected[1]!)).toEqual(new Set([captured.id]))
   expect(
-    SessionLoop.hasPostCompactionMaterialForSource(
+    SessionLoop.compactionMaterial(
       [
         projected[0]!,
         projected[2]!,
@@ -517,7 +518,7 @@ test("checkpoint coverage identifies the captured result and retains independent
           ],
         },
       ],
-      userID,
+      projected[2]!,
     ),
-  ).toBe(true)
+  ).toBe("new")
 })
