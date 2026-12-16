@@ -76,6 +76,7 @@ import { ProjectTable } from "@/project/project.sql"
 import { Worktree } from "@/worktree"
 import { Question } from "@/question"
 import { Session } from "@/session"
+import { SessionInbox } from "@/session/inbox"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import {
   assertSessionDeletionAuthorityInTransaction,
@@ -652,7 +653,19 @@ function appendSessionDeletedBoundaryInTransaction(db: Database.TxOrDb, sessionI
   })
 }
 
-function publishSideChatDeletedInTransaction(session: Session.Info): void {
+function publishSessionDeletionInTransaction(db: Database.TxOrDb, session: Session.Info): void {
+  const parentID = session.parentID
+  if (parentID) {
+    const parent = db.select({ directory: SessionTable.directory }).from(SessionTable)
+      .where(and(eq(SessionTable.id, parentID), eq(SessionTable.project_id, session.projectID), sessionNotDeletedSql(SessionTable.id)))
+      .get()
+    if (parent && SessionInbox.retireDeletedChildWakesInTransaction(db, parentID)) {
+      Database.effect(() => Instance.tryProvideActive({
+        directory: parent.directory,
+        fn: () => SessionInbox.publishCurrentView(parentID),
+      }))
+    }
+  }
   const sideChat = SideChatIdentity.safeParse(session.metadata?.sideChat)
   if (!sideChat.success) return
   const owner = { projectID: session.projectID, directory: session.directory }
@@ -3544,7 +3557,7 @@ export namespace EngineService {
             })
             for (const task of tasksForDelete) appendTaskDeletedBoundaryInTransaction(db, task)
             for (const id of ids) appendSessionDeletedBoundaryInTransaction(db, id)
-            publishSideChatDeletedInTransaction(root)
+            publishSessionDeletionInTransaction(db, root)
             // The durable session.deleted Protocol fact above is the deletion
             // authority. The Session Bus event is only an in-process projection for
             // a retained runtime; deleting a persisted Session whose repository is
@@ -3683,7 +3696,7 @@ export namespace EngineService {
         for (const boundary of deletionBoundaries) {
           ProtocolStore.appendPhysicalSessionDeletedInTransaction(boundary)
         }
-        publishSideChatDeletedInTransaction(root)
+        publishSessionDeletionInTransaction(db, root)
         Database.effect(() => Database.incrementalVacuum())
       })
       committed = true

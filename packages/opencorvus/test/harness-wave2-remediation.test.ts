@@ -22,6 +22,7 @@ import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionInbox } from "@/session/inbox"
 import { SessionProcessor } from "@/session/processor"
 import { SessionPromptState } from "@/session/prompt/state"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SessionInboxEventTable } from "@/session/session.sql"
 import { createSubagentWorktree, removeSubagentWorktree } from "@/session/subagent-worktree"
@@ -172,6 +173,62 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
       }
     } })
   }, 60_000)
+
+  test.each(["delete", "tombstone", "return", "recover"])("queued child handoff follows the deletion boundary on %s", async action => {
+    await using project = await memoryDirectory()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID, projectID } = await Session.create({ kind: "assistant" })
+      const { assistantID } = await seedPersistedOriginMessages(sessionID)
+      const owner = SessionPromptState.start(sessionID, project.path)
+      if (!owner) throw new Error("Expected a parent prompt")
+      try {
+        const notify = async (title: string) => {
+          const child = await Session.create({ kind: "assistant", parentID: sessionID, title })
+          await BackgroundWakeup.notifySubagentSettled({
+            directory: project.path, originMessageID: assistantID, isConsumed: () => false,
+            snapshot: {
+              sessionID: child.id, parentSessionID: sessionID, title, agent: "coding",
+              model: { providerID: "test-provider", modelID: "test-model" }, readOnly: true, forked: false,
+              status: "completed", startedAt: child.time.created, endedAt: Date.now(), handoff: "Review complete.",
+            },
+          })
+          return child.id
+        }
+        const removed = await notify("First review")
+        const sibling = await notify("Second review")
+        const original = SessionInbox.state(sessionID).nextTurn
+        expect(original.map(item => item.requestID)).toEqual([
+          expect.stringContaining("subagent-settled:" + removed), expect.stringContaining("subagent-settled:" + sibling),
+        ])
+        const claimed = action === "return" || action === "recover"
+          ? SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: SessionPromptOwner.current(sessionID)!.generation })
+          : undefined
+        if (action === "tombstone") await Session.fork({ sessionID: removed, purpose: "side-chat" })
+        const deletion = await EngineService.deleteSession(removed, { projectID })
+        expect(deletion.status).toBe(action === "tombstone" ? "tombstoned" : "physically_deleted")
+        if (claimed) {
+          expect(claimed.claim.items.map(item => item.id)).toEqual([original[0]!.id])
+          if (action === "return") SessionInbox.returnClaim({ sessionID, claimID: claimed.claim.claimID, reason: "interrupted" })
+          else {
+            await SessionPromptState.finish(sessionID, owner, project.path)
+            expect(SessionInbox.recoverDeadOwnerClaim(sessionID)).toBe(true)
+          }
+        }
+        const next = SessionInbox.enqueue({
+          sessionID, sourceKind: "user", agent: "coding", requestID: "follow-up",
+          parts: [{ type: "text", text: "Check the second review." }],
+        }, { wakeup: false })
+        expect({ position: next.position, items: SessionInbox.state(sessionID).nextTurn.map(item => item.id) })
+          .toEqual({ position: 1, items: [original[1]!.id, next.item.id] })
+        const events = Database.use(db => db.select().from(SessionInboxEventTable)
+          .where(eq(SessionInboxEventTable.session_id, sessionID)).all())
+        expect(events.filter(event => event.kind === "removed").map(event => event.payload))
+          .toEqual([{ itemID: original[0]!.id }])
+      } finally {
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+    } })
+  }, 120_000)
 
   test("a collected child stays consumed during worktree inspection across a full parent history", async () => {
     await using project = await memoryDirectory()

@@ -21,6 +21,7 @@ import { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 import { SessionStatus } from "./status"
+import { sessionNotDeletedSql } from "./retention-read"
 
 export namespace SessionInbox {
   export const Lane = z.enum(["next_turn", "next_step"])
@@ -915,6 +916,33 @@ export namespace SessionInbox {
     return result
   }
 
+  // A claimed notification stays with its owner. If the owner returns it,
+  // the child may have disappeared while the receipt was out of the queue.
+  function retireDeletedChildWakes(db: Database.TxOrDb, queue: Queue) {
+    const pending = [...queue.nextTurn, ...queue.nextStep].map(entry => entry.id)
+    if (!pending.length) return false
+    const item = SessionInboxItemTable
+    const childID = sql`json_extract(${item.metadata}, '$.backgroundWakeup.childSessionID')`
+    const stale = db.select({ id: item.id }).from(item).where(and(
+      eq(item.session_id, queue.sessionID),
+      eq(item.source_kind, "subagent"),
+      sql`${item.id} IN (SELECT value FROM json_each(${JSON.stringify(pending)}))`,
+      sql`NOT (${sessionNotDeletedSql(childID)})`,
+    )).all()
+    for (const { id } of stale) appendEvent(db, queue, "removed", { itemID: id })
+    return stale.length > 0
+  }
+
+  export function retireDeletedChildWakesInTransaction(db: Database.TxOrDb, parentID: string) {
+    Database.requireActiveTransaction("SessionInbox.retireDeletedChildWakesInTransaction")
+    return retireDeletedChildWakes(db, readPositions(db, parentID))
+  }
+
+  function restoreClaim(db: Database.TxOrDb, queue: Queue, claimID: string, reason: string) {
+    appendEvent(db, queue, "returned", { claimID, reason })
+    retireDeletedChildWakes(db, queue)
+  }
+
   function reclaimInTransaction(
     db: Database.TxOrDb,
     queue: Queue,
@@ -927,10 +955,7 @@ export namespace SessionInbox {
     const owner = SessionPromptOwner.currentInTransaction(db, queue.sessionID)
     const confirmedDead = observed?.authority.generation === claim.ownerGeneration && observed.observation === "dead_or_reused"
     if (!interrupted && owner?.generation === claim.ownerGeneration && !confirmedDead) return false
-    appendEvent(db, queue, "returned", {
-      claimID: claim.claimID,
-      reason: interrupted ? "abort_clear_inbox" : "dead_owner_recovery",
-    })
+    restoreClaim(db, queue, claim.claimID, interrupted ? "abort_clear_inbox" : "dead_owner_recovery")
     return true
   }
 
@@ -1046,10 +1071,7 @@ export namespace SessionInbox {
     const viewAfter = Database.immediateTransaction((db) => {
       const current = readPositions(db, input.sessionID)
       if (current.activeClaim?.claimID !== input.claimID) return undefined
-      appendEvent(db, current, "returned", {
-        claimID: input.claimID,
-        reason: input.reason,
-      })
+      restoreClaim(db, current, input.claimID, input.reason)
       return buildViewInTransaction(db, materialize(db, current), active)
     })
     if (viewAfter) publishView(viewAfter)
