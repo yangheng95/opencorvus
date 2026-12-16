@@ -53,6 +53,7 @@ import {
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { cloneToolInputForPersistence, redactToolDiagnosticValue, toolResultFileParts } from "@/tool/result-attachment-materialization"
+import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import type { Config } from "@/config/config"
@@ -683,18 +684,16 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   }
 
   const buildToolContext = (
-    args: any,
     options: ToolExecutionOptions<Record<string, unknown>>,
-    invocation?: {
+    invocation: {
       projectID: string
       toolPartID: string
       invocationAuthority: import("@/tool/task-tool-invocation").TaskToolInvocationAuthority
       executionSurface: ToolExecutionSurface
-      persistedInput: unknown
     },
-  ): Tool.Context => {
+  ) => {
     let execution: ToolExecutionDeadline | undefined
-    const metadataSink = new ToolLiveMetadataSink<{ title?: string; metadata?: Record<string, any> }>(async (value) => {
+    const metadataSink = new ToolLiveMetadataSink<Parameters<Tool.Context["metadata"]>[0]>(async (value) => {
       const match = input.processor.partFromToolCall(options.toolCallId)
       if (!match || match.state.status !== "running") return
       const progress = await Session.appendToolProgress({
@@ -712,14 +711,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       })
       if (progress.persisted) SessionStatus.observeActivity(input.session.id)
     })
-    return {
+    const ctx: Tool.Context = {
       sessionID: input.session.id,
       abort: options.abortSignal!,
       messageID: input.processor.message.id,
       callID: options.toolCallId,
       extra: {
         ...toolExecutionExtra({ messageExtra: input.extra, model: input.model }),
-        liveMetadataSink: metadataSink,
         toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline) => {
           const match = input.processor.partFromToolCall(options.toolCallId)
           if (!match || match.state.status !== "running")
@@ -727,26 +725,27 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           input.processor.holdToolExecutionDeadline(options.toolCallId, deadline)
           execution = deadline
           metadataSink.update({ title: match.state.title, metadata: match.state.metadata })
-          await metadataSink.flush()
+          try {
+            await metadataSink.flush()
+          } catch (cause) {
+            throw new HostProcessingFaultError(`Could not persist the execution deadline for ${match.tool}`, { cause })
+          }
         },
-        ...(invocation
-          ? {
-              projectID: invocation.projectID,
-              toolPartID: invocation.toolPartID,
-              invocationAuthority: invocation.invocationAuthority,
-            }
-          : {}),
+        projectID: invocation.projectID,
+        toolPartID: invocation.toolPartID,
+        invocationAuthority: invocation.invocationAuthority,
         ...(capabilityRevealOwner ? { [CAPABILITY_REVEAL_OWNER_EXTRA_KEY]: capabilityRevealOwner } : {}),
       },
       agent: input.agentID,
       messages: input.messages,
       executionAuthority,
-      executionSurface: invocation?.executionSurface ?? buildExecutionSurface(),
+      executionSurface: invocation.executionSurface,
       prompt: input.prompt,
       metadata(value) {
         metadataSink.update(redactToolDiagnosticValue(value))
       },
     }
+    return { ctx, metadataSink }
   }
 
   const prepareRegistryTool = (
@@ -809,47 +808,33 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           args: normalizedInput.ok ? normalizedInput.value : {},
         }
         return withTaskToolInvocation(invocationIdentity, executionSurface, async (invocationAuthority) => {
-          const ctx = buildToolContext(effectiveArgs, opts, {
-            projectID,
-            toolPartID: toolPart.id,
-            invocationAuthority,
-            executionSurface,
-            persistedInput,
+          const { ctx, metadataSink } = buildToolContext(opts, {
+            projectID, toolPartID: toolPart.id, invocationAuthority, executionSurface,
           })
-          const liveMetadataSink = ctx.extra?.liveMetadataSink as
-            | ToolLiveMetadataSink<{ title?: string; metadata?: Record<string, any> }>
-            | undefined
           let rawResult: Awaited<ReturnType<typeof item.execute>>
           try {
             rawResult = await item.execute(effectiveArgs, ctx)
-            await liveMetadataSink?.close()
-          } catch (primaryError) {
-            const finalError = integrityOwnedReveal
-              ? primaryError
-              : await dispatchPostToolFailureHook({
-                  tool: item.id,
-                  sessionID: ctx.sessionID,
-                  callID: ctx.callID ?? toolCallID,
-                  args: effectiveArgs,
-                  error: primaryError,
-                  abortSignal: ctx.abort,
-                })
-            try {
-              await liveMetadataSink?.close()
-            } catch (metadataError) {
-              throw new AggregateError(
-                [finalError, metadataError],
-                `${item.id}: tool execution and live metadata persistence both failed`,
-              )
-            }
-            throw finalError
+          } catch (error) {
+            if (integrityOwnedReveal) throw error
+            throw await dispatchPostToolFailureHook({
+              tool: item.id, sessionID: ctx.sessionID, callID: toolCallID, args: effectiveArgs, error, abortSignal: ctx.abort,
+            })
+          } finally {
+            // Drain the diagnostic writer once. Only the pre-execution
+            // deadline flush above can prevent the operation from running.
+            await metadataSink.close().catch(error => {
+              log.warn("tool progress write failed", {
+                sessionID: ctx.sessionID, callID: toolCallID, tool: item.id,
+                errorName: error instanceof Error ? error.name : typeof error,
+              })
+            })
           }
           return finalizeStandardToolResult({
             projectID,
             sessionID: ctx.sessionID,
             messageID: input.processor.message.id,
             tool: item.id,
-            callID: ctx.callID ?? toolCallID,
+            callID: toolCallID,
             args: effectiveArgs,
             rawResult,
             runAfterHook: !integrityOwnedReveal,
@@ -1029,7 +1014,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           callID: opts.toolCallId,
           args,
         })
-        const ctx = buildToolContext(effectiveArgs, opts)
+        const executionSurface = buildExecutionSurface()
         const normalizedInput = normalizeToolInput(effectiveArgs)
         const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
         const toolPart = await input.processor.ensureToolPart(opts.toolCallId, key, persistedInput)
@@ -1045,10 +1030,10 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
           args: persistedInput,
         }
-        return withTaskToolInvocation(invocationIdentity, ctx.executionSurface, () =>
+        return withTaskToolInvocation(invocationIdentity, executionSurface, () =>
           runWithMcpAppFailureGuard({
             tool: key,
-            sessionID: ctx.sessionID,
+            sessionID: input.session.id,
             callID: opts.toolCallId,
             args: effectiveArgs,
             abortSignal: opts.abortSignal,
@@ -1058,7 +1043,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               const result = await execute(effectiveArgs, opts)
               await Plugin.trigger(
                 "tool.execute.after",
-                { tool: key, sessionID: ctx.sessionID, callID: opts.toolCallId, args: effectiveArgs },
+                { tool: key, sessionID: input.session.id, callID: opts.toolCallId, args: effectiveArgs },
                 result,
               )
               await mcpAppLifecycle?.complete(opts.toolCallId, effectiveArgs, result)
@@ -1068,8 +1053,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               })
               const truncated = await Truncate.output(
                 materialized.text,
-                { sessionID: ctx.sessionID, executionAuthority },
-                ctx.executionSurface,
+                { sessionID: input.session.id, executionAuthority },
+                executionSurface,
               )
               return {
                 title: "",
@@ -1080,7 +1065,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                 },
                 output: truncated.content,
                 attachments: toolResultFileParts(materialized.attachments, {
-                  sessionID: ctx.sessionID,
+                  sessionID: input.session.id,
                   messageID: input.processor.message.id,
                 }),
                 content: result.content,

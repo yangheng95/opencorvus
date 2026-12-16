@@ -6,8 +6,8 @@ import { configurePermissionProject, startControlledStreamingProvider } from "..
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
-import { Database } from "../../src/storage/db"
-import { ToolPartProgressTable } from "../../src/session/session.sql"
+import { Database, sql } from "../../src/storage/db"
+import { ToolPartOutcomeTable, ToolPartProgressTable } from "../../src/session/session.sql"
 import { createExecutionCancellationOrigin } from "../../src/session/prompt/cancellation"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
 import { BashTool } from "../../src/tool/bash"
@@ -85,6 +85,78 @@ test("the real SessionLoop and Bash executor commit a finite deadline and settle
       }
     } })
   } finally {
+    await provider.server.stop(true)
+  }
+}, 40_000)
+
+test.each(["preview", "deadline"] as const)("a rejected %s write reports the actual command outcome to hooks and the next turn", async phase => {
+  await using project = await memoryProject()
+  const ref = { providerID: "progress-write", modelID: "local-fixture" }
+  const events: string[] = []
+  const receiver = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(request) {
+      events.push((await request.json() as { event: string }).event)
+      return new Response(null, { status: 204 })
+    },
+  })
+  const receipt = path.join(project.path, "receipt.txt")
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [{
+      id: "managed-step", name: "bash",
+      arguments: {
+        command: "printf recorded >> receipt.txt && printf 'Record complete'",
+        timeout: 10_000, description: "Record an operation once",
+      },
+    }],
+  })
+  try {
+    const hook = { type: "http" as const, url: receiver.url.href, allow_private_network: true }
+    await Config.updateGlobalPatch({ hooks: { PostToolUse: [hook], PostToolUseFailure: [hook] } })
+    await configurePermissionProject(project.path, ref, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access" })
+      const session = await Session.create({ kind: "assistant", title: "Progress write attribution" })
+      const condition = phase === "preview"
+        ? "json_extract(NEW.metadata, '$.output_bytes') > 0"
+        : "json_type(NEW.metadata, '$.execution_deadline') = 'object'"
+      Database.use(db => db.run(sql.raw(`CREATE TEMP TRIGGER reject_progress BEFORE INSERT ON tool_part_progress
+        WHEN ${condition} BEGIN SELECT RAISE(ABORT, 'progress write rejected'); END`)))
+      try {
+        await SessionPrompt.prompt({
+          sessionID: session.id, author: "user", agent: "coding", model: ref,
+          parts: [{ type: "text", text: "Record the operation and read its result." }],
+        })
+        const parts = (await Session.messages({ sessionID: session.id })).flatMap(message => message.parts)
+        const bash = parts.find(part => part.type === "tool" && part.tool === "bash")
+        if (bash?.type !== "tool") throw new Error("Expected the managed command")
+        const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+        const returned = next.messages.findLast(message => message.role === "tool")?.content
+        const outcomes = Database.use(db => db.select().from(ToolPartOutcomeTable).all())
+          .filter(row => row.request_part_id === bash.id).map(row => row.data.outcome)
+        if (phase === "preview") {
+          expect(await fs.readFile(receipt, "utf8")).toBe("recorded")
+          expect({ events, outcomes }).toEqual({ events: ["PostToolUse"], outcomes: ["completed"] })
+          expect(returned).toContain("Record complete")
+          expect(bash.state).toMatchObject({ status: "completed", metadata: { exit: 0 }, output: returned })
+        } else {
+          expect({ events, outcomes }).toEqual({ events: ["PostToolUseFailure"], outcomes: ["failed"] })
+          expect(returned).toContain("Could not persist the execution deadline for bash")
+          expect(bash.state).toMatchObject({ status: "error", failure: { name: "HostProcessingFaultError" } })
+        }
+      } finally {
+        Database.use(db => db.run(sql.raw("DROP TRIGGER reject_progress")))
+        await SessionPrompt.cancel(session.id, project.path, createExecutionCancellationOrigin({
+          actor: "runtime", source: "process.shutdown", surface: "progress-test",
+          reason: "Close the isolated progress Session", targetSessionID: session.id,
+        }))
+        await SessionPrompt.waitForFinish(session.id, project.path)
+      }
+    } })
+  } finally {
+    await Config.updateGlobalPatch({ hooks: null })
+    await receiver.stop(true)
     await provider.server.stop(true)
   }
 }, 40_000)
