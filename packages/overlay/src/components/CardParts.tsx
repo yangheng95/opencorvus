@@ -1,5 +1,6 @@
 import { For, Index, Switch, Match, Show, createMemo, type JSX } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
+import { isUserTextPart } from "@opencorvus-ai/util/conversation-history"
 import {
   LOCAL_FILE_CONTEXT_METADATA_KEY,
   LocalFileContextMetadataSchema,
@@ -109,6 +110,7 @@ function RenderableCardPart(props: {
   streamingTextPart?: any
   filePresentation?: FilePartPresentation
   fileMessageRole?: FilePartMessageRole
+  userInput?: boolean
   renderNestedCard: (node: CardNode, depth: number) => JSX.Element
 }) {
   const part = () => props.part
@@ -116,7 +118,11 @@ function RenderableCardPart(props: {
     <Switch fallback={unsupportedPartFallback(part())}>
       <Match when={part()?.type === "text" && (part().text || "").trim()}>
         <div data-quotation-message={part().messageID} data-quotation-session={part().sessionID}>
-          <TextPart text={part().text || ""} streaming={props.streaming && part() === props.streamingTextPart} />
+          <TextPart
+            text={part().text || ""}
+            streaming={props.streaming && part() === props.streamingTextPart}
+            userInput={props.userInput && isUserTextPart(part())}
+          />
         </div>
       </Match>
       <Match when={part()?.type === "part-error"}>
@@ -195,6 +201,7 @@ interface PartCollectionProps {
   collapseWorkDetails?: boolean
   filePresentation?: FilePartPresentation
   fileMessageRole?: FilePartMessageRole
+  userInput?: boolean
   renderNestedCard: (node: CardNode, depth: number) => JSX.Element
   turnArtifacts?: NonNullable<CardNode["turnArtifacts"]>
 }
@@ -361,6 +368,7 @@ function BodyParts(props: PartCollectionProps) {
                     streamingTextPart={props.streamingTextPart}
                     filePresentation={props.filePresentation}
                     fileMessageRole={props.fileMessageRole}
+                    userInput={props.userInput}
                     renderNestedCard={props.renderNestedCard}
                   />
                 )}
@@ -537,6 +545,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                           streaming={props.streaming}
                           filePresentation={props.filePresentation}
                           fileMessageRole={props.fileMessageRole}
+                          userInput={props.userInput}
                           renderNestedCard={props.renderNestedCard}
                         />
                       }>

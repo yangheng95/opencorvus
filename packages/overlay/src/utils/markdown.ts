@@ -167,6 +167,14 @@ function attachmentLink(href: string, label: string, title = "") {
 
 marked.use({
   tokenizer: {
+    // Typed operators and identifiers can form emphasis pairs across an
+    // entire prompt. Keep them literal without touching links or code spans.
+    emStrong() {
+      return "userInput" in this.lexer.options && this.lexer.options.userInput ? undefined : false
+    },
+    del() {
+      return "userInput" in this.lexer.options && this.lexer.options.userInput ? undefined : false
+    },
     codespan(src) {
       if (!this.lexer.state.inLink) return false
       // An explicit link owns its destination, including code in its label.
@@ -483,8 +491,9 @@ export function renderMarkdown(text: string): string {
 }
 
 /** Worker documents preserve the full source and lexer-wide link context. */
-export function lexMarkdown(text: string): TokensList {
-  return marked.lexer(text)
+export function lexMarkdown(text: string, userInput: boolean): TokensList {
+  const options = { ...marked.defaults, userInput }
+  return marked.lexer(text, options)
 }
 
 // Until the closing parenthesis, Marked treats a link or image destination as text.

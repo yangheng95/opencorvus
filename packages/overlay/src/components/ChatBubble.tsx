@@ -274,6 +274,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
       parts={props.node.parts}
       filePresentation={isUser() ? "thumbnail" : "content"}
       fileMessageRole={isUser() ? "user" : "assistant"}
+      userInput={isUser() && !messageParticipant(props.node)}
       collapsedContexts={props.node.collapsedContexts}
       depth={props.depth}
       streaming={props.node.status === "running"}

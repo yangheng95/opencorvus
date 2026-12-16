@@ -49,12 +49,13 @@ export interface MarkdownNavigation {
 /** Worker-backed Markdown formats every accepted token, including a growing tail.
  * DOM insertion is spread across frames for both streaming and loaded text. */
 
-export function TextPart(props: { text: string; streaming?: boolean; trailing?: JSX.Element }) {
-  return <StreamingMarkdownPart text={props.text} streaming={props.streaming} trailing={props.trailing} />
+export function TextPart(props: { text: string; streaming?: boolean; trailing?: JSX.Element; userInput?: boolean }) {
+  return <StreamingMarkdownPart {...props} />
 }
 
 export function StreamingMarkdownPart(props: {
   text: string
+  userInput?: boolean
   streaming?: boolean
   className?: string
   trailing?: JSX.Element

@@ -13,7 +13,7 @@ export function visibleStreamingText(text: string, limit = STREAMING_ACTIVE_TEXT
 
 /** Restore finished artifacts before paint; parse/highlight misses off-thread
  * and commit bounded batches. Each block updates at its existing position. */
-export function createStreamingTextPartModel(props: { text: string; streaming?: boolean }) {
+export function createStreamingTextPartModel(props: { text: string; streaming?: boolean; userInput?: boolean }) {
   const [frozenHtml, setFrozenHtml] = createSignal<string[]>([])
   const [pending, setPending] = createSignal(false)
   const [error, setError] = createSignal("")
@@ -27,6 +27,7 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
   let latestLocale = ""
   let latestLocaleSeq = -1
   let latestStreaming = false
+  let latestUserInput = false
 
   const mount = () => {
     mountFrame = 0
@@ -54,6 +55,7 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
     const currentSource =
       request.locale === latestLocale &&
       request.localeSeq === latestLocaleSeq &&
+      request.userInput === latestUserInput &&
       latestText.startsWith(request.text) &&
       request.streaming === latestStreaming
     if (reply.revision !== -1 && !currentSource) return
@@ -78,10 +80,12 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
   createEffect(() => {
     const text = props.text || ""
     const streaming = props.streaming === true
+    const userInput = props.userInput === true
     const localeSeq = appStore.localeSeq
     const locale = localeTag()
     if (
       text === latestText &&
+      userInput === latestUserInput &&
       streaming === latestStreaming &&
       locale === latestLocale &&
       localeSeq === latestLocaleSeq
@@ -90,7 +94,8 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
     latestLocale = locale
     latestLocaleSeq = localeSeq
     latestStreaming = streaming
-    const append = text.startsWith(latestText)
+    const append = userInput === latestUserInput && text.startsWith(latestText)
+    latestUserInput = userInput
     latestText = text
     revision++
     complete = false
@@ -107,7 +112,7 @@ export function createStreamingTextPartModel(props: { text: string; streaming?: 
       }
     })
     try {
-      const artifact = renderer.render(text, streaming, revision, localeSeq)
+      const artifact = renderer.render(text, streaming, revision, localeSeq, userInput)
       if (artifact) {
         if (mountFrame) cancelAnimationFrame(mountFrame)
         mountFrame = 0

@@ -933,6 +933,11 @@ the empty project-root path continues to use the localized root-directory name.
 Body-reference click delegation also retains the exact already parsed path
 attribute, including whitespace decoded from an authored Markdown destination.
 Empty-attribute validation does not supply a trimmed replacement resource.
+In conversation bubbles, human-authored text keeps inline emphasis and
+strikethrough delimiters visible so that operators and identifiers survive.
+Links, images, code and block structure use the shared Markdown grammar.
+Completed renders and worker blocks distinguish human input from formatted
+replies and documents, even for identical source text.
 Automatic code-span file links retain separator-only tokens as literal code:
 slashes and backslashes without any path component do not identify a file.
 They also retain a single slash/backslash-rooted word, and any multi-component

@@ -7,6 +7,7 @@ export type MarkdownRenderRequest = {
   revision: number
   text: string
   streaming: boolean
+  userInput: boolean
   locale: string
   localeSeq: number
   catalog?: ReturnType<typeof loadedLocaleCatalog>
@@ -30,7 +31,7 @@ let completedCodeUnits = 0
 
 function completedResultKey(request: MarkdownRenderRequest): string {
   return JSON.stringify([
-    request.text, request.streaming, request.locale, request.localeSeq, request.copyIcon,
+    request.text, request.streaming, request.userInput, request.locale, request.localeSeq, request.copyIcon,
   ])
 }
 
@@ -125,12 +126,13 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
     }
   })
   return {
-    render(text: string, streaming: boolean, revision: number, localeSeq: number): MarkdownRenderArtifact | undefined {
+    render(text: string, streaming: boolean, revision: number, localeSeq: number, userInput: boolean): MarkdownRenderArtifact | undefined {
       const request: MarkdownRenderRequest = {
         owner,
         revision,
         text,
         streaming,
+        userInput,
         locale: localeTag(),
         localeSeq,
         copyIcon: iconHtml("copy", "compact"),

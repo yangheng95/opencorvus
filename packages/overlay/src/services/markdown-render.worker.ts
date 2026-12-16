@@ -23,9 +23,9 @@ async function drain() {
       try {
         await setLocale(request.locale)
         copyIcon = request.copyIcon
-        const tokens = lexMarkdown(request.text)
+        const tokens = lexMarkdown(request.text, request.userInput)
         const visible = tokens.filter((token) => token.type !== "space")
-        const context = JSON.stringify([request.locale, request.localeSeq, request.copyIcon, tokens.links])
+        const context = JSON.stringify([request.locale, request.localeSeq, request.copyIcon, request.userInput, tokens.links])
         let start = 0
         let html: string[] = []
         let sliceStart = performance.now()
