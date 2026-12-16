@@ -20,7 +20,9 @@ import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
+import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
+import { SessionWake } from "@/session/wake"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -86,6 +88,72 @@ afterEach(async () => {
 })
 
 describe("Session inbox HTTP and SSE routes", () => {
+  test.each(["resume", "wake"])("a Mission stopped before ownership answers only the new %s input", async operation => {
+    await using project = await memoryProject("mission-before-owner")
+    const model = { providerID: "local-mission", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        ensureSessionProtocolBridge()
+        const { missionID, id: sessionID } = await ensureMissionSession({
+          missionID: "before-owner", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+        })
+        const app = createApp().route("/mission", MissionRoutes())
+        const post = (url: string, body: unknown) => app.request(url, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        })
+        const wake = (requestID: string, text: string) => post("/mission/wake", {
+          missionID, requestID, text, productPillar: "work", model: model.providerID + "/" + model.modelID,
+        })
+        const url = `/session/${sessionID}/inbox`
+        const next = "Review the new report."
+        {
+          using _beforeOwner = SessionWake.TestHooks.installBeforeWakeLoopActivation(async () => {
+            if (operation === "resume") {
+              const queued = await post(url, {
+                requestID: "new", model, wakeup: false, parts: [{ type: "text", text: next }],
+              })
+              expect(queued.status).toBe(200)
+            }
+            await closeMissionExecutionOperation({
+              sessionID, missionID, source: "mission.abort", requestID: "pause",
+              provenance: { kind: "request", surface: "api", reason: "Stop the original report" },
+            })
+          })
+          const interrupted = await wake("initial", "Read the original report.")
+          expect(interrupted.status).toBe(409)
+          expect(currentMissionExecutionClosure(sessionID)).toMatchObject({ state: "closed", requestID: "pause" })
+        }
+        const response = operation === "resume" ? await post(url + "/resume", {}) : await wake("new", next)
+        expect(response.status).toBe(200)
+        if (operation === "resume") await SessionInboxRunner.waitForDrainForTest(sessionID)
+        const limit = AbortSignal.timeout(60_000)
+        while (!(await Session.messages({ sessionID })).some(({ info }) => info.role === "assistant" && info.finish === "stop")) {
+          limit.throwIfAborted()
+          await Bun.sleep(40)
+        }
+        const history = await Session.messages({ sessionID })
+        expect(history.map(row => row.parts.find(part => part.type === "text")?.text))
+          .toEqual(["Read the original report.", next, "provider reply 1"])
+        const current = currentMissionExecutionClosure(sessionID)
+        expect(current?.state).toBe("opened")
+        expect(history[1]!.info).toMatchObject({ extra: { wake_reason: { openedEventID: current!.eventID } } })
+        const reply = history[2]!.info
+        if (reply.role !== "assistant") throw new Error("Expected a reply to the new input")
+        expect(Message.acceptedInputMessageIDs(reply)).toEqual([history[1]!.info.id])
+        expect(provider.promptRequests()).toHaveLength(1)
+        const completed = await closeMissionExecutionOperation({
+          sessionID, missionID, source: "mission.abort", requestID: "end-review",
+          provenance: { kind: "request", surface: "api", reason: "Finish the reopened review" },
+        })
+        expect(completed).toMatchObject({ state: "closed", requestID: "end-review" })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test.each(["append", "resume", "notification only"])("stopped Mission with a queued handoff handles %s", async operation => {
     await using project = await memoryProject("mission-handoff")
     const model = { providerID: "local-handoff", modelID: "session-prompt-owner-model" }

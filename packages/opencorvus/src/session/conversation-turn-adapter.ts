@@ -7,17 +7,28 @@ import {
 } from "@/capability/harness-projection"
 import type { Config } from "@/config/config"
 import { ConversationCapability } from "@/conversation/capability"
+import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
 import { InstanceLifecycleContext } from "@/project/instance-lifecycle-context"
 import type { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
+import type { Message } from "@/session/message"
 import type { SessionRuntimeContract } from "@/session/runtime-contract"
+import { SessionWakeReason } from "@/session/wake-reason"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 
 export function isInboxEligibleSession(session: Pick<Session.Info, "kind">): boolean {
   return session.kind === "assistant" || session.kind === "mission"
+}
+
+/** A wake can be committed before its owner starts. A later occurrence retains it as history. */
+export function isPriorConversationWake(session: Pick<Session.Info, "id" | "kind">, user: Message.User): boolean {
+  if (session.kind !== "mission" || !user.extra?.wake_reason) return false
+  const wake = SessionWakeReason.safeParse(user.extra.wake_reason)
+  if (!wake.success || !("openedEventID" in wake.data)) return false
+  return currentMissionExecutionClosure(session.id)?.eventID !== wake.data.openedEventID
 }
 
 export function recoverDeadInboxOwnerOnStart(session: Pick<Session.Info, "id" | "kind">): void {

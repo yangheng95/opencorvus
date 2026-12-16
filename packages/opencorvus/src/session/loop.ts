@@ -155,6 +155,7 @@ import { orchestratorDecisionToolAllowsMultiple } from "@/engine/decision-tool-n
 import { resolveSessionTurnModel, resolveTurnToolSwitches } from "@/agent/worker-turn-adapter"
 import {
   hasPendingConversationInbox,
+  isPriorConversationWake,
   recoverDeadInboxOwnerOnStart,
   resolveMissionSearchAuthority,
   resolveOccurrenceHarnessGrants as resolveOccurrenceHarnessGrantsImpl,
@@ -1713,11 +1714,12 @@ export namespace SessionLoop {
                 // A queue wake has no reply attachment. Advance to the next
                 // real input instead of continuing an interrupted tool step.
                 const stopped = turn && !compaction && currentStep === 0 && operatorInputStop(sessionID, turn.lastUser.id)
-                const startsWithQueuedInput =
+                const startingInbox =
                   inboxWake && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
-                  tail?.role === "user" && !tail.deliveryLane && !tail.extra?.wake_reason &&
-                  !continuationSource(tail)
-                if (!turn || startsWithQueuedInput || stopped) {
+                  tail?.role === "user"
+                const priorWake = startingInbox && input.resume_mission_from && !compaction && isPriorConversationWake(session, tail)
+                const startsWithQueuedInput = startingInbox && !tail.deliveryLane && !tail.extra?.wake_reason && !continuationSource(tail)
+                if (!turn || startsWithQueuedInput || priorWake || stopped) {
                   if (
                     await tryAdmitNextTurnInbox({
                       session,
@@ -1732,7 +1734,7 @@ export namespace SessionLoop {
                     surfaceCache.clear()
                     return { kind: "continue", resetStep: true }
                   }
-                  if (!turn) return { kind: "break", result: { type: "stop", finalized: false } }
+                  if (!turn || priorWake) return { kind: "break", result: { type: "stop", finalized: false } }
                   if (stopped) throw inputStopError(stopped)
                 }
                 const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = turn
@@ -1972,7 +1974,8 @@ export namespace SessionLoop {
                 // Retain older completed inputs in history, outside this reply's acceptance set.
                 acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
                   msgs, lastUser, deliver, (user) =>
-                    completedControllerFrontier(user) !== undefined || !!operatorInputStop(sessionID, user.id),
+                    completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user) ||
+                    !!operatorInputStop(sessionID, user.id),
                 )
 
                 return {
