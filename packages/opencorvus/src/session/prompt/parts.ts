@@ -191,7 +191,7 @@ function recursivelyFreezeSnapshot<T>(value: T, seen = new WeakSet<object>()): T
 }
 
 export async function preflightUserMessageModel(input: {
-  prompt: PromptInput
+  prompt: Pick<PromptInput, "sessionID" | "model" | "variant">
   config: Config.Info
   identity: SessionMessageIdentity
   layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>

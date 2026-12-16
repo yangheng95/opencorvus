@@ -83,5 +83,5 @@ export namespace SessionPrompt {
     },
   )
 
-  export const command = (input: CommandInput) => SessionCommand.command(input, prompt)
+  export const command = (input: CommandInput) => SessionCommand.command(input, runPrompt)
 }

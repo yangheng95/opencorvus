@@ -4,7 +4,9 @@ import { Identifier } from "../id/id"
 import { Message } from "./message"
 import { PrimaryAssistantRegistry } from "../agent/primary-assistant-registry"
 import { Provider } from "../provider/provider"
-import { resolveAgentModelRef } from "../agent/model"
+import { Database } from "@/storage/db"
+import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
+import { resolveSessionMessageIdentity } from "./message-identity"
 import { Bus } from "../bus"
 import { Plugin } from "../plugin"
 import { Command } from "../command"
@@ -14,7 +16,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { Session } from "."
 import { SessionPromptState } from "./prompt/state"
 import { sessionLifecycleOrderKey } from "./status"
-import { resolvePromptParts } from "./prompt/parts"
+import { preflightUserMessageModel, preparedUserMessageFromPreflight, resolvePromptParts, type PreparedUserMessage } from "./prompt/parts"
 import { PromptInput } from "./prompt/schema"
 import { ProjectMemory } from "@/memory/project-memory"
 
@@ -89,7 +91,7 @@ export namespace SessionCommand {
 
   export async function command(
     input: CommandInput,
-    prompt: (input: PromptInput) => Promise<Message.WithParts>,
+    prompt: (input: PromptInput, hooks: { prepared: PreparedUserMessage }) => Promise<Message.WithParts>,
   ) {
     log.info("command", input)
     const cmd = await Command.get(input.command)
@@ -108,8 +110,7 @@ export namespace SessionCommand {
       })
       throw error
     }
-    const agent = await PrimaryAssistantRegistry.get(requestedAgentID, { config })
-    const agentName = agent.name
+    const identity = await resolveSessionMessageIdentity({ session, requestedAgentID, config })
 
     const raw = input.arguments.match(argsRegex) ?? []
     const args = raw.map((arg) => arg.replace(quoteTrimRegex, ""))
@@ -120,14 +121,15 @@ export namespace SessionCommand {
         : renderStaticTemplate(cmd.template, args, input.arguments)
 
     const selected = cmd.model || input.model
-    const taskModel = await resolveAgentModelRef(agentName, {
-      explicitModel: selected ? Provider.parseModel(selected) : undefined,
-      layers,
-    })
-
-    try {
-      await Provider.getModel(taskModel.providerID, taskModel.modelID, { config })
-    } catch (e) {
+    const modelPreflight = await preflightUserMessageModel({
+      prompt: {
+        sessionID: input.sessionID,
+        model: selected ? Provider.parseModel(selected) : undefined,
+        variant: input.variant,
+      },
+      config, identity, layers,
+      requireAvailableModel: true,
+    }).catch(async e => {
       if (Provider.ModelNotFoundError.isInstance(e)) {
         const { providerID, modelID, suggestions } = e.data
         const hint = suggestions?.length ? ` Did you mean: ${suggestions.join(", ")}?` : ""
@@ -138,7 +140,7 @@ export namespace SessionCommand {
         })
       }
       throw e
-    }
+    })
     const templateParts = await resolvePromptParts(template.text.trim(), template.files)
     const parts = [...templateParts, ...(input.parts ?? [])]
 
@@ -152,12 +154,12 @@ export namespace SessionCommand {
       { parts },
     )
 
-    const result = await prompt({
+    const promptInput = PromptInput.parse({
       sessionID: input.sessionID,
       author: "user",
       messageID: input.messageID,
-      model: taskModel,
-      agent: agentName,
+      model: modelPreflight.model,
+      agent: identity.agentID,
       byteMaterializationProjectID: session.projectID,
       extra: {
         ...ProjectMemory.userInputExtra({
@@ -169,6 +171,11 @@ export namespace SessionCommand {
       parts,
       variant: input.variant,
     })
+
+    // Bind the final plugin-edited parts to the selection checked before expansion.
+    Database.immediateTransaction(db => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))
+    const prepared = preparedUserMessageFromPreflight({ prompt: promptInput, config, session, identity, modelPreflight })
+    const result = await prompt(promptInput, { prepared })
 
     await Bus.publish(Command.Event.Executed, {
       name: input.command,

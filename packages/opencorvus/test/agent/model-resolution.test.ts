@@ -80,8 +80,12 @@ test.each(["command", "shell"] as const)("%s keeps the model from role selection
     await Instance.provide({ directory, fn: async () => {
       const config = controlledProviderDefinition(initial.modelID, provider.apiURL)
       const next = { ...initial, modelID: "revised" }
+      Object.assign(config.models![initial.modelID]!, {
+        reasoning: true, variants: { review: { reasoningEffort: "high" }, brief: { reasoningEffort: "low" } },
+      })
       config.models![next.modelID] = { ...config.models![initial.modelID]! }
       await Config.updateProjectPatch({
+        agent: { chat: { model: initial.providerID + "/" + initial.modelID, variant: "review" } },
         provider: { [initial.providerID]: config },
         command: { review: { template: "Review the current changes.", agent: "chat" } },
       })
@@ -90,7 +94,9 @@ test.each(["command", "shell"] as const)("%s keeps the model from role selection
       const switchModel = async () => {
         if (changed) return
         changed = true
-        await Session.mergeConfigOverlay({ sessionID, patch: { model: next.providerID + "/" + next.modelID } })
+        await Session.mergeConfigOverlay({
+          sessionID, patch: { agent: { chat: { model: next.providerID + "/" + next.modelID, variant: "brief" } } },
+        })
       }
       if (surface === "shell") {
         SessionShell.TestHooks.afterPromptOwnerAcquired = switchModel
@@ -117,15 +123,19 @@ test.each(["command", "shell"] as const)("%s keeps the model from role selection
           await SessionPromptState.release(sessionID, directory)
         }
         const requests = provider.promptRequests().map(({ body }) => {
-          const { model, stream } = body as { model: string; stream: boolean }
-          return { model, stream }
+          const { model, stream, reasoning_effort } = body as { model: string; stream: boolean; reasoning_effort?: string }
+          return { model, stream, reasoning_effort }
         })
         expect(requests).toEqual([
-          { model: initial.modelID, stream: true }, { model: next.modelID, stream: true },
+          { model: initial.modelID, stream: true, reasoning_effort: "high" },
+          { model: next.modelID, stream: true, reasoning_effort: "low" },
         ])
       }
       Database.close()
       const history = await Session.messages({ sessionID })
+      if (surface === "command") {
+        expect(history.map(({ info }) => info.variant)).toEqual(["review", "review", "brief", "brief"])
+      }
       expect(history.map(({ info }) => [info.role, info.role === "user" ? info.model.modelID : info.modelID])).toEqual([
         ["user", initial.modelID], ["assistant", initial.modelID],
         ["user", next.modelID], ["assistant", next.modelID],
