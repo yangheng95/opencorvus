@@ -138,17 +138,35 @@ export namespace SessionCompaction {
       .join("\n\n")
   }
 
-  function compactTranscriptField(text: string, maxChars: number, sourceLength = text.length) {
+  function compactTranscriptField(
+    text: string,
+    budget: number,
+    { sourceLength = text.length, cap = Infinity, encode }: {
+      sourceLength?: number
+      cap?: number
+      encode?: (text: string) => string
+    } = {},
+  ) {
+    const maxChars = Math.min(budget, cap)
     if (sourceLength <= maxChars) return text
     const head = Math.max(0, Math.floor(maxChars * 0.7))
     const tail = Math.max(0, maxChars - head)
     const headText = sliceUtf16(text, 0, head)
     const tailText = sliceUtf16(text, text.length - tail)
-    return [
-      headText,
-      `[omitted ${sourceLength - headText.length - tailText.length} chars from compaction transcript]`,
-      tailText,
-    ].join("\n")
+    const omitted = sourceLength - headText.length - tailText.length
+    const marker = `\n[omitted ${omitted} chars from compaction transcript]\n`
+    // Only reprice the gap. A short correction can cost less than its
+    // omission notice, but a stored pair of edges is never the original.
+    if (text.length === sourceLength && sourceLength <= cap) {
+      const serialize = (s: string) => JSON.stringify(encode ? encode(s) : s)
+      const notice = serialize(marker)
+      // At most two UTF-16 units per code point. Skip unbounded gaps.
+      if (omitted <= notice.length * 2) {
+        const gap = serialize(text.slice(headText.length, sourceLength - tailText.length))
+        if (Token.weightCounts(Token.countScripts(gap)) <= Token.weightCounts(Token.countScripts(notice))) return text
+      }
+    }
+    return headText + marker + tailText
   }
 
   function renderDispatchAnchorReference(input: DispatchAnchorReference, maxChars: number) {
@@ -159,7 +177,9 @@ export namespace SessionCompaction {
       `message_id: ${input.id}`,
       `characters: ${input.text.length}`,
       "<dispatch-anchor-excerpt>",
-      escapeTranscriptText(compactTranscriptField(input.text, maxChars)),
+      escapeTranscriptText(compactTranscriptField(input.text, maxChars, {
+        cap: DISPATCH_ANCHOR_REFERENCE_MAX_CHARS, encode: escapeTranscriptText,
+      })),
       "</dispatch-anchor-excerpt>",
       "</dispatch-anchor-reference>",
     ].join("\n")
@@ -454,7 +474,7 @@ export namespace SessionCompaction {
     // Reprice against original edges, without retaining an unbounded segment.
     const length = text.length
     const edges = length > 2 * cap ? text.slice(0, cap) + text.slice(-cap) : text
-    return (limit = cap) => compactTranscriptField(edges, Math.min(limit, cap), length)
+    return (limit = cap) => compactTranscriptField(edges, limit, { cap, sourceLength: length })
   }
 
   function priorDigestMessage(digest: FoldedDigest, limit?: number): ModelMessage {
@@ -1156,10 +1176,16 @@ export namespace SessionCompaction {
     dispatchAnchor?: DispatchAnchorReference
     excerptChars?: number
   }) {
-    const limit = Math.min(input.excerptChars ?? Infinity, DISPATCH_ANCHOR_REFERENCE_MAX_CHARS)
+    const limit = input.excerptChars ?? Infinity
+    const coveredJSON = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c")
     const dispatchAnchorBlock = input.dispatchAnchor ? renderDispatchAnchorReference(input.dispatchAnchor, limit) : undefined
     const covered = input.coveredRequest?.excerpt
-      ? { ...input.coveredRequest, excerpt: compactTranscriptField(input.coveredRequest.excerpt, limit) }
+      ? {
+          ...input.coveredRequest,
+          excerpt: compactTranscriptField(input.coveredRequest.excerpt, limit, {
+            cap: DISPATCH_ANCHOR_REFERENCE_MAX_CHARS, encode: coveredJSON,
+          }),
+        }
       : input.coveredRequest
     return [
       dispatchAnchorBlock,
@@ -1171,7 +1197,7 @@ export namespace SessionCompaction {
       covered && [
         "The most recent user request covered by this checkpoint and its latest reply step are identified below. Lead with that request, what was done for it, and what still needs a response.",
         "A successful tool result is evidence of work, not a final reply. Keep answered earlier requests in history even when their original text is retained.",
-        `<covered-request>${JSON.stringify(covered).replaceAll("<", "\\u003c")}</covered-request>`,
+        `<covered-request>${coveredJSON(covered)}</covered-request>`,
       ].join("\n"),
       renderRetainedBoundary(input.retainedBoundary),
       ...input.context,

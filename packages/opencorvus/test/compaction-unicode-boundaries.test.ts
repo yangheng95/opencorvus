@@ -17,6 +17,34 @@ for (const [start, end, expected] of [
   })
 }
 
+test("checkpoint excerpts compare the encoded gap with the omission notice and respect the source cap", () => {
+  function excerpts(middle: string, size = 10) {
+    const head = "a".repeat(size * 0.7)
+    const tail = "z".repeat(size * 0.3)
+    const text = head + middle + tail
+    const prompt = SessionCompaction.buildPrompt({
+      context: [], runtime: "", excerptChars: size,
+      dispatchAnchor: { id: "msg_root", text },
+      coveredRequest: { userMessageID: "msg_latest", lastMessageID: undefined, lastFinish: undefined, excerpt: text },
+    })
+    const dispatch = prompt.split("<dispatch-anchor-excerpt>\n")[1]!.split("\n</dispatch-anchor-excerpt>")[0]!
+    const covered = JSON.parse(prompt.split("<covered-request>")[1]!.split("</covered-request>")[0]!).excerpt
+    return { dispatch, covered }
+  }
+
+  // Less-than signs have different wire costs in markup and embedded JSON.
+  expect(excerpts("<".repeat(10))).toEqual({
+    dispatch: "aaaaaaa" + "&lt;".repeat(10) + "zzz",
+    covered: "aaaaaaa\n[omitted 10 chars from compaction transcript]\nzzz",
+  })
+  const dense = "aaaaaaa\n[omitted 20 chars from compaction transcript]\nzzz"
+  expect(excerpts("天".repeat(20))).toEqual({ dispatch: dense, covered: dense })
+  const full = "aaaaaaa" + "🙂".repeat(20) + "zzz"
+  expect(excerpts("🙂".repeat(20))).toEqual({ dispatch: full, covered: full })
+  const capped = "a".repeat(2800) + "\n[omitted 1 chars from compaction transcript]\n" + "z".repeat(1200)
+  expect(excerpts("7", 4000)).toEqual({ dispatch: capped, covered: capped })
+})
+
 function fieldFromTranscript(part: Message.Part, tag: string, role: "user" | "assistant" = "assistant") {
   const history = [
     {

@@ -469,7 +469,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["ordered", "merge", "tight merge", "partial merge", "empty", "cancelled"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
+  test.each(["ordered", "merge", "tight merge", "short correction", "partial merge", "empty", "cancelled"] as const)("four real streamed segments retain order and original omissions (%s)", async mode => {
     const ready = Promise.withResolvers<void>()
     const later = Promise.withResolvers<void>()
     const owner = new AbortController()
@@ -484,10 +484,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     let peak = 0
     const head = "a".repeat(4198) + "  "
     const tail = "  " + "b".repeat(1798)
-    const omitted = "材料🙂".repeat(500)
-    const merging = mode === "merge" || mode === "tight merge" || mode === "partial merge"
+    const omitted = "材料🙂".repeat(2500)
+    const correction = "a".repeat(4137) + "net=7" + "b".repeat(1778)
+    const merging = mode === "merge" || mode === "tight merge" || mode === "partial merge" || mode === "short correction"
     const fill = mode === "tight merge" ? 15_000 : 7_000
-    const maxTokens = mode === "tight merge" ? 2_400 : 8_000
+    const maxTokens = mode === "tight merge" ? 2_400 : mode === "short correction" ? 6_040 : 8_000
     const mergeInputs: Array<{ role: string; content: string }[]> = []
     const server = Bun.serve({
       hostname: "127.0.0.1", port: 0,
@@ -519,6 +520,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         if (index !== 1) later.resolve()
         active--
         if (mode === "empty" && index === 2) return foldResponse(index, "  ")
+        if (mode === "short correction" && index === 1) return foldResponse(index, correction)
         if (merging) return foldResponse(index, `Digest ${index} ` + "x".repeat(fill) + ` End ${index}`)
         return foldResponse(index, index === 1 ? head + omitted + tail : `Digest ${index}`)
       },
@@ -559,7 +561,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           })
           return
         }
-        const folded = (await pending)?.()
+        const renderDigest = await pending
+        const folded = renderDigest?.()
         expect(peak).toBe(3)
         expect(order.toSorted()).toEqual([1, 2, 3, 4])
         expect(order.indexOf(1)).toBeGreaterThan(0)
@@ -575,11 +578,17 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             messages: [{ role: "user", content: [{ type: "text", text: payload }] }],
           })
           expect(budget.totalTokensEst).toBeLessThanOrEqual(maxTokens)
+          if (mode === "short correction") {
+            const first = payload.split("[Segment 1/4]\n")[1]!.split("\n\n[Segment 2/4]")[0]!
+            expect(first.slice(4137, 4142)).toBe("net=7")
+            expect(first).toBe(correction)
+          }
           const sections = [...payload.matchAll(/Digest (\d) (x+)\n\[omitted (\d+) chars from compaction transcript\]\n(x+) End (\d)/g)]
           expect(sections.map(([, start, head, skipped, tail, end]) => [start, head!.length + Number(skipped) + tail!.length, end]))
-            .toEqual(["1", "2", "3", "4"].map(id => [id, fill, id]))
+            .toEqual((mode === "short correction" ? ["2", "3", "4"] : ["1", "2", "3", "4"]).map(id => [id, fill, id]))
           return
         }
+        expect(renderDigest?.(6)).toContain("[Segment 2/4]\nDigest 2\n\n[Segment 3/4]\nDigest 3\n\n[Segment 4/4]\nDigest 4")
         expect(folded?.match(/\[omitted \d+ chars from compaction transcript\]/g)).toEqual([
           `[omitted ${omitted.length} chars from compaction transcript]`,
         ])
