@@ -999,6 +999,24 @@ export namespace SessionProcessor {
     let pendingSnapshot: { before: string; after?: string } | undefined
     let stepSnapshotPromise: Promise<void> | undefined
 
+    function beginToolBatch(idleMs: number) {
+      const monitor = createToolExecutionBatchMonitor({
+        idleMs,
+        signal: input.abort,
+        publishActivityMonitor: activity => SessionStatus.registerActivityMonitor(input.sessionID, activity),
+      })
+      activeBatchMonitor = monitor
+      return monitor
+    }
+
+    function endToolBatch(monitor: ToolExecutionBatchMonitor) {
+      if (activeBatchMonitor === monitor) {
+        activeBatchMonitor = undefined
+        stepSnapshotPromise = undefined
+      }
+      monitor.dispose()
+    }
+
     function observeWorkspaceAccess(tool: string, args: unknown) {
       if (!activeBatchMonitor) return
       if (mcpAppToolLifecycles.has(tool) || !isWorkspaceReadOnlyBuiltin(tool, args)) {
@@ -1107,6 +1125,19 @@ export namespace SessionProcessor {
           activeToolParts.set(toolCallID, part as Message.ToolPart)
           return part as Message.ToolPart
         })
+      },
+      async beginRecoveredToolCall(toolCallID: string) {
+        const { activity } = await EngineConfig.get()
+        const monitor = beginToolBatch(activity.session_tool_idle_ms)
+        const finishCall = monitor.beginCall(toolCallID)
+        return {
+          signal: monitor.signal,
+          async [Symbol.asyncDispose]() {
+            finishCall()
+            endToolBatch(monitor)
+            await publishSnapshotPatch()
+          },
+        }
       },
       async completeRecoveredToolPart(input: {
         toolCallID: string
@@ -2349,13 +2380,7 @@ export namespace SessionProcessor {
               } else {
                 await commitStagedPhase1ToolParts(input.abort)
 
-              const batchMonitor = createToolExecutionBatchMonitor({
-                idleMs: activity.session_tool_idle_ms,
-                signal: input.abort,
-                label: "session-tool",
-                publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
-              })
-              activeBatchMonitor = batchMonitor
+              const batchMonitor = beginToolBatch(activity.session_tool_idle_ms)
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
               let skillCatalogRecordedThisStep = false
@@ -2505,11 +2530,7 @@ export namespace SessionProcessor {
                   },
                 })
               } finally {
-                if (activeBatchMonitor === batchMonitor) {
-                  activeBatchMonitor = undefined
-                  stepSnapshotPromise = undefined
-                }
-                batchMonitor.dispose()
+                endToolBatch(batchMonitor)
               }
 
               if (batchResult.fatalError !== undefined) {

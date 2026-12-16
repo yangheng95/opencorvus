@@ -21,17 +21,38 @@ installDefaultControlPlaneToolLoaders()
 await Instance.provide({
   directory,
   fn: async () => {
+    if (mode === "command-cut") {
+      const { Session } = await import("../../src/session")
+      const { SessionPrompt } = await import("../../src/session/prompt")
+      const { Bus } = await import("../../src/bus")
+      const model = JSON.parse(await fs.readFile(stateFile, "utf8"))
+      const session = await Session.create({ kind: "assistant", title: "Resume approved command" })
+      const asked = Promise.withResolvers<PermissionAuthority.Request>()
+      Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === session.id) asked.resolve(properties)
+      })
+      const response = SessionPrompt.prompt({
+        sessionID: session.id, author: "user", agent: "coding", model,
+        parts: [{ type: "text", text: "Record the approved command and report its output." }],
+      })
+      const request = await Promise.race([
+        asked.promise,
+        response.then(() => { throw new Error("The turn finished before requesting command approval") }),
+      ])
+      await fs.writeFile(stateFile, JSON.stringify({ request, owner: SessionPromptOwner.current(session.id) }))
+      process.exit(86)
+    }
     if (mode === "decide") {
       const ids: string[] = JSON.parse(await fs.readFile(stateFile, "utf8"))
       const pending = await PermissionAuthority.list()
       const requests = ids.map(id => pending.find(request => request.id === id)!)
       const owner = SessionPromptOwner.observeCurrent(requests[0]!.sessionID)
-      const outcomes = []
+      const outcomes: { requestID: string; decision: string; id: string }[] = []
       for (const [index, decision] of (["allow_once", "deny", "stale"] as const).entries()) {
         const requestID = requests[index]!.id
         const resolved = decision === "stale"
           ? await PermissionAuthority.settleStale(requestID, "No longer current")
-          : await PermissionAuthority.reply({ requestID, decision, actorID: "peer-operator" })
+          : await PermissionAuthority.reply({ requestID, decision, actorID: "peer-operator", autoReply: false })
         outcomes.push({ requestID, decision: resolved.decision, id: resolved.eventID })
       }
       await fs.writeFile(stateFile, JSON.stringify({ owner, outcomes }))

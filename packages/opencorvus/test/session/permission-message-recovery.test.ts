@@ -9,6 +9,7 @@ import { Bus } from "../../src/bus"
 import { PermissionAuthority } from "../../src/permission/authority"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
+import { createExecutionCancellationOrigin } from "../../src/session/prompt/cancellation"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionLoop } from "../../src/session/loop"
@@ -18,7 +19,9 @@ import { Identifier } from "../../src/id/id"
 import { withTimeout } from "../../src/util/await-with-timeout"
 import { recordProviderActivityEvent } from "../../src/session/provider-activity-facts"
 import { completedReadResult, resultRecoveryModel } from "../fixture/completed-read-result"
-import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { Database } from "../../src/storage/db"
+import { ToolPartProgressTable } from "../../src/session/session.sql"
+import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { permissionMessageResult } from "../fixture/permission-message-result"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -79,7 +82,7 @@ test("a settled invocation leaves its message available for the remaining accept
             await PermissionAuthority.reply({
               requestID: request.id,
               decision: "allow_once",
-              actorID: "remaining-tool-contract",
+              actorID: "remaining-tool-contract", autoReply: false,
             })
           },
         })
@@ -116,7 +119,10 @@ test("a settled invocation leaves its message available for the remaining accept
         await second.processor.completeRecoveredToolPart({
           toolCallID: second.callID,
           toolInput: second.args,
-          output: second.result,
+          output: {
+            ...second.result,
+            attachments: second.result.attachments?.map(attachment => Message.FilePart.parse(attachment)),
+          },
         })
         expect(
           (await MessageStore.parts(first.assistant.id))
@@ -168,7 +174,7 @@ for (const abandonedProvider of [false, true]) {
                 await PermissionAuthority.reply({
                   requestID: properties.id,
                   decision: "allow_once",
-                  actorID: "new-streaming-tool-contract",
+                  actorID: "new-streaming-tool-contract", autoReply: false,
                 })
             })
             try {
@@ -191,8 +197,9 @@ for (const abandonedProvider of [false, true]) {
                 "completed",
                 "completed",
               ])
+              if (recovered.info.role !== "assistant") throw new Error("Expected the recovered assistant")
               expect(recovered.info.time.completed).toBeNumber()
-              expect(recovered.info.role === "assistant" ? recovered.info.finish : undefined).toBe(
+              expect(recovered.info.finish).toBe(
                 abandonedProvider ? "error" : "tool-calls",
               )
               expect(nextTool).toMatchObject({
@@ -249,7 +256,7 @@ test("an approval arriving during owner release is recovered through a new physi
               await PermissionAuthority.reply({
                 requestID: request.id,
                 decision: "allow_once",
-                actorID: "release-window",
+                actorID: "release-window", autoReply: false,
               })
             },
           })
@@ -418,13 +425,74 @@ function spawnPermissionWorker(mode: string, directory: string, filePath: string
   })
 }
 
+test("an approved command after process exit owns its deadline and reaches the next streamed request once", async () => {
+  await using project = await memoryProject()
+  const model = { providerID: "command-recovery", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({
+    autoRelease: true,
+    promptToolCalls: [{
+      id: "recover-command", name: "bash",
+      arguments: {
+        command: "printf approved >> approval.txt && printf 'Recovery recorded'",
+        description: "Record the approved action", timeout: 10_000,
+      },
+    }],
+  })
+  try {
+    await writeControlledProject(project.path, model, provider.apiURL)
+    await withSource(async (scope, filePath) => {
+      const stateFile = path.join(scope, "command.json")
+      await fs.writeFile(stateFile, JSON.stringify(model))
+      const owner = spawnPermissionWorker("command-cut", project.path, filePath, stateFile, process.env.OPENCORVUS_HOME!)
+      owner.stdin.end()
+      const [code, , stderr] = await Promise.all([
+        owner.exited, new Response(owner.stdout).text(), new Response(owner.stderr).text(),
+      ])
+      expect(code, stderr.slice(-600)).toBe(86)
+      const state = JSON.parse(await fs.readFile(stateFile, "utf8"))
+      const request: PermissionAuthority.Request = state.request
+      await Instance.provide({ directory: project.path, fn: async () => {
+        expect(request.toolName).toBe("bash")
+        expect(SessionPromptOwner.observeCurrent(request.sessionID)).toMatchObject({
+          observation: "dead_or_reused", authority: state.owner,
+        })
+        try {
+          const reply = await PermissionAuthority.reply({ requestID: request.id, decision: "allow_once", actorID: "recovery-operator", autoReply: false })
+          expect(reply.decision).toBe("allow_once")
+          const { toolPart } = MessageStore.toolInvocation({
+            sessionID: request.sessionID, messageID: request.messageID, callID: request.toolCallID,
+          })
+          expect(toolPart?.state).toMatchObject({ status: "completed", output: expect.stringContaining("Recovery recorded") })
+          const progress = Database.use(db => db.select().from(ToolPartProgressTable).all())
+            .find(row => row.request_part_id === toolPart?.id && row.metadata?.execution_deadline)
+          expect(progress?.metadata?.execution_deadline).toMatchObject({
+            deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
+          })
+          const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
+          expect(next.messages.findLast(msg => msg.role === "tool")?.content).toContain("Recovery recorded")
+          expect(await SessionLoop.resumePermissionContinuation(request)).toBe("resumed")
+          expect(await fs.readFile(path.join(project.path, "approval.txt"), "utf8")).toBe("approved")
+        } finally {
+          await SessionPrompt.cancel(request.sessionID, project.path, createExecutionCancellationOrigin({
+            actor: "runtime", source: "process.shutdown", surface: "permission-recovery-test",
+            reason: "Release the recovered Session", targetSessionID: request.sessionID,
+          }))
+          await SessionPrompt.waitForFinish(request.sessionID, project.path)
+        }
+      } })
+    })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
 test("an independent process can settle pending approvals in the original live message", async () => {
   await using project = await memoryProject()
   await withSource(async (scope, filePath) => {
     await Instance.provide({ directory: project.path, fn: async () => {
       const first = await permissionMessageResult(filePath)
       const requests: PermissionAuthority.Request[] = []
-      const executions = []
+      const executions: Promise<{ call: string; count: number; output: string } | { denied: string } | { error: string }>[] = []
       // Hold a fourth request for the local operator while the peer answers the first three.
       for (let i = 0; i < 4; i++) {
         const asked = Promise.withResolvers<PermissionAuthority.Request>()
@@ -463,7 +531,7 @@ test("an independent process can settle pending approvals in the original live m
         ])
         const local = requests[3]!
         expect(await PermissionAuthority.list()).toStrictEqual([local])
-        await PermissionAuthority.reply({ requestID: local.id, decision: "allow_once", actorID: "local-operator" })
+        await PermissionAuthority.reply({ requestID: local.id, decision: "allow_once", actorID: "local-operator", autoReply: false })
         expect(await executions[3]).toMatchObject({ call: local.toolCallID, count: 1 })
         expect(SessionPromptOwner.current(first.session.id)?.owner_pid).toBe(process.pid)
       } finally {

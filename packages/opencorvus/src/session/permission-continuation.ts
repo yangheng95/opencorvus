@@ -184,13 +184,15 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         ),
       )
     }
+    await using call = await processor.beginRecoveredToolCall(request.toolCallID)
     let raw: unknown
     try {
+      call.signal.throwIfAborted()
       raw = await recoveredTool.execute(toolPart.state.input, {
         toolCallId: request.toolCallID,
         messages: [],
         context: {},
-        abortSignal: abort,
+        abortSignal: call.signal,
       })
     } catch (error) {
       const recoveredFailure =
