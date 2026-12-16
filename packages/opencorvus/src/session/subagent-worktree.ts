@@ -19,6 +19,7 @@ import { BackgroundWakeup } from "@/session/background-wakeup"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { SessionTable } from "@/session/session.sql"
 import { FileCheckpoints, type FileCheckpointChange } from "@/snapshot/checkpoint"
+import { existingRewindDirectory } from "@/snapshot/rewind-target"
 import { Database, NotFoundError, and, eq, inArray, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { gitPathBatches, hostGit } from "@/util/git"
@@ -877,9 +878,26 @@ export async function applyManagedSubagent(input: {
       const changed = compareToHead.length ? (await worktreePaths(baseWorktree, baseHead, compareToHead)).paths : undefined
       const detectedConflicts: SubagentApplyConflict[] = []
       const pending: typeof ops = []
+      const directories = new Set<string>()
+      let physicalRoot: string | undefined
       for (const op of ops) {
         const current = await computeWorktreeFileDigest(op.targetAbs)
         if (current === op.worktreeDigest) continue
+        // A literal Git query can list a directory's children or miss a file
+        // occupying an ancestor. Neither shape can accept a leaf update.
+        if (current === "<dir>" || op.worktreeDigest === "<dir>" ||
+            current === "<special>" || op.worktreeDigest === "<special>") {
+          detectedConflicts.push({ path: op.relPath, reason: "A directory or special entry conflicts with the file change" })
+          continue
+        }
+        if (current === "<deleted>") {
+          // The project itself may have been opened through a directory alias.
+          physicalRoot ??= await fs.realpath(baseWorktree)
+          if (!(await existingRewindDirectory(path.join(physicalRoot, op.relPath), directories))) {
+            detectedConflicts.push({ path: op.relPath, reason: "An ancestor of this file is not a directory in the parent workspace" })
+            continue
+          }
+        }
         const known = Object.hasOwn(parentBaselineDigests, op.relPath)
         if (known ? current === parentBaselineDigests[op.relPath] : !changed?.has(op.relPath)) {
           pending.push(op)

@@ -19,7 +19,7 @@ import { DelegateAgentTool } from "@/tool/delegate-agent"
 import { Tool } from "@/tool/tool"
 import { hostGit } from "@/util/git"
 import { conversationAuthority } from "../fixture/conversation-authority"
-import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -310,6 +310,45 @@ test("P1-2: subagent worktree syncs parent edits and protects a mixed batch unti
       FileTime.assert(owner.parentSessionID, tracked, Buffer.from("Child edits"))
     } finally {
       if (await fs.stat(cwd).catch(() => undefined)) await removeSubagentWorktree(root, cwd)
+    }
+  } })
+}, 120_000)
+
+test.each(["direct", "alias"] as const)("parent entries blocking a new child path preserve the whole batch using %s paths", async mode => {
+  await using project = await memoryProject("occupied-parent")
+  await using link = mode === "alias" ? await memoryDirectory() : undefined
+  const directory = link ? path.join(link.path, "project") : project.path
+  if (link) await fs.symlink(project.path, directory, process.platform === "win32" ? "junction" : "dir")
+  const parent = (name: string) => path.join(directory, name)
+  await fs.writeFile(parent("a.txt"), "before review")
+  await Instance.provide({ directory, fn: async () => {
+    const wt = await createSubagentWorktree(directory)
+    try {
+      const owner = await createOwners(wt)
+      const child = (name: string) => path.join(wt.worktreeDir, name)
+      const paths = ["a.txt", "b", "c/nested/note.txt"]
+      await fs.mkdir(child("c/nested"), { recursive: true })
+      for (const file of paths) await fs.writeFile(child(file), "reviewed " + file)
+      await fs.mkdir(parent("b"))
+      await fs.writeFile(parent("b/draft.txt"), "parent draft")
+      await fs.writeFile(parent("c"), "parent file")
+      const apply = () => applyManagedSubagent({ ...owner, cleanup: false, messageID: Identifier.ascending("message") })
+      const result = await apply().catch(error => ({ error: error.code }))
+      expect({
+        result, first: await fs.readFile(parent("a.txt"), "utf8"),
+        draft: await fs.readFile(parent("b/draft.txt"), "utf8"), file: await fs.readFile(parent("c"), "utf8"),
+      }).toMatchObject({
+        result: { kind: "apply_conflict", conflicts: [{ path: "b" }, { path: "c/nested/note.txt" }], worktree_path: wt.worktreeDir },
+        first: "before review", draft: "parent draft", file: "parent file",
+      })
+      await fs.rename(parent("b"), parent("saved-b"))
+      await fs.rename(parent("c"), parent("saved-c"))
+      expect(await apply()).toMatchObject({ kind: "applied", applied_files: paths })
+      expect(await Promise.all(paths.map(file => fs.readFile(parent(file), "utf8")))).toEqual(paths.map(file => "reviewed " + file))
+      const checkpoints = await FileCheckpoints.list(owner.parentSessionID)
+      expect(checkpoints.map(row => row.files.map(file => file.filePath))).toEqual([paths.map(parent)])
+    } finally {
+      await removeSubagentWorktree(directory, wt.worktreeDir)
     }
   } })
 }, 120_000)
