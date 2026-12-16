@@ -1,4 +1,11 @@
 import { afterEach, expect, test } from "bun:test"
+import { bridgePeerPart } from "@/orchestrator/protocol/message-bridge"
+import { ProtocolStore } from "@/protocol/store"
+import { ConversationHistory } from "@/memory/conversation-history"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { CapabilityRules } from "@/capability/rules"
+import { RunScriptTool } from "@/tool/run-script"
+import { Tool } from "@/tool/tool"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -137,6 +144,111 @@ for (const source of [
     }, 30_000,
   )
 }
+
+test("late progress preserves each settled tool and the current parallel call in the live protocol", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { session, assistant, start } = await openRequest(project.path)
+    const owner = { sessionID: session.id, messageID: assistant.id }
+    const input = { code: "return 1" }
+    const running = await Promise.all(["failure", "success", "cancel", "next"].map(async callID => {
+      const partID = Identifier.ascending("part")
+      await Session.updatePart({
+        ...owner, id: partID, type: "tool", tool: "run_script", callID,
+        state: { status: "running", input, time: { start } },
+      })
+      return (await Session.appendToolProgress({ ...owner, partID, metadata: { output: callID } })).part
+    }))
+    const time = { start, end: start + 1 }
+    const failure: ToolFailureCause = {
+      kind: "tool-execution", name: "Error", message: "after write", originSite: "run_script", classification: "tool-execution",
+    }
+    const cancelled: ToolFailureCause = {
+      kind: "MessageAbortedError", name: "MessageAbortedError", message: "stopped", originSite: "run_script", classification: "llm-activity",
+    }
+    const settled = await Promise.all([
+      Session.updatePart({ ...running[0]!, state: { status: "error", input, time, failure } }),
+      Session.updatePart({ ...running[1]!, state: { status: "completed", input, time, output: "1", title: "result", metadata: {} } }),
+      Session.updatePart({ ...running[2]!, state: { status: "error", input, time, failure: cancelled } }),
+    ])
+    const latest = new Map<string, Message.ToolPart["state"]>()
+    const stop = ProtocolStore.subscribeEvents(event => {
+      const part = event.payload?.part as Message.ToolPart | undefined
+      if (part?.messageID === assistant.id && part.type === "tool") latest.set(part.callID, part.state)
+    })
+    try {
+      for (const part of [...settled, ...running]) bridgePeerPart(part)
+      await stop.drain()
+      expect(Object.fromEntries(latest)).toMatchObject({
+        failure: { status: "error", failure, metadata: { output: "failure" } },
+        success: { status: "completed", output: "1" },
+        cancel: { status: "error", failure: cancelled },
+        next: { status: "running", metadata: { output: "next" } },
+      })
+    } finally {
+      stop()
+    }
+  } })
+})
+
+test.each(["progress", "outcome"])("a failed script keeps committed originals from %s across reopen and copy", async (source) => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const { session, assistant, start } = await openRequest(project.path)
+    const projectID = Instance.project.id
+    const partID = Identifier.ascending("part")
+    const owner = { sessionID: session.id, messageID: assistant.id }
+    const a = await AttachmentStore.write(projectID, Buffer.from([1, 0, 2]), "application/octet-stream", "same.bin")
+    const b = await AttachmentStore.write(projectID, Buffer.from([2, 0, 1, 3]), "application/octet-stream", "same.bin")
+    const filePath = "proof/印版.bin"
+    const input = {
+      allow_mutations: true,
+      code: `await tools.write({filePath:"${filePath}",attachmentUrl:"${a.url}"})
+        await tools.write({filePath:"note.txt",content:"note"})
+        await tools.write({filePath:"${filePath}",attachmentUrl:"${b.url}",expectedAttachmentUrl:"${a.url}"})
+        throw new Error("after writes")`,
+    }
+    let latest: Record<string, unknown> | undefined
+    const ctx: Tool.Context = {
+      ...owner, callID: "save", agent: "chat", messages: [], abort: new AbortController().signal,
+      metadata({ metadata }) { latest = metadata },
+      executionSurface: Tool.executionSurface(["write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
+      executionAuthority: { kind: "conversation", sessionID: session.id, projectID, directory: project.path },
+    }
+    const running = await Session.updatePart({
+      ...owner, id: partID, type: "tool", tool: "run_script", callID: ctx.callID!,
+      state: { status: "running", input, time: { start } },
+    })
+    await expect((await RunScriptTool.init()).execute(input, ctx)).rejects.toThrow("after writes")
+    const files = latest?.files
+    if (!Array.isArray(files)) throw new Error("Expected committed comparisons in final progress")
+    await Session.appendToolProgress({ ...owner, partID, metadata: { files: files.slice(0, 1) } })
+    if (source === "progress") await Session.appendToolProgress({ ...owner, partID, metadata: latest })
+    await Session.updatePart({ ...running, state: {
+      status: "error", input, time: { start, end: Date.now() }, metadata: source === "progress" ? { phase: "stopped" } : latest,
+      failure: { kind: "tool-execution", name: "Error", message: "after writes", originSite: "run_script", classification: "tool-execution" },
+    } })
+    const fork = await Session.fork({ sessionID: session.id })
+    const imported = await Session.create({ kind: "assistant", title: "Recovered" })
+    await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
+    Database.close()
+    for (const copy of [session, fork, imported]) {
+      const part = (await Session.messages({ sessionID: copy.id })).flatMap(m => m.parts).find(p => p.type === "tool")!
+      expect(Message.observedFileChanges(part)?.map(c => c.fileIndex)).toEqual([0, 1, 2])
+      const page = ConversationHistory.readContext({ projectId: projectID, messageID: part.messageID, before: 0, after: 0 })
+      const refs = page?.messages[0]?.attachmentRefs
+      expect(refs).toMatchObject([
+        { role: "after", fileIndex: 0, filePath, url: a.url, bytes: 3 },
+        { role: "before", fileIndex: 2, filePath, url: a.url, bytes: 3 },
+        { role: "after", fileIndex: 2, filePath, url: b.url, bytes: 4 },
+      ])
+      expect(ConversationHistory.resolveAttachmentLocator(refs![1]!.locator!, projectID)).toMatchObject({ url: a.url })
+    }
+    for (const scope of [projectID, undefined]) {
+      expect(AttachmentStore.collectReferencedShas(scope).get(projectID)).toEqual(new Set([a.sha, b.sha]))
+    }
+  } })
+}, 30_000)
 
 test("reentrant progress completes the leading write before the latest pending value", async () => {
   const events: string[] = []

@@ -17,7 +17,7 @@ import { Todo } from "@/session/todo"
 import { executionLifecycleOrderKey, SessionStatus, sessionLifecycleOrderKey } from "@/session/status"
 import { Log } from "@/util/log"
 import { Database, and, eq, sql } from "@/storage/db"
-import { MessageTable, PartTable, SessionTable, ToolPartRequestTable, type SessionKind } from "@/session/session.sql"
+import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable, type SessionKind } from "@/session/session.sql"
 import {
   taskIDForLineage,
   taskIDForSession,
@@ -792,8 +792,8 @@ async function bridgeSessionError(type: string, properties: Record<string, unkno
   await appendBridgeEvent(event)
 }
 
-/** A complete, immutable transfer supersedes its delayed original increments. */
-function messageEventSupersededByMove(
+/** Check immutable facts before assigning a live sequence to a delayed update. */
+function messageEventSuperseded(
   type: string,
   properties: Record<string, unknown>,
   occurrenceID?: string,
@@ -805,7 +805,19 @@ function messageEventSupersededByMove(
   if (!messageID) return false
   return Database.use((db) => {
     const current = db.select().from(MessageTable).where(eq(MessageTable.id, messageID)).get()
-    if (!current || current.session_id === sourceSessionID) return false
+    if (!current) return false
+    if (current.session_id === sourceSessionID) {
+      // Request, progress and outcome have independent durable deliveries.
+      // A late running snapshot would replace the result in both the live
+      // stream and Task replay. Only this request's own outcome settles it.
+      if (type !== Message.Event.PartUpdated.type || part?.type !== "tool" ||
+        (part.state as Message.ToolPart["state"] | undefined)?.status !== "running") return false
+      return !!db.select({ id: ToolPartOutcomeTable.id })
+        .from(ToolPartRequestTable)
+        .innerJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+        .where(and(eq(ToolPartRequestTable.message_id, messageID), eq(ToolPartRequestTable.id, String(part.id))))
+        .get()
+    }
     const invalid = () =>
       new Error(`bridge: message ${messageID} has no exact durable Move covering ${type}/${occurrenceID ?? "unowned"}`)
     if (
@@ -941,7 +953,7 @@ async function bridgeEvent(
   try {
     const sessionID = sessionFromProperties(properties)
     if (!sessionID) return
-    if (messageEventSupersededByMove(type, properties, occurrenceID)) return
+    if (messageEventSuperseded(type, properties, occurrenceID)) return
     if (type === Message.Event.Updated.type) cacheMessageInfo(properties)
     const lineage = sessionLineageIdentity(sessionID)
     const taskID = taskIDForLineage(lineage)

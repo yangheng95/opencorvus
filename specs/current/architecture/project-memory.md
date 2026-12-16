@@ -837,7 +837,11 @@ snapshot or Office read can identify its original without a returned media Part.
 Attachment writes use the same verified receipt shape as Review. Creations
 contribute the `after` reference. Replacements contribute `before` then `after`.
 Script writes retain their original comparison index, including intervening text
-edits. The optional `filePath` is a bounded, redacted project-relative label.
+edits. A failed or cancelled script can have committed writes. Its explicit
+terminal `files` field takes precedence. When absent, the latest whole progress
+snapshot supplies those comparisons, as in Review. History and attachment
+retention use the same recorded endpoints. The failure remains the outcome.
+The optional `filePath` is a bounded, redacted project-relative label.
 Writes identify the destination relative to the source session directory.
 Reads use the recorded working directory and the executed input position,
 including paths changed by a hook. The path must match a recorded workspace

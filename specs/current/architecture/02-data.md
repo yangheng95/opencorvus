@@ -457,6 +457,8 @@ budget/title edits、physical delete、queue reorder/claim
 
 Mission 及其 Task 的持久活动游标共用会话树事实。会话创建、消息、普通分片、工具请求、每份进度和工具结算分别保留原始标识与时间。同一工具请求的全量活动保留，最新活动只选已提交的结算，尚无结算则选最近进度或原请求。合并重叠会话树时以来源和标识去重，子任务仍各自返回游标。读取执行证据时再批量还原可见工具分片。
 
+会话与任务共用的消息桥在分配实时事件序号前核对工具请求所属消息及其结算。请求已有持久结果时，迟到的运行中快照已被该结果取代，不能覆盖实时展示或任务回放中的终态。其他请求仍独立投递，历史进度照常保留。
+
 专家团 Task 不再拥有 `completed` / `failed` / `cancelled` / `execution_epoch` 终态状态机，
 也不再写入 `task_completion_decision` 或 `task-completion-closure-v1` 租约。
 Task 仅通过实时运行活动态 `activity_status`（`running` / `inactive`）与瞬态波次停止围栏

@@ -2,6 +2,7 @@ import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
 import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
 import { attachmentLocator, attachmentLocatorPattern } from "@/session/attachment-index"
+import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
 import { readInputPaths } from "@/session/tool-input-norm"
 import {
   MessageTable,
@@ -311,23 +312,7 @@ export namespace ConversationHistory {
     )
   }
 
-  // A write records immutable endpoints, not result attachments. A read may
-  // have a separate crop or only a snapshot. Keep large text diffs and script
-  // output out of the history query and retain the script's original indices.
-  function recordedWrites() {
-    const data = ToolPartOutcomeTable.data
-    return sql<string | null>`CASE WHEN json_extract(${data}, '$.outcome') = 'completed'
-      THEN CASE json_extract(${ToolPartRequestTable.data}, '$.tool')
-        WHEN 'write' THEN CASE WHEN json_type(${data}, '$.metadata.source') = 'object'
-          THEN json_array(json_extract(${data}, '$.metadata')) END
-        WHEN 'run_script' THEN (
-          SELECT json_group_array(CASE WHEN f.type = 'object' THEN
-            CASE WHEN json_type(f.value, '$.source') = 'object' THEN json(f.value) END
-          END ORDER BY f.key) FROM json_each(${data}, '$.metadata.files') AS f
-        )
-      END END`
-  }
-
+  // A successful read may have a separate crop or only a snapshot.
   function recordedReads() {
     const data = ToolPartOutcomeTable.data
     return sql<string | null>`CASE WHEN json_extract(${data}, '$.outcome') = 'completed'
@@ -434,7 +419,7 @@ export namespace ConversationHistory {
           files: scope
             ? sql<string | null>`json_extract(${ToolPartOutcomeTable.data}, '$.attachments')`
             : sql<null>`null`,
-          writes: scope ? recordedWrites() : sql<null>`null`,
+          writes: scope ? recordedAttachmentWrites() : sql<null>`null`,
           snapshots: scope ? recordedReads() : sql<null>`null`,
           read: scope && !scope.toolPartID ? sql<string | null>`CASE
             WHEN json_extract(${ToolPartRequestTable.data}, '$.tool') = 'read'

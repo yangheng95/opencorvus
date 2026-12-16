@@ -16,7 +16,8 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { Project } from "@/project/project"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
-import { Database, eq } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
+import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
 import { InteractiveArtifactTable, MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
 import {
   EngineArtifactTable,
@@ -938,6 +939,7 @@ export namespace AttachmentStore {
    * project. A sha is live iff at least one legitimate durable retain
    * surfaces still references it:
    *
+   *   • Tool outcomes and committed attachment writes in failed script progress
    *   • `part.data` and
    *     `interactive_artifact.payload`      (session conversation content)
    *   • `engine_task.attachments`           (USER-CONTRACT files)
@@ -975,17 +977,21 @@ export namespace AttachmentStore {
       for (const row of partRows) {
         harvestReferences(row.data, byProject)
       }
+      const outcomes = db.select({
+        data: ToolPartOutcomeTable.data,
+        writes: sql<string | null>`CASE WHEN json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'failed'
+          THEN ${recordedAttachmentWrites()} END`,
+      }).from(ToolPartOutcomeTable)
+        .innerJoin(ToolPartRequestTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
       const toolOutcomeRows = projectID
-        ? db
-            .select({ data: ToolPartOutcomeTable.data })
-            .from(ToolPartOutcomeTable)
-            .innerJoin(ToolPartRequestTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-            .innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
-            .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
-            .where(eq(SessionTable.project_id, projectID))
-            .all()
-        : db.select({ data: ToolPartOutcomeTable.data }).from(ToolPartOutcomeTable).all()
-      for (const row of toolOutcomeRows) harvestReferences(row.data, byProject)
+        ? outcomes.innerJoin(MessageTable, eq(MessageTable.id, ToolPartRequestTable.message_id))
+          .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
+          .where(eq(SessionTable.project_id, projectID)).all()
+        : outcomes.all()
+      for (const row of toolOutcomeRows) {
+        harvestReferences(row.data, byProject)
+        harvestReferences(row.writes, byProject)
+      }
       const interactiveArtifactRows = projectID
         ? db
             .select({ payload: InteractiveArtifactTable.payload })
