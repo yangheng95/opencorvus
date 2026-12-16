@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
@@ -7,7 +7,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
-import type { Message } from "@/session/message"
+import { Message } from "@/session/message"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
@@ -283,6 +283,9 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           } })
         }
 
+        // Zod installs the bound parse method on first access.
+        if (mode === "mixed read") void Message.ToolInput.parse
+        using validated = mode === "mixed read" ? spyOn(Message.ToolInput, "parse") : undefined
         const outcome = await SessionCompaction.process({
           parentID: user.info.id, sessionID, model, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),
         })
@@ -304,6 +307,9 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           expect(ledger.filesRead).toEqual([{ path: ".", reads: 1 }, { path: "source.txt", reads: 2 }])
           const page = prompt.split("<output>")[1]?.split("</output>")[0]
           expect(page).toContain(`1: ${firstLine}`)
+          expect(validated?.mock.calls.map(([input]) => input)).toEqual([
+            request.arguments, { filePath: "requested.txt", offset: 2 },
+          ])
           expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- .\n- source.txt (read 2x)")
         } else if (mode === "repeated write") {
           const paths = [...names.slice(2).map(name => path.join(project.path, name)), saved]

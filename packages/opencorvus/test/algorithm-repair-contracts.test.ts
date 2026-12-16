@@ -28,16 +28,16 @@ describe("algorithm repair contracts", () => {
       raw: "{}",
       time: { start: 1 },
     })
-    expect(SessionCompaction.TestHooks.compactToolInputProjection(state.input)).toEqual({
+    expect(SessionCompaction.projectToolInputForCompaction(state.input)).toEqual({
       nested: [null, true, 42, "value"],
     })
-    expect(SessionCompaction.TestHooks.compactToolInputProjection(null)).toBeNull()
+    expect(SessionCompaction.projectToolInputForCompaction(Message.ToolInput.parse(null))).toBeNull()
   })
 
   test("publishes the Tool input domain as the complete OpenAPI JSON value schema", () => {
-    expect(z.toJSONSchema(Message.ToolInput)).toEqual({
-      $schema: "https://json-schema.org/draft/2020-12/schema",
-    })
+    expect(Object.entries(z.toJSONSchema(Message.ToolInput))).toEqual([
+      ["$schema", "https://json-schema.org/draft/2020-12/schema"],
+    ])
   })
 
   test("unregisters a timed-out root ingress idle waiter from its live ownership set", async () => {

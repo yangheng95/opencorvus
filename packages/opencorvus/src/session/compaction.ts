@@ -315,10 +315,6 @@ export namespace SessionCompaction {
     return compactJsonProjection(value)
   }
 
-  function compactToolInputProjection(value: unknown): unknown {
-    return compactJsonProjection(Message.ToolInput.parse(value))
-  }
-
   type TranscriptField = {
     full: string
     compact: string
@@ -374,13 +370,10 @@ export namespace SessionCompaction {
       case "patch":
         return [`<patch>${escapeTranscriptText(Snapshot.formatPatchEvidence(part))}</patch>`]
       case "tool": {
+        const input = Message.ToolInput.parse(part.state.input)
         const lines: TranscriptSegment[] = [
           `<tool part_id="${escapeTranscriptText(part.id)}" call_id="${escapeTranscriptText(part.callID)}" name="${escapeTranscriptText(part.tool)}" status="${part.state.status}">\n<input>`,
-          field(
-            jsonForTranscript(Message.ToolInput.parse(part.state.input)),
-            compactToolInputProjection(part.state.input),
-            3,
-          ),
+          field(jsonForTranscript(input), projectToolInputForCompaction(input), 3),
           "</input>\n",
         ]
         if (part.metadata || ("metadata" in part.state && part.state.metadata)) {
@@ -1693,7 +1686,6 @@ export namespace SessionCompaction {
   )
 
   export const TestHooks = {
-    compactToolInputProjection,
     selectCompactionInput,
     runtimeContext,
     createCompactionTranscript,

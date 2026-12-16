@@ -85,7 +85,7 @@ function toolPart(state: Record<string, unknown>): Message.ToolPart {
 }
 
 test("large tool inputs retain complete source characters at both UTF-16 preview boundaries", () => {
-  expect(SessionCompaction.TestHooks.compactToolInputProjection({ payload: boundaryText })).toMatchObject({
+  expect(SessionCompaction.projectToolInputForCompaction({ payload: boundaryText })).toMatchObject({
     payload: {
       kind: "compaction_large_text",
       chars: boundaryText.length,
@@ -159,7 +159,7 @@ for (const [label, part, tag, select] of [
 
 test("long tool input keys keep their bounded readable source prefix and suffix", () => {
   const key = "K".repeat(95) + "🙂" + "middle".repeat(200) + "🚀" + "Z".repeat(31)
-  const projected = SessionCompaction.TestHooks.compactToolInputProjection({ [key]: 742 }) as Record<string, unknown>
+  const projected = SessionCompaction.projectToolInputForCompaction({ [key]: 742 }) as Record<string, unknown>
   const [name, value] = Object.entries(projected)[0]!
   expect({ prefix: name.split("...[", 1)[0], suffix: name.split("]...")[1], value }).toEqual({
     prefix: "K".repeat(95),
@@ -170,7 +170,7 @@ test("long tool input keys keep their bounded readable source prefix and suffix"
 
 test("short source strings and complete emoji remain exact in tool input projection", () => {
   const input = { title: "北仓🙂", details: ["A🚀Z", "数量 742"] }
-  expect(SessionCompaction.TestHooks.compactToolInputProjection(input)).toEqual(input)
+  expect(SessionCompaction.projectToolInputForCompaction(input)).toEqual(input)
 })
 
 test("retained user text keeps the existing bounded 60/40 source slices", () => {
