@@ -58,15 +58,20 @@ export async function projectScriptImages(
     }
   }
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
+  function datasetValues(value: Expression) {
+    if (!attributes?.size || value.type !== "MemberExpression" ||
+        value.object.type !== "MemberExpression" || value.object.computed ||
+        value.object.property.type !== "Identifier" || value.object.property.name !== "dataset") return
+    const key = !value.computed && value.property.type === "Identifier" ? value.property.name
+      : value.computed && value.property.type === "Literal" ? value.property.value : undefined
+    if (typeof key === "string") return attributes.get("data-" + key.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase()))
+  }
   // Enumerate only strings already fixed by the source. The frame selects
   // an exact image index and never supplies a directory over the channel.
   function collectAlternatives(prefix: string, value: Expression, suffix: string) {
-    if (value.type === "MemberExpression" && !value.computed && value.property.type === "Identifier" &&
-        value.object.type === "MemberExpression" && !value.object.computed &&
-        value.object.property.type === "Identifier" && value.object.property.name === "dataset" &&
-        (!prefix || prefix.endsWith("/")) && suffix.startsWith("/")) {
-      const attribute = "data-" + value.property.name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase())
-      for (const segment of attributes?.get(attribute) ?? []) {
+    const values = datasetValues(value)
+    if (values && (!prefix || prefix.endsWith("/")) && suffix.startsWith("/")) {
+      for (const segment of values) {
         if (!segment.trim() || segment === "." || segment === ".." || /[\\/%?#:\0]/.test(segment)) continue
         collect(prefix + segment + suffix)
       }
@@ -104,7 +109,7 @@ export async function projectScriptImages(
       // A template can also describe a URL outside this project.
     }
   }
-  function collect(value: unknown) {
+  function collect(value: unknown, allowDirectory = true) {
     if (typeof value !== "string") return
     const name = declaredImageName(value.trim().replace(/^(?:\.\/)+/, ""))
     if (entries.has(name) || !/[.%/]/.test(value)) return
@@ -113,13 +118,14 @@ export async function projectScriptImages(
       if (!resource) return
       const extension = normalizedExtension(resource.path)
       if (!name.endsWith("/") && IMAGE_EXTENSIONS.has(extension)) entries.set(name, resource)
-      else if (value.includes("/") && !/[?#]/.test(name) && (!extension || name.endsWith("/"))) {
+      else if (allowDirectory && value.includes("/") && !/[?#]/.test(name) && (!extension || name.endsWith("/"))) {
         folders.add(name.endsWith("/") ? name : name + "/")
       }
     } catch {
       // A string in a script need not be a valid project reference.
     }
   }
+  const indexedAttributes = new Set<ReadonlySet<string>>()
   for (const { source, sourceType } of scripts) {
     try {
       if (sourceType === "json") {
@@ -139,6 +145,14 @@ export async function projectScriptImages(
       const tree = parse(source, { ecmaVersion: "latest", sourceType, ranges: true })
       simple(tree, {
         Literal(node) { collect(node.value) },
+        MemberExpression(node) {
+          // A full relative image path can be used directly or under a
+          // declared gallery root. Only script literals can add roots.
+          const values = datasetValues(node)
+          if (!values || indexedAttributes.has(values)) return
+          indexedAttributes.add(values)
+          for (const value of values) collect(value, false)
+        },
         TemplateLiteral(node) {
           if (!node.expressions.length) collect(node.quasis[0]!.value.cooked)
           if (node.expressions.length === 1) {

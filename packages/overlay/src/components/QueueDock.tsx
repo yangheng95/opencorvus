@@ -14,6 +14,7 @@ import {
   discardInboxEdit,
   editInboxDraft,
   entryEditableText,
+  inboxContent,
   sessionInboxEdits,
   sessionInboxView,
   sessionPendingInboxSubmissions,
@@ -299,6 +300,18 @@ export function QueueDock(props: QueueDockProps) {
       )
     }
     const isSingleStrip = () => !showHeader()
+    const notice = createMemo(() => {
+      const result = inboxContent(entry)
+      if (result.kind === "message") return
+      const child = result.kind === "subagent"
+      const label = child ? t("queue.background_agent")
+        : result.kind === "persistent_shell" ? t("queue.background_command") : t("queue.background_process")
+      const state = child ? t(result.status === "completed" ? "agent_rail.status.completed" : "agent_rail.status.error")
+        : result.exitCode === null ? t("artifact.terminal.exit_unknown")
+        : t("tool.command_exit_code", { code: result.exitCode.toLocaleString(localeTag(), { useGrouping: false }) })
+      const icon: IconName = child ? "config-agent-models" : "terminal"
+      return { icon, label, state, id: result.id, ok: child ? result.status === "completed" : result.exitCode === 0 }
+    })
     const files = createMemo(() => {
       const parts = entry.parts.filter((part): part is MessageFilePart => part.type === "file")
       return parts.map((part, index) => ({ ...part, displayLabel: duplicateAttachmentLabel(parts, index) ?? part.filename }))
@@ -324,7 +337,7 @@ export function QueueDock(props: QueueDockProps) {
         </Show>
         <Show when={lane === "next_turn" && isSingleStrip()}>
           <span class="oc-queue-dock__lead" aria-hidden="true">
-            <Icon name="inbox" size="compact" />
+            <Icon name={notice()?.icon ?? "inbox"} size="compact" />
           </span>
         </Show>
 
@@ -361,7 +374,17 @@ export function QueueDock(props: QueueDockProps) {
                   </For>
                 </div>
               </Show>
-              <Show when={!isEditing()}>
+              <Show when={notice()}>{(result) => (
+                <details class="oc-queue-dock__notice">
+                  <summary title={t("queue.notice_details")}>
+                    {result().label}{" "}
+                    <Badge tone={result().ok ? "ok" : "warn"} size="sm">{result().state}</Badge>{" "}
+                    <code>{result().id}</code>
+                  </summary>
+                  <div tabindex="0" class="oc-queue-dock__saved-text">{entryEditableText(entry)}</div>
+                </details>
+              )}</Show>
+              <Show when={!isEditing() && !notice()}>
                 <span class="oc-queue-dock__preview" title={[entryEditableText(entry), fileNames()].filter(Boolean).join("\n")}>
                   {preview()}
                 </span>
@@ -451,26 +474,28 @@ export function QueueDock(props: QueueDockProps) {
                     />
                   </Show>
 
-                  <RowAction
-                    id="queue-dock-edit"
-                    icon="edit"
-                    label={t("queue.edit")}
-                    title={!entry.editable ? t("queue.edit_unsupported") : undefined}
-                    disabled={anyActionBusy() || !entry.editable}
-                    onClick={() => {
-                      if (entry.editable) {
-                        focusEditorID = entry.id
-                        editInboxDraft(entry)
-                      }
-                    }}
-                  />
+                  <Show when={!notice()}>
+                    <RowAction
+                      id="queue-dock-edit"
+                      icon="edit"
+                      label={t("queue.edit")}
+                      title={!entry.editable ? t("queue.edit_unsupported") : undefined}
+                      disabled={anyActionBusy() || !entry.editable}
+                      onClick={() => {
+                        if (entry.editable) {
+                          focusEditorID = entry.id
+                          editInboxDraft(entry)
+                        }
+                      }}
+                    />
+                  </Show>
 
                   <Show when={showSteerAction()}>
                     <RowAction
                       id="queue-dock-steer"
                       icon="arrow-up-right"
-                      label={t("queue.steer_now")}
-                      hint={t("queue.steer_now_hint")}
+                      label={t(notice() ? "queue.steer_notice" : "queue.steer_now")}
+                      hint={t(notice() ? "queue.steer_notice_hint" : "queue.steer_now_hint")}
                       accent
                       disabled={anyActionBusy()}
                       onClick={() =>
@@ -515,7 +540,7 @@ export function QueueDock(props: QueueDockProps) {
                   <RowAction
                     id="queue-dock-remove"
                     icon="delete"
-                    label={t("queue.remove")}
+                    label={t(notice() ? "queue.remove_notice" : "queue.remove")}
                     disabled={anyActionBusy()}
                     onClick={() =>
                       void runRowAction(

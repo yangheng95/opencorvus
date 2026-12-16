@@ -2041,7 +2041,10 @@ directory substitution in a template or concatenation can name a literal
 or a conditional with two literal strings, directly or through a lexically
 resolved, simple const binding. A complete directory slot may also refer
 to a named `dataset` property on an element. Only single segments explicitly
-declared under that data attribute in this document qualify. When a script
+declared under that data attribute in this document qualify for a directory
+slot. A named property read can also select a complete image path, including
+a nested filename under a separately declared gallery root. Index these
+values as image names only, once per referenced attribute. When a script
 encodes a filesystem name such as `Area #1.png`, index its encoded path
 while retaining query and fragment semantics for existing image URLs.
 These complete paths use the ordinary exact image index. The resolver does
@@ -2630,6 +2633,13 @@ with the same queued message, including moves across the old lane boundary.
 The row action names the selected message as the first to send
 and makes clear that the remaining queue resumes too. A stationary pointer
 over a replaced row action does not open the new action's tooltip.
+
+Pending background results use their participant, source kind and structured
+wake metadata to identify a process exit, shell command result or agent
+completion. Show the identifier and localized status with the original
+notification available for inspection. A result has no text editing action.
+Keep the same queue order, delivery controls, removal and automatic collection
+as the underlying inbox. Authored text remains literal regardless of its wording.
 
 When the first human input in a default conversation consists of uploads
 alone, the first named manual upload supplies the title. A file label is

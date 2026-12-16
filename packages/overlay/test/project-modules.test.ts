@@ -153,6 +153,28 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script d
   ])
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("dataset image paths pair with declared gallery roots in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: [
+      "const file = button.dataset.photoFile",
+      "const path = `双季 441/${file}`",
+      "const cover = item.dataset['cover']",
+    ].join("\n") },
+  ], { directory, path: "archive/index.html" }, new Map([
+    ["data-photo-file", new Set(["春/北/区域 #1.png", "秋/北/区域 #1.png", "设计/对比/线路参考.jpg", "region/"])],
+    ["data-cover", new Set(["./cover.svg?v=2#南"])],
+    ["data-alt", new Set(["label.png"])],
+  ]))
+  expect(images!.directories).toEqual(["双季 441/"])
+  expect(images!.names.map((_, i) => images!.resolve(i))).toEqual([
+    { path: "archive/cover.svg", fragment: "#%E5%8D%97" },
+    { path: "archive/春/北/区域 #1.png", fragment: "" },
+    { path: "archive/秋/北/区域 #1.png", fragment: "" },
+    { path: "archive/设计/对比/线路参考.jpg", fragment: "" },
+  ])
+  expect(images!.resolve(6)).toEqual({ path: "archive/双季 441/秋/北/区域 #1.png", fragment: "" })
+})
+
 function dependencies(source: string) {
   return parse(source)[0].map(item => item.specifier)
 }

@@ -101,6 +101,34 @@ export function entryEditableText(entry: SessionInboxEntry): string {
     .join("\n\n") || entry.textPreview
 }
 
+type InboxContent =
+  | { kind: "message" }
+  | { kind: "process" | "persistent_shell"; id: string; exitCode: number | null }
+  | { kind: "subagent"; id: string; status: "completed" | "error" }
+
+function isExitCode(value: unknown): value is number | null {
+  return value === null || Number.isSafeInteger(value)
+}
+
+/** A tool result is identified by its participant and receipt, never by the prose. */
+export function inboxContent(entry: SessionInboxEntry): InboxContent {
+  const wake = entry.metadata?.backgroundWakeup
+  if (wake && typeof wake === "object" && "kind" in wake) {
+    if (entry.sourceKind === "tool_context" && entry.author === "process" &&
+        (wake.kind === "process" || wake.kind === "persistent_shell") &&
+        "processID" in wake && typeof wake.processID === "string" && wake.processID &&
+        "exitCode" in wake && isExitCode(wake.exitCode)) {
+      return { kind: wake.kind, id: wake.processID, exitCode: wake.exitCode }
+    }
+    if (entry.sourceKind === "subagent" && entry.author === "subagent" && wake.kind === "subagent" &&
+        "childSessionID" in wake && typeof wake.childSessionID === "string" && wake.childSessionID &&
+        "status" in wake && (wake.status === "completed" || wake.status === "error")) {
+      return { kind: "subagent", id: wake.childSessionID, status: wake.status }
+    }
+  }
+  return { kind: "message" }
+}
+
 export function sessionInboxEdits(sessionID: string): readonly InboxEdit[] {
   return sessionInboxStore.edits[sessionID] ?? []
 }

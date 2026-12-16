@@ -182,6 +182,30 @@
   flex: 0 1 auto;
 }
 
+.oc-queue-dock__notice {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.oc-queue-dock__notice > summary {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+  font-size: var(--ui-font-secondary);
+}
+
+.oc-queue-dock__notice code {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+}
+
+.oc-queue-dock__notice .oc-queue-dock__saved-text {
+  margin-top: var(--ui-gap-xs);
+  max-height: 6lh;
+}
+
 .oc-queue-dock__lane-badge,
 .oc-queue-dock__parked-badge,
 .oc-queue-dock__attachment-badge {

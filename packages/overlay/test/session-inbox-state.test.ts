@@ -5,6 +5,8 @@ import {
   clearSessionInboxState,
   discardInboxEdit,
   editInboxDraft,
+  entryEditableText,
+  inboxContent,
   sessionInboxEdits,
   sessionInboxView,
   type SessionInboxEntry,
@@ -27,6 +29,36 @@ function view(sessionID: string, revision: number, nextTurn: SessionInboxEntry[]
     capabilities: { enqueue: true, edit: true, remove: true, reorder: true, steer: true, resume: false, clear: true },
   }
 }
+
+test("mixed inbox participants retain their original receipts across lanes", () => {
+  const notice = { kind: "process", processID: "bg_31", exitCode: 0 }
+  const human = { ...entry("north", "A"), metadata: { backgroundWakeup: notice } }
+  const result = {
+    ...entry("north", "B"), sourceKind: "tool_context", author: "process", editable: false,
+    metadata: { backgroundWakeup: notice }, parts: [{ type: "text", text: "Job 31\nOutput" }],
+  } satisfies SessionInboxEntry
+  applySessionInboxView(view("north", 1, [result, human]))
+  expect(sessionInboxView("north")!.nextTurn.map(inboxContent)).toEqual([
+    { kind: "process", id: "bg_31", exitCode: 0 }, { kind: "message" },
+  ])
+  applySessionInboxView({ ...view("north", 2, [human]), nextStep: [{ ...result, lane: "next_step" }] })
+  const moved = sessionInboxView("north")!.nextStep[0]!
+  expect([inboxContent(moved), entryEditableText(moved)]).toEqual([{ kind: "process", id: "bg_31", exitCode: 0 }, "Job 31\nOutput"])
+})
+
+test("shell and child results identify the completed participant and exact status", () => {
+  const item = { ...entry("north", "A"), editable: false }
+  for (const exitCode of [1, null]) {
+    const wake = { kind: "persistent_shell", processID: "shell:1", exitCode }
+    expect(inboxContent({ ...item, sourceKind: "tool_context", author: "process", metadata: { backgroundWakeup: wake } }))
+      .toEqual({ kind: "persistent_shell", id: "shell:1", exitCode })
+  }
+  for (const status of ["completed", "error"]) {
+    const wake = { kind: "subagent", childSessionID: "child", status }
+    expect(inboxContent({ ...item, sourceKind: "subagent", author: "subagent", metadata: { backgroundWakeup: wake } }))
+      .toEqual({ kind: "subagent", id: "child", status })
+  }
+})
 
 test("each pending item retains its own edit across project changes, reordering and late receipts", () => {
   const first = entry("north", "A")
