@@ -518,6 +518,17 @@
 | **科研工程实质进展** | 前 `2` 组 `41,000` 步完训审验；**第 3 组 `convection-hybrid-s345-lr1e-04` 已达 `40,871 / 41,000` 步（`99.7%`，仅差最后 `129` 步即冲线！）**（`published_snapshots_count = 36`） | **第 7 组高阶波动方程 `wave-adam-s345-lr1e-03`（`41,000` 步）完训落盘并通过独立审计（累计 `7 / 28` 组完成，`track_a_npz_count = 17`）**；**正式进入最重二阶时空导数强 Wolfe L-BFGS 配置第 8 组 `wave-lbfgs-s345-lrnone`，已推进至 `3,125 / 41,000` 步（`7.6%`）**！ |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t930m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t930m-arm-b.png` 清晰呈现 `7 of 28 Track A runs complete` 与 `wave-lbfgs-s345-lrnone` `08:54:56` 最新步数汇报（`281 turns 772 steps · Cache hit 99% · ~166K`） |
 
+#### T+960m（满 16.0 小时 · 24 小时实验 2/3 里程碑）巡检（2026-12-16 09:25 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与水合耗时** | `127.0.0.1:15124`（`PID 24072`）RSS `2,951.26 MB`；SQLite `302.58 MB`（WAL 连续 **14.5 小时恒定 `33.59 MB`**）；GPU `24%` / 显存 `4,539 MiB`（余 `27,652 MiB`） / `43°C` / `128.43 W`；**在线实测 `38` 个已提交快照、`2.19 MB` 响应体的 Arm A `/conversation` 水合仅 `1,084.2 ms`** | 同左（双臂合计词元突破 `2.52` 亿达 **`252.10M`**，合计完成 **`2,241` 次工具调用**，持续零新增错误） |
+| **持续目标与角色流水线协同** | `active`（`turnsAccepted = 3`，独立审验专家 `ses_h0nSRx01jWfymJNwaX7t` 在不中断第 4 组 GPU 训练的同时并行完成第 3 组 CPU 终审与第 `38` 个快照发布，`last_message_age_sec = 9.8 s`） | `active`（`turnsAccepted = 281`，`last_message_age_sec = 3.5 s`，活跃窗口 `~177K`） |
+| **会话与轮次数** | `11` 个会话 / `802` 助手轮 / `1,045` 成功工具调用（零新增失败） | `7` 个会话 / `1,177` 条消息 / `882` 助手轮 / `1,196` 成功工具调用（零新增失败） |
+| **16 小时词元与 KV Cache** | `148.11M` 总词元，跨越 `6` 次压缩保持 **`95.33%` KV Cache 命中率** | `103.99M` 总词元（缓存读取破亿达 `102.53M`），跨越 `2` 次压缩后 **16 小时累计 KV Cache 命中率再创历史新高达 `98.84%`**（单轮活跃窗口命中率 **`99.5%`**）！ |
+| **科研工程实质进展** | **第 3 组 `convection-hybrid-s345-lr1e-04`（`41,000` 步）完训落盘并完成并行审验**（累计 **`3 / 28` 组完成**，`track_a_npz_count = 8`、`published_snapshots_count = 38`、`published_snapshot_npz_count = 16`）；**正式切入 `reaction` 算子第 4 组 `reaction-adam-s345-lr1e-03`，已推进至 `11,662 / 41,000` 步（`28.4%`）**！ | 前 `7` 组 `41,000` 步完训审验；**第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone` 稳步推进至 `6,730 / 41,000` 步（`16.4%`）**（`track_a_npz_count = 17`） |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 17 秒完成双臂切换抓拍；`snap-t960m-arm-a.png` 秒开呈现 `Work · Mission` 运行态 | `snap-t960m-arm-b.png` 清晰呈现 `09:25:16` 进度核验与 `289 turns 788 steps · openai/gpt-6.2-sol · Cache hit 99.5% · ~177K` 状态栏 |
+
 
 
 
