@@ -527,7 +527,7 @@ export namespace SessionCompaction {
     const compact = body()
 
     return {
-      partition(input: { system: string[]; promptText: string; maxTokens: number }): Message.WithParts[][] {
+      partition(input: { system: string[]; promptText: string; checkpointPrompt?: string; maxTokens: number }): Message.WithParts[][] {
         if (messages.length <= 1) return [messages]
         const system = RequestBudget.estimateSystemPayload(input.system).tokensEst
         // Each text-only row precedes another row or the trailing prompt in the same array.
@@ -548,6 +548,15 @@ export namespace SessionCompaction {
               const base = overhead()
               counts = { dense: base.dense + row.dense, latin: base.latin + row.latin }
             } else counts = next
+          }
+          // The checkpoint carries more context than a segment prompt. Move
+          // overflow into the fold before assigning any segment ordinals.
+          if (input.checkpointPrompt && start < messages.length - 1) {
+            const tail = [...compact.slice(start), compactionPrompt(input.checkpointPrompt)]
+            if (RequestBudget.estimate({ messages: tail, system: input.system }).totalTokensEst > input.maxTokens) {
+              chunks.push(messages.slice(start, -1))
+              start = messages.length - 1
+            }
           }
           chunks.push(messages.slice(start))
           // The last chunk goes to the final checkpoint. Only a new segment
@@ -611,50 +620,33 @@ export namespace SessionCompaction {
     const price = (candidate: ModelMessage[]) => RequestBudget.estimate({ messages: candidate, system })
     const initial = price(messages)
     if (!messages.length || initial.totalTokensEst <= maxTokens) return messages
-    const fits = (candidate: ModelMessage[]) => price(candidate).totalTokensEst <= maxTokens
+    const rows = messages.slice(render.priorDigest ? 1 : 0, -1)
+    const final = messages.at(-1)!
+    const project = (n: number, clipRows: boolean) => [
+      ...(render.priorDigest ? [priorDigestMessage(render.priorDigest, n)] : []),
+      ...(clipRows ? rows.map(row => clampMessageTextContent(row, n)) : rows),
+      render.prompt ? compactionPrompt(render.prompt(n)) : clampMessageTextContent(final, n),
+    ]
 
-    // Price the final serialized candidate, including part wrappers, omission
-    // markers and dense scripts. The system and tool policy remain untouched.
-    function largestFit(max: number, candidate: (n: number) => ModelMessage[]) {
+    // Price the serialized checkpoint and every preceding digest together.
+    function largestFit(clipRows: boolean) {
       let best: ModelMessage[] | undefined
       let low = 0
-      while (low <= max) {
-        const n = Math.floor((low + max) / 2)
-        const attempt = candidate(n)
-        if (fits(attempt)) {
+      let high = initial.messagePayloadChars
+      while (low <= high) {
+        const n = Math.floor((low + high) / 2)
+        const attempt = project(n, clipRows)
+        if (price(attempt).totalTokensEst <= maxTokens) {
           best = attempt
           low = n + 1
-        } else max = n - 1
+        } else high = n - 1
       }
       return best
     }
 
-    const body = messages.slice(0, -1)
-    const final = messages.at(-1)!
-    const opening = body.slice(0, 1)
-    const newest = body.slice(1)
-    const retain = (count: number) => opening.concat(newest.slice(newest.length - count))
-    const edges = retain(Math.min(1, newest.length))
-    const resize = (items: ModelMessage[], limit: number) => items.map((msg, index) =>
-      index === 0 && render.priorDigest ? priorDigestMessage(render.priorDigest, limit) : clampMessageTextContent(msg, limit),
-    )
-    const anchors = resize(edges, 128)
-    // Search no further than the full original payload. Only a generated
-    // transcript can be shortened here, never the stored conversation.
-    const upper = initial.messagePayloadChars
-    let prompt = final
-    if (!fits([...anchors, prompt])) {
-      const shorten = (n: number) => render.prompt ? compactionPrompt(render.prompt(n)) : clampMessageTextContent(final, n)
-      prompt = largestFit(upper, n => [...anchors, shorten(n)])?.at(-1) ?? shorten(0)
-    }
-    if (!body.length) return [prompt]
-
-    // Retain the opening (including a prior digest) and newest messages first.
-    let keep = newest.length
-    while (keep > 1 && !fits([...resize(retain(keep), 128), prompt])) keep = Math.ceil(keep / 2)
-    const selected = retain(keep)
-    const atSize = (n: number) => [...resize(selected, n), prompt]
-    return largestFit(upper, atSize) ?? atSize(0)
+    // Keep compact rows intact before shortening indivisible oversize content.
+    const complete = rows.length && render.prompt ? largestFit(false) : undefined
+    return complete ?? largestFit(true) ?? project(0, true)
   }
 
   function summaryError(input: {
@@ -1524,7 +1516,10 @@ export namespace SessionCompaction {
         compactionMode = "xml-chunked-map-reduce"
         const chunkFoldPrompt =
           "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items."
+        const renderPrompt = (maxChars: number) =>
+          buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars), excerptChars: maxChars })
         const chunks = transcript.partition({
+          checkpointPrompt: renderPrompt(128),
           system: systemPrompt,
           promptText: chunkFoldPrompt,
           maxTokens: inputBudget,
@@ -1568,7 +1563,7 @@ export namespace SessionCompaction {
         })
         finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget, {
           priorDigest: runningDigest,
-          prompt: maxChars => buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars), excerptChars: maxChars }),
+          prompt: renderPrompt,
         })
       }
       request = { system: systemPrompt, messages: finalMessages, tools: {} }

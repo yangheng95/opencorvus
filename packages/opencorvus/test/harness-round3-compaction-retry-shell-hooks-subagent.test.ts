@@ -27,25 +27,43 @@ afterEach(async () => {
 })
 
 describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS, PersistentShell, Turn-1 Slimming, Hooks, Subagent", () => {
-  test("compaction budgets account for long closing context and dense multi-part histories", () => {
+  test.each([60, 200])("compaction budgets preserve all %i turns across priced requests", count => {
     const system = ["Checkpoint policy"]
-    const turns = Array.from({ length: 60 }, (_, i): ModelMessage => ({
-      role: "user",
-      content: [{ type: "text", text: `Turn ${i} ` + "任务".repeat(140) }, { type: "text", text: "交接".repeat(140) }],
-    }))
-    const end = { role: "user" as const, content: "Summarize now.\n" + "已读资料".repeat(1800) + "\nPreserve the next action." }
-    for (const content of ["Summarize now.", end.content]) {
-      const messages = SessionCompaction.TestHooks.clampMessagesToTokenBudget([...turns, { ...end, content }], system, 1200)
-      expect(RequestBudget.estimate({ messages, system }).totalTokensEst).toBeLessThanOrEqual(1200)
-      expect(JSON.stringify(messages[0])).toContain("Turn 0")
-      expect(JSON.stringify(messages.at(-2))).toContain("Turn 59")
-      expect(messages.at(-1)?.content).toStartWith("Summarize now.")
-      if (content === end.content) expect(messages.at(-1)?.content).toEndWith("Preserve the next action.")
-    }
+    const sessionID = Identifier.ascending("session")
+    const history = Array.from({ length: count }, (_, i): Message.WithParts => {
+      const messageID = Identifier.ascending("message")
+      const texts = count === 60 ? [`Turn ${i} ` + "任务".repeat(140), "交接".repeat(140)] : [`Turn ${i} ` + "x".repeat(400)]
+      return {
+        info: Message.User.parse({
+          id: messageID, sessionID, role: "user", author: "user", agent: "chat",
+          model: { providerID: "local", modelID: "fold" }, time: { created: i },
+        }),
+        parts: texts.map(text => ({ type: "text", text, messageID, sessionID, id: Identifier.ascending("part") })),
+      }
+    })
+    const maxTokens = count === 60 ? 1200 : 2000
+    const promptText = "Summarize chronologically."
+    const end = "Summarize now.\n" + "已读资料".repeat(1800) + "\nPreserve the next action."
+    const { createCompactionTranscript, clampMessagesToTokenBudget } = SessionCompaction.TestHooks
+    const chunks = createCompactionTranscript(history).partition({ system, maxTokens, promptText, checkpointPrompt: end })
+    const received = chunks.flatMap((rows, index) => {
+      const last = index === chunks.length - 1
+      const prompt = last ? end : `${promptText}\n(Chronological segment ${index + 1} of ${chunks.length - 1})`
+      const rendered = createCompactionTranscript(rows).render({ system, maxTokens, promptText: prompt })
+      const messages = clampMessagesToTokenBudget(rendered.messages, system, maxTokens)
+      expect(RequestBudget.estimate({ messages, system }).totalTokensEst).toBeLessThanOrEqual(maxTokens)
+      const closing = JSON.stringify(messages.at(-1))
+      if (last) {
+        expect(closing).toContain("Summarize now.")
+        expect(closing).toContain("Preserve the next action.")
+      } else expect(closing).toContain(promptText)
+      return messages.slice(0, -1).map(row => JSON.stringify(row).match(/Turn (\d+) /)?.[1])
+    })
+    expect(received).toEqual(history.map((_, i) => String(i)))
     expect(SessionCompaction.TestHooks.samePrefixCompactionBudget(512)).toBeLessThanOrEqual(512)
   })
 
-  test("R3-1: clampMessagesToTokenBudget bounds both single-message tree-merge prompts and 200-message histories within maxTokens", () => {
+  test("R3-1: clampMessagesToTokenBudget bounds a single-message tree merge within maxTokens", () => {
     const system = ["Compaction system header"]
     const singleTreeMerge: ModelMessage[] = [
       {
@@ -62,23 +80,6 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
     const singleEst = RequestBudget.estimate({ messages: clampedSingle, system }).totalTokensEst
     expect(clampedSingle).toHaveLength(1)
     expect(singleEst).toBeLessThanOrEqual(singleMaxTokens)
-
-    const manyMessages: ModelMessage[] = [
-      ...Array.from({ length: 200 }, (_, i): ModelMessage => ({
-        role: i % 2 === 0 ? "user" : "assistant",
-        content: [{ type: "text", text: `Turn ${i}: ` + "x".repeat(400) }],
-      })),
-      { role: "user", content: [{ type: "text", text: "Summarize chronologically." }] },
-    ]
-    const multiMaxTokens = 2_000
-    const clampedMulti = SessionCompaction.TestHooks.clampMessagesToTokenBudget(manyMessages, system, multiMaxTokens)
-    const multiEst = RequestBudget.estimate({ messages: clampedMulti, system }).totalTokensEst
-    expect(multiEst).toBeLessThanOrEqual(multiMaxTokens)
-    const lastPart = clampedMulti.at(-1)?.content
-    expect(Array.isArray(lastPart) ? lastPart[0] : undefined).toEqual({
-      type: "text",
-      text: "Summarize chronologically.",
-    })
   })
 
   test("R3-2: LLMActivity honors Retry-After headers, retries HTTP 408 request_timeout, and treats deterministic TLS cert failures as terminal tls_cert", async () => {

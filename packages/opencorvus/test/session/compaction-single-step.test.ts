@@ -595,14 +595,15 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     }
   }, 60_000)
 
-  test.each(["plain", "files", "long anchor", "long segments", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
-    const requests: any[] = []
+  test.each(["plain", "files", "long anchor", "corrections", "full tail", "long segments", "repeat", "length", "content_filter"] as const)("oversized history folds deterministically via streaming map-reduce chunks (%s)", async mode => {
+    type WireMessage = { role: "user" | "assistant"; content: string }
+    const requests: { messages: [{ role: "system"; content: string }, ...WireMessage[]]; stream: boolean }[] = []
     let segmentFinish = "stop"
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       async fetch(request) {
-        const body = (await request.json()) as any
+        const body = await request.json() as (typeof requests)[number]
         requests.push(body)
         expect(body.stream).toBe(true)
         const serialized = JSON.stringify(body.messages)
@@ -649,7 +650,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           await registerAuditPolicy()
           const session = await Session.create({ kind: "assistant", title: "Chunk fold compaction" })
           const original = "先核对<来源>" + "逐条修正🙂".repeat(1300) + "再确认交付"
-          const anchor = await persistUser(session.id, mode === "long anchor" ? original : "Long session root task.")
+          const anchor = await persistUser(session.id, ["long anchor", "corrections", "full tail"].includes(mode) ? original : "Long session root task.")
           async function addHistory(parentID: string) {
             for (let i = 1; i <= 14; i++) {
               const label = i === 1 ? "CHUNK_ALPHA" : i === 14 ? "CHUNK_OMEGA" : `CHUNK_${i}`
@@ -657,6 +658,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             }
           }
           await addHistory(anchor.info.id)
+          const corrections = mode === "corrections" ? 5 : mode === "full tail" ? 10 : 0
+          for (let i = 0; i < corrections; i++) {
+            const correction = await persistUser(session.id, `更正第 ${i} 项为 ${i + 7} 天。`)
+            await persistAssistant(session.id, correction.info.id, project.path, `记录第 ${i} 项。`)
+          }
           const latest = await persistUser(session.id, mode === "repeat" ? original : "Continue from folded checkpoint.")
 
           let lastControlID = ""
@@ -682,13 +688,26 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             })
             return summaryID
           }
+          const covered = (await Session.messages({ sessionID: session.id })).slice(1)
           const originalSummary = await fold()
+          const chronological = requests.map(({ messages }) => ({
+            index: Number(messages.at(-1)!.content.match(/Chronological segment (\d+) of/)?.[1] ?? requests.length),
+            rows: messages.slice(1, -1).map(message => message.content).filter(text => text.startsWith("<message ")),
+          })).sort((a, b) => a.index - b.index).flatMap(chunk => chunk.rows)
+          expect(chronological.map(row => row.match(/<message id="([^"]+)"/)?.[1])).toEqual(covered.map(row => row.info.id))
+          if (corrections) {
+            expect(requests).toHaveLength(corrections === 5 ? 3 : 4)
+            for (const [index, { parts }] of covered.entries()) {
+              const text = parts.find(part => part.type === "text")!.text
+              if (index >= 14) expect(chronological[index]).toContain(text)
+            }
+          }
           // At least 1 streaming chunk-fold call + 1 final checkpoint call.
           expect(requests.length).toBeGreaterThanOrEqual(2)
           expect(requests.map((request) => request.messages[0].content.match(/Audit policy revision \d+\./g)))
             .toEqual(requests.map(() => ["Audit policy revision 1."]))
           const finalRequestSerialized = JSON.stringify(requests.at(-1)?.messages)
-          const prior = requests.at(-1).messages[1].content as string
+          const prior = requests.at(-1)!.messages[1]!.content
           expect(prior).toStartWith("<prior-compaction-chunk-summary>\n")
           expect(prior).toEndWith("\n</prior-compaction-chunk-summary>")
           const ordinal = requests.slice(0, -1).map((_, i) => i + 1)
@@ -737,7 +756,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(parts.find(part => part.type === "compaction")).toMatchObject({ anchor_id: anchor.info.id })
           }
           if (mode === "long anchor" || mode === "repeat") {
-            const prompt = requests.at(-1).messages.at(-1).content as string
+            const prompt = requests.at(-1)!.messages.at(-1)!.content
             const source = mode === "long anchor" ? anchor : latest
             const stored = await MessageStore.get({ sessionID: session.id, messageID: source.info.id })
             expect(stored.parts.find(part => part.type === "text")).toMatchObject({ text: original })
@@ -752,8 +771,12 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(head!.length + Number(omitted) + tail!.length).toBe(original.length)
             expect([head, tail]).toEqual([original.slice(0, head!.length), original.slice(-tail!.length)])
           }
-          for (const request of requests) {
-            expect(RequestBudget.estimate({ messages: request.messages }).totalTokensEst).toBeLessThanOrEqual(2400)
+          for (const { messages: [system, ...body] } of requests) {
+            const packet = RequestBudget.estimate({
+              system: [system.content],
+              messages: body.map(({ role, content }) => ({ role, content: [{ type: "text", text: content }] })),
+            })
+            expect(packet.totalTokensEst).toBeLessThanOrEqual(2040)
           }
         },
       })
