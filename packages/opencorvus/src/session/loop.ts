@@ -129,8 +129,8 @@ import {
   missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
   partitionPendingDelivery,
+  pendingToolInputs,
   predictiveCompactionDecision as predictiveCompactionDecisionImpl,
-  unfinishedToolStep,
   providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
   selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
   structuredOutputReservation,
@@ -1669,18 +1669,10 @@ export namespace SessionLoop {
                 if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
                 const { messages: durableMessages, inputHistory } = await Message.compactedHistory(MessageStore.stream(sessionID))
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
-                // A new owner may be attached only to a later arrival. Restore the
-                // open step's batch before deciding which queued inputs are visible.
-                if (currentStep === 0 && !acceptedInputMessageIDs) {
-                  const step = unfinishedToolStep(inputHistory.findLast(row => !Message.isPendingInput(row)))
-                  if (step && inputHistory.some(Message.isPendingInput)) {
-                    const parent = durableMessages.findLast(row => row.info.id === step.parentID)?.info
-                    if (parent?.role === "user" && !retiredInput(parent)) {
-                      acceptedInputMessageIDs = Message.acceptedInputMessageIDs(step)
-                    }
-                  }
-                }
-                const { visible: msgs, deliver } = partitionPendingDelivery(durableMessages, attachedTargets, acceptedInputMessageIDs)
+                const { visible: msgs, deliver } = partitionPendingDelivery(
+                  durableMessages, attachedTargets,
+                  acceptedInputMessageIDs ?? pendingToolInputs(inputHistory, durableMessages, retiredInput),
+                )
                 const promptOwner = state(directory)[sessionID]
                 if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
                 const ownerGeneration = promptOwner.durableOwner.generation

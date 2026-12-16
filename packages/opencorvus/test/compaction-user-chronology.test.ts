@@ -12,6 +12,9 @@ import { collectLoopState, currentUnacceptedInputBatch, partitionPendingDelivery
 import { Session } from "../src/session"
 import { SessionHarnessDriver } from "../src/session/harness-driver"
 import { SessionInboxRunner } from "../src/session/inbox-runner"
+import { SessionInbox } from "../src/session/inbox"
+import { claimAndAdmitSessionInbox } from "../src/session/inbox-admission"
+import { holdPromptOwner } from "./fixture/session-prompt-owner"
 import { SessionCompaction } from "../src/session/compaction"
 import { CompactionCoverage } from "../src/session/compaction-coverage"
 import { Message } from "../src/session/message"
@@ -257,7 +260,10 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
   }
 }, 120_000)
 
-test.each(["plain", "first batch", "before reply", "after tool", "later input", "queued", "compacted queue", "stopped"] as const)("a reopened multi-input turn keeps every receipt across a checkpoint (%s)", async mode => {
+test.each([
+  "plain", "first batch", "before reply", "after tool", "later input", "queued", "compacted queue", "stopped",
+  "steer then queue", "queue then steer",
+] as const)("a reopened multi-input turn keeps every receipt across a checkpoint (%s)", async mode => {
   await using project = await memoryDirectory()
   const directory = project.path
   const provider = startControlledStreamingProvider({ autoRelease: true })
@@ -278,7 +284,8 @@ test.each(["plain", "first batch", "before reply", "after tool", "later input", 
       const ids = inputs.map(row => row.info.id)
       if (!done) ids.unshift(anchor.id)
       const source = ids.at(-1)!
-      const queueAfterTool = mode === "queued" || mode === "compacted queue" || mode === "stopped"
+      const steered = mode === "steer then queue" || mode === "queue then steer"
+      const queueAfterTool = steered || mode === "queued" || mode === "compacted queue" || mode === "stopped"
       if ((mode === "after tool" || queueAfterTool) && done) {
         const id = Identifier.ascending("message")
         const now = Date.now()
@@ -298,17 +305,42 @@ test.each(["plain", "first batch", "before reply", "after tool", "later input", 
         })
       }
       if (mode !== "plain" && mode !== "queued") await checkpoint(history, sessionID, source, anchor.id)
-      const queued = queueAfterTool ? await history.user(sessionID, "Check the next invoice separately.") : undefined
-      if (queued) await Session.updateMessage({ ...queued, pendingDelivery: true })
-      if (mode === "later input") ids.push((await history.user(sessionID, "Include March too.")).id)
-      if (mode === "stopped") {
-        Database.immediateTransaction(db => recordOperatorInputStop(db, sessionID, source, "previous-turn", {
-          actor: "user", source: "session.abort", surface: "api", targetSessionID: sessionID,
-          requestID: "stop-after-read", reason: "Stop after reading the statement.",
-        }))
+      let queued: string | undefined
+      if (queueAfterTool) {
+        using owner = holdPromptOwner(sessionID)
+        const queue = async () => {
+          const next = await SessionPrompt.prompt({
+            sessionID, agent: "chat", author: "user", model: target, noReply: true,
+            parts: [{ type: "text", text: "Check the next invoice separately." }],
+          })
+          expect(next.info).toMatchObject({ role: "user", pendingDelivery: true })
+          return next.info.id
+        }
+        if (mode === "queue then steer") queued = await queue()
+        if (steered) {
+          const { item } = SessionInbox.enqueue({
+            sessionID, lane: "next_step", model: target, agent: "chat",
+            parts: [{ type: "text", text: "Use the corrected April price." }],
+          }, { wakeup: false })
+          const admitted = await claimAndAdmitSessionInbox({
+            session: await Session.get(sessionID), target: "next_step",
+            ownerGeneration: owner.generation, abort: new AbortController().signal,
+          })
+          const correction = admitted?.messages[0]?.info
+          expect(correction).toMatchObject({ deliveryLane: "next_step", extra: { sessionInboxItemID: item.id } })
+          ids.push(correction!.id)
+        }
+        queued ??= await queue()
+        if (mode === "stopped") {
+          Database.immediateTransaction(db => recordOperatorInputStop(db, sessionID, source, owner.generation, {
+            actor: "user", source: "session.abort", surface: "api", targetSessionID: sessionID,
+            requestID: "stop-after-read", reason: "Stop after reading the statement.",
+          }))
+        }
       }
+      if (mode === "later input") ids.push((await history.user(sessionID, "Include March too.")).id)
       const size = (await Session.messages({ sessionID })).length
-      return { sessionID, ids, queued: queued?.id, source: ids.at(-1)!, anchor: anchor.id, done: done?.id, size }
+      return { sessionID, ids, queued, source: ids.at(-1)!, anchor: anchor.id, done: done?.id, size }
     } })
     await Instance.disposeAll()
     Database.close()

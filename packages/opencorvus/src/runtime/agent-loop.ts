@@ -157,11 +157,26 @@ export function failedAcceptedInputBatch(
   }
 }
 
-export function unfinishedToolStep(message: Message.WithParts | undefined) {
+function unfinishedToolStep(message: Message.WithParts | undefined) {
   if (message?.info.role !== "assistant") return
   const { info } = message
   if (info.finish !== "tool-calls" || info.copySources || info.summary || info.error) return
   if (!isSettledReplyToUserMessage(message, info.parentID)) return info
+}
+
+/** Hold queued arrivals behind the open step while corrections join its batch. */
+export function pendingToolInputs(
+  inputHistory: readonly Message.WithParts[],
+  messages: readonly Message.WithParts[],
+  retired: (user: Message.User) => boolean,
+) {
+  const owner = inputHistory.findLast(row =>
+    row.info.role === "assistant" || (!Message.isPendingInput(row) && row.info.deliveryLane !== "next_step"),
+  )
+  const step = unfinishedToolStep(owner)
+  if (!step || !inputHistory.some(Message.isPendingInput)) return
+  const parent = messages.findLast(row => row.info.id === step.parentID)?.info
+  if (parent?.role === "user" && !retired(parent)) return Message.acceptedInputMessageIDs(step)
 }
 
 export function currentUnacceptedInputBatch(
