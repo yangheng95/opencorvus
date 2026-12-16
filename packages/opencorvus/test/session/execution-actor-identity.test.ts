@@ -7,7 +7,7 @@ import { Message } from "../../src/session/message"
 import { projectConversationView } from "../../src/conversation/view"
 import { Instance } from "../../src/project/instance"
 import { ProtocolStore } from "../../src/protocol/store"
-import { projectLifecycleProperties } from "../../src/protocol/lifecycle-projection"
+import { projectLifecycleEvent } from "../../src/protocol/lifecycle-projection"
 import { overlayMeta } from "../../src/protocol/message-identity"
 import {
   awaitTaskMessageProtocolBridgeIdle,
@@ -152,15 +152,16 @@ for (const agent of ["coding", "chat", "work"]) {
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: `${agent} occurrence` })
         const input = await inputMessage(session.id, agent)
-        const projected = projectLifecycleProperties(
+        const projected = projectLifecycleEvent(
           {
             inputMessageID: input.id,
             status: { type: "streaming" },
           },
           session.id,
-          { orderKey: executionLifecycleOrderKey(session.id, input.id) },
         )
-        expect({ actor: projected.agentID, owner: overlayMeta(session.id, "", input).sessionAgentID }).toEqual({
+        const orderKey = executionLifecycleOrderKey(session.id, input.id)
+        expect(projected).toMatchObject({ orderKey, payload: { orderKey, sessionID: session.id, agentID: agent } })
+        expect({ actor: projected.payload.agentID, owner: overlayMeta(session.id, "", input).sessionAgentID }).toEqual({
           actor: agent,
           owner: agent,
         })

@@ -4,11 +4,11 @@ import { Context } from "@/util/context"
 import { withKeyedLock } from "@/util/lock"
 import { Log } from "@/util/log"
 import { runOutsideInstanceContext } from "@/project/instance"
-import { MessageTable, SessionTable } from "@/session/session.sql"
+import { SessionTable } from "@/session/session.sql"
 import { ProtocolEventTable } from "./protocol.sql"
 import { ProtocolAggregate, type ProtocolKind } from "./schema"
 import { requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
-import { projectLifecycleProperties, projectSessionErrorProperties } from "./lifecycle-projection"
+import { projectLifecycleEvent, projectSessionErrorEvent } from "./lifecycle-projection"
 import { projectMailboxAcknowledgementPayload, projectMailboxAgentMessagePayload } from "@/engine/mailbox-event"
 import { assertControlLeaseInTransaction } from "@/engine/control-lease"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -77,98 +77,27 @@ async function publishEventSideEffects(input: EventInput, event: EventView) {
   await dispatchEvent(event)
 }
 
-function explicitPayloadOrderKey(payload: Payload | null | undefined): string {
-  const orderKey = payload && typeof payload.orderKey === "string" ? payload.orderKey.trim() : ""
-  return orderKey
-}
+type ProjectionRow = Pick<
+  EventRow,
+  "id" | "type" | "aggregate_type" | "aggregate_id" | "session_id" | "seq" | "emitted_at" | "payload"
+>
 
-function persistedEventOrderKey(input: EventInput, seq: number, now: number, id: string): string {
-  const explicit = typeof input.order_key === "string" ? input.order_key.trim() : ""
-  const payloadOrderKey = explicitPayloadOrderKey(input.payload)
-  if (protocolEventRequiresPayloadOrderKey(input.type) && !explicit) {
-    throw new Error(`ProtocolStore.appendEvent ${input.type} missing envelope order_key`)
-  }
-  if (protocolEventRequiresPayloadOrderKey(input.type) && explicit) {
-    requireTimelineOrderKeyDomain(explicit, `ProtocolStore.appendEvent ${input.type} order_key`, "session")
-    const derived =
-      input.type === "agent.execution.lifecycle"
-        ? (() => {
-            const inputMessageID =
-              input.payload && typeof input.payload.inputMessageID === "string" ? input.payload.inputMessageID : ""
-            if (!inputMessageID)
-              throw new Error(`ProtocolStore.appendEvent ${input.type} missing immutable input Message identity`)
-            const message = Database.use((db) =>
-              db
-                .select({ timeCreated: MessageTable.time_created })
-                .from(MessageTable)
-                .where(eq(MessageTable.id, inputMessageID))
-                .get(),
-            )
-            if (!message)
-              throw new Error(
-                `ProtocolStore.appendEvent ${input.type} references missing input Message ${inputMessageID}`,
-              )
-            return timelineOrderKey({ domain: "session", time: message.timeCreated, id: inputMessageID })
-          })()
-        : (() => {
-            const sessionID = input.aggregate === "session" ? input.aggregate_id : input.session_id
-            if (!sessionID)
-              throw new Error(`ProtocolStore.appendEvent ${input.type} missing immutable Session identity`)
-            const session = Database.use((db) =>
-              db
-                .select({ timeCreated: SessionTable.time_created })
-                .from(SessionTable)
-                .where(eq(SessionTable.id, sessionID))
-                .get(),
-            )
-            if (!session)
-              throw new Error(`ProtocolStore.appendEvent ${input.type} references missing Session ${sessionID}`)
-            return timelineOrderKey({ domain: "session", time: session.timeCreated, id: sessionID })
-          })()
-    if (explicit !== derived)
-      throw new Error(`ProtocolStore.appendEvent ${input.type} order_key conflicts with its immutable input Message`)
-  }
-  if (payloadOrderKey) throw new Error(`ProtocolStore.appendEvent ${input.type} payload must not duplicate order_key`)
-  if (explicit) {
-    return explicit
-  }
-  return timelineOrderKey({ domain: "protocol", time: now, sequence: seq, id })
-}
-
-export function protocolTimelineOrderKey(
-  row: Pick<
-    EventRow,
-    "id" | "type" | "aggregate_type" | "aggregate_id" | "session_id" | "seq" | "emitted_at" | "payload"
-  >,
-): string {
-  if (row.type === "agent.execution.lifecycle") {
-    const inputMessageID =
-      row.payload && typeof row.payload.inputMessageID === "string" ? row.payload.inputMessageID : ""
-    if (!inputMessageID) throw new Error(`protocol_event ${row.id} missing immutable input Message identity`)
-    const message = Database.use((db) =>
-      db
-        .select({ timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, inputMessageID))
-        .get(),
-    )
-    if (!message) throw new Error(`protocol_event ${row.id} references missing input Message ${inputMessageID}`)
-    return timelineOrderKey({ domain: "session", time: message.timeCreated, id: inputMessageID })
-  }
-  if (row.type === "session.error") {
+function projectProtocolContent(row: ProjectionRow): { orderKey: string; payload: Payload | null } {
+  if (protocolEventRequiresPayloadOrderKey(row.type)) {
     const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
-    if (!sessionID) throw new Error(`protocol_event ${row.id} missing immutable Session identity`)
-    const session = Database.use((db) =>
-      db
-        .select({ timeCreated: SessionTable.time_created })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, sessionID))
-        .get(),
-    )
-    if (!session) throw new Error(`protocol_event ${row.id} references missing Session ${sessionID}`)
-    return timelineOrderKey({ domain: "session", time: session.timeCreated, id: sessionID })
+    if (!sessionID) throw new Error(`Protocol event ${row.id} (${row.type}) has no Session identity`)
+    return row.type === "agent.execution.lifecycle"
+      ? projectLifecycleEvent(row.payload ?? {}, sessionID)
+      : projectSessionErrorEvent(row.payload ?? {}, sessionID)
   }
-  return timelineOrderKey({ domain: "protocol", time: row.emitted_at, sequence: row.seq, id: row.id })
+  return {
+    orderKey: timelineOrderKey({ domain: "protocol", time: row.emitted_at, sequence: row.seq, id: row.id }),
+    payload: row.payload,
+  }
+}
+
+export function protocolTimelineOrderKey(row: ProjectionRow): string {
+  return projectProtocolContent(row).orderKey
 }
 
 function insertProtocolEvent(
@@ -178,18 +107,26 @@ function insertProtocolEvent(
   physicalDeletion?: PhysicalSessionDeletionAuthority,
 ): EventView {
   const id = Identifier.ascending("protocol_event", input.id)
-  const orderKey = persistedEventOrderKey(input, seq, now, id)
+  const ordered = protocolEventRequiresPayloadOrderKey(input.type)
+  const explicit = input.order_key?.trim()
+  if (ordered) {
+    if (!explicit) throw new Error(`ProtocolStore.appendEvent ${input.type} missing envelope order_key`)
+    requireTimelineOrderKeyDomain(explicit, `ProtocolStore.appendEvent ${input.type} order_key`, "session")
+  }
+  if (typeof input.payload?.orderKey === "string" && input.payload.orderKey.trim()) {
+    throw new Error(`ProtocolStore.appendEvent ${input.type} payload must not duplicate order_key`)
+  }
   const relatedTaskID = input.aggregate === "task" ? null : (input.task_id ?? null)
   const relatedSessionID = input.aggregate === "session" ? null : (input.session_id ?? null)
   const sessionReferenceID = input.aggregate === "session" ? input.aggregate_id : relatedSessionID
-  let projectID: string | null = null
   const exactPhysicalDeletion =
     physicalDeletion?.[physicalSessionDeletionAuthority] === true &&
     input.aggregate === "session" &&
     input.type === "session.deleted" &&
     input.aggregate_id === physicalDeletion.sessionID &&
     input.payload?.cleanupOperationID === physicalDeletion.cleanupOperationID
-  Database.use((db) => {
+  return Database.use((db) => {
+    let projectID: string | null = null
     const projectTaskID = input.aggregate === "task" ? input.aggregate_id : relatedTaskID
     if (projectTaskID) {
       projectID =
@@ -205,54 +142,40 @@ function insertProtocolEvent(
     if (
       sessionReferenceID &&
       !exactPhysicalDeletion &&
+      !ordered &&
       !db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, sessionReferenceID)).get()
     ) {
       throw new Error(`Protocol event ${input.type} references missing Session ${sessionReferenceID}`)
     }
-    db.insert(ProtocolEventTable)
-      .values({
-        id,
-        kind: input.kind,
-        type: input.type,
-        aggregate_type: input.aggregate,
-        aggregate_id: input.aggregate_id,
-        project_id: projectID,
-        task_id: relatedTaskID,
-        session_id: relatedSessionID,
-        interaction_id: input.interaction_id ?? null,
-        stream_id: input.stream_id ?? null,
-        source: input.source,
-        target: input.target ?? null,
-        causation_id: input.causation_id ?? null,
-        correlation_id: input.correlation_id ?? null,
-        reply_to: input.reply_to ?? null,
-        seq,
-        deadline_ms: input.deadline_ms ?? null,
-        emitted_at: now,
-        payload: input.payload ?? null,
-      })
-      .run()
-  })
-  return eventView({
-    id,
-    kind: input.kind,
-    type: input.type,
-    aggregate_type: input.aggregate,
-    aggregate_id: input.aggregate_id,
-    project_id: projectID,
-    task_id: relatedTaskID,
-    session_id: relatedSessionID,
-    interaction_id: input.interaction_id ?? null,
-    stream_id: input.stream_id ?? null,
-    source: input.source,
-    target: input.target ?? null,
-    causation_id: input.causation_id ?? null,
-    correlation_id: input.correlation_id ?? null,
-    reply_to: input.reply_to ?? null,
-    seq,
-    deadline_ms: input.deadline_ms ?? null,
-    emitted_at: now,
-    payload: input.payload ?? null,
+    const row: EventRow = {
+      id,
+      kind: input.kind,
+      type: input.type,
+      aggregate_type: input.aggregate,
+      aggregate_id: input.aggregate_id,
+      project_id: projectID,
+      task_id: relatedTaskID,
+      session_id: relatedSessionID,
+      interaction_id: input.interaction_id ?? null,
+      stream_id: input.stream_id ?? null,
+      source: input.source,
+      target: input.target ?? null,
+      causation_id: input.causation_id ?? null,
+      correlation_id: input.correlation_id ?? null,
+      reply_to: input.reply_to ?? null,
+      seq,
+      deadline_ms: input.deadline_ms ?? null,
+      emitted_at: now,
+      payload: input.payload ?? null,
+    }
+    // A caller can catch a projection failure and still commit its transaction.
+    // Validate the exact row before it can occupy a durable sequence.
+    const event = eventView(row)
+    if (ordered && explicit !== event.orderKey) {
+      throw new Error(`ProtocolStore.appendEvent ${input.type} order_key conflicts with its immutable input Message`)
+    }
+    db.insert(ProtocolEventTable).values(row).run()
+    return event
   })
 }
 
@@ -313,18 +236,13 @@ async function dispatchEvent(event: EventView) {
 }
 
 function eventView(row: EventRow) {
-  const orderKey = protocolTimelineOrderKey(row)
+  const { orderKey, payload } = projectProtocolContent(row)
   const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
   const taskID = row.aggregate_type === "task" ? row.aggregate_id : (row.task_id ?? undefined)
   const projectedPayload: Payload | null | undefined = (() => {
     if (row.type === "mailbox.message") return projectMailboxAgentMessagePayload(row)
     if (row.type === "mailbox.acknowledged") return projectMailboxAcknowledgementPayload(row)
-    if (row.type === "agent.execution.lifecycle") {
-      if (!sessionID) throw new Error(`Protocol event ${row.id} (${row.type}) has no Session identity`)
-      return projectLifecycleProperties(row.payload ?? {}, sessionID, { orderKey })
-    }
-    if (sessionID && row.type === "session.error") return projectSessionErrorProperties(row.payload ?? {}, sessionID)
-    return row.payload
+    return payload
   })()
   return {
     id: row.id,

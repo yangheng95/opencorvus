@@ -43,7 +43,7 @@ export function executionIdentityForSession(session: NonNullable<ReturnType<type
   const input = { sessionID: session.id, inputMessageID }
   const message = Database.use((db) =>
     db
-      .select({ sessionID: MessageTable.session_id, data: MessageTable.data })
+      .select({ sessionID: MessageTable.session_id, data: MessageTable.data, created: MessageTable.time_created })
       .from(MessageTable)
       .where(eq(MessageTable.id, input.inputMessageID))
       .get(),
@@ -65,5 +65,11 @@ export function executionIdentityForSession(session: NonNullable<ReturnType<type
       `Execution identity ${input.sessionID}/${input.inputMessageID} target ${message.data.agent} differs from owner ${agentID}`,
     )
   }
-  return { agentID, kind: session.kind, parentID: session.parentID, preparedAt: descriptor?.time.created }
+  return {
+    agentID,
+    kind: session.kind,
+    parentID: session.parentID,
+    inputCreated: message.created,
+    preparedAt: descriptor?.time.created,
+  }
 }

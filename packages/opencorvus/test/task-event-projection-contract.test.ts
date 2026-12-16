@@ -342,25 +342,40 @@ test("projects each reused Session lifecycle event from its exact occurrence des
         agent: "missing-occurrence",
         model: { providerID: "test", modelID: "projection" },
       })
-      expect(() => Database.transaction((db) => ProtocolStore.appendEventInTransaction({
-        kind: "event",
-        type: "agent.execution.lifecycle",
-        aggregate: "task",
-        aggregate_id: taskID,
-        task_id: null,
-        session_id: worker.id,
-        source: "test.missing-lifecycle-occurrence",
-        emitted_at: now + 31,
-        order_key: timelineOrderKey({
-          domain: "session",
-          time: missingDescriptorMessage.time.created,
-          id: missingDescriptorMessage.id,
-        }),
-        payload: {
-          inputMessageID: missingDescriptorMessage.id,
-          status: { type: "terminal", reason: "completed" },
-        },
-      }))).toThrow(`Worker session ${worker.id} (delegated-worker) is missing projected agent evidence`)
+      const diagnostic = Database.transaction(() => {
+        expect(() => ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "agent.execution.lifecycle",
+          aggregate: "task",
+          aggregate_id: taskID,
+          task_id: null,
+          session_id: worker.id,
+          source: "test.missing-lifecycle-occurrence",
+          emitted_at: now + 31,
+          order_key: timelineOrderKey({
+            domain: "session",
+            time: missingDescriptorMessage.time.created,
+            id: missingDescriptorMessage.id,
+          }),
+          payload: {
+            inputMessageID: missingDescriptorMessage.id,
+            status: { type: "terminal", reason: "completed" },
+          },
+        })).toThrow(`Worker session ${worker.id} (delegated-worker) is missing projected agent evidence`)
+        // The caller can handle the rejected occurrence and commit its diagnostic.
+        return ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "session.error",
+          aggregate: "task",
+          aggregate_id: taskID,
+          session_id: worker.id,
+          source: "test.missing-lifecycle-occurrence",
+          order_key: timelineOrderKey({ domain: "session", time: worker.time.created, id: worker.id }),
+          payload: { summary: "Worker input has no descriptor" },
+        })
+      })
+      expect(ProtocolStore.listTaskEventsAfter(taskID, second.sequence)).toEqual([diagnostic])
+      expect(diagnostic.sequence).toBe(second.sequence + 1)
     },
   })
 })

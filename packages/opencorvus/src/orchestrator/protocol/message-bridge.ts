@@ -11,7 +11,6 @@ import {
   type OverlayChannel,
   type OverlayResolvedRole,
 } from "@/protocol/message-identity"
-import { projectLifecycleProperties } from "@/protocol/lifecycle-projection"
 import { SessionEvents } from "@/session/events"
 import { Message } from "@/session/message"
 import { Todo } from "@/session/todo"
@@ -462,22 +461,6 @@ function ephemeralEnvelopeOrderKey(type: string, payload: Record<string, unknown
   throw new Error(`bridge: ${type} missing envelope orderKey`)
 }
 
-/**
- * Stamp routing metadata onto lifecycle events without requiring a message
- * role. `agent.execution.lifecycle` is about one input-message execution occurrence;
- * they do not have an authoring message and therefore must not enter
- * `infoForEvent()`.
- */
-function enrichLifecycleProperties(
-  properties: Record<string, unknown>,
-  sessionID: string,
-  input?: { orderKey?: string },
-): Record<string, unknown> {
-  const orderKey = input?.orderKey ?? (typeof properties.orderKey === "string" ? properties.orderKey.trim() : "")
-  if (!orderKey) throw new Error(`bridge: lifecycle event for session ${sessionID} has no orderKey`)
-  return projectLifecycleProperties(properties, sessionID, { orderKey })
-}
-
 function bridgeFailureSummary(type: string, error: string) {
   return `Session bridge failed to persist ${type}: ${error}`
 }
@@ -704,7 +687,10 @@ async function persistSessionLifecycle(type: string, properties: Record<string, 
     }
     const taskID = explicitTaskID ?? lineageTaskID
     const orderKey = executionLifecycleOrderKey(sessionID, inputMessageID)
-    const enriched = enrichLifecycleProperties(properties, sessionID, { orderKey })
+    const provided = typeof properties.orderKey === "string" ? properties.orderKey.trim() : ""
+    if (provided && provided !== orderKey) {
+      throw new Error(`lifecycle projection: session ${sessionID} orderKey drift between payload and envelope`)
+    }
     const status = SessionStatus.Info.parse(properties.status)
     if (status.type === "terminal") {
       existing = () => {
@@ -722,7 +708,7 @@ async function persistSessionLifecycle(type: string, properties: Record<string, 
       aggregateID: taskID ?? sessionID,
       sessionID,
       orderKey,
-      payload: enriched,
+      payload: properties,
     }
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)

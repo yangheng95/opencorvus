@@ -1316,3 +1316,16 @@
 - 64 条原输入复测，所有持久回执事实通过，聚合头查询从 64 降到 1，执行计划仍分别使用 protocol_event_aggregate_seq_idx 与 protocol_event_session_type_status_order_idx。冷读总量包含并行的消息总线投递、收件箱与租约，不能作为首屏成本。预热后仍观察到会话和工作者各读 128 次、消息时间和角色各读 64 次，下一轮追查。
 
 - 删除临时采样，保留窗口一次交付精确输入和返回真实事件的联合断言。正式 session-event-connection-snapshot 全文件 14 项 61 断言，涵盖普通、使命、跨项目、连接切换、翻页和历史，task-event-projection-contract 4 项 26 断言，包括重复输入、工作者角色和跨聚合时钟回拨。共 18 项 87 断言。四文件类型、架构索引、文档、路由和范围差异检查通过。
+
+## 第 109 轮　写入协议事件前确认回执可投影
+
+### Recall
+
+- 承接总 Recall 和第 108 轮 1de3fe016。分解 128 次身份读取时发现写入顺序风险。读 task-control-plane、02-data、12 月 11 日会话装载、前轮事件投影记录、protocol/store、lifecycle-projection、message-identity、session-mirror、agent/persisted-execution-identity、worker-turn-descriptor、session/status、orchestrator/protocol/message-bridge、engine/protocol、mailbox、mailbox-event 与相关测试。全仓查 insertProtocolEvent、appendEventInTransaction、protocolTimelineOrderKey、projectLifecycleProperties、persistedExecutionIdentity、findForMessageAuthority、顺序键和协议错误。无委托。
+- 当前按聚合计算序号，先插入，再另造同一行做角色、描述符和邮箱结构校验。若外层事务捕获投影错误，潜在结果是落入没有正常发布回执的事件、占用下一序号并阻塞重读。旧工作者缺描述符用例让异常直接退出事务，无法排除此风险。顺序校验、读回排序与角色各自重查输入，消息桥还预先拼装稍后剥离的角色字段。实际受影响的用户数据未知。
+- 横查普通及显式序号、消息桥、引擎协议、目标写者、任务接口、使命结束与保留、协议投递和物理删除。序号由表内最大值决定，成功后通知只经事务提交效果发出。串并行、重试、重启和各项目仍由事务、聚合及真实会话身份约束。用真实工作者捕获错误，在同一事务追加有效事件并校验持久序号和完整回放。如复现，构造一行，在写入前用统一投影验证角色与顺序并复用结果。保留物理删除专门授权、消息和任务对应关系、诊断、顺序域和重复负载约束。仅删除确实重复的身份与时间计算。回验工作者、邮箱、任务、独立会话、错误、连接及重开。无界面与存储结构变化，不改序号协议和持久历史。
+
+- IT3Rv2 缺描述符事件抛出预期错误，同事务的有效诊断却得到序号 9，期望 8。BuffJ6 原表确认序号 8 为已拒绝的生命周期 pev_g0VdyNJ9p00fx8xglW3i、9 为诊断 pev_g0VdyNJ9r00kw6bjZ8QB。listTaskEventsAfter 重放因第一条的身份错误失败。只证明调用方在事务内部处理失败再提交时可复现，未判断生产库已有此类记录。nextAggregateSequence 从表取最大序号，不需补偿或新保存点。复审另见 EngineProtocol 对会话错误和执行事件都按输入派生顺序，下一轮先确认真实入口和调用。
+
+- 修后同一事务仅提交第 8 条有效诊断，完整回放与返回值相同。单行构造、投影和顺序核对都先于写入，序号与通知仍由原事务管理。执行身份直接带回同一次输入读取的创建时间，会话错误由身份所用会话提供时间。负载顺序键由库约束禁止，消息桥仍检查传入值，去掉先投影再剥离的角色。生产净减 95 行。历史库未做推测性修补。
+- 正式 task-event-projection-contract 4 项 28 断言、execution-actor-identity 7 项 23 断言、mailbox-protocol-envelope-projection 1 项 3 断言、session-event-connection-snapshot 聚焦 7 项 49 断言、session-error-bridge 3 项 3 断言、session-deletion-cleanup 树删除、崩溃边界和并发调用 3 项 7 断言，共 25 项 113 断言。六文件类型、架构索引、文档、路由和范围差异通过。
