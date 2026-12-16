@@ -15,6 +15,7 @@
 #### 新增
 
 - 本版包含未公开候选 [0.2.1beta](https://github.com/yangheng95/opencorvus/tree/v0.2.1-beta) 的改动。可从会话分叉、查看项目历史引用和子智能体的上下文用量，在浏览器实时视图中跟进操作，在工作台侧栏阅读原件、比较图片、浏览幻灯片和核对表格公式。
+- 新增游戏开发专家团，分工覆盖玩法规划、模拟逻辑、素材研究、视听实现、平衡调整、试玩和交付审查。
 
 #### 调整
 
@@ -34,6 +35,7 @@
 #### Added
 
 - This release includes the changes from the unpublished [0.2.1beta candidate](https://github.com/yangheng95/opencorvus/tree/v0.2.1-beta). Fork a conversation, open project history citations, inspect each subagent’s context usage, and follow browser actions live. The workbench reader lets you inspect originals, compare images, browse slides and check spreadsheet formulas.
+- Added the Game Development Studio squad for gameplay planning, simulation, asset research, audiovisual work, balancing, playtesting and delivery review.
 
 #### Changed
 

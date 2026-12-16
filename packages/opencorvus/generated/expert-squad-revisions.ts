@@ -60,6 +60,7 @@ export const generatedExpertSquadRevisions: Readonly<
   "forestry-wildfire-resource-management": { version: "2026.10.14.1", contentDigest: "26fc04353c7b2813bdcdecf796b580197c2b103cd2982bee82f5570f1297f181" },
   "frontend-innovate": { version: "2026.12.13.1", contentDigest: "9128ae6cbca3f0bd9c639af65df08495375b12b8484c4e40d187bb933aaf27a5" },
   "frontend-replica": { version: "2026.12.14.1", contentDigest: "95bcaf0126f5dfdc87000ef126e3a8d06a805c2864152236994d23c781527e59" },
+  "game-development": { version: "2026.12.16.1", contentDigest: "e0b2eb03ae8c5bfb98d0e16a8b30fe67aa534afacb2dcb58b4e04021283646e5" },
   "geospatial-analysis-cartography": { version: "2026.10.14.1", contentDigest: "0274163b64972078131497c8a575f877b20c9122631e7565a6b6198e41e40822" },
   "hazardous-waste-compliance-operations": { version: "2026.10.14.1", contentDigest: "78035aa92d27e8d45ae759e4024927aa1366a206dfeed2e88342117d4b8e9a3d" },
   "healthcare-operations": { version: "2026.10.14.1", contentDigest: "37e945278a57a3c719fe49c0e620108681056150bc546ff104a5d791ad2a1e45" },
