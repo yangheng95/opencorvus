@@ -1388,6 +1388,7 @@ export type EventFileWatcherUpdated = {
   properties: {
     event: "add" | "change" | "unlink"
     file: string
+    hostEditOccurrenceID?: string
   }
   type: "file.watcher.updated"
 }

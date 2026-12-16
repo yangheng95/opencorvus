@@ -15,6 +15,11 @@ import { Server } from "@/server/server"
 import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
+import { ApplyPatchTool } from "@/tool/apply_patch"
+import { EditTool } from "@/tool/edit"
+import { publishFileChanges } from "@/tool/publish-file-changes"
+import { Tool } from "@/tool/tool"
+import { WriteTool } from "@/tool/write"
 import { hostGit } from "@/util/git"
 import { WorkLedgerArchiveList, WorkLedgerEvent } from "@opencorvus-ai/transport-protocol"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -469,6 +474,78 @@ test("the public stream distinguishes ordinary renames from renamed archive memb
       rows: [{ id: retained.id, title: retainedReceipt.title, directory: project.path, archived: retainedReceipt.time.archived }],
       nextCursor: null,
     })
+  } finally {
+    await close()
+  }
+}, 30_000)
+
+test("the ledger follows consecutive tool writes, move endpoints and independent file observations in order", async () => {
+  await using project = await memoryProject("ledger-image-edit")
+  await using other = await memoryProject("ledger-image-peer")
+  const { next, close } = await openLedgerEvents()
+  try {
+    await next("work-ledger.connected")
+    const file = path.join(project.path, "tile.txt")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Project edits" })
+      const ctx: Tool.Context = {
+        sessionID: session.id, messageID: Identifier.ascending("message"), agent: "coding",
+        abort: new AbortController().signal, messages: [], metadata() {},
+        executionSurface: Tool.executionSurface(["write", "edit", "apply_patch"], []),
+        executionAuthority: {
+          kind: "conversation", sessionID: session.id, projectID: Instance.project.id, directory: project.path,
+        },
+      }
+      const editIDs: string[] = []
+      const updates: unknown[] = []
+      const stopEdits = Bus.subscribe(File.Event.Edited, (event) => { editIDs.push(event.occurrenceID) })
+      const stopUpdates = Bus.subscribe(FileWatcher.Event.Updated, (event) => { updates.push(event.properties) })
+      try {
+        await (await WriteTool.init()).execute({ filePath: file, content: "first\n" }, ctx)
+        await (await EditTool.init()).execute({ filePath: file, oldString: "first", newString: "second" }, ctx)
+        expect(new Set(editIDs).size).toBe(2)
+        expect(updates).toEqual([
+          { file, event: "add", hostEditOccurrenceID: editIDs[0] },
+          { file, event: "change", hostEditOccurrenceID: editIDs[1] },
+        ])
+      } finally {
+        stopUpdates()
+        stopEdits()
+      }
+      await (await ApplyPatchTool.init()).execute({ patchText: [
+        "*** Begin Patch", "*** Update File: tile.txt", "*** Move to: moved.txt",
+        "@@", "-second", "+third", "*** Add File: sheet.txt", "+fourth", "*** End Patch",
+      ].join("\n") }, ctx)
+      expect(await readFile(path.join(project.path, "moved.txt"), "utf8")).toBe("third\n")
+      await (await ApplyPatchTool.init()).execute({
+        patchText: "*** Begin Patch\n*** Delete File: sheet.txt\n*** End Patch",
+      }, ctx)
+      await writeFile(file, "external\n")
+      await Bus.publish(FileWatcher.Event.Updated, { file, event: "add" })
+    } })
+    await Instance.provide({ directory: other.path, fn: async () => {
+      const peer = path.join(other.path, "tile.txt")
+      await writeFile(peer, "peer\n")
+      await Bus.publish(FileWatcher.Event.Updated, { file: peer, event: "change" })
+      await writeFile(peer, "task\n")
+      await publishFileChanges({ kind: "task", cwd: other.path, taskID: Identifier.ascending("task") }, [
+        { file: peer, event: "change" },
+      ])
+    } })
+    const edited = { type: "work-ledger.file-changed", directory: project.path, sourceType: "file.edited", sequence: 0 }
+    const watched = { ...edited, sourceType: "file.watcher.updated" }
+    const expected = [
+      { ...edited, path: "tile.txt" },
+      { ...edited, path: "tile.txt" },
+      { ...edited, path: "moved.txt" },
+      { ...edited, path: "sheet.txt" },
+      { ...watched, path: "tile.txt", membershipChanged: true },
+      { ...watched, path: "sheet.txt", membershipChanged: true },
+      { ...watched, path: "tile.txt", membershipChanged: true },
+      { ...watched, directory: other.path, path: "tile.txt" },
+      { ...watched, directory: other.path, path: "tile.txt" },
+    ]
+    for (const event of expected) expect(await next("work-ledger.file-changed")).toEqual(event)
   } finally {
     await close()
   }

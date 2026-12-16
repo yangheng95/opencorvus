@@ -26,6 +26,7 @@ export namespace FileWatcher {
       z.object({
         file: z.string(),
         event: z.union([z.literal("add"), z.literal("change"), z.literal("unlink")]),
+        hostEditOccurrenceID: z.string().min(1).optional(),
       }),
     ),
     Failed: BusEvent.define(

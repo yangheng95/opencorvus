@@ -4,9 +4,8 @@ import { randomUUID } from "node:crypto"
 import * as path from "path"
 import { Tool } from "./tool"
 import DESCRIPTION from "./write.txt"
-import { Bus } from "../bus"
 import { File } from "../file"
-import { FileWatcher } from "../file/watcher"
+import { publishFileChanges } from "./publish-file-changes"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
 import { formattingFeedback, toolFileDiff } from "./text-change"
@@ -172,14 +171,7 @@ export const WriteTool = Tool.define("write", {
         formatting = formattingFeedback(filepath, params.content, contentNew)
         textChange = toolFileDiff(filepath, contentOld, contentNew, exists ? "modified" : "added")
       }
-      await Bus.publish(File.Event.Edited, {
-        file: filepath,
-        processAuthority,
-      })
-      await Bus.publish(FileWatcher.Event.Updated, {
-        file: filepath,
-        event: exists ? "change" : "add",
-      })
+      await publishFileChanges(processAuthority, [{ file: filepath, event: exists ? "change" : "add" }])
       FileTime.read(ctx.sessionID, filepath, committedBytes, ctx.messageID)
       const checkpointWarning = await FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,

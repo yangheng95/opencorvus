@@ -2711,6 +2711,11 @@ preview resource lifecycle. Download-only binary content accepts current metadat
 The same disk check follows a committed project file edit or a change observed
 by the enabled worktree file watcher. The Work Ledger stream carries the original
 source and validated project-relative path in its existing file-change event.
+A committed host tool edit supplies one path notification. Its paired raw
+watcher event carries the successful edit's `hostEditOccurrenceID` for other
+subscribers and is already represented in the ledger. Independent watcher
+observations, removed paths and Task updates still reach the ledger even when
+they immediately follow an edit at the same path.
 Within the owning project, the change path matches either the
 open file or one of its ancestor directories at a path component boundary. A
 saved editable resource identity also lets a project alias observe the same

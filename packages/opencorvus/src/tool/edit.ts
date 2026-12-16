@@ -4,8 +4,7 @@ import { Tool } from "./tool"
 import { formattingFeedback, toolFileDiff } from "./text-change"
 import DESCRIPTION from "./edit.txt"
 import { File } from "../file"
-import { FileWatcher } from "../file/watcher"
-import { Bus } from "../bus"
+import { publishFileChanges } from "./publish-file-changes"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
 import { replaceExact } from "@/util/replace-exact"
@@ -140,14 +139,7 @@ export const EditTool = Tool.define("edit", {
           throw createError
         }
         formatting = formattingFeedback(filePath, creationContent, contentNew)
-        await Bus.publish(File.Event.Edited, {
-          file: filePath,
-          processAuthority,
-        })
-        await Bus.publish(FileWatcher.Event.Updated, {
-          file: filePath,
-          event: "add",
-        })
+        await publishFileChanges(processAuthority, [{ file: filePath, event: "add" }])
         FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
         return FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
@@ -201,14 +193,7 @@ export const EditTool = Tool.define("edit", {
         throw editError
       }
       formatting = formattingFeedback(filePath, submitted, contentNew)
-      await Bus.publish(File.Event.Edited, {
-        file: filePath,
-        processAuthority,
-      })
-      await Bus.publish(FileWatcher.Event.Updated, {
-        file: filePath,
-        event: "change",
-      })
+      await publishFileChanges(processAuthority, [{ file: filePath, event: "change" }])
       FileTime.read(ctx.sessionID, filePath, afterBytes, ctx.messageID)
       return FileCheckpoints.recordCommitted({
         sessionID: ctx.sessionID,

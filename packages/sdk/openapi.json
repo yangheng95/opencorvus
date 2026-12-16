@@ -4331,6 +4331,10 @@
               },
               "file": {
                 "type": "string"
+              },
+              "hostEditOccurrenceID": {
+                "minLength": 1,
+                "type": "string"
               }
             },
             "required": [

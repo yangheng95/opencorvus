@@ -2,8 +2,7 @@ import z from "zod"
 import * as path from "path"
 import { formattingFeedback, toolTextChange } from "./text-change"
 import { Tool } from "./tool"
-import { Bus } from "../bus"
-import { FileWatcher } from "../file/watcher"
+import { publishFileChanges, type CommittedFileChange } from "./publish-file-changes"
 import { Instance } from "../project/instance"
 import { Patch } from "../patch"
 import { assertExternalDirectory, writeScope } from "./external-directory"
@@ -172,8 +171,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     // Phase 2: Transactional commit under deterministic sorted multi-file locks.
     // If any file mutation or formatter fails mid-patch, roll back all prior
     // mutations in reverse order before rethrowing so the workspace never splits.
-    const pendingEditedEvents: string[] = []
-    const pendingWatcherEvents: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
     const checkpointWarning = await FileTime.withLocks(allLockPaths, async () => {
         for (const target of allLockPaths) await File.assertEditableTarget(target)
         for (const change of fileChanges) {
@@ -188,10 +185,10 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         }
 
         const rollbacks: Array<() => Promise<void>> = []
+        const updates: CommittedFileChange[] = []
         try {
           for (const change of fileChanges) {
             ctx.abort.throwIfAborted()
-            const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
             const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
             let submittedBytes: Buffer | undefined
 
@@ -292,8 +289,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             }
 
             comparedFiles.push(comparison(change))
-            if (edited) pendingEditedEvents.push(edited)
-            pendingWatcherEvents.push(...updates)
           }
         } catch (commitError) {
           for (let index = rollbacks.length - 1; index >= 0; index -= 1) {
@@ -301,8 +296,6 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
           comparedFiles.length = 0
           checkpointEntries.length = 0
-          pendingEditedEvents.length = 0
-          pendingWatcherEvents.length = 0
           throw commitError
         }
 
@@ -311,15 +304,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           diff: comparedFiles.map((file) => file.diff + "\n").join(""),
         }
         ctx.metadata({ metadata })
-        for (const editedFile of pendingEditedEvents) {
-          await Bus.publish(File.Event.Edited, {
-            file: editedFile,
-            processAuthority,
-          })
-        }
-        for (const update of pendingWatcherEvents) {
-          await Bus.publish(FileWatcher.Event.Updated, update)
-        }
+        await publishFileChanges(processAuthority, updates)
         return FileCheckpoints.recordCommitted({
           sessionID: ctx.sessionID,
           messageID: ctx.messageID,

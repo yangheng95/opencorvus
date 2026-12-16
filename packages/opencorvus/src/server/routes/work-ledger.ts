@@ -420,7 +420,9 @@ export function WorkLedgerRoutes() {
               return
             }
             if (event.directory && envelope?.type === FileWatcher.Event.Updated.type) {
-              const { file, event: change } = FileWatcher.Event.Updated.properties.parse(envelope.properties)
+              const { file, event: change, hostEditOccurrenceID } = FileWatcher.Event.Updated.properties.parse(envelope.properties)
+              // The corresponding host edit already supplied this path. Native observations are independent.
+              if (hostEditOccurrenceID) return
               if (!path.isAbsolute(file) || !Filesystem.contains(event.directory, file) ||
                 Filesystem.contains(path.join(event.directory, ".git"), file)) return
               const relativePath = path.relative(event.directory, file)
