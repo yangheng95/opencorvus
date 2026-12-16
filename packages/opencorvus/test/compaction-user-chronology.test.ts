@@ -229,6 +229,10 @@ test("covered input precedes a checkpoint whose open assistant receives a later 
       const initial = await history.user(session.id, "Initial scope.")
       const current = await history.user(session.id, "Continue the same inventory.")
       const open = await history.assistant(session.id, current.id, "Earlier observation.", false)
+      await Session.updateMessage({
+        ...open, finish: "error",
+        error: { name: "APIError", data: { message: "Inventory stream ended early", statusCode: 502, isRetryable: true } },
+      })
       const source = await MessageStore.get({ sessionID: session.id, messageID: open.id })
       const created = await history.assistant(
         session.id,
@@ -268,6 +272,14 @@ test("covered input precedes a checkpoint whose open assistant receives a later 
       const projected = await Message.filterCompacted(MessageStore.stream(session.id))
       expect(projected.map((m) => m.info.id)).toEqual([initial.id, current.id, info.id, open.id])
       expect(projected.at(-1)?.parts.map((p) => p.id)).toEqual([suffix.id])
+      expect(CompactionCoverage.coveredDiagnostics(projected)).toEqual(new Set([open.id]))
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript(projected)
+      const options = { system: [], promptText: "Continue the inventory", maxTokens: 10_000 }
+      const suffixRow = transcript.render(options).messages.at(-2)!
+      expect(JSON.stringify(suffixRow)).toContain(suffix.text)
+      const chunks = transcript.partition({ ...options, maxTokens: 1 })
+      const last = SessionCompaction.TestHooks.renderTranscript(chunks.at(-1)!, options)
+      expect(last.messages[0]).toEqual(suffixRow)
       expect((await MessageStore.get({ sessionID: session.id, messageID: open.id })).parts.map((p) => p.id)).toEqual([
         ...source.parts.map((p) => p.id),
         suffix.id,

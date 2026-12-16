@@ -324,21 +324,25 @@ export namespace SessionCompaction {
     priority: number
   }
   type TranscriptSegment = string | TranscriptField
-  type TranscriptFieldRenderer = (
-    full: string,
-    compactPayload: unknown,
-    priority?: number,
-  ) => TranscriptSegment
+
+  function field(full: string, compactPayload: unknown, priority = 2): TranscriptSegment {
+    const compact = jsonForTranscript(compactPayload)
+    if (compact === full) return full
+    const small = Token.countScripts(JSON.stringify(compact))
+    const large = Token.countScripts(JSON.stringify(full))
+    const delta = { dense: large.dense - small.dense, latin: large.latin - small.latin }
+    const weight = Token.weightCounts(delta)
+    return weight <= 0 ? full : { full, compact, delta, weight, priority }
+  }
 
   function renderTranscriptPart(
     part: Message.Part,
-    field: TranscriptFieldRenderer,
-    context: { role: Message.Info["role"]; recent: boolean },
+    role: Message.Info["role"],
     prunedToolText?: string,
   ): TranscriptSegment[] | undefined {
     switch (part.type) {
       case "text": {
-        const textPriority = context.role === "user" ? 0 : context.recent ? 1 : 2
+        const textPriority = role === "user" ? 0 : 2
         return [
           `<text part_id="${escapeTranscriptText(part.id)}">\n`,
           field(escapeTranscriptText(part.text), largeTextProjection(part.text), textPriority),
@@ -395,7 +399,7 @@ export namespace SessionCompaction {
             "<output>",
             pruned ?? (outputPath
               ? jsonForTranscript({ ...largeTextProjection(output), kind: "truncated_tool_output", outputPath })
-              : field(escapeTranscriptText(output), largeTextProjection(output), context.recent ? 1 : 2)),
+              : field(escapeTranscriptText(output), largeTextProjection(output))),
             "</output>\n",
           )
           if (part.state.attachments?.length) {
@@ -469,24 +473,61 @@ export namespace SessionCompaction {
     return { role: "user", content: [{ type: "text", text }] }
   }
 
+  type TranscriptRow = { id: string; lines: TranscriptSegment[]; compact: ReturnType<typeof transcriptMessage> }
+
+  function transcriptMessage(role: Message.Info["role"], lines: TranscriptSegment[], expanded?: Set<TranscriptField>) {
+    const text = lines.map(part => typeof part === "string"
+      ? part
+      : expanded?.has(part) ? part.full : part.compact).join("")
+    return { role, content: [{ type: "text", text }] } satisfies ModelMessage
+  }
+
+  function renderTranscript(rows: readonly TranscriptRow[], input: {
+    system: string[]
+    promptText: string
+    maxTokens: number
+    priorDigest?: FoldedDigest
+    expandFields?: boolean
+  }): { messages: ModelMessage[]; totalTokens: number; fits: boolean } {
+    const opening = input.priorDigest ? [priorDigestMessage(input.priorDigest)] : []
+    const prompt = compactionPrompt(input.promptText)
+    const measure = (rows: ModelMessage[]) => {
+      const messages = [...opening, ...rows, prompt]
+      const { totalTokensEst: totalTokens } = RequestBudget.estimate({ messages, system: input.system })
+      return { messages, totalTokens, fits: totalTokens <= input.maxTokens }
+    }
+    const base = measure(rows.map(row => row.compact))
+    if (!base.fits || input.expandFields === false) return base
+
+    // Recency belongs to this segment. Evidence coverage belongs to the whole transcript.
+    const fields: { field: TranscriptField; priority: number }[] = []
+    for (const [index, row] of rows.entries()) {
+      for (const field of row.lines) {
+        if (typeof field === "string") continue
+        const recent = index >= rows.length - 2 && field.priority === 2
+        fields.push({ field, priority: recent ? 1 : field.priority })
+      }
+    }
+    if (!fields.length) return base
+
+    const overhead = RequestBudget.estimateSystemPayload(input.system).tokensEst
+    const expanded = new Set<TranscriptField>()
+    let counts = Token.countScripts(JSON.stringify(base.messages))
+    for (const { field: candidate } of fields.sort((a, b) => a.priority - b.priority || a.field.weight - b.field.weight)) {
+      const next = { dense: counts.dense + candidate.delta.dense, latin: counts.latin + candidate.delta.latin }
+      if (Token.estimateCounts(next) + overhead > input.maxTokens) continue
+      expanded.add(candidate)
+      counts = next
+    }
+    return expanded.size ? measure(rows.map(row => transcriptMessage(row.compact.role, row.lines, expanded))) : base
+  }
+
   function createCompactionTranscript(
     messages: Message.WithParts[],
     prunedToolText: ReadonlyMap<string, string> = new Map(),
   ) {
-    const fields: TranscriptField[] = []
-    const field: TranscriptFieldRenderer = (full, compactPayload, priority = 2) => {
-      const compact = jsonForTranscript(compactPayload)
-      const small = Token.countScripts(JSON.stringify(compact))
-      const large = Token.countScripts(JSON.stringify(full))
-      const delta = { dense: large.dense - small.dense, latin: large.latin - small.latin }
-      const weight = Token.weightCounts(delta)
-      if (weight <= 0) return full
-      const entry = { full, compact, delta, weight, priority }
-      fields.push(entry)
-      return entry
-    }
     const coveredDiagnostics = CompactionCoverage.coveredDiagnostics(messages)
-    const entries = messages.map((msg, messageIndex) => {
+    const entries = messages.map((msg): TranscriptRow => {
       const info = msg.info
       const replyTo = info.role === "assistant" ? ` parent_id="${escapeTranscriptText(info.parentID)}"` : ""
       const header = `<message id="${escapeTranscriptText(info.id)}" role="${info.role}" agent="${escapeTranscriptText(info.agent)}" author="${escapeTranscriptText(info.author)}"${replyTo}>\n`
@@ -505,37 +546,28 @@ export namespace SessionCompaction {
         info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(info)
           ? Message.compactionContinuationTextParts(msg.parts)
           : msg.parts
-      const recent = messageIndex >= messages.length - 2
       for (const { part, index } of indexedUserParts(parts)) {
         // A content URL alone cannot distinguish repeated uploads in a folded turn.
         if (info.role === "user" && index !== undefined) {
           lines.push("<file>", escapeTranscriptText(index), "</file>\n")
           continue
         }
-        const rendered = renderTranscriptPart(part, field, { role: info.role, recent }, prunedToolText.get(part.id))
+        const rendered = renderTranscriptPart(part, info.role, prunedToolText.get(part.id))
         if (rendered) lines.push(...rendered, "\n")
       }
       lines.push("</message>")
-      return { role: info.role, lines }
+      return { id: info.id, lines, compact: transcriptMessage(info.role, lines) }
     })
-
-    const body = (expanded?: Set<TranscriptField>) => entries.map((entry): ModelMessage => {
-      const text = entry.lines.map(part => typeof part === "string"
-        ? part
-        : expanded?.has(part) ? part.full : part.compact).join("")
-      return { role: entry.role, content: [{ type: "text", text }] }
-    })
-    const compact = body()
 
     return {
-      partition(input: { system: string[]; promptText: string; checkpointPrompt?: string; maxTokens: number }): Message.WithParts[][] {
-        if (messages.length <= 1) return [messages]
+      partition(input: { system: string[]; promptText: string; checkpointPrompt?: string; maxTokens: number }): TranscriptRow[][] {
+        if (entries.length <= 1) return [entries]
         const system = RequestBudget.estimateSystemPayload(input.system).tokensEst
         // Each text-only row precedes another row or the trailing prompt in the same array.
-        const rows = compact.map(message => Token.countScripts(JSON.stringify(message) + ","))
+        const rows = entries.map(row => Token.countScripts(JSON.stringify(row.compact) + ","))
         let segments = 1
         for (;;) {
-          const chunks: Message.WithParts[][] = []
+          const chunks: TranscriptRow[][] = []
           const overhead = () => Token.countScripts(JSON.stringify([
             compactionPrompt(segmentPrompt(input.promptText, chunks.length, segments)),
           ]))
@@ -544,7 +576,7 @@ export namespace SessionCompaction {
           for (const [index, row] of rows.entries()) {
             const next = { dense: counts.dense + row.dense, latin: counts.latin + row.latin }
             if (index > start && system + Token.estimateCounts(next) > input.maxTokens) {
-              chunks.push(messages.slice(start, index))
+              chunks.push(entries.slice(start, index))
               start = index
               const base = overhead()
               counts = { dense: base.dense + row.dense, latin: base.latin + row.latin }
@@ -552,14 +584,14 @@ export namespace SessionCompaction {
           }
           // The checkpoint carries more context than a segment prompt. Move
           // overflow into the fold before assigning any segment ordinals.
-          if (input.checkpointPrompt && start < messages.length - 1) {
-            const tail = [...compact.slice(start), compactionPrompt(input.checkpointPrompt)]
+          if (input.checkpointPrompt && start < entries.length - 1) {
+            const tail = [...entries.slice(start).map(row => row.compact), compactionPrompt(input.checkpointPrompt)]
             if (RequestBudget.estimate({ messages: tail, system: input.system }).totalTokensEst > input.maxTokens) {
-              chunks.push(messages.slice(start, -1))
-              start = messages.length - 1
+              chunks.push(entries.slice(start, -1))
+              start = entries.length - 1
             }
           }
-          chunks.push(messages.slice(start))
+          chunks.push(entries.slice(start))
           // The last chunk goes to the final checkpoint. Only a new segment
           // label or an extra digit in its total can change the partition.
           const total = chunks.length - 1
@@ -567,35 +599,7 @@ export namespace SessionCompaction {
           segments = total
         }
       },
-
-      render(input: {
-        system: string[]
-        promptText: string
-        maxTokens: number
-        priorDigest?: FoldedDigest
-        expandFields?: boolean
-      }): { messages: ModelMessage[]; totalTokens: number; fits: boolean } {
-        const opening = input.priorDigest ? [priorDigestMessage(input.priorDigest)] : []
-        const prompt = compactionPrompt(input.promptText)
-        const measure = (rows: ModelMessage[]) => {
-          const messages = [...opening, ...rows, prompt]
-          const { totalTokensEst: totalTokens } = RequestBudget.estimate({ messages, system: input.system })
-          return { messages, totalTokens, fits: totalTokens <= input.maxTokens }
-        }
-        const base = measure(compact)
-        if (!base.fits || input.expandFields === false || !fields.length) return base
-
-        const overhead = RequestBudget.estimateSystemPayload(input.system).tokensEst
-        const expanded = new Set<TranscriptField>()
-        let counts = Token.countScripts(JSON.stringify(base.messages))
-        for (const candidate of fields.toSorted((a, b) => a.priority - b.priority || a.weight - b.weight)) {
-          const next = { dense: counts.dense + candidate.delta.dense, latin: counts.latin + candidate.delta.latin }
-          if (Token.estimateCounts(next) + overhead > input.maxTokens) continue
-          expanded.add(candidate)
-          counts = next
-        }
-        return expanded.size ? measure(body(expanded)) : base
-      },
+      render: (input: Parameters<typeof renderTranscript>[1]) => renderTranscript(entries, input),
     }
   }
 
@@ -721,8 +725,7 @@ export namespace SessionCompaction {
    */
   async function foldCompactionChunksBounded(input: {
     assistantMessageID: string
-    chunks: readonly Message.WithParts[][]
-    prunedToolText: ReadonlyMap<string, string>
+    chunks: readonly TranscriptRow[][]
     system: string[]
     chunkFoldPrompt: string
     maxTokens: number
@@ -753,7 +756,7 @@ export namespace SessionCompaction {
       while (nextIndex < input.chunks.length) {
         signal.throwIfAborted()
         const idx = nextIndex++
-        const rendered = createCompactionTranscript(input.chunks[idx]!, input.prunedToolText).render({
+        const rendered = renderTranscript(input.chunks[idx]!, {
           system: input.system,
           promptText: segmentPrompt(input.chunkFoldPrompt, idx, input.chunks.length),
           maxTokens: input.maxTokens,
@@ -1549,7 +1552,6 @@ export namespace SessionCompaction {
           runningDigest = await foldCompactionChunksBounded({
             assistantMessageID: msg.id,
             chunks: chunks.slice(0, -1),
-            prunedToolText,
             system: systemPrompt,
             chunkFoldPrompt,
             maxTokens: inputBudget,
@@ -1572,8 +1574,7 @@ export namespace SessionCompaction {
           return { status: "failed", error: processFailureError(error) } satisfies ProcessFailure
         }
 
-        const finalChunk = chunks[chunks.length - 1] ?? selected.head
-        const finalRendered = createCompactionTranscript(finalChunk, prunedToolText).render({
+        const finalRendered = renderTranscript(chunks.at(-1)!, {
           system: systemPrompt,
           promptText: staticPromptText,
           maxTokens: inputBudget,
@@ -1704,6 +1705,7 @@ export namespace SessionCompaction {
     selectCompactionInput,
     runtimeContext,
     createCompactionTranscript,
+    renderTranscript,
     repeatedCompactionInput,
     extractDeterministicExecutionLedger,
     clampMessagesToTokenBudget,

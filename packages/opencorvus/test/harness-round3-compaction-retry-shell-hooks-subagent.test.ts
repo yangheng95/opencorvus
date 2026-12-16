@@ -51,7 +51,7 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
     const received = chunks.flatMap((rows, index) => {
       const last = index === chunks.length - 1
       const prompt = last ? end : `${promptText}\n(Chronological segment ${index + 1} of ${chunks.length - 1})`
-      const rendered = createCompactionTranscript(rows).render({ system, maxTokens, promptText: prompt })
+      const rendered = SessionCompaction.TestHooks.renderTranscript(rows, { system, maxTokens, promptText: prompt })
       const messages = clampMessagesToTokenBudget(rendered.messages, system, maxTokens)
       expect(RequestBudget.estimate({ messages, system }).totalTokensEst).toBeLessThanOrEqual(maxTokens)
       const closing = JSON.stringify(messages.at(-1))

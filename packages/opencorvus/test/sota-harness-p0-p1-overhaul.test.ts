@@ -198,7 +198,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
         const u1ID = Identifier.ascending("message")
         const a1ID = Identifier.ascending("message")
         const now = Date.now()
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.User.parse({
             id: u1ID,
             sessionID: session.id,
@@ -210,7 +210,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
           }),
           parts: [{ id: Identifier.ascending("part"), sessionID: session.id, messageID: u1ID, type: "text", text: "Refactor core module" }],
         })
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: Message.Assistant.parse({
             id: a1ID,
             sessionID: session.id,
@@ -332,9 +332,9 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
           maxTokens: 500,
         })
         expect(chunks.length - 1).toBeGreaterThanOrEqual(10)
-        expect(chunks.flat().map((m) => m.info.id)).toEqual(syntheticMsgs.map((m) => m.info.id))
+        expect(chunks.flat().map((m) => m.id)).toEqual(syntheticMsgs.map((m) => m.info.id))
         for (const [index, chunk] of chunks.slice(0, -1).entries()) {
-          const projected = SessionCompaction.TestHooks.createCompactionTranscript(chunk).render({
+          const projected = SessionCompaction.TestHooks.renderTranscript(chunk, {
             system: ["SYS"], promptText: `Fold chunk\n(Chronological segment ${index + 1} of ${chunks.length - 1})`,
             maxTokens: 500,
           })

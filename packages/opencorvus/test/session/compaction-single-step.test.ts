@@ -17,6 +17,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
+import { CompactionCoverage } from "@/session/compaction-coverage"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { SessionControl } from "@/session/control"
 import { SessionLoop } from "@/session/loop"
@@ -38,7 +39,7 @@ async function registerAuditPolicy() {
   let revision = 0
   await (await Plugin.extensionHost()).register({
     id: "test:compaction-audit",
-    kind: "plugin",
+    kind: "js-plugin",
     register(ctx) {
       ctx.registerHook("experimental.chat.system.transform", (_event, _input, output) => {
         const { system } = output as { system: string[] }
@@ -225,7 +226,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     })
     expect(chunks.map(chunk => chunk.length)).toEqual([1, 1])
     const indexes = chunks.map(chunk => {
-      const body = render(chunk).messages[0]!.content
+      const body = SessionCompaction.TestHooks.renderTranscript(chunk, options).messages[0]!.content
       return JSON.stringify(body).match(/\[Attached file index [^\]]+\]/g)
     })
     expect(indexes).toEqual([
@@ -322,7 +323,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           await persistAssistant(session.id, anchor.info.id, project.path, firstReply)
           const correctionText = "User correction: switch target to eu-west and keep permissions strictly read-only."
           const correction = await persistUser(session.id, correctionText)
-          const uploads = []
+          const uploads: Message.Part[] = []
           const urls: string[] = []
           for (const background of ["#248aca", "#a21076"]) {
             const bytes = await sharp({ create: { width: 12, height: 8, channels: 3, background } }).png().toBuffer()
@@ -376,7 +377,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(summary).toMatchObject({ stream: true, model: target.modelID })
           const uploadIndexes = urls.map((url, index) =>
             `[Attached file index ${index + 1}: receipt.png — image/png — read/write: attachment:${uploads[index]!.id}/file/0 — link: ${url}]`)
-          expect(JSON.stringify(summary.messages).match(/\[Attached file index [^\]]+\]/g)).toEqual(uploadIndexes)
+          expect(JSON.stringify(summary.messages).match(/\[Attached file index [^\]]+\]/g)?.slice()).toEqual(uploadIndexes)
           const revision = mode === "switch" || mode === "permission" ? 2 : 1
           expect({
             revisions: summary.messages[0].content.match(/Audit policy revision \d+\./g),
@@ -431,7 +432,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const [replayed] = await Message.toModelMessages([projected[1]!], model)
           expect(replayed?.content).toEqual([
             { type: "text", text: correctionText },
-            ...uploadIndexes.map(text => ({ type: "text", text })),
+            ...uploadIndexes.map(text => ({ type: "text" as const, text })),
           ])
         },
       })
@@ -474,13 +475,13 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           .render({ system, promptText, maxTokens: 0, expandFields: false }).totalTokens
         const maxTokens = size(history.slice(0, 4))
         expect(size(history.slice(0, 5))).toBeGreaterThan(maxTokens)
-        const prunedToolText = new Map<string, string>()
-        const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history, prunedToolText)
+        using coverage = spyOn(CompactionCoverage, "coveredDiagnostics")
+        const transcript = SessionCompaction.TestHooks.createCompactionTranscript(history)
         const chunks = transcript.partition({ system, promptText: chunkFoldPrompt, maxTokens })
         const agent = await HelperAgentRegistry.get("compaction", { config: await Config.get() })
         await SessionCompaction.TestHooks.foldCompactionChunksBounded({
           assistantMessageID: Identifier.ascending("message"),
-          chunks: chunks.slice(0, -1), prunedToolText, system, chunkFoldPrompt,
+          chunks: chunks.slice(0, -1), system, chunkFoldPrompt,
           maxTokens, user: history[0]!.info as Message.User,
           agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent), abort: AbortSignal.timeout(30_000),
           sessionID: session.id, model: await Provider.getModel(target.providerID, target.modelID),
@@ -497,9 +498,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         expect({ sizes: chunks.map(chunk => chunk.length), received: received.sort() }).toEqual({
           sizes: [4, 4, 4, 4], received: ["00 01 02 03", "04 05 06 07", "08 09 10 11"],
         })
-        expect(chunks.flat().map(row => row.info.id)).toEqual(history.map(row => row.info.id))
+        expect(chunks.flat().map(row => row.id)).toEqual(history.map(row => row.info.id))
+        expect(coverage.mock.calls.map(([rows]) => rows.length)).toEqual([16])
         const singletons = transcript.partition({ system, promptText: chunkFoldPrompt, maxTokens: 1 })
-        expect(singletons.map(group => group.map(row => row.info.id))).toEqual(history.map(row => [row.info.id]))
+        expect(singletons.map(group => group.map(row => row.id))).toEqual(history.map(row => [row.info.id]))
       } })
     } finally {
       await provider.server.stop(true)
@@ -567,16 +569,18 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
       await configurePermissionProject(project.path, target, `http://127.0.0.1:${server.port}/v1`)
       await Instance.provide({ directory: project.path, fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "Concurrent summary" })
-        const chunks: Message.WithParts[][] = []
+        const history: Message.WithParts[] = []
         for (let i = 1; i <= 4; i++) {
           const user = await persistUser(session.id, "Payload " + i)
-          chunks.push([await MessageStore.get({ sessionID: session.id, messageID: user.info.id })])
+          history.push(await MessageStore.get({ sessionID: session.id, messageID: user.info.id }))
         }
+        const chunks = SessionCompaction.TestHooks.createCompactionTranscript(history)
+          .partition({ system: [], promptText: "Summarize segment", maxTokens: 1 })
         const agent = await HelperAgentRegistry.get("compaction", { config: await Config.get() })
         const pending = SessionCompaction.TestHooks.foldCompactionChunksBounded({
           assistantMessageID: Identifier.ascending("message"),
-          chunks, prunedToolText: new Map(), system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
-          maxTokens, user: chunks[0]![0]!.info as Message.User,
+          chunks, system: ["Summarize evidence."], chunkFoldPrompt: "Summarize segment",
+          maxTokens, user: history[0]!.info as Message.User,
           agentID: agent.name, agent: sessionRuntimeFromNativeAgent(agent),
           abort: mode === "cancelled" ? owner.signal : AbortSignal.timeout(30_000),
           sessionID: session.id, model: await Provider.getModel(target.providerID, target.modelID),
@@ -609,7 +613,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const messages = mergeInputs[0]!
           expect(messages.map(m => m.role)).toEqual(["system", "user"])
           const payload = messages[1]!.content
-          expect(payload.match(/\[Segment \d\/4\]/g)).toEqual([1, 2, 3, 4].map(i => `[Segment ${i}/4]`))
+          expect(payload.match(/\[Segment \d\/4\]/g)?.slice()).toEqual([1, 2, 3, 4].map(i => `[Segment ${i}/4]`))
           const budget = RequestBudget.estimate({
             system: [messages[0]!.content],
             messages: [{ role: "user", content: [{ type: "text", text: payload }] }],
@@ -758,9 +762,9 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(prior).toEndWith("\n</prior-compaction-chunk-summary>")
           const ordinal = requests.slice(0, -1).map((_, i) => i + 1)
           expect({
-            labels: prior.match(/\[Segment \d+\/\d+\]/g),
-            starts: prior.match(/Folded chunk digest #\d+/g),
-            ends: prior.match(/End \d+/g),
+            labels: prior.match(/\[Segment \d+\/\d+\]/g)?.slice(),
+            starts: prior.match(/Folded chunk digest #\d+/g)?.slice(),
+            ends: prior.match(/End \d+/g)?.slice(),
           }).toEqual({
             labels: ordinal.map(i => `[Segment ${i}/${ordinal.length}]`),
             starts: ordinal.map(i => `Folded chunk digest #${i}`),
