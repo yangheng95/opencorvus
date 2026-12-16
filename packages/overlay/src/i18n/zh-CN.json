@@ -4152,6 +4152,12 @@
   "floating_hud.ctx.cat.skill": "Skill",
   "floating_hud.ctx.cat.tool": "Tool",
   "floating_hud.ctx.cat.subagent": "子 Agent",
+  "floating_hud.ctx.cat.free": "空闲",
+  "floating_hud.ctx.cat.used": "已用",
+  "floating_hud.ctx.meta.free_to_compact": "距压缩 ~{{tokens}}",
+  "floating_hud.ctx.segment_tooltip_window": "{{label}}：{{tokens}}（占总窗口 {{windowPct}} · 占已用 {{sharePct}}）",
+  "floating_hud.ctx.segment_tooltip_free": "{{label}}：{{tokens}}（占总窗口 {{windowPct}}）",
+  "floating_hud.ctx.segment_tooltip_used": "{{label}}：{{tokens}}（{{sharePct}}）",
   "floating_hud.ctx.meta.user_msgs": {
     "one": "{{count}} 条",
     "other": "{{count}} 条"

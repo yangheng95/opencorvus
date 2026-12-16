@@ -41,6 +41,8 @@ import {
   formatExactTokens,
   latestPromptForSessionCards,
   resolveConversationContextSessionTarget,
+  type ContextBarSegmentKey,
+  type ContextCompositionBarSegment,
   type DisambiguatedSubagentContextRow,
   type TelemetryScope,
 } from "../utils/floating-status-telemetry"
@@ -90,12 +92,13 @@ function formatApproxTokens(tokens: number): string {
 
 function formatSharePercent(pct: number, tokens: number): string {
   if (tokens <= 0) return "0%"
+  if (pct > 0 && pct < 0.1) return "<0.1%"
   if (pct > 0 && pct < 1) return `${pct.toFixed(1)}%`
   const rounded = Math.round(pct * 10) / 10
   return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`
 }
 
-function contextCategoryLabelKey(key: ContextCategoryKey): string {
+function contextBarSegmentLabelKey(key: ContextBarSegmentKey): string {
   switch (key) {
     case "system":
       return "floating_hud.ctx.cat.system"
@@ -111,7 +114,36 @@ function contextCategoryLabelKey(key: ContextCategoryKey): string {
       return "floating_hud.ctx.cat.tool"
     case "subagent":
       return "floating_hud.ctx.cat.subagent"
+    case "free":
+      return "floating_hud.ctx.cat.free"
+    case "used":
+      return "floating_hud.ctx.cat.used"
   }
+}
+
+function formatContextBarSegmentTitle(segment: ContextCompositionBarSegment, hasLimit: boolean): string {
+  const label = t(contextBarSegmentLabelKey(segment.key))
+  const tokens = formatApproxTokens(segment.tokens)
+  if (segment.key === "free") {
+    return t("floating_hud.ctx.segment_tooltip_free", {
+      label,
+      tokens,
+      windowPct: formatSharePercent(segment.windowPct, segment.tokens),
+    })
+  }
+  if (hasLimit) {
+    return t("floating_hud.ctx.segment_tooltip_window", {
+      label,
+      tokens,
+      windowPct: formatSharePercent(segment.windowPct, segment.tokens),
+      sharePct: formatSharePercent(segment.sharePct, segment.tokens),
+    })
+  }
+  return t("floating_hud.ctx.segment_tooltip_used", {
+    label,
+    tokens,
+    sharePct: formatSharePercent(segment.sharePct, segment.tokens),
+  })
 }
 
 function subagentStatusLabel(status: SubagentContextStatus): string {
@@ -1115,7 +1147,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                       class="oc-ctx-dialog__segment"
                       data-category={segment.key}
                       style={{ width: `${segment.widthPct}%` }}
-                      title={`${t(contextCategoryLabelKey(segment.key))}: ${formatApproxTokens(segment.tokens)} (${formatSharePercent(segment.sharePct, segment.tokens)})`}
+                      title={formatContextBarSegmentTitle(segment, snapshot().context.limitTokens !== null)}
                     />
                   )}
                 </For>
@@ -1131,18 +1163,31 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     const empty = () =>
                       cat.tokens <= 0 &&
                       !(cat.key === "subagent" && (comp()?.subagentDetail.totalSubagents ?? 0) > 0)
+                    const rowTitle = () =>
+                      cat.tokens > 0
+                        ? formatContextBarSegmentTitle(
+                            {
+                              key: cat.key,
+                              tokens: cat.tokens,
+                              sharePct: cat.sharePct,
+                              windowPct: cat.windowPct,
+                              widthPct: cat.windowPct,
+                            },
+                            snapshot().context.limitTokens !== null,
+                          )
+                        : undefined
 
                     const rowInner = () => (
                       <>
                         <span class="oc-ctx-cat__lead">
                           <span class="oc-ctx-dialog__swatch" data-category={cat.key} aria-hidden="true" />
-                          <span class="oc-ctx-cat__name">{t(contextCategoryLabelKey(cat.key))}</span>
+                          <span class="oc-ctx-cat__name">{t(contextBarSegmentLabelKey(cat.key))}</span>
                           <Show when={meta()}>
                             {(metaText) => <span class="oc-ctx-cat__meta">{metaText()}</span>}
                           </Show>
                         </span>
                         <span class="oc-ctx-cat__stats">
-                          <span class="oc-ctx-cat__pct">{formatSharePercent(cat.sharePct, cat.tokens)}</span>
+                          <span class="oc-ctx-cat__pct">{formatSharePercent(cat.windowPct, cat.tokens)}</span>
                           <span class="oc-ctx-cat__tokens">{formatApproxTokens(cat.tokens)}</span>
                           <span class="oc-ctx-cat__chevron" data-visible={String(expandable())} aria-hidden="true">
                             <Show when={expandable()}>
@@ -1163,7 +1208,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                         <Show
                           when={expandable()}
                           fallback={
-                            <div class="oc-ctx-cat__row" data-ui={`floating-status-hud-cat-${cat.key}`}>
+                            <div
+                              class="oc-ctx-cat__row"
+                              data-ui={`floating-status-hud-cat-${cat.key}`}
+                              title={rowTitle()}
+                            >
                               {rowInner()}
                             </div>
                           }
@@ -1173,6 +1222,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                             class="oc-ctx-cat__row oc-ctx-cat__trigger"
                             data-ui={`floating-status-hud-cat-${cat.key}`}
                             aria-expanded={open()}
+                            title={rowTitle()}
                             onClick={() => toggleCategory(cat.key)}
                           >
                             {rowInner()}
@@ -1185,6 +1235,49 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     )
                   }}
                 </For>
+                <Show when={snapshot().context.freeTokens !== null}>
+                  {(_) => {
+                    const freeTokens = () => snapshot().context.freeTokens ?? 0
+                    const freePct = () => snapshot().context.freeWindowPct ?? 0
+                    const compactHeadroom = () => {
+                      const ctx = snapshot().context
+                      if (
+                        ctx.usableRemainingTokens !== null &&
+                        ctx.usableLimitTokens !== null &&
+                        ctx.limitTokens !== null &&
+                        ctx.usableLimitTokens < ctx.limitTokens &&
+                        freeTokens() > 0
+                      ) {
+                        return t("floating_hud.ctx.meta.free_to_compact", {
+                          tokens: formatCompactTokens(ctx.usableRemainingTokens),
+                        })
+                      }
+                      return ""
+                    }
+                    return (
+                      <div
+                        class="oc-ctx-cat oc-ctx-cat--free"
+                        data-category="free"
+                        data-empty={String(freeTokens() <= 0)}
+                      >
+                        <div class="oc-ctx-cat__row" data-ui="floating-status-hud-cat-free">
+                          <span class="oc-ctx-cat__lead">
+                            <span class="oc-ctx-dialog__swatch" data-category="free" aria-hidden="true" />
+                            <span class="oc-ctx-cat__name">{t("floating_hud.ctx.cat.free")}</span>
+                            <Show when={compactHeadroom()}>
+                              {(metaText) => <span class="oc-ctx-cat__meta">{metaText()}</span>}
+                            </Show>
+                          </span>
+                          <span class="oc-ctx-cat__stats">
+                            <span class="oc-ctx-cat__pct">{formatSharePercent(freePct(), freeTokens())}</span>
+                            <span class="oc-ctx-cat__tokens">{formatApproxTokens(freeTokens())}</span>
+                            <span class="oc-ctx-cat__chevron" data-visible="false" aria-hidden="true" />
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  }}
+                </Show>
               </div>
             </Popover.Content>
           </Popover.Portal>

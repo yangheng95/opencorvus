@@ -4152,6 +4152,12 @@
   "floating_hud.ctx.cat.skill": "Skill",
   "floating_hud.ctx.cat.tool": "Tool",
   "floating_hud.ctx.cat.subagent": "Subagents",
+  "floating_hud.ctx.cat.free": "Unused",
+  "floating_hud.ctx.cat.used": "Used",
+  "floating_hud.ctx.meta.free_to_compact": "~{{tokens}} to compact",
+  "floating_hud.ctx.segment_tooltip_window": "{{label}}: {{tokens}} ({{windowPct}} of window · {{sharePct}} of used)",
+  "floating_hud.ctx.segment_tooltip_free": "{{label}}: {{tokens}} ({{windowPct}} of window)",
+  "floating_hud.ctx.segment_tooltip_used": "{{label}}: {{tokens}} ({{sharePct}})",
   "floating_hud.ctx.meta.user_msgs": {
     "one": "{{count}} msg",
     "other": "{{count}} msgs"

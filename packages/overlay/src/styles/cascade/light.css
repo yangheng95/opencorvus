@@ -92,4 +92,15 @@
   --task-bar-border-color: var(--border);
   --menu-panel-bg: #ffffff;
   --divider-soft: rgb(0 0 0 / 0.055);
+
+  /* HUD Context Composition palette — chromatic active categories vs neutral grey unused capacity. */
+  --oc-ctx-track: rgb(0 0 0 / 0.03);
+  --oc-ctx-free: #d4d4d8;
+  --oc-ctx-system: #4f46e5;
+  --oc-ctx-user: #16a34a;
+  --oc-ctx-assistant: #e11d48;
+  --oc-ctx-compaction: #0d9488;
+  --oc-ctx-skill: #9333ea;
+  --oc-ctx-tool: #0284c7;
+  --oc-ctx-subagent: #d97706;
 }

@@ -436,20 +436,20 @@ dt.oc-stat-dialog__mono {
   display: flex;
   gap: var(--ui-gap-3xs);
   margin: var(--ui-gap-md) 0 var(--ui-gap-md);
-  height: calc(8px * var(--ui-scale));
+  height: calc(10px * var(--ui-scale));
   padding: var(--oc-border-width);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
-  background: var(--surface-inset);
+  background: var(--oc-ctx-track);
   overflow: hidden;
 }
 
 .oc-ctx-dialog__segment {
   flex: 0 1 auto;
-  min-width: var(--ui-gap-xs);
+  min-width: calc(3px * var(--ui-scale));
   height: 100%;
   border-radius: var(--oc-radius-pill);
-  background: var(--text-muted);
+  background: var(--oc-ctx-free);
 }
 
 .oc-ctx-dialog__swatch {
@@ -457,43 +457,61 @@ dt.oc-stat-dialog__mono {
   width: calc(8px * var(--ui-scale));
   height: calc(8px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: var(--text-muted);
+  background: var(--oc-ctx-free);
   flex: none;
 }
 
 .oc-ctx-dialog__segment[data-category="system"],
 .oc-ctx-dialog__swatch[data-category="system"] {
-  background: var(--text-muted);
+  background: var(--oc-ctx-system);
 }
 
 .oc-ctx-dialog__segment[data-category="user"],
 .oc-ctx-dialog__swatch[data-category="user"] {
-  background: var(--good);
+  background: var(--oc-ctx-user);
 }
 
 .oc-ctx-dialog__segment[data-category="assistant"],
 .oc-ctx-dialog__swatch[data-category="assistant"] {
-  background: var(--text-strong);
+  background: var(--oc-ctx-assistant);
 }
 
 .oc-ctx-dialog__segment[data-category="compaction"],
 .oc-ctx-dialog__swatch[data-category="compaction"] {
-  background: var(--oc-syntax-comment);
+  background: var(--oc-ctx-compaction);
 }
 
 .oc-ctx-dialog__segment[data-category="skill"],
 .oc-ctx-dialog__swatch[data-category="skill"] {
-  background: var(--oc-syntax-function);
+  background: var(--oc-ctx-skill);
 }
 
 .oc-ctx-dialog__segment[data-category="tool"],
-.oc-ctx-dialog__swatch[data-category="tool"] {
-  background: var(--info);
+.oc-ctx-dialog__swatch[data-category="tool"],
+.oc-ctx-dialog__segment[data-category="used"],
+.oc-ctx-dialog__swatch[data-category="used"] {
+  background: var(--oc-ctx-tool);
 }
 
 .oc-ctx-dialog__segment[data-category="subagent"],
 .oc-ctx-dialog__swatch[data-category="subagent"] {
-  background: var(--warn);
+  background: var(--oc-ctx-subagent);
+}
+
+.oc-ctx-dialog__segment[data-category="free"] {
+  flex: 1 1 auto;
+  min-width: var(--ui-gap-3xs);
+  background: var(--oc-ctx-free);
+}
+
+.oc-ctx-dialog__swatch[data-category="free"] {
+  background: var(--oc-ctx-free);
+}
+
+.oc-ctx-cat--free {
+  margin-top: var(--ui-gap-3xs);
+  padding-top: var(--ui-gap-3xs);
+  border-top: var(--oc-border-width) solid var(--divider-soft);
 }
 
 .oc-ctx-dialog__body {

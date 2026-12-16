@@ -220,10 +220,38 @@ test("deriveFloatingTelemetrySnapshot projects authoritative active context comp
   expect(snapshot.context.usedTokens).toBe(50_000)
   expect(snapshot.context.limitTokens).toBe(200_000)
   expect(snapshot.context.usableLimitTokens).toBe(184_000)
+  expect(snapshot.context.freeTokens).toBe(150_000)
+  expect(snapshot.context.freeWindowPct).toBe(75)
+  expect(snapshot.context.usableRemainingTokens).toBe(134_000)
   expect(snapshot.context.occupancyPct).toBe(25)
-  expect(snapshot.context.barSegments).toHaveLength(6)
+
+  // Proportional to the 200K context limit: 6 active categories (25% combined) + 1 trailing `free` segment (75%) = 100%.
+  expect(snapshot.context.barSegments.map((seg) => seg.key)).toEqual([
+    "system",
+    "user",
+    "assistant",
+    "skill",
+    "tool",
+    "subagent",
+    "free",
+  ])
+  const freeSegment = snapshot.context.barSegments.at(-1)!
+  expect(freeSegment.key).toBe("free")
+  expect(freeSegment.tokens).toBe(150_000)
+  expect(freeSegment.widthPct).toBe(75)
+
+  const usedWidthSum = snapshot.context.barSegments
+    .filter((seg) => seg.key !== "free")
+    .reduce((sum, seg) => sum + seg.widthPct, 0)
+  expect(Math.round(usedWidthSum)).toBe(25)
+
   const barWidthSum = snapshot.context.barSegments.reduce((sum, seg) => sum + seg.widthPct, 0)
   expect(Math.round(barWidthSum)).toBe(100)
+
+  // Category `windowPct` scales against the 200K total context window (e.g., 22K tool / 200K = 11%).
+  const toolCategory = snapshot.context.categories.find((cat) => cat.key === "tool")
+  expect(toolCategory?.sharePct).toBe(44)
+  expect(toolCategory?.windowPct).toBe(11)
 
   // Same-role `build` sessions receive distinct suffixes; distinct-title delegated subagents show title + roleBadge.
   expect(snapshot.context.subagents[0]!.displayLabel).not.toBe(snapshot.context.subagents[1]!.displayLabel)

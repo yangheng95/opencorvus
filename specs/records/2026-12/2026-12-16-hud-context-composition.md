@@ -9,6 +9,7 @@
 
 - **用户原始要求**：
   - “帮我在hud做一个显示context组成的组件，包括用户，系统，skill，tool，子agent（按照不同子agent统计）等等，先调查现状再思考所有涉及的方面，防止有遗漏和bug”
+  - 后续视觉比例与配色演进要求：“按照上下文长度限制真实按比例绘制，也就是把空闲的上下文长度也画出来，然后调整配色，没使用的上下文用灰色”
 - **验收指标**：
   1. HUD 上下文环形仪表（`ContextMeter`）及其弹出面板完整呈现当前活跃上下文窗口（Active Context Window）的精确组成，覆盖 **系统（`system`）**、**用户（`user`）**、**助手与推理（`assistant`）**、**压缩摘要（`compaction`，存在压缩时展示）**、**Skill（`skill`，含挂载目录/Schema 与按具体已加载 Skill 统计）**、**Tool（`tool`，含工具定义 Schema 与按具体工具调用/输出统计）**、**子 Agent（`subagent`，按不同子 Agent 逐个统计主窗口注入量与各自独立上下文/步数/总 Token）**。
   2. 严格满足**互斥完备分桶不变量（Partition Invariant）**：活跃上下文各分类 Token 之和严格等于总活跃上下文 Token（使用最大余数法 Hamilton Apportionment 消除四舍五入漂移），零重复计费、零黑洞遗漏。
@@ -107,15 +108,19 @@
 
 1. **零新增顶层噪音**：保持 `.oc-composer-dock` / `.oc-global-dock` 现有的四控件单行布局（`持续目标` · `轮步活跃` · `Token/KV 命中` · `上下文环 ContextMeter`）。
 2. **升级 `ContextMeter` 浮窗（`.oc-ctx-dialog`）为完整「上下文组成」诊断面板**：
-   - **顶栏**：左侧标题 `上下文组成`（`Context composition`）+ 占用百分比徽标（如 `21%`，超阈值语义着色），右侧精确紧凑读数 `~63.5K / 400K`（悬浮 `title` 展示千分位精确整数与压缩触发水位）。
-   - **多色相分段组成条（100% 活跃上下文比例尺）**：将当前活跃上下文按 `系统`、`Skill`、`Tool`、`用户`、`助手`、`压缩摘要`、`子 Agent` 的实际占比绘制高辨识度圆角分段条（即使总窗口占用仅 3%，各组成部分的相对比例也清晰可读；空态渲染柔和占位槽）。
-   - **一级组成清单（常驻 6 核心项 + 按需 `压缩摘要`）**：
-     - 每行左起：语义色块（`8×8px`）+ 分类名 + 紧凑计数摘要（如 `14 可用 · 2 已加载`、`22 定义 · 15 调用`、`3 个子代理`）；右侧等宽对齐占比 `%` 与 `~Token` 数。
+   - **顶栏**：左侧标题 `上下文组成`（`Context composition`）+ 占用百分比徽标（如 `33%`，超阈值语义着色），右侧精确紧凑读数 `~65.1K / 200K`（悬浮 `title` 展示千分位精确整数与压缩触发水位）。
+   - **按上下文总上限真实比例绘制的分段条（含灰色空闲段）**：
+     - 当模型上下文上限 `limitTokens` 已知时，整条进度槽严格对应 `denominator = Math.max(limitTokens, usedTokens)`（100% 总容量比例尺）：各已用分类（`系统`、`用户`、`助手`、`压缩摘要`、`Skill`、`Tool`、`子 Agent`）按各自占总上限的真实比例从左向右依次绘制，剩余未使用的上下文容量（`freeTokens = Math.max(0, limitTokens - usedTokens)`）以**中性灰色段（`free`）**绘制在右侧末端，直观反映已用占比与剩余空间；仅当自定义模型未知总上限时回退为活跃已用比例尺。
+     - 条形段从左至右的顺序与下方列表从上至下的顺序完全一致，消除视觉对照跳转。
+   - **专属对称色板（已用全彩色相 × 未使用纯中性灰）**：
+     - 在 `dark.css` 与 `light.css` 对称声明上下文组成语义令牌：`--oc-ctx-system`（靛蓝 Indigo）、`--oc-ctx-user`（翠绿 Emerald）、`--oc-ctx-assistant`（珊瑚粉 Rose）、`--oc-ctx-compaction`（青碧 Teal）、`--oc-ctx-skill`（兰紫 Purple）、`--oc-ctx-tool`（天蓝 Sky）、`--oc-ctx-subagent`（琥珀金 Amber），以及专用于未使用容量的纯中性灰 `--oc-ctx-free` 与槽底 `--oc-ctx-track`，彻底避免已用分类（如 `系统` 或 `助手`）与灰色空闲空间产生色彩混淆。
+   - **一级组成清单（常驻 6 核心项 + 按需 `压缩摘要` + 灰色 `空闲` 容量行）**：
+     - 每行左起：语义色块（`8×8px`）+ 分类名 + 紧凑计数摘要（如 `已加载 2/8`、`6 定义 · 3 调用`、`3 个`、`距压缩 ~118.9K`）；右侧等宽对齐**占总窗口百分比 `%`**（与上方真实比例条及顶栏总占用率同分母对齐）与 `~Token` 数，悬浮可同时查看占总窗口与占已用上下文的双重比例。
      - 支持点击展开钻取明细（`系统`、`Skill`、`Tool`、`助手`、`子 Agent`）：
        - **`Skill` 展开**：展示 `目录与定义` 开销 + 每个已加载 Skill 的名称、调用次数与占用 Token；
        - **`Tool` 展开**：展示 `工具定义 Schema (N)` 开销 + 各具体工具（如 `read`、`bash`、`search_code`）的调用次数与活跃窗口占用 Token；
        - **`子 Agent` 区域（当存在子 Agent 时默认展开，支持折叠）**：逐行展示每个不同子 Agent 的实时状态点、角色/任务标识、**`注入 ~X.XK`**（占父窗口体积）与 **`独立窗 ~Y.YK · N 步`**（子代理自身上下文峰值与步数，悬浮可看累计总 Token 与缓存命中率）。
-   - **滚动与尺寸安全**：面板宽度 `min(calc(380px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)))`，最大高度自适应视口安全区并启用内部平滑滚动，绝不遮挡输入框或溢出顶栏。
+   - **滚动与尺寸安全**：面板宽度 `min(calc(396px * var(--ui-scale)), calc(100vw - var(--ui-gap-3xl)))`，最大高度自适应视口安全区并启用内部平滑滚动，绝不遮挡输入框或溢出顶栏。
 
 ---
 
@@ -133,6 +138,7 @@
    - `packages/overlay/src/services/session-context.ts`
    - `packages/overlay/src/utils/floating-status-telemetry.ts`
    - `packages/overlay/src/components/FloatingStatusHud.tsx`
+   - `packages/overlay/src/styles/cascade/dark.css`、`packages/overlay/src/styles/cascade/light.css`
    - `packages/overlay/src/styles/surfaces/floating-status-hud.css`
    - `packages/overlay/src/i18n/zh-CN.json`、`packages/overlay/src/i18n/en-US.json`
 4. **测试与检查**：

@@ -16,6 +16,7 @@ import { latestPromptUsage, promptTokenCount, type PromptUsage, type UsageAggreg
 
 export type TelemetryScope = "session" | "global"
 export type ContextPressureTone = "normal" | "warn" | "bad"
+export type ContextBarSegmentKey = ContextCategoryKey | "used" | "free"
 
 export interface TokenBucketSnapshot {
   totalTokens: number
@@ -27,10 +28,19 @@ export interface TokenBucketSnapshot {
 }
 
 export interface ContextCompositionBarSegment {
-  key: ContextCategoryKey
+  key: ContextBarSegmentKey
   tokens: number
+  /** Percentage of active used context tokens (0–100); 0 for `free`. */
   sharePct: number
+  /** Percentage of total model context window when limit is known (0–100), else share of used tokens. */
+  windowPct: number
+  /** Proportional width percentage along the full bar track (0–100). */
   widthPct: number
+}
+
+export interface ContextCategoryRowMetrics extends ContextCategoryBreakdown {
+  /** Percentage of total model context window when limit is known (0–100), else `sharePct`. */
+  windowPct: number
 }
 
 export interface DisambiguatedSubagentContextRow extends SubagentContextBreakdown {
@@ -57,11 +67,17 @@ export interface ContextWindowMetrics {
   usedTokens: number
   limitTokens: number | null
   usableLimitTokens: number | null
+  /** Remaining unused tokens (`Math.max(0, limitTokens - usedTokens)`) when `limitTokens` is known, or `null`. */
+  freeTokens: number | null
+  /** Remaining unused percentage of the full window (`0–100`) when `limitTokens` is known, or `null`. */
+  freeWindowPct: number | null
+  /** Remaining tokens before auto-compaction budget (`Math.max(0, usableLimitTokens - usedTokens)`) when known, or `null`. */
+  usableRemainingTokens: number | null
   /** Whole-number occupancy percentage (0–100) when model context limit is known, or null. */
   occupancyPct: number | null
   tone: ContextPressureTone
   barSegments: ContextCompositionBarSegment[]
-  categories: ContextCategoryBreakdown[]
+  categories: ContextCategoryRowMetrics[]
   subagents: DisambiguatedSubagentContextRow[]
   hasComposition: boolean
 }
@@ -125,17 +141,7 @@ export interface FloatingTelemetrySnapshot {
 export const CONTEXT_WARN_THRESHOLD_PCT = 75
 export const CONTEXT_CRITICAL_THRESHOLD_PCT = 90
 
-const BAR_CATEGORY_ORDER: readonly ContextCategoryKey[] = [
-  "system",
-  "skill",
-  "tool",
-  "compaction",
-  "user",
-  "assistant",
-  "subagent",
-]
-
-const CANONICAL_ROW_ORDER: readonly ContextCategoryKey[] = [
+const CANONICAL_CATEGORY_ORDER: readonly ContextCategoryKey[] = [
   "system",
   "user",
   "assistant",
@@ -393,36 +399,72 @@ export function computeContextWindowMetrics(input: {
     byCategory.set(cat.key, cat)
   }
 
-  const categories: ContextCategoryBreakdown[] = []
-  for (const key of CANONICAL_ROW_ORDER) {
-    const existing = byCategory.get(key)
-    if (existing) {
-      categories.push(existing)
-    } else if (key !== "compaction") {
-      categories.push({ key, tokens: 0, chars: 0, sharePct: 0, itemCount: 0 })
-    }
-  }
-
-  const positiveSum = BAR_CATEGORY_ORDER.reduce(
+  const positiveSum = CANONICAL_CATEGORY_ORDER.reduce(
     (sum, key) => sum + finiteNonNegative(byCategory.get(key)?.tokens),
     0,
   )
-  const barSegments: ContextCompositionBarSegment[] =
-    positiveSum > 0
-      ? BAR_CATEGORY_ORDER.flatMap((key) => {
-          const cat = byCategory.get(key)
-          const tokens = finiteNonNegative(cat?.tokens)
-          if (tokens <= 0) return []
-          return [
-            {
-              key,
-              tokens,
-              sharePct: cat?.sharePct ?? Math.round((tokens / positiveSum) * 1000) / 10,
-              widthPct: (tokens / positiveSum) * 100,
-            },
-          ]
-        })
-      : []
+  const effectiveUsedTokens = positiveSum > 0 ? positiveSum : usedTokens
+  const windowDenominator =
+    limitTokens !== null
+      ? Math.max(limitTokens, effectiveUsedTokens)
+      : effectiveUsedTokens
+  const freeTokens = limitTokens !== null ? Math.max(0, limitTokens - effectiveUsedTokens) : null
+  const freeWindowPct =
+    freeTokens !== null && windowDenominator > 0 ? (freeTokens / windowDenominator) * 100 : null
+  const usableRemainingTokens =
+    usableLimitTokens !== null ? Math.max(0, usableLimitTokens - effectiveUsedTokens) : null
+
+  const categories: ContextCategoryRowMetrics[] = []
+  for (const key of CANONICAL_CATEGORY_ORDER) {
+    const existing = byCategory.get(key)
+    if (existing) {
+      const tokens = finiteNonNegative(existing.tokens)
+      const windowPct =
+        windowDenominator > 0
+          ? (tokens / windowDenominator) * 100
+          : existing.sharePct
+      categories.push({ ...existing, windowPct })
+    } else if (key !== "compaction") {
+      categories.push({ key, tokens: 0, chars: 0, sharePct: 0, windowPct: 0, itemCount: 0 })
+    }
+  }
+
+  const barSegments: ContextCompositionBarSegment[] = []
+  if (positiveSum > 0 && windowDenominator > 0) {
+    for (const key of CANONICAL_CATEGORY_ORDER) {
+      const cat = byCategory.get(key)
+      const tokens = finiteNonNegative(cat?.tokens)
+      if (tokens <= 0) continue
+      const sharePct = cat?.sharePct ?? Math.round((tokens / positiveSum) * 1000) / 10
+      const windowPct = (tokens / windowDenominator) * 100
+      barSegments.push({
+        key,
+        tokens,
+        sharePct,
+        windowPct,
+        widthPct: windowPct,
+      })
+    }
+  } else if (usedTokens > 0 && windowDenominator > 0) {
+    const windowPct = (usedTokens / windowDenominator) * 100
+    barSegments.push({
+      key: "used",
+      tokens: usedTokens,
+      sharePct: 100,
+      windowPct,
+      widthPct: windowPct,
+    })
+  }
+  if (freeTokens !== null && freeTokens > 0 && windowDenominator > 0) {
+    const windowPct = (freeTokens / windowDenominator) * 100
+    barSegments.push({
+      key: "free",
+      tokens: freeTokens,
+      sharePct: 0,
+      windowPct,
+      widthPct: windowPct,
+    })
+  }
 
   const subagents = comp ? disambiguateSubagentCompositionRows(comp.subagentDetail.subagents) : []
 
@@ -430,6 +472,9 @@ export function computeContextWindowMetrics(input: {
     usedTokens,
     limitTokens,
     usableLimitTokens,
+    freeTokens,
+    freeWindowPct,
+    usableRemainingTokens,
     occupancyPct,
     tone,
     barSegments,
