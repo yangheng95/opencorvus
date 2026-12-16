@@ -22,14 +22,14 @@ describe("session conversation history", () => {
       fn: async () => {
         const root = await Session.create({ kind: "assistant", title: "Parent conversation" })
         const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Delegated conversation" })
-        const ids: string[] = []
-        for (const text of ["First child input", "Second child input"]) {
+        const inputs: Array<{ id: string; agent: string }> = []
+        for (const [agent, text] of [["coding", "First child input"], ["work", "Second child input"]]) {
           const info = await Session.updateMessage({
             id: Identifier.ascending("message"),
             sessionID: child.id,
             role: "user",
             author: "user",
-            agent: "work",
+            agent,
             time: { created: Date.now() },
             model: { providerID: "historical", modelID: "historical" },
           })
@@ -42,12 +42,12 @@ describe("session conversation history", () => {
           })
           expect(projectPersistedSessionMessage({ info, parts: [part] }).info).toMatchObject({
             parentSessionID: root.id,
-            agentID: "work",
-            sessionAgentID: "work",
+            agentID: agent,
+            sessionAgentID: agent,
           })
-          ids.push(info.id)
+          inputs.push({ id: info.id, agent })
         }
-        return { rootID: root.id, childID: child.id, ids }
+        return { rootID: root.id, childID: child.id, inputs }
       },
     })
     await Instance.disposeAll()
@@ -66,14 +66,75 @@ describe("session conversation history", () => {
     expect(previous.status).toBe(200)
     const page = await previous.json()
     expect([...page.transcript, ...transcript].map((entry) => entry.info)).toMatchObject(
-      saved.ids.map((id) => ({
+      saved.inputs.map(({ id, agent }) => ({
         id,
         sessionID: saved.childID,
         parentSessionID: saved.rootID,
-        agentID: "work",
-        sessionAgentID: "work",
+        agentID: agent,
+        sessionAgentID: agent,
       })),
     )
+    const full = await Server.App().request(url, { headers })
+    expect(full.status).toBe(200)
+    const { agentView } = await full.json()
+    expect(agentView.sessions.filter((row: { sessionID: string }) => row.sessionID === saved.childID)).toMatchObject(
+      saved.inputs.map(({ id, agent }) => ({
+        sessionID: saved.childID,
+        inputMessageID: id,
+        agentID: agent,
+        status: "unobserved",
+      })),
+    )
+    const parentID = saved.inputs[1]!.id
+    const { replyID, queuedID } = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const sessionID = saved.childID
+        const replyID = Identifier.ascending("message")
+        const queuedID = Identifier.ascending("message")
+        const created = Date.now()
+        const reply = await Session.updateMessage({
+          id: replyID,
+          sessionID,
+          parentID,
+          acceptedInputMessageIDs: saved.inputs.map((input) => input.id),
+          role: "assistant", author: "memory", agent: "memory",
+          providerID: "historical", modelID: "historical",
+          time: { created },
+          path: { cwd: project.path, root: project.path }, cost: 0,
+          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        })
+        if (reply.role !== "assistant") throw new Error("Expected the memory reply")
+        const appendText = (messageID: string, text: string) =>
+          Session.updatePart({ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text })
+        await appendText(replyID, "Shared memory report")
+        await Session.updateMessage({ ...reply, time: { created, completed: Date.now() }, finish: "stop" })
+        await Session.updateMessage({
+          id: queuedID,
+          sessionID,
+          role: "user",
+          author: "user",
+          agent: "chat",
+          pendingDelivery: true,
+          time: { created: Date.now() },
+          model: { providerID: "historical", modelID: "historical" },
+        })
+        await appendText(queuedID, "Queued for chat")
+        return { replyID, queuedID }
+      },
+    })
+    for (const limit of [4, 2]) {
+      const response = await Server.App().request(`${url}?tail_limit=${limit}`, { headers })
+      expect(response.status).toBe(200)
+      const { agentView } = await response.json()
+      expect(agentView.sessions.filter((row: { sessionID: string }) => row.sessionID === saved.childID)).toMatchObject([
+        { inputMessageID: parentID, agentID: "work", messageIDs: limit === 4 ? [saved.inputs[0]!.id, parentID, replyID] : [replyID] },
+        { inputMessageID: queuedID, agentID: "chat", status: "pending", messageIDs: [queuedID] },
+      ])
+      expect(agentView.messages.find((row: { messageID: string }) => row.messageID === replyID)).toMatchObject({
+        inputMessageID: parentID, agentID: "memory", sessionAgentID: "work",
+      })
+    }
   }, 60_000)
 
   test.each(["assistant", "mission"] as const)(

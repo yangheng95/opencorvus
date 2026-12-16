@@ -143,11 +143,12 @@ function stageFromMessageInfo(info: any): string {
   })
 }
 
-function agentIDFromMessageInfo(info: any): string {
+function messageActorsFromInfo(info: any) {
   const agentID = String(info?.agentID || "").trim()
   if (!agentID)
     throw new Error(`projectConversationView: message ${String(info?.id || "<unknown>")} missing info.agentID`)
-  return agentID
+  const declaredOwner = String(info?.sessionAgentID || "").trim()
+  return { agentID, declaredOwner, sessionAgentID: declaredOwner || agentID }
 }
 
 function placementOf(): ConversationSessionView["placement"] {
@@ -337,7 +338,7 @@ function projectOrderedConversation(
     const author = String(info?.author || "").trim()
     if (!author) throw new Error(`projectConversationView: message ${messageID} missing info.author`)
     const stage = stageFromMessageInfo(info)
-    const agentID = agentIDFromMessageInfo(info)
+    const { agentID, declaredOwner, sessionAgentID } = messageActorsFromInfo(info)
     if (role !== "user" && author !== agentID) {
       throw new Error(
         `projectConversationView: message ${messageID} author ${author} does not match agentID ${agentID}`,
@@ -347,7 +348,7 @@ function projectOrderedConversation(
     const missionCallerReceiptParticipant = isMissionCallerReceiptParticipant(info?.participantEvidence, {
       participantAgentID: agentID,
       ownerSessionID: sessionID,
-      ownerAgentID: String(info?.sessionAgentID || "").trim(),
+      ownerAgentID: declaredOwner,
       messageID,
       parentMessageID: String(info?.parentID || "").trim(),
     })
@@ -355,15 +356,12 @@ function projectOrderedConversation(
       throw new Error(`projectConversationView: message ${messageID} has invalid participant evidence`)
     }
     const ledger = ledgerBySession.get(sessionID)
-    const persistedSessionAgentID = String(info?.sessionAgentID || "").trim()
-    const evidencedSessionAgentID = missionCallerReceiptParticipant ? persistedSessionAgentID : ""
-    if (missionCallerReceiptParticipant && !evidencedSessionAgentID) {
+    if (missionCallerReceiptParticipant && !declaredOwner) {
       throw new Error(`projectConversationView: message ${messageID} missing evidenced sessionAgentID`)
     }
-    const messageSessionAgentID = persistedSessionAgentID || agentID
-    if (messageSessionAgentID !== agentID && !helperParticipant && !missionCallerReceiptParticipant) {
+    if (sessionAgentID !== agentID && !helperParticipant && !missionCallerReceiptParticipant) {
       throw new Error(
-        `projectConversationView: message ${messageID} owner ${messageSessionAgentID} does not match participant ${agentID}`,
+        `projectConversationView: message ${messageID} owner ${sessionAgentID} does not match participant ${agentID}`,
       )
     }
     const parentSessionID = String(info?.parentSessionID || "")
@@ -381,7 +379,7 @@ function projectOrderedConversation(
         inputMessageID: occurrenceInputMessageID,
         orderKey,
         sessionID,
-        sessionAgentID: messageSessionAgentID,
+        sessionAgentID,
         agentID,
         stage,
         parentSessionID: parentSessionID || undefined,
@@ -391,7 +389,7 @@ function projectOrderedConversation(
     }
     const existing = bySession.get(sessionID)
     if (existing) {
-      existing.agentID = messageSessionAgentID
+      existing.agentID = sessionAgentID
       existing.stage = ledger ? stageFromLedgerStage(ledger.stage) : stage
       existing.messageIDs.push(messageID)
       if (displayMessageID) existing.lastDisplayMessageID = displayMessageID
@@ -400,7 +398,6 @@ function projectOrderedConversation(
       if (!existing.parentSessionID && parentSessionID) existing.parentSessionID = parentSessionID
       continue
     }
-    const sessionAgentID = messageSessionAgentID
     bySession.set(sessionID, {
       sessionID,
       agentID: sessionAgentID,
@@ -478,18 +475,21 @@ export function projectConversationAgentView(
     if (!existing.parentSessionID && session.parentSessionID) existing.parentSessionID = session.parentSessionID
   }
   const transcriptByMessageID = new Map<string, Message.WithParts>()
-  const messageIDsByExecution = new Map<string, Set<string>>()
+  const transcriptExecutions = new Map<string, { agentID: string; messageIDs: Set<string> }>()
   const acceptingExecutionByInput = new Map<string, { sessionID: string; inputMessageID: string }>()
   for (const message of sorted) {
     const info = message.info
     transcriptByMessageID.set(info.id, message)
     const executionID = info.role === "assistant" ? info.parentID : info.id
-    const members = messageIDsByExecution.get(executionID) ?? new Set<string>()
-    messageIDsByExecution.set(executionID, members)
-    members.add(info.id)
+    let execution = transcriptExecutions.get(executionID)
+    if (!execution) {
+      execution = { agentID: messageActorsFromInfo(info).sessionAgentID, messageIDs: new Set() }
+      transcriptExecutions.set(executionID, execution)
+    }
+    execution.messageIDs.add(info.id)
     if (info.role !== "assistant") continue
     for (const id of Message.acceptedInputMessageIDs(info)) {
-      members.add(id)
+      execution.messageIDs.add(id)
       // The first actual reply owns an input's initial acceptance. Later Tool
       // steps and retries can carry the same immutable batch again.
       if (!acceptingExecutionByInput.has(id)) {
@@ -524,7 +524,7 @@ export function projectConversationAgentView(
       return existing
     }
     const inputMessage = transcriptByMessageID.get(inputMessageID)
-    const scopedMessageIDs = [...(messageIDsByExecution.get(inputMessageID) ?? [])]
+    const scopedMessageIDs = [...(transcriptExecutions.get(inputMessageID)?.messageIDs ?? [])]
       .map((id) => transcriptByMessageID.get(id))
       .filter((message): message is Message.WithParts => message?.info.sessionID === sessionID)
       .sort(conversationTranscriptMessageOrder)
@@ -599,7 +599,7 @@ export function projectConversationAgentView(
       {
         sessionID: message.sessionID,
         inputMessageID: message.inputMessageID,
-        agent: owner.agentID,
+        agent: transcriptExecutions.get(message.inputMessageID)!.agentID,
         kind: owner.stage,
         preparedAt: message.time,
       },
