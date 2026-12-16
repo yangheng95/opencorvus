@@ -316,7 +316,7 @@ async function settleManagedSubagentRun(input: {
   agent: "coding" | "chat" | "work"
   handle: SubagentRunHandle
   model: ParentModel
-  backgroundController?: AbortController
+  background: boolean
   worktreeDirectory?: string
   publishMetadata: (payload: { title?: string; metadata?: DelegateAgentMetadata }) => void
 }) {
@@ -328,8 +328,7 @@ async function settleManagedSubagentRun(input: {
     model: { providerID: input.model.providerID, modelID: input.model.id },
     readOnly: delegation.readOnly === true,
     forked: delegation.forked === true,
-    controller: input.backgroundController,
-    ...(input.backgroundController
+    ...(input.background
       ? {
           onSettled: (snapshot, isConsumed) => {
             BackgroundWakeup.notifySubagentSettled({
@@ -344,7 +343,7 @@ async function settleManagedSubagentRun(input: {
         }
       : {}),
   })
-  if (input.backgroundController) {
+  if (input.background) {
     return {
       title: registered.title,
       metadata: {
@@ -525,8 +524,6 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     const background = input.background === true
-    const backgroundController = background ? new AbortController() : undefined
-    const runSignal = backgroundController ? backgroundController.signal : ctx.abort
 
     const resumed = action === "resume" ? await assertOwnedChildSession(parent.id, input.session_id!) : undefined
     if (resumed && SubagentRuntime.getManagedRun(parent.id, resumed.child.id)?.status === "running") {
@@ -585,7 +582,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       }),
       tools: { ...ctx.executionSurface?.switches, ...profile.toolSet.defaultSwitches },
       permission: AgentProfileRegistry.mergeDelegatedPermissions(profile, parent.permission),
-      signal: runSignal,
+      signal: background ? undefined : ctx.abort,
       withExecutionContext: worktreeDirectory
         ? async <T>(fn: () => Promise<T>): Promise<T> => await Instance.provide({ directory: worktreeDirectory, fn })
         : undefined,
@@ -652,7 +649,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       agent: ctx.agent,
       handle,
       model,
-      backgroundController,
+      background,
       worktreeDirectory,
       publishMetadata: (payload) => ctx.metadata(payload),
     })

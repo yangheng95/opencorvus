@@ -11,6 +11,7 @@ import { Message } from "@/session/message"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import {
   createExecutionCancellationOrigin,
+  ExecutionCancellationError,
   isExecutionCancellationError,
   isTaskWideCancellationReason,
   type ExecutionCancellationOrigin,
@@ -97,6 +98,7 @@ export interface SubagentRunHandle {
   readonly session: Session.Info
   readonly inputMessageID: string
   readonly time: Readonly<Message.Assistant["time"]>
+  readonly signal: AbortSignal
   readonly completion: Promise<SubagentTurnOutcome>
   cancel(fallback?: Partial<SubagentCancellationFallback>): Promise<void>
 }
@@ -165,7 +167,6 @@ export interface RegisterManagedSubagentRunInput {
   readonly model: { readonly providerID: string; readonly modelID: string }
   readonly readOnly?: boolean
   readonly forked?: boolean
-  readonly controller?: AbortController
   readonly onSettled?: (
     snapshot: ManagedSubagentRunSnapshot,
     isConsumed: () => boolean,
@@ -187,7 +188,6 @@ interface ManagedSubagentEntry {
   handoff?: string
   error?: string
   handle: SubagentRunHandle
-  controller?: AbortController
   activeWaiters: number
   consumedByParent: boolean
   onSettled?: RegisterManagedSubagentRunInput["onSettled"]
@@ -402,7 +402,7 @@ export namespace SubagentRuntime {
     session: Session.Info,
     messageID: string,
     time: Message.Assistant["time"],
-    input: SubagentTurnExecutionInput,
+    input: SubagentTurnExecutionInput & { signal: AbortSignal },
     cancelOrigin: () => ExecutionCancellationOrigin,
   ): Promise<SubagentTurnOutcome> {
     const { SessionPrompt } = await import("@/session/prompt")
@@ -412,23 +412,18 @@ export namespace SubagentRuntime {
       agentID: input.agent,
       onError: (err) => streamErrors.push(err),
     })
-    const abortBridge = bridgeAbortSignal({
-      signal: input.signal,
-      session,
-      cascadePolicy: "never",
-      resolveOrigin: cancelOrigin,
-    })
+    const { signal } = input
     let promptGenerationOwner: AbortSignal | undefined
     let inputMessageID: string | undefined
     let finalMessageID: string | undefined
     try {
       input.onSessionStarted?.(session)
-      if (input.signal?.aborted) {
-        await abortBridge.trigger()
-        throw defaultAbortError(input.signal)
-      }
-      const runPrompt = () =>
-        SessionPrompt.prompt({
+      signal.throwIfAborted()
+      const runPrompt = async () => {
+        // Loading the worktree can outlive this run and even its successor.
+        signal.throwIfAborted()
+        using _bridge = bridgeAbortSignal({ signal, session, resolveOrigin: cancelOrigin })
+        return await SessionPrompt.prompt({
           sessionID: session.id,
           messageID,
           model: { providerID: input.model.providerID, modelID: input.model.modelID },
@@ -436,7 +431,15 @@ export namespace SubagentRuntime {
           author: input.author ?? input.agent,
           ...(input.tools ? { tools: { ...input.tools } } : {}),
           parts: [{ type: "text", text: input.promptText }],
-        }, { onInputPersisted: created => { time.created = created } })
+        }, {
+          signal,
+          preflightBundle: () => signal.throwIfAborted(),
+          onInputPersisted(created) {
+            time.created = created
+            inputMessageID = messageID
+          },
+        })
+      }
       const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
       if (result.info.role !== "assistant" || result.info.sessionID !== session.id) {
         throw new AgentRunError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
@@ -450,9 +453,7 @@ export namespace SubagentRuntime {
         authority: SessionPrompt,
         label: `subagent child ${session.id}`,
       })
-      if (input.signal?.aborted) {
-        throw defaultAbortError(input.signal)
-      }
+      signal.throwIfAborted()
       const hardError = buildHardErrorFromFinalMessage({ kind: session.kind, agentName: input.agent, finalMessage: result })
       if (hardError) throw hardError
       if (result.info.error && Message.AbortedError.isInstance(result.info.error)) {
@@ -490,20 +491,19 @@ export namespace SubagentRuntime {
         streamErrors,
       }
     } catch (error) {
+      // Before admission there is no execution to settle on this session.
+      if (!inputMessageID) throw error
       if (
-        input.signal?.aborted ||
+        signal.aborted ||
         isExecutionCancellationError(error) ||
         (error != null && Message.AbortedError.isInstance(error))
       ) {
-        if (input.signal?.aborted) {
-          await cancel({ session, origin: cancelOrigin(), cascade: false })
-        }
         await SessionStatus.set(
           session.id,
           {
             type: "terminal",
             reason: "aborted",
-            error: input.signal?.aborted ? defaultAbortError(input.signal).message : (error as Error).message,
+            error: signal.aborted ? defaultAbortError(signal).message : (error as Error).message,
             ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
           },
           { promptGenerationOwner, inputMessageID },
@@ -523,7 +523,6 @@ export namespace SubagentRuntime {
       throw error
     } finally {
       errorUnsub()
-      abortBridge.dispose()
     }
   }
 
@@ -531,21 +530,25 @@ export namespace SubagentRuntime {
     session: Session.Info,
     input: SubagentTurnExecutionInput,
   ): SubagentRunHandle {
+    const controller = new AbortController()
+    const signal = input.signal ? AbortSignal.any([controller.signal, input.signal]) : controller.signal
     const cancelOrigin = createCancellationOriginResolver({
-      signal: input.signal,
+      signal,
       targetSessionID: session.id,
       fallback: input.fallbackCancellation,
     })
     const inputMessageID = Identifier.ascending("message")
     // Report launch until the prompt returns its durable input timestamp.
     const time = { created: Date.now() }
-    const completion = executeTurnOnSession(session, inputMessageID, time, input, cancelOrigin)
+    const completion = executeTurnOnSession(session, inputMessageID, time, { ...input, signal }, cancelOrigin)
     return {
       session,
       inputMessageID,
       time,
+      signal,
       completion,
       cancel: async (override) => {
+        if (signal.aborted) return
         const origin = override
           ? createExecutionCancellationOrigin({
               ...input.fallbackCancellation,
@@ -553,7 +556,9 @@ export namespace SubagentRuntime {
               targetSessionID: session.id,
             })
           : cancelOrigin()
-        await cancel({ session, origin, cascade: false })
+        controller.abort(new ExecutionCancellationError({
+          source: "session_prompt", sessionID: session.id, message: origin.reason, origin,
+        }))
       },
     }
   }
@@ -655,7 +660,6 @@ export namespace SubagentRuntime {
 
   function cancelEntryInBackground(entry: ManagedSubagentEntry, reason: string): void {
     if (entry.status !== "running") return
-    entry.controller?.abort(new Error(reason))
     void entry.handle.cancel({ reason }).catch(() => undefined)
   }
 
@@ -750,7 +754,6 @@ export namespace SubagentRuntime {
       status: "running",
       get startedAt() { return this.handle.time.created },
       handle: input.handle,
-      controller: input.controller,
       activeWaiters: 0,
       consumedByParent: false,
       onSettled: input.onSettled,
@@ -768,7 +771,7 @@ export namespace SubagentRuntime {
       (error) => {
         if (entry.status !== "running") return
         const isAbort =
-          Boolean(input.controller?.signal.aborted) ||
+          input.handle.signal.aborted ||
           isExecutionCancellationError(error) ||
           (error != null && Message.AbortedError.isInstance(error)) ||
           (error instanceof DOMException && error.name === "AbortError")
@@ -1127,7 +1130,6 @@ export namespace SubagentRuntime {
     }
     if (entry.status === "running") {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
-      entry.controller?.abort(new Error(reason))
       await entry.handle.cancel({ reason })
       try {
         await withTimeout(entry.settled.promise, 2_000, "subagent cancellation")

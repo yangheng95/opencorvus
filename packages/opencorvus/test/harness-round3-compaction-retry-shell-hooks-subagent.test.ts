@@ -324,13 +324,13 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
           parentSessionID: parent.id,
           agent: "coding",
           model: { providerID: "openai", modelID: "gpt-test" },
-          controller,
           handle: {
             session: slowChild,
+            signal: controller.signal,
             inputMessageID: Identifier.ascending("message"),
             time: { created: slowChild.time.created },
             completion: lateCompletion,
-            cancel: async () => undefined,
+            cancel: async () => controller.abort(),
           },
         })
         const direct = SubagentRuntime.waitManagedRuns({ parentSessionID: parent.id, sessionIDs: [slowChild.id] })

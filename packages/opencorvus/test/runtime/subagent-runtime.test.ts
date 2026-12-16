@@ -55,6 +55,69 @@ function fakeAssistantReply(input: {
 }
 
 describe("SubagentRuntime unified seam", () => {
+  test.each(["context", "input commit"] as const)("cancellation during %s preserves the successor's reply across restart", async phase => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-review", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true, promptDeltas: [{ content: "Replacement accepted." }] })
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const expected = await Instance.provide({ directory, fn: async () => {
+        const { id: parentSessionID } = await Session.create({ kind: "assistant", title: "Review owner" })
+        const turn = {
+          parentSessionID, agent: "coding", model,
+          fallbackCancellation: {
+            actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Stop the review",
+          },
+        } as const
+        async function delay<T>(run: () => Promise<T>) {
+          entered.resolve()
+          await release.promise
+          return run()
+        }
+        const persist = Session.persistMessageWithCommit
+        using write = phase === "input commit"
+          ? spyOn(Session, "persistMessageWithCommit").mockImplementationOnce((...args) => delay(() => persist(...args)))
+          : undefined
+        const original = await SubagentRuntime.spawn({
+          ...turn, directory, parentID: parentSessionID, title: "Review",
+          metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+          promptText: "Review the original.",
+          withExecutionContext: phase === "context" ? delay : undefined,
+        })
+        const sessionID = original.session.id
+        SubagentRuntime.registerManagedRun({ ...turn, handle: original })
+        await entered.promise
+        const stopped = await SubagentRuntime.cancelManagedRun({ parentSessionID, sessionID, reason: "Review superseded" })
+        expect(stopped).toMatchObject({ sessionID, status: "aborted", error: "Review superseded" })
+
+        const next = await SubagentRuntime.resume({ ...turn, sessionID, promptText: "Review the replacement." })
+        SubagentRuntime.registerManagedRun({ ...turn, handle: next })
+        const current = await next.completion
+        release.resolve()
+        await expect(original.completion).rejects.toMatchObject({
+          name: "ExecutionCancellationError", origin: { reason: "Review superseded", targetSessionID: sessionID },
+        })
+        const snapshot = { sessionID, parentSessionID, status: "completed", finalMessageID: current.finalMessageID }
+        expect(SubagentRuntime.getManagedRun(parentSessionID, sessionID)).toMatchObject(snapshot)
+        return { snapshot, inputID: next.inputMessageID }
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const { sessionID, parentSessionID } = expected.snapshot
+        const restored = SubagentRuntime.getManagedRun(parentSessionID, sessionID)
+        expect(restored).toMatchObject({ ...expected.snapshot, handoff: "Replacement accepted." })
+        const history = await Session.messages({ sessionID })
+        expect(history.map(row => row.info.id)).toEqual([expected.inputID, expected.snapshot.finalMessageID])
+      } })
+    } finally {
+      release.resolve()
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
   test.each([
     ["stop", "stop", "completed"],
     ["content_filter", "content-filter", "error"],
