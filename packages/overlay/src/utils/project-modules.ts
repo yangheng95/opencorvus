@@ -2,7 +2,7 @@ import { decodeMarkdownFilePath, projectWebResource } from "./server-path"
 import { IMAGE_EXTENSIONS, normalizedExtension } from "./file-extension"
 
 export type ModuleEntry = { src: string } | { source: string }
-export type ProjectScript = { source: string; sourceType: "script" | "module" }
+export type ProjectScript = { source: string; sourceType: "script" | "module" | "json" }
 export type ScriptImageKey = number | string
 export type ScriptImages = {
   names: string[]
@@ -33,7 +33,7 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   const entries = new Map<string, { path: string; fragment: string }>()
   const folders = new Set<string>()
   const patterns = new Map<string, [string, string]>()
-  if (!scripts.length) return
+  if (!scripts.some(script => script.sourceType !== "json")) return
   const [{ parse }, { simple }] = await Promise.all([import("acorn"), import("acorn-walk")])
   function collectTemplate(start: unknown, end: unknown) {
     if (typeof start !== "string" || typeof end !== "string") return
@@ -72,6 +72,19 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   }
   for (const { source, sourceType } of scripts) {
     try {
+      if (sourceType === "json") {
+        // A data block supplies values to the page, not executable JavaScript.
+        // Traverse iteratively so deeply nested records cannot exhaust the stack.
+        const pending: unknown[] = [JSON.parse(source)]
+        while (pending.length) {
+          const value = pending.pop()
+          if (typeof value === "string") collect(value)
+          else if (value && typeof value === "object") {
+            for (const child of Object.values(value)) pending.push(child)
+          }
+        }
+        continue
+      }
       simple(parse(source, { ecmaVersion: "latest", sourceType }), {
         Literal(node) { collect(node.value) },
         TemplateLiteral(node) {

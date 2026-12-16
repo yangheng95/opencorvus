@@ -17,6 +17,23 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script i
   ])
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("inline JSON image values share the script index in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "json", source: '["incomplete.jpg",]' },
+    { sourceType: "json", source: JSON.stringify({
+      "label.jpg": "Gallery",
+      layers: [{ src: "./原件/tile.jpg" }, { variants: [null, 5, "../副本/tile.jpg", "图%20标.svg?v=3#东"] }],
+    }) },
+    { sourceType: "script", source: "const image = '原件/tile.jpg'; const folder = './icons/'" },
+  ], { directory, path: "review/index.html" })
+  expect(images!.names.map((name, index) => ({ name, ...images!.resolve(index) }))).toEqual([
+    { name: "../副本/tile.jpg", path: "副本/tile.jpg", fragment: "" },
+    { name: "原件/tile.jpg", path: "review/原件/tile.jpg", fragment: "" },
+    { name: "图%20标.svg?v=3#东", path: "review/图 标.svg", fragment: "#%E4%B8%9C" },
+  ])
+  expect(images!.resolve(5)).toEqual({ path: "review/icons/图 标.svg", fragment: "#%E4%B8%9C" })
+})
+
 test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared folders preserve same-name image identity in %s", async directory => {
   const images = await projectScriptImages([
     { sourceType: "script", source: "const roots = { first: '../first', second: './second/' }" },

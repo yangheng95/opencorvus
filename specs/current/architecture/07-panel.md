@@ -2008,7 +2008,12 @@ remain outside this static resolver.
 For an image selected by a running script, the page base determines the
 meaning of a relative `img.src`, including assignments by external scripts.
 Index complete relative image names from string literals and templates
-without substitutions in local scripts and modules. Allow leading `./`
+without substitutions in local scripts and modules. When a page has a
+script or module, include string values from valid inline `application/json`
+data blocks in that same index. Read nested arrays and object values as
+data, preserving the original block for the page. Do not execute the
+block, fetch a data block by URL or load images merely because they are
+listed. Allow leading `./`
 on either side. A separate directory literal with a slash can qualify a
 declared bare filename. A fixed directory followed by one template
 substitution for a complete filename uses this same pairing. For example,

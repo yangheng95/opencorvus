@@ -1,4 +1,5 @@
 import { uint8ToBase64 } from "@opencorvus-ai/transport-protocol"
+import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { escapeAttribute } from "entities"
 import { html as markupNames, parse, type DefaultTreeAdapterMap } from "parse5"
 import type { FileContent } from "./file-workbench"
@@ -498,10 +499,16 @@ export async function projectHtml(input: {
         firstScript = Math.min(firstScript ?? tag, tag)
         const type = attr("type")?.trim().toLowerCase()
         if (type !== "module") {
-          if (type && !/^(?:text|application)\/(?:java|ecma)script$/.test(type)) break
-          link("src", "script")
+          const data = type && baseMediaType(type) === "application/json"
+          if (!data) {
+            if (type && !/^(?:text|application)\/(?:java|ecma)script$/.test(type)) break
+            link("src", "script")
+          }
           if (attr("src") === undefined && location.startTag && location.endTag) {
-            sources.push({ source: html.slice(location.startTag.endOffset, location.endTag.startOffset), sourceType: "script" })
+            sources.push({
+              source: html.slice(location.startTag.endOffset, location.endTag.startOffset),
+              sourceType: data ? "json" : "script",
+            })
           }
           break
         }
