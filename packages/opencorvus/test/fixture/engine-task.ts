@@ -141,8 +141,7 @@ export function seedSchedulerTaskSettlement(taskID: string, summary: string) {
     })
     const settlement = settleEstablishedTaskIdle(taskID, now).find(({ ingressID }) => ingressID === ingress.id)
     if (!settlement) throw new Error(`Expected a newly settled Task ingress ${ingress.id}`)
-    return EngineProtocol.emitInTransaction(Event.TaskSettled, { taskID, ...settlement, summary }, {
-      taskID, source: "test.scheduler", emittedAt: now + 1,
+    return EngineProtocol.emitInTransaction(Event.TaskSettled, { taskID, ...settlement, summary }, { source: "test.scheduler", emittedAt: now + 1,
     })
   })
 }

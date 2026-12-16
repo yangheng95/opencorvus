@@ -613,7 +613,7 @@ function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task: TaskR
   EngineProtocol.emitInTransaction(
     Event.TaskDeleted,
     { taskID: task.id, summary: "Task deleted by explicit operator action" },
-    { source: "task.delete", taskID: task.id },
+    { source: "task.delete" },
   )
   const project = db
     .select({ id: ProjectTable.id, directory: ProjectTable.worktree })
@@ -1173,7 +1173,7 @@ async function appendAndWakeTaskOperatorMessage(input: {
       EngineProtocol.emitInTransaction(
         Event.TaskMessageRecorded,
         { taskID: task.id, source, summary: "Operator message recorded", messageID: bundle.info.id },
-        { taskID: task.id, source: "service.message" },
+        { source: "service.message" },
       )
       ingressID = persistTaskRootMessageIngressInTransaction(db, {
         task: current,
@@ -2964,7 +2964,6 @@ export namespace EngineService {
       }
       const requested = EngineProtocol.emitInTransaction(Event.TaskStopRequested, payload, {
         source: origin.source,
-        taskID,
         sessionID: origin.sessionID,
         correlationID: origin.requestID,
       })
@@ -3111,7 +3110,6 @@ export namespace EngineService {
             }
             const settledEvent = EngineProtocol.emitInTransaction(Event.TaskStopSettled, settledPayload, {
               source: cancellationOrigin.source,
-              taskID,
               sessionID: cancellationOrigin.sessionID,
               causationID: cancellationRequest.id,
               correlationID: cancellationOrigin.requestID,
@@ -3909,7 +3907,7 @@ export namespace EngineService {
               summary: "Mission acceptance extension requested",
               messageID: bundle.info.id,
             },
-            { taskID: task.id, sessionID: input.importer.sessionID, source: "mission.acceptance_extension" },
+            { sessionID: input.importer.sessionID, source: "mission.acceptance_extension" },
           )
         }),
       )
@@ -4082,7 +4080,7 @@ export namespace EngineService {
                 summary: "Mission acceptance repair message recorded",
                 messageID: bundle.info.id,
               },
-              { taskID: input.taskID, sessionID: input.importer.sessionID, source: "mission.acceptance_resume" },
+              { sessionID: input.importer.sessionID, source: "mission.acceptance_resume" },
             )
             const receipt = MissionTaskResumeReceiptSchema.parse({
               protocol: "mission-acceptance-resume-receipt",

@@ -202,7 +202,7 @@ test("Task prompt renders the five earliest active waits after a stop and follow
             reason: "stop wave one",
             summary: "Stop requested: stop wave one",
           },
-          { source: "task.cancel", taskID: task.taskID, correlationID: "wait-prompt-stop", emittedAt: task.now + 100 },
+          { source: "task.cancel", correlationID: "wait-prompt-stop", emittedAt: task.now + 100 },
         )
         EngineProtocol.emitInTransaction(
           Event.TaskStopSettled,
@@ -215,7 +215,6 @@ test("Task prompt renders the five earliest active waits after a stop and follow
           },
           {
             source: "task.cancel",
-            taskID: task.taskID,
             causationID: stopReq.id,
             correlationID: "wait-prompt-stop",
             emittedAt: task.now + 101,

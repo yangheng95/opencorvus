@@ -159,7 +159,7 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
                 stopped_through_sequence: frontier.sequence,
                 ...(origin.missionID ? { missionID: origin.missionID } : {}),
               },
-              { taskID, source: origin.source, correlationID: origin.requestID },
+              { source: origin.source, correlationID: origin.requestID },
             )
           })
           const cancellation = new ExecutionCancellationError({

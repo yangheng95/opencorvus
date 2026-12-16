@@ -148,7 +148,7 @@ try {
         if (!settlement) throw new Error("Missing pending Task ingress")
         await EngineProtocol.emit(Event.TaskSettled, {
           taskID, ...settlement, summary: "Peer completed the transfer",
-        }, { taskID, source: "test.peer" })
+        }, { source: "test.peer" })
       } else throw new Error("Expected a Session stream operation")
       await drainPublications()
     },

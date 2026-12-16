@@ -516,8 +516,6 @@ function emitAgentCoordinationActionEventInTransaction(input: {
       summary: input.summary,
     },
     {
-      taskID: input.taskID,
-      sessionID: input.sessionID,
       source: "orchestrator",
       target: input.payload.target_agent,
       correlationID: input.payload.request_id,
@@ -960,8 +958,6 @@ export async function createAgentCoordinationRequest(input: {
           summary: input.summary,
         },
         {
-          taskID: input.taskID,
-          sessionID: input.sessionID,
           source: input.agent,
           target: "orchestrator",
           correlationID: requestID,
@@ -1107,8 +1103,6 @@ export async function createOperatorSteerCoordinationRequest(input: {
         summary,
       },
       {
-        taskID: input.taskID,
-        sessionID: input.sessionID,
         source: "operator",
         target: "orchestrator",
         correlationID: requestID,
@@ -1605,8 +1599,6 @@ export async function createAgentCoordinationResponse(input: {
         summary: input.reason,
       },
       {
-        taskID: input.taskID,
-        sessionID: request.payload.session_id,
         source: "orchestrator",
         target: request.payload.agent,
         correlationID: input.requestID,

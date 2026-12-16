@@ -1454,7 +1454,7 @@ describe("abandoned dispatch recovery", () => {
               reason: "dispatch stop wave boundary",
               summary: "Stop requested: dispatch stop wave boundary",
             },
-            { source: "task.cancel", taskID, correlationID: `stop-wave-1:${taskID}`, emittedAt: stopNow },
+            { source: "task.cancel", correlationID: `stop-wave-1:${taskID}`, emittedAt: stopNow },
           )
           EngineProtocol.emitInTransaction(
             Event.TaskStopSettled,
@@ -1467,7 +1467,6 @@ describe("abandoned dispatch recovery", () => {
             },
             {
               source: "task.cancel",
-              taskID,
               causationID: stopReq.id,
               correlationID: `stop-wave-1:${taskID}`,
               emittedAt: stopNow + 1,
@@ -1536,7 +1535,7 @@ describe("abandoned dispatch recovery", () => {
                 reason: `dispatch stop wave ${wave}`,
                 summary: `Stop requested: dispatch stop wave ${wave}`,
               },
-              { source: "task.cancel", taskID, correlationID: `stop-wave-${wave}:${taskID}`, emittedAt: base + wave * 2 },
+              { source: "task.cancel", correlationID: `stop-wave-${wave}:${taskID}`, emittedAt: base + wave * 2 },
             )
             EngineProtocol.emitInTransaction(
               Event.TaskStopSettled,
@@ -1549,7 +1548,6 @@ describe("abandoned dispatch recovery", () => {
               },
               {
                 source: "task.cancel",
-                taskID,
                 causationID: req.id,
                 correlationID: `stop-wave-${wave}:${taskID}`,
                 emittedAt: base + wave * 2 + 1,

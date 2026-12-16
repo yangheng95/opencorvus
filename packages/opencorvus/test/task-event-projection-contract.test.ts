@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { executionProjectionLifecycleEvents, projectConversationAgentView } from "@/conversation/view"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { requireTask } from "@/engine/store"
@@ -567,20 +569,25 @@ test("indexed ProtocolStore task-scoped helpers preserve aggregate/task_id union
           payload: { cursorTime: 200 },
         }),
       )
+      // An origin can describe a different task. Only the validated event owns the receipt.
+      const origin = { taskID, sessionID, source: taskAggOld.source, correlationID: "corr-other", emittedAt: now + 25 }
       const otherTaskEvent = Database.transaction(() =>
-        ProtocolStore.appendEventInTransaction({
-          kind: "event",
-          type: "task.rewound",
-          aggregate: "task",
-          aggregate_id: otherTaskID,
-          task_id: null,
-          session_id: sessionID,
-          source: "test.indexed-task-scoped",
-          correlation_id: "corr-other",
-          emitted_at: now + 25,
-          payload: { cursorTime: 999 },
-        }),
+        EngineProtocol.emitInTransaction(
+          Event.TaskRewound,
+          { taskID: otherTaskID, cursorTime: 999, anchorKind: "cursorTime" },
+          origin,
+        ),
       )
+      const stored = Database.use((db) =>
+        db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, otherTaskEvent.id)).get(),
+      )
+      expect(stored).toMatchObject({
+        aggregate_type: "task",
+        aggregate_id: otherTaskID,
+        session_id: sessionID,
+        correlation_id: origin.correlationID,
+        payload: { cursorTime: 999, anchorKind: "cursorTime" },
+      })
 
       expect(ProtocolStore.countTaskScopedEventsByType(taskID, "task.rewound")).toBe(2)
       expect(
@@ -609,7 +616,7 @@ test("indexed ProtocolStore task-scoped helpers preserve aggregate/task_id union
       )
       expect(foundAgg?.id).toBe(taskAggOld.id)
       expect(foundOwned?.id).toBe(sessionOwnedMid.id)
-      expect(otherTaskEvent.id).not.toBe(foundOwned?.id)
+      expect(ProtocolStore.listTaskEvents(otherTaskID)).toEqual([otherTaskEvent])
 
       // latestTaskEvent must surface a newer corrupted non-task aggregate claiming taskID via aggregate_id
       const validTerminal = Database.transaction(() =>

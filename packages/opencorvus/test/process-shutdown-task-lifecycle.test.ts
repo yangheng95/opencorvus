@@ -39,7 +39,7 @@ async function seedTask(status: Status) {
           reason: "exact stop fixture",
           summary: "Stop requested: exact stop fixture",
         },
-        { source: "task.cancel", taskID, correlationID: `shutdown-stop:${taskID}`, emittedAt: now + 1 },
+        { source: "task.cancel", correlationID: `shutdown-stop:${taskID}`, emittedAt: now + 1 },
       )
     }
   })

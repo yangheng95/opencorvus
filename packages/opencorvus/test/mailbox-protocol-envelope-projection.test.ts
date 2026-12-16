@@ -7,6 +7,8 @@ import {
   recordMailboxMessage,
 } from "@/engine/mailbox"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -58,6 +60,11 @@ describe("mailbox protocol envelope projection", () => {
           summary: "Architecture status published",
           correlationID: "mailbox-projection-call",
         }
+
+        const { correlationID, ...message } = input
+        await expect(
+          EngineProtocol.emit(Event.MailboxMessage, message, { sessionID: root.id, correlationID }),
+        ).rejects.toThrow(`protocol event mailbox.message Session ${architect.id} conflicts with origin ${root.id}`)
 
         const first = recordMailboxMessage(input)
         const replay = recordMailboxMessage(input)
@@ -123,11 +130,13 @@ describe("mailbox protocol envelope projection", () => {
         })
 
         const acknowledgement = acknowledgeMailboxItem({ messageID: first.id, action: "read" })
+        const eventID = acknowledgement.eventID
+        if (!eventID) throw new Error("Expected the first read to commit an acknowledgement")
         const rawAcknowledgement = Database.use((db) =>
           db
             .select()
             .from(ProtocolEventTable)
-            .where(eq(ProtocolEventTable.id, "eventID" in acknowledgement ? acknowledgement.eventID : ""))
+            .where(eq(ProtocolEventTable.id, eventID))
             .get(),
         )!
         const projectedAcknowledgement = ProtocolStore.listTaskEvents(taskID).find(

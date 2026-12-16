@@ -68,7 +68,7 @@ function seedTask(input: { rootSessionID: string; title: string; settled?: boole
           reason: "settled idle fixture",
           summary: "Stop requested: settled idle fixture",
         },
-        { source: "task.cancel", taskID, correlationID: `sweep-idle:${taskID}`, emittedAt: now + 2 },
+        { source: "task.cancel", correlationID: `sweep-idle:${taskID}`, emittedAt: now + 2 },
       )
       const settled = EngineProtocol.emitInTransaction(
         Event.TaskStopSettled,
@@ -79,7 +79,7 @@ function seedTask(input: { rootSessionID: string; title: string; settled?: boole
           reason: "settled idle fixture",
           summary: "Task stopped",
         },
-        { source: "task.cancel", taskID, causationID: req.id, correlationID: `sweep-idle:${taskID}`, emittedAt: now + 2 },
+        { source: "task.cancel", causationID: req.id, correlationID: `sweep-idle:${taskID}`, emittedAt: now + 2 },
       )
       recordTaskRootIngressDispositionInTransaction(db, {
         taskID,
@@ -102,7 +102,7 @@ function seedTask(input: { rootSessionID: string; title: string; settled?: boole
           reason: "stop wave one",
           summary: "Stop requested: stop wave one",
         },
-        { source: "task.cancel", taskID, correlationID: `sweep-stop:${taskID}`, emittedAt: now + 2 },
+        { source: "task.cancel", correlationID: `sweep-stop:${taskID}`, emittedAt: now + 2 },
       )
       EngineProtocol.emitInTransaction(
         Event.TaskStopSettled,
@@ -113,7 +113,7 @@ function seedTask(input: { rootSessionID: string; title: string; settled?: boole
           reason: "stop wave one",
           summary: "Task stopped",
         },
-        { source: "task.cancel", taskID, causationID: req.id, correlationID: `sweep-stop:${taskID}`, emittedAt: now + 2 },
+        { source: "task.cancel", causationID: req.id, correlationID: `sweep-stop:${taskID}`, emittedAt: now + 2 },
       )
     }
     if (input.followUpIngress) {

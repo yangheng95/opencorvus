@@ -64,7 +64,7 @@ function seedCancellingTask(rootSessionID: string) {
         reason: "stalled stop",
         summary: "Stop requested: stalled stop",
       },
-      { source: "task.cancel", taskID, correlationID: `cancel:${taskID}`, emittedAt: now + 2 },
+      { source: "task.cancel", correlationID: `cancel:${taskID}`, emittedAt: now + 2 },
     )
     return accepted
   })
@@ -86,7 +86,6 @@ function settleCancellation(taskID: string, _rootSessionID: string) {
       },
       {
         source: "task.cancel",
-        taskID,
         causationID: pending.requestEventID,
         correlationID: `cancel:${taskID}`,
         emittedAt: Date.now(),
@@ -143,7 +142,7 @@ describe("cancellation convergence from the control-plane scan", () => {
               reason: "seed cursor",
               summary: "Stop requested: seed cursor",
             },
-            { source: "task.cancel", taskID: seedTaskID, correlationID: `seed:${seedTaskID}`, emittedAt: now + 1_000 },
+            { source: "task.cancel", correlationID: `seed:${seedTaskID}`, emittedAt: now + 1_000 },
           )
         })
         let projectFrontier = TaskControlTestHooks.currentProjectFrontierSlice()
@@ -185,7 +184,7 @@ describe("cancellation convergence from the control-plane scan", () => {
                   reason: "late coalesced stop",
                   summary: "Stop requested: late coalesced stop",
                 },
-                { source: "task.cancel", taskID, correlationID: `cancel:${taskID}`, emittedAt: now - 1_000 },
+                { source: "task.cancel", correlationID: `cancel:${taskID}`, emittedAt: now - 1_000 },
               )
             })
             lateCancellationProjectDiscovery = TaskControlTestHooks.currentProjectFrontierSlice(

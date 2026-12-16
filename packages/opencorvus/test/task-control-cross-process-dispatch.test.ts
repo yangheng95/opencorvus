@@ -214,7 +214,7 @@ describe("cross-process dispatch abandonment", () => {
             surface: "api",
             reason: "Cancel active worker",
             summary: "Cancel active worker",
-          }, { taskID, source: "task.stop", correlationID: `stop-${taskID}` })
+          }, { source: "task.stop", correlationID: `stop-${taskID}` })
         })
         // Exercise the real transaction-local delivery before supervising it,
         // so the red baseline exposes the precise admission error.

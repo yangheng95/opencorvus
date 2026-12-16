@@ -64,12 +64,6 @@ type EventSubscription = {
   close(): void
 }
 
-const SESSION_LIFECYCLE_ORDERED_EVENT_TYPES = new Set(["agent.execution.lifecycle", "session.error"])
-
-export function protocolEventRequiresPayloadOrderKey(type: string): boolean {
-  return SESSION_LIFECYCLE_ORDERED_EVENT_TYPES.has(type)
-}
-
 async function publishEventSideEffects(input: EventInput, event: EventView) {
   if (input.aggregate === "task" && TASK_LIVE_REPLAY_RETIRE_EVENT_TYPES.has(input.type)) {
     retireTaskLiveReplay(input.aggregate_id)
@@ -83,7 +77,7 @@ type ProjectionRow = Pick<
 >
 
 function projectProtocolContent(row: ProjectionRow): { orderKey: string; payload: Payload | null } {
-  if (protocolEventRequiresPayloadOrderKey(row.type)) {
+  if (ProtocolStore.sessionExecutionEventTypes.has(row.type)) {
     const sessionID = row.aggregate_type === "session" ? row.aggregate_id : row.session_id
     if (!sessionID) throw new Error(`Protocol event ${row.id} (${row.type}) has no Session identity`)
     return row.type === "agent.execution.lifecycle"
@@ -107,7 +101,7 @@ function insertProtocolEvent(
   physicalDeletion?: PhysicalSessionDeletionAuthority,
 ): EventView {
   const id = Identifier.ascending("protocol_event", input.id)
-  const ordered = protocolEventRequiresPayloadOrderKey(input.type)
+  const ordered = ProtocolStore.sessionExecutionEventTypes.has(input.type)
   const explicit = input.order_key?.trim()
   if (ordered) {
     if (!explicit) throw new Error(`ProtocolStore.appendEvent ${input.type} missing envelope order_key`)
@@ -532,7 +526,7 @@ export namespace ProtocolStore {
     return committedEventReader((event) => event.aggregate_type === "task")
   }
 
-  export const sessionExecutionEventTypes: ReadonlySet<string> = SESSION_LIFECYCLE_ORDERED_EVENT_TYPES
+  export const sessionExecutionEventTypes: ReadonlySet<string> = new Set(["agent.execution.lifecycle", "session.error"])
 
   export function createSessionExecutionReader(ownsSession: (sessionID: string) => boolean) {
     return committedEventReader((event) => {

@@ -1061,7 +1061,7 @@ describe("durable continuous goal contracts", () => {
               reason: "operator stopped task",
               summary: "Stop requested: operator stopped task",
             },
-            { source: "task.cancel", taskID: owner.id, correlationID: "cg-stop-1" },
+            { source: "task.cancel", correlationID: "cg-stop-1" },
           )
           return EngineProtocol.emitInTransaction(
             Event.TaskStopSettled,
@@ -1072,7 +1072,7 @@ describe("durable continuous goal contracts", () => {
               reason: "operator stopped task",
               summary: "Task stopped",
             },
-            { source: "task.cancel", taskID: owner.id, causationID: requested.id, correlationID: "cg-stop-1" },
+            { source: "task.cancel", causationID: requested.id, correlationID: "cg-stop-1" },
           )
         })
         expect(readContinuousGoal(owner)).toMatchObject({ id: goal.id, status: "paused", reason: "owner_cancelled" })

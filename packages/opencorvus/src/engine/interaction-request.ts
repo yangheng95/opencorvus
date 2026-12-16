@@ -82,7 +82,7 @@ export function insertEngineInteractionRequest(
       requestType: input.requestType,
       summary: input.eventSummary,
     },
-    { taskID: input.taskID, interactionID: id, source: input.eventSource },
+    { source: input.eventSource },
   )
   return id
 }
@@ -155,8 +155,6 @@ export function resolveEngineInteractionRequest(
       summary: summaryByStatus[input.status],
     },
     {
-      taskID: input.row.task_id,
-      interactionID: input.row.id,
       source: input.eventSource,
     },
   )

@@ -401,8 +401,6 @@ export function recordMailboxMessage(input: MailboxAgentMessagePayloadType & { c
       return
     }
     const event = EngineProtocol.emitInTransaction(Event.MailboxMessage, parsed, {
-      taskID: parsed.taskID,
-      sessionID: parsed.sessionID,
       source: parsed.agentID,
       target: "orchestrator",
       correlationID,
@@ -438,7 +436,6 @@ function emitMailboxAcknowledgement(source: ProtocolEventRow, messageID: string,
       summary: `Mailbox item ${action}`,
     },
     {
-      taskID,
       sessionID: source.session_id ?? undefined,
       source: "operator",
       target: source.source,

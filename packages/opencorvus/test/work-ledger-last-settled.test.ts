@@ -129,7 +129,7 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
             dispositionID: Identifier.ascending("artifact"),
             summary: "Turn 1 settled",
           },
-          { source: "task-control", taskID: standaloneTaskID, emittedAt: base + 300 },
+          { source: "task-control", emittedAt: base + 300 },
         )
       })
 
@@ -150,7 +150,7 @@ test("Work Ledger projects durable lastSettledAt across chat, task, and mission 
             dispositionID: Identifier.ascending("artifact"),
             summary: "Child settled",
           },
-          { source: "task-control", taskID: childTaskID, emittedAt: base + 500 },
+          { source: "task-control", emittedAt: base + 500 },
         )
       })
 

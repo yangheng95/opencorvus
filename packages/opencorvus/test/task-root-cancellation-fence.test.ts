@@ -68,12 +68,12 @@ function cancellation(
 ) {
   const origin = {
     actor,
-    source: actor === "user" ? ("task.cancel" as const) : ("mission.abort" as const),
+    source: actor === "user" ? "task.cancel" : "mission.abort",
     surface: actor === "user" ? "api" : "runtime",
     requestID: `${task.taskID}:cancel`,
     reason: "Stop the original execution",
     ...(actor === "mission" ? { missionID: "mission-cancellation-fence", sessionID: task.root.id } : {}),
-  }
+  } as const
   const event = Database.immediateTransaction(() =>
     EngineProtocol.emitInTransaction(
       Event.TaskStopRequested,
@@ -87,7 +87,7 @@ function cancellation(
         stopped_through_sequence: stoppedThroughSequence,
         ...(origin.missionID ? { missionID: origin.missionID } : {}),
       },
-      { source: origin.source, taskID: task.taskID, sessionID: origin.sessionID, correlationID: origin.requestID },
+      { source: origin.source, sessionID: origin.sessionID, correlationID: origin.requestID },
     ),
   )
   return { event, origin }
@@ -176,7 +176,6 @@ test("a settled stop wave fences the stopped activation while allowing a newer f
           },
           {
             source: "task.cancel",
-            taskID: task.taskID,
             causationID: event.id,
             correlationID: event.correlationID,
           },

@@ -606,8 +606,8 @@ describe("recovered pending interaction ownership", () => {
         if (!processRoot) throw new Error("Operator-steer process test requires the repository test runtime")
         const barrier = await createManagedTemporaryDirectory(processRoot, "operator-steer-race-")
         const processWorker = path.join(import.meta.dir, "fixture", "operator-steer-process-worker.ts")
-        const children = ["first", "second"].map((label) =>
-          Bun.spawn(
+        function startWorker(label: string) {
+          const child = Bun.spawn(
             [
               process.execPath,
               `--config=${path.join(import.meta.dir, "empty-bunfig.toml")}`,
@@ -626,17 +626,18 @@ describe("recovered pending interaction ownership", () => {
               stdout: "pipe",
               stderr: "pipe",
             },
-          ),
-        )
+          )
+          const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+          return { child, output }
+        }
+        const children: ReturnType<typeof startWorker>[] = []
         try {
+          for (const label of ["first", "second"]) children.push(startWorker(label))
           const deadline = Date.now() + 30_000
           while ((await fs.readdir(barrier)).filter((entry) => entry.endsWith(".ready")).length !== children.length) {
-            for (const child of children) {
+            for (const { child, output } of children) {
               if (child.exitCode === null) continue
-              const [stdout, stderr] = await Promise.all([
-                new Response(child.stdout).text(),
-                new Response(child.stderr).text(),
-              ])
+              const [stdout, stderr] = await output
               throw new Error(`Operator-steer process worker exited before the barrier (${child.exitCode}): ${stderr || stdout}`)
             }
             if (Date.now() >= deadline) throw new Error("Operator-steer process workers did not reach the barrier")
@@ -644,12 +645,8 @@ describe("recovered pending interaction ownership", () => {
           }
           await fs.writeFile(path.join(barrier, "go"), "go")
           const raced = await Promise.all(
-            children.map(async (child) => {
-              const [stdout, stderr, exitCode] = await Promise.all([
-                new Response(child.stdout).text(),
-                new Response(child.stderr).text(),
-                child.exited,
-              ])
+            children.map(async ({ output }) => {
+              const [stdout, stderr, exitCode] = await output
               expect(exitCode, stderr).toBe(0)
               return JSON.parse(stdout.trim()) as Awaited<ReturnType<typeof EngineService.operatorSteerAgentSession>>
             }),
@@ -662,6 +659,8 @@ describe("recovered pending interaction ownership", () => {
             wake_status: "accepted",
           })
         } finally {
+          for (const { child } of children) if (child.exitCode === null) child.kill()
+          await Promise.allSettled(children.map(({ output }) => output))
           await removeManagedDirectoryTree(barrier)
         }
         const accepted = await EngineService.operatorSteerAgentSession(taskID, worker.id, steerInput)
@@ -1596,7 +1595,7 @@ describe("recovered pending interaction ownership", () => {
             const taskID = created.taskID
             const { epoch, sequence } = latestTaskIngressFrontierInTransaction(db, taskID)
             const stop = { taskID, stopped_through_epoch: epoch, stopped_through_sequence: sequence, reason: "Prior stop" }
-            const owner = { taskID, source: "task.cancel", correlationID: `prior-stop:${taskID}` }
+            const owner = { source: "task.cancel", correlationID: `prior-stop:${taskID}` }
             const request = EngineProtocol.emitInTransaction(Event.TaskStopRequested, {
               ...stop, actor: "user", surface: "api", summary: "Stop requested",
             }, owner)

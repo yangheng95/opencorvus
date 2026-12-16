@@ -2229,7 +2229,7 @@ describe("single Tool-result turn-control protocol", () => {
                   taskID: worker.taskID,
                   summary: "Task deleted by explicit operator action",
                 },
-                { source: "task.delete", taskID: worker.taskID },
+                { source: "task.delete" },
               )
             })
           }

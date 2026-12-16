@@ -465,7 +465,7 @@ describe("native Task wait occurrence", () => {
               reason: "stop wave one",
               summary: "Stop requested: stop wave one",
             },
-            { source: "task.cancel", taskID: task.taskID, correlationID: "wait-stop-1", emittedAt: Date.now() },
+            { source: "task.cancel", correlationID: "wait-stop-1", emittedAt: Date.now() },
           )
           EngineProtocol.emitInTransaction(
             Event.TaskStopSettled,
@@ -478,7 +478,6 @@ describe("native Task wait occurrence", () => {
             },
             {
               source: "task.cancel",
-              taskID: task.taskID,
               causationID: stopReq.id,
               correlationID: "wait-stop-1",
               emittedAt: Date.now() + 1,

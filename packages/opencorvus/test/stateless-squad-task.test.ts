@@ -565,7 +565,6 @@ describe("Stateless Squad Task architecture contract", () => {
             },
             {
               source: "task.cancel",
-              taskID: stopTaskID,
               correlationID: "crash-stop-1",
             },
           )

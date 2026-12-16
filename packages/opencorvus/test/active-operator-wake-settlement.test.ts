@@ -74,7 +74,7 @@ describe("active operator immutable ingress", () => {
             reason: "operator requested",
             summary: "Stop requested: operator requested",
           },
-          { source: "task.cancel", taskID, correlationID: "cancel-once", emittedAt: now + 1 },
+          { source: "task.cancel", correlationID: "cancel-once", emittedAt: now + 1 },
         )
       })
       expect(isTaskStopping(taskID)).toBe(true)
@@ -88,7 +88,7 @@ describe("active operator immutable ingress", () => {
             reason: "operator requested",
             summary: "Task stopped",
           },
-          { source: "task.cancel", taskID, causationID: request.id, correlationID: "cancel-once", emittedAt: now + 2 },
+          { source: "task.cancel", causationID: request.id, correlationID: "cancel-once", emittedAt: now + 2 },
         ),
       )
       expect(isTaskStopping(taskID)).toBe(false)

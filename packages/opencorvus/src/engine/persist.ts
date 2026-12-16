@@ -2015,7 +2015,6 @@ export function recordTaskInfrastructureErrorInTransaction(db: Database.TxOrDb, 
         ],
       },
       {
-        taskID: input.taskID,
         sessionID: input.sessionID,
         source: "host",
         target: "operator",

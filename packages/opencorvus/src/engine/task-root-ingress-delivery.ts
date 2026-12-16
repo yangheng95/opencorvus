@@ -1361,7 +1361,7 @@ function notifyMissionOnTaskIdleSettlementInTransaction(
       ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
       summary,
     },
-    { source: "task-control", taskID: input.taskID, emittedAt: input.now },
+    { source: "task-control", emittedAt: input.now },
   )
   Bus.publishOwnedInTransaction(Event.TaskSettled, {
     taskID: input.taskID,

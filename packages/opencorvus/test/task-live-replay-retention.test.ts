@@ -39,12 +39,12 @@ for (const settledType of ["task.settled", "task.stop.settled"]) {
             reason: "settled",
             summary: "Stop requested: settled",
           },
-          { source: "task.cancel", taskID, sessionID, correlationID: `live-replay:${taskID}` },
+          { source: "task.cancel", sessionID, correlationID: `live-replay:${taskID}` },
         )
         await EngineProtocol.emit(
           Event.TaskStopSettled,
           { taskID, stopped_through_epoch: 1, stopped_through_sequence: 0, reason: "settled", summary: "Task stopped" },
-          { source: "task.cancel", taskID, sessionID, causationID: req.id, correlationID: `live-replay:${taskID}` },
+          { source: "task.cancel", sessionID, causationID: req.id, correlationID: `live-replay:${taskID}` },
         )
       } else {
         await EngineProtocol.emit(
@@ -55,7 +55,7 @@ for (const settledType of ["task.settled", "task.stop.settled"]) {
             dispositionID: Identifier.ascending("artifact"),
             summary: "Task settled",
           },
-          { source: "test.settled-live-replay", taskID, sessionID },
+          { source: "test.settled-live-replay", sessionID },
         )
       }
       expect(ProtocolStore.currentTaskLiveSequence(taskID)).toBe(cursor)
