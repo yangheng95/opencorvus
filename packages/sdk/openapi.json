@@ -18524,6 +18524,47 @@
         ],
         "type": "object"
       },
+      "RuntimeExecutionAdmissionClosedError": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "task_control_activation",
+                  "task_cancellation",
+                  "scheduler_event_fire",
+                  "scheduler_automation_fire",
+                  "session_wake_loop",
+                  "protocol_publication",
+                  "detached_dispatch_pipeline",
+                  "declarative_hook_async",
+                  "database_checkpoint"
+                ],
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "message"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "const": "RuntimeExecutionAdmissionClosedError",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "data"
+        ],
+        "type": "object"
+      },
       "SMSChannelConfig": {
         "additionalProperties": false,
         "properties": {
@@ -113251,6 +113292,16 @@
               }
             },
             "description": "Request ID conflicts with a different inbox payload or Mission session is not currently open"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                }
+              }
+            },
+            "description": "The runtime is temporarily closed to new executions"
           }
         },
         "summary": "Enqueue session inbox message",
@@ -113374,6 +113425,16 @@
               }
             },
             "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                }
+              }
+            },
+            "description": "The runtime is temporarily closed to new executions"
           }
         },
         "summary": "Resume parked session inbox",
@@ -113831,6 +113892,16 @@
               }
             },
             "description": "Queued item is no longer pending, its text or position changed, or steering is unavailable"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                }
+              }
+            },
+            "description": "The runtime is temporarily closed to new executions"
           }
         },
         "summary": "Update pending session inbox item",
@@ -115138,11 +115209,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AuthReadError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RuntimeExecutionAdmissionClosedError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AuthReadError"
+                    }
+                  ]
                 }
               }
             },
-            "description": "Saved Provider credentials could not be observed safely"
+            "description": "The runtime is temporarily closed to new executions or saved Provider credentials could not be read"
           }
         },
         "summary": "Send message",

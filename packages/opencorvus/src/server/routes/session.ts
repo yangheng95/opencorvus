@@ -47,7 +47,10 @@ import { EngineService, SessionDeleteResult } from "@/task-api"
 import { Snapshot } from "@/snapshot"
 import { Command } from "@/command"
 import { Log } from "../../util/log"
-import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse, SessionForkConflict } from "../error"
+import {
+  AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, ExecutionUnavailableResponse,
+  namedErrorResponse, PromptUnavailableResponse, SessionForkConflict,
+} from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
 import { sessionAbortPeer } from "../native-control-peer"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
@@ -2446,7 +2449,7 @@ export const SessionRoutes = lazy(() =>
             "PublicSessionPromptIdentityConflictError",
             "AttachmentMediaTypeConflictError",
           ),
-          503: AuthReadUnavailableResponse,
+          503: PromptUnavailableResponse,
         },
       }),
       validator(
@@ -2732,6 +2735,7 @@ export const SessionRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          503: ExecutionUnavailableResponse,
           409: namedErrorResponse(
             "Request ID conflicts with a different inbox payload or Mission session is not currently open",
             "SessionInboxRequestConflictError",
@@ -2866,6 +2870,7 @@ export const SessionRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          503: ExecutionUnavailableResponse,
         },
       }),
       validator("param", z.object({ sessionID: Identifier.schema("session") })),
@@ -2898,6 +2903,7 @@ export const SessionRoutes = lazy(() =>
             },
           },
           ...errors(400, 404),
+          503: ExecutionUnavailableResponse,
           409: namedErrorResponse(
             "Queued item is no longer pending, its text or position changed, or steering is unavailable",
             "SessionInboxItemNotPendingError",

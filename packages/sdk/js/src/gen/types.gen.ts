@@ -5344,6 +5344,23 @@ export type RetryPart = {
   type: "retry"
 }
 
+export type RuntimeExecutionAdmissionClosedError = {
+  data: {
+    kind:
+      | "task_control_activation"
+      | "task_cancellation"
+      | "scheduler_event_fire"
+      | "scheduler_automation_fire"
+      | "session_wake_loop"
+      | "protocol_publication"
+      | "detached_dispatch_pipeline"
+      | "declarative_hook_async"
+      | "database_checkpoint"
+    message: string
+  }
+  name: "RuntimeExecutionAdmissionClosedError"
+}
+
 export type SmsChannelConfig = {
   /**
    * Twilio account identifier
@@ -32403,6 +32420,10 @@ export type SessionInboxEnqueueErrors = {
         }
         name: "MissionSessionAuthorityError"
       }
+  /**
+   * The runtime is temporarily closed to new executions
+   */
+  503: RuntimeExecutionAdmissionClosedError
 }
 
 export type SessionInboxEnqueueError = SessionInboxEnqueueErrors[keyof SessionInboxEnqueueErrors]
@@ -32457,6 +32478,10 @@ export type SessionInboxResumeErrors = {
         }
         name: "LogFileNotFoundError"
       }
+  /**
+   * The runtime is temporarily closed to new executions
+   */
+  503: RuntimeExecutionAdmissionClosedError
 }
 
 export type SessionInboxResumeError = SessionInboxResumeErrors[keyof SessionInboxResumeErrors]
@@ -32615,6 +32640,10 @@ export type SessionInboxUpdateErrors = {
         }
         name: "SessionInboxSteerUnavailableError"
       }
+  /**
+   * The runtime is temporarily closed to new executions
+   */
+  503: RuntimeExecutionAdmissionClosedError
 }
 
 export type SessionInboxUpdateError = SessionInboxUpdateErrors[keyof SessionInboxUpdateErrors]
@@ -33000,9 +33029,9 @@ export type SessionPromptErrors = {
         name: "AttachmentMediaTypeConflictError"
       }
   /**
-   * Saved Provider credentials could not be observed safely
+   * The runtime is temporarily closed to new executions or saved Provider credentials could not be read
    */
-  503: AuthReadError
+  503: RuntimeExecutionAdmissionClosedError | AuthReadError
 }
 
 export type SessionPromptError = SessionPromptErrors[keyof SessionPromptErrors]

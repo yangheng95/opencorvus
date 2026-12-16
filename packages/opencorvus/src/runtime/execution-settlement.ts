@@ -1,19 +1,25 @@
-export type RuntimeExecutionKind =
-  | "task_control_activation"
-  | "task_cancellation"
-  | "scheduler_event_fire"
-  | "scheduler_automation_fire"
-  | "session_wake_loop"
-  | "protocol_publication"
-  | "detached_dispatch_pipeline"
-  | "declarative_hook_async"
-  | "database_checkpoint"
+export const RUNTIME_EXECUTION_KINDS = [
+  "task_control_activation",
+  "task_cancellation",
+  "scheduler_event_fire",
+  "scheduler_automation_fire",
+  "session_wake_loop",
+  "protocol_publication",
+  "detached_dispatch_pipeline",
+  "declarative_hook_async",
+  "database_checkpoint",
+] as const
+export type RuntimeExecutionKind = (typeof RUNTIME_EXECUTION_KINDS)[number]
 
 export class RuntimeExecutionAdmissionClosedError extends Error {
   override readonly name = "RuntimeExecutionAdmissionClosedError"
 
   constructor(public readonly kind: RuntimeExecutionKind) {
     super(`Runtime execution admission is closed for ${kind}`)
+  }
+
+  toObject() {
+    return { name: this.name, data: { kind: this.kind, message: this.message } }
   }
 }
 

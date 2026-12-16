@@ -1,5 +1,6 @@
 import { resolver } from "hono-openapi"
 import z from "zod"
+import { RUNTIME_EXECUTION_KINDS } from "../runtime/execution-settlement"
 import { SkillMarket } from "../skill/market"
 import { MissionSessionAuthorityError } from "../mission/public-session-authority"
 import { IncompleteSessionForkError, TaskBoundSessionForkError } from "../session/fork-errors"
@@ -237,6 +238,21 @@ export const OwnedPromptControllersResponse = namedErrorResponse(
   "Owned prompt controllers prevent this operation",
   "OwnedPromptControllersError",
 )
+
+const EXECUTION_CLOSED_SCHEMA = z.strictObject({
+  name: z.literal("RuntimeExecutionAdmissionClosedError"),
+  data: z.strictObject({ kind: z.enum(RUNTIME_EXECUTION_KINDS), message: z.string() }),
+}).meta({ ref: "RuntimeExecutionAdmissionClosedError" })
+
+export const ExecutionUnavailableResponse = {
+  description: "The runtime is temporarily closed to new executions",
+  content: { "application/json": { schema: resolver(EXECUTION_CLOSED_SCHEMA) } },
+} as const
+
+export const PromptUnavailableResponse = {
+  description: "The runtime is temporarily closed to new executions or saved Provider credentials could not be read",
+  content: { "application/json": { schema: resolver(z.union([EXECUTION_CLOSED_SCHEMA, AUTH_READ_ERROR_SCHEMA])) } },
+} as const
 
 export const AuthReadUnavailableResponse = {
   description: "Saved Provider credentials could not be observed safely",

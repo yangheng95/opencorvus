@@ -13,6 +13,7 @@ import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { ProtocolStore } from "@/protocol/store"
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { serverErrorResponse } from "@/server/error-handler"
 import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
@@ -20,6 +21,7 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionProcessor } from "@/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel = { providerID: "test", modelID: "inbox-http-mock" }
@@ -190,6 +192,56 @@ describe("Session inbox HTTP and SSE routes", () => {
       },
     })
   }, 60_000)
+
+  test("closed runtime returns a typed temporary failure for session execution and queue mutations", async () => {
+    await using project = await memoryProject()
+    const model = { providerID: "local-admission", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Runtime availability" })
+        const app = createApp()
+        const send = (path: string, body: unknown, method = "POST") => app.request(`/session/${sessionID}/${path}`, {
+          method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        })
+        const parts = [{ type: "text", text: "Review the draft." }]
+        const prompt = { messageID: Identifier.ascending("message"), model, parts }
+        const parked = SessionInboxRunner.enqueueAndWake({
+          directory: project.path, sessionID, model, parts: [{ type: "text", text: "First" }], wakeup: false,
+        })
+        const followUp = { requestID: "second", model, parts }
+        {
+          using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+          gate.closeAdmission(["session_wake_loop"])
+          const responses = [
+            await send("message", prompt),
+            await send("inbox", followUp),
+            await send("inbox/resume", {}),
+            await send(`inbox/${parked.item.id}`, { kind: "send_now" }, "PATCH"),
+          ]
+          expect(responses.map(response => response.status)).toEqual([503, 503, 503, 503])
+          for (const response of responses) {
+            expect(response.headers.get("x-opencorvus-request-id")).toBeTruthy()
+            expect(await response.json()).toEqual({
+              name: "RuntimeExecutionAdmissionClosedError",
+              data: { kind: "session_wake_loop", message: "Runtime execution admission is closed for session_wake_loop" },
+            })
+          }
+          expect(SessionInbox.view(sessionID)).toEqual(parked.view)
+        }
+        const retry = await send("inbox", followUp)
+        expect(retry.status).toBe(200)
+        expect(await retry.json()).toMatchObject({ accepted: true, position: 1, item: { requestID: "second" } })
+        await SessionInboxRunner.waitForDrainForTest(sessionID)
+        const history = await Session.messages({ sessionID })
+        expect(history.map(row => row.parts.find(part => part.type === "text")?.text))
+          .toEqual(["First", "provider reply 1", "Review the draft.", "provider reply 2"])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
 
   test("moves across parked lanes atomically and reports stale neighbors with the current order intact", async () => {
     await using project = await memoryProject()

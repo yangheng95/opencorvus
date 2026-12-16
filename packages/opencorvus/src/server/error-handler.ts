@@ -51,6 +51,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["NotFoundError", 404],
   ["WorktreeOwnershipObservationError", 503],
   ["DatabaseUnavailableError", 503],
+  ["RuntimeExecutionAdmissionClosedError", 503],
   ["AuthReadError", 503],
   ["SkillMarketUpstreamError", 502],
   ["SkillMarketSourceUnavailableError", 400],
