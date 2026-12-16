@@ -1,6 +1,7 @@
 import { permissionProjectGrantEligible } from "./ledger-facts"
 import { getBuiltinToolManifest, type BuiltinToolManifestEntry } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
+import { resolveCanonicalPathSync } from "@/sandbox"
 import { readInputPaths } from "@/session/tool-input-norm"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
@@ -31,38 +32,24 @@ function isObservationAction(entry: BuiltinToolManifestEntry | undefined, action
   return typeof action === "string" && entry?.observationOnlyActions?.includes(action) === true
 }
 
-function resolveThroughAncestorRealpathSync(target: string): string {
-  let current = path.resolve(target)
-  const missingSegments: string[] = []
-  while (true) {
-    try {
-      return path.resolve(realpathSync(current), ...missingSegments)
-    } catch (error) {
-      const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
-      if (code !== "ENOENT" && code !== "ENOTDIR") throw error
-      const parent = path.dirname(current)
-      if (parent === current) return path.resolve(current, ...missingSegments)
-      missingSegments.unshift(path.basename(current))
-      current = parent
-    }
-  }
-}
-
 function isAttachmentLocator(value: string) {
   return /^attachment:/i.test(value) || value.startsWith("/attachment/")
 }
 
-function isPathInsideWorkspace(workspaceRoot: string, rawPath: unknown): boolean {
-  if (typeof rawPath !== "string" || !rawPath.trim()) return false
-  const trimmed = rawPath.trim()
-  if (isAttachmentLocator(trimmed)) return false
-  const normalized = process.platform === "win32" ? Filesystem.windowsPath(trimmed) : trimmed
-  const resolved = path.resolve(workspaceRoot, normalized)
-  if (!Filesystem.contains(workspaceRoot, resolved)) return false
+function pathsInsideWorkspace(workspaceRoot: string, paths: readonly unknown[]): boolean {
+  let root: string | undefined
   try {
-    const canonicalRoot = resolveThroughAncestorRealpathSync(workspaceRoot)
-    const canonicalTarget = resolveThroughAncestorRealpathSync(resolved)
-    return Filesystem.contains(canonicalRoot, canonicalTarget)
+    for (const raw of paths) {
+      if (typeof raw !== "string") return false
+      const trimmed = raw.trim()
+      if (!trimmed || isAttachmentLocator(trimmed)) return false
+      // File names keep their literal spaces. Only locator recognition trims.
+      const resolved = path.resolve(workspaceRoot, Filesystem.windowsPath(raw))
+      if (!Filesystem.contains(workspaceRoot, resolved)) return false
+      root ??= resolveCanonicalPathSync(workspaceRoot)
+      if (!Filesystem.contains(root, resolveCanonicalPathSync(resolved))) return false
+    }
+    return paths.length > 0
   } catch {
     return false
   }
@@ -85,31 +72,19 @@ export function isSpeculativeStreamReadOnlyBuiltin(
   switch (toolName) {
     case "read": {
       if (!record || record.asAttachment === true) return false
-      if (typeof record.filePath === "string") {
-        return isPathInsideWorkspace(workspaceRoot, record.filePath)
-      }
-      if (Array.isArray(record.files) && record.files.length > 0) {
-        return record.files.every((entry) => {
-          if (typeof entry === "string") return isPathInsideWorkspace(workspaceRoot, entry)
-          if (entry && typeof entry === "object" && !Array.isArray(entry)) {
-            const fileObj = entry as Record<string, unknown>
-            if (fileObj.asAttachment === true) return false
-            return isPathInsideWorkspace(workspaceRoot, fileObj.filePath)
-          }
-          return false
-        })
-      }
-      return false
+      if (typeof record.filePath === "string") return pathsInsideWorkspace(workspaceRoot, [record.filePath])
+      if (!Array.isArray(record.files) || record.files.some(entry => entry?.asAttachment === true)) return false
+      return pathsInsideWorkspace(workspaceRoot, readInputPaths(record))
     }
     case "glob":
     case "list":
     case "search_code": {
       if (!record || record.path === undefined) return true
-      return isPathInsideWorkspace(workspaceRoot, record.path)
+      return pathsInsideWorkspace(workspaceRoot, [record.path])
     }
     case "code_intel": {
       if (!record || record.filePath === undefined) return true
-      return isPathInsideWorkspace(workspaceRoot, record.filePath)
+      return pathsInsideWorkspace(workspaceRoot, [record.filePath])
     }
     case "todo":
       return record?.action === "read"

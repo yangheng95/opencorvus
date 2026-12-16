@@ -1,10 +1,12 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
+import { realpathSync } from "node:fs"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { OciTaskContainerUnavailableError } from "../src/execution-capsule/oci-task-container"
 import { File } from "../src/file"
 import { FileTime } from "../src/file/time"
+import { isSpeculativeStreamReadOnlyBuiltin } from "../src/permission/invocation"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { toolFailureCauseFromUnknown } from "../src/session/tool-failure-cause"
@@ -74,6 +76,25 @@ test("Read Tool reports canonical missing paths and preserves nearby-path guidan
   } })
 }, 30_000)
 
+test("streaming batch eligibility resolves one root and the literal files returned by read", async () => {
+  await using project = await memoryProject("streaming-read-paths")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const plain = path.join(project.path, "notes.txt")
+    const spaced = path.join(project.path, " notes.txt")
+    await fs.writeFile(plain, "plain")
+    await fs.writeFile(spaced, "header\nspaced")
+    const args = { files: ["notes.txt", { filePath: " notes.txt", offset: 2 }] }
+    const result = await (await ReadTool.init()).execute(args, await readContext())
+    expect(decodeReadOutput(result.output, result.metadata)?.sections).toMatchObject([
+      { path: plain, body: "1: plain" },
+      { path: spaced, body: "2: spaced" },
+    ])
+    using resolved = spyOn(realpathSync, "native")
+    expect(isSpeculativeStreamReadOnlyBuiltin("read", args, project.path)).toBe(true)
+    expect(resolved.mock.calls.map(([file]) => file)).toEqual([project.path, plain, spaced])
+  } })
+}, 30_000)
+
 test("missing workspace items keep their positions across text, directories, original images and crops", async () => {
   await using project = await memoryProject("read-partial-window")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -103,7 +124,9 @@ test("missing workspace items keep their positions across text, directories, ori
         { index: 5, source: { url: mixed.attachments![0]!.url }, imageRegion: { detail: { url: mixed.attachments![1]!.url } } },
       ],
     })
-    expect(mixed.sources?.map((source) => source.path)).toEqual(["图/logo.png", "rows.txt", "图/logo.png"].map(target))
+    expect(mixed.sources).toMatchObject(
+      ["图/logo.png", "rows.txt", "图/logo.png"].map(name => ({ type: "source-file", path: target(name) })),
+    )
     const images = await reader.execute({ files: [crop, "other.png"] }, ctx)
     expect(images.metadata).toMatchObject({ batchCount: 2, missingIndexes: [1], readType: "binary", lines: 0, totalLines: 0 })
     await fs.writeFile(target("补交.txt"), "Added")
