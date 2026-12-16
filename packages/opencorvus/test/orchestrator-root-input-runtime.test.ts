@@ -115,6 +115,10 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
             return { finalMessageID: await invoke(input.signal) }
           },
         })
+        async function settleInputs() {
+          for (let pass = 0; pass < 3; pass++) await waitForIngressDeliveryHooksForTest()
+          await Database.awaitEffectIdle(30_000)
+        }
         const taskID = await EngineService.createTask(
           {
             requestID: "root-input-runtime",
@@ -126,13 +130,12 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           },
           { actor: "user" },
         )
-        for (let pass = 0; pass < 3; pass++) await waitForIngressDeliveryHooksForTest()
-        await Database.awaitEffectIdle(30_000)
+        await settleInputs()
         const task = await EngineService.getTask(taskID)
         const entered = Promise.withResolvers<void>(),
           release = Promise.withResolvers<void>()
         const original = Projection.resolvePinnedTaskSchedulerTurnProjection
-        using preparation = spyOn(Projection, "resolvePinnedTaskSchedulerTurnProjection").mockImplementation(
+        using preparation = spyOn(Projection, "resolvePinnedTaskSchedulerTurnProjection").mockImplementationOnce(
           async (input) => {
             entered.resolve()
             await release.promise
@@ -157,13 +160,23 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
             source: "api",
           })
           await entered.promise
+          const competing = repeatIngress().catch((error: unknown) => error)
+          const firstOutcome = await Promise.race([
+            competing,
+            heldPrompt.promise.then(() => modelRequests.at(-1)),
+          ])
           const source = Database.use((db) =>
             db.select().from(MessageTable).where(eq(MessageTable.id, accepted!.user_message.info.id)).get(),
           )!
           expect({
+            firstOutcome,
             sessionID: source.session_id,
             body: accepted.user_message.parts[0]?.type === "text" ? accepted.user_message.parts[0].text : undefined,
-          }).toEqual({ sessionID: task.sessionID, body: "Use the current budget of 1200." })
+          }).toEqual({
+            firstOutcome: expect.any(SessionRuntimeContractBusyError),
+            sessionID: task.sessionID,
+            body: "Use the current budget of 1200.",
+          })
           release.resolve()
           await heldPrompt.promise
           const activeSessionID = Database.use((db) =>
@@ -204,8 +217,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
         } finally {
           release.resolve()
           releasePrompt.resolve()
-          for (let pass = 0; pass < 3; pass++) await waitForIngressDeliveryHooksForTest()
-          await Database.awaitEffectIdle(30_000)
+          await settleInputs()
           unsubscribe()
         }
         const current = currentOrchestratorControlMessage(
@@ -251,6 +263,18 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           { parentID: current.messageID, agent: "orchestrator", model: "fixture", completedTextSteps: 1, text: "Local input delivered." },
           { parentID: successor.messageID, agent: "orchestrator", model: "next-fixture", completedTextSteps: 1, text: "Local input delivered." },
         ])
+        // The same missing catalog entry is a real startup failure once the prior Turn has finished.
+        await Session.mergeConfigOverlay({ sessionID: task.sessionID!, patch: { model: "input-runtime/withdrawn" } })
+        const failed = await EngineService.handleTaskMessage(taskID, {
+          text: "Try the stored selection.",
+          source: "api",
+        })
+        await settleInputs()
+        expect(Database.transaction((db) =>
+          taskRootIngressDispositionInTransaction(db, { taskID, ingressID: failed.ingress_id! }),
+        )).toMatchObject({ disposition: "exhausted" })
+        await Session.mergeConfigOverlay({ sessionID: task.sessionID!, patch: { model: "input-runtime/next-fixture" } })
+
         let closeAttempts = 0
         const mcp = MCP.createScopedConnectionOwner(`task-cleanup:${taskID}`, {
           async onClose() {
@@ -278,8 +302,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           Database.immediateTransaction((db) => scopeEdit.commitInTransaction(db))
         } finally {
           releaseScope.resolve()
-          for (let pass = 0; pass < 3; pass++) await waitForIngressDeliveryHooksForTest()
-          await Database.awaitEffectIdle(30_000)
+          await settleInputs()
         }
         const scopeInput = currentOrchestratorControlMessage(
           { rootMessage: { messageID: scope.user_message.info.id, kind: "operator" } }, taskID, scope.ingress_id!,

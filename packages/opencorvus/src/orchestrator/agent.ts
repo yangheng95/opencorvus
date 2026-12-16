@@ -434,10 +434,7 @@ export namespace Orchestrator {
       const agentSession = await taskOrchestratorSession(task)
       agentSessionID = agentSession.id
       agentSessionInfo = agentSession
-      // A competing activation cannot own a preparation failure on this live Turn.
-      if (await SessionRuntimeContractStore.prepareForUse(agentSession.id)) {
-        throw new SessionRuntimeContractBusyError(agentSession.id, `Orchestrator already owns Session ${agentSession.id}`)
-      }
+      using preparation = await SessionRuntimeContractStore.claimOrchestratorPreparation(agentSession.id)
       const commitParticipantDelivery = event?.rootMessage
         ? await prepareTaskRootMessageDelivery({
             task,
@@ -675,6 +672,8 @@ export namespace Orchestrator {
       let runtimeWakeArmed = false
       let promptInvocationStarted = false
       try {
+        // Transfer ownership synchronously. Earlier failures release the claim on scope exit.
+        preparation[Symbol.dispose]()
         const runtimeContract = SessionRuntimeContractStore.set(
           agentSession.id,
           {

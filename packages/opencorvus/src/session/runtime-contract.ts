@@ -596,6 +596,15 @@ export namespace SessionRuntimeContractStore {
     return get(sessionID)
   }
 
+  /** Reserve the Session while a new scheduler resolves its Turn, before it can install a contract. */
+  export async function claimOrchestratorPreparation(sessionID: string): Promise<Disposable> {
+    await prepareForUse(sessionID)
+    if (contracts.has(sessionID) || runtimeContractOwners.has(sessionID)) {
+      throw new SessionRuntimeContractBusyError(sessionID, `Orchestrator already owns Session ${sessionID}`)
+    }
+    return claimOperation(sessionID, undefined, "Orchestrator preparation")
+  }
+
   /** Close only the installation captured by the caller. Keep it reserved
    * until existing uses drain and the connection owner actually closes. */
   export function dispose(sessionID: string, expected = contracts.get(sessionID)): Promise<void> {
