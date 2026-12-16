@@ -434,6 +434,13 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             { type: "text", text: correctionText },
             ...uploadIndexes.map(text => ({ type: "text" as const, text })),
           ])
+          const media = projected[2]!.parts.filter(part => part.type === "file")
+          expect(media.map(part => part.url)).toEqual([urls[0]!])
+          const textOnly = await Message.toModelProjection(
+            [projected[1]!, { info: latest.info, parts: media }],
+            { ...model, capabilities: { ...model.capabilities, input: { ...model.capabilities.input, image: false } } },
+          )
+          expect(textOnly).toMatchObject({ lastUserID: correction.info.id, messages: [replayed] })
         },
       })
     } finally {

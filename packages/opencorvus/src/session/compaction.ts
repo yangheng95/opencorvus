@@ -1401,8 +1401,7 @@ export namespace SessionCompaction {
           return
         }
         const parts = await MessageStore.parts(assistant.id)
-        const continuation = SessionMemory.continuationText(parts)
-        if (!continuation.trim() || assistant.finish === "tool-calls") {
+        if (assistant.finish === "tool-calls" || !Message.compactionContinuationTextParts(parts).some(part => part.text.trim())) {
           const error = new Message.CompactionContinuationMissingError({
             message: "Compaction provider completed without a final visible continuation summary.",
             sessionID: input.sessionID,
@@ -1413,12 +1412,16 @@ export namespace SessionCompaction {
           assistant.error = error.toObject()
           return
         }
-        const summaryTokens = RequestBudget.estimate({
-          messages: [
-            { role: "assistant", content: [{ type: "text", text: continuation }] },
-            ...(await Message.toModelMessages(hostRetainedUsers, continuationModel)),
-          ],
-        }).totalTokensEst
+        const replacement = await Message.toModelMessages(
+          [...hostRetainedUsers, { info: { ...assistant, summary: true }, parts }],
+          continuationModel,
+        )
+        // Replay keeps the covered source verbatim immediately before the checkpoint.
+        if (source.lastUserID === input.parentID) {
+          const retained = source.messages.findLast(message => message.role === "user")
+          if (retained) replacement.splice(-1, 0, retained)
+        }
+        const summaryTokens = RequestBudget.estimate({ messages: replacement }).totalTokensEst
         const error = summaryError({
           sessionID: input.sessionID, assistantMessageID: assistant.id, finish: assistant.finish, sourceTokens, summaryTokens,
         })

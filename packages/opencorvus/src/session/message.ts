@@ -1273,8 +1273,13 @@ export namespace Message {
     input: WithParts[],
     model: Provider.Model,
     options: ToModelMessagesOptions = {},
-  ): Promise<{ messages: ModelMessage[]; toolResults: Map<string, { part: ToolPart; result: ToolResultPart }> }> {
+  ): Promise<{
+    messages: ModelMessage[]
+    lastUserID?: string
+    toolResults: Map<string, { part: ToolPart; result: ToolResultPart }>
+  }> {
     const result: UIMessage[] = []
+    let lastUserID: string | undefined
     const toolNames = new Set<string>()
     const toolSources = new Map<string, ToolPart[]>()
     const sourceKey = (name: string, callID: string) => JSON.stringify([name, callID])
@@ -1339,7 +1344,6 @@ export namespace Message {
           role: "user",
           parts: [],
         }
-        result.push(userMessage)
         for (const { part, index } of indexedUserParts(msg.parts)) {
           if (part.type === "text")
             userMessage.parts.push({
@@ -1399,8 +1403,10 @@ export namespace Message {
               if (file.note) userMessage.parts.push({ type: "text", text: file.note })
             }
           }
-
-          if (part.type === "compaction") continue
+        }
+        if (userMessage.parts.length) {
+          lastUserID = msg.info.id
+          result.push(userMessage)
         }
       }
 
@@ -1534,17 +1540,13 @@ export namespace Message {
         // replaying the same broken history, burning a deterministic retry storm
         // (orchestrator-stream-error artifact loop, 2026-05-08, see
         // stream early-death retry-fuse contract).
-        // step-start is dropped by the global filter below; reasoning alone
-        // is not visible content for chat-completion providers, so neither
-        // counts toward "message has something the provider can read".
+        // A step marker or reasoning alone has no visible chat-completion content.
         const hasProviderVisibleContent = assistantMessage.parts.some(
           (part) =>
             (part.type === "text" && typeof part.text === "string" && part.text.length > 0) ||
             (typeof part.type === "string" && part.type.startsWith("tool-")),
         )
-        if (assistantMessage.parts.length > 0 && hasProviderVisibleContent) {
-          result.push(assistantMessage)
-        }
+        if (hasProviderVisibleContent) result.push(assistantMessage)
       }
     }
 
@@ -1568,13 +1570,10 @@ export namespace Message {
     //      in our store may not coincide with that protocol position.
     // Net: pass-through wins on cost AND correctness. Don't strip.
 
-    const messages = await convertToModelMessages(
-      result.filter((msg) => msg.parts.some((part) => part.type !== "step-start")),
-      {
-        //@ts-expect-error (convertToModelMessages expects a ToolSet but only actually needs tools[name]?.toModelOutput)
-        tools,
-      },
-    )
+    const messages = await convertToModelMessages(result, {
+      //@ts-expect-error (convertToModelMessages expects a ToolSet but only actually needs tools[name]?.toModelOutput)
+      tools,
+    })
     const toolResults = new Map<string, { part: ToolPart; result: ToolResultPart }>()
     for (const message of messages) {
       if (!Array.isArray(message.content)) continue
@@ -1593,7 +1592,7 @@ export namespace Message {
         toolResults.set(part.id, { part, result })
       }
     }
-    return { messages, toolResults }
+    return { messages, lastUserID, toolResults }
   }
 
   export function isPendingInput(message: WithParts): boolean {

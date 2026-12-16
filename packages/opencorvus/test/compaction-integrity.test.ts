@@ -299,7 +299,7 @@ describe("compaction request and continuation contracts", () => {
           expect(summary.parts.find(part => part.type === "compaction")).toMatchObject({
             anchor_id: source.id, tail_start_id: recent.id,
           })
-          expect(priced.mock.calls.flatMap(([batch]) => batch.map(msg => msg.info.id))).toEqual([recent.id])
+          expect(priced.mock.calls.map(([batch]) => batch.map(msg => msg.info.id))).toEqual([[recent.id], [summary.info.id]])
           expect(projected.at(-1)?.parts.find(part => part.type === "text")).toMatchObject({
             text: "Latest verified result and next action",
           })
@@ -537,7 +537,7 @@ describe("real local streaming compaction transport", () => {
     { finish: "stop", text: "Prior work complete. The retained request follows.", expected: "retained_input" },
     { finish: "length", text: "Partial requirements before output was truncated", expected: "incomplete" },
     { finish: "content_filter", text: "Partial continuation", expected: "incomplete" },
-    { finish: "stop", text: "Unhelpful repetition ".repeat(10_000), expected: "not_smaller" },
+    { finish: "stop", text: "Unhelpful repetition ".repeat(2_000), expected: "not_smaller" },
   ])(
     "publishes the $expected contract through HTTP stream, processor and durable control",
     async ({ finish, text, expected }) => {
@@ -614,7 +614,7 @@ describe("real local streaming compaction transport", () => {
               },
             })
             await assistant(session.id, source.id, "Verified execution evidence ".repeat(1_000))
-            const next = await user(session.id, "Continue the same task after compaction.")
+            const next = await user(session.id, "Continue the same task after compaction.".repeat(expected === "not_smaller" ? 1_000 : 1))
             const retained: Message.Assistant[] = []
             if (expected === "completed") {
               const delivery = await assistant(session.id, next.id, "Reviewing the newly delivered file.", true, false, "Delivered", false)
@@ -625,6 +625,7 @@ describe("real local streaming compaction transport", () => {
               retained.push(await assistant(session.id, next.id, "Read the source.", true))
             if (expected === "retained")
               retained.push(await assistant(session.id, next.id, "Verified the requested source.", true))
+            const original = expected === "not_smaller" ? await Message.filterCompacted(MessageStore.stream(session.id)) : []
             const control = await SessionCompaction.create({ sessionID: session.id, source: next, auto: true })
             let outcome: unknown
             try {
@@ -791,6 +792,23 @@ describe("real local streaming compaction transport", () => {
               ])
               expect(requests).toHaveLength(3)
             } else {
+              if (expected === "not_smaller") {
+                Database.close()
+                const model = await Provider.getModel(target.providerID, target.modelID)
+                const sourceTokens = RequestBudget.estimate({
+                  messages: await Message.toModelMessages(original.slice(1), model),
+                }).totalTokensEst
+                const summaryTokens = RequestBudget.estimate({
+                  messages: [
+                    ...(await Message.toModelMessages([original.at(-1)!], model)),
+                    { role: "assistant", content: [{ type: "text", text }] },
+                  ],
+                }).totalTokensEst
+                const replay = await Message.filterCompacted(MessageStore.stream(session.id))
+                expect(replay.map(row => row.info.id)).toEqual([...original.map(row => row.info.id), summary.info.id])
+                expect(summaryTokens).toBeGreaterThan(sourceTokens)
+                expect(summary.info.error).toMatchObject({ data: { sourceTokens, summaryTokens } })
+              }
               expect(outcome).toMatchObject({
                 name: "CompactionSummaryInvalidError",
                 cause: { name: "CompactionSummaryInvalidError", data: { reason: expected } },
