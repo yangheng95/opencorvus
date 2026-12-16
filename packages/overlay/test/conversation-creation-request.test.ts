@@ -93,7 +93,9 @@ test("a slow global creation delivers the server's conflict receipt to the origi
     })
     expect(composerDraftText(globalDraftKey)).toBe("A slow project")
   } finally {
-    server.closeAllConnections()
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve())
+      server.closeAllConnections()
+    })
   }
 }, 30_000)
