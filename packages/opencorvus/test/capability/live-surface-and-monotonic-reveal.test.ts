@@ -1,22 +1,20 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
+import type { LanguageModelV4StreamPart } from "@ai-sdk/provider"
+import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../../src/bus"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
-import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Message, Session } from "../../src/session"
-import { LLM } from "../../src/session/llm"
-import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
-function createModel(): ProviderType.Model {
+function createModel(): Provider.Model {
   return {
     id: "live-surface-test-model",
     providerID: "live-surface-provider",
@@ -37,18 +35,53 @@ function createModel(): ProviderType.Model {
     headers: {},
     status: "active",
     release_date: "2026-12-11",
-  } as ProviderType.Model
+  }
 }
 
-function usage() {
-  return { inputTokens: 2, outputTokens: 1, totalTokens: 3 }
+function call(toolCallId: string, toolName: string, input: unknown) {
+  return { type: "tool-call" as const, toolCallId, toolName, input: JSON.stringify(input) }
 }
 
-function finish(reason: "tool-calls" | "stop") {
-  return [
-    { type: "finish-step", finishReason: reason, usage: usage() },
-    { type: "finish", finishReason: reason, totalUsage: usage() },
-  ]
+// Feed raw model arguments through the installed SDK's schema validation and streaming pipeline.
+function serveModel(model: Provider.Model, next: (step: number, names: string[]) => ReturnType<typeof call>[] | string) {
+  let step = 0
+  const language = new MockLanguageModelV4({
+    provider: model.providerID,
+    modelId: model.id,
+    async doStream({ tools }) {
+      const result = next(++step, tools?.map((item) => item.name) ?? [])
+      const chunks: LanguageModelV4StreamPart[] = [{ type: "stream-start", warnings: [] }]
+      if (typeof result === "string") {
+        chunks.push(
+          { type: "text-start", id: "done" },
+          { type: "text-delta", id: "done", delta: result },
+          { type: "text-end", id: "done" },
+        )
+      } else chunks.push(...result)
+      const reason = typeof result === "string" ? "stop" : "tool-calls"
+      chunks.push({
+        type: "finish",
+        finishReason: { unified: reason, raw: reason },
+        usage: {
+          inputTokens: { total: 2, noCache: 2, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        },
+      })
+      return { stream: convertArrayToReadableStream(chunks) }
+    },
+  })
+  const metadata = spyOn(Provider, "getModel").mockResolvedValue(model)
+  const provider = spyOn(Provider, "getProvider").mockResolvedValue({
+    id: model.providerID, name: model.name, source: "custom", env: [], options: {}, models: { [model.id]: model },
+  })
+  const client = spyOn(Provider, "getLanguage").mockResolvedValue(language)
+  return {
+    [Symbol.dispose]() {
+      client.mockRestore()
+      provider.mockRestore()
+      metadata.mockRestore()
+    },
+  }
 }
 
 async function writeDynamicMcpServerScript(filePath: string) {
@@ -109,10 +142,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   )
 }
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+// Each memoryProject already retires its instances and physical processes.
+afterAll(resetMemoryDatabase)
 
 describe("live capability surface and monotonic-append reveal", () => {
   test("preserves user TextPart metadata and appends revealed extensions in activation order", async () => {
@@ -142,113 +173,70 @@ describe("live capability surface and monotonic-append reveal", () => {
 
         const providerModel = createModel()
         const session = await Session.create({ kind: "assistant", title: "Monotonic append KV prefix" })
-        const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
-
         const observedKeyOrderByStep: string[][] = []
-        let step = 0
-
-        const stream = mockPreparedStream(async (input) => {
-          step += 1
-          observedKeyOrderByStep.push(Object.keys(input.tools))
-
+        using _model = serveModel(providerModel, (step, names) => {
+          observedKeyOrderByStep.push(names)
           if (step === 1) {
-            const params = { queries: ["mono_zeta"], exact_refs: [], limit: 5 }
             const zeta = HostSessionMcpRuntime.catalogToolRefs(session.id).find((ref) => ref.local_ref === "mono_zeta")
             if (!zeta) throw new Error("Missing zeta in the live MCP catalog")
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                yield { type: "tool-call", toolCallId: "call_search_zeta", toolName: "capability_search", input: params }
-                yield {
-                  type: "tool-call", toolCallId: "call_select_zeta", toolName: "capability_search",
-                  input: { queries: [""], exact_refs: [zeta], limit: 5 },
-                }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as unknown as Awaited<ReturnType<typeof LLM.stream>>
+            return [
+              call("call_search_zeta", "capability_search", { queries: ["mono_zeta"] }),
+              call("call_select_zeta", "capability_search", { exact_refs: [zeta] }),
+            ]
           }
-
-          if (step === 2) {
-            const params = { queries: ["mono_alpha"], exact_refs: [], limit: 5 }
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                yield { type: "tool-call", toolCallId: "call_search_alpha", toolName: "capability_search", input: params }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-          }
-
-          if (step === 3) {
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                for (const [callId, toolName, value] of [
-                  ["call_run_zeta", "mono_zeta", "first"],
-                  ["call_run_alpha", "mono_alpha", "second"],
-                ] as const) {
-                  const args = { input: value }
-                  yield { type: "tool-call", toolCallId: callId, toolName, input: args }
-                }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-          }
-
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: "done" }
-              yield { type: "text-delta", id: "done", text: "Monotonic reveal complete." }
-              yield { type: "text-end", id: "done" }
-              for (const event of finish("stop")) yield event
-            })(),
-          } as unknown as Awaited<ReturnType<typeof LLM.stream>>
+          if (step === 2) return [call("call_search_alpha", "capability_search", { queries: ["mono_alpha"] })]
+          if (step === 3) return [
+            call("call_run_zeta", "mono_zeta", { input: "first" }),
+            call("call_run_alpha", "mono_alpha", { input: "second" }),
+          ]
+          return "Monotonic reveal complete."
         })
 
-        try {
-          const reply = await SessionPrompt.prompt({
-            sessionID: session.id,
-            author: "user",
-            agent: "work",
-            model: { providerID: providerModel.providerID, modelID: providerModel.id },
-            parts: [{ type: "text", text: "Reveal zeta then alpha.", metadata: { client_tag: "kept" } }],
-          })
-          expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: session.id,
+          author: "user",
+          agent: "work",
+          model: { providerID: providerModel.providerID, modelID: providerModel.id },
+          parts: [{ type: "text", text: "Reveal zeta then alpha.", metadata: { client_tag: "kept" } }],
+        })
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
 
-          // The real user TextPart retains its client metadata.
-          const user = await MessageStore.get({ sessionID: session.id, messageID: reply.info.parentID! })
-          const userText = user.parts.find((part) => part.type === "text")
-          expect(userText?.type === "text" ? userText.metadata : undefined).toEqual({ client_tag: "kept" })
+        // The real user TextPart retains its client metadata.
+        if (reply.info.role !== "assistant") throw new Error("Expected an assistant reply")
+        const user = await MessageStore.get({ sessionID: session.id, messageID: reply.info.parentID })
+        const userText = user.parts.find((part) => part.type === "text")
+        expect(userText?.type === "text" ? userText.metadata : undefined).toEqual({ client_tag: "kept" })
 
-          const allMessages = await Session.messages({ sessionID: session.id })
-          const toolParts = allMessages.flatMap((entry) => entry.parts).filter((part) => part.type === "tool")
-          const byCallID = new Map(toolParts.map((part) => [part.callID, part]))
-          const receipts = ["call_search_zeta", "call_select_zeta", "call_search_alpha"].map((callID) => {
-            const state = byCallID.get(callID)?.state
-            if (state?.status === "error") throw new Error(`${callID}: ${state.failure.message}`)
-            return state?.status === "completed" ? state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined
-          })
-          expect(receipts).toMatchObject([
-            { schema_version: 3, revision: 1, activated: [{ provider_name: "mono_zeta" }] },
-            { schema_version: 3, revision: 2, activated: [{ provider_name: "mono_zeta" }] },
-            { schema_version: 3, revision: 3, activated: [{ provider_name: "mono_alpha" }] },
-          ])
-          const executedOutputs = ["call_run_zeta", "call_run_alpha"].map((callID) => {
-            const part = byCallID.get(callID)
-            return part?.state.status === "completed" ? part.state.output : undefined
-          })
+        const allMessages = await Session.messages({ sessionID: session.id })
+        const toolParts = allMessages.flatMap((entry) => entry.parts).filter((part) => part.type === "tool")
+        const byCallID = new Map(toolParts.map((part) => [part.callID, part]))
+        expect(byCallID.get("call_search_zeta")?.state.input).toEqual({
+          queries: ["mono_zeta"], exact_refs: [], limit: 5,
+        })
+        expect(byCallID.get("call_select_zeta")?.state.input).toMatchObject({
+          queries: [""], exact_refs: [{ kind: "mcp_tool", local_ref: "mono_zeta" }], limit: 5,
+        })
+        const receipts = ["call_search_zeta", "call_select_zeta", "call_search_alpha"].map((callID) => {
+          const state = byCallID.get(callID)?.state
+          if (state?.status === "error") throw new Error(`${callID}: ${state.failure.message}`)
+          return state?.status === "completed" ? state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined
+        })
+        expect(receipts).toMatchObject([
+          { schema_version: 3, revision: 1, activated: [{ provider_name: "mono_zeta" }] },
+          { schema_version: 3, revision: 2, activated: [{ provider_name: "mono_zeta" }] },
+          { schema_version: 3, revision: 3, activated: [{ provider_name: "mono_alpha" }] },
+        ])
+        const executedOutputs = ["call_run_zeta", "call_run_alpha"].map((callID) => {
+          const part = byCallID.get(callID)
+          return part?.state.status === "completed" ? part.state.output : undefined
+        })
 
-          // 2. Strict monotonic append order: base prefix is immutable, zeta stays before alpha despite "alpha" < "zeta".
-          const [step1Keys, step2Keys, step3Keys, step4Keys] = observedKeyOrderByStep
-          expect(step2Keys).toEqual([...step1Keys!, "mono_zeta"])
-          expect(step3Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
-          expect(step4Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
-          expect(executedOutputs).toEqual(["executed:zeta:first", "executed:alpha:second"])
-        } finally {
-          stream.mockRestore()
-          provider.mockRestore()
-        }
+        // The SDK sends the permanent prefix followed by the tools in activation order.
+        const [step1Keys, step2Keys, step3Keys, step4Keys] = observedKeyOrderByStep
+        expect(step2Keys).toEqual([...step1Keys!, "mono_zeta"])
+        expect(step3Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
+        expect(step4Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
+        expect(executedOutputs).toEqual(["executed:zeta:first", "executed:alpha:second"])
       },
     })
   }, 60_000)
@@ -280,10 +268,7 @@ describe("live capability surface and monotonic-append reveal", () => {
 
         const providerModel = createModel()
         const session = await Session.create({ kind: "assistant", title: "Live hot reload & graceful omit" })
-        const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
-
-        let step = 0
-        const observedSurfaces: { step: number; hasFirst: boolean; hasSecond: boolean }[] = []
+        const observedSurfaces: string[][] = []
         let reloadedAfterStep1 = false
         let reloadedAfterStep3 = false
         const unsubHotReload = Bus.subscribe(Message.Event.PartUpdated, async (event) => {
@@ -302,56 +287,12 @@ describe("live capability surface and monotonic-append reveal", () => {
           }
         })
 
-        const stream = mockPreparedStream(async (input) => {
-          step += 1
-          observedSurfaces.push({
-            step,
-            hasFirst: Object.hasOwn(input.tools, "hot_first_tool"),
-            hasSecond: Object.hasOwn(input.tools, "hot_second_tool"),
-          })
-
-          if (step === 1) {
-            const params = { queries: ["hot_first_tool"], exact_refs: [], limit: 5 }
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                yield { type: "tool-call", toolCallId: "call_hot_1", toolName: "capability_search", input: params }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-          }
-
-          if (step === 2) {
-            const params = { queries: ["hot_second_tool"], exact_refs: [], limit: 5 }
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                yield { type: "tool-call", toolCallId: "call_hot_2", toolName: "capability_search", input: params }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-          }
-
-          if (step === 3) {
-            return {
-              stream: (async function* () {
-                yield { type: "start" }
-                const args = { input: "live" }
-                yield { type: "tool-call", toolCallId: "call_hot_run_2", toolName: "hot_second_tool", input: args }
-                for (const event of finish("tool-calls")) yield event
-              })(),
-            } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-          }
-
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield { type: "text-start", id: "hot-done" }
-              yield { type: "text-delta", id: "hot-done", text: "Hot reload settled cleanly." }
-              yield { type: "text-end", id: "hot-done" }
-              for (const event of finish("stop")) yield event
-            })(),
-          } as unknown as Awaited<ReturnType<typeof LLM.stream>>
+        using _model = serveModel(providerModel, (step, names) => {
+          observedSurfaces.push(names.filter((name) => name === "capability_search" || name.startsWith("hot_")))
+          if (step === 1) return [call("call_hot_1", "capability_search", { queries: ["hot_first_tool"] })]
+          if (step === 2) return [call("call_hot_2", "capability_search", { queries: ["hot_second_tool"] })]
+          if (step === 3) return [call("call_hot_run_2", "hot_second_tool", { input: "live" })]
+          return "Hot reload settled cleanly."
         })
 
         try {
@@ -363,25 +304,20 @@ describe("live capability surface and monotonic-append reveal", () => {
             parts: [{ type: "text", text: "Exercise mid-turn hot reload and removal." }],
           })
           const allMessages = await Session.messages({ sessionID: session.id })
-          const outputs = allMessages
-            .flatMap((entry) => entry.parts)
-            .filter(
-              (part): part is Extract<(typeof allMessages)[number]["parts"][number], { type: "tool" }> =>
-                part.type === "tool" && part.callID === "call_hot_run_2" && part.state.status === "completed",
-            )
-            .map((part) => (part.state.status === "completed" ? part.state.output : ""))
+          const outputs = allMessages.flatMap((entry) => entry.parts.flatMap((part) =>
+            part.type === "tool" && part.callID === "call_hot_run_2" && part.state.status === "completed"
+              ? [part.state.output] : [],
+          ))
           expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
           expect(outputs).toEqual(["executed:second_tool:live"])
           expect(observedSurfaces).toEqual([
-            { step: 1, hasFirst: false, hasSecond: false },
-            { step: 2, hasFirst: true, hasSecond: false },
-            { step: 3, hasFirst: true, hasSecond: true },
-            { step: 4, hasFirst: false, hasSecond: true },
+            ["capability_search"],
+            ["capability_search", "hot_first_tool"],
+            ["capability_search", "hot_first_tool", "hot_second_tool"],
+            ["capability_search", "hot_second_tool"],
           ])
         } finally {
           unsubHotReload()
-          stream.mockRestore()
-          provider.mockRestore()
         }
       },
     })
