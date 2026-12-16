@@ -416,6 +416,43 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     } })
   }, 60_000)
 
+  test("immediate stops during direct submission leave the retry as the first durable turn", async () => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-early-stop", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const sessionID = await Instance.provide({ directory, fn: async () => {
+        const { id } = await Session.create({ kind: "assistant", title: "Stop the draft" })
+        const port = SessionHarnessDriver.open(id)
+        for (const wait of [false, true]) {
+          const draft = port.submit({ type: "user_turn", text: "Review the draft.", model, wait }).catch(error => error)
+          const submissionID = wait ? "sync-stop" : "async-stop"
+          const stopped = await SessionHarnessDriver.open(id).submit({ type: "interrupt", submissionID, reason: "Stop this draft." })
+          const result = await draft
+          expect(stopped.detail).toMatchObject({ interrupted: true, aborted: true })
+          expect(result).toMatchObject({
+            name: "ExecutionCancellationError",
+            origin: { requestID: submissionID, source: "session.abort", reason: "Stop this draft.", targetSessionID: id },
+          })
+        }
+        const retry = await port.submit({ type: "user_turn", model, text: "Review the final version." })
+        expect(retry.detail?.reply).toMatchObject({ info: { finish: "stop" } })
+        return id
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const messages = await Session.messages({ sessionID })
+        expect(messages.map(row => row.info.role)).toEqual(["user", "assistant"])
+        expect(messages.map(row => row.parts.find(part => part.type === "text")?.text))
+          .toEqual(["Review the final version.", "provider reply 1"])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test("busy turns and steering enforce the same assistant identity as direct turns", async () => {
     await using project = await memoryDirectory()
     const directory = project.path
