@@ -105,14 +105,17 @@ export namespace SessionHarnessDriver {
             const parts = (
               op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
             ) as SessionPrompt.PromptInput["parts"]
+            const selection = {
+              ...(op.model ? { model: op.model } : {}),
+              ...(op.variant ? { variant: op.variant } : {}),
+            }
             const promptInput: SessionPrompt.PromptInput = {
               sessionID,
               noReply: true,
               ...(op.messageID ? { messageID: op.messageID } : {}),
               author: op.author ?? "user",
               ...(op.agent ? { agent: op.agent } : {}),
-              ...(op.model ? { model: op.model } : {}),
-              ...(op.variant ? { variant: op.variant } : {}),
+              ...selection,
               ...(op.tools ? { tools: op.tools } : {}),
               ...(op.includeMcpTools !== undefined ? { includeMcpTools: op.includeMcpTools } : {}),
               ...(op.format ? { format: op.format as SessionPrompt.PromptInput["format"] } : {}),
@@ -141,7 +144,7 @@ export namespace SessionHarnessDriver {
                   sourceKind: "user",
                   author: op.author ?? "user",
                   agent: op.agent ?? "coding",
-                  ...(op.model ? { model: op.model } : {}),
+                  ...selection,
                   parts: inboxParts,
                   ...(op.extra ? { metadata: op.extra } : {}),
                   wakeup: true,

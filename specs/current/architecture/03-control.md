@@ -593,6 +593,8 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 ## Session 交互消息队列（SessionInbox）
 
+异步 `user_turn` 在繁忙时进入可编辑队列。模型标识和显式变体 `variant` 分别随原始提交保存，编辑、重排、停泊和恢复保留选择。省略模型时仍在准入时解析模型。同一会话内重放请求编号会核对初始车道和原始提交内容，返回相同条目的当前投影。改变变体属于不同请求内容，返回 `SessionInboxRequestConflictError`。
+
 普通交互会话（`assistant`）与开放中的 `mission` 会话通过唯一持久化的 `SessionInbox`（`src/session/inbox.ts`、`src/session/inbox-admission.ts`、`src/session/inbox-runner.ts`）承接运行期提交的未准入消息，不再把运行期排队输入提前写入 `MessageTable` 的可变 `pendingDelivery` 行（内部宿主预物化唤醒如调度器 `SessionWake` 与 Task 根消息迁移保持原预绑定身份契约不变）：
 
 - **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。

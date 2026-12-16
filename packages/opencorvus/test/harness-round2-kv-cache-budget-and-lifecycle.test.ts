@@ -18,13 +18,14 @@ import { normalizeVendorMessages } from "@/provider/vendor-messages"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Session } from "@/session"
 import { SessionHarnessDriver } from "@/session/harness-driver"
+import { SessionInbox } from "@/session/inbox"
 import { SessionPromptState } from "@/session/prompt/state"
 import { LLM } from "@/session/llm"
 import type { Message } from "@/session/message"
 import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { SystemPrompt } from "@/session/system"
 import { withTimeout } from "@/util/await-with-timeout"
-import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { configurePermissionProject, controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function makeProviderModel(overrides: {
@@ -392,6 +393,60 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
       await provider.server.stop(true)
     }
   }, 90_000)
+
+  test("queued variants survive edits and replay for explicit and default models", async () => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-variant", modelID: "session-prompt-owner-model" }
+    const controls = { autoRelease: false }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const sessionID = await Instance.provide({ directory, fn: async () => {
+        const config = controlledProviderDefinition(model.modelID, provider.apiURL)
+        Object.assign(config.models![model.modelID]!, {
+          reasoning: true, variants: { review: { reasoningEffort: "high" }, brief: { reasoningEffort: "low" } },
+        })
+        await Config.updateProjectPatch({ provider: { [model.providerID]: config } })
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Variant selection" })
+        const port = SessionHarnessDriver.open(sessionID)
+        const turn = { type: "user_turn", model, variant: "review", wait: false } as const
+        await port.submit({ ...turn, text: "Review the design." })
+        await waitFor(() => provider.promptRequests()[0], 30_000)
+        const queued = { ...turn, submissionID: "review-queue", text: "Review the draft." }
+        const receipt = await port.submit(queued)
+        const itemID = SessionInbox.view(sessionID).nextTurn[0]!.id
+        expect(receipt.detail).toMatchObject({ queuedInInbox: true, itemID, position: 0 })
+        const edited = SessionInbox.edit({ sessionID, itemID, expectedText: queued.text, text: "Review the revision." })
+        const replay = await port.submit(queued)
+        const conflict = await port.submit({ ...queued, variant: "brief" }).catch(error => error)
+        await port.submit({ type: "user_turn", text: "Summarize.", variant: "brief", wait: false })
+        controls.autoRelease = true
+        for (const request of provider.requests) request.release()
+        const events = await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(60_000) }))
+        expect(events.at(-1)?.kind).toBe("assistant_turn")
+        const effort = provider.promptRequests().map(({ body }) => (body as { reasoning_effort?: string }).reasoning_effort)
+        expect(effort).toEqual(["high", "high", "low"])
+        expect(edited.item).toMatchObject({ id: itemID, model, variant: "review", textPreview: "Review the revision." })
+        expect(replay.detail).toMatchObject({ deduplicated: true, itemID })
+        expect(conflict).toBeInstanceOf(SessionInbox.RequestConflictError)
+        return sessionID
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const history = await Session.messages({ sessionID })
+        expect(history.map(({ info }) => [info.role, info.variant])).toEqual([
+          ["user", "review"], ["assistant", "review"], ["user", "review"], ["assistant", "review"],
+          ["user", "brief"], ["assistant", "brief"],
+        ])
+        expect(history[2]!.parts).toMatchObject([{ type: "text", text: "Review the revision." }])
+      } })
+    } finally {
+      controls.autoRelease = true
+      for (const request of provider.requests) request.release()
+      await provider.server.stop(true)
+    }
+  }, 120_000)
 
   test("cancellation at the user message transaction leaves a clean retry after restart", async () => {
     await using project = await memoryDirectory()

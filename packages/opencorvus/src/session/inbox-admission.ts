@@ -35,6 +35,7 @@ function entryToPromptInput(session: Pick<Session.Info, "id" | "projectID">, ent
     author: entry.author,
     agent: entry.agent,
     ...(entry.model ? { model: entry.model } : {}),
+    ...(entry.variant ? { variant: entry.variant } : {}),
     parts: entry.parts,
     extra: {
       ...(entry.metadata ?? {}),

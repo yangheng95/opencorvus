@@ -490,6 +490,7 @@ export const SessionInboxItemTable = sqliteTable(
     parts: text({ mode: "json" }).notNull().$type<Record<string, unknown>[]>(),
     metadata: text({ mode: "json" }).$type<Record<string, unknown> | null>(),
     time_created: integer().notNull(),
+    variant: text(),
   },
   (table) => [
     index("session_inbox_item_session_idx").on(table.session_id, table.time_created, table.id),

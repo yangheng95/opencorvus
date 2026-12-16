@@ -90,7 +90,7 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     expect(Database.Identity()).toBe(newIdentity)
   })
 
-  test.each([1, 2, 3, 4])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
+  test.each([1, 2, 3, 4, 5, 6])("the production opener upgrades v%i and preserves owner, inbox, messages and identity", async (from) => {
     await resetDatabase()
     const dbPath = Database.Path()
     fs.mkdirSync(path.dirname(dbPath), { recursive: true })
@@ -154,6 +154,7 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
       const retained = [{ generation: "generation-1", seq: 1, text: "still parked" }]
       expect(queryAllFinalized(original, queue)).toEqual(retained)
       expect(Database.allFinalized(queue)).toEqual(retained)
+      expect(Database.allFinalized("SELECT id, variant FROM session_inbox_item")).toEqual([{ id: "item", variant: null }])
       expect(Database.allFinalized("SELECT generation, inbox_wake_seq, inbox_closing, active_input_message_id FROM session_prompt_owner"))
         .toEqual([{
           generation: "generation-1",

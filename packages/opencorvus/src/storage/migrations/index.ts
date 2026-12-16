@@ -1,5 +1,6 @@
 import {
   INBOX_CLOSING_DDL,
+  INBOX_VARIANT_DDL,
   INBOX_WAKE_DDL,
   MESSAGE_ACTIVATION_INDEX_DDL,
   OCV2_BASELINE_DDL,
@@ -21,4 +22,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 4, name: "Distinguish inbox wakes accepted during prompt release", sql: INBOX_CLOSING_DDL },
   { version: 5, name: "Bind the executing input to its physical prompt generation", sql: PROMPT_ACTIVE_INPUT_DDL },
   { version: 6, name: "Index automatic permission replies by project and request", sql: PERMISSION_AUTO_REPLY_INDEX_DDL },
+  { version: 7, name: "Preserve requested model variants in queued session turns", sql: INBOX_VARIANT_DDL },
 ]

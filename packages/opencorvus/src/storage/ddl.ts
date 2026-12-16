@@ -4819,7 +4819,10 @@ BEGIN SELECT RAISE(ABORT, 'session_event: deleted Session rejects new events'); 
 `
 
 const promptOwner = ApplicationSchema.SessionPromptOwnerTable
-const incrementalColumns = new Set<Column>([promptOwner.inbox_wake_seq, promptOwner.inbox_closing, promptOwner.active_input_message_id])
+const inboxVariant = ApplicationSchema.SessionInboxItemTable.variant
+const incrementalColumns = new Set<Column>([
+  promptOwner.inbox_wake_seq, promptOwner.inbox_closing, promptOwner.active_input_message_id, inboxVariant,
+])
 
 export const OCV2_BASELINE_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
 
@@ -4838,7 +4841,9 @@ export const PERMISSION_AUTO_REPLY_INDEX_DDL = `CREATE INDEX IF NOT EXISTS permi
   ON bus_publication_outbox (project_id, json_extract(properties, '$.requestID'))
   WHERE event_type = 'permission.replied' AND json_type(properties, '$.autoReply') = 'true';`
 
+export const INBOX_VARIANT_DDL = `ALTER TABLE "session_inbox_item" ADD COLUMN ${renderColumn(inboxVariant)};`
+
 export const SCHEMA_DDL = [
   OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
-  PERMISSION_AUTO_REPLY_INDEX_DDL,
+  PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL,
 ].join("\n\n")

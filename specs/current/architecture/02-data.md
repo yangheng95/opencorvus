@@ -111,6 +111,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts` 与 `conversation_user_fts` 及其删除触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
 
 - **OCV2 第 6 版**增加部分表达式索引 `permission_auto_reply_idx`，仅收录 `permission.replied` 中 `autoReply` 为布尔真的发布。任务交互按项目和请求编号查找来源，再核对会话、决定与操作方。历史授权、发布内容和交互编号均原样保留。新建与升级使用同一条建索引语句。
+- **OCV2 第 7 版**为 `session_inbox_item` 追加可空文本列 `variant`，保存用户指定的模型变体。原有记录保留空值，按准入时的默认规则处理。模型标识和变体可以分别省略，队列事件及历史消息保持原样。
 
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 

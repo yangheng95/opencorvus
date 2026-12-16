@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Bus } from "@/bus"
@@ -47,6 +46,7 @@ export namespace SessionInbox {
       author: z.string().min(1),
       agent: z.string().min(1),
       model: ModelSelection.optional(),
+      variant: z.string().min(1).optional(),
       parts: z.array(PartInput),
       metadata: z.record(z.string(), z.unknown()).optional(),
       textPreview: z.string(),
@@ -171,7 +171,8 @@ export namespace SessionInbox {
     sourceKind: SourceKind.default("user"),
     author: z.string().trim().min(1).default("user"),
     agent: z.string().trim().min(1).default("chat"),
-    model: ModelSelection.optional(),
+    model: Entry.shape.model,
+    variant: Entry.shape.variant,
     parts: z.array(PartInput).min(1),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
@@ -235,6 +236,7 @@ export namespace SessionInbox {
       author: row.author,
       agent: row.agent,
       ...(row.model ? { model: row.model } : {}),
+      ...(row.variant ? { variant: row.variant } : {}),
       parts,
       ...(metadata ? { metadata } : {}),
       textPreview,
@@ -243,39 +245,6 @@ export namespace SessionInbox {
       timeCreated: row.time_created,
       timeUpdated,
     }
-  }
-
-  function enqueueFingerprint(input: {
-    lane: Lane
-    sourceKind: SourceKind
-    author: string
-    agent: string
-    model?: ModelSelection
-    parts: readonly PartInput[]
-    metadata?: Record<string, unknown>
-  }): string {
-    const canonical = canonicalJSONValue({
-      lane: input.lane,
-      sourceKind: input.sourceKind,
-      author: input.author,
-      agent: input.agent,
-      model: input.model ?? null,
-      parts: input.parts,
-      metadata: input.metadata ?? null,
-    })
-    return createHash("sha256").update(JSON.stringify(canonical)).digest("hex")
-  }
-
-  function itemRowFingerprint(row: typeof SessionInboxItemTable.$inferSelect, initialLane: Lane): string {
-    return enqueueFingerprint({
-      lane: initialLane,
-      sourceKind: row.source_kind,
-      author: row.author,
-      agent: row.agent,
-      model: row.model ?? undefined,
-      parts: z.array(PartInput).parse(row.parts),
-      metadata: row.metadata ?? undefined,
-    })
   }
 
   type Position = Pick<Entry, "id" | "lane" | "timeUpdated"> & { enqueueSeq: number; edit?: PartInput[] }
@@ -642,6 +611,18 @@ export namespace SessionInbox {
         message: "Inbox message must include non-whitespace text or an attachment",
       })
     }
+    // Compare the same immutable fields we insert. Edits and moves only change the projection.
+    const content = {
+      session_id: input.sessionID,
+      request_id: input.requestID ?? null,
+      source_kind: input.sourceKind,
+      author: input.author,
+      agent: input.agent,
+      model: input.model ?? null,
+      variant: input.variant ?? null,
+      parts: input.parts as unknown as Record<string, unknown>[],
+      metadata: input.metadata ?? null,
+    }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
       const events = readEvents(db, input.sessionID)
@@ -652,11 +633,10 @@ export namespace SessionInbox {
           .where(and(eq(SessionInboxItemTable.session_id, input.sessionID), eq(SessionInboxItemTable.request_id, input.requestID)))
           .get()
         if (existing) {
-          const enqueueEvent = events.find((event) => event.enqueuedID === existing.id)
+          const { id, time_created: _created, ...original } = existing
+          const enqueueEvent = events.find((event) => event.enqueuedID === id)
           const initialLane: Lane = enqueueEvent?.payload.lane === "next_step" ? "next_step" : "next_turn"
-          const expectedFingerprint = itemRowFingerprint(existing, initialLane)
-          const receivedFingerprint = enqueueFingerprint(input)
-          if (expectedFingerprint !== receivedFingerprint) {
+          if (initialLane !== input.lane || canonicalJSONValue(original) !== canonicalJSONValue(content)) {
             throw new RequestConflictError({
               sessionID: input.sessionID,
               requestID: input.requestID,
@@ -665,13 +645,13 @@ export namespace SessionInbox {
           }
           const current = materialize(db, readPositions(db, input.sessionID, events))
           const liveEntry =
-            current.nextTurn.find((entry) => entry.id === existing.id) ??
-            current.nextStep.find((entry) => entry.id === existing.id) ??
+            current.nextTurn.find((entry) => entry.id === id) ??
+            current.nextStep.find((entry) => entry.id === id) ??
             itemRowToEntry(existing, initialLane)
           const pos =
             liveEntry.lane === "next_step"
-              ? current.nextStep.findIndex((entry) => entry.id === existing.id)
-              : current.nextTurn.findIndex((entry) => entry.id === existing.id)
+              ? current.nextStep.indexOf(liveEntry)
+              : current.nextTurn.indexOf(liveEntry)
           return {
             item: liveEntry,
             view: buildViewInTransaction(db, current, active),
@@ -688,18 +668,7 @@ export namespace SessionInbox {
       // append needs approval from the current execution occurrence.
       options?.admitNew?.(db, queue)
       db.insert(SessionInboxItemTable)
-        .values({
-          id: itemID,
-          session_id: input.sessionID,
-          request_id: input.requestID ?? null,
-          source_kind: input.sourceKind,
-          author: input.author,
-          agent: input.agent,
-          model: input.model ?? null,
-          parts: input.parts as unknown as Record<string, unknown>[],
-          metadata: input.metadata ?? null,
-          time_created: now,
-        })
+        .values({ id: itemID, ...content, time_created: now })
         .run()
       appendEvent(db, queue, "enqueued", {
         itemID,

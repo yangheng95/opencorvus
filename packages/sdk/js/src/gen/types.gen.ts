@@ -6074,6 +6074,7 @@ export type SessionInboxEntry = {
   textPreview: string
   timeCreated: number
   timeUpdated: number
+  variant?: string
 }
 
 export type SessionInboxView = {
