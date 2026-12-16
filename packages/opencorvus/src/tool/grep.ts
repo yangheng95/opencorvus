@@ -6,7 +6,7 @@ import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES, SEARCH_CODE_TIMEOUT_MS } from ".
 import { FileIgnore } from "../file/ignore"
 import { Process } from "../util/process"
 import { fileSource } from "./source"
-import { clampLinePreview, searchCodeLineOffsets, searchCodeLines, type SearchCodeLine } from "./search-code-lines"
+import { clampLinePreview, projectSearchPage, searchCodeLines, type SearchCodeEntry } from "./search-code-lines"
 
 import DESCRIPTION from "./grep.txt"
 import { Instance } from "../project/instance"
@@ -15,7 +15,6 @@ import fs from "node:fs/promises"
 import { assertExternalDirectory } from "./external-directory"
 import { redactInlinePayloads } from "../util/inline-base64"
 
-const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
 const DEFAULT_SEARCH_LIMIT = 100
 const MAX_SEARCH_LIMIT = 500
 const MAX_CONTEXT_LINES = 20
@@ -40,24 +39,6 @@ function parseIncludeFilter(include: string | undefined) {
   } catch (cause) {
     throw executionError(cause)
   }
-}
-
-function batches(paths: string[], baseArgumentCharacters: number) {
-  const result: string[][] = []
-  let current: string[] = []
-  let characters = baseArgumentCharacters
-  for (const filePath of paths) {
-    const nextCharacters = filePath.length + 3
-    if (current.length > 0 && characters + nextCharacters > MAX_BATCH_ARGUMENT_CHARACTERS) {
-      result.push(current)
-      current = []
-      characters = baseArgumentCharacters
-    }
-    current.push(filePath)
-    characters += nextCharacters
-  }
-  if (current.length > 0) result.push(current)
-  return result
 }
 
 function noFiles(pattern: string) {
@@ -255,13 +236,12 @@ export const SearchCodeTool = Tool.define("search_code", {
         }
         return noFiles(params.pattern)
       }
-      searchTargets = batches(candidates, baseSearchArgChars)
+      searchTargets = Ripgrep.batches(candidates, baseSearchArgChars)
     } else {
       searchTargets = [[searchPath]]
     }
 
-    const matchesByFile = new Map<string, Ripgrep.ParsedMatch[]>()
-    const contextRecords: Ripgrep.ParsedMatch[] = []
+    const recordsByFile = new Map<string, Ripgrep.ParsedSearchRecord[]>()
     const countsByFile = new Map<string, number>()
 
     for (const targets of searchTargets) {
@@ -285,12 +265,10 @@ export const SearchCodeTool = Tool.define("search_code", {
       try {
         if (outputMode === "content") {
           for (const record of Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 })) {
-            if (contextLines > 0) contextRecords.push(record)
-            if (record.kind === "context") continue
             const file = record.data.path.text
-            const existing = matchesByFile.get(file)
+            const existing = recordsByFile.get(file)
             if (existing) existing.push(record)
-            else matchesByFile.set(file, [record])
+            else recordsByFile.set(file, [record])
           }
         } else {
           for (const item of Ripgrep.parseMatchCounts(result.stdout)) {
@@ -302,7 +280,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    const paths = outputMode === "content" ? matchesByFile.keys() : countsByFile.keys()
+    const paths = outputMode === "content" ? recordsByFile.keys() : countsByFile.keys()
     const files = (await Ripgrep.filesByModificationTime([...paths], check)).filter(file => file.mtime !== undefined)
     if (!files.length) {
       if (hasErrors) {
@@ -346,16 +324,17 @@ export const SearchCodeTool = Tool.define("search_code", {
 
     // Project each record once. Prefix calibration changes only the line
     // numbers, so keep just the requested spans and their original LF row.
-    const pageEntries: { path: string; recordLine: number; line: SearchCodeLine }[] = []
+    const pageEntries: SearchCodeEntry[] = []
     let totalMatches = 0
     for (const { path } of files) {
-      for (const record of matchesByFile.get(path)!) {
+      for (const record of recordsByFile.get(path)!) {
         check()
+        if (record.kind === "context") continue
         const lines = searchCodeLines(record)
         const start = Math.max(0, offset - totalMatches)
         const end = Math.min(lines.length, start + limit - pageEntries.length)
         for (let i = start; i < end; i++) {
-          pageEntries.push({ path, recordLine: record.data.line_number, line: lines[i]! })
+          pageEntries.push({ record, line: lines[i]! })
         }
         totalMatches += lines.length
       }
@@ -370,35 +349,24 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    // Only scan displayed page files (with line_number > 1) for bare CR (`\r[^\n]`) line offsets.
-    const displayedPrefixFiles = new Set(pageEntries.filter(item => item.recordLine > 1).map(item => item.path))
-    // For a page starting and ending on the first LF record we already
-    // have the prefix of its following context, including any bare CRs.
-    const prefixRecords = contextRecords.filter(rec =>
-      !displayedPrefixFiles.has(rec.data.path.text) && rec.data.lines.text.includes("\r"))
-    for (const targets of batches([...displayedPrefixFiles], rgPath.length + 128)) {
-      const result = await run(["--json", "--line-number", "--encoding=none", "--regexp", "\\r[^\\n]", ...targets])
-      if (result.code === 1) continue
+    const readPrefixes = Ripgrep.prefixReader(rgPath, async args => {
+      const result = await run(["--json", "--line-number", "--encoding=none", ...args])
+      if (result.code === 1) return []
       if (result.code !== 0) {
         throw executionError(
           new Error(result.stderr.toString().trim() || `ripgrep line-boundary scan exited with code ${result.code}`),
         )
       }
       try {
-        prefixRecords.push(...Ripgrep.parseSearchOutput(result.stdout.toString()))
+        return Ripgrep.parseSearchOutput(result.stdout.toString())
       } catch (cause) {
         throw executionError(cause)
       }
-    }
-    const extraLines = searchCodeLineOffsets(prefixRecords)
-
-    const presentedMatches = pageEntries.map(({ path, recordLine, line }) => {
-      const shift = extraLines(path, recordLine)
-      return {
-        path, lineNum: line.lineNum + shift, endLine: line.endLine + shift, startColumn: line.startColumn,
-        snippet: clampLinePreview(line.lineText, line.matchOffset),
-      }
     })
+    const displayed = new Set(pageEntries.map(entry => entry.record.data.path.text))
+    const records = [...displayed].flatMap(path => recordsByFile.get(path)!)
+    const { matches: presentedMatches, extraLines } = await projectSearchPage(pageEntries, records, readPrefixes)
+    check()
     const outputLines = [notice || `Found ${totalMatches} matches`]
 
     // Reserve only visible lines. Overlapping context windows share their
@@ -420,7 +388,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       for (let n = match.endLine + 1; n <= end; n++) rows.set(n, undefined)
     }
 
-    for (const { data } of contextRecords) {
+    for (const { data } of contextLines ? records : []) {
       const rows = pages.get(data.path.text)
       if (!rows) continue
       const start = data.line_number + extraLines(data.path.text, data.line_number)

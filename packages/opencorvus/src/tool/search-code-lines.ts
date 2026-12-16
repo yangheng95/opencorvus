@@ -29,8 +29,44 @@ export interface SearchCodeLine {
   startColumn?: number
 }
 
+export type SearchCodeEntry = { record: Ripgrep.ParsedMatch; line: SearchCodeLine }
+
+export async function projectSearchPage(
+  page: readonly SearchCodeEntry[],
+  records: readonly Ripgrep.ParsedMatch[],
+  readPrefixes: (paths: string[]) => Promise<Ripgrep.ParsedMatch[]>,
+  maxLength?: number,
+) {
+  // A single LF record can supply several displayed lines. Count its CRs
+  // once, and read additional evidence only for gaps before displayed hits.
+  const known = records.length ? records : new Set(page.map(entry => entry.record))
+  const through = new Map<string, number>()
+  for (const { data } of known) {
+    const next = (through.get(data.path.text) ?? 0) + 1
+    if (data.line_number === next) through.set(data.path.text, next)
+  }
+  const missing = new Set<string>()
+  for (const { record: { data } } of page) {
+    if (data.line_number > (through.get(data.path.text) ?? 0)) missing.add(data.path.text)
+  }
+  const prefixes = await readPrefixes([...missing])
+  for (const record of known) {
+    if (!missing.has(record.data.path.text) && record.data.lines.text.includes("\r")) prefixes.push(record)
+  }
+  const extraLines = searchCodeLineOffsets(prefixes)
+  const matches = page.map(({ record: { data }, line }) => {
+    const path = data.path.text
+    const shift = extraLines(path, data.line_number)
+    return {
+      path, lineNum: line.lineNum + shift, endLine: line.endLine + shift, startColumn: line.startColumn,
+      snippet: clampLinePreview(line.lineText, line.matchOffset, maxLength),
+    }
+  })
+  return { matches, extraLines }
+}
+
 /** Extra display lines before each ripgrep LF record, from actual bare-CR records. */
-export function searchCodeLineOffsets(records: readonly Ripgrep.ParsedMatch[]) {
+function searchCodeLineOffsets(records: readonly Ripgrep.ParsedMatch[]) {
   const files = new Map<string, Array<{ line: number; count: number }>>()
   for (const { data, lineBytes } of records) {
     let count = 0

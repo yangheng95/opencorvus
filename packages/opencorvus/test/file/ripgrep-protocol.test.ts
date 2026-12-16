@@ -59,6 +59,23 @@ test("host search returns a global prefix, supports retries and reports native f
   await expect(Ripgrep.searchHost({ ...input, pattern: "(" })).rejects.toThrow("ripgrep search failed with code 2")
 }, 30_000)
 
+test("parallel project searches settle a bounded stream and a complete peer independently", async () => {
+  await using first = await memoryProject()
+  await using second = await memoryProject()
+  await fs.writeFile(path.join(first.path, "first.txt"), "needle A\n".repeat(100_000))
+  await fs.writeFile(path.join(second.path, "second.txt"), "needle B\nneedle C\n")
+  const live = ProcessSupervisor.metricsSnapshot().live
+  const pages = await Promise.all([
+    Ripgrep.searchHost({ cwd: first.path, pattern: "needle", limit: 1 }),
+    Ripgrep.searchHost({ cwd: second.path, pattern: "needle" }),
+  ])
+  expect(pages.map(page => page.map(hit => [hit.path.text, hit.lines.text]))).toEqual([
+    [["first.txt", "needle A\n"]],
+    [["second.txt", "needle B\n"], ["second.txt", "needle C\n"]],
+  ])
+  expect(ProcessSupervisor.metricsSnapshot().live).toBe(live)
+}, 60_000)
+
 test("actual NUL file enumeration retains Unicode and whitespace names under explicit glob rules", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {

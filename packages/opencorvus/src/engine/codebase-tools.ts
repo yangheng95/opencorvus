@@ -14,7 +14,7 @@ import { Ripgrep } from "@/file/ripgrep"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { createPluginToolFilesHost } from "@/tool/plugin-tool-files-host"
-import { clampLinePreview, searchCodeLines } from "@/tool/search-code-lines"
+import { projectSearchPage, searchCodeLines, type SearchCodeEntry } from "@/tool/search-code-lines"
 import { materializeExactTool } from "@/agent/exact-tool-factory"
 import { readTextFilePageContent, renderTextFilePage } from "@/tool/text-file"
 
@@ -171,20 +171,22 @@ export function createCodebaseToolFactory(projectDir?: string, onMaterialize?: (
         if (!target) return "Error: search path is outside the project boundary."
         try {
           const scope = execution(options)
-          const matches = Ripgrep.searchForTask({ taskID: scope.taskID, cwd: dir, target, pattern, signal: options.abortSignal })
-          const lines: string[] = []
+          const { matches, readPrefixes } = await Ripgrep.searchForTask({
+            taskID: scope.taskID, cwd: dir, target, pattern, signal: options.abortSignal,
+          })
+          const page: SearchCodeEntry[] = []
           search: for await (const record of matches) {
-            const file = redactInlinePayloads(record.data.path.text)
             for (const line of searchCodeLines(record)) {
-              if (lines.length === limit) {
-                lines.push(`(limited to ${limit} results)`)
-                break search
-              }
-              const preview = clampLinePreview(line.lineText, line.matchOffset, 200)
-              lines.push(`${file}:${line.lineNum}:${preview}`)
+              page.push({ record, line })
+              if (page.length > limit) break search
             }
           }
+          const limited = page.length > limit
+          if (limited) page.pop()
+          const result = await projectSearchPage(page, [], readPrefixes, 200)
           options.abortSignal?.throwIfAborted()
+          const lines = result.matches.map(hit => `${redactInlinePayloads(hit.path)}:${hit.lineNum}:${hit.snippet}`)
+          if (limited) lines.push(`(limited to ${limit} results)`)
           return lines.join("\n") || "No matches found."
         } catch (e) {
           options.abortSignal?.throwIfAborted()

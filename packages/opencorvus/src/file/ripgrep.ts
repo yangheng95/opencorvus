@@ -216,7 +216,8 @@ export namespace Ripgrep {
     signal?: AbortSignal
   }
 
-  type FilesRequest = FilesInput & ({ owner: "host" } | { owner: "task"; taskID: string })
+  type SearchBudget = { executable: string; deadlineAt: number; remaining: number; controller: AbortController }
+  type FilesRequest = FilesInput & ({ owner: "host" } | { owner: "task"; taskID: string; budget?: SearchBudget })
 
   export function filesForHost(input: FilesInput) {
     return files({ ...input, owner: "host" })
@@ -255,20 +256,17 @@ export namespace Ripgrep {
 
   async function* frames(input: FilesRequest, args: string[], action: "files" | "search") {
     input.signal?.throwIfAborted()
-    const executable = await filepath(input.owner)
+    const budget = input.owner === "task" ? input.budget : undefined
+    const executable = budget?.executable ?? await filepath(input.owner)
     await Filesystem.assertExistingDirectory(input.cwd)
-    const bounded = action === "search" && input.owner === "task"
-    const deadlineAt = bounded ? Date.now() + SEARCH_CODE_TIMEOUT_MS : undefined
-    const budget = bounded ? new AbortController() : undefined
     const physical = PhysicalOperationScope.current()
     const signals = input.signal ? [input.signal] : []
     if (physical) signals.push(physical.signal)
-    if (budget) signals.push(budget.signal, AbortSignal.timeout(SEARCH_CODE_TIMEOUT_MS))
     const signal = signals.length ? AbortSignal.any(signals) : undefined
     signal?.throwIfAborted()
     const separator = action === "files" ? "\0" : "\n"
-    const owner = bounded ? "codebase-search" : `ripgrep-${action}`
-    const options = { executable, args, owner, signal, deadlineAt }
+    const owner = budget ? "codebase-search" : `ripgrep-${action}`
+    const options = { executable, args, owner, signal, deadlineAt: budget?.deadlineAt }
     const proc = input.owner === "task"
       ? await ProcessSupervisor.spawnTaskCommand({ taskID: input.taskID, cwd: input.cwd }, options)
       : await ProcessSupervisor.spawnHostCommand({ ...options, cwd: input.cwd })
@@ -277,35 +275,34 @@ export namespace Ripgrep {
     signal?.addEventListener("abort", abort, { once: true })
 
     // Charge both pipes against the same raw byte limit, before decoding.
-    let remaining = SEARCH_CODE_MAX_OUTPUT_BYTES
+    let draining = false
     async function* chunks(stream: NodeJS.ReadableStream) {
       for await (const chunk of (stream as Readable).iterator({ destroyOnReturn: false })) {
+        if (draining || signal?.aborted) continue
         const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk
-        if (budget && (remaining -= bytes.byteLength) < 0) {
-          budget.abort(new Error(`Process output exceeded ${SEARCH_CODE_MAX_OUTPUT_BYTES} bytes`))
-          stream.resume()
-          return
+        if (budget && (budget.remaining -= bytes.byteLength) < 0) {
+          budget.controller.abort(new Error(`Process output exceeded ${SEARCH_CODE_MAX_OUTPUT_BYTES} bytes`))
+          continue
         }
         if (bytes.byteLength) physical?.activity()
         yield bytes
       }
     }
 
-    let stderr: Promise<Buffer> | undefined
+    const stdout = proc.stdout && chunks(proc.stdout)
+    const stderr = proc.stderr && readStreamBuffer(chunks(proc.stderr))
+    void stderr?.catch(() => undefined)
     let buffer = ""
     const decoder = pathDecoder()
     let sawOutput = false
     let completed = false
     try {
       signal?.throwIfAborted()
-      if (!proc.stdout || !proc.stderr) {
-        throw new Error("Process output not available")
-      }
-      stderr = readStreamBuffer(chunks(proc.stderr))
-      void stderr.catch(() => undefined)
-      // The supervisor owns the pipe. A bounded reader can return early
-      // without destroying stdout and manufacturing a stream failure.
-      for await (const chunk of chunks(proc.stdout)) {
+      if (!stdout || !stderr) throw new Error("Process output not available")
+      // Keep ownership of the same iterator for draining on early return.
+      while (true) {
+        const { value: chunk, done } = await stdout.next()
+        if (done) break
         signal?.throwIfAborted()
         buffer += decoder.decode(chunk, { stream: true })
         const lines = buffer.split(separator)
@@ -340,9 +337,11 @@ export namespace Ripgrep {
     } finally {
       signal?.removeEventListener("abort", abort)
       if (!completed) {
-        proc.stdout?.resume()
+        // Once draining, chunks discards all bytes through EOF without yielding.
+        draining = true
+        const drained = Promise.allSettled([stdout?.next(), stderr, proc.settled])
         await ProcessSupervisor.terminateAndWaitForExit(proc, `ripgrep ${action}`)
-        await Promise.allSettled([stderr, proc.settled])
+        await drained
       } else {
         await proc.dispose()
       }
@@ -356,10 +355,51 @@ export namespace Ripgrep {
     }
   }
 
-  export function searchForTask(input: { taskID: string; cwd: string; target: string; pattern: string; signal?: AbortSignal }) {
-    return search({ ...input, owner: "task" }, [
-      "--sort=path", "--glob=!node_modules", "--glob=!.git", "--", input.pattern, input.target,
-    ])
+  const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
+
+  export function batches(paths: string[], baseArgumentCharacters: number) {
+    const result: string[][] = []
+    let current: string[] = []
+    let characters = baseArgumentCharacters
+    for (const filePath of paths) {
+      const nextCharacters = filePath.length + 3
+      if (current.length > 0 && characters + nextCharacters > MAX_BATCH_ARGUMENT_CHARACTERS) {
+        result.push(current)
+        current = []
+        characters = baseArgumentCharacters
+      }
+      current.push(filePath)
+      characters += nextCharacters
+    }
+    if (current.length > 0) result.push(current)
+    return result
+  }
+
+  export function prefixReader(executable: string, read: (args: string[]) => Promise<ParsedMatch[]>) {
+    return async (paths: string[]) => {
+      const records: ParsedMatch[] = []
+      for (const targets of batches(paths, executable.length + 128)) {
+        records.push(...await read(["--regexp", "\\r[^\\n]", ...targets]))
+      }
+      return records
+    }
+  }
+
+  export async function searchForTask(input: { taskID: string; cwd: string; target: string; pattern: string; signal?: AbortSignal }) {
+    input.signal?.throwIfAborted()
+    const executable = await filepath("task")
+    const controller = new AbortController()
+    const deadlineAt = Date.now() + SEARCH_CODE_TIMEOUT_MS
+    const budget = { executable, deadlineAt, remaining: SEARCH_CODE_MAX_OUTPUT_BYTES, controller }
+    const signals = [controller.signal, AbortSignal.timeout(SEARCH_CODE_TIMEOUT_MS)]
+    if (input.signal) signals.push(input.signal)
+    const request = { ...input, owner: "task" as const, signal: AbortSignal.any(signals), budget }
+    return {
+      matches: search(request, [
+        "--sort=path", "--glob=!node_modules", "--glob=!.git", "--", input.pattern, input.target,
+      ]),
+      readPrefixes: prefixReader(executable, args => Array.fromAsync(search(request, args))),
+    }
   }
 
   export async function searchHost(input: {

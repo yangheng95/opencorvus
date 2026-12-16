@@ -292,6 +292,19 @@ describe("search_code bounded execution", () => {
     } })
   }, 90_000)
 
+  test("a complete matching prefix gives exact source lines before a large unrelated CR tail", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const file = path.join(project.path, "complete-prefix.txt")
+      await fs.writeFile(file, "hit-a\rintro\nhit-b\n" + "x\r".repeat(250_000) + "tail")
+      const ctx = await conversationContext(await Session.create({ kind: "assistant", title: "Complete record prefix" }))
+      const result = await (await SearchCodeTool.init()).execute({ path: file, pattern: "hit-" }, ctx)
+      expect(result.sources).toEqual([expectedSearchSource(file, 1, "hit-a", 1), expectedSearchSource(file, 3, "hit-b", 1)])
+      const next = await (await SearchCodeTool.init()).execute({ path: file, pattern: "hit-", offset: 1, limit: 1 }, ctx)
+      expect(next.sources).toEqual([expectedSearchSource(file, 3, "hit-b", 1)])
+    } })
+  }, 60_000)
+
   test("one dense CR record supplies the whole displayed page with calibrated locations", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {

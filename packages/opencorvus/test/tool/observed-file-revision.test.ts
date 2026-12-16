@@ -191,6 +191,32 @@ test("Task code search retains the match in a long line, exact whitespace and th
   })
 }, 60_000)
 
+test("Task search and read agree on mixed line endings across files and enforce the prefix budget", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const tools = createAgentContextToolFactory(directory)
+    const search = tools.materializeExact("search_code")!
+    const reader = tools.materializeExact("read")!
+    const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
+    const run = (toolCallId: string) => search.execute!(
+      { pattern: "hit-", max_results: 3 }, { ...options, toolCallId },
+    )
+    const first = path.join(directory, "a.txt")
+    const second = path.join(directory, "b.txt")
+    await fs.writeFile(first, "first\rprior\nleft\rhit-A\rright\nhit-B\r\n")
+    await fs.writeFile(second, "intro\rhit-C\n")
+    const result = await run("mixed")
+    expect(result).toBe(`${first}:4:hit-A\n${first}:6:hit-B\n${second}:2:hit-C`)
+    const offset = Number(String(result).split("\n")[0].slice(first.length + 1).split(":")[0])
+    const read = await reader.execute!({ filePath: "a.txt", offset, limit: 1 }, { ...options, toolCallId: "read" })
+    expect(String(read).split("\n")[0]).toBe("4: hit-A")
+    await fs.writeFile(first, "x\r".repeat(250_000) + "tail\nhit-D\n")
+    expect(await run("overflow")).toContain(`Process output exceeded ${SEARCH_CODE_MAX_OUTPUT_BYTES} bytes`)
+    await fs.writeFile(first, "first\rhit-E\nhit-F\r\n")
+    expect(await run("retry")).toBe(`${first}:2:hit-E\n${first}:3:hit-F\n${second}:2:hit-C`)
+  })
+}, 60_000)
+
 test("Task code search reports real output to its enclosing operation and settles before retry", async () => {
   await scope(async (directory, ctx) => {
     await nativeTask(ctx, directory)
