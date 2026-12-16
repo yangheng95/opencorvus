@@ -377,6 +377,8 @@ describe("durable cross-process Session prompt ownership", () => {
     }
   }, 90_000)
 
+  // Seven startup stages. The owner and the peer start together in one stage.
+  const summaryStageTimeout = 30_000
   test("a standby owner settles a peer summarize request by its exact durable source", async () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
     if (!processRoot) throw new Error("Cross-process prompt summary test requires the repository test runtime")
@@ -429,7 +431,7 @@ describe("durable cross-process Session prompt ownership", () => {
       return JSON.parse(stdout.trim()) as any
     }
     const waitFor = async (predicate: () => boolean | Promise<boolean>, message: string) => {
-      const deadline = Date.now() + 30_000
+      const deadline = Date.now() + summaryStageTimeout
       while (!(await predicate())) {
         if (Date.now() >= deadline) throw new Error(message)
         await Bun.sleep(10)
@@ -469,7 +471,7 @@ describe("durable cross-process Session prompt ownership", () => {
       })
 
       await fs.writeFile(path.join(barrier, "summary-peer.start"), "start")
-      const summaryDeadline = Date.now() + 30_000
+      const summaryDeadline = Date.now() + summaryStageTimeout
       while (
         provider.promptRequests().length !== 2 &&
         !(await fs.stat(path.join(barrier, "summary-peer.response.json")).catch(() => undefined))
@@ -666,7 +668,7 @@ describe("durable cross-process Session prompt ownership", () => {
       await removeManagedDirectoryTree(barrier)
       await removeManagedDirectoryTree(runtime)
     }
-  }, 90_000)
+  }, 7 * summaryStageTimeout)
 
   test("a first summarize with no compactable material persists its exact failed control", async () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT

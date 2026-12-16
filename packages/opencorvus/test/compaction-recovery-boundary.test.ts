@@ -1,5 +1,6 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { Config } from "@/config/config"
+import { acquireControlLease, currentControlLease, releaseControlLease } from "@/engine/control-lease"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -9,6 +10,7 @@ import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionLoop } from "@/session/loop"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
@@ -30,6 +32,11 @@ test.each(["manual_summarize", "compaction_request"] as const)("a published chec
       const source = await history.user(sessionID, "Review the archived invoices.")
       await history.assistant(sessionID, source.id, "Verified archived invoice. ".repeat(500))
       const control = await SessionCompaction.create({ sessionID, source, auto, model })
+      const { lease, acquired } = acquireControlLease({
+        target: "session_control", targetID: control.id, ownerOccurrenceID: "publishing-owner",
+        now: Date.now(), leaseMilliseconds: 120_000,
+      })
+      expect(acquired).toBe(true)
       // Stop at the durable boundary between publication and control settlement.
       const published = await SessionCompaction.process({
         sessionID, parentID: source.id, auto, model, abort: AbortSignal.timeout(60_000),
@@ -39,6 +46,15 @@ test.each(["manual_summarize", "compaction_request"] as const)("a published chec
       const reply = await history.assistant(sessionID, next.id, "Three orders.")
       Database.close()
       expect(SessionControl.get(control.id)).toMatchObject({ kind, status: "pending" })
+      const waiters: string[] = []
+      using observer = SessionLoop.TestHooks.installStandbyObserver(id => {
+        if (id !== sessionID || SessionControl.get(control.id)?.status !== "pending") return
+        waiters.push(SessionPromptOwner.current(id)!.generation)
+        expect(releaseControlLease({
+          target: "session_control", targetID: control.id, leaseID: lease.id,
+          ownerOccurrenceID: lease.owner_occurrence_id, now: Date.now(),
+        })).toBe(true)
+      })
       const result = await SessionLoop.loop({
         sessionID, result_mode: "summary", summary_source_message_id: source.id, summary_control_id: control.id,
       })
@@ -48,6 +64,9 @@ test.each(["manual_summarize", "compaction_request"] as const)("a published chec
         status: "consumed",
         payload: { source_user_message_id: source.id, result_summary_message_id: published.summaryMessageID },
       })
+      const settled = currentControlLease("session_control", control.id)!
+      expect({ waiters, owner: settled.owner_occurrence_id, released: settled.expires_at <= Date.now() })
+        .toEqual({ waiters: [expect.any(String)], owner: waiters[0], released: true })
       const replay = await Message.filterCompacted(MessageStore.stream(sessionID))
       expect(replay.map(message => message.info.id)).toEqual([source.id, published.summaryMessageID, next.id, reply.id])
     } })
@@ -211,7 +230,11 @@ for (const overflow of [false, true]) {
               "The current accepted input owns continuation: retain this exact message and correction.",
             )
             const correction = await history.user(session.id, "Later correction: keep both accepted inputs in order.")
+            using lookups = spyOn(MessageStore, "byIDs")
             const summaryID = await runControl()
+            expect(lookups.mock.calls[0]?.[0]).toEqual({
+              sessionID: session.id, messageIDs: [helper.id], partIDs: [],
+            })
             Database.close()
             const projected = await Message.filterCompacted(MessageStore.stream(session.id))
             const latest = projected.findLast((m) => m.info.role === "user")!

@@ -306,7 +306,12 @@ export namespace SessionLoop {
     }
     let result: SessionCompaction.ProcessResult
     try {
-      const abandoned = (await Session.messages({ sessionID: input.sessionID })).flatMap((message) =>
+      const unfinished = await MessageStore.byIDs({
+        sessionID: input.sessionID,
+        messageIDs: SessionPromptOwner.unfinishedAssistantMessageIDs(input.sessionID),
+        partIDs: [],
+      })
+      const abandoned = unfinished.flatMap((message) =>
         message.info.role === "assistant" &&
         message.info.author === "compaction" &&
         message.info.parentID === input.control.payload.source_user_message_id &&
@@ -583,26 +588,6 @@ export namespace SessionLoop {
     const checkpoint = events.find((event) => event.kind === "compaction_checkpoint" && event.ref_id === marker.id)
     if (!control || !checkpoint) throw new Error("Compaction control and checkpoint require canonical event identities")
     return control.seq > checkpoint.seq ? "compact" : "reuse"
-  }
-
-  function consumeCompletedCompactionControl(input: {
-    control: SessionControl.Record
-    summary: Message.WithParts
-    sessionID: string
-    directory: string
-  }): "stop" | "continue" {
-    const consumed = SessionControl.consume({
-      id: input.control.id,
-      sessionID: input.sessionID,
-      payload: { ...input.control.payload, result_summary_message_id: input.summary.info.id },
-    })
-    if (!consumed || consumed.payload.result_summary_message_id !== input.summary.info.id) {
-      throw new Error(`Session ${input.sessionID} summary control ${input.control.id} result binding failed`)
-    }
-    if (input.control.kind !== "manual_summarize") {
-      flushCallbacks(input.sessionID, input.summary, input.directory, "summary", input.control.id)
-    }
-    return input.control.kind === "manual_summarize" ? "stop" : "continue"
   }
 
   async function beginStandby(input: {
@@ -1846,31 +1831,6 @@ export namespace SessionLoop {
 
                 if (compaction) {
                   const { control: compactionControl, sourceUserMessageID } = compaction
-                  const completedSummary = completedCompactionForSource(msgs, sourceUserMessageID)
-                  if (
-                    completedSummary &&
-                    completedCompactionControlDisposition({
-                      control: compactionControl,
-                      summary: completedSummary,
-                      messages: msgs,
-                    }) === "reuse"
-                  ) {
-                    const disposition = consumeCompletedCompactionControl({
-                      control: compactionControl,
-                      summary: completedSummary,
-                      sessionID,
-                      directory,
-                    })
-                    if (disposition === "stop") {
-                      if (await finalizePrompt(undefined, { message: completedSummary, controlID: compactionControl.id }))
-                        return { kind: "continue" }
-                      return { kind: "break", result: { type: "stop", finalized: true } }
-                    }
-                    if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
-                      acceptedInputMessageIDs = undefined
-                    }
-                    return { kind: "continue" }
-                  }
                   if (state(directory)[sessionID]?.abort.signal !== abort) {
                     throw new SessionPromptLoopFinishedError(sessionID)
                   }
@@ -1878,13 +1838,21 @@ export namespace SessionLoop {
                     control: compactionControl,
                     sessionID,
                     ownerGeneration,
-                    run: async (leaseSignal) =>
-                      SessionCompaction.process({
+                    run: async (leaseSignal) => {
+                      const auto = compactionControl.kind === "compaction_request"
+                      const summary = completedCompactionForSource(msgs, sourceUserMessageID)
+                      if (
+                        summary &&
+                        completedCompactionControlDisposition({ control: compactionControl, summary, messages: msgs }) === "reuse"
+                      ) {
+                        return { status: "completed", disposition: auto ? "continue" : "stop", summaryMessageID: summary.info.id }
+                      }
+                      return SessionCompaction.process({
                         parentID: sourceUserMessageID,
                         abort,
                         leaseSignal,
                         sessionID,
-                        auto: compactionControl.kind === "compaction_request",
+                        auto,
                         overflow: compactionControl.payload.overflow === true,
                         focus:
                           typeof compactionControl.payload.focus === "string"
@@ -1903,7 +1871,8 @@ export namespace SessionLoop {
                               }
                             : undefined,
                         prefixContext: SystemPrompt.activePrefix(sessionID),
-                      }),
+                      })
+                    },
                   })
                   if (typeof result === "object") {
                     const observedOrderKey = msgs.reduce((latest, message) => {
@@ -1920,21 +1889,6 @@ export namespace SessionLoop {
                     })
                     return { kind: "break", result: { type: "standby", waitForWake } }
                   }
-                  if (result === "stop") {
-                    const completedSummary = await settledSummaryForControl({
-                      sessionID,
-                      sourceMessageID: sourceUserMessageID,
-                      controlID: compactionControl.id,
-                    })
-                    if (!completedSummary) {
-                      throw new Error(
-                        `Manual summary for source ${sourceUserMessageID} completed without a durable summary message`,
-                      )
-                    }
-                    if (await finalizePrompt(undefined, { message: completedSummary, controlID: compactionControl.id }))
-                      return { kind: "continue" }
-                    return { kind: "break", result: { type: "stop", finalized: true } }
-                  }
                   const publishedSummary = await settledSummaryForControl({
                     sessionID,
                     sourceMessageID: sourceUserMessageID,
@@ -1944,6 +1898,11 @@ export namespace SessionLoop {
                     throw new Error(
                       `Session ${sessionID} completed compaction without a durable summary for ${sourceUserMessageID}`,
                     )
+                  }
+                  if (result === "stop") {
+                    if (await finalizePrompt(undefined, { message: publishedSummary, controlID: compactionControl.id }))
+                      return { kind: "continue" }
+                    return { kind: "break", result: { type: "stop", finalized: true } }
                   }
                   flushCallbacks(sessionID, publishedSummary, directory, "summary", compactionControl.id)
                   if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
@@ -2291,7 +2250,6 @@ export namespace SessionLoop {
     partitionPendingDelivery,
     currentUnacceptedInputBatch,
     failedAcceptedInputBatch,
-    consumeCompletedCompactionControl,
     completedCompactionControlDisposition,
     executeCompactionControl: (input: Omit<Parameters<typeof executeCompactionControl>[0], "ownerGeneration">) =>
       executeCompactionControl({ ...input, ownerGeneration: Identifier.ascending("call") }),
