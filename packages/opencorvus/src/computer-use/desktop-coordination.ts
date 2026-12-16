@@ -1,37 +1,16 @@
 import { randomUUID } from "node:crypto"
 import { mkdir } from "node:fs/promises"
 import path from "node:path"
-import { setTimeout as delay } from "node:timers/promises"
 import { Global } from "@/global"
 import { Filesystem } from "@/util/filesystem"
 import { withKeyedLock } from "@/util/lock"
-import { acquireProcessLock, CROSS_PROCESS_LOCK_RETRY } from "@/util/process-lock"
+import { CROSS_PROCESS_LOCK_RETRY, withProcessLock } from "@/util/process-lock"
 import type { RawWindowRecord } from "./backend"
 
 const desktopQueue = new Map<string, Promise<unknown>>()
 
 export function windowKey(pid: number, windowId: number): string {
   return `${pid}:${windowId}`
-}
-
-// Existing conversations can execute on different server processes even when
-// both clients use the same endpoint. Waiting must still honor a takeover.
-async function lockDesktop(file: string, signal: AbortSignal) {
-  const retry = CROSS_PROCESS_LOCK_RETRY
-  let interval: number = retry.minTimeout
-  for (;;) {
-    signal.throwIfAborted()
-    try {
-      return await acquireProcessLock(file, { realpath: false })
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ELOCKED") throw error
-      await delay(interval, undefined, { signal }).catch((error) => {
-        signal.throwIfAborted()
-        throw error
-      })
-      interval = Math.min(retry.maxTimeout, interval * retry.factor)
-    }
-  }
 }
 
 // These are ephemeral leases, never a copy of a snapshot or a user action.
@@ -74,16 +53,13 @@ export function withPhysicalDesktop<T>(signal: AbortSignal, run: (versions: Desk
   const file = path.join(Global.Path.cache, "computer-observations.json")
   return withKeyedLock(desktopQueue, file, async () => {
     await mkdir(path.dirname(file), { recursive: true })
-    const release = await lockDesktop(file, signal)
-    try {
+    return withProcessLock(file, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY, signal }, async () => {
       const versions = await Filesystem.readJson<Record<string, string>>(file).catch((error) => {
         if (error.code === "ENOENT") return {}
         throw error
       })
       signal.throwIfAborted()
       return await run(new DesktopVersions(file, versions))
-    } finally {
-      await release()
-    }
+    })
   }, undefined, signal)
 }

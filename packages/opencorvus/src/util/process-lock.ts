@@ -1,4 +1,5 @@
 import { Filesystem } from "./filesystem"
+import { sleepAbortable } from "./abort"
 import { withKeyedLock } from "./lock"
 import lockfile, { type LockOptions } from "proper-lockfile"
 
@@ -40,6 +41,11 @@ export class ProcessLockCompromisedError extends Error {
   }
 }
 
+type ProcessLockOptions = Omit<LockOptions, "onCompromised" | "retries"> & {
+  retries?: typeof CROSS_PROCESS_LOCK_RETRY
+  signal?: AbortSignal
+}
+
 /**
  * Same shape as `lockfile.lock`, except the returned release rejects with
  * `ProcessLockCompromisedError` when ownership was lost. The lockfile is
@@ -47,17 +53,34 @@ export class ProcessLockCompromisedError extends Error {
  */
 export async function acquireProcessLock(
   target: string,
-  options: Omit<LockOptions, "onCompromised"> = {},
+  { retries, signal, ...options }: ProcessLockOptions = {},
 ): Promise<() => Promise<void>> {
   let compromised: unknown
-  const release = await lockfile.lock(target, {
+  const attempt = () => lockfile.lock(target, {
     ...options,
     onCompromised(error) {
       compromised ??= error
     },
   })
+  // The library retries every acquisition error. Only contention can be
+  // resolved by waiting for a holder, and a cancelled waiter must stop trying.
+  let interval: number = retries?.minTimeout ?? 0
+  let release: Awaited<ReturnType<typeof attempt>>
+  for (;;) {
+    signal?.throwIfAborted()
+    try {
+      release = await attempt()
+      break
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (!retries || (error as NodeJS.ErrnoException)?.code !== "ELOCKED") throw error
+      const jitter = retries.randomize ? 1 + Math.random() : 1
+      await sleepAbortable(Math.min(retries.maxTimeout, interval * jitter), ...(signal ? [signal] : []))
+      interval = Math.min(retries.maxTimeout, interval * retries.factor)
+    }
+  }
   let releasePromise: Promise<void> | undefined
-  return () => {
+  const finish = () => {
     releasePromise ??= (async () => {
       try {
         await release()
@@ -72,17 +95,24 @@ export async function acquireProcessLock(
     })()
     return releasePromise
   }
+  // The filesystem operation itself may have won the race with cancellation.
+  if (signal?.aborted) {
+    await finish()
+    signal.throwIfAborted()
+  }
+  return finish
 }
 
 /** Scope-bounded form for callers that do not need the release handle. */
 export async function withProcessLock<T>(
   target: string,
-  options: Omit<LockOptions, "onCompromised">,
+  options: ProcessLockOptions,
   run: () => Promise<T>,
 ): Promise<T> {
   const release = await acquireProcessLock(target, options)
   let released = false
   try {
+    options.signal?.throwIfAborted()
     const result = await run()
     released = true
     await release()
@@ -110,7 +140,6 @@ export const SHARED_JSON_FACT_QUEUE_TIMEOUT_MS = 10 * 60 * 1000
  * error for something the caller can simply queue behind.
  */
 export const CROSS_PROCESS_LOCK_RETRY = {
-  forever: true,
   factor: 1.2,
   minTimeout: 25,
   maxTimeout: 250,

@@ -13,7 +13,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { ProcessLockCompromisedError, acquireProcessLock, withProcessLock } from "../../src/util/process-lock"
+import { CROSS_PROCESS_LOCK_RETRY, ProcessLockCompromisedError, acquireProcessLock, withProcessLock } from "../../src/util/process-lock"
 
 const roots: string[] = []
 
@@ -37,6 +37,27 @@ async function settleRenewal(): Promise<void> {
 
 afterAll(async () => {
   for (const root of roots) await fs.rm(root, { recursive: true, force: true }).catch(() => undefined)
+})
+
+test("a missing lock parent returns the filesystem error and a repaired directory admits the retry", async () => {
+  const parent = path.join(path.dirname(await lockTarget("missing-parent")), "subdir")
+  const target = path.join(parent, "fact")
+  const attempt = () => withProcessLock(
+    target, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY, signal: AbortSignal.timeout(2_000) }, async () => "saved",
+  )
+  await expect(attempt()).rejects.toMatchObject({ code: "ENOENT" })
+  await fs.mkdir(parent, { recursive: true })
+  expect(await attempt()).toBe("saved")
+})
+
+test("cancellation during acquisition relinquishes the target to its next owner", async () => {
+  const target = await lockTarget("cancel")
+  const controller = new AbortController()
+  const reason = new Error("retire the pending request")
+  const first = acquireProcessLock(target, { realpath: false, signal: controller.signal })
+  controller.abort(reason)
+  await expect(first).rejects.toBe(reason)
+  expect(await withProcessLock(target, { realpath: false }, async () => "next owner")).toBe("next owner")
 })
 
 describe("process lock compromise", () => {

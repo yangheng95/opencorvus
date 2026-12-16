@@ -129,12 +129,13 @@ function storageDir(projectDir: string): string {
 const log = Log.create({ service: "attachment-store" })
 const publicationLocks = new Map<string, Promise<unknown>>()
 
-async function withAttachmentPairLock<T>(abs: string, operation: () => Promise<T>): Promise<T> {
+async function withAttachmentPairLock<T>(abs: string, operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   return withKeyedLock(
     publicationLocks,
     abs,
-    () => withProcessLock(abs, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, operation),
+    () => withProcessLock(abs, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY, signal }, operation),
     SHARED_JSON_FACT_QUEUE_TIMEOUT_MS,
+    signal,
   )
 }
 
@@ -400,17 +401,20 @@ export namespace AttachmentStore {
     data: Buffer,
     mime: string,
     displayName: { generatedStem: string },
+    signal?: AbortSignal,
   ): Promise<Reference & { filename: string }>
-  export function write(projectID: string, data: Buffer, mime: string, filename?: string): Promise<Reference>
+  export function write(projectID: string, data: Buffer, mime: string, filename?: string, signal?: AbortSignal): Promise<Reference>
   export async function write(
     projectID: string,
     data: Buffer,
     mime: string,
     displayName?: string | { generatedStem: string },
+    signal?: AbortSignal,
   ): Promise<Reference> {
+    signal?.throwIfAborted()
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
     const { name, reference } = describe(projectID, data, mime, displayName)
-    return publish(projectID, name, reference, data)
+    return publish(projectID, name, reference, data, signal)
   }
 
   /** Restore only the original resource. A display name may have a different extension. */
@@ -429,7 +433,7 @@ export namespace AttachmentStore {
     return true
   }
 
-  async function publish(projectID: string, name: string, reference: Reference, data: Buffer): Promise<Reference> {
+  async function publish(projectID: string, name: string, reference: Reference, data: Buffer, signal?: AbortSignal): Promise<Reference> {
     const project = Project.get(projectID)
     if (!project) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
     const { sha, mime } = reference
@@ -437,6 +441,8 @@ export namespace AttachmentStore {
     await fs.mkdir(dir, { recursive: true })
     const abs = path.join(dir, name)
     const metadataAbs = metadataPath(abs)
+    // Cancellation ends the wait for ownership. Once admitted, settle the
+    // entire publication or its cleanup before releasing the pair.
     return await withAttachmentPairLock(abs, async () => {
       const published = await inspectPublishedPair({ projectID, name, abs, metadataAbs, sha, size: data.byteLength })
       if (published.reference && published.reference.mime !== mime) {
@@ -474,7 +480,7 @@ export namespace AttachmentStore {
       } catch (cause) {
         return await cleanupPublication(cleanupTargets, cause)
       }
-    })
+    }, signal)
   }
 
   /**
@@ -554,10 +560,10 @@ export namespace AttachmentStore {
   }
 
   /** Read the canonical metadata sidecar for a stored attachment reference. */
-  export async function readReference(projectID: string, name: string): Promise<Reference> {
+  export async function readReference(projectID: string, name: string, signal?: AbortSignal): Promise<Reference> {
     const abs = resolveAbsolute(projectID, name)
     if (!abs) throw new Error(`attachment ${projectID}/${name} is not resolvable`)
-    return await withAttachmentPairLock(abs, () => readReferenceUnlocked(projectID, name, abs))
+    return await withAttachmentPairLock(abs, () => readReferenceUnlocked(projectID, name, abs), signal)
   }
 
   /** Check the bytes actually supplied by the authorized reader, including streamed text pages. */
@@ -627,7 +633,7 @@ export namespace AttachmentStore {
         throw new Error(`attachment MIME does not match canonical metadata: ${input.url}`)
       }
       return { reference, bytes }
-    })
+    }, input.signal)
   }
 
   export async function requireReference(input: {
@@ -646,8 +652,9 @@ export namespace AttachmentStore {
     projectID: string,
     name: string,
     variant: ImageRenditionVariant | typeof ATTACHMENT_IMAGE_DISPLAY_VARIANT | "",
+    signal?: AbortSignal,
   ) {
-    const original = await readVerifiedFile(projectID, name)
+    const original = await readVerifiedFile(projectID, name, { signal })
     if (!variant) return original
     if (variant === ATTACHMENT_IMAGE_DISPLAY_VARIANT) {
       if (mediaTypeOf(original.reference.mime) !== "image/svg+xml") return original

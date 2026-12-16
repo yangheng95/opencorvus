@@ -56,9 +56,9 @@ async function replaceAttachment(
   }
 }
 
-async function verifiedOriginal(projectID: string, locator: string) {
+async function verifiedOriginal(projectID: string, locator: string, signal: AbortSignal) {
   const { url, filename } = ConversationHistory.resolveAttachmentLocator(locator, projectID)
-  const { bytes, reference } = await AttachmentStore.readVerifiedReference({ projectID, url })
+  const { bytes, reference } = await AttachmentStore.readVerifiedReference({ projectID, url, signal })
   return { bytes, reference: filename ? { ...reference, filename } : reference }
 }
 
@@ -114,11 +114,11 @@ export const WriteTool = Tool.define("write", {
         const conflict = () => new File.ConflictError({ path: filepath, message: `File already exists: ${filepath}` })
         const projectID = Tool.requireExecutionAuthority(ctx).projectID
         if (!expected && exists) throw conflict()
-        const snapshot = await verifiedOriginal(projectID, params.attachmentUrl)
+        const snapshot = await verifiedOriginal(projectID, params.attachmentUrl, ctx.abort)
         ctx.abort.throwIfAborted()
         if (expected) {
           if (!stat?.isFile()) throw replacementConflict(filepath)
-          const original = await verifiedOriginal(projectID, expected)
+          const original = await verifiedOriginal(projectID, expected, ctx.abort)
           ctx.abort.throwIfAborted()
           if (stat.size !== original.bytes.length) throw replacementConflict(filepath)
           await replaceAttachment(files, filepath, stat.mode, original.bytes, snapshot.bytes, ctx.abort)

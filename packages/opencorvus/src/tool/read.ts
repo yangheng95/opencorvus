@@ -224,7 +224,7 @@ async function resolveReadTarget(
 // content address can identify an upload name only when the latest matching
 // message is unambiguous.
 async function readAttachmentReference(ctx: Tool.Context, location: NonNullable<ReturnType<typeof resolveAttachmentPath>>) {
-  const stored = await AttachmentStore.readReference(location.projectID, location.name)
+  const stored = await AttachmentStore.readReference(location.projectID, location.name, ctx.abort)
   if (location.occurrence) {
     return location.occurrence.filename ? { ...stored, filename: location.occurrence.filename } : stored
   }
@@ -280,7 +280,7 @@ async function readImageRegion(ctx: Tool.Context, source: AttachmentStore.Refere
   const { data, info } = await view.png().toBuffer({ resolveWithObject: true })
   ctx.abort.throwIfAborted()
   const filename = path.parse(source.filename ?? AttachmentStore.displayFilename(source)).name + `.region-${left}-${top}-${width}x${height}.png`
-  const detail = await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, data, "image/png", filename)
+  const detail = await AttachmentStore.write(Tool.requireExecutionAuthority(ctx).projectID, data, "image/png", filename, ctx.abort)
   const preview = `Image region (${left},${top}) ${width}x${height} of ${sourceWidth}x${sourceHeight} oriented pixels, returned ${info.width}x${info.height}.`
   return {
     preview,
@@ -326,7 +326,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
   const filename = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.basename(filepath)
   const source = original && AttachmentStore.nameFromUrl(original.url)?.projectID === projectID
     ? { ...original, filename }
-    : await AttachmentStore.write(projectID, bytes, mime, filename)
+    : await AttachmentStore.write(projectID, bytes, mime, filename, ctx.abort)
   if (input.imageRegion) return readImageRegion(ctx, source, bytes, input.imageRegion)
   if (!office && !asAttachment) {
     const preview = `${isImage ? "Image" : "PDF"} read successfully`

@@ -133,7 +133,7 @@ export const AttachmentRoutes = lazy(() =>
         const manifest = Buffer.from(JSON.stringify(
           DirectoryReferenceManifestSchema.parse({ version: 1, kind: "directory", path: canonicalPath }),
         ), "utf8")
-        const reference = await AttachmentStore.write(Instance.project.id, manifest, DIRECTORY_REFERENCE_MIME, filename)
+        const reference = await AttachmentStore.write(Instance.project.id, manifest, DIRECTORY_REFERENCE_MIME, filename, c.req.raw.signal)
         return c.json(DirectoryReference.parse({ ...reference, kind: "folder", path: canonicalPath }))
       },
     )
@@ -168,7 +168,7 @@ export const AttachmentRoutes = lazy(() =>
         const mime = c.req.header("content-type")?.trim() ?? ""
         if (!mime) return c.json({ message: "Attachment upload requires Content-Type" }, 400)
         const bytes = Buffer.from(await c.req.arrayBuffer())
-        const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+        const reference = await AttachmentStore.write(Instance.project.id, bytes, mime, filename, c.req.raw.signal)
         return c.json(AttachmentReference.parse(reference))
       },
     )
@@ -193,7 +193,7 @@ export const AttachmentRoutes = lazy(() =>
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
         if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
         const snapshot = await AttachmentStore.readVerifiedReference({
-          projectID, url: `/attachment/${projectID}/${name}`,
+          projectID, url: `/attachment/${projectID}/${name}`, signal: c.req.raw.signal,
         })
         return c.json(AttachmentReference.parse({ ...snapshot.reference, filename: snapshot.reference.filename ?? name }))
       },
@@ -242,7 +242,7 @@ export const AttachmentRoutes = lazy(() =>
         ) return c.text("Not found", 404)
         const abs = AttachmentStore.resolveAbsolute(projectID, name)
         if (!abs || !(await statFileOrMissing(abs))) return c.text("Not found", 404)
-        const snapshot = await AttachmentStore.readRepresentation(projectID, name, variant)
+        const snapshot = await AttachmentStore.readRepresentation(projectID, name, variant, c.req.raw.signal)
         if (snapshot instanceof Blob) {
           return new Response(snapshot, {
             headers: {

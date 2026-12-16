@@ -8,6 +8,7 @@ import { requireRuntimePackage } from "../src/runtime/package-require"
 import { Session } from "../src/session"
 import { Message } from "../src/session/message"
 import { AttachmentStore } from "../src/storage/attachment-store"
+import { acquireProcessLock } from "../src/util/process-lock"
 import { ReadTool } from "../src/tool/read"
 import { Tool } from "../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -429,6 +430,46 @@ test("read preserves the upload name for each source while identical bytes retai
     expect((await reader.execute({ filePath: image.url }, other)).title).toBe(image.filename!)
     ctx.messages.push(upload(renamed, { ...renamed, filename: "第二份.png" }))
     expect((await reader.execute({ filePath: image.url }, ctx)).title).toBe(image.filename!)
+  } })
+}, 30_000)
+
+test("attachment readers cancel in both lock queues and the next reader receives the original", async () => {
+  await using project = await memoryProject("attachment-lock-wait")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"))
+    const reference = await AttachmentStore.write(projectID, bytes, "image/png", "map.png")
+    await fs.writeFile(path.join(project.path, "copy.png"), bytes)
+    const name = AttachmentStore.nameFromUrl(reference.url)!.name
+    const reader = await ReadTool.init()
+    const ctx = await context()
+    const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(projectID, name)!, { realpath: false })
+    const first = new AbortController()
+    const second = new AbortController()
+    const read = (signal?: AbortSignal) => AttachmentStore.readVerifiedReference({ projectID, url: reference.url, signal })
+    const timeout = Promise.withResolvers<never>()
+    const deadline = setTimeout(() => timeout.reject(new Error("attachment waiter missed cancellation")), 5_000)
+    try {
+      const active = read(first.signal)
+      const queued = read(second.signal)
+      const cancelled = new Error("cancel queued image")
+      second.abort(cancelled)
+      await expect(Promise.race([queued, timeout.promise])).rejects.toBe(cancelled)
+      const interrupted = new Error("interrupt image wait")
+      first.abort(interrupted)
+      await expect(Promise.race([active, timeout.promise])).rejects.toBe(interrupted)
+      for (const entry of [reference.url, "copy.png"]) {
+        const request = reader.execute({ files: [entry] }, { ...ctx, abort: AbortSignal.timeout(150) })
+        await expect(Promise.race([request, timeout.promise])).rejects.toMatchObject({ name: "TimeoutError" })
+      }
+    } finally {
+      clearTimeout(deadline)
+      await release()
+    }
+    expect(await read()).toEqual({ reference, bytes })
+    const retry = await reader.execute({ files: [reference.url, "copy.png"] }, ctx)
+    expect(retry.attachments?.map(file => [file.filename, file.url]))
+      .toEqual([["map.png", reference.url], ["copy.png", reference.url]])
   } })
 }, 30_000)
 

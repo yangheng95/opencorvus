@@ -91,10 +91,10 @@ export async function resolveBrowserConfig(override?: Config.Info): Promise<Brow
 
 type BrowserScreenshot = { dataBase64: string; width: number; height: number; mimeType: "image/png"; url: string }
 
-async function persistScreenshot(raw: BrowserScreenshot): Promise<BrowserScreenshotMaterialized> {
+async function persistScreenshot(raw: BrowserScreenshot, signal: AbortSignal): Promise<BrowserScreenshotMaterialized> {
   const bytes = Buffer.from(raw.dataBase64, "base64")
   const dimensions = parsePngDimensions(bytes)
-  const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", { generatedStem: "browser" })
+  const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", { generatedStem: "browser" }, signal)
   return {
     attachmentUrl: ref.url,
     sha: ref.sha,
@@ -294,7 +294,7 @@ export class BrowserUseService {
     }
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
     if (raw.screenshot && typeof raw.screenshot === "object") {
-      materializedScreenshot = await persistScreenshot(raw.screenshot as BrowserScreenshot)
+      materializedScreenshot = await persistScreenshot(raw.screenshot as BrowserScreenshot, signal)
     }
     signal.throwIfAborted()
     if (raw.active === true && this.host.getOwnership(params.session_id)?.freshObservationRequired) {
@@ -442,7 +442,7 @@ export class BrowserUseService {
     let readbackError = raw.readback_error
     if (!signal.aborted && raw.screenshot && typeof raw.screenshot === "object") {
       try {
-        materializedScreenshot = await persistScreenshot(raw.screenshot as BrowserScreenshot)
+        materializedScreenshot = await persistScreenshot(raw.screenshot as BrowserScreenshot, signal)
       } catch (error) {
         const { code, message } = normalizeBrowserError(error)
         readbackError = { code, message }

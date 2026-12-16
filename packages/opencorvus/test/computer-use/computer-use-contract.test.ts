@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { PNG } from "pngjs"
 import sharp from "sharp"
 import { AttachmentStore } from "../../src/storage/attachment-store"
+import { Database } from "../../src/storage/db"
 import {
   COMPUTER_USE_TOOL_IDS,
   ComputerObserveParamsSchema,
@@ -533,8 +534,16 @@ describe("Desktop execution lifetime", () => {
     await service.disposeAll()
   })
 
+  function coordinationRoot() {
+    // When run alone the service opens the process database in this temporary root.
+    const alreadyOpen = Database.hasOpenConnection()
+    return tmpdir({ dispose: async () => {
+      if (!alreadyOpen) Database.close()
+    } })
+  }
+
   test("a cancelled cross-process lock waiter releases its queue and preserves the unconsumed observation", async () => {
-    await using fixture = await tmpdir()
+    await using fixture = await coordinationRoot()
     await Global.provideRoot(fixture.path, async () => {
       const { service, request } = await attached()
       const release = await acquireProcessLock(path.join(Global.Path.cache, "computer-observations.json"))
@@ -551,7 +560,7 @@ describe("Desktop execution lifetime", () => {
   })
 
   test("a lost coordination cache requires a new observation before the next input", async () => {
-    await using fixture = await tmpdir()
+    await using fixture = await coordinationRoot()
     await Global.provideRoot(fixture.path, async () => {
       const { service, request, observe } = await attached()
       await fs.unlink(path.join(Global.Path.cache, "computer-observations.json"))
