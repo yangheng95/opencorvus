@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { tool as aiTool } from "ai"
 import path from "node:path"
 import { DispatchAdapterContractRegistry, type AgentDispatchAdapterID } from "../../src/agent/dispatch-adapter-contract"
@@ -32,6 +32,7 @@ import {
   providerToolDefinitionChars,
   providerToolDefinitionTokens,
 } from "../../src/capability/reveal-receipt"
+import { Token } from "../../src/util/token"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
 
@@ -365,8 +366,13 @@ describe("Provider Tool definition accounting", () => {
             messages: await Session.messages({ sessionID: session.id }),
             includeMcpTools: false,
           }
+          using estimated = spyOn(Token, "estimate")
           const resolved = await resolveTestCapabilityTools(occurrenceInput)
+          expect(Object.keys(resolved.tools)[0]).toBe("capability_search")
           const names = Object.keys(resolved.tools).sort()
+          // Each definition charges its exact name, description and schema.
+          const measuredNames = estimated.mock.calls.flatMap(([value]) => Object.hasOwn(resolved.tools, value) ? [value] : [])
+          expect(measuredNames.sort()).toEqual(names)
           const definitions = Object.entries(resolved.tools).map(([name, tool]) =>
             normalizedProviderToolDefinition(name, tool),
           )

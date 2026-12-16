@@ -27,7 +27,8 @@ export const NormalizedProviderToolDefinition = z
   .strict()
 export type NormalizedProviderToolDefinition = z.infer<typeof NormalizedProviderToolDefinition>
 
-type MeasuredToolDefinition = Readonly<{
+export type MeasuredToolDefinition = Readonly<{
+  name: string
   digest: string
   chars: number
   tokens: number
@@ -43,6 +44,7 @@ function measureParsedToolDefinition(parsed: NormalizedProviderToolDefinition): 
     .update("}")
     .digest("hex")
   return {
+    name: parsed.name,
     digest,
     chars: canonicalPayload.length,
     tokens: Token.estimate(parsed.name) + Token.estimate(parsed.description) + Token.estimate(canonicalSchema),
@@ -141,13 +143,15 @@ export function capabilityRevealBaseDefinitions(
   definitions: readonly NormalizedProviderToolDefinition[],
   providerExecutableRefs?: Readonly<Record<string, string>>,
 ): CapabilityRevealBaseDefinition {
-  const parsed = definitions
-    .map((definition) => {
-      const normalized = NormalizedProviderToolDefinition.parse(definition)
-      return { normalized, metrics: measureParsedToolDefinition(normalized) }
-    })
-    .sort((left, right) => compareCanonicalStrings(left.normalized.name, right.normalized.name))
-  const names = parsed.map((entry) => entry.normalized.name)
+  return summarizeToolMeasurements(definitions.map(measureToolDefinition), providerExecutableRefs)
+}
+
+export function summarizeToolMeasurements(
+  measurements: readonly MeasuredToolDefinition[],
+  providerExecutableRefs?: Readonly<Record<string, string>>,
+): CapabilityRevealBaseDefinition {
+  const sorted = measurements.toSorted((left, right) => compareCanonicalStrings(left.name, right.name))
+  const names = sorted.map((entry) => entry.name)
   if (!isStrictlySortedCanonical(names)) {
     throw new Error("Capability reveal base Provider Tool definitions must have unique names.")
   }
@@ -156,14 +160,14 @@ export function capabilityRevealBaseDefinitions(
   let payloadChars = 0
   let payloadTokens = 0
   let carried = EMPTY_USAGE
-  for (const { normalized, metrics } of parsed) {
-    if (providerExecutableRefs && Object.hasOwn(providerExecutableRefs, normalized.name)) {
-      carried = addUsage(carried, metrics.chars, metrics.tokens)
+  for (const { name, digest, chars, tokens } of sorted) {
+    if (providerExecutableRefs && Object.hasOwn(providerExecutableRefs, name)) {
+      carried = addUsage(carried, chars, tokens)
     }
-    providerDefinitionDigests[normalized.name] = metrics.digest
-    digestInputs.push({ name: normalized.name, definition_digest: metrics.digest })
-    payloadChars += metrics.chars
-    payloadTokens += metrics.tokens
+    providerDefinitionDigests[name] = digest
+    digestInputs.push({ name, definition_digest: digest })
+    payloadChars += chars
+    payloadTokens += tokens
   }
   const normalizedExecutableRefs =
     providerExecutableRefs && Object.keys(providerExecutableRefs).length > 0

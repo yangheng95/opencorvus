@@ -94,7 +94,7 @@ import {
   CAPABILITY_REVEAL_MAX_ACTIVE_REFS,
   CAPABILITY_SEARCH_INITIAL_MAX_CHARS,
   CAPABILITY_SEARCH_INITIAL_MAX_TOKENS,
-  capabilityRevealBaseDefinitions,
+  summarizeToolMeasurements,
   carriedToolUsage,
   createTurnCapabilityProjection,
   activatedCapability,
@@ -102,7 +102,7 @@ import {
   readCapabilityRevealReceipts,
   type ActivatedCapability,
   measureToolDefinition,
-  providerToolDefinitionDigest,
+  type MeasuredToolDefinition,
   type PriorSessionRevealedCapability,
   type SearchReceiptCache,
   type TurnCapabilityProjectionV3,
@@ -762,7 +762,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       selfCommittedCompletion?: boolean
     },
   ) => {
-    let permissionProviderDigest: string | undefined
     // Project the same bridge contract that run_script enforces. Keep it on
     // the prepared definition so accounting and replay see the exact wording.
     let description = item.description
@@ -790,9 +789,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         const projectID = Instance.project.id
         const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
         const toolPart = await input.processor.ensureToolPart(toolCallID, item.id, persistedInput)
-        if (!permissionProviderDigest) {
-          throw new Error(`${item.id}: registry permission Provider authority was not materialized.`)
-        }
         const executionSurface = buildExecutionSurface()
         const invocationIdentity = {
           projectID,
@@ -847,8 +843,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       model: input.model,
       tool: registryTool,
     })
-    permissionProviderDigest = canonicalDigestSource("registry-permission-provider-authority-v2", {
-      definition_digest: providerToolDefinitionDigest(normalizedProviderToolDefinition(item.id, preparedRegistryTool)),
+    const metrics = measureToolDefinition(normalizedProviderToolDefinition(item.id, preparedRegistryTool))
+    const permissionProviderDigest = canonicalDigestSource("registry-permission-provider-authority-v2", {
+      definition_digest: metrics.digest,
       owner_revision: executionHarnessProjection.owner_revision,
       local_ref: item.id,
     }).sha256
@@ -862,7 +859,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     if (item.selfCommittedCompletion) {
       bindToolSelfCommittedCompletion(preparedRegistryTool as object, true)
     }
-    return preparedRegistryTool
+    return { tool: preparedRegistryTool, metrics }
   }
 
   const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {
@@ -1262,37 +1259,31 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     input.surfaceCache.baseTools = baseRegistryTools
   }
   const baseRegistryToolsByID = new Map(baseRegistryTools.map((item) => [item.id, item]))
-  const searchRegistryTool = baseRegistryToolsByID.get(CAPABILITY_SEARCH_TOOL_ID)
-  let searchDefinition: ReturnType<typeof normalizedProviderToolDefinition> | undefined
-  if (searchRegistryTool) {
-    const preparedSearchTool = mountRegistryTool(searchRegistryTool.id, prepareRegistryTool(searchRegistryTool))
-    searchDefinition = normalizedProviderToolDefinition(CAPABILITY_SEARCH_TOOL_ID, preparedSearchTool)
-    const { chars: searchPayloadChars, tokens: searchPayloadTokens } = measureToolDefinition(searchDefinition)
-    if (
-      searchPayloadChars > CAPABILITY_SEARCH_INITIAL_MAX_CHARS ||
-      searchPayloadTokens > CAPABILITY_SEARCH_INITIAL_MAX_TOKENS
-    ) {
-      throw new Error(
-        `Initial capability_search payload is ${searchPayloadChars} chars/${searchPayloadTokens} estimated tokens; maximum is ${CAPABILITY_SEARCH_INITIAL_MAX_CHARS}/${CAPABILITY_SEARCH_INITIAL_MAX_TOKENS}.`,
-      )
-    }
+  const baseMeasurements: MeasuredToolDefinition[] = []
+  const mountRoutineRegistryTool = (id: string) => {
+    const item = baseRegistryToolsByID.get(id)
+    if (!item) return
+    const { tool, metrics } = prepareRegistryTool(item)
+    mountRegistryTool(id, tool)
+    baseMeasurements.push(metrics)
+    return metrics
+  }
+  const search = searchEnabled && mountRoutineRegistryTool(CAPABILITY_SEARCH_TOOL_ID)
+  if (search && (search.chars > CAPABILITY_SEARCH_INITIAL_MAX_CHARS || search.tokens > CAPABILITY_SEARCH_INITIAL_MAX_TOKENS)) {
+    throw new Error(
+      `Initial capability_search payload is ${search.chars} chars/${search.tokens} estimated tokens; maximum is ${CAPABILITY_SEARCH_INITIAL_MAX_CHARS}/${CAPABILITY_SEARCH_INITIAL_MAX_TOKENS}.`,
+    )
+  }
+  for (const id of routineRegistryIDs) {
+    if (id !== CAPABILITY_SEARCH_TOOL_ID) mountRoutineRegistryTool(id)
   }
 
-  const routineRegistryTools = routineRegistryIDs
-    .filter((toolID) => toolID !== CAPABILITY_SEARCH_TOOL_ID)
-    .flatMap((toolID) => {
-      const item = baseRegistryToolsByID.get(toolID)
-      if (!item) return []
-      return [{ toolID, tool: mountRegistryTool(toolID, prepareRegistryTool(item)) }]
-    })
-
-  const routineProjectedDefinitions: ReturnType<typeof normalizedProviderToolDefinition>[] = []
   for (const ref of permanentRefs.filter((ref) => ref.owner_ref !== "tool-registry" && !isSkillLoader(ref.local_ref))) {
     const owned = await runtimeToolOwner?.exact(ref.local_ref)
     if (!owned) continue
     extras[ref.local_ref] = owned
     const prepared = bindExtraTool(ref.local_ref, owned)
-    routineProjectedDefinitions.push(normalizedProviderToolDefinition(ref.local_ref, prepared))
+    baseMeasurements.push(measureToolDefinition(normalizedProviderToolDefinition(ref.local_ref, prepared)))
   }
 
   const exactSkillNameFromCatalog = (catalog: LiveCapabilityCatalog, ref: CapabilityRef): string => {
@@ -1354,7 +1345,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return cachedSkillGrantSnapshot
   }
 
-  const finalizeSkillSurface = async (availableToolNames: Iterable<string>) => {
+  const finalizeSkillSurface = async (availableToolNames: Iterable<string>, initialBase?: MeasuredToolDefinition[]) => {
     const providerToolNameSet = new Set(
       visibleExecutionToolIDs({
         toolIDs: [...availableToolNames],
@@ -1406,7 +1397,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     surfaceState.skillSurface = loaderExposed ? surface : { ...surface, tool_available: false }
     delete tools[loaderID === SkillTool.id ? MissionSkillTool.id : SkillTool.id]
     if (loaderExposed) {
-      mountRegistryTool(loaderID, prepareRegistryTool(resolvedSkillTool), { declaredRuntimeFinalization: Boolean(runtimeContract?.identity) })
+      const { tool, metrics } = prepareRegistryTool(resolvedSkillTool)
+      mountRegistryTool(loaderID, tool, { declaredRuntimeFinalization: Boolean(runtimeContract?.identity) })
+      initialBase?.push(metrics)
     } else {
       delete tools[loaderID]
     }
@@ -1416,16 +1409,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   const initialToolNames = new Set(Object.keys(tools))
   for (const ref of permanentRefs) if (isSkillLoader(ref.local_ref)) initialToolNames.add(ref.local_ref)
-  await finalizeSkillSurface(initialToolNames)
-
-  const permanentSkillToolID = permanentRefs.find((ref) => isSkillLoader(ref.local_ref))?.local_ref
-  const permanentSkillNormalizedDefinition =
-    permanentSkillToolID && tools[permanentSkillToolID]
-      ? normalizedProviderToolDefinition(permanentSkillToolID, tools[permanentSkillToolID]!)
-      : undefined
+  await finalizeSkillSurface(initialToolNames, baseMeasurements)
 
   // Restored tools share one allowance and one binding path, in activation order.
-  const continuedTools: ReturnType<typeof normalizedProviderToolDefinition>[] = []
   const continuedRefs: CapabilityRef[] = []
   const continuedExecutableRefs: Record<string, string> = {}
   let used: ReturnType<typeof carriedToolUsage>
@@ -1449,7 +1435,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       if (ref.kind === "tool" && ref.owner_ref === "tool-registry") {
         const item = baseRegistryToolsByID.get(ref.local_ref)
         if (!item) return
-        const prepared = prepareRegistryTool(item)
+        const { tool: prepared } = prepareRegistryTool(item)
         return mount("registry", prepared, () => mountRegistryTool(item.id, prepared))
       }
       const extra = (await runtimeToolOwner?.exact(name)) ?? (await materializeExactProjectedExtension(name))
@@ -1472,28 +1458,19 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     }
   }
   for (const entry of sessionContinuedCapabilities) {
-    if (continuedTools.length >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
+    if (continuedRefs.length >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
     if (Object.hasOwn(tools, entry.providerName)) continue
     const definition = await mountRevealed(entry)
     if (!definition) continue
-    continuedTools.push(definition)
+    baseMeasurements.push(measureToolDefinition(definition))
     continuedRefs.push(entry.requestedRef)
     continuedExecutableRefs[entry.providerName] = CapabilityRefCodec.encode(entry.executableRef)
   }
 
-  const searchBaseDefinition = capabilityRevealBaseDefinitions(
-    [
-      ...(searchDefinition ? [searchDefinition] : []),
-      ...routineRegistryTools.map(({ toolID, tool: prepared }) => normalizedProviderToolDefinition(toolID, prepared)),
-      ...routineProjectedDefinitions,
-      ...(permanentSkillNormalizedDefinition ? [permanentSkillNormalizedDefinition] : []),
-      ...continuedTools,
-      ...(input.reservedProviderTools ?? []).map((reservation) =>
-        normalizedProviderToolDefinition(reservation.name, reservation.tool),
-      ),
-    ],
-    continuedExecutableRefs,
-  )
+  for (const { name, tool } of input.reservedProviderTools ?? []) {
+    baseMeasurements.push(measureToolDefinition(normalizedProviderToolDefinition(name, tool)))
+  }
+  const searchBaseDefinition = summarizeToolMeasurements(baseMeasurements, continuedExecutableRefs)
 
   // Phase B: A receipt preserves the original request. Its active definition
   // and cost come from the tool actually bound for this step.
@@ -1571,7 +1548,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         { artifactSnapshotSource },
       )
       if (registryCandidate) {
-        executable = prepareRegistryTool(registryCandidate)
+        executable = prepareRegistryTool(registryCandidate).tool
         source = "registry"
         materializedCandidates[providerName] = executable
       }
