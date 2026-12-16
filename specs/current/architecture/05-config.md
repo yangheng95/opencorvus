@@ -15,6 +15,10 @@
 - **验证**：Zod schema（完整，无 `as any`）
 - **接口**：`GET /config` · `PATCH /config`（JSON Merge Patch RFC 7396）· SSE `project.config.changed`
 
+`GET /config` 使用同一份有效配置计算正文与执行组默认值。`PATCH /config` 成功时返回本次提交的有效配置。
+项目与会话的 `PATCH /skill/mount` 在各自写入范围内用本次候选校验目标、生成挂载矩阵，提交成功后返回该矩阵。
+后续写入只影响后续读取与运行时协调。项目原子读改写仍向需要物理文件声明的调用方交付本次提交的稀疏源层。
+
 Project 配置调和发布唯一 `Config.Event.ProjectChanged`：`project.config.changed` 的
 `properties` 是有效 `Config.Info`，外层保留实际 directory，进入同一公开 BusEvent union。
 工作记录实时流只把这个事件的类型与项目目录作为配置读取提示。当前项目的面板通过

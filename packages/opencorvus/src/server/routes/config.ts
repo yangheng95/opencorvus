@@ -36,14 +36,9 @@ const NetworkProxyTestResponse = z
   })
   .meta({ ref: "NetworkProxyTestResponse" })
 
-async function configResponse() {
-  const [raw, orch] = await Promise.all([Config.get(), EngineConfig.get()])
-  const userAsst = raw.assistant || {}
-  const assistant = {
-    ...userAsst,
-    max_executor_groups: userAsst.max_executor_groups ?? orch.max_executor_groups,
-  }
-  return { ...raw, assistant }
+function configResponse(raw: Config.Info) {
+  const { max_executor_groups } = EngineConfig.fromAssistantConfig(raw.assistant)
+  return { ...raw, assistant: { ...raw.assistant, max_executor_groups } }
 }
 
 export const ConfigRoutes = lazy(() =>
@@ -68,7 +63,7 @@ export const ConfigRoutes = lazy(() =>
         },
       }),
       async (c) => {
-        return c.json(await configResponse())
+        return c.json(configResponse(await Config.get()))
       },
     )
     .patch(
@@ -98,7 +93,7 @@ export const ConfigRoutes = lazy(() =>
       async (c) => {
         const partial = c.req.valid("json") as Record<string, unknown>
         try {
-          await Config.updateProjectPatch(partial)
+          return c.json(configResponse(await Config.updateProjectPatch(partial)))
         } catch (error) {
           if (error instanceof Config.ProjectConfigCommittedReconcileError) {
             return c.json(Config.committedMutationReceipt(error), 409)
@@ -117,7 +112,6 @@ export const ConfigRoutes = lazy(() =>
           }
           throw error
         }
-        return c.json(await configResponse())
       },
     )
     .post(

@@ -2607,7 +2607,7 @@ export namespace Config {
       const directory = path.dirname(path.dirname(target))
       if (ConfigPaths.projectFile(directory) !== target) throw new Error(`Invalid project MCP configuration path: ${configPath}`)
       const { Instance } = await import("@/project/instance")
-      await Instance.provideProjectIdentity({ directory, fn: () => writeProjectPatch(patch, "mcp") })
+      await Instance.provideProjectIdentity({ directory, fn: () => writeProjectPatch(patch, { literalField: "mcp" }) })
     }
     return configPath
   }
@@ -2651,15 +2651,14 @@ export namespace Config {
 
   async function writeProjectPatch(
     patch: ProjectMergePatch | ((currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>),
-    literalField?: "mcp",
+    options?: { literalField?: "mcp"; validate?: (candidate: Info) => Promise<void> },
   ) {
     return withConfigMutationAuthority(async () => {
       const projectDirectory = ProjectInstanceContext.use().directory
       const target = await assertCanonicalProjectConfig()
-      let transition: { before: Info; after: Info } | undefined
       await fs.mkdir(path.dirname(target), { recursive: true })
       return writeConfigFile(target, patch, {
-        literalField,
+        literalField: options?.literalField,
         resolve: resolveProjectCandidate,
         async commit(merged, persist) {
           assertProjectOwnedConfigSource(merged, target, { projectOwnedSource: "project" })
@@ -2673,26 +2672,13 @@ export namespace Config {
             projectDirectory,
             projectOwnedCapabilities: true,
           })
+          await options?.validate?.(candidate)
           await persist()
-          transition = { before, after: candidate }
-        },
-        async onWritten(merged) {
           try {
             await resetProjectState()
             global.reset()
-            const committedTransition = transition
-            if (!committedTransition) {
-              throw new Error("Project configuration post-commit reconciliation is missing its committed transition")
-            }
-            await TestHooks.beforeProjectRuntimeSettlement?.({
-              directory: projectDirectory,
-              config: committedTransition.after,
-            })
-            await settleProjectRuntimeTransition({
-              directory: projectDirectory,
-              before: committedTransition.before,
-              after: committedTransition.after,
-            })
+            await TestHooks.beforeProjectRuntimeSettlement?.({ directory: projectDirectory, config: candidate })
+            await settleProjectRuntimeTransition({ directory: projectDirectory, before, after: candidate })
             // Project Config writers already own the exact project identity
             // required by assertCanonicalProjectConfig(). Re-entering the
             // Instance here is both redundant and invalid while Project open
@@ -2700,32 +2686,28 @@ export namespace Config {
             // under the current identity so a peer write that won after our
             // commit still receives one ordered runtime transition.
             const current = await currentProjectState()
-            if (!runtimeConfigsEqual(current.config, committedTransition.after)) {
-              await settleProjectRuntimeTransition({
-                directory: projectDirectory,
-                before: committedTransition.after,
-                after: current.config,
-              })
+            if (!runtimeConfigsEqual(current.config, candidate)) {
+              await settleProjectRuntimeTransition({ directory: projectDirectory, before: candidate, after: current.config })
             }
           } catch (error) {
             if (error instanceof ProjectConfigCommittedReconcileError) throw error
-            if (!transition) throw error
-            throw new ProjectConfigCommittedReconcileError([error], transition.after)
+            throw new ProjectConfigCommittedReconcileError([error], candidate)
           }
+          return { source: merged, effective: candidate }
         },
       })
     })
   }
 
-  export async function updateProjectPatch(patch: ProjectMergePatch) {
-    return writeProjectPatch(patch)
+  export async function updateProjectPatch(patch: ProjectMergePatch, validate?: (candidate: Info) => Promise<void>) {
+    return (await writeProjectPatch(patch, { validate })).effective
   }
 
   export async function updateProjectPatchAtomic(
     resolve: (currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>,
     options?: { literalField: "mcp" },
   ) {
-    return writeProjectPatch(resolve, options?.literalField)
+    return (await writeProjectPatch(resolve, options)).source
   }
 
   export async function update(config: Info) {
@@ -2961,14 +2943,13 @@ export namespace Config {
     })
   }
 
-  async function writeConfigFile(
+  async function writeConfigFile<T>(
     filepath: string,
     config: unknown | ((existing: Source) => unknown | Promise<unknown>),
     hooks: {
       literalField?: "mcp"
       resolve(source: Source): Promise<Info>
-      commit(merged: Source, persist: () => Promise<void>): Promise<void>
-      onWritten?(merged: Source): Promise<void>
+      commit(merged: Source, persist: () => Promise<void>): Promise<T>
     },
   ) {
     // The read has to happen inside the cross-process lock. Two backends over
@@ -3013,9 +2994,7 @@ export namespace Config {
         candidate = await prepare(patchJsonc(candidate.text, CONFIG_SCHEMA_URL, ["$schema"]))
       }
       const { text: updated, merged } = candidate
-      await hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated))
-      await hooks.onWritten?.(merged)
-      return merged
+      return hooks.commit(merged, () => Filesystem.writeAtomic(filepath, updated))
     })
   }
 
@@ -3215,6 +3194,7 @@ export namespace Config {
           resolve: resolveGlobalCandidate,
           async commit(merged, persist) {
             await commitGlobalCandidate(merged, persist)
+            return merged
           },
         })
         return parseEffectiveConfig(written, target)

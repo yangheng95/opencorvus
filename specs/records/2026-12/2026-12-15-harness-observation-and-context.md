@@ -1083,3 +1083,11 @@
 
 - WZgAm5 原路径两个回归均失败。第一项服务请求中两个真实事务后分别读取 Session.get，session_override 先 true 后 false，首个响应却返回 false 且 effective 为 false。第二项在进入原写入前把档案改为 advanced，原请求仍成功。修后首个响应保留 true，后续写入保持 false。切换档案时旧请求得到原有目标不匹配错误，持久化配置精确等于切换后的 advanced。矩阵从两次构建降为一次，锁内校验后只有落库成功才返回。
 - 聚焦 13 项 87 断言通过。packages/opencorvus 的 bun run test 定向 server/expert-squad-selection-eligibility 4 项、mission/session-initial-overlay 3 项、task-package-revision-binding 3 项、expert-squad/advanced-package 2 项、expert-squad/discovery-diagnostic 1 项。覆盖实际调度器和工作角色、项目文件、固定任务、跨层继承、使命和并发。四文件类型、路由、文档、架构索引和差异通过。复审确认项目配置服务端 configResponse 再次读取配置且 EngineConfig.get 还会重复获取，和项目挂载的响应重算一并在下一轮复现。
+
+## 第九十二轮 Recall 与项目配置及技能挂载写入响应（2026-12-16）
+
+- 续 ef1438e25 的会话写入。复读 05-config 的稀疏源层、有效配置、跨进程协调、事件和接回，04-extensions、项目配置事件及锁顺序测试。全仓搜索 Config.update、updateProjectPatch、updateProjectPatchAtomic、writeProjectPatch、writeConfigFile、commitGlobalCandidate、validateConfigCandidate、ProjectConfigCommittedReconcileError、beforeProjectRuntimeSettlement、configResponse、EngineConfig.get 和 fromAssistantConfig。项目 PATCH /config 提交后通过 Config.get 查询最新状态，还经 EngineConfig.get 查询第二次。PATCH /skill/mount 先后计算两套矩阵。文件锁只保证文件替换的顺序，调用返回后的读可能包含后写者，默认执行组数甚至可能来自另一份配置。读取由项目、会话、任务与使命共享，问题位于响应归属；运行时协调必须继续向后续有效代次收敛。串行更新、锁内嵌套拒绝、失败重试、跨项目隔离、进程重启后的文件读取、已写入但协调失败的错误回执仍须保留。
+- 用真实后端请求在第一次写入完成后再写另一值，对照配置文件、事件与两次响应。项目写入路径只保留一次提交回调，直接传递原始合并层与此次生效配置，移除私有可选过渡对象、重复收尾钩子和不可达判空。原子读改写的模型上下文协议调用仍返回稀疏文件层，普通项目更新向路由返回相同提交的有效配置。全局仍解析已写层。默认值从同一次读取解析。使用已有配置、技能目录与文件锁顺序，挂载与会话共用同一次候选投影和校验。禁止用事后读取代替写入结果。聚焦检查冷配置、全局与项目、事件、原子写入、挂载角色、重试与隔离。无数据库、消息、界面或路由结构变化。
+
+- ksOAYu 三个用例均复现。配置正文取两次，项目文件的 max_executor_groups 依次为 3、4 而第一次返回 4，挂载两次写入分别为 true、false 但第一次返回 false。修后同请求各自保留 3、4 与 true、false，默认值一次读取。首次类型复查发现 writeMcpConfigEntry 独立命令行注册仍给项目写入器传旧位置参数，已改用 literalField 选项并复核全部 writeProjectPatch 调用。技能投影只在既有写入权限下进行，读取配置、技能与角色解析，未新增连接启动、锁或磁盘写入。
+- 28 项 84 断言通过。限定 config-project-event 5 项、config-peer-convergence 与 config-read-write-ownership 的重试、原子读写与注册 6 项、config-candidate-skill-catalog 3 项、server/config-candidate-status 和 server/expert-squad-selection-eligibility 共 6 项、config-layer-inheritance 4 项、config-skill-recovery-lock-order 真实进程中断接回及 expert-squad 的 advanced-package 与 discovery-diagnostic 挂载 4 项。7 文件类型、路由、文档、架构索引与范围差异通过。生产净减 26 行。第 89、90 轮已推送至 2780ba4c4。后续复查 ConversationCapability.update 相同读回时序和设置内重复读取技能。
