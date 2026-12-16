@@ -1,16 +1,9 @@
 import { EngineTaskTable } from "./engine.sql"
 import { SessionTable, type SessionKind } from "@/session/session.sql"
 import { assertSessionNotDeleted, sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, NotFoundError, and, eq } from "@/storage/db"
-import { LruCache } from "@/util/lru-cache"
+import { Database, NotFoundError, and, eq, inArray } from "@/storage/db"
 import path from "node:path"
 import { resolveTaskProcessExecution } from "./task-execution-capsule-binding"
-
-const LRU_LIMIT = 4096
-
-const kindCache = new LruCache<string, SessionKind>(LRU_LIMIT)
-const parentCache = new LruCache<string, string | null>(LRU_LIMIT)
-const taskIDCache = new LruCache<string, string>(LRU_LIMIT)
 
 function readSessionRow(sessionID: string) {
   return Database.use((db) =>
@@ -73,29 +66,15 @@ export function sessionLineageIdentity(sessionID: string): SessionLineageIdentit
 /** Session interaction projections exclude the existing Task/Board owner. */
 export function isStandaloneInteractionSession(sessionID: string, projectID: string): boolean {
   const lineage = sessionLineageIdentity(sessionID)
-  return Boolean(lineage && lineage.projectID === projectID && taskIDForSession(sessionID) === undefined)
-}
-
-function loadAndCache(sessionID: string) {
-  const row = readSessionRow(sessionID)
-  if (!row) return undefined
-  kindCache.set(sessionID, row.kind as SessionKind)
-  parentCache.set(sessionID, row.parent_id ?? null)
-  return row
+  return Boolean(lineage && lineage.projectID === projectID && taskIDForLineage(lineage) === undefined)
 }
 
 export function sessionRole(sessionID: string): SessionKind | undefined {
-  if (!sessionID) return undefined
-  const cached = kindCache.get(sessionID)
-  if (cached !== undefined) return cached
-  return loadAndCache(sessionID)?.kind as SessionKind | undefined
+  return sessionID ? readSessionRow(sessionID)?.kind : undefined
 }
 
 export function sessionParentID(sessionID: string): string | undefined {
-  if (!sessionID) return undefined
-  const cached = parentCache.get(sessionID)
-  if (cached !== undefined) return cached === null ? undefined : cached
-  return loadAndCache(sessionID)?.parent_id ?? undefined
+  return sessionID ? readSessionRow(sessionID)?.parent_id ?? undefined : undefined
 }
 
 export function taskSession(taskID: string): string | undefined {
@@ -109,27 +88,27 @@ export function taskSession(taskID: string): string | undefined {
   return row?.sessionID ?? undefined
 }
 
-export function taskIDForSession(sessionID: string): string | undefined {
-  const initial = sessionID.trim()
-  if (!initial) return undefined
-
-  const cachedTask = taskIDCache.get(initial)
-  if (cachedTask !== undefined) return cachedTask
-
-  const visited: string[] = []
-  let current: string | undefined = initial
-  while (current && !visited.includes(current)) {
-    visited.push(current)
-    const task = Database.use((db) =>
-      db.select({ id: EngineTaskTable.id }).from(EngineTaskTable).where(eq(EngineTaskTable.session_id, current!)).get(),
-    )
-    if (task?.id) {
-      for (const visitedSessionID of visited) taskIDCache.set(visitedSessionID, task.id)
-      return task.id
-    }
-    current = sessionParentID(current)
+export function taskIDForLineage(lineage: SessionLineageIdentity | undefined): string | undefined {
+  if (!lineage) return undefined
+  const matches = Database.use((db) =>
+    db
+      .select({ id: EngineTaskTable.id, sessionID: EngineTaskTable.session_id })
+      .from(EngineTaskTable)
+      .where(
+        and(eq(EngineTaskTable.project_id, lineage.projectID), inArray(EngineTaskTable.session_id, lineage.sessionIDs)),
+      )
+      .all(),
+  )
+  if (matches.length < 2) return matches[0]?.id
+  const bySession = new Map(matches.map((row) => [row.sessionID, row.id]))
+  for (const id of lineage.sessionIDs) {
+    const taskID = bySession.get(id)
+    if (taskID) return taskID
   }
-  return undefined
+}
+
+export function taskIDForSession(sessionID: string): string | undefined {
+  return taskIDForLineage(sessionLineageIdentity(sessionID))
 }
 
 export function sessionBelongsToTask(sessionID: string, taskID: string): boolean {

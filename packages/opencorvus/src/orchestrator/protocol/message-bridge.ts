@@ -20,6 +20,7 @@ import { Log } from "@/util/log"
 import { Database, and, eq, sql } from "@/storage/db"
 import { MessageTable, PartTable, SessionTable, ToolPartRequestTable, type SessionKind } from "@/session/session.sql"
 import {
+  taskIDForLineage,
   taskIDForSession,
   taskSession,
   sessionRole,
@@ -888,10 +889,10 @@ function messageEventSupersededByMove(
       throw invalid()
     const sourceLineage = sessionLineageIdentity(sourceSessionID)
     const targetLineage = sessionLineageIdentity(current.session_id)
-    const taskID = taskIDForSession(sourceSessionID)
+    const taskID = taskIDForLineage(sourceLineage)
     if (
       !taskID ||
-      taskIDForSession(current.session_id) !== taskID ||
+      taskIDForLineage(targetLineage) !== taskID ||
       sourceLineage?.projectID !== Instance.project.id ||
       targetLineage?.projectID !== Instance.project.id ||
       sourceLineage.rootSessionID !== sourceSessionID ||
@@ -1015,9 +1016,9 @@ async function bridgeEvent(
     if (!sessionID) return
     if (messageEventSupersededByMove(type, properties, occurrenceID)) return
     if (type === Message.Event.Updated.type) cacheMessageInfo(properties)
-    const taskID = taskIDForSession(sessionID)
-    const enriched = enrichMessageEventProperties(type, properties, sessionID, taskID)
     const lineage = sessionLineageIdentity(sessionID)
+    const taskID = taskIDForLineage(lineage)
+    const enriched = enrichMessageEventProperties(type, properties, sessionID, taskID)
     if (!lineage) throw new Error(`bridge: message event Session ${sessionID} has no durable lineage`)
     ProtocolStore.dispatchEphemeral({
       type,
@@ -1053,9 +1054,9 @@ export function bridgePeerPart(part: Message.Part) {
 async function bridgeMovedEvent(properties: Record<string, unknown>) {
   const sessionID = sessionFromProperties(properties)
   if (!sessionID) throw new Error("bridge: message.moved has no target Session identity")
-  const taskID = taskIDForSession(sessionID)
-  const enriched = enrichMessageEventProperties(Message.Event.Moved.type, properties, sessionID, taskID)
   const lineage = sessionLineageIdentity(sessionID)
+  const taskID = taskIDForLineage(lineage)
+  const enriched = enrichMessageEventProperties(Message.Event.Moved.type, properties, sessionID, taskID)
   if (!lineage) throw new Error(`bridge: message.moved target Session ${sessionID} has no durable lineage`)
   ProtocolStore.dispatchEphemeral({
     type: Message.Event.Moved.type,

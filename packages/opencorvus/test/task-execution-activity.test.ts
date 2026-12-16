@@ -9,6 +9,7 @@ import {
 } from "@/orchestrator/protocol/message-bridge"
 import { listRecoverableTaskIDs, requireTask, sessionIDsForTask } from "@/engine/store"
 import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { sessionParentID, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { SessionTable } from "@/session/session.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { ProtocolStore } from "@/protocol/store"
@@ -147,6 +148,49 @@ test("Task, Mission and ledger project park, descendant work and a new input fro
     },
   })
 }, 30_000)
+
+test("a retried worker uses its committed role, parent and Task after a creation rollback", async () => {
+  await using project = await memoryProject("worker-creation-rollback")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const [original, retry] = await joinAll([createTask(), createTask()])
+      const worker = await Session.prepareNext({
+        kind: "explore",
+        directory: project.path,
+        parentID: original.root.id,
+      })
+      const identity = () => ({
+        taskID: taskIDForSession(worker.id),
+        parentID: sessionParentID(worker.id),
+        role: sessionRole(worker.id),
+      })
+      const failure = new Error("Rollback prepared worker creation")
+      expect(() =>
+        Database.immediateTransaction<void>((db) => {
+          Session.persistPreparedNextInTransaction(db, worker)
+          expect(identity()).toEqual({ taskID: original.taskID, parentID: original.root.id, role: "explore" })
+          throw failure
+        }),
+      ).toThrow(failure)
+      const prepared = await Session.prepareNext({
+        id: worker.id,
+        kind: "assistant",
+        directory: project.path,
+        parentID: retry.root.id,
+      })
+      Session.persistPreparedNext(prepared)
+      await Database.awaitEffectIdle(30_000)
+      const committed = { taskID: retry.taskID, parentID: retry.root.id, role: "assistant" } as const
+      expect(await Session.get(worker.id)).toMatchObject({ id: worker.id, parentID: retry.root.id, kind: "assistant" })
+      expect(sessionIDsForTask(retry.taskID)).toEqual([retry.root.id, worker.id].sort())
+      expect(identity()).toEqual(committed)
+      Database.close()
+      Database.Client()
+      expect(identity()).toEqual(committed)
+    },
+  })
+}, 60_000)
 
 test("Task activity and recovery follow the project of every persisted descendant", async () => {
   await using first = await memoryProject("task-project-parked")

@@ -1219,3 +1219,19 @@
 - 第 101 轮复审。推送前仓库检查发现无初值元素的 indexed 在当前编译配置下推为 never[]，同时使 git-source-links 的阶段和对象访问报错。补上原本即有的四个确切字段，复核生产投影已通过。聚焦类型另见历史读取测试对 ArrayBufferLike 与 ArrayBuffer 的不兼容断言，直接比较文件系统原始字节与已解码内容，保持原断言。E37V8o 冲突链接 19:22:34 建立项目，19:23:05 提交，19:23:30 索引更新后超时。原 60 秒单跑 28.88 秒完成冲突收敛、内容与干净状态，6 个断言。忽略内已跟踪项和未初始化 gitlink 均通过。
 
 - 最终 git-source-paths 全七项，git-source-stage 忽略内已跟踪文件、冲突链接和嵌套或未初始化子模块三项，以及 git-source-consumers 的任务归档一项，共 11 项。归档按实际内容返回两份文件和相同计数。类型调整后首轮暂存与实际链接重跑 2 项 10 断言通过。四个相关文件含链接消费者类型检查、整个后端按既有命令 tsc --noEmit、docs:check、架构索引、路由及控制租约通过。第 100 轮已按独立规格范围提交 178ccaf8e，继续执行上游核对与推送。
+
+## 第 102 轮　回滚和重试后的真实会话身份
+
+### Recall
+
+- 承接总 Recall 与第 100 轮任务归属复审。第 99 至 101 轮对应 1b7722d79、178ccaf8e、f1e908d8b。完成拉取合并及 14 笔待推送提交的来源、验证与范围检查，第 99 轮首次推送被随后第 101 轮当时未完成的类型阻断，已修复并通过后端全量类型，重新推送检查中。另一个任务的遥测文档末尾多一个空行，保留原样。本轮不做演示、委托、界面或外部模型操作。
+- 复读 02-data、03-control、12 月 14 日 harness-semantic-contracts、e34c77172 及当前 agent/runner、session/index、engine/task-session-lineage、engine.sql、storage/db、task-execution-activity、compaction-task-authority、protocol/session-mirror 和消息桥。核查 sessionRole、sessionParentID、taskIDForSession、sessionLineageIdentity、sessionBelongsToTask、resolveSessionExecutionAuthority、prepareNext、persistPreparedNext 的定义与全仓调用。前四项在生产路径共 42 文件 84 处。
+- 用户或模型可能在持久化重试后看到上一尝试的角色、父会话或任务。持久化层会回滚整笔事务或内层保存点，三个独立的进程缓存却在读到未提交数据时立即填充。后续查询越过数据库，既不核对已撤销的行也不核对所属项目。第 100 轮改正的是从任务向下的读路径，反向仍按父标识逐个查询并直接记忆。runner 可用预先确定的新会话标识；正常请求命中同号重试的频率未知。
+- 横查普通会话、任务根及委派、使命与持续目标、工具归属、权限和问题、上下文诊断、事件镜像、控制器枚举、取消、压缩与重开。回滚后重试、跨项目、串并行、已结和恢复均以持久身份为准。待创建工作者的内存声明只在既有显式权限验证中有效，不能混入普通查询。归档与物理删除规则不变。
+- 用两个已建立任务和正式 Session.prepareNext、persistPreparedNextInTransaction，读取事务中身份后回滚，再以同标识在另一个任务下提交。对比实际行、正反向归属、父与角色及重开。若复现，移除跨事务缓存和无效回读，复用现有祖先语义与项目索引，避免每一层扫描一次任务表。保留空标识、未落盘、数据损坏的明确语义及精确执行授权。仅内部读实现与回归，不改数据库结构、外部协议、工具授权或项目配置。
+
+- 26dezn 修前同标识重试。第一次创建读取到 explore、父 ses_-zUM25WzmzzUJWK2GsG7、任务 tsk_g00VdxuT0D00haaqBuvU，事务按预期抛错回滚。第二次提交后，Session.get 和任务树均确认 assistant、父 ses_-zUM25WzkzzhcIKX4wej、任务 tsk_g00VdxuT0F00225JZpQA，三项反向读取却仍返回第一次值。采用既有 sessionLineageIdentity 校验完整祖先与项目，归属按项目一次批量取出，优先最近祖先。角色和父标识按会话主键读取，移除三份缓存。保留权限校验对准备中会话、已删保留行和多拥有者的额外检查。
+
+- 回滚重试和第 100 轮跨项目原例 2 项 7 断言通过，重开后角色、父与任务均正确。复审消息桥发现消息移动、已移动消息的过期事件归属和实时桥接均已读取相同祖先，再通过标识查任务会重复遍历。复用刚取得的真实 sessionLineageIdentity；保持已有任务与目录校验、错误、消息和事件结构。检索全部调用，持续目标另需多条任务与使命元数据，不合并成单任务。
+
+- 第 102 轮最终回滚重试与项目树 2 项 7 断言，compaction-task-authority 三次工作者检查点 1 项 15 断言，orchestrator-mission-root-message-read 的使命唤醒与后继运行时消息移动重放 2 项 19 断言，task-event-projection-contract 的部件、复用轮次及聚合生命周期 3 项 15 断言。共 8 项 56 断言，三个文件类型、架构索引、控制租约与差异通过。生产净减 20 行。文档检查受另一项尚未提交的 global.ts 三条 providers/discovery 路由与生成文档不一致影响，保留其工作，后续重跑。确认上游 98a076a68 已含第 99 至 101 轮。复审发现历史会话与实时消息重复读取身份且父会话交付方式不同，下一轮实测。
