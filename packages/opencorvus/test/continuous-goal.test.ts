@@ -65,6 +65,7 @@ import {
   transientApiErrorGoalBackoffMs,
 } from "@/continuous-goal/controller"
 import { Scheduler } from "@/scheduler"
+import { AutomationService } from "@/scheduler/automation-service"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { serverErrorResponse } from "@/server/error-handler"
 import { ContinuousGoalTools } from "@/tool/continuous-goal"
@@ -312,13 +313,23 @@ describe("durable continuous goal contracts", () => {
     })
   })
 
-  test.each(["chat", "mission"] as const)("%s goal carries the selected reasoning effort into the next streamed turn", async kind => {
+  test.each([
+    ["chat", "user", "retain"],
+    ["mission", "user", "retain"],
+    ["chat", "user", "model"],
+    ["mission", "user", "model"],
+    ["chat", "automation", "variant"],
+  ] as const)("%s goal resolves its streamed selection after %s input and %s configuration", async (kind, source, edit) => {
     await using project = await memoryDirectory()
     const directory = project.path
     const model = { providerID: "goal-variant", modelID: "session-prompt-owner-model" }
     const provider = startControlledStreamingProvider({ autoRelease: true })
     const variant = kind === "chat" ? "review" : "brief"
     const effort = kind === "chat" ? "high" : "low"
+    const role = source === "automation" ? "coding" : kind
+    const selected = edit === "model" ? "revised" : model.modelID
+    const change = edit !== "retain"
+    const nextVariant = change ? "balanced" : variant
     try {
       await configurePermissionProject(directory, model, provider.apiURL)
       const sessionID = await Instance.provide({ directory, fn: async () => {
@@ -326,12 +337,32 @@ describe("durable continuous goal contracts", () => {
         Object.assign(config.models![model.modelID]!, {
           reasoning: true, variants: { review: { reasoningEffort: "high" }, brief: { reasoningEffort: "low" } },
         })
+        if (change) {
+          config.models![selected] = {
+            ...config.models![model.modelID]!,
+            variants: { balanced: { reasoningEffort: "medium" }, [variant]: { reasoningEffort: effort } },
+          }
+        }
         await Config.updateProjectPatch({ provider: { [model.providerID]: config } })
         const session = kind === "mission" ? (await missionOwner()).session : await Session.create({ kind: "assistant", title: "Review" })
-        await SessionHarnessDriver.open(session.id).submit({
-          type: "user_turn", text: "Review the changes.", agent: kind, model, variant, wait: true,
-        })
+        if (source === "automation") {
+          const job = await AutomationService.create({
+            name: "Review", target: { scope: "session", sessionId: session.id },
+            recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+            model, reasoningEffort: variant, prompt: "Review the changes.",
+          })
+          const runs = await AutomationService.runNow(job.id)
+          expect(runs.map(run => [run.outcome, run.error])).toEqual([["succeeded", null]])
+        } else {
+          await SessionHarnessDriver.open(session.id).submit({
+            type: "user_turn", text: "Review the changes.", agent: kind, model, variant, wait: true,
+          })
+        }
         await SessionPromptState.release(session.id, directory)
+        if (change) await Session.mergeConfigOverlay({
+          sessionID: session.id,
+          patch: { agent: { [role]: { model: model.providerID + "/" + selected, variant: nextVariant } } },
+        })
         return session.id
       } })
       await Instance.disposeAll()
@@ -350,11 +381,19 @@ describe("durable continuous goal contracts", () => {
           expect(state.goal).toMatchObject({ status: "budget_limited", turnsAccepted: 1 })
           const history = await Session.messages({ sessionID })
           expect({
-            selection: history.map(({ info }) => [info.role, info.variant]),
-            requests: provider.promptRequests().map(({ body }) => (body as { reasoning_effort?: string }).reasoning_effort),
+            agents: history.map(({ info }) => info.agent),
+            selection: history.map(({ info }) => [info.role, info.role === "user" ? info.model.modelID : info.modelID, info.variant]),
+            requests: provider.promptRequests().map(({ body }) => {
+              const { model, reasoning_effort, stream } = body as { model: string; reasoning_effort?: string; stream: boolean }
+              return [model, reasoning_effort, stream]
+            }),
           }).toEqual({
-            selection: [["user", variant], ["assistant", variant], ["user", variant], ["assistant", variant]],
-            requests: [effort, effort],
+            agents: [role, role, role, role],
+            selection: [
+              ["user", model.modelID, variant], ["assistant", model.modelID, variant],
+              ["user", selected, nextVariant], ["assistant", selected, nextVariant],
+            ],
+            requests: [[model.modelID, effort, true], [selected, change ? "medium" : effort, true]],
           })
         } finally {
           await SessionPromptState.release(sessionID, directory)

@@ -99,6 +99,8 @@ export namespace SessionWake {
     model?: { providerID: string; modelID: string }
     /** Provider-defined reasoning variant or effort. */
     variant?: string
+    /** A new turn may keep the prior effort only on the same configured model. */
+    carryVariantFrom?: Pick<Message.User, "model" | "variant">
     /** Additional user-authored prompt parts carried with the wake message. */
     parts?: SessionPrompt.PromptInput["parts"]
     /** Explicit control-plane surface propagated to surface-authorized tools. */
@@ -251,6 +253,14 @@ export namespace SessionWake {
         identity,
         modelScope: { sessionID },
       })
+      const prior = input.carryVariantFrom
+      if (
+        prior?.variant &&
+        prior.model.providerID === modelPreflight.model.providerID &&
+        prior.model.modelID === modelPreflight.model.modelID
+      ) {
+        modelPreflight.variant ??= prior.variant
+      }
       prepared = preparedUserMessageFromPreflight({
         prompt: resolvedPromptInput,
         config,

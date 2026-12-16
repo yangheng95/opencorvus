@@ -187,7 +187,10 @@ The streak counts settled replies in the current Goal revision. Ordinary tool
 steps, summaries and recoverable process interruptions leave it intact.
 A committed park or handoff, a successful reply or a non-retryable failure
 ends the streak. A new or resumed Goal revision resets it immediately.
-Recovery of an already accepted input spends no additional automatic turn. Delivery resolves and plans again
+Each new Chat or Mission continuation resolves the current session and role model.
+A configured reasoning variant takes precedence. Otherwise the same provider and
+model can retain the last local input's effort. Recovery keeps the accepted
+input's original selection and spends no additional automatic turn. Delivery resolves and plans again
 under the initialized Project; the hint carries no execution or mutation authority.
 Each continuation derives exact Message/Part/control identities and commits its receipt with the real,
 visible goal-controller Message. That participant never impersonates a human.
