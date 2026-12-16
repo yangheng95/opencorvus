@@ -473,12 +473,6 @@ export namespace SkillManager {
     })
   }
 
-  /** Return the terminal catalog revision after recovery. Callers that read
-   * catalog bytes must use withCatalogProjection so the owner spans the read. */
-  export function prepareCatalogProjection(): Promise<string> {
-    return withCatalogProjection(async (revision) => revision)
-  }
-
   export async function install(raw: z.input<typeof InstallInput>) {
     const input = InstallInput.parse(raw)
     const sourceKey =

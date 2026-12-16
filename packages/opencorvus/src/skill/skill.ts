@@ -5,12 +5,14 @@ import { createHash } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 import { rm } from "node:fs/promises"
 import { Config } from "../config/config"
+import { ConfigPaths } from "../config/paths"
 import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ConfigMarkdown } from "../config/markdown"
 import { Log } from "../util/log"
 import { Global } from "@/global"
+import { Context } from "@/util/context"
 import { Filesystem } from "@/util/filesystem"
 import { Flag } from "@/flag/flag"
 import { Discovery } from "./discovery"
@@ -450,7 +452,11 @@ export namespace Skill {
     worktree: string
   }
 
-  async function loadCatalogState(config: Pick<Config.Info, "skills">, projectScope?: CatalogProjectScope) {
+  function catalogSources(config: Config.Info, discovery = ConfigPaths.discovery()) {
+    return { skills: config.skills, discovery, external: !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS }
+  }
+
+  async function loadCatalogState(config: ReturnType<typeof catalogSources>, projectScope?: CatalogProjectScope) {
     const skills: Record<string, Info> = {}
     const dirs = new Set<string>()
     const warnings: Warning[] = []
@@ -672,7 +678,7 @@ export namespace Skill {
 
     // Scan compatibility directories owned by other agents. They are optional inputs:
     // invalid or ambiguous definitions remain warnings and never become catalog authority.
-    if (!Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS) {
+    if (config.external) {
       for (const dir of EXTERNAL_DIRS) {
         const root = path.join(Global.Path.home, dir)
         if (!(await Filesystem.isDir(root))) continue
@@ -692,8 +698,10 @@ export namespace Skill {
 
     // Scan .opencorvus/skill/ directories
     const configDirectories = projectScope
-      ? await SkillReadDiagnostics.phase("skill.config-directories", () => Config.directories())
-      : [Global.Path.config, ...(Flag.OPENCORVUS_CONFIG_DIR ? [Flag.OPENCORVUS_CONFIG_DIR] : [])]
+      ? await SkillReadDiagnostics.phase("skill.config-directories", () =>
+          ConfigPaths.directories(projectScope.directory, projectScope.worktree, config.discovery),
+        )
+      : [Global.Path.config, ...(config.discovery.extra ? [config.discovery.extra] : [])]
     for (const dir of configDirectories) {
       let matches: string[]
       try {
@@ -816,26 +824,18 @@ export namespace Skill {
     }
   }
 
-  async function publicationRevision() {
-    const { SkillManager } = await import("./manager")
-    return SkillManager.prepareCatalogProjection()
-  }
-
   async function withPublicationProjection<T>(project: (revision: string) => Promise<T>) {
     const { SkillManager } = await import("./manager")
     return SkillManager.withCatalogProjection(project)
   }
 
-  async function catalogSources() {
-    const { config, discovery } = await SkillReadDiagnostics.phase("skill.config", () => Config.state())
-    return { skills: config.skills, discovery, external: !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS }
-  }
+  // The instance initializer must load the same inputs that admitted this read.
+  const catalogInput = Context.create<{ revision: string; sources: ReturnType<typeof catalogSources> }>("skill-catalog-input")
 
   export const state = createInstanceState(
     () =>
       SkillReadDiagnostics.initialize("skill", async () => {
-        const revision = await publicationRevision()
-        const sources = await catalogSources()
+        const { revision, sources } = catalogInput.use()
         return {
           ...(await loadCatalogState(sources, { directory: Instance.directory, worktree: Instance.worktree })),
           sources,
@@ -848,14 +848,15 @@ export namespace Skill {
 
   export async function withCatalogState<T>(read: (catalog: Awaited<ReturnType<typeof state>>) => T) {
     return withPublicationProjection(async (revision) => {
+      const { config, discovery } = await SkillReadDiagnostics.phase("skill.config", () => Config.state())
+      const sources = catalogSources(config, discovery)
       const current = await state.peek(Instance.directory)
-      if (
-        current &&
-        (current.publicationRevision !== revision || !isDeepStrictEqual(current.sources, await catalogSources()))
-      ) {
+      if (current && (current.publicationRevision !== revision || !isDeepStrictEqual(current.sources, sources))) {
         await state.reset()
       }
-      return read(await SkillReadDiagnostics.readState("skill", state))
+      return catalogInput.provide({ revision, sources }, async () =>
+        read(await SkillReadDiagnostics.readState("skill", state)),
+      )
     })
   }
 
@@ -871,14 +872,14 @@ export namespace Skill {
    * into the current runtime catalog or retaining another configuration state. */
   export async function snapshotForConfig(config: Config.Info) {
     return withPublicationProjection(() =>
-      loadCatalogState(config, { directory: Instance.directory, worktree: Instance.worktree }),
+      loadCatalogState(catalogSources(config), { directory: Instance.directory, worktree: Instance.worktree }),
     )
   }
 
   export async function globalSummaries(): Promise<{ skills: Summary[]; issues: Warning[] }> {
     return withPublicationProjection(async () => {
       const snapshot = await loadCatalogState(
-        await SkillReadDiagnostics.phase("skill.config", () => Config.getGlobal()),
+        catalogSources(await SkillReadDiagnostics.phase("skill.config", () => Config.getGlobal())),
       )
       return {
         skills: Object.values(snapshot.skills)

@@ -147,7 +147,11 @@ describe.serial("declared configuration layers and effective defaults", () => {
       const disabled = await Config.snapshotForProject(project.path)
       expect([disabled.username, disabled.permission_mode]).toEqual(["global", "ask"])
       process.env.OPENCORVUS_CONFIG_DIR = extra
-      expect(await Config.directories()).toEqual([Global.Path.config, extra])
+      const { discovery } = await Config.state()
+      expect(await ConfigPaths.directories(Instance.directory, Instance.worktree, discovery)).toEqual([
+        Global.Path.config,
+        extra,
+      ])
       values.push(await read())
       process.env.OPENCORVUS_DISABLE_PROJECT_CONFIG = "0"
       values.push(await read())

@@ -3217,10 +3217,4 @@ export namespace Config {
       return patch
     })
   }
-
-  export async function directories() {
-    const { discovery } = await state()
-    const { directory, worktree } = ProjectInstanceContext.use()
-    return ConfigPaths.directories(directory, worktree, discovery)
-  }
 }

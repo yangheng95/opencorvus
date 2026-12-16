@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -9,6 +9,7 @@ import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { Skill } from "@/skill/skill"
 import { SkillManager } from "@/skill/manager"
+import { SkillReplacementPublication } from "@/skill/replacement-publication"
 import { ConversationCapability } from "@/conversation/capability"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -51,6 +52,41 @@ async function projectSource(directory: string, source: Record<string, unknown>)
   await fs.writeFile(file, JSON.stringify(source))
   await Instance.provideProjectIdentity({ directory, fn: () => undefined })
 }
+
+test("a Skill scan binds configured paths and resource roots to one discovery choice", async () => {
+  await using project = await memoryProject()
+  const previous = process.env.OPENCORVUS_CONFIG_DIR
+  const source = async (label: string) => {
+    const directory = path.join(project.path, label)
+    const declared = await skill(path.join(directory, "sources"), "via-config")
+    const discovered = await skill(path.join(directory, "skill"), "via-directory")
+    await fs.writeFile(path.join(directory, ConfigPaths.CANONICAL_FILE_NAME), JSON.stringify({ skills: { paths: [declared] } }))
+    return { directory, files: [declared, discovered].map(root => path.join(root, "SKILL.md")) }
+  }
+  const first = await source("first")
+  const second = await source("second")
+  let reads = 0
+  try {
+    process.env.OPENCORVUS_CONFIG_DIR = first.directory
+    await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+      using publications = spyOn(SkillReplacementPublication, "revision")
+      Config.TestHooks.afterProjectConfigAdmission = async ({ directory }) => {
+        if (directory === project.path && ++reads === 2) process.env.OPENCORVUS_CONFIG_DIR = second.directory
+      }
+      const locations = async () => {
+        const entries = await Skill.all()
+        return ["via-config", "via-directory"].map(name => entries.find(entry => entry.name === name)?.location)
+      }
+      expect({ files: await locations(), reads }).toEqual({ files: first.files, reads: 1 })
+      expect(await locations()).toEqual(second.files)
+      expect({ reads, revisions: publications.mock.calls.length }).toEqual({ reads: 2, revisions: 2 })
+    } })
+  } finally {
+    Config.TestHooks.afterProjectConfigAdmission = undefined
+    if (previous === undefined) delete process.env.OPENCORVUS_CONFIG_DIR
+    else process.env.OPENCORVUS_CONFIG_DIR = previous
+  }
+})
 
 test("first Skill discovery preserves warm configuration and scans newly created resource directories", async () => {
   await using neighbor = await memoryProject("catalog-neighbor")
