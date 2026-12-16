@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { PassThrough } from "node:stream"
@@ -12,6 +12,8 @@ import { Session } from "../../src/session"
 import { ProcessSupervisor } from "../../src/shell/process-supervisor"
 import { SearchCodeExecutionError, SearchCodeTool } from "../../src/tool/grep"
 import { Tool } from "../../src/tool/tool"
+import { GlobTool } from "../../src/tool/glob"
+import * as SearchLines from "../../src/tool/search-code-lines"
 import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES } from "../../src/file/ripgrep"
 import { persistEstablishedTask as persistTask } from "../fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -217,6 +219,65 @@ describe("search_code bounded execution", () => {
     expect(() => decode("path\0" + "15")).toThrow("ripgrep match count ended without a line terminator")
     expect(() => decode("path\0invalid\n")).toThrow("ripgrep returned an invalid match count")
   })
+
+  test.each(["glob", "count"] as const)("a cancelled last file stat settles %s with its owner reason", async mode => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const file = path.join(project.path, "latest.txt")
+      await fs.writeFile(file, "last observation")
+      const ctx = await conversationContext(await Session.create({ kind: "assistant", title: "Last file metadata" }))
+      const owner = new AbortController()
+      const reason = new Error("Stop after the final stat")
+      const stat = fs.stat
+      using observation = spyOn(fs, "stat").mockImplementation((async (target, options) => {
+        const result = await stat(target, options)
+        if (target === file) owner.abort(reason)
+        return result
+      }) as typeof fs.stat)
+      const current = { ...ctx, abort: owner.signal }
+      const result = mode === "glob"
+        ? (await GlobTool.init()).execute({ pattern: "latest.txt" }, current)
+        : (await SearchCodeTool.init()).execute({ pattern: "observation", output_mode: "count" }, current)
+      expect(await result.catch(error => error)).toBe(reason)
+    } })
+  }, 60_000)
+
+  test("pages across tied file times agree with file and glob order", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const paths = Array.from({ length: 12 }, (_, i) => path.join(project.path, `row-${String(i).padStart(2, "0")}.txt`))
+      for (const file of paths.toReversed()) {
+        await fs.writeFile(file, "tied evidence")
+        await fs.utimes(file, 1_700_000_000, 1_700_000_000)
+      }
+      const ctx = await conversationContext(await Session.create({ kind: "assistant", title: "Stable result order" }))
+      const search = await SearchCodeTool.init()
+      const input = { pattern: "tied evidence", include: "row-*.txt" }
+      const files = await search.execute({ ...input, output_mode: "files_with_matches" }, ctx)
+      const glob = await (await GlobTool.init()).execute({ pattern: input.include }, ctx)
+      const pages: string[] = []
+      for (const offset of [0, 4, 8]) {
+        const page = await search.execute({ ...input, offset, limit: 4 }, ctx)
+        pages.push(...page.sources!.map(source => source.path))
+      }
+      expect({ files: files.sources!.map(source => source.path), glob: glob.output.split("\n"), pages })
+        .toEqual({ files: paths, glob: paths, pages: paths })
+    } })
+  }, 90_000)
+
+  test("one dense CR record supplies the whole displayed page with calibrated locations", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const file = path.join(project.path, "indexed.txt")
+      const lines = Array.from({ length: 240 }, (_, index) => `前😀NEEDLE_${index}`)
+      await fs.writeFile(file, "intro\rsecond\n" + lines.join("\r"))
+      const ctx = await conversationContext(await Session.create({ kind: "assistant", title: "Dense CR page" }))
+      using projection = spyOn(SearchLines, "searchCodeLines")
+      const result = await (await SearchCodeTool.init()).execute({ path: file, pattern: "NEEDLE_", offset: 80, limit: 100 }, ctx)
+      expect(result.sources).toEqual(lines.slice(80, 180).map((text, i) => expectedSearchSource(file, i + 83, text, 4)))
+      expect(projection).toHaveBeenCalledTimes(1)
+    } })
+  }, 60_000)
 
   test("publishes each real matching CR line from one ripgrep record", async () => {
     await using project = await memoryProject()

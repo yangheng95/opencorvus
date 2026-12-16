@@ -38,7 +38,7 @@ export function searchCodeLineOffsets(records: readonly Ripgrep.ParsedMatch[]) {
 }
 
 /** Project original byte spans into the same CR/LF/CRLF lines as read and CodeMirror. */
-export function searchCodeLines(record: Ripgrep.ParsedMatch, precedingBareCR: number): SearchCodeLine[] {
+export function searchCodeLines(record: Ripgrep.ParsedMatch): SearchCodeLine[] {
   const { data, lineBytes } = record
   const lines: Array<{ from: number; to: number }> = []
   let from = 0
@@ -78,8 +78,8 @@ export function searchCodeLines(record: Ripgrep.ParsedMatch, precedingBareCR: nu
     // A byte regex may split a UTF-8 decoding unit. Anchor its displayed start.
     const matchOffset = prefix.length - (prefix + suffix === firstText ? 0 : 1)
     return {
-      lineNum: data.line_number + precedingBareCR + span.from,
-      endLine: data.line_number + precedingBareCR + span.to,
+      lineNum: data.line_number + span.from,
+      endLine: data.line_number + span.to,
       lineText: lines.slice(span.from, span.to + 1).map((line) => lineBytes.subarray(line.from, line.to).toString("utf8")).join("\n"),
       matchOffset,
       ...(data.submatches.length && span.from === span.to ? { startColumn: matchOffset + 1 } : {}),

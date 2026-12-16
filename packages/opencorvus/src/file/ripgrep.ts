@@ -1,4 +1,5 @@
 import z from "zod"
+import fs from "node:fs/promises"
 import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { lazy } from "../util/lazy"
@@ -191,6 +192,25 @@ export namespace Ripgrep {
   export async function filepath(owner: "host" | "task" = "host") {
     const taskPath = owner === "task" ? (await activeExecutionCapsuleRuntimeFact())?.ripgrepPath : undefined
     return taskPath ?? (await state()).filepath
+  }
+
+  const STAT_CONCURRENCY = 32
+
+  /** A page needs the same order even when ripgrep workers finish in a different order. */
+  export async function filesByModificationTime(paths: readonly string[], check: () => void) {
+    const files: { path: string; mtime: number | undefined }[] = []
+    check()
+    for (let i = 0; i < paths.length; i += STAT_CONCURRENCY) {
+      const batch = await Promise.all(paths.slice(i, i + STAT_CONCURRENCY).map(async path => {
+        const stat = await fs.stat(path).catch(() => undefined)
+        return { path, mtime: stat?.mtime.getTime() }
+      }))
+      check()
+      files.push(...batch)
+    }
+    return files.sort((a, b) =>
+      (b.mtime ?? 0) - (a.mtime ?? 0) || a.path.localeCompare(b.path) ||
+      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   }
 
   type FilesInput = {

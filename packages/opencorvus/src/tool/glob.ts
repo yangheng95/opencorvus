@@ -1,4 +1,3 @@
-import fs from "node:fs/promises"
 import z from "zod"
 import path from "path"
 import { Tool } from "./tool"
@@ -11,7 +10,6 @@ import { assertExternalDirectory } from "./external-directory"
 const DEFAULT_GLOB_RESULT_LIMIT = 100
 const MAX_GLOB_RESULT_LIMIT = 1_000
 export const GLOB_MAX_SCAN_FILES = 5_000
-const GLOB_STAT_CONCURRENCY = 32
 
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
@@ -71,8 +69,7 @@ export const GlobTool = Tool.define("glob", {
     const limit = params.limit ?? DEFAULT_GLOB_RESULT_LIMIT
     const offset = params.offset ?? 0
 
-    const candidates: string[] = []
-    const seenPaths = new Set<string>()
+    const candidates = new Set<string>()
     let hitScanCap = false
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
     const matches =
@@ -86,28 +83,15 @@ export const GlobTool = Tool.define("glob", {
         : Ripgrep.filesForHost({ cwd: search, glob: activePatterns, signal: ctx.abort })
     for await (const file of matches) {
       const full = path.resolve(search, file)
-      if (seenPaths.has(full)) continue
-      seenPaths.add(full)
-      if (candidates.length >= GLOB_MAX_SCAN_FILES) {
+      if (candidates.has(full)) continue
+      if (candidates.size >= GLOB_MAX_SCAN_FILES) {
         hitScanCap = true
         break
       }
-      candidates.push(full)
+      candidates.add(full)
     }
 
-    const files: Array<{ path: string; mtime: number }> = []
-    for (let i = 0; i < candidates.length; i += GLOB_STAT_CONCURRENCY) {
-      ctx.abort.throwIfAborted()
-      const batch = candidates.slice(i, i + GLOB_STAT_CONCURRENCY)
-      const batchStats = await Promise.all(
-        batch.map(async (full) => {
-          const stat = await fs.stat(full).catch(() => undefined)
-          return { path: full, mtime: stat ? stat.mtime.getTime() : 0 }
-        }),
-      )
-      files.push(...batchStats)
-    }
-    files.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))
+    const files = await Ripgrep.filesByModificationTime([...candidates], () => ctx.abort.throwIfAborted())
     const selected = files.slice(offset, offset + limit)
     const hasMoreAfterPage = offset + selected.length < files.length
     const truncated = hitScanCap || hasMoreAfterPage

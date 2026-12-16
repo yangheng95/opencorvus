@@ -39,8 +39,6 @@ function executionError(cause: unknown) {
   return new SearchCodeExecutionError(`search_code execution failed: ${detail}`, { cause })
 }
 
-const STAT_CONCURRENCY = 32
-
 function parseIncludeFilter(searchPath: string, searchIsFile: boolean, include: string | undefined): {
   match: (filePath: string) => boolean
   nativeTypeGlobs?: string[]
@@ -90,31 +88,6 @@ function parseIncludeFilter(searchPath: string, searchIsFile: boolean, include: 
     },
     ...(canUseNativeType ? { nativeTypeGlobs: expanded } : {}),
   }
-}
-
-async function statMtimesConcurrently(
-  paths: readonly string[],
-  abort: AbortSignal,
-  deadlineAt: number,
-): Promise<Map<string, number>> {
-  const mtimes = new Map<string, number>()
-  for (let i = 0; i < paths.length; i += STAT_CONCURRENCY) {
-    abort.throwIfAborted()
-    if (Date.now() >= deadlineAt) {
-      throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
-    }
-    const batch = paths.slice(i, i + STAT_CONCURRENCY)
-    const results = await Promise.all(
-      batch.map(async (filePath) => {
-        const stat = await fs.stat(filePath).catch(() => undefined)
-        return [filePath, stat ? stat.mtime.getTime() : undefined] as const
-      }),
-    )
-    for (const [filePath, mtime] of results) {
-      if (mtime !== undefined) mtimes.set(filePath, mtime)
-    }
-  }
-  return mtimes
 }
 
 function batches(paths: string[], baseArgumentCharacters: number) {
@@ -224,6 +197,12 @@ export const SearchCodeTool = Tool.define("search_code", {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
     const rgPath = await Ripgrep.filepath(executionAuthority.kind === "task" ? "task" : "host")
     const deadlineAt = Date.now() + SEARCH_CODE_TIMEOUT_MS
+    const check = () => {
+      ctx.abort.throwIfAborted()
+      if (Date.now() >= deadlineAt) {
+        throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
+      }
+    }
     const includeFilter = parseIncludeFilter(searchPath, searchStat.isFile(), params.include)
     const matchesInclude = includeFilter.match
     let remainingOutputBytes = SEARCH_CODE_MAX_OUTPUT_BYTES
@@ -336,10 +315,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
       const candidates: string[] = []
       for (const filePath of filePaths) {
-        ctx.abort.throwIfAborted()
-        if (Date.now() >= deadlineAt) {
-          throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
-        }
+        check()
         if (matchesInclude(filePath)) candidates.push(filePath)
       }
       if (candidates.length === 0) {
@@ -358,7 +334,8 @@ export const SearchCodeTool = Tool.define("search_code", {
       searchTargets = [[searchPath]]
     }
 
-    const parsedRecords: Ripgrep.ParsedSearchRecord[] = []
+    const matchesByFile = new Map<string, Ripgrep.ParsedMatch[]>()
+    const contextRecords: Ripgrep.ParsedMatch[] = []
     const countsByFile = new Map<string, number>()
 
     for (const targets of searchTargets) {
@@ -381,7 +358,16 @@ export const SearchCodeTool = Tool.define("search_code", {
 
       try {
         if (outputMode === "content") {
-          parsedRecords.push(...Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 }))
+          for (const record of Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 })) {
+            if (record.kind === "context") {
+              contextRecords.push(record)
+              continue
+            }
+            const file = record.data.path.text
+            const existing = matchesByFile.get(file)
+            if (existing) existing.push(record)
+            else matchesByFile.set(file, [record])
+          }
         } else {
           for (const item of Ripgrep.parseMatchCounts(result.stdout)) {
             countsByFile.set(item.path, (countsByFile.get(item.path) ?? 0) + item.count)
@@ -392,27 +378,17 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    const records = parsedRecords.filter((rec) => rec.kind === "match")
-    if (records.length === 0 && countsByFile.size === 0) {
+    const paths = outputMode === "content" ? matchesByFile.keys() : countsByFile.keys()
+    const files = (await Ripgrep.filesByModificationTime([...paths], check)).filter(file => file.mtime !== undefined)
+    if (!files.length) {
       if (hasErrors) {
         throw executionError(new Error(partialErrorDetail || "ripgrep search was incomplete and produced no matches"))
       }
       return noFiles(params.pattern)
     }
 
-    const uniqueMatchedPaths = outputMode === "content"
-      ? [...new Set(records.map((record) => record.data.path.text))]
-      : [...countsByFile.keys()]
-    const modTimeByPath = await statMtimesConcurrently(uniqueMatchedPaths, ctx.abort, deadlineAt)
-
     if (outputMode === "files_with_matches" || outputMode === "count") {
-      const fileItems = [...countsByFile.entries()]
-        .filter(([filePath]) => modTimeByPath.has(filePath))
-        .map(([filePath, count]) => ({ path: filePath, count, modTime: modTimeByPath.get(filePath) ?? 0 }))
-        .sort((a, b) => b.modTime - a.modTime || a.path.localeCompare(b.path))
-      if (fileItems.length === 0) {
-        return noFiles(params.pattern)
-      }
+      const fileItems = files.map(({ path }) => ({ path, count: countsByFile.get(path)! }))
       const totalMatches = fileItems.reduce((sum, item) => sum + item.count, 0)
       const slicedFiles = fileItems.slice(offset, offset + limit)
       const hasMoreAfterPage = offset + slicedFiles.length < fileItems.length
@@ -463,45 +439,20 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    // Build preliminary match entries sorted by mtime BEFORE running any bare-CR
-    // line-offset scan, so we only scan the small subset of files actually displayed
-    // in the requested `[offset, offset + limit)` page.
-    const preliminary: Array<{
-      record: Ripgrep.ParsedMatch
-      path: string
-      modTime: number
-      rawLines: SearchCodeLine[]
-    }> = []
+    // Project each record once. Prefix calibration changes only the line
+    // numbers, so keep just the requested spans and their original LF row.
+    const pageEntries: { path: string; recordLine: number; line: SearchCodeLine }[] = []
     let totalMatches = 0
-    for (const record of records) {
-      ctx.abort.throwIfAborted()
-      if (Date.now() >= deadlineAt) {
-        throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
-      }
-      const modTime = modTimeByPath.get(record.data.path.text)
-      if (modTime === undefined) continue
-      const rawLines = searchCodeLines(record, 0)
-      totalMatches += rawLines.length
-      preliminary.push({ record, path: record.data.path.text, modTime, rawLines })
-    }
-
-    if (totalMatches === 0) {
-      if (hasErrors) {
-        throw executionError(new Error(partialErrorDetail || "ripgrep search was incomplete and produced no matches"))
-      }
-      return noFiles(params.pattern)
-    }
-
-    preliminary.sort((a, b) => b.modTime - a.modTime)
-
-    const pageEntries: Array<{ record: Ripgrep.ParsedMatch; path: string; modTime: number; spanIndex: number }> = []
-    let seenCount = 0
-    for (const entry of preliminary) {
-      for (let spanIndex = 0; spanIndex < entry.rawLines.length; spanIndex++) {
-        if (seenCount >= offset && pageEntries.length < limit) {
-          pageEntries.push({ record: entry.record, path: entry.path, modTime: entry.modTime, spanIndex })
+    for (const { path } of files) {
+      for (const record of matchesByFile.get(path)!) {
+        check()
+        const lines = searchCodeLines(record)
+        const start = Math.max(0, offset - totalMatches)
+        const end = Math.min(lines.length, start + limit - pageEntries.length)
+        for (let i = start; i < end; i++) {
+          pageEntries.push({ path, recordLine: record.data.line_number, line: lines[i]! })
         }
-        seenCount += 1
+        totalMatches += lines.length
       }
     }
 
@@ -521,7 +472,7 @@ export const SearchCodeTool = Tool.define("search_code", {
 
     // Only scan displayed page files (with line_number > 1) for bare CR (`\r[^\n]`) line offsets.
     const displayedPrefixFiles = [
-      ...new Set(pageEntries.filter((item) => item.record.data.line_number > 1).map((item) => item.path)),
+      ...new Set(pageEntries.filter((item) => item.recordLine > 1).map((item) => item.path)),
     ]
     const prefixRecords: Ripgrep.ParsedMatch[] = []
     for (const targets of batches(displayedPrefixFiles, rgPath.length + 128)) {
@@ -543,8 +494,8 @@ export const SearchCodeTool = Tool.define("search_code", {
     const contextByFileAndLine = new Map<string, Map<number, string>>()
     if (contextLines > 0) {
       const displayedSet = new Set(pageEntries.map((item) => item.path))
-      for (const rec of parsedRecords) {
-        if (rec.kind !== "context" || !displayedSet.has(rec.data.path.text)) continue
+      for (const rec of contextRecords) {
+        if (!displayedSet.has(rec.data.path.text)) continue
         const offsetCr = extraLines(rec.data.path.text, rec.data.line_number)
         const adjustedLine = rec.data.line_number + offsetCr
         let perFile = contextByFileAndLine.get(rec.data.path.text)
@@ -556,19 +507,16 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
 
-    const finalMatches: Array<SearchCodeLine & { path: string; modTime: number }> = pageEntries.map((item) => {
-      const offsetCr = extraLines(item.path, item.record.data.line_number)
-      const calibrated = searchCodeLines(item.record, offsetCr)[item.spanIndex]!
-      return { ...calibrated, path: item.path, modTime: item.modTime }
+    const presentedMatches = pageEntries.map(({ path, recordLine, line }) => {
+      const shift = extraLines(path, recordLine)
+      return {
+        path, lineNum: line.lineNum + shift, endLine: line.endLine + shift, startColumn: line.startColumn,
+        snippet: clampLinePreview(line.lineText, line.matchOffset),
+      }
     })
-
-    const headerRange =
-      offset === 0 ? `showing first ${finalMatches.length}` : `showing ${offset + 1}..${offset + finalMatches.length}`
+    const shown = presentedMatches.length
+    const headerRange = offset === 0 ? `showing first ${shown}` : `showing ${offset + 1}..${offset + shown}`
     const outputLines: string[] = [`Found ${totalMatches} matches${truncated ? ` (${headerRange})` : ""}`]
-    const presentedMatches = finalMatches.map((match) => ({
-      ...match,
-      snippet: clampLinePreview(match.lineText, match.matchOffset),
-    }))
 
     let currentFile = ""
     const matchedLinesByFile = new Map<string, Set<number>>()
@@ -630,9 +578,9 @@ export const SearchCodeTool = Tool.define("search_code", {
     if (truncated) {
       outputLines.push("")
       outputLines.push(
-        `(Results truncated: showing ${finalMatches.length} of ${totalMatches} matches (${
-          totalMatches - (offset + finalMatches.length)
-        } remaining). Pass offset=${offset + finalMatches.length} for the next page, or narrow \`path\`/\`pattern\`.)`,
+        `(Results truncated: showing ${shown} of ${totalMatches} matches (${
+          totalMatches - (offset + shown)
+        } remaining). Pass offset=${offset + shown} for the next page, or narrow \`path\`/\`pattern\`.)`,
       )
     }
 
