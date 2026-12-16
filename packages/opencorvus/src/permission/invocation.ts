@@ -232,11 +232,13 @@ function canonicalPath(candidate: unknown): string | undefined {
   }
 }
 
-export function projectContainsCanonicalPath(candidate: string): boolean {
+/** Resolve the current roots once for this decision, including multi-file patches. */
+export function workspaceRootForPaths(paths: readonly string[]): string | undefined {
+  if (!paths.length) return
   const directory = canonicalPath(Instance.directory)
-  const worktree = canonicalPath(Instance.worktree)
+  const worktree = Instance.worktree === Instance.directory ? directory : canonicalPath(Instance.worktree)
   if (!directory || !worktree) throw new Error("Project filesystem authority could not be canonicalized")
-  return Filesystem.contains(directory, candidate) || Filesystem.contains(worktree, candidate)
+  if (paths.every(file => Filesystem.contains(directory, file) || Filesystem.contains(worktree, file))) return worktree
 }
 
 export async function resolveSessionOwnedToolOutputDir(input: {
@@ -456,7 +458,7 @@ async function externalReadScope(
   const resolved = canonicalPath(attachment?.path ?? candidate)
   if (!resolved) return undefined
   if (!attachment || attachment.projectID === Instance.project.id) {
-    if (projectContainsCanonicalPath(resolved)) return undefined
+    if (workspaceRootForPaths([resolved])) return undefined
     if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) return undefined
   }
   return filesystemScope(toolName, args, resolved)
@@ -479,12 +481,9 @@ function buildGrantPattern(input: {
         ? input.resource.paths.filter((p): p is string => typeof p === "string")
         : []
       if (paths.length === 0) return null
-      if (
-        (input.toolName === "edit" || input.toolName === "write" || input.toolName === "apply_patch") &&
-        paths.every((p) => projectContainsCanonicalPath(p))
-      ) {
-        const root = canonicalPath(Instance.worktree) ?? canonicalPath(Instance.directory)
-        return root ? { kind: "filesystem_workspace", operation: input.toolName, workspace_root: root } : null
+      if (input.toolName === "edit" || input.toolName === "write" || input.toolName === "apply_patch") {
+        const root = workspaceRootForPaths(paths)
+        if (root) return { kind: "filesystem_workspace", operation: input.toolName, workspace_root: root }
       }
       return { kind: "filesystem_path", operation: input.toolName, paths }
     }

@@ -5,8 +5,7 @@ import { Hono } from "hono"
 import { Instance } from "../src/project/instance"
 import { FileRoutes } from "../src/server/routes/file"
 import { serverErrorResponse } from "../src/server/error-handler"
-import { hostGit } from "../src/util/git"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryProject, resetMemoryDatabase, scopedDirectory } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
@@ -95,15 +94,6 @@ function rootError(action: Action, source: string) {
       data: { path: source, message: `Cannot ${action} the project root from the file browser` },
     },
   }
-}
-
-async function scopedDirectory(root: string) {
-  const directory = path.join(root, "scoped-project")
-  await fs.mkdir(directory)
-  await fs.writeFile(path.join(directory, ".git"), `gitdir: ${path.join(root, ".git").replaceAll("\\", "/")}\n`)
-  const result = await hostGit(["config", "core.worktree", root], { cwd: root })
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString())
-  return directory
 }
 
 test.each(actions)(

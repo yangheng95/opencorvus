@@ -66,6 +66,14 @@ export async function memoryProject(identitySeed?: string) {
   return project
 }
 
+export async function scopedDirectory(root: string) {
+  const directory = path.join(root, "scoped-project")
+  await fs.mkdir(directory)
+  await fs.writeFile(path.join(directory, ".git"), `gitdir: ${path.join(root, ".git").replaceAll("\\", "/")}\n`)
+  await runFixtureGit(root, ["config", "core.worktree", root])
+  return directory
+}
+
 export async function resetMemoryDatabase() {
   await settleMemoryInstances()
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT

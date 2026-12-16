@@ -1,10 +1,55 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { realpathSync } from "node:fs"
+import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { PermissionAuthority } from "@/permission/authority"
 import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryProject, resetMemoryDatabase, scopedDirectory } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("a multi-file patch resolves the project root once per scope decision", async () => {
+  await using project = await memoryProject()
+  const names = Array.from({ length: 12 }, (_, i) => `record-${i}.txt`)
+  const paths = names.map(name => path.join(project.path, name))
+  await Promise.all(paths.map(file => writeFile(file, "before\n")))
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const patchText = ["*** Begin Patch", ...names.map(name =>
+      `*** Update File: ${name}\n@@\n-before\n+after`), "*** End Patch"].join("\n")
+    const tool = { providerKind: "builtin", providerID: "apply_patch", toolName: "apply_patch" } as const
+    using resolved = spyOn(realpathSync, "native")
+    const descriptor = (await permissionDescriptor({ ...tool, args: { patchText } }))!
+    expect(descriptor.scope).toMatchObject({
+      resource: { paths: paths.toSorted(), working_directory: project.path },
+      grant_pattern: { kind: "filesystem_workspace", operation: tool.toolName, workspace_root: project.path },
+    })
+    expect(PermissionAuthority.isWorkspaceAutoAdmitted({
+      ...tool, mode: "workspace_auto", effectClass: descriptor.effectClass, scope: descriptor.scope,
+    })).toBe(true)
+    // One working directory for the resource, then one root for each independent decision.
+    expect(resolved.mock.calls.filter(([file]) => file === project.path)).toHaveLength(3)
+  } })
+})
+
+test.each(["standalone", "shared"])("patch grants respect the selected directory (%s)", async mode => {
+  await using project = await memoryProject()
+  const directory = mode === "shared" ? await scopedDirectory(project.path) : path.join(project.path, "reports")
+  if (mode === "standalone") await mkdir(directory)
+  await Instance.provide({ directory, fn: async () => {
+    const local = path.join(directory, "detail.txt")
+    const sibling = path.join(project.path, "root.txt")
+    const patchText = [
+      "*** Begin Patch", `*** Add File: ${local}`, "+one", `*** Add File: ${sibling}`, "+two", "*** End Patch",
+    ].join("\n")
+    const descriptor = await permissionDescriptor({
+      providerKind: "builtin", providerID: "apply_patch", toolName: "apply_patch", args: { patchText },
+    })
+    expect(descriptor?.scope.grant_pattern).toEqual(mode === "shared"
+      ? { kind: "filesystem_workspace", operation: "apply_patch", workspace_root: project.path }
+      : { kind: "filesystem_path", operation: "apply_patch", paths: [local, sibling].toSorted() })
+  } })
+})
 
 test.each([
   { toolName: "artifact_snapshot", args: { files: [{ path: "docs/goal.md", media_type: "text/markdown" }] } },

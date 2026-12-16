@@ -6,7 +6,7 @@ import { Instance } from "../src/project/instance"
 import { FileRoutes } from "../src/server/routes/file"
 import { serverErrorResponse, publicUnknownErrorMessage } from "../src/server/error-handler"
 import { hostGit } from "../src/util/git"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryProject, resetMemoryDatabase, scopedDirectory } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
 const bytes = "Exact scoped note 资料\r\n"
@@ -23,14 +23,6 @@ async function project(seed: string) {
     throw new Error("File tests require a new managed fixture")
   expect(await fs.readFile(path.join(fixture.path, ".opencorvus-test-project-identity"), "utf8")).toBe(seed)
   return fixture
-}
-
-async function child(root: string) {
-  const directory = path.join(root, "scoped-project")
-  await fs.mkdir(directory)
-  await fs.writeFile(path.join(directory, ".git"), `gitdir: ${path.join(root, ".git").replaceAll("\\", "/")}\n`)
-  await git(root, ["config", "core.worktree", root])
-  return directory
 }
 
 async function api(directory: string) {
@@ -91,7 +83,7 @@ async function alias(target: string, location: string) {
 
 test("scoped root rules retain original filenames, directory hints and dot-alias node identities", async () => {
   await using fixture = await project("ignore-scoped-list")
-  const directory = await child(fixture.path)
+  const directory = await scopedDirectory(fixture.path)
   await fs.writeFile(
     path.join(fixture.path, ".gitignore"),
     "/root-only.md\n/scoped-project/anchored 资料.md\n/scoped-project/keep.md\n/scoped-project/dirs/\n/scoped-project/ Source 资料\\[1\\].md\n\\#note.md\n\\!note.md\n",
@@ -127,7 +119,7 @@ test.each(["create", "copy", "move"] as const)(
   "%s returns exact scoped and parent success receipts with published bytes",
   async (action) => {
     await using fixture = await project(`ignore-receipt-${action}`)
-    const directory = await child(fixture.path)
+    const directory = await scopedDirectory(fixture.path)
     await fs.writeFile(path.join(fixture.path, ".gitignore"), "/scoped-project/result.md\n/parent-result.md\n")
     await using http = await api(directory)
     for (const target of ["../parent-result.md", "missing/../result.md"]) {
@@ -162,7 +154,7 @@ test("independent normal and child Projects project current rule edits within th
     [first, "/note.md\n"],
     [second, "/scoped-project/note.md\n"],
   ] as const) {
-    const directory = await child(fixture.path)
+    const directory = await scopedDirectory(fixture.path)
     await fs.writeFile(path.join(fixture.path, ".gitignore"), rules)
     for (const base of [fixture.path, directory]) await fs.writeFile(path.join(base, "note.md"), bytes)
   }
@@ -213,7 +205,7 @@ test("internal junctions preserve logical entries even after outward and inward 
 
 test("external root and ancestor junctions map rules while preserving original node identities", async () => {
   await using fixture = await project("ignore-external-links")
-  const directory = await child(fixture.path)
+  const directory = await scopedDirectory(fixture.path)
   await fs.writeFile(path.join(fixture.path, ".gitignore"), "/root.md\n/scoped-project/note.md\n")
   await fs.writeFile(path.join(fixture.path, "root.md"), bytes)
   await fs.writeFile(path.join(directory, "note.md"), bytes)

@@ -26,7 +26,7 @@ import { Identifier } from "@/id/id"
 import {
   permissionDescriptor,
   readAttachmentRuleScope,
-  projectContainsCanonicalPath,
+  workspaceRootForPaths,
   type InvocationPermissionDescriptor,
   ToolInvocationProviderKind,
 } from "./invocation"
@@ -1002,14 +1002,14 @@ export namespace PermissionAuthority {
       const paths = Array.isArray(record.paths)
         ? record.paths.filter((item): item is string => typeof item === "string" && item.length > 0)
         : []
-      return paths.length > 0 && paths.every((candidate) => projectContainsCanonicalPath(candidate))
+      return workspaceRootForPaths(paths) !== undefined
     }
 
     if (request.toolName === "bash" && record.scope_type === "shell") {
       if (record.parse_mode !== "ast") return false
       if (record.sandbox_permissions === "require_escalated") return false
       const workingDirectory = typeof record.working_directory === "string" ? record.working_directory : ""
-      if (!workingDirectory || !projectContainsCanonicalPath(workingDirectory)) return false
+      if (!workingDirectory || !workspaceRootForPaths([workingDirectory])) return false
       if (record.safety_tier === "read_only_safe") return true
       if (record.safety_tier === "standard") {
         let workspaceRoot = process.cwd()
