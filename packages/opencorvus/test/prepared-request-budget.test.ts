@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
+import { Bus } from "../src/bus"
 import { sessionRuntimeFromNativeAgent } from "../src/agent/session-agent-runtime"
 import { Config } from "../src/config/config"
 import { createContinuousGoal, readContinuousGoal, resolveGoalOwner, updateContinuousGoal } from "../src/continuous-goal/store"
@@ -28,7 +29,10 @@ type LocalProvider = {
 }
 
 async function withProvider(
-  options: { context: number; output: number; budget: number; threshold: number; usage?: number; firstAnswer?: string; overloadAt?: number },
+  options: {
+    context: number; output: number; budget: number; threshold: number
+    usage?: number; firstAnswer?: string; overloadAt?: number; afterSummary?: "reject" | "usage"
+  },
   run: (fixture: LocalProvider) => Promise<void>,
 ) {
   await using project = await memoryProject("prepared-request-budget")
@@ -46,6 +50,14 @@ async function withProvider(
           status: 503, headers: { "retry-after": "0" },
         })
       }
+      const pressure = requests.length === 3 ? options.afterSummary : undefined
+      if (pressure === "reject") {
+        return Response.json({
+          error: { message: "maximum context length exceeded", type: "invalid_request_error", code: "context_length_exceeded" },
+        }, { status: 400 })
+      }
+      const usage = pressure === "usage" ? 96_000 : options.usage
+      const content = requests.length === 1 ? options.firstAnswer ?? answer : answer
       const event = (delta: unknown, finish: string | null) =>
         `data: ${JSON.stringify({
           id: "prepared-budget-response",
@@ -53,12 +65,12 @@ async function withProvider(
           created: 1,
           model: target.modelID,
           choices: [{ index: 0, delta, finish_reason: finish }],
-          ...(finish && options.usage ? {
-            usage: { prompt_tokens: options.usage - 100, completion_tokens: 100, total_tokens: options.usage },
+          ...(finish && usage ? {
+            usage: { prompt_tokens: usage - 100, completion_tokens: 100, total_tokens: usage },
           } : {}),
         })}\n\n`
       return new Response(
-        event({ role: "assistant", content: requests.length === 1 ? options.firstAnswer ?? answer : answer }, null) +
+        event({ role: "assistant", content: pressure === "usage" ? "" : content }, null) +
           event({}, "stop") + "data: [DONE]\n\n",
         { headers: { "content-type": "text/event-stream" } },
       )
@@ -277,25 +289,52 @@ test("a preparation retry admits the original input and settles one activity for
   })
 }, 60_000)
 
-for (const size of [86_000, 94_000]) {
-  test(`a completed summary uses the same hard capacity for retained input as a fresh turn (${size})`, async () => {
+for (const { size, afterSummary } of [
+  { size: 86_000, afterSummary: undefined },
+  { size: 94_000, afterSummary: undefined },
+  { size: 86_000, afterSummary: "reject" },
+  { size: 86_000, afterSummary: "usage" },
+] as const) {
+  const title = afterSummary
+    ? `a post-checkpoint ${afterSummary} terminal belongs to the original admitted reply`
+    : `a completed summary uses the same hard capacity for retained input as a fresh turn (${size})`
+  test(title, async () => {
     await withProvider({
       context: 120_000, output: 20_000, budget: 100_000, threshold: 0.9,
-      firstAnswer: "Earlier confirmed observations. ".repeat(100),
-    }, async () => {
-      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Retained input " + size })
+      firstAnswer: "Earlier confirmed observations. ".repeat(100), afterSummary,
+    }, async ({ requests }) => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title })
       const send = (text: string) => SessionPrompt.prompt({
         sessionID, agent: "chat", author: "user", model: target, parts: [{ type: "text", text }],
       })
-      await send("Hello")
-      const reply = await send("Read this. " + "abc ".repeat(size))
+      await send("Summarize the initial review.")
+      const events: unknown[] = []
+      const unsubscribe = Bus.subscribe(Session.Event.Error, ({ properties }) => {
+        if (properties.sessionID === sessionID) events.push(properties)
+      })
+      const reply = await send("Read this. " + "abc ".repeat(size)).finally(unsubscribe)
+      Database.close()
       const history = await Session.messages({ sessionID })
+      const source = history[2]!.info.id
       expect(history.slice(3).map(({ info }) => info)).toMatchObject([
-        { author: "compaction", finish: "stop", parentID: history[2]!.info.id },
-        { author: "chat", id: reply.info.id, acceptedInputMessageIDs: [history[2]!.info.id] },
+        { author: "compaction", summary: true, parentID: source, finish: "stop" },
+        { author: "chat", id: reply.info.id, parentID: source, acceptedInputMessageIDs: [source], time: { completed: expect.any(Number) } },
       ])
-      if (size === 86_000) {
-        expect(reply.info).toMatchObject({ finish: "stop", time: { completed: expect.any(Number) } })
+      expect(reply.info).toEqual(history.at(-1)!.info)
+      if (afterSummary) {
+        const rejected = afterSummary === "reject"
+        const error = rejected
+          ? { name: "ContextOverflowError", data: { message: expect.stringContaining("maximum context length exceeded") } }
+          : { name: "PromptBudgetOverflowError", data: { usableBudget: 100_000, limit: 90_000 } }
+        const failureOccurrence = { session_id: sessionID, assistant_message_id: reply.info.id, error_name: error.name }
+        expect(reply.info).toMatchObject({ finish: "error", error, failureOccurrence })
+        expect(events).toMatchObject([{ error, failureOccurrence }])
+        expect(providerOutcomes(reply.info.id)).toMatchObject([rejected
+          ? { outcome: "failed", error_class: "context_overflow", attempt_count: 1 }
+          : { outcome: "done", attempt_count: 1 }])
+        expect(requests.map(request => request.stream)).toEqual([true, true, true])
+      } else if (size === 86_000) {
+        expect(reply.info).toMatchObject({ finish: "stop" })
         expect(reply.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual([answer])
       } else {
         expect(reply.info).toMatchObject({

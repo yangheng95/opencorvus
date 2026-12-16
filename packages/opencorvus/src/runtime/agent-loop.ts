@@ -9,7 +9,6 @@ import { ContextBudget } from "@/session/context-budget"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import {
-  alreadyCompactedPromptBudgetError,
   compactionAnchorIndex,
   compactionMaterial,
   completedCompactionForSource,
@@ -17,12 +16,12 @@ import {
   lastRequestTokenUsage,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
+  promptBudgetOverflowError,
   structuredOutputToolChoice,
   summarizeModelMessagePayloads,
 } from "./turn-budget"
 
 export {
-  alreadyCompactedPromptBudgetError,
   compileStructuredOutputPayloadValidator,
   compactionMaterial,
   completedCompactionForSource,
@@ -255,7 +254,8 @@ export type TurnStepTermination =
   | { kind: "budget_error"; error: NonNullable<Message.Assistant["error"]> }
   | { kind: "predictive_compaction"; assistantMessageID: string }
   | { kind: "reactive_compaction"; assistantMessageID: string; confirmedOverflow: boolean }
-  | { kind: "reactive_budget_overflow"; assistantMessageID: string; errorMessage: string }
+
+export type CompactionCheck = (error: Message.Assistant["error"]) => Promise<Message.Assistant["error"]>
 
 export type PreparedTurnStep = {
   assistantMessageID: string
@@ -269,6 +269,7 @@ export type PreparedTurnStep = {
     tools: Record<string, AITool>
     toolChoice?: LLM.StreamInput["toolChoice"]
     beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
+    beforeCompaction: CompactionCheck
   }) => Promise<TurnStepExecutionResult>
   readPostStepMessages: () => Promise<Message.WithParts[]>
   onTermination: (event: TurnStepTermination) => Promise<void>
@@ -513,22 +514,15 @@ export namespace AgentLoop {
                 toolNames: budget.toolNames,
               })
               return deferWithError(
-                new Message.PromptBudgetOverflowError({
-                  message:
-                    `Compaction cannot recover this prepared request ` +
+                promptBudgetOverflowError(
+                  budget,
+                  predictiveBudget,
+                  `Compaction cannot recover this prepared request ` +
                     `(reason=${decision.reason}). totalTokensEst=${budget.totalTokensEst} ` +
                     `>= limit=${predictiveBudget.limit}; system+tool schemas alone ` +
                     `=${nonCompressiblePromptChars} chars. Increase the configured prompt budget or ` +
                     `compaction threshold within the model's input capacity.`,
-                  systemTokensEst: budget.systemTokensEst,
-                  messagePayloadChars: budget.messagePayloadChars,
-                  toolSchemaChars: budget.toolSchemaChars,
-                  compressibleMessageChars: budget.messagePayloadChars,
-                  nonCompressiblePromptChars,
-                  usableBudget: predictiveBudget.usableBudget,
-                  limit: predictiveBudget.limit,
-                  toolNames: budget.toolNames,
-                }).toObject(),
+                ),
               )
             }
           }
@@ -565,6 +559,19 @@ export namespace AgentLoop {
         tools,
         ...(toolChoice !== undefined ? { toolChoice } : {}),
         beforeRequest,
+        async beforeCompaction(error) {
+          const request = requestState.final
+          if (!request || (error && !Message.ContextOverflowError.isInstance(error))) return error
+          // The current rejection was not part of the request that exceeded capacity.
+          const messages = await prepared.readPostStepMessages()
+          if (!fullyCompacted(messages, input.lastUser.id, error ? prepared.assistantMessageID : undefined)) return
+          return error ?? promptBudgetOverflowError(
+            request.budget,
+            request.contextBudget,
+            `Measured request usage exceeded the context threshold after source user ${input.lastUser.id} ` +
+              "already had a valid compaction summary. No additional history can be compressed.",
+          )
+        },
       })
       if (result.disposition === "deferred") {
         input.abort.throwIfAborted()
@@ -590,36 +597,11 @@ export namespace AgentLoop {
       if (isLastStep && result.disposition === "continue") return "stop"
 
       if (result.disposition === "compact") {
-        const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)
-        const currentMessages = await prepared.readPostStepMessages()
-        const { budget, contextBudget } = requestState.final
-        // The rejection itself was not part of the request that exceeded capacity.
-        const rejectedAssistantID = confirmedOverflow ? prepared.assistantMessageID : undefined
-        if (fullyCompacted(currentMessages, input.lastUser.id, rejectedAssistantID)) {
-          const decision = alreadyCompactedPromptBudgetError({
-            sourceUserID: input.lastUser.id,
-            reason: confirmedOverflow
-              ? "Provider reported context overflow"
-              : "Measured request usage exceeded the context threshold",
-            systemTokensEst: budget.systemTokensEst,
-            messagePayloadChars: budget.messagePayloadChars,
-            toolSchemaChars: budget.toolSchemaChars,
-            systemChars: budget.systemChars,
-            usableBudget: contextBudget.usableBudget,
-            limit: contextBudget.limit,
-            toolNames: budget.toolNames,
-          })
-          await prepared.onTermination({
-            kind: "reactive_budget_overflow",
-            assistantMessageID: prepared.assistantMessageID,
-            errorMessage: decision.data.message,
-          })
-          return "stop"
-        }
+        if (input.abort.aborted) return "stop"
         await prepared.onTermination({
           kind: "reactive_compaction",
           assistantMessageID: prepared.assistantMessageID,
-          confirmedOverflow,
+          confirmedOverflow: Message.ContextOverflowError.isInstance(result.assistantError),
         })
       }
 

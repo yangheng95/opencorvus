@@ -210,7 +210,7 @@ test("renewed controls converge to the checkpoint that covers the complete retai
       expect(last.info).toMatchObject({ parentID: seed.source.id, error: { name: "ContextOverflowError" } })
       expect(rejected).toMatchObject({
         outcome: "stop",
-        errors: [{ assistantMessageID: last.info.id, errorMessage: expect.stringContaining(seed.source.id) }],
+        errors: [{ name: "ContextOverflowError", data: { message: "Provider context capacity reached" } }],
       })
       const original = (await Session.messages({ sessionID: seed.session.id })).find((m) => m.info.id === seed.tail.id)!
       expect(original.parts.find((p) => p.type === "tool")).toMatchObject({
@@ -247,17 +247,20 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
             modelMessages: await Message.toModelMessages(messages, model),
           }
         },
-        async executeProviderStep() {
-          if (mode !== "provider-overflow") return { disposition: "compact" }
-          const error = new Message.ContextOverflowError({ message: "Provider context capacity reached" }).toObject()
-          await Session.persistMessage({
+        async executeProviderStep({ beforeCompaction }) {
+          const error = mode === "provider-overflow"
+            ? new Message.ContextOverflowError({ message: "Provider context capacity reached" }).toObject()
+            : undefined
+          if (error) await Session.persistMessage({
             info: {
               ...seed.summary, id: assistantMessageID, orderKey: undefined, parentID: source.id, agent: "chat", author: "chat",
               summary: false, finish: "error", error, time: { created: Date.now(), completed: Date.now() },
             },
             parts: [],
           })
-          return { disposition: "compact", assistantError: error }
+          const failure = await beforeCompaction(error)
+          if (failure) errors.push(failure)
+          return { disposition: failure ? "stop" : "compact", assistantError: failure ?? error }
         },
         readPostStepMessages: () => history(seed),
         async onTermination(event) {
@@ -277,9 +280,6 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
                   overflow: event.confirmedOverflow,
                 }),
               )
-              return
-            case "reactive_budget_overflow":
-              errors.push({ assistantMessageID: event.assistantMessageID, errorMessage: event.errorMessage })
               return
           }
         },

@@ -5,6 +5,7 @@ import { safeStringify } from "@/util/log-safety"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, NotFoundError } from "@/storage/db"
 import { MessageStore } from "./message-store"
+import type { CompactionCheck } from "@/runtime/agent-loop"
 import { Identifier } from "@/id/id"
 import { Session } from "."
 import { Snapshot } from "@/snapshot"
@@ -1069,7 +1070,17 @@ export namespace SessionProcessor {
     }
 
     let needsCompaction = false
-    let failureOccurrence: FailureOccurrenceAnchor | undefined
+    function recordFailure(error: NonNullable<Message.Assistant["error"]>) {
+      const occurrence = failureOccurrenceAnchor({
+        sessionID: input.sessionID,
+        assistantMessageID: input.assistantMessage.id,
+        error,
+      })
+      input.assistantMessage.error = error
+      input.assistantMessage.failureOccurrence = occurrence
+      input.assistantMessage.finish = "error"
+      return occurrence
+    }
     let convergenceFailure: ToolPersistenceConvergenceFailure | undefined
     const observationFailures: ProcessorObservationFailure[] = []
     let parkAfterToolResult = false
@@ -1176,6 +1187,7 @@ export namespace SessionProcessor {
         streamInput: LLM.StreamInput,
         options?: {
           beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
+          beforeCompaction?: CompactionCheck
           admit?: () => Promise<void>
         },
       ) {
@@ -2667,14 +2679,7 @@ export namespace SessionProcessor {
               const error =
                 canonicalActivityErrors.get(original) ??
                 Message.fromError(original, { providerID: input.model.providerID })
-              failureOccurrence = failureOccurrenceAnchor({
-                sessionID: input.sessionID,
-                assistantMessageID: input.assistantMessage.id,
-                error,
-              })
-              input.assistantMessage.error = error
-              input.assistantMessage.failureOccurrence = failureOccurrence
-              input.assistantMessage.finish = "error"
+              const failureOccurrence = recordFailure(error)
               const convergenceError = await convergeOpenToolParts(
                 toolFailureCauseFromMessageError({
                   error,
@@ -2700,7 +2705,7 @@ export namespace SessionProcessor {
           }
           // Preparation can yield to compaction without inventing a completed
           // model response or sealing the owning Task's accepted source.
-          if (requestDeferred && !input.assistantMessage.error && !failureOccurrence) return "deferred"
+          if (requestDeferred && !input.assistantMessage.error) return "deferred"
           await closeOpenParts()
           if (pendingSnapshot) {
             try {
@@ -2720,14 +2725,7 @@ export namespace SessionProcessor {
                 })
                 input.assistantMessage.observationFailures = observationFailures
               } else {
-                input.assistantMessage.error = patchError
-                failureOccurrence = failureOccurrenceAnchor({
-                  sessionID: input.sessionID,
-                  assistantMessageID: input.assistantMessage.id,
-                  error: patchError,
-                })
-                input.assistantMessage.failureOccurrence = failureOccurrence
-                input.assistantMessage.finish = "error"
+                recordFailure(patchError)
               }
             }
           }
@@ -2752,7 +2750,15 @@ export namespace SessionProcessor {
               throw error
             }
           }
+          if (needsCompaction && options?.beforeCompaction) {
+            const failure = await options.beforeCompaction(input.assistantMessage.error)
+            if (failure) {
+              needsCompaction = false
+              if (!input.assistantMessage.error) recordFailure(failure)
+            }
+          }
           input.assistantMessage.finish ??= "stop"
+          const { failureOccurrence } = input.assistantMessage
           const continuationIsSafe =
             !failureOccurrence &&
             !parkAfterToolResult &&

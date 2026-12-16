@@ -273,30 +273,21 @@ export function predictiveCompactionDecision(input: {
   return { kind: "compact" }
 }
 
-export function alreadyCompactedPromptBudgetError(input: {
-  sourceUserID: string
-  reason: string
-  systemTokensEst: number
-  messagePayloadChars: number
-  toolSchemaChars: number
-  systemChars: number
-  usableBudget: number
-  limit: number
-  toolNames: string
-}) {
+export function promptBudgetOverflowError(
+  budget: TurnRequestBudgetEstimate,
+  context: ContextBudget.Request,
+  message: string,
+) {
   return new Message.PromptBudgetOverflowError({
-    message:
-      `${input.reason} after source user ${input.sourceUserID} already had ` +
-      `a valid structured compaction summary. Recording another same-source ` +
-      `compaction cannot reduce the remaining filtered prompt.`,
-    systemTokensEst: input.systemTokensEst,
-    messagePayloadChars: input.messagePayloadChars,
-    toolSchemaChars: input.toolSchemaChars,
-    compressibleMessageChars: input.messagePayloadChars,
-    nonCompressiblePromptChars: input.systemChars + input.toolSchemaChars,
-    usableBudget: input.usableBudget,
-    limit: input.limit,
-    toolNames: input.toolNames,
+    message,
+    systemTokensEst: budget.systemTokensEst,
+    messagePayloadChars: budget.messagePayloadChars,
+    toolSchemaChars: budget.toolSchemaChars,
+    compressibleMessageChars: budget.messagePayloadChars,
+    nonCompressiblePromptChars: budget.systemChars + budget.toolSchemaChars,
+    usableBudget: context.usableBudget,
+    limit: context.limit,
+    toolNames: budget.toolNames,
   }).toObject()
 }
 

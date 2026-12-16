@@ -1219,7 +1219,9 @@ export namespace SessionLoop {
                 modelMessages: await Message.toModelMessages(projectedMessages, input.model),
               }
             },
-            async executeProviderStep({ system, systemLabels, capabilitySurface, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
+            async executeProviderStep({
+              system, systemLabels, capabilitySurface, modelMessages, tools: stepTools, toolChoice, beforeRequest, beforeCompaction,
+            }) {
               const disposition = await processor.process(
                 {
                   config: turnConfig.config,
@@ -1240,7 +1242,7 @@ export namespace SessionLoop {
                   stream: runtimeContract?.stream,
                   runtimeSystemMode,
                 },
-                { beforeRequest, admit: ensureTurnAdmitted },
+                { beforeRequest, beforeCompaction, admit: ensureTurnAdmitted },
               )
               return {
                 disposition,
@@ -1276,16 +1278,6 @@ export namespace SessionLoop {
                     auto: true,
                     overflow: event.confirmedOverflow,
                   })
-                  return
-                case "reactive_budget_overflow":
-                  await Session.updatePart({
-                    id: Identifier.ascending("part"),
-                    sessionID: stepInput.sessionID,
-                    messageID: event.assistantMessageID,
-                    type: "text",
-                    text: event.errorMessage,
-                    time: { start: Date.now(), end: Date.now() },
-                  } satisfies Message.TextPart)
                   return
               }
             },
