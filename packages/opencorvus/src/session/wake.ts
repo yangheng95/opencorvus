@@ -368,7 +368,7 @@ export namespace SessionWake {
     activated: (fact: WakeActivation) => void
     replySettled: (result: WakeCompletion) => void
   }): Promise<void> {
-    await runWithInitializedIndependentProject({
+    const owner = await runWithInitializedIndependentProject({
       directory: input.directory,
       signal: input.signal,
       fn: async () => {
@@ -414,9 +414,11 @@ export namespace SessionWake {
             ...(cancellation ? { cancellation } : {}),
           })
         }
-        if (localOwner) await SessionPrompt.waitForOwnedFinish(input.sessionID, input.directory, localOwner)
+        return localOwner
       },
     })
+    // Standby keeps its cancellation bridge, but must release the Project lease.
+    if (owner) await SessionPrompt.waitForOwnedFinish(input.sessionID, input.directory, owner)
   }
 
   export const TestHooks = {

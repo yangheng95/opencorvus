@@ -10,6 +10,7 @@ import {
 } from "@/mission/execution-closure"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
+import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { ProtocolStore } from "@/protocol/store"
@@ -20,9 +21,14 @@ import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
+import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionWake } from "@/session/wake"
+import { Database } from "@/storage/db"
+import { awaitWithAbort } from "@/util/abort"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -88,6 +94,77 @@ afterEach(async () => {
 })
 
 describe("Session inbox HTTP and SSE routes", () => {
+  test.each(["assistant", "mission"] as const)("%s wake releases the project at standby and answers after eviction", async kind => {
+    await using project = await memoryProject("standby-wake")
+    await using other = await memoryProject("standby-peer")
+    const directory = project.path
+    const model = { providerID: "local-standby", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    const app = createApp().route("/mission", MissionRoutes())
+    let parked = Promise.withResolvers<string>()
+    using _standby = SessionLoop.TestHooks.installStandbyObserver(id => parked.resolve(id))
+    let sessionID = ""
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      sessionID = await provideInitializedProjectExecution({ directory, fn: async () => {
+        if (kind === "mission") {
+          const response = await app.request("/mission/wake", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              requestID: "open", productPillar: "work", expertSquadIDs: ["base"], text: "Read the report.",
+              model: model.providerID + "/" + model.modelID,
+            }),
+          })
+          expect(response.status).toBe(200)
+          return (await response.json() as { sessionID: string }).sessionID
+        }
+        const { id } = await Session.create({ kind, title: "Standby" })
+        const original = await SessionPrompt.prompt({
+          sessionID: id, agent: "chat", author: "user", model, noReply: true,
+          parts: [{ type: "text", text: "Read the report." }],
+        })
+        const receipt = SessionWake.resumePersistedWakeWithReceipt({ directory, sessionID: id, messageID: original.info.id })
+        expect(await receipt.completion).toEqual({ ok: true })
+        return id
+      } })
+      expect(await awaitWithAbort(parked.promise, AbortSignal.timeout(45_000))).toBe(sessionID)
+      parked = Promise.withResolvers<string>()
+      await Database.awaitEffectIdle(30_000)
+      const owner = SessionPromptOwner.current(sessionID)!
+      const otherID = await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })
+      const result = await Instance.converge({ maximumRetained: 1 })
+      expect(result.disposed).toEqual([directory])
+      expect(await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })).toBe(otherID)
+      expect(RuntimeExecutionSettlement.snapshot()).toContainEqual({
+        kind: "session_wake_loop", label: expect.stringContaining("session-wake-loop:" + sessionID),
+      })
+      await provideInitializedProjectExecution({ directory, fn: async () => {
+        const response = await app.request(`/session/${sessionID}/inbox`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestID: "follow-up", model, parts: [{ type: "text", text: "Summarize it." }] }),
+        })
+        expect(response.status).toBe(200)
+        expect(await awaitWithAbort(parked.promise, AbortSignal.timeout(45_000))).toBe(sessionID)
+        expect(SessionPromptOwner.current(sessionID)?.generation).toBe(owner.generation)
+        expect((await Session.messages({ sessionID })).map(row => row.parts.find(part => part.type === "text")?.text))
+          .toEqual(["Read the report.", "provider reply 1", "Summarize it.", "provider reply 2"])
+      } })
+      await Instance.disposeAll()
+      expect(SessionPromptOwner.current(sessionID)).toMatchObject({
+        generation: owner.generation, active_input_message_id: null,
+      })
+    } finally {
+      try {
+        if (sessionID) await provideInitializedProjectExecution({ directory, fn: () => SessionInboxRunner.abortSession({
+          session: { id: sessionID, directory },
+          origin: { actor: "user", source: "session.abort", surface: "api", requestID: "finish", reason: "Stop after standby", targetSessionID: sessionID },
+        }) })
+      } finally {
+        await provider.server.stop(true)
+      }
+    }
+  }, 120_000)
+
   test.each(["resume", "wake"])("a Mission stopped before ownership answers only the new %s input", async operation => {
     await using project = await memoryProject("mission-before-owner")
     const model = { providerID: "local-mission", modelID: "session-prompt-owner-model" }
