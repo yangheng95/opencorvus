@@ -100,6 +100,7 @@ function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: nu
           eq(MessageTable.session_id, sessionID),
           eq(input.session_id, sessionID),
           sql`json_extract(${input.data}, '$.role')='user'`,
+          sql`json_type(${input.data}, '$.copySources') IS NULL`,
           settledRecoveryReplyPredicateSql({
             data: sql`${MessageTable.data}`,
             messageID: sql`${MessageTable.id}`,
@@ -121,16 +122,8 @@ function consecutiveRetryableAssistantFailures(sessionID: string, sinceTime?: nu
   return count
 }
 
-function latestUser(sessionID: string) {
-  const row = Database.use((db) =>
-    db
-      .select()
-      .from(MessageTable)
-      .where(and(eq(MessageTable.session_id, sessionID), sql`json_extract(${MessageTable.data}, '$.role')='user'`))
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-      .get(),
-  )
-  return row && Message.User.parse({ ...row.data, id: row.id, sessionID: row.session_id })
+function latestGoalInput(sessionID: string) {
+  return MessageStore.latestPosition(sessionID, "user", { localOnly: true })
 }
 
 function missionTaskActivity(owner: GoalOwner) {
@@ -182,7 +175,7 @@ function idleGoalFrontier(owner: GoalOwner, goal: ContinuousGoalView | undefined
     if ([...pendingInteractionCounts(tasks.map((task) => task.id)).values()].some((count) => count > 0))
       return undefined
   }
-  const user = MessageStore.latestPosition(owner.sessionID, "user")
+  const user = latestGoalInput(owner.sessionID)
   if (!user) return "start"
   const assistant = Database.use((db) =>
     db
@@ -287,7 +280,7 @@ async function deliverConversation(
         return goalError("revision_conflict", "The goal changed before the accepted input could start.")
       }
       if (existing && (
-        MessageStore.latestPosition(wake.sessionID, "user")?.id !== wake.messageID ||
+        latestGoalInput(wake.sessionID)?.id !== wake.messageID ||
         settledRecoveryReplyExistsInTransaction(db, wake)
       )) {
         return goalError("revision_conflict", "The accepted goal input changed or settled before recovery.")
@@ -303,7 +296,8 @@ async function deliverConversation(
         ownerLifecycle: admission?.ownerLifecycle,
       })
     }
-    const user = latestUser(owner.sessionID)
+    const last = latestGoalInput(owner.sessionID)
+    const user = last && Message.User.parse(MessageStore.info({ sessionID: owner.sessionID, messageID: last.id }))
     return SessionWake.wakeWithReceipt({
       ...identity,
       sessionID: owner.sessionID,
@@ -405,7 +399,7 @@ function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecut
   const { frontier, running } = inspectGoalFrontier(owner, goal)
   if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
-    if (MessageStore.latestPosition(owner.sessionID, "user")?.id === identity.messageID) {
+    if (latestGoalInput(owner.sessionID)?.id === identity.messageID) {
       if (running) return { outcome: "running" }
       if (owner.kind !== "task") {
         // An interrupted physical attempt leaves the same accepted turn outstanding, even at its budget limit.

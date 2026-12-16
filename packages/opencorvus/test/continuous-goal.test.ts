@@ -14,6 +14,7 @@ import { SessionWake } from "@/session/wake"
 import { configurePermissionProject, controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database, eq } from "@/storage/db"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { ensureMissionSession } from "@/mission/session"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { taskRootIngressID } from "@/engine/task-root-ingress-identity"
@@ -363,6 +364,97 @@ describe("durable continuous goal contracts", () => {
       await provider.server.stop(true)
     }
   }, 120_000)
+
+  test("an attachment-only fork keeps copied history visible and gives its goal a fresh start", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const source = await Session.create({ kind: "assistant" })
+      const messageID = Identifier.ascending("message")
+      const file = await AttachmentStore.write(source.projectID, Buffer.from("Rail receipt"), "text/plain", "trip.txt")
+      await Session.persistMessage({
+        info: {
+          id: messageID, sessionID: source.id, role: "user", author: "user", agent: "chat",
+          time: { created: Date.now() }, model: { providerID: "goal-copy", modelID: "previous" },
+        },
+        parts: [{
+          id: Identifier.ascending("part"), messageID, sessionID: source.id, type: "file",
+          mime: file.mime, url: file.url, filename: "trip.txt", presentation: "attachment-index",
+        }],
+      })
+      const { id: sessionID } = await Session.fork({ sessionID: source.id, throughMessageID: messageID })
+      const [copy] = await Session.messages({ sessionID })
+      expect(copy).toMatchObject({ info: { role: "user", copySources: [] }, parts: [{ type: "file", filename: "trip.txt" }] })
+      expect(MessageStore.latestPosition(sessionID, "user")?.id).toBe(copy!.info.id)
+      expect(goalContinuationFrontier(goalOwnerForAgent(sessionID))).toBe("start")
+    } })
+  }, 90_000)
+
+  test.each(["fork", "side-chat"] as const)("a reopened %s starts its first goal from its own model and input", async purpose => {
+    await using project = await memoryProject()
+    const directory = project.path
+    const sourceModel = { providerID: "goal-copy", modelID: "original" }
+    const selected = { ...sourceModel, modelID: "selected" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(directory, sourceModel, provider.apiURL)
+      const inputID = Identifier.ascending("message")
+      const branch = await Instance.provide({ directory, fn: async () => {
+        ensureTaskMessageProtocolBridge()
+        const source = await Session.create({ kind: "assistant", title: "Original review" })
+        const reply = await SessionPrompt.prompt({
+          sessionID: source.id, messageID: inputID, author: "user", agent: "chat", model: sourceModel,
+          parts: [{ type: "text", text: "Read the previous review." }],
+        })
+        expect(reply.info).toMatchObject({ parentID: inputID, modelID: "original", finish: "stop" })
+        await SessionPromptState.release(source.id, directory)
+        await Config.updateProjectPatch({
+          provider: { [selected.providerID]: controlledProviderDefinition(selected.modelID, provider.apiURL) },
+        })
+        const copy = await Session.fork({
+          sessionID: source.id, purpose, ...(purpose === "fork" ? { throughMessageID: inputID } : {}),
+        })
+        await Session.mergeConfigOverlay({
+          sessionID: copy.id, patch: { model: selected.providerID + "/" + selected.modelID },
+        })
+        return { sessionID: copy.id, sourceID: source.id }
+      } })
+      await Instance.disposeAll()
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      await Instance.provide({ directory, fn: async () => {
+        ensureTaskMessageProtocolBridge()
+        const { sessionID, sourceID } = branch
+        const firstRequest = provider.promptRequests().length
+        const owner = goalOwnerForAgent(sessionID)
+        const goal = createContinuousGoal(owner, { requestID: "start", objective: "Finish this review.", turnBudget: 1 }, "user")
+        const history = await Session.messages({ sessionID })
+        expect(history[0]?.info).toMatchObject({ role: "user", model: sourceModel, sessionID })
+        expect(history[0]!.info.copySources?.[0]?.sources[0]?.sessionID).toBe(sourceID)
+        try {
+          const frontier = goalContinuationFrontier(owner, goal)
+          const result = await reconcileContinuousGoal(owner)
+          const current = readGoalExecutionState(owner)!
+          const id = current.previous && goalContinuationIdentity(current.previous).messageID
+          const reply = id && await SessionPrompt.loop({ sessionID, reply_to_message_id: id })
+          const wire = provider.promptRequests().slice(firstRequest).map(({ body }) => {
+            const { model, stream } = body as { model: string; stream: boolean }
+            return { model, stream }
+          })
+          expect({ result, frontier, wire }).toEqual({
+            result: "accepted", frontier: "start", wire: [{ model: "selected", stream: true }],
+          })
+          expect(current.goal).toMatchObject({ id: goal.id, turnsAccepted: 1, status: "budget_limited" })
+          expect(reply && reply.info).toMatchObject({
+            role: "assistant", modelID: selected.modelID, parentID: id, acceptedInputMessageIDs: [id], finish: "stop",
+          })
+        } finally {
+          await SessionPromptState.release(sessionID, directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 180_000)
 
   test("resuming an operator-stopped goal starts a fresh budgeted turn after reopening", async () => {
     await using project = await memoryProject()

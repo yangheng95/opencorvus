@@ -432,7 +432,7 @@ export namespace MessageStore {
   }
 
   /** Same order as stream(), without hydrating message bodies or loading the page of parts. */
-  export function latestPosition(sessionID: string, role?: Message.Info["role"]) {
+  export function latestPosition(sessionID: string, role?: Message.Info["role"], options?: { localOnly?: boolean }) {
     return Database.use((db) =>
       db
         .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
@@ -440,6 +440,7 @@ export namespace MessageStore {
         .where(and(
           eq(MessageTable.session_id, sessionID),
           role === undefined ? undefined : sql`json_extract(${MessageTable.data}, '$.role') = ${role}`,
+          options?.localOnly ? sql`json_type(${MessageTable.data}, '$.copySources') IS NULL` : undefined,
         ))
         .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
         .limit(1)
