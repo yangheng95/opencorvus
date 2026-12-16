@@ -488,7 +488,6 @@ export namespace SessionShell {
     const ownership = processOwnership(part)
     if (!ownership) throw new Error(`Session shell ${part.id} is missing its persisted execution ownership`)
     const leaseAbort = new AbortController()
-    let leaseRenewalFailure: unknown
     const heartbeat = setInterval(() => {
       try {
         const now = Date.now()
@@ -501,7 +500,6 @@ export namespace SessionShell {
           expiresAt: now + SHELL_LEASE_MILLISECONDS,
         })
       } catch (error) {
-        leaseRenewalFailure ??= error
         leaseAbort.abort(error)
       }
     }, SHELL_LEASE_RENEWAL_MILLISECONDS)
@@ -623,38 +621,27 @@ export namespace SessionShell {
         supervisor.stderr?.on("data", (chunk) => append("stderr", chunk))
 
         let terminationPromise: Promise<number> | undefined
-        let resolveTerminationRequested: ((promise: Promise<number>) => void) | undefined
-        const terminationRequested = new Promise<Promise<number>>((resolve) => {
-          resolveTerminationRequested = resolve
-        })
-        const requestTermination = (reason: string) => {
-          if (!terminationPromise) {
-            terminationPromise = ProcessSupervisor.terminateAndWaitForExit(supervisor, `session shell ${reason}`)
-            terminationPromise.catch(() => undefined)
-            resolveTerminationRequested?.(terminationPromise)
-          }
-          return terminationPromise
-        }
-
+        const terminationRequested = Promise.withResolvers<number>()
         const abortHandler = () => {
-          requestTermination(leaseRenewalFailure ? "lease loss" : "abort")
+          const reason = leaseAbort.signal.aborted ? "lease loss" : "abort"
+          terminationPromise = ProcessSupervisor.terminateAndWaitForExit(supervisor, `session shell ${reason}`)
+          terminationRequested.resolve(terminationPromise)
         }
 
         executionAbort.addEventListener("abort", abortHandler, { once: true })
 
         let exitCode: number | null = null
-        let primaryError: unknown
+        const failures: unknown[] = []
         try {
           if (executionAbort.aborted) abortHandler()
-          exitCode = await Promise.race([supervisor.exited, terminationRequested.then((cleanup) => cleanup)])
+          exitCode = await Promise.race([supervisor.exited, terminationRequested.promise])
           if (terminationPromise) {
             exitCode = await terminationPromise
           }
         } catch (error) {
-          primaryError = error
+          failures.push(error)
         } finally {
           executionAbort.removeEventListener("abort", abortHandler)
-          const failures: unknown[] = primaryError ? [primaryError] : []
           try {
             await ProcessSupervisor.disposeAndWaitForExit(supervisor, "session shell")
             capturedOutput.end()
@@ -662,14 +649,10 @@ export namespace SessionShell {
           } catch (error) {
             failures.push(error)
           }
-          try {
-            await progress.close()
-          } catch (error) {
-            if (!failures.includes(error)) failures.push(error)
-          }
-          if (leaseRenewalFailure && !failures.includes(leaseRenewalFailure)) failures.push(leaseRenewalFailure)
+          await progress.closeDiagnostics(log, { sessionID: part.sessionID, callID: part.callID, tool: part.tool })
+          if (leaseAbort.signal.aborted) failures.push(leaseAbort.signal.reason)
           if (failures.length > 0) {
-            throw ProcessSupervisor.combineFailures("Session shell execution, progress, or disposal failed", failures)
+            throw ProcessSupervisor.combineFailures("Session shell execution or disposal failed", failures)
           }
         }
 

@@ -834,14 +834,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                 tool: item.id, sessionID: ctx.sessionID, callID: toolCallID, args: effectiveArgs, error, abortSignal: ctx.abort,
               })
             } finally {
-              // Drain the diagnostic writer once. Only the pre-execution
-              // deadline flush above can prevent the operation from running.
-              await metadataSink.close().catch(error => {
-                log.warn("tool progress write failed", {
-                  sessionID: ctx.sessionID, callID: toolCallID, tool: item.id,
-                  errorName: error instanceof Error ? error.name : typeof error,
-                })
-              })
+              await metadataSink.closeDiagnostics(log, { sessionID: ctx.sessionID, callID: toolCallID, tool: item.id })
             }
             return finalizeStandardToolResult({
               projectID,

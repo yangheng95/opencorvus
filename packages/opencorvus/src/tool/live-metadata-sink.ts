@@ -1,3 +1,4 @@
+import type { Log } from "@/util/log"
 import { decodeUtf8Prefix } from "@/util/utf8"
 
 export const LIVE_OUTPUT_PREVIEW_BYTES = 4_096
@@ -54,5 +55,16 @@ export class ToolLiveMetadataSink<T> {
   async close(): Promise<void> {
     this.closed = true
     await this.flush()
+  }
+
+  /** Only previews are diagnostic. Admission writes must settle before execution. */
+  async closeDiagnostics(log: Pick<Log.Logger, "warn">, owner: { sessionID: string; callID: string; tool: string }) {
+    try {
+      await this.close()
+    } catch (error) {
+      log.warn("tool progress write failed", {
+        ...owner, errorName: error instanceof Error ? error.name : typeof error,
+      })
+    }
   }
 }

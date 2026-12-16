@@ -1123,3 +1123,14 @@
 - eSySbQ 记录重入的第 2 项早于第 1 项结束、flush 与 close 都错误返回 fulfilled、真实 SQLite 拒绝后命令仍给出 PostToolUse 与 completed。修后以上三项转绿。类型检查还发现旧重开用例推断 providerKind、ref 可为空，原先独立判断两个可选键无法保证配对。将测试输入中的连接身份放入同一对象，在整个回归中统一收窄，重跑原来四来源、两终态元数据组合。
 
 - 最终 22 项 162 断言通过。bun run test 指定 tool-failure-progress 的十二项，session/session-loop-tool-deadline 的真实执行、两个终态与三种进度拒绝共六项，server/session-shell-idempotency 的重放、初始子进程归属拒绝、完成写入和历史终态四项。五文件类型、文档、架构索引和范围差异通过，生产净减 10 行。首次写入在登记执行者后的微任务开始；重入仍按第 1 项结束、第 3 项开始和结束、刷新后第 4 项执行的次序。下一轮单查独立命令的诊断预览是否错误决定执行结果。
+
+## 第九十六轮 Recall 与独立会话命令的结果归属（2026-12-16）
+
+- 接 0986b7105、上轮与第 61 轮。复读 02-data 第 940 行、03-control 第 163 行、04-extensions 第 160 行、12 月 14 日 semantic-contracts 命令所有权记录及 Session shell 重放测试。查全仓 SessionPrompt.shell、SessionShell.shell、shellRequest、convergeShellExecution、processChildOwnershipMetadata、admitChild、appendToolProgressWithCommit、progress.close、metadataSink.close、combineFailures、settleOwnedTerminal 与 settleCaughtExecutionFailure。独立命令在真实进程启动前用租约事务记录子进程，与执行后的输出预览是两次独立写入。目前预览失败与执行失败、退出等待、进程释放及续租失败一起聚合，可能把已完成的实际操作和后续同一输入重放错误地显示为失败。
+- 生产会话命令路由与运行时按实际授权选择普通或任务子进程，任务、使命、普通会话和多项目共享输出及进度收尾，按具体会话和部件持有租约。同编号重放、并发请求、进程重启后的回收、失去租约、取消、终态写入与清理失败均保留独立合同。模型工具的执行期限及独立命令启动前的子进程身份属于启动必需写入。两类启动后的预览只作诊断。实际命令通过公开路由产生文件效果和输出，用 SQLite 仅拒绝已产生输出的进度，检查首个响应、持久结果、重放与执行生命周期。确认后统一复用收尾警告，保留进程、输出及持久终态异常，清除通过错误值真伪判定执行成功的分支。无数据结构、权限或界面变更。
+
+- TY9sFK 真实命令写入 once，记录到 7 字节输出预览。预览失败后助手却返回 UnknownError 和 SQLiteError: preview rejected，工具记录为 error。审查收尾发现 leaseRenewalFailure 与已有 leaseAbort.signal 重复记录同一首错，terminationRequested 另存可空 resolve 并将同一 Promise 再解包，combineFailures 内部本已去重。以信号原始原因、Promise.withResolvers 和已有错误集合收敛，保留对真实进程、取消清理以及输出排空的等待。不搬移启动前控制租约事务。
+
+- khMZ4g 修后结果和退出码正确，新增回归误用纯文本预期。按 shell/output.ts 与 shell-command-result 的双流正文协议核对，拆出退出码并分别断言标准输出和标准错误，首次响应、重放与数据库三者通过。类型检查发现现存重开测试 owners 空数组推断为 never[]，补齐其实际会话、部件和物理子进程类型，复跑原导入及分叉用例。
+
+- 实际退出 7 的命令在预览拒绝后输出 receipt，首次响应、持久助手与同编号重放均交付相同双流结果及退出码，协议生命周期为 completed，文件一次写入。RLnckk 组合回归中模型工具预览超过 40 秒，日志 09:08:50 已在协调配置，09:09:15 进入提示，09:09:25 工具完成后下一步遇清理，附带实例释放异常。原时限单跑 36.10 秒通过。独立命令的准入、失去租约、进程与完成写入失败、重放及跨进程回收 11 项，session-shell-lifecycle 的停止、并行与输出 3 项，session-loop-tool-deadline 的三种写入拒绝 3 项，共 17 项通过。四文件类型、路由、文档、架构索引与差异通过。生产净减 12 行。第 94 轮已推送 efed90754。下一轮查退出时钟回拨与不同工具结束时间的计算。

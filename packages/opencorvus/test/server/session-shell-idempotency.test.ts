@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { createHash } from "node:crypto"
+import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
 import path from "node:path"
 import { readFile, stat, writeFile } from "node:fs/promises"
 import { createManagedTemporaryDirectory, removeManagedDirectoryTree } from "@opencorvus-ai/util/runtime-directories"
@@ -16,6 +17,8 @@ import {
 import { serverErrorResponse } from "../../src/server/error-handler"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
+import { Database, sql } from "../../src/storage/db"
+import { startControlledStreamingProvider, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { Message } from "../../src/session/message"
 import { SessionShell } from "../../src/session/shell-exec"
 import { SessionEventLog } from "../../src/session/event-log"
@@ -910,7 +913,7 @@ describe("public Session shell identity", () => {
           const imported = await Session.create({ kind: "assistant", title: "Shell evidence copy" })
           await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
           const fork = await Session.fork({ sessionID: session.id })
-          const owners = []
+          const owners: { sessionID: string; partID: string; child: ReturnType<typeof observedProcessOccurrence> }[] = []
           for (const item of [session, imported, fork]) {
             const parts = (await Session.messages({ sessionID: item.id })).flatMap(message => message.parts)
             const tool = parts.find(part => part.type === "tool")!
@@ -1003,6 +1006,50 @@ describe("public Session shell identity", () => {
       },
     })
   })
+
+  test("a rejected output preview preserves the shell exit, effect, and replayed terminal result", async () => {
+    await using project = await memoryProject()
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await writeControlledProject(project.path, model, provider.apiURL, { permission_mode: "full_access" })
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Shell progress ownership" })
+        const messageID = Identifier.ascending("message")
+        const body = publicShellBody(messageID,
+          `bun -e "require('fs').appendFileSync('shell-receipt.txt','once'); process.stdout.write('receipt'); process.exitCode=7"`)
+        const app = new Hono().route("/session", SessionRoutes()).onError(serverErrorResponse)
+        using previews = spyOn(Session, "appendToolProgress")
+        Database.use((db) => db.run(sql.raw(`CREATE TEMP TRIGGER reject_shell_preview BEFORE INSERT ON tool_part_progress
+          WHEN json_extract(NEW.metadata, '$.output_bytes') > 0 BEGIN SELECT RAISE(ABORT, 'preview rejected'); END`)))
+        try {
+          const first = await shellRequest(app, session.id, body)
+          const replay = await shellRequest(app, session.id, body)
+          expect([first.status, replay.status]).toEqual([200, 200])
+          expect(previews.mock.calls.map(([input]) => input.metadata?.output_bytes)).toContain(7)
+          expect(await readFile(path.join(project.path, "shell-receipt.txt"), "utf8")).toBe("once")
+          const result = Message.WithParts.parse(await first.json())
+          const stored = (await Session.messages({ sessionID: session.id })).find((message) => message.info.id === result.info.id)
+          for (const response of [result, Message.WithParts.parse(await replay.json()), stored]) {
+            const tool = response?.parts[0]
+            if (tool?.type !== "tool" || tool.state.status !== "completed") throw new Error("Expected the completed command")
+            expect(JSON.parse(shellCommandOutput(tool.state.output, 7))).toEqual({ stdout: "receipt", stderr: "" })
+            expect(response).toMatchObject({
+              info: { id: result.info.id, parentID: messageID, finish: "stop" },
+              parts: [{ tool: "bash", state: {
+                status: "completed", metadata: { exit: 7, output_bytes: 7 },
+              } }],
+            })
+          }
+          expect(ProtocolStore.latestSessionOccurrenceEvent(session.id, "agent.execution.lifecycle", messageID)?.payload?.status)
+            .toEqual({ type: "terminal", reason: "completed", final_message_id: result.info.id })
+        } finally {
+          Database.use((db) => db.run(sql.raw("DROP TRIGGER reject_shell_preview")))
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("a post-spawn progress failure physically settles the child before the occurrence errors", async () => {
     await using project = await memoryProject()
