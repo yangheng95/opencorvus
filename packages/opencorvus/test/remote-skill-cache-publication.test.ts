@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { Discovery } from "@/skill/discovery"
 import { Skill } from "@/skill/skill"
 import { SkillManager } from "@/skill/manager"
@@ -10,6 +11,7 @@ import { Config } from "@/config/config"
 import { defer } from "@/util/defer"
 import { Filesystem } from "@/util/filesystem"
 import { Instance } from "@/project/instance"
+import { runFixtureGit } from "./fixture/fixture"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 type RemoteSkillFixture = {
@@ -103,6 +105,53 @@ async function restoreGlobalOnDispose() {
 }
 
 describe.serial("Remote Skill cache publication", () => {
+  test("Git installation publishes the managed path, original repository and policy together", async () => {
+    await using project = await memoryProject()
+    const source = pathToFileURL(project.path).href
+    const name = "git-skill"
+    await Filesystem.write(path.join(project.path, "SKILL.md"), `---\nname: ${name}\ndescription: Git Skill\n---\n\nRead the repository.\n`)
+    await runFixtureGit(project.path, ["add", "SKILL.md"])
+    await runFixtureGit(project.path, ["commit", "-m", "Add Skill definition"])
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await using restore = await restoreGlobalOnDispose()
+      const result = await SkillManager.install({ kind: "git", value: source, policy: "deny" })
+      if (result.kind !== "git") throw new Error("Expected a managed Git installation")
+      await using remove = defer(async () => {
+        await SkillManager.remove({ kind: "git", source })
+      })
+      const configured = await Config.getGlobal()
+      expect(configured.skills?.paths).toEqual([result.path])
+      expect(configured.skill_policy?.[name]).toBe("deny")
+      expect((await SkillManager.installed()).find(item => item.name === name)).toMatchObject({
+        source_type: "managed_git", source, managed: true, policy: "deny", location: path.join(result.path, "SKILL.md"),
+      })
+    } })
+  }, 60_000)
+
+  test("removal from inventory and reinstallation match authored URLs by publication identity", async () => {
+    await using project = await memoryProject()
+    const left = await remoteSkillFixture({ name: "left-skill", supportingContent: "left" })
+    const right = await remoteSkillFixture({ name: "right-skill", supportingContent: "right" })
+    const keep = right.source.slice(0, -1)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await using restore = await restoreGlobalOnDispose()
+      await Config.updateGlobalPatch({ skills: { urls: [left.source.slice(0, -1), keep] } })
+      const target = (await SkillManager.installed()).find(item => item.name === "left-skill")
+      if (!target?.source) throw new Error("Expected the installed publication address")
+      expect(target.source).toBe(left.source)
+      const removed = await SkillManager.remove({ kind: "url", source: target.source })
+      Config.global.reset()
+      const afterRemove = (await Config.getGlobal()).skills?.urls
+      await SkillManager.install({ kind: "url", value: right.source })
+      Config.global.reset()
+      const afterInstall = (await Config.getGlobal()).skills?.urls
+      expect({ removed, afterRemove, afterInstall }).toEqual({ removed: true, afterRemove: [keep], afterInstall: [keep] })
+      expect((await SkillManager.installed()).find(item => item.name === "right-skill")).toMatchObject({
+        source_type: "config_url", source: right.source,
+      })
+    } })
+  }, 60_000)
+
   test("inventory binds the sole configured URL to its published Skill alongside a local Skill", async () => {
     await using project = await memoryProject()
     const local = "local-skill"

@@ -445,87 +445,49 @@ export namespace SkillManager {
   }
 
   export async function install(raw: z.input<typeof InstallInput>) {
-    const input = InstallInput.parse(raw)
-    const sourceKey =
-      input.kind === "git"
-        ? managedGitTarget(normalizeGit(input.value))
-        : input.kind === "url"
-          ? normalizeUrl(input.value)
-          : resolveSource(input.value)
-    return withSkillCatalogMutation(() => withSkillSourceMutation(sourceKey, () => installResolved(input)))
+    const { kind, value, policy } = InstallInput.parse(raw)
+    const source = kind === "git" ? normalizeGit(value) : kind === "url" ? Discovery.normalizeSource(value) : resolveSource(value)
+    const target = kind === "git" ? managedGitTarget(source) : source
+    return withSkillCatalogMutation(() =>
+      withSkillSourceMutation(target, async () => {
+        const definitions = await installDefinitions(kind, source, target)
+        await patchGlobal((next) => {
+          const skills = (next.skills ??= {})
+          if (kind === "url") {
+            const urls = (skills.urls ??= [])
+            if (!urls.some((item) => configuredUrl(item) === source)) urls.push(source)
+          } else {
+            skills.paths = dedupe([...(skills.paths ?? []), target])
+          }
+          if (policy) applyPolicyToConfig(next, definitions.map((definition) => definition.name), policy)
+        })
+        await resetInstalledDiscoveryState()
+        return kind === "git" ? { source, path: target, kind } : { source, kind }
+      }),
+    )
   }
 
-  async function installResolved(input: z.output<typeof InstallInput>) {
-    if (input.kind === "path") {
-      const resolved = resolveSource(input.value)
-      const definitions = await validateSkillDirectory(resolved).catch((error) => {
-        if (error instanceof SkillDirectoryError) {
-          throw new LocalSourceError(
-            { path: error.path, reason: error.reason, message: error.message },
-            { cause: error },
-          )
-        }
-        throw error
-      })
-      await patchGlobal((next) => {
-        next.skills = next.skills || {}
-        next.skills.paths = dedupe([...(next.skills.paths ?? []), resolved])
-        if (input.policy) {
-          applyPolicyToConfig(
-            next,
-            definitions.map((definition) => definition.name),
-            input.policy,
-          )
-        }
-      })
-      await resetInstalledDiscoveryState()
-      return { source: resolved, kind: input.kind }
+  async function installDefinitions(kind: z.output<typeof InstallInput>["kind"], source: string, target: string) {
+    if (kind === "url") {
+      const pulled = await Discovery.pull(source)
+      if (pulled.length === 0) throw new Error(`No skills discovered from ${source}`)
+      return (await Promise.all(pulled.map(validateSkillDirectory))).flat()
     }
-
-    if (input.kind === "url") {
-      const value = normalizeUrl(input.value)
-      const pulled = await Discovery.pull(value)
-      if (pulled.length === 0) {
-        throw new Error(`No skills discovered from ${value}`)
-      }
-      const definitions = (await Promise.all(pulled.map(validateSkillDirectory))).flat()
-      await patchGlobal((next) => {
-        next.skills = next.skills || {}
-        next.skills.urls = dedupe([...(next.skills.urls ?? []), value])
-        if (input.policy) {
-          applyPolicyToConfig(
-            next,
-            definitions.map((definition) => definition.name),
-            input.policy,
-          )
-        }
-      })
-      await resetInstalledDiscoveryState()
-      return { source: value, kind: input.kind }
+    if (kind === "git") {
+      await ensureManagedRepo(source, target)
+      const definitions = await validateSkillDirectory(target)
+      await Filesystem.writeJson(path.join(target, MANIFEST), { kind, source, installed_at: Date.now() })
+      return definitions
     }
-
-    const source = normalizeGit(input.value)
-    const target = managedGitTarget(source)
-    await ensureManagedRepo(source, target)
-    const definitions = await validateSkillDirectory(target)
-    await Filesystem.writeJson(path.join(target, MANIFEST), {
-      kind: "git",
-      source,
-      installed_at: Date.now(),
-    })
-    await patchGlobal((next) => {
-      next.skills = next.skills || {}
-      next.skills.paths = dedupe([...(next.skills.paths ?? []), target])
-      if (input.policy) {
-        applyPolicyToConfig(
-          next,
-          definitions.map((definition) => definition.name),
-          input.policy,
+    return validateSkillDirectory(target).catch((error) => {
+      if (error instanceof SkillDirectoryError) {
+        throw new LocalSourceError(
+          { path: error.path, reason: error.reason, message: error.message },
+          { cause: error },
         )
       }
+      throw error
     })
-    await resetInstalledDiscoveryState()
-    return { source, path: target, kind: input.kind }
   }
 
   export async function previewImportFile(raw: z.input<typeof ImportFileInput>) {
@@ -603,33 +565,36 @@ export namespace SkillManager {
   export async function remove(raw: z.input<typeof RemoveInput>) {
     const input = RemoveInput.parse(raw)
     const marketID = input.kind === "market" ? SkillMarket.identity(input.source).id : undefined
+    const url = input.kind === "url" || !input.kind ? configuredUrl(input.source) : undefined
+    const remote = input.kind === "url" || url !== undefined
     const source = marketID
       ? managedMarketTarget(marketID)
       : input.kind === "git"
         ? managedGitTarget(normalizeGit(input.source))
-        : input.kind === "url"
-          ? input.source
+        : remote
+          ? url ?? input.source
           : resolveSource(input.source)
 
     return withSkillCatalogMutation(() =>
       withSkillSourceMutation(source, async () => {
         if (marketID) await assertMarketTargetOwnership(source, marketID)
-        const configuredPath = (value: string) =>
-          input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath(value) : resolveSource(value)
+        const resolvePath = input.kind === "market" || input.kind === "git" ? resolveGlobalConfiguredPath : resolveSource
+        const matchesPath = (value: string) => !remote && resolvePath(value) === source
+        const matchesUrl = (value: string) =>
+          (remote || !input.kind) && (value === input.source || (url !== undefined && configuredUrl(value) === url))
         await patchGlobal((next) => {
           next.skills = next.skills || {}
-          next.skills.paths = (next.skills.paths ?? []).filter((item) => configuredPath(item) !== source)
-          next.skills.urls = (next.skills.urls ?? []).filter((item) => item !== input.source)
+          next.skills.paths = (next.skills.paths ?? []).filter((item) => !matchesPath(item))
+          next.skills.urls = (next.skills.urls ?? []).filter((item) => !matchesUrl(item))
         })
         const effective = await Config.getGlobal()
         const stillConfigured =
-          (effective.skills?.paths ?? []).some((item) => configuredPath(item) === source) ||
-          (effective.skills?.urls ?? []).includes(input.source)
+          effective.skills?.paths?.some(matchesPath) || effective.skills?.urls?.some(matchesUrl)
         if (stillConfigured) {
           throw new Error(`Skill source is owned by a lower-priority global config file: ${input.source}`)
         }
 
-        if (Filesystem.contains(managedRoot(), source)) {
+        if (!remote && Filesystem.contains(managedRoot(), source)) {
           await rm(source, { recursive: true, force: true })
         }
 
@@ -737,9 +702,13 @@ function dedupe(list: string[]) {
   return [...new Set(list.filter(Boolean))]
 }
 
-function normalizeUrl(value: string) {
-  const url = new URL(value)
-  return url.toString().replace(/\/+$/, "") + "/"
+function configuredUrl(value: string) {
+  try {
+    return Discovery.normalizeSource(value)
+  } catch {
+    // Discovery reports invalid entries. They can still be removed by their exact text.
+    return undefined
+  }
 }
 
 function normalizeGit(value: string) {

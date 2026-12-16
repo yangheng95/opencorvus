@@ -56,7 +56,7 @@ export namespace Discovery {
     return createHash("sha256").update(bytes).digest("hex")
   }
 
-  function normalizeSource(value: string) {
+  export function normalizeSource(value: string) {
     const parsed = new URL(value)
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new Error(`Unsupported remote Skill discovery URL scheme: ${parsed.protocol}`)
