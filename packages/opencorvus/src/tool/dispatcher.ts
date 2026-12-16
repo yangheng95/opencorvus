@@ -4,7 +4,7 @@ import { Plugin } from "@/plugin"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { assertToolResultControlPreserved, toolResultControl } from "@/session/tool-result-control"
 import type { McpAppToolLifecycleController } from "@/interactive-artifact/mcp-app-lifecycle"
-import { materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
+import { cloneToolInputForPersistence, materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
 import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 
@@ -52,14 +52,10 @@ export async function triggerToolBeforeHook<TArgs = unknown>(input: {
   skip?: boolean
 }): Promise<TArgs> {
   if (input.skip) return input.args
-  const clonedArgs =
-    input.args && typeof input.args === "object" && !Array.isArray(input.args)
-      ? { ...(input.args as Record<string, unknown>) }
-      : input.args
   const output = await Plugin.trigger(
     "tool.execute.before",
     { tool: input.tool, sessionID: input.sessionID, callID: input.callID },
-    { args: clonedArgs },
+    { args: cloneToolInputForPersistence(input.args) },
   )
   return output.args as TArgs
 }

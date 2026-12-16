@@ -14,7 +14,7 @@ import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
 import { conversationAttachmentWriteChange } from "@opencorvus-ai/transport-protocol"
-import { dispatchPostToolFailureHook } from "./dispatcher"
+import { dispatchPostToolFailureHook, triggerToolBeforeHook } from "./dispatcher"
 import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { surfaceToolsOf, type SurfaceBridgedTool } from "./execution-surface"
 import { ToolRegistry } from "./registry"
@@ -238,19 +238,10 @@ async function invokeBridgedTool(
   const args = model ? ProviderSchema.materializeInput(model, initialized.parameters, rawArgs) : rawArgs
   const parsedArgs = initialized.parameters.parse(args)
   assertAccess(parsedArgs)
-  const beforeHookOutput = await Plugin.trigger(
-    "tool.execute.before",
-    { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID },
-    {
-      args:
-        parsedArgs && typeof parsedArgs === "object" && !Array.isArray(parsedArgs)
-          ? { ...(parsedArgs as Record<string, unknown>) }
-          : parsedArgs,
-    },
-  )
-  const effectiveArgs = isDeepStrictEqual(parsedArgs, beforeHookOutput.args)
-    ? parsedArgs
-    : initialized.parameters.parse(beforeHookOutput.args)
+  const updated = await triggerToolBeforeHook({
+    tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: parsedArgs,
+  })
+  const effectiveArgs = isDeepStrictEqual(parsedArgs, updated) ? parsedArgs : initialized.parameters.parse(updated)
   if (effectiveArgs !== parsedArgs) assertAccess(effectiveArgs)
   const bridgedCtx: Tool.Context = {
     ...ctx,

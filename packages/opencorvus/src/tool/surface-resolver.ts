@@ -52,7 +52,7 @@ import {
   type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { cloneToolInputForPersistence, redactToolDiagnosticValue, toolResultFileParts } from "@/tool/result-attachment-materialization"
+import { redactToolDiagnosticValue, toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
@@ -746,6 +746,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return { ctx, metadataSink }
   }
 
+  const prepareInvocation = async <T>(tool: string, callID: string, args: T, skip?: boolean) => {
+    const effectiveArgs = await triggerToolBeforeHook({ tool, sessionID: input.session.id, callID, args, skip })
+    // The request is immutable. Authorization and execution share the hook result.
+    const toolPart = await input.processor.ensureToolPart(callID, tool, args)
+    return { effectiveArgs, toolPart }
+  }
+
   const prepareRegistryTool = (
     item: {
       id: string
@@ -777,17 +784,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         const toolCallID = opts.toolCallId
         if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
         const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
-        const effectiveArgs = await triggerToolBeforeHook({
-          tool: item.id,
-          sessionID: input.session.id,
-          callID: toolCallID,
-          args,
-          skip: integrityOwnedReveal,
-        })
-        const normalizedInput = normalizeToolInput(effectiveArgs)
+        const { effectiveArgs, toolPart } = await prepareInvocation(item.id, toolCallID, args, integrityOwnedReveal)
         const projectID = Instance.project.id
-        const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
-        const toolPart = await input.processor.ensureToolPart(toolCallID, item.id, persistedInput)
         const executionSurface = buildExecutionSurface()
         const invocationIdentity = {
           projectID,
@@ -799,7 +797,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           providerKind: "builtin" as const,
           providerID: item.id,
           providerDigest: permissionProviderDigest,
-          args: normalizedInput.ok ? normalizedInput.value : {},
+          args: effectiveArgs,
         }
         return withTaskToolInvocation(invocationIdentity, executionSurface, async (invocationAuthority) => {
           const { ctx, metadataSink } = buildToolContext(opts, {
@@ -1006,16 +1004,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const mcpTool = {
       ...(item as any),
       async execute(args: any, opts: ToolExecutionOptions<Record<string, unknown>>) {
-        const effectiveArgs = await triggerToolBeforeHook({
-          tool: key,
-          sessionID: input.session.id,
-          callID: opts.toolCallId,
-          args,
-        })
+        const { effectiveArgs, toolPart } = await prepareInvocation(key, opts.toolCallId, args)
         const executionSurface = buildExecutionSurface()
-        const normalizedInput = normalizeToolInput(effectiveArgs)
-        const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
-        const toolPart = await input.processor.ensureToolPart(opts.toolCallId, key, persistedInput)
         const invocationIdentity = {
           projectID: Instance.project.id,
           sessionID: input.session.id,
@@ -1026,7 +1016,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           providerKind: mcpProviderKind,
           providerID: mcpAuthorityBinding.serverID,
           providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
-          args: persistedInput,
+          args: effectiveArgs,
         }
         return withTaskToolInvocation(invocationIdentity, executionSurface, () =>
           runWithMcpAppFailureGuard({
@@ -1091,8 +1081,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             callID: bridgedCallID,
             args: rawArgs,
           })
-          const normalizedInput = normalizeToolInput(effectiveArgs)
-          const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
           if (assertExactMcpCurrent) {
             await assertExactMcpCurrent()
           }
@@ -1113,7 +1101,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               providerID: mcpAuthorityBinding.serverID,
               providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
               toolName: key,
-              args: persistedInput,
+              args: effectiveArgs,
             },
             runMcp,
             abort,

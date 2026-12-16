@@ -335,7 +335,7 @@ describe("harness parity defects remediation", () => {
           const deniedError = await toolsA.bash!
             .execute!(
               { command: "echo safe", description: "run safe echo" },
-              { toolCallId: "call_hook_deny", messages: [], abortSignal: new AbortController().signal },
+              { toolCallId: "call_hook_deny", messages: [], context: {}, abortSignal: new AbortController().signal },
             )
             .then(
               () => undefined,
@@ -343,17 +343,17 @@ describe("harness parity defects remediation", () => {
             )
           expect(deniedError).toBeInstanceOf(PermissionAuthority.RejectedError)
 
-          // Case B: PreToolUse rewrites write content -> tool writes mutated content and ToolPart persists mutated input.
+          // The tool writes the authorized content. The request remains available for exact replay.
           const targetFile = path.join(project.path, "hook-mutated.txt")
           await toolsA.write!.execute!(
             { filePath: targetFile, content: "pre-hook-original" },
-            { toolCallId: "call_hook_allow", messages: [], abortSignal: new AbortController().signal },
+            { toolCallId: "call_hook_allow", messages: [], context: {}, abortSignal: new AbortController().signal },
           )
           expect(await fs.readFile(targetFile, "utf8")).toBe("post-hook-mutated")
           const persistedPart = processor.partFromToolCall("call_hook_allow")
           expect(persistedPart?.state.input).toEqual({
             filePath: targetFile,
-            content: "post-hook-mutated",
+            content: "pre-hook-original",
           })
 
           // Case C: PreToolUse blocks in `ask` mode -> throws DeclarativeHookBlockedError before creating a pending permission request.
@@ -386,7 +386,7 @@ describe("harness parity defects remediation", () => {
           const blockedError = await toolsC.bash!
             .execute!(
               { command: "echo ask-mode", description: "should block before ask" },
-              { toolCallId: "call_hook_block", messages: [], abortSignal: new AbortController().signal },
+              { toolCallId: "call_hook_block", messages: [], context: {}, abortSignal: new AbortController().signal },
             )
             .then(
               () => undefined,

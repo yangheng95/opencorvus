@@ -1045,7 +1045,7 @@ export namespace SessionProcessor {
       registerMcpAppToolLifecycle(toolName: string, lifecycle: McpAppToolLifecycleController) {
         return registerMcpAppToolLifecycleController(mcpAppToolLifecycles, toolName, lifecycle)
       },
-      async ensureToolPart(toolCallID: string, toolName: string, toolInput: Record<string, unknown>) {
+      async ensureToolPart(toolCallID: string, toolName: string, toolInput: Message.ToolInput) {
         return withToolPartLock(toolCallID, async () => {
           const existing = priorToolPart(toolCallID)
           const committed = preserveSelfCommittedToolPart(existing, toolName, toolInput)
@@ -1077,7 +1077,7 @@ export namespace SessionProcessor {
             callID: toolCallID,
             state: {
               status: "running",
-              input: toolInput,
+              input: cloneToolInputForPersistence(toolInput),
               time: { start },
             },
           })

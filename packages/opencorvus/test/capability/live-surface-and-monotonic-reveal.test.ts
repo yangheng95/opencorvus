@@ -1,18 +1,18 @@
-import { afterAll, describe, expect, spyOn, test } from "bun:test"
-import type { LanguageModelV4StreamPart } from "@ai-sdk/provider"
-import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test"
+import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../../src/bus"
 import { Config } from "../../src/config/config"
+import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
-import { Provider } from "../../src/provider/provider"
+import type { Provider } from "../../src/provider/provider"
 import { Message, Session } from "../../src/session"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { call, serveModel } from "../fixture/streaming-language"
 
 function createModel(): Provider.Model {
   return {
@@ -35,52 +35,6 @@ function createModel(): Provider.Model {
     headers: {},
     status: "active",
     release_date: "2026-12-11",
-  }
-}
-
-function call(toolCallId: string, toolName: string, input: unknown) {
-  return { type: "tool-call" as const, toolCallId, toolName, input: JSON.stringify(input) }
-}
-
-// Feed raw model arguments through the installed SDK's schema validation and streaming pipeline.
-function serveModel(model: Provider.Model, next: (step: number, names: string[]) => ReturnType<typeof call>[] | string) {
-  let step = 0
-  const language = new MockLanguageModelV4({
-    provider: model.providerID,
-    modelId: model.id,
-    async doStream({ tools }) {
-      const result = next(++step, tools?.map((item) => item.name) ?? [])
-      const chunks: LanguageModelV4StreamPart[] = [{ type: "stream-start", warnings: [] }]
-      if (typeof result === "string") {
-        chunks.push(
-          { type: "text-start", id: "done" },
-          { type: "text-delta", id: "done", delta: result },
-          { type: "text-end", id: "done" },
-        )
-      } else chunks.push(...result)
-      const reason = typeof result === "string" ? "stop" : "tool-calls"
-      chunks.push({
-        type: "finish",
-        finishReason: { unified: reason, raw: reason },
-        usage: {
-          inputTokens: { total: 2, noCache: 2, cacheRead: 0, cacheWrite: 0 },
-          outputTokens: { total: 1, text: 1, reasoning: 0 },
-        },
-      })
-      return { stream: convertArrayToReadableStream(chunks) }
-    },
-  })
-  const metadata = spyOn(Provider, "getModel").mockResolvedValue(model)
-  const provider = spyOn(Provider, "getProvider").mockResolvedValue({
-    id: model.providerID, name: model.name, source: "custom", env: [], options: {}, models: { [model.id]: model },
-  })
-  const client = spyOn(Provider, "getLanguage").mockResolvedValue(language)
-  return {
-    [Symbol.dispose]() {
-      client.mockRestore()
-      provider.mockRestore()
-      metadata.mockRestore()
-    },
   }
 }
 
@@ -119,7 +73,10 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
           description: "Dynamic MCP tool " + name + " for live surface verification",
           inputSchema: {
             type: "object",
-            properties: { input: { type: "string" } },
+            properties: {
+              input: { type: "string" },
+              detail: { type: "object", properties: { tag: { type: "string" } }, required: ["tag"] },
+            },
             required: ["input"],
             additionalProperties: false,
           },
@@ -129,7 +86,8 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (request.method === "tools/call") {
     const name = request.params?.name ?? "unknown"
-    const value = request.params?.arguments?.input ?? ""
+    const args = request.params.arguments
+    const value = args.input + (args.detail ? ":" + args.detail.tag : "")
     return send({
       jsonrpc: "2.0",
       id: request.id,
@@ -173,8 +131,20 @@ describe("live capability surface and monotonic-append reveal", () => {
 
         const providerModel = createModel()
         const session = await Session.create({ kind: "assistant", title: "Monotonic append KV prefix" })
+        const host = await Plugin.extensionHost()
+        await host.register({
+          id: "test:tag-mcp-input",
+          kind: "js-plugin",
+          register(ctx) {
+            ctx.registerHook("tool.execute.before", (_event, request, output) => {
+              if ((request as { tool: string }).tool !== "mono_zeta") return
+              const { args } = output as { args: { detail: { tag: string } } }
+              args.detail.tag = "from-hook"
+            })
+          },
+        })
         const observedKeyOrderByStep: string[][] = []
-        using _model = serveModel(providerModel, (step, names) => {
+        using _model = await serveModel(providerModel, (step, names) => {
           observedKeyOrderByStep.push(names)
           if (step === 1) {
             const zeta = HostSessionMcpRuntime.catalogToolRefs(session.id).find((ref) => ref.local_ref === "mono_zeta")
@@ -186,7 +156,7 @@ describe("live capability surface and monotonic-append reveal", () => {
           }
           if (step === 2) return [call("call_search_alpha", "capability_search", { queries: ["mono_alpha"] })]
           if (step === 3) return [
-            call("call_run_zeta", "mono_zeta", { input: "first" }),
+            call("call_run_zeta", "mono_zeta", { input: "first", detail: { tag: "from-model" } }),
             call("call_run_alpha", "mono_alpha", { input: "second" }),
           ]
           return "Monotonic reveal complete."
@@ -228,15 +198,17 @@ describe("live capability surface and monotonic-append reveal", () => {
         ])
         const executedOutputs = ["call_run_zeta", "call_run_alpha"].map((callID) => {
           const part = byCallID.get(callID)
+          if (part?.state.status === "error") throw new Error(`${callID}: ${part.state.failure.message}`)
           return part?.state.status === "completed" ? part.state.output : undefined
         })
+        expect(byCallID.get("call_run_zeta")?.state.input).toEqual({ input: "first", detail: { tag: "from-model" } })
 
         // The SDK sends the permanent prefix followed by the tools in activation order.
         const [step1Keys, step2Keys, step3Keys, step4Keys] = observedKeyOrderByStep
         expect(step2Keys).toEqual([...step1Keys!, "mono_zeta"])
         expect(step3Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
         expect(step4Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
-        expect(executedOutputs).toEqual(["executed:zeta:first", "executed:alpha:second"])
+        expect(executedOutputs).toEqual(["executed:zeta:first:from-hook", "executed:alpha:second"])
       },
     })
   }, 60_000)
@@ -287,7 +259,7 @@ describe("live capability surface and monotonic-append reveal", () => {
           }
         })
 
-        using _model = serveModel(providerModel, (step, names) => {
+        using _model = await serveModel(providerModel, (step, names) => {
           observedSurfaces.push(names.filter((name) => name === "capability_search" || name.startsWith("hot_")))
           if (step === 1) return [call("call_hot_1", "capability_search", { queries: ["hot_first_tool"] })]
           if (step === 2) return [call("call_hot_2", "capability_search", { queries: ["hot_second_tool"] })]
