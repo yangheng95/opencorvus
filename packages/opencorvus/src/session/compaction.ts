@@ -922,7 +922,10 @@ export namespace SessionCompaction {
             readCounts.set(file, reads + 1)
           }
         } else if (part.tool === "bash") {
-          const command = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
+          // A before-hook may have rewritten the command. Pair each result with its own receipt.
+          const reported = state.status === "completed" ? state.metadata.command : toolInput.command
+          const command = typeof reported === "string" ? sliceUtf16(reported.trim(), 0, 160) : ""
+          if (!command) continue
           if (state.status === "error" || state.metadata.refused === true) {
             commands.push({ command, exit: state.status === "error" ? "error" : "refused" })
             continue

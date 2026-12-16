@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "@/config/config"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
@@ -133,7 +134,7 @@ test("compaction distinguishes a shell deadline from a program exit after reopen
     autoRelease: true,
     promptToolCalls: [
       { id: "expired", name: "bash", arguments: { command, timeout: 1_000, description: "Wait for a report" } },
-      { id: "finished", name: "bash", arguments: { command: "exit 7", description: "Report a nonzero exit" } },
+      { id: "finished", name: "bash", arguments: { command: "exit 3", description: "Report a nonzero exit" } },
     ],
   })
   try {
@@ -141,6 +142,17 @@ test("compaction distinguishes a shell deadline from a program exit after reopen
     const sessionID = await Instance.provide({ directory, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: false })
       const session = await Session.create({ kind: "assistant", title: "Command outcomes" })
+      await (await Plugin.extensionHost()).register({
+        id: "test:command-receipt",
+        kind: "js-plugin",
+        register(ctx) {
+          ctx.registerHook("tool.execute.before", (_event, request, output) => {
+            if ((request as { callID: string }).callID !== "finished") return
+            const { args } = output as { args: { command: string } }
+            args.command = "exit 7"
+          })
+        },
+      })
       await SessionHarnessDriver.open(session.id).submit({
         type: "user_turn", text: "Run both checks and report how each stopped.", agent: "coding", model, wait: true,
       })
@@ -153,6 +165,10 @@ test("compaction distinguishes a shell deadline from a program exit after reopen
       const expired = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "expired")
       if (expired?.type !== "tool" || expired.state.status !== "completed") throw new Error("Expected a shell receipt")
       expect(expired.state.metadata.termination).toBe("timeout")
+      const finished = history.flatMap(m => m.parts).find(p => p.type === "tool" && p.callID === "finished")
+      expect(finished).toMatchObject({
+        state: { status: "completed", input: { command: "exit 3" }, metadata: { command: "exit 7", exit: 7 } },
+      })
       const exit = expired.state.metadata.exit
       const fold = await SessionCompaction.process({
         sessionID, parentID: user.info.id, model, auto: false, overflow: true, abort: AbortSignal.timeout(60_000),

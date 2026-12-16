@@ -398,7 +398,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
                   input: { command: "bun test test/alpha.test.ts" },
                   output: "1 pass",
                   title: "Run alpha test",
-                  metadata: { exit: 0, shell_id: "default" },
+                  metadata: { command: "bun test test/alpha.test.ts", exit: 0, shell_id: "default" },
                   time: { start: now + 6, end: now + 9 },
                 },
               } as Message.ToolPart,
@@ -470,7 +470,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         const background = (command: string, exit: number | null, termination?: ShellTermination) => {
           const part = attempt("bash", { command, background: true })
           if (part.state.status !== "completed") throw new Error("Expected a command receipt")
-          part.state.metadata = { process_id: "bg_" + command, background: true, exit, ...(termination && { termination }) }
+          part.state.metadata = { command, process_id: "bg_" + command, background: true, exit, ...(termination && { termination }) }
           return part
         }
         const selectedHead = [{
