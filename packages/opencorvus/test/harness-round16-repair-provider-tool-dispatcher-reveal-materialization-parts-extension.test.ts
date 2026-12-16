@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { InvalidToolInputError, type Tool as AITool } from "ai"
+import { asSchema, InvalidToolInputError, type Tool as AITool } from "ai"
 import z from "zod"
 import { capabilityRevealOccurrenceParts } from "../src/capability/reveal-owner"
 import { Identifier } from "../src/id/id"
@@ -56,7 +56,7 @@ function makeModel(id: string): Provider.Model {
   } as unknown as Provider.Model
 }
 
-describe("Harness Round 16: Safe Tool Repair, ProviderTool True-LRU & SafeStringify, Dispatcher Single-Pass Attachments, SQL Reveal Occurrence Pushdown, Linear Base64 Materialization, Streaming PromptInput SHA-256 & Bucketed ExtensionHost Hooks", () => {
+describe("Harness Round 16: Safe Tool Repair, Provider Tool Bindings, Dispatcher Single-Pass Attachments, SQL Reveal Occurrence Pushdown, Linear Base64 Materialization, Streaming PromptInput SHA-256 & Bucketed ExtensionHost Hooks", () => {
   test("R16-1: createToolCallRepair matches mixed-case & padded own tool names and rejects Object.prototype names", async () => {
     const repair = createToolCallRepair({
       read: {} as AITool,
@@ -81,46 +81,36 @@ describe("Harness Round 16: Safe Tool Repair, ProviderTool True-LRU & SafeString
     expect(await call("ValueOf")).toBeNull()
   })
 
-  test("R16-2: providerBoundInputSchema refreshes true LRU on hits and prepareProviderTool serializes BigInt inputs safely on validation failure", async () => {
+  test("R16-2: a prepared tool executes with the declaration it advertised before a lazy factory changes", async () => {
+    const model = makeModel("gpt-local")
+    const optional = z.object({ note: z.string().optional() })
+    const nullable = z.object({ note: z.string().nullable() })
+    let declaration: z.ZodType = optional
+    const bind = () => prepareProviderTool({
+      name: "sample", source: "registry", model,
+      tool: {
+        inputSchema: () => asSchema(declaration),
+        execute: async (input: unknown) => input,
+      } as AITool,
+    })
+    const first = bind()
+    declaration = nullable
+    const second = bind()
+    const args = { note: null }
+    const options = { toolCallId: "sample", messages: [] }
+    expect(await first.execute!(args, options)).toEqual({})
+    expect(await second.execute!(args, options)).toEqual({ note: null })
+  })
+
+  test("R16-2: equivalent models reuse their binding and preserve BigInt input diagnostics", async () => {
     const schema = z.object({ count: z.number().int() })
     const firstModel = makeModel("model-0")
-    const firstBound = providerBoundInputSchema({
-      name: "sample",
-      source: "registry",
-      model: firstModel,
-      inputSchema: schema,
+    const bind = (model: Provider.Model) => providerBoundInputSchema({
+      name: "sample", source: "registry", model, inputSchema: schema,
     })
-    for (let i = 1; i < 32; i += 1) {
-      providerBoundInputSchema({
-        name: "sample",
-        source: "registry",
-        model: makeModel(`model-${i}`),
-        inputSchema: schema,
-      })
-    }
-    // Hit model-0 to promote it to MRU before inserting model-32 (which evicts model-1, keeping model-0).
-    expect(
-      providerBoundInputSchema({
-        name: "sample",
-        source: "registry",
-        model: firstModel,
-        inputSchema: schema,
-      }),
-    ).toBe(firstBound)
-    providerBoundInputSchema({
-      name: "sample",
-      source: "registry",
-      model: makeModel("model-32"),
-      inputSchema: schema,
-    })
-    expect(
-      providerBoundInputSchema({
-        name: "sample",
-        source: "registry",
-        model: firstModel,
-        inputSchema: schema,
-      }),
-    ).toBe(firstBound)
+    const bindings = new Set(Array.from({ length: 40 }, (_, i) => bind(makeModel(`model-${i}`))))
+    expect(bindings.size).toBe(1)
+    expect(await bind(firstModel).validate!({ count: 2 })).toEqual({ success: true, value: { count: 2 } })
 
     const prepared = prepareProviderTool({
       name: "sample",

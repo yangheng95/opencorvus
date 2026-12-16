@@ -1,8 +1,7 @@
-import { asSchema, InvalidToolInputError, type Tool as AITool, type ToolExecutionOptions } from "ai"
+import { InvalidToolInputError, type Tool as AITool, type ToolExecutionOptions } from "ai"
 import { copyMcpAppToolBinding } from "@/mcp/app-binding"
 import type { Provider } from "@/provider/provider"
 import { ProviderSchema } from "@/provider/schema"
-import { canonicalToolInputSchema } from "@/provider/tool-execution-input"
 import { Message } from "@/session/message"
 import { RequestBudget } from "@/session/request-budget"
 import { copyToolCoordinationBindings } from "@/tool/execution-mode"
@@ -26,56 +25,15 @@ export class ToolInputSchemaError extends Error {
   }
 }
 
-function stringifyToolInput(args: unknown): string {
-  return safeStringify(args)
-}
-
-function invalidProviderToolInput(toolName: string, args: unknown, cause: unknown): InvalidToolInputError {
-  return new InvalidToolInputError({
-    toolName,
-    toolInput: stringifyToolInput(args),
-    cause,
-  })
-}
-
-function materializeProviderToolInput(
-  toolName: string,
-  model: Provider.Model,
-  inputSchema: unknown,
-  args: unknown,
-): unknown {
+async function validatedInput(toolName: string, schema: ReturnType<typeof ProviderSchema.input>, args: unknown) {
   try {
-    return ProviderSchema.materializeInput(model, inputSchema, args)
-  } catch (err) {
-    throw invalidProviderToolInput(toolName, args, err)
+    const result = await schema.validate!(args)
+    if (result.success) return result.value
+    throw result.error
+  } catch (cause) {
+    throw new InvalidToolInputError({ toolName, toolInput: safeStringify(args), cause })
   }
 }
-
-async function materializeProviderToolExecutionInput(input: {
-  name: string
-  model: Provider.Model
-  inputSchema: unknown
-  args: unknown
-}): Promise<unknown> {
-  const schema = canonicalToolInputSchema(input.inputSchema)
-  const args = materializeProviderToolInput(input.name, input.model, schema, input.args)
-  if (typeof schema.validate !== "function") return args
-
-  let result: Awaited<ReturnType<typeof schema.validate>>
-  try {
-    result = await schema.validate(args)
-  } catch (err) {
-    throw invalidProviderToolInput(input.name, args, err)
-  }
-  if (result.success) return result.value
-  throw invalidProviderToolInput(input.name, args, result.error)
-}
-
-const providerBoundSchemaCache = new WeakMap<
-  object,
-  Map<string, ReturnType<typeof ProviderSchema.input>>
->()
-const MAX_MODEL_VARIANTS_PER_SCHEMA = 32
 
 export function providerBoundInputSchema(input: {
   name: string
@@ -86,33 +44,8 @@ export function providerBoundInputSchema(input: {
   if (input.inputSchema === undefined || input.inputSchema === null) {
     throw new ToolInputSchemaError(`tool ${input.name} from ${input.source} is missing inputSchema`)
   }
-  const cacheKey = `${input.model.providerID}\0${input.model.api.id}\0${input.model.api.npm}`
-  const schemaObj = typeof input.inputSchema === "object" ? (input.inputSchema as object) : undefined
-  if (schemaObj) {
-    const byModel = providerBoundSchemaCache.get(schemaObj)
-    const existing = byModel?.get(cacheKey)
-    if (existing !== undefined) {
-      byModel!.delete(cacheKey)
-      byModel!.set(cacheKey, existing)
-      return existing
-    }
-  }
   try {
-    const resolved = ProviderSchema.input(input.model, input.inputSchema)
-    if (schemaObj) {
-      let byModel = providerBoundSchemaCache.get(schemaObj)
-      if (!byModel) {
-        byModel = new Map()
-        providerBoundSchemaCache.set(schemaObj, byModel)
-      }
-      byModel.set(cacheKey, resolved)
-      while (byModel.size > MAX_MODEL_VARIANTS_PER_SCHEMA) {
-        const oldest = byModel.keys().next().value
-        if (!oldest) break
-        byModel.delete(oldest)
-      }
-    }
-    return resolved
+    return ProviderSchema.input(input.model, input.inputSchema)
   } catch (err) {
     throw new ToolInputSchemaError(
       `tool ${input.name} from ${input.source} has invalid inputSchema: ${
@@ -136,24 +69,19 @@ export function prepareProviderTool(input: {
   }
   const raw = input.tool as ToolWithExecution
   const execute = raw.execute
+  const inputSchema = providerBoundInputSchema({
+    name: input.name,
+    source: input.source,
+    model: input.model,
+    inputSchema: raw.inputSchema,
+  })
   const prepared = {
     ...(input.tool as any),
-    inputSchema: providerBoundInputSchema({
-      name: input.name,
-      source: input.source,
-      model: input.model,
-      inputSchema: raw.inputSchema,
-    }),
+    inputSchema,
     ...(typeof execute === "function"
       ? {
           async execute(args: unknown, options: ToolExecutionOptions<Record<string, unknown>>) {
-            const materializedArgs = await materializeProviderToolExecutionInput({
-              name: input.name,
-              model: input.model,
-              inputSchema: raw.inputSchema,
-              args,
-            })
-            return execute(materializedArgs, options)
+            return execute(await validatedInput(input.name, inputSchema, args), options)
           },
         }
       : {}),
@@ -166,7 +94,7 @@ export function prepareProviderTool(input: {
   copyToolCoordinationBindings(input.tool as object, prepared as object)
   copyMcpAppToolBinding(input.tool as object, prepared as object)
   if (log.enabled("DEBUG")) {
-    const schemaPayload = asSchema((prepared as { inputSchema?: unknown }).inputSchema as never).jsonSchema
+    const schemaPayload = inputSchema.jsonSchema
     const rootType =
       schemaPayload && typeof schemaPayload === "object" && "type" in schemaPayload
         ? (schemaPayload as { type?: unknown }).type

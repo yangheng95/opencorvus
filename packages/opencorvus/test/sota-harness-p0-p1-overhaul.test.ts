@@ -705,7 +705,8 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
     const boundA2 = providerBoundInputSchema({ name: "search", source: "registry", model: modelA, inputSchema: schema })
     const boundB1 = providerBoundInputSchema({ name: "search", source: "registry", model: modelB, inputSchema: schema })
     expect(boundA1).toBe(boundA2)
-    expect(boundB1).not.toBe(boundA1)
+    expect(boundA1.jsonSchema).toMatchObject({ type: "object", required: ["query", "limit"], additionalProperties: false })
+    expect(boundB1.jsonSchema).toMatchObject({ type: "object", required: ["query"] })
 
     const sampleTools = {
       search: tool({ description: "Search docs", inputSchema: schema, execute: async () => "ok" }),

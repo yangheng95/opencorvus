@@ -1452,10 +1452,15 @@ export namespace ProviderTransform {
 
   const schemaTransformCache = new WeakMap<object, Map<string, JSONSchema7>>()
 
-  export function schema(model: ProviderModel, schema: JSONSchema.BaseSchema | JSONSchema7): JSONSchema7 {
+  export function schemaMode(model: ProviderModel) {
     const isGemini = model.providerID === "google" || model.api.id.includes("gemini")
     const isOpenAIStrict = requiresOpenAIStrictToolSchema(model)
     const modeKey = `${isGemini ? "g" : ""}|${isOpenAIStrict ? "s" : ""}`
+    return { isGemini, isOpenAIStrict, modeKey }
+  }
+
+  export function schema(model: ProviderModel, schema: JSONSchema.BaseSchema | JSONSchema7): JSONSchema7 {
+    const { isGemini, isOpenAIStrict, modeKey } = schemaMode(model)
     const cacheKey = schema !== null && typeof schema === "object" ? (schema as object) : undefined
     if (cacheKey) {
       const hit = schemaTransformCache.get(cacheKey)?.get(modeKey)

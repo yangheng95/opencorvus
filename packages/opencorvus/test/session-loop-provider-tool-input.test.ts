@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { asSchema, streamText, InvalidToolInputError, tool, type ToolExecutionOptions } from "ai"
+import z from "zod"
 import Ajv from "ajv"
 import { createAzure } from "@ai-sdk/azure"
 import { createOpenAI } from "@ai-sdk/openai"
@@ -15,7 +16,8 @@ import { LLM } from "@/session/llm"
 import { ReadTool } from "@/tool/read"
 import { BashTool } from "@/tool/bash"
 import { GlobTool } from "@/tool/glob"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { ProviderTransform } from "@/provider/transform"
 import { SessionLoop } from "@/session/loop"
 import { ScheduleTool } from "@/tool/schedule"
@@ -147,6 +149,72 @@ function acceptanceGap(
 }
 
 describe("SessionLoop provider Tool execution input", () => {
+  test("aliases sharing one endpoint send and execute their own union shape in either order", async () => {
+    const providerID = "alias-contract"
+    const upstream = "shared-deployment"
+    const orders = [["plain", "gpt-alias"], ["gpt-alias", "plain"]]
+    const endpoint = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: orders.flat().map((alias, index) => ({
+        id: `call_alias_${index}`,
+        name: "lookup",
+        arguments: alias === "plain" ? { action: "read" } : { operation: { action: "read", note: null } },
+      })),
+    })
+    try {
+      await using project = await memoryDirectory()
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const definition = controlledProviderDefinition(upstream, endpoint.apiURL)
+          const deployment = { ...definition.models![upstream], id: upstream }
+          await Config.updateProjectPatch({
+            enabled_providers: [providerID],
+            provider: { [providerID]: { ...definition, models: { plain: deployment, "gpt-alias": deployment } } },
+          })
+          const session = await Session.create({ kind: "assistant", title: "Tool alias projection" })
+          const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat"))
+          const values: unknown[] = []
+          for (const order of orders) {
+            const lookup = tool({
+              inputSchema: z.union([
+                z.object({ action: z.literal("read"), note: z.string().optional() }).strict(),
+                z.object({ action: z.literal("list"), count: z.number().int() }).strict(),
+              ]),
+              execute: async value => {
+                values.push(value)
+                return "found"
+              },
+            })
+            for (const alias of order) {
+              const model = await Provider.getModel(providerID, alias)
+              expect([model.id, model.api.id]).toEqual([alias, upstream])
+              const response = await LLM.stream({
+                requestID: `alias-${endpoint.requests.length}`, sessionID: session.id, model, agent, agentID: "chat",
+                messages: [{ role: "user", content: "Look up the record." }],
+                tools: { lookup: SessionLoop.prepareProviderTool({ name: "lookup", source: "extra", model, tool: lookup }) },
+                system: [], abort: AbortSignal.timeout(15_000),
+              })
+              for await (const part of response.stream) if (part.type === "error") throw part.error
+            }
+          }
+          const requests = endpoint.promptRequests().map(({ body }) => {
+            const request = body as { stream: boolean; model: string; tools: Array<{ function: { name: string; parameters: { properties: object } } }> }
+            const lookup = request.tools.find(item => item.function.name === "lookup")!
+            return { stream: request.stream, model: request.model, fields: Object.keys(lookup.function.parameters.properties).sort() }
+          })
+          const plain = { stream: true, model: upstream, fields: ["action", "count", "note"] }
+          const strict = { stream: true, model: upstream, fields: ["operation"] }
+          expect(requests).toEqual([plain, strict, strict, plain])
+          expect(values).toEqual(orders.flat().map(() => ({ action: "read" })))
+        },
+      })
+    } finally {
+      endpoint.server.stop(true)
+      await resetMemoryDatabase()
+    }
+  }, 60_000)
+
   test("projects native OpenAI Responses tool definitions with parallel calls enabled when configured", async () => {
     const capture: { body?: Record<string, any> } = {}
     const respond = successfulResponsesFetch(capture)
