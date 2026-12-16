@@ -28,9 +28,22 @@ function templateImage(index: string, templates: [string, string][], document: {
   }
 }
 
+// A script can construct a filesystem name and only then encode its path
+// segments. Keep URL queries and SVG fragments on an existing image URL.
+function declaredImageName(value: string) {
+  const delimiter = value.search(/[?#]/)
+  if (delimiter < 0 || IMAGE_EXTENSIONS.has(normalizedExtension(value.slice(0, delimiter))) ||
+      !IMAGE_EXTENSIONS.has(normalizedExtension(value))) return value
+  return value.replace(/[?#]/g, part => encodeURIComponent(part))
+}
+
 /** An image assigned through the DOM resolves from the page, even in an
  * external script. Index possible names only. The page chooses what to load. */
-export async function projectScriptImages(scripts: ProjectScript[], document: { directory: string; path: string }): Promise<ScriptImages | undefined> {
+export async function projectScriptImages(
+  scripts: ProjectScript[],
+  document: { directory: string; path: string },
+  attributes?: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<ScriptImages | undefined> {
   const entries = new Map<string, { path: string; fragment: string }>()
   const folders = new Set<string>()
   const patterns = new Map<string, [string, string]>()
@@ -39,6 +52,17 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   // Enumerate only strings already fixed by the source. The frame selects
   // an exact image index and never supplies a directory over the channel.
   function collectAlternatives(prefix: string, value: Expression, suffix: string) {
+    if (value.type === "MemberExpression" && !value.computed && value.property.type === "Identifier" &&
+        value.object.type === "MemberExpression" && !value.object.computed &&
+        value.object.property.type === "Identifier" && value.object.property.name === "dataset" &&
+        (!prefix || prefix.endsWith("/")) && suffix.startsWith("/")) {
+      const attribute = "data-" + value.property.name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase())
+      for (const segment of attributes?.get(attribute) ?? []) {
+        if (!segment.trim() || segment === "." || segment === ".." || /[\\/%?#:\0]/.test(segment)) continue
+        collect(prefix + segment + suffix)
+      }
+      return
+    }
     const choices = value.type === "ConditionalExpression" ? [value.consequent, value.alternate] : [value]
     const literals = choices.map(choice => choice.type === "Literal" ? choice.value
       : choice.type === "TemplateLiteral" && !choice.expressions.length ? choice.quasis[0]!.value.cooked : undefined)
@@ -53,7 +77,7 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
     // directory/name index as string concatenation. Quasis aren't Literals.
     if (start.endsWith("/") && end === "") return collect(start)
     const prefix = start.trimStart().replace(/^(?:\.\/)+/, "")
-    const suffix = end.trimEnd()
+    const suffix = declaredImageName(end.trimEnd())
     const tail = suffix.split(/[?#]/, 1)[0]!
     const dot = tail.lastIndexOf(".")
     if (dot < 0 || !IMAGE_EXTENSIONS.has(tail.slice(dot + 1).toLowerCase()) ||
@@ -73,7 +97,7 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   }
   function collect(value: unknown) {
     if (typeof value !== "string") return
-    const name = value.trim().replace(/^(?:\.\/)+/, "")
+    const name = declaredImageName(value.trim().replace(/^(?:\.\/)+/, ""))
     if (entries.has(name) || !/[.%/]/.test(value)) return
     try {
       const resource = projectWebResource(name, document)

@@ -105,6 +105,38 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("fixed im
   ])
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared image filenames retain literal delimiters in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: "const side = flag ? 'N' : 'S'; const file = `maps/${side}/区 #1.png`" },
+    { sourceType: "json", source: '["目录/第#2张.jpg","icons/marks.svg?v=4#南"]' },
+  ], { directory, path: "demo/index.html" })
+  expect(images!.names.map((_, i) => images!.resolve(i))).toEqual([
+    { path: "demo/icons/marks.svg", fragment: "#%E5%8D%97" },
+    { path: "demo/maps/N/区 #1.png", fragment: "" },
+    { path: "demo/maps/S/区 #1.png", fragment: "" },
+    { path: "demo/目录/第#2张.jpg", fragment: "" },
+  ])
+})
+
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("script dataset directory slots bind their declared attribute in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "module", source: [
+      "const side = entry.dataset.mapSide",
+      "const file = `maps/${side}/区 #1.png`",
+      "const logo = 'icons/' + entry.dataset.brand + '/logo.svg#mark'",
+    ].join("\n") },
+  ], { directory, path: "demo/index.html" }, new Map([
+    ["data-map-side", new Set(["南", "北", "..", "bad/child", "%2f"])],
+    ["data-brand", new Set(["main"])],
+    ["data-label", new Set(["caption"])],
+  ]))
+  expect(images!.names.map((_, i) => images!.resolve(i))).toEqual([
+    { path: "demo/icons/main/logo.svg", fragment: "#mark" },
+    { path: "demo/maps/北/区 #1.png", fragment: "" },
+    { path: "demo/maps/南/区 #1.png", fragment: "" },
+  ])
+})
+
 function dependencies(source: string) {
   return parse(source)[0].map(item => item.specifier)
 }

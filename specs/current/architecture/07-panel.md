@@ -2039,8 +2039,13 @@ and reconstructs the path from the script's fixed directory, filename
 affixes and image extension. The frame cannot supply a directory. A single
 directory substitution in a template or concatenation can name a literal
 or a conditional with two literal strings, directly or through a lexically
-resolved, simple const binding. These complete paths use the ordinary exact
-image index. The resolver does not evaluate code or expand combinations.
+resolved, simple const binding. A complete directory slot may also refer
+to a named `dataset` property on an element. Only single segments explicitly
+declared under that data attribute in this document qualify. When a script
+encodes a filesystem name such as `Area #1.png`, index its encoded path
+while retaining query and fragment semantics for existing image URLs.
+These complete paths use the ordinary exact image index. The resolver does
+not evaluate code or expand combinations.
 For indexed images, install the bridge in the isolated preview before
 the first page script. A detached image used for preloading or Canvas
 drawing shares the same request as a visible copy. When `decode()` is
@@ -2051,8 +2056,10 @@ image as a failed read, so native error handling can finish. Non-project
 sources retain native loading behavior.
 The parent owns the project paths, reader and diagnostics. A trusted click on an original
 image link targeting the current frame or a new tab can show the already loaded binding in the
-workbench image viewer. This keeps the focused document and its selection
-in place without granting the sandbox popup access.
+workbench image viewer. Static links to a loaded image match by project
+path and fragment. Script-selected images use their active resource key.
+Both keep the focused document and its selection in place without granting
+the sandbox popup access.
 Static project page links and local links with a `download` attribute use
 the same private document channel. The workbench owns the indexed path
 and action. A trusted click supplies only the link index. Page links open
@@ -2096,7 +2103,7 @@ Replacing the page or its scripts loads the new document. The workbench
 does not copy application state between documents or grant same-origin access.
 The resource channel belongs to one preview document and is retired on replacement.
 
-Relative HTML page links are indexed by the accepted
+Relative file links with an extension, including pages, data and source files, are indexed by the accepted
 preview. Only its focused sandbox can request one of these entries through
 the workbench's file navigation, unsaved-draft and document return flow.
 The parent resolves the index and owns the project path. Standalone attachments, absolute

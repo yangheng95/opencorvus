@@ -66,7 +66,10 @@ export function WorkspaceHtmlPreview(props: {
         const old = previous.resources[i]!.value
         return value === old ? [] : [[i, old, value]]
       })
-      if (!changes.length) return
+      if (!changes.length) {
+        displayed = page
+        return
+      }
       if (channel) {
         channel.postMessage(changes)
         displayed = page
@@ -88,29 +91,33 @@ export function WorkspaceHtmlPreview(props: {
         port.close()
         channel = undefined
         for (const index of requested.keys()) releaseImage(index)
-      } else if (Number.isSafeInteger(data?.link)) {
-        const link = displayed?.links?.[data.link]
+      } else if (Number.isSafeInteger(data?.link) || requested.has(data?.preview)) {
         const source = selectedFileTarget()
         const { authority, target } = props
         const current = () => channel === port && isApiAuthorityCurrent(authority) &&
           owner?.directory === target.directory && owner.path === target.path
-        if (!link || !current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
+        if (!current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
             !source || source.path !== target.path || source.directory !== target.directory) return
-        if (link.download) void props.download(link.path, current)
-        else void openFileReference(link.path, { directory: target.directory, authority }, undefined, { target: source })
-          .catch(cause => { if (current()) setFailure({ names: [link.path], cause }) })
+        const preview = (path: string, src: string) => {
+          const filename = path.split("/").at(-1)!
+          openImagePreview({ src, alt: filename, filename, returnFocusTarget: () => current() ? frame ?? null : null })
+        }
+        if (Number.isSafeInteger(data?.link)) {
+          const link = displayed?.links?.[data.link]
+          if (!link) return
+          if (link.download) void props.download(link.path, current)
+          else if (link.original) preview(link.path, link.original)
+          else void openFileReference(link.path, { directory: target.directory, authority }, undefined, { target: source })
+            .catch(cause => { if (current()) setFailure({ names: [link.path], cause }) })
+        } else {
+          const image = requested.get(data.preview)
+          const file = displayed?.images?.resolve(data.preview)
+          if (image?.value && !image.error && file) preview(file.path, image.value)
+        }
       } else if (requested.has(data?.release)) {
         const entry = requested.get(data.release)
         releaseImage(data.release)
         if (entry?.error) reportMissing?.()
-      } else if (requested.has(data?.preview)) {
-        const source = selectedFileTarget()
-        const image = requested.get(data.preview)
-        const file = displayed?.images?.resolve(data.preview)
-        if (!image?.value || image.error || !file || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
-            !isApiAuthorityCurrent(props.authority) || source?.directory !== owner?.directory || source?.path !== owner?.path) return
-        const filename = file.path.split("/").at(-1)!
-        openImagePreview({ src: image.value, alt: filename, filename, returnFocusTarget: () => channel === port ? frame ?? null : null })
       } else if ((typeof data === "string" || typeof data === "number") && !requested.has(data)) {
         // A template can match syntactically yet fail path validation after
         // decoding. Finish that image request without reading a project file.

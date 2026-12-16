@@ -6,6 +6,7 @@ import type { FileContent } from "./file-workbench"
 import { projectAssetReferences, type AssetSyntax } from "../utils/project-asset-references"
 import { projectModules, projectScriptImages, type ModuleEntry, type ProjectScript, type ScriptImageKey, type ScriptImages } from "../utils/project-modules"
 import { projectWebResource } from "../utils/server-path"
+import { normalizedExtension } from "../utils/file-extension"
 
 type AssetKind = "style" | "script" | "image"
 // A trailing comma would be consumed as a srcset candidate separator.
@@ -28,7 +29,7 @@ export type ProjectMarkup = {
   literals: string[]
   resources: { field: ResourceField; value: string }[]
   images?: ScriptImages
-  links?: { path: string; download: boolean }[]
+  links?: { path: string; fragment: string; download: boolean; original?: string }[]
   scriptStart?: { literal: number; offset: number }
 }
 
@@ -345,6 +346,8 @@ export async function projectHtml(input: {
   const { html, directory, read } = input
   const sources: ProjectScript[] = []
   const links: NonNullable<ProjectMarkup["links"]> = []
+  const originals = new Map<string, string>()
+  const imageKey = (image: { path: string; fragment: string }) => image.path + "\0" + image.fragment
   const missing = new Map<string, ProjectAssetError>()
 
   async function script(path: string) {
@@ -372,6 +375,7 @@ export async function projectHtml(input: {
   async function imageUrl(image: { path: string; fragment: string }) {
     const { value, error } = await imageContent(image)
     if (error) missing.set(image.path, error)
+    else originals.set(imageKey(image), value)
     return value
   }
 
@@ -449,10 +453,17 @@ export async function projectHtml(input: {
 
   const spans: Replacement[] = []
   const scripts: { entry: ModuleEntry; tag: number; start: number; end: number }[] = []
+  const dataAttributes = new Map<string, Set<string>>()
   let firstScript: number | undefined
   for (const { node, templateStart } of elements) {
     const location = node.sourceCodeLocation
     if (!location) continue
+    for (const { name, value } of node.attrs) {
+      if (!name.startsWith("data-") || !value) continue
+      const values = dataAttributes.get(name) ?? new Set<string>()
+      values.add(value)
+      dataAttributes.set(name, values)
+    }
     // parse5 splits foreign attributes into prefix and local name, but
     // indexes their source spans by qualified name. Match both identically.
     const attr = (name: string) => node.attrs.find(a => (a.prefix ? `${a.prefix}:${a.name}` : a.name) === name)?.value
@@ -485,7 +496,7 @@ export async function projectHtml(input: {
         const href = attr(hrefName)
         const range = location.attrs?.[hrefName]
         const download = attr("download") !== undefined
-        if (!href || !range || (!download && !/\.html?(?:[?#]|$)/i.test(href))) break
+        if (!href || !range || (!download && !normalizedExtension(href.split(/[?#]/, 1)[0]))) break
         let page: ReturnType<typeof projectWebResource>
         try {
           page = projectWebResource(href, { directory, path: owner })
@@ -498,7 +509,7 @@ export async function projectHtml(input: {
           break
         }
         if (!page) break
-        const index = links.push({ path: page.path, download }) - 1
+        const index = links.push({ ...page, download }) - 1
         spans.push({ start: range.startOffset, end: range.endOffset,
           value: Promise.resolve(`${hrefName}="#project-page-${index}" data-project-page="${index}"`) })
         break
@@ -586,8 +597,15 @@ export async function projectHtml(input: {
     }
   }
   const markup = await replaceSpans(html, spans, firstScript)
-  if (links.length) markup.links = links
-  markup.images = await projectScriptImages(sources, { directory, path: owner })
+  // Match after all reads, regardless of whether the link preceded the
+  // image. Only the host can associate a link with loaded image bytes.
+  if (links.length) {
+    for (const link of links) {
+      if (!link.download) link.original = originals.get(imageKey(link))
+    }
+    markup.links = links
+  }
+  markup.images = await projectScriptImages(sources, { directory, path: owner }, dataAttributes)
   const loadImage = markup.images ? imageContent : undefined
   return { markup, missing, loadImage }
 }
