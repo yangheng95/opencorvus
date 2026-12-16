@@ -154,10 +154,21 @@ export class ToolTurnExecutionConflictError extends Error {
   }
 }
 
+type WorkMode = Exclude<ToolExecutionMode, "turn_control_exclusive">
+type WorkTicket = { kind?: WorkMode; grant: () => void }
+type WorkspaceWork<T> = { mode: WorkMode; execute: () => Promise<T> }
+type PrepareWork<T> = () => Promise<WorkspaceWork<T>>
+type TurnDecision<T> = {
+  command: string
+  commits: boolean
+  allowMultipleSameCommand?: boolean
+  completionCommits?: (result: T) => boolean
+}
+
 export class ToolTurnExecutionCoordinator {
   #ordinary = 0
   #serialized = false
-  readonly #queue: Array<{ kind: "ordinary" | "serialized"; grant: () => void }> = []
+  readonly #queue: WorkTicket[] = []
   #exclusivePending = false
   #sealed = false
   #workSettled: Promise<void> = Promise.resolve()
@@ -175,6 +186,7 @@ export class ToolTurnExecutionCoordinator {
   #drainQueue() {
     while (this.#queue.length > 0) {
       const head = this.#queue[0]!
+      if (!head.kind) break
       if (head.kind === "ordinary") {
         if (this.#serialized) break
         this.#queue.shift()
@@ -256,15 +268,21 @@ export class ToolTurnExecutionCoordinator {
     return admission
   }
 
-  async run<T>(
+  run<T>(
     mode: ToolExecutionMode,
     execute: () => Promise<T>,
-    decision?: {
-      command: string
-      commits: boolean
-      allowMultipleSameCommand?: boolean
-      completionCommits?: (result: T) => boolean
-    },
+    decision?: TurnDecision<T>,
+  ): Promise<T> {
+    return this.#coordinate({ mode, execute }, decision)
+  }
+
+  runPrepared<T>(prepare: PrepareWork<T>): Promise<T> {
+    return this.#coordinate(prepare)
+  }
+
+  async #coordinate<T>(
+    work: WorkspaceWork<T> | { mode: "turn_control_exclusive"; execute: () => Promise<T> } | PrepareWork<T>,
+    decision?: TurnDecision<T>,
   ): Promise<T> {
     if (this.#sealed) {
       throw new ToolTurnExecutionConflictError("The assistant turn already committed an exclusive Tool result")
@@ -272,84 +290,71 @@ export class ToolTurnExecutionCoordinator {
     if (this.#exclusivePending) {
       throw new ToolTurnExecutionConflictError("An exclusive Tool occurrence is already pending in this assistant turn")
     }
-    // Each call owns only its in-flight admission. Its failure cannot rewind
-    // a successful sibling or resurrect another sibling's failed admission.
     const admission = this.#admitDecision(decision)
-    const releaseDecisionOnFailure = () => {
-      if (admission) this.#pendingDecisions.delete(admission)
-    }
-    const commitDecision = (result: T) => {
+    let acquired: ToolExecutionMode | undefined
+    try {
+      if (typeof work !== "function" && work.mode === "turn_control_exclusive") {
+        this.#exclusivePending = true
+        acquired = work.mode
+        await this.#workSettled
+      } else {
+        this.#markWorkActive()
+        if (
+          typeof work !== "function" && !this.#queue.length && !this.#serialized &&
+          (work.mode === "ordinary" || this.#ordinary === 0)
+        ) {
+          if (work.mode === "ordinary") this.#ordinary++
+          else this.#serialized = true
+        } else {
+          // Reserve the original position before an asynchronous hook can change the access mode.
+          const ready = Promise.withResolvers<void>()
+          const ticket: WorkTicket = { grant: ready.resolve }
+          this.#queue.push(ticket)
+          if (typeof work === "function") {
+            try {
+              work = await work()
+            } catch (error) {
+              this.#queue.splice(this.#queue.indexOf(ticket), 1)
+              throw error
+            }
+          }
+          ticket.kind = work.mode
+          this.#drainQueue()
+          await ready.promise
+        }
+        acquired = work.mode
+      }
+      if (this.#sealed) {
+        throw new ToolTurnExecutionConflictError(acquired === "turn_control_exclusive"
+          ? "The assistant turn committed Tool control while exclusive work waited"
+          : "The assistant turn already committed an exclusive Tool result")
+      }
+      const result = await work.execute()
+      const metadata = result && typeof result === "object" ? (result as { metadata?: unknown }).metadata : undefined
+      if (toolResultControl(metadata)) {
+        this.#sealed = true
+        if (acquired !== "turn_control_exclusive") {
+          throw new ToolTurnExecutionConflictError(
+            "A Tool that returns turn control must declare turn_control_exclusive execution",
+          )
+        }
+      }
       if (decision?.commits && (!decision.completionCommits || decision.completionCommits(result))) {
         this.#decisionCommand = decision.command
         this.#decisionAllowsMultiple = decision.allowMultipleSameCommand === true
       }
-      releaseDecisionOnFailure()
-    }
-    if (mode === "ordinary" || mode === "serialized") {
-      this.#markWorkActive()
-      const canStartImmediately =
-        mode === "ordinary"
-          ? !this.#serialized && this.#queue.length === 0
-          : !this.#serialized && this.#ordinary === 0 && this.#queue.length === 0
-      if (canStartImmediately) {
-        if (mode === "ordinary") this.#ordinary++
-        else this.#serialized = true
-      } else {
-        await new Promise<void>((resolve) => {
-          this.#queue.push({ kind: mode, grant: resolve })
-        })
-      }
-      try {
-        if (this.#sealed) {
-          releaseDecisionOnFailure()
-          throw new ToolTurnExecutionConflictError("The assistant turn already committed an exclusive Tool result")
-        }
-        try {
-          const result = await execute()
-          const metadata =
-            result && typeof result === "object" ? (result as { metadata?: unknown }).metadata : undefined
-          if (toolResultControl(metadata)) {
-            this.#sealed = true
-            throw new ToolTurnExecutionConflictError(
-              "A Tool that returns turn control must declare turn_control_exclusive execution",
-            )
-          }
-          commitDecision(result)
-          return result
-        } catch (error) {
-          if (error instanceof InvalidToolResultControlError && error.committedControl) this.#sealed = true
-          releaseDecisionOnFailure()
-          throw error
-        }
-      } finally {
-        if (mode === "ordinary") this.#ordinary--
-        else this.#serialized = false
+      return result
+    } catch (error) {
+      if (error instanceof InvalidToolResultControlError && error.committedControl) this.#sealed = true
+      throw error
+    } finally {
+      if (admission) this.#pendingDecisions.delete(admission)
+      if (acquired === "turn_control_exclusive") this.#exclusivePending = false
+      else {
+        if (acquired === "ordinary") this.#ordinary--
+        if (acquired === "serialized") this.#serialized = false
         this.#drainQueue()
       }
-    }
-
-    this.#exclusivePending = true
-    try {
-      await this.#workSettled
-      if (this.#sealed) {
-        releaseDecisionOnFailure()
-        throw new ToolTurnExecutionConflictError(
-          "The assistant turn committed Tool control while exclusive work waited",
-        )
-      }
-      try {
-        const result = await execute()
-        const metadata = result && typeof result === "object" ? (result as { metadata?: unknown }).metadata : undefined
-        if (toolResultControl(metadata)) this.#sealed = true
-        commitDecision(result)
-        return result
-      } catch (error) {
-        if (error instanceof InvalidToolResultControlError && error.committedControl) this.#sealed = true
-        releaseDecisionOnFailure()
-        throw error
-      }
-    } finally {
-      this.#exclusivePending = false
     }
   }
 }

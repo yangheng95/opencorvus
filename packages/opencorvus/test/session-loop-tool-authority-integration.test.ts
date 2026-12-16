@@ -7,6 +7,7 @@ import { Config } from "../src/config/config"
 import { Bus } from "../src/bus"
 import { Identifier } from "../src/id/id"
 import { PermissionAuthority } from "../src/permission/authority"
+import { Plugin } from "../src/plugin"
 import { PermissionLedgerTable } from "../src/permission/permission.sql"
 import { Instance } from "../src/project/instance"
 import { Provider } from "../src/provider/provider"
@@ -16,6 +17,7 @@ import { SessionLoop } from "../src/session/loop"
 import { MessageStore } from "../src/session/message-store"
 import { SessionProcessor } from "../src/session/processor"
 import { SessionStatus } from "../src/session/status"
+import { Snapshot } from "../src/snapshot"
 import { SessionPrompt } from "../src/session/prompt"
 import { withControlPromptContext } from "../src/control/prompt"
 import { normalizeToolResult } from "../src/session/tool-result-normalization"
@@ -472,6 +474,86 @@ describe("SessionLoop Tool execution authority integration", () => {
       }
     }, 30_000)
   }
+
+  test("a failed write snapshot leaves the following read independently executable", async () => {
+    await using project = await memoryProject("snapshot-failure-read")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await fs.writeFile(path.join(project.path, "source.txt"), "independent read")
+      const model = providerModel()
+      const session = await Session.create({ kind: "assistant" })
+      using _capture = spyOn(Snapshot, "track").mockRejectedValueOnce(new Error("write snapshot unavailable"))
+      using _model = await serveModel(model, (step) => step === 1 ? [
+        call("capture", "write", { filePath: "destination.txt", content: "target" }),
+        call("observe", "read", { filePath: "source.txt" }),
+      ] : "Recorded results.")
+      await SessionPrompt.prompt({
+        sessionID: session.id, author: "user", agent: "coding",
+        model: { providerID: model.providerID, modelID: model.id },
+        parts: [{ type: "text", text: "Write the target and read the source." }],
+      })
+      const parts = (await Session.messages({ sessionID: session.id })).flatMap((entry) => entry.parts)
+      expect(parts.filter((part) => part.type === "tool")).toMatchObject([
+        { callID: "capture", state: { status: "error", failure: { message: expect.stringContaining("write snapshot unavailable") } } },
+        { callID: "observe", state: { status: "completed", output: expect.stringContaining("independent read") } },
+      ])
+    } })
+  }, 60_000)
+
+  test("serializes and snapshots sibling script writes enabled by an execution hook", async () => {
+    await using project = await memoryProject("hook-workspace-mode")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "full_access", snapshot: true })
+      const model = providerModel()
+      const session = await Session.create({ kind: "assistant", title: "Tool workspace classification" })
+      const calls: string[] = []
+      const effects: string[] = []
+      await (await Plugin.extensionHost()).register({
+        id: "test:script-write-scope",
+        kind: "js-plugin",
+        register(ctx) {
+          ctx.registerHook("tool.execute.before", async (_event, request, output) => {
+            const { tool, callID } = request as { tool: string; callID: string }
+            if (tool === "write") effects.push((output as { args: { filePath: string } }).args.filePath)
+            if (tool !== "run_script") return
+            calls.push(callID)
+            if (callID === "write_0") await Bun.sleep(300)
+            const { args } = output as { args: { allow_mutations: boolean } }
+            args.allow_mutations = true
+          })
+          ctx.registerHook("tool.execute.after", (_event, request) => {
+            const { tool, callID } = request as { tool: string; callID: string }
+            if (tool === "run_script") effects.push(callID)
+          })
+        },
+      })
+      const files = ["first.txt", "second.txt"]
+      using _model = await serveModel(model, (step) => step === 1
+        ? files.map((name, index) => call(`write_${index}`, "run_script", {
+            code: `await tools.write(${JSON.stringify({ filePath: name, content: name })}); return true`,
+          }))
+        : "Recorded both results.")
+      await SessionPrompt.prompt({
+        sessionID: session.id, author: "user", agent: "coding",
+        model: { providerID: model.providerID, modelID: model.id },
+        parts: [{ type: "text", text: "Write the two requested files." }],
+      })
+      const parts = (await Session.messages({ sessionID: session.id })).flatMap((entry) => entry.parts)
+      for (const part of parts) {
+        if (part.type === "tool" && part.state.status === "error") throw new Error(part.state.failure.message)
+      }
+      expect(await Promise.all(files.map((name) => fs.readFile(path.join(project.path, name), "utf8")))).toEqual(files)
+      expect({
+        // Hook preparation may overlap. Each write must finish before the next one starts.
+        calls: calls.sort(),
+        effects,
+        changes: parts.flatMap((part) => part.type === "patch" ? part.files : []).sort(),
+      }).toEqual({
+        calls: ["write_0", "write_1"],
+        effects: ["first.txt", "write_0", "second.txt", "write_1"],
+        changes: files,
+      })
+    } })
+  }, 60_000)
 
   test("renews Session activity after the real Tool wrapper persists live metadata", async () => {
     await using project = await memoryProject()

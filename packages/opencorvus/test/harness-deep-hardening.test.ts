@@ -729,7 +729,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
       },
     })
     const assertFn = async () => {}
-    bindToolExecutionMode(rawTool as object, "read_only")
+    bindToolExecutionMode(rawTool as object, "serialized")
     setMcpAppToolBinding(rawTool as object, {
       serverID: "demo-mcp",
       configDigest: "cfg_1",
@@ -752,7 +752,7 @@ describe("Harness Deep Hardening (6 Pillars)", () => {
     })
 
     // Coordination and all three MCP WeakMap bindings survive via shared leaf modules
-    expect(toolExecutionModeOf(prepared as object, { query: "abc" })).toBe("read_only")
+    expect(toolExecutionModeOf(prepared as object, { query: "abc" })).toBe("serialized")
     expect(getMcpAppToolBinding(prepared as object)?.resourceURI).toBe("ui://demo/card")
     expect(MCP.appToolBinding(prepared as object)?.resourceURI).toBe("ui://demo/card")
     expect(getMcpToolAuthorityBinding(prepared as object)?.readOnlyHint).toBe(true)

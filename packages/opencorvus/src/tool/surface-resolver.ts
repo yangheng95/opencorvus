@@ -776,6 +776,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       if (access === "none") description += "\nTop-level calls only. Unavailable inside run_script."
       if (access === "mutation_only") description += "\nInside run_script, requires allow_mutations: true."
     }
+    const workspaceMode = (args: unknown) => isWorkspaceSerializedBuiltin(item.id, args) ? "serialized" as const : "ordinary" as const
     const registryTool = tool({
       id: item.id as any,
       description,
@@ -784,54 +785,66 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         const toolCallID = opts.toolCallId
         if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
         const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
-        const { effectiveArgs, toolPart } = await prepareInvocation(item.id, toolCallID, args, integrityOwnedReveal)
-        const projectID = Instance.project.id
-        const executionSurface = buildExecutionSurface()
-        const invocationIdentity = {
-          projectID,
-          sessionID: input.session.id,
-          messageID: input.processor.message.id,
-          toolCallID,
-          toolPartID: toolPart.id,
-          providerName: item.id,
-          providerKind: "builtin" as const,
-          providerID: item.id,
-          providerDigest: permissionProviderDigest,
-          args: effectiveArgs,
-        }
-        return withTaskToolInvocation(invocationIdentity, executionSurface, async (invocationAuthority) => {
-          const { ctx, metadataSink } = buildToolContext(opts, {
-            projectID, toolPartID: toolPart.id, invocationAuthority, executionSurface,
-          })
-          let rawResult: Awaited<ReturnType<typeof item.execute>>
-          try {
-            rawResult = await item.execute(effectiveArgs, ctx)
-          } catch (error) {
-            if (integrityOwnedReveal) throw error
-            throw await dispatchPostToolFailureHook({
-              tool: item.id, sessionID: ctx.sessionID, callID: toolCallID, args: effectiveArgs, error, abortSignal: ctx.abort,
-            })
-          } finally {
-            // Drain the diagnostic writer once. Only the pre-execution
-            // deadline flush above can prevent the operation from running.
-            await metadataSink.close().catch(error => {
-              log.warn("tool progress write failed", {
-                sessionID: ctx.sessionID, callID: toolCallID, tool: item.id,
-                errorName: error instanceof Error ? error.name : typeof error,
-              })
-            })
-          }
-          return finalizeStandardToolResult({
+        const prepare = async () => {
+          const { effectiveArgs, toolPart } = await prepareInvocation(item.id, toolCallID, args, integrityOwnedReveal)
+          const projectID = Instance.project.id
+          const executionSurface = buildExecutionSurface()
+          const invocationIdentity = {
             projectID,
-            sessionID: ctx.sessionID,
+            sessionID: input.session.id,
             messageID: input.processor.message.id,
-            tool: item.id,
-            callID: toolCallID,
+            toolCallID,
+            toolPartID: toolPart.id,
+            providerName: item.id,
+            providerKind: "builtin" as const,
+            providerID: item.id,
+            providerDigest: permissionProviderDigest,
             args: effectiveArgs,
-            rawResult,
-            runAfterHook: !integrityOwnedReveal,
-          })
-        }, opts.abortSignal)
+          }
+          const execute = () => withTaskToolInvocation(invocationIdentity, executionSurface, async (invocationAuthority) => {
+            const { ctx, metadataSink } = buildToolContext(opts, {
+              projectID, toolPartID: toolPart.id, invocationAuthority, executionSurface,
+            })
+            let rawResult: Awaited<ReturnType<typeof item.execute>>
+            try {
+              rawResult = await item.execute(effectiveArgs, ctx)
+            } catch (error) {
+              if (integrityOwnedReveal) throw error
+              throw await dispatchPostToolFailureHook({
+                tool: item.id, sessionID: ctx.sessionID, callID: toolCallID, args: effectiveArgs, error, abortSignal: ctx.abort,
+              })
+            } finally {
+              // Drain the diagnostic writer once. Only the pre-execution
+              // deadline flush above can prevent the operation from running.
+              await metadataSink.close().catch(error => {
+                log.warn("tool progress write failed", {
+                  sessionID: ctx.sessionID, callID: toolCallID, tool: item.id,
+                  errorName: error instanceof Error ? error.name : typeof error,
+                })
+              })
+            }
+            return finalizeStandardToolResult({
+              projectID,
+              sessionID: ctx.sessionID,
+              messageID: input.processor.message.id,
+              tool: item.id,
+              callID: toolCallID,
+              args: effectiveArgs,
+              rawResult,
+              runAfterHook: !integrityOwnedReveal,
+            })
+          }, opts.abortSignal)
+          return {
+            mode: workspaceMode(effectiveArgs),
+            async execute() {
+              await input.processor.observeWorkspaceAccess(item.id, effectiveArgs)
+              return execute()
+            },
+          }
+        }
+        // The outer wrapper already coordinates explicitly declared control modes.
+        if (item.executionMode !== undefined) return (await prepare()).execute()
+        return surfaceState.coordinator.runPrepared(prepare)
       },
     })
     const preparedRegistryTool = prepareProviderTool({
@@ -840,16 +853,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       model: input.model,
       tool: registryTool,
     })
+    if (item.executionMode === undefined) surfaceState.coordinatedTools.add(preparedRegistryTool)
     const metrics = measureToolDefinition(normalizedProviderToolDefinition(item.id, preparedRegistryTool))
     const permissionProviderDigest = canonicalDigestSource("registry-permission-provider-authority-v2", {
       definition_digest: metrics.digest,
       owner_revision: executionHarnessProjection.owner_revision,
       local_ref: item.id,
     }).sha256
-    bindToolExecutionMode(
-      preparedRegistryTool as object,
-      item.executionMode ?? ((args) => (isWorkspaceSerializedBuiltin(item.id, args) ? "serialized" : "ordinary")),
-    )
+    bindToolExecutionMode(preparedRegistryTool, item.executionMode ?? workspaceMode)
     if (item.repeatCallPolicy) {
       bindToolRepeatCallPolicy(preparedRegistryTool as object, item.repeatCallPolicy)
     }

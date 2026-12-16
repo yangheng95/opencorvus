@@ -322,6 +322,8 @@ SDK 命名空间映射，辅助调用不得使用空选项遗漏 `store` 等服�
 生成，不能与调用方把指令混入对话数组等同。验收应实际经过该 SDK 边界并观察明确
 流式输出，替换整个 `streamText` 返回值只能验证局部消费行为。
 
+注册表中按参数决定工作区访问模式的工具，在执行前钩子运行前取得当前调用的队列位置。准备完成后按实际用于授权的参数决定读写模式，较晚完成准备不会丢失原有顺序。相邻的普通读可以并行，写入独占工作区，准备失败时只释放本次登记。启用快照时，同一步的所有潜在写入共用一次写前采集，包括钩子将原读取改为写入的情况。持久化请求和重复判定仍使用模型原始输入。
+
 原生 OpenAI / Azure OpenAI 与 Anthropic、Google Gemini、OpenAI-Compatible 统一采用两阶段原生并行 function-call 架构：Phase 1（`projectWireToolsForStream`）在流式传输期间剥离本地 `.execute` 回调以保证流内零副作用与安全重试，Phase 2（`ToolTurnExecutionCoordinator`）在流正常结束后并发执行普通工具（包括只读观察和私有目录的 Office 校验），按 FIFO 顺序独占执行项目文件写入与进程副作用工具；参数转换层保留模型/调用方显式配置的 `parallelToolCalls`，不再强制下发 `parallelToolCalls: false` 或单步单直接调用提示词。当多步循环到达 `maxSteps` 汇总步时，一律保持 Byte-0 `tools` 数组原样不变以保护整段会话 KV Cache 前缀：无 `StructuredOutput` 编码器时下发 `toolChoice: "none"`，存在 `StructuredOutput` 编码器时下发 `toolChoice: { type: "tool", toolName: "StructuredOutput" }`。Provider-bound schema 继续作为 best-effort function definition，并由 canonical Zod schema 在执行前完成最终校验与默认值 materialization。`capability_search` 实际激活 Provider 工具（`tool` / `mcp_tool`，不含仅技能揭示）时，在既有 `SessionEventLog` `tool_result` 载荷中记录 `capability_reveal_tools`；`SessionEventLog.evaluateHarnessScorecard` 与 `prompt-composition.ts` 的 `analyzePromptCompositionSeries` 共同量化“揭示后下一步”与“稳态后续步”的 KV Cache 命中率及前缀重算损失，为按 Provider 评估服务端 `defer_loading`（Anthropic / OpenAI Responses）提供实测依据。
 
 事件字段 `capability_reveal_tools` 取搜索所有者在同一提交事务中校验的工具定义增量。复用常驻定义、重复选择已激活项或多个引用指向同一执行者时，只计实际新增的提供方定义。搜索次数、活动引用和新增定义各自独立。旧事件使用写入时的记录，历史统计可能包含重复引用。

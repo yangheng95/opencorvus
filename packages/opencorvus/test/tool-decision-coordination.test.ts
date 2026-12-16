@@ -272,6 +272,31 @@ describe("assistant-turn decision coordination", () => {
     })
   })
 
+  test("a rejected preparation releases the next readers, writer and waiting exclusive call in order", async () => {
+    const coordinator = new ToolTurnExecutionCoordinator()
+    const trace: string[] = []
+    const blocked = Promise.withResolvers<never>()
+    const failure = new Error("input preparation failed")
+    const rejected = coordinator.runPrepared(() => blocked.promise).catch((error) => error)
+    const bothReading = Promise.withResolvers<void>()
+    const read = (id: string) => coordinator.runPrepared(async () => ({
+      mode: "ordinary",
+      async execute() {
+        trace.push(id)
+        if (trace.length === 2) bothReading.resolve()
+        await bothReading.promise
+        return id
+      },
+    }))
+    const reads = [read("a"), read("b")]
+    const write = coordinator.run("serialized", async () => trace.push("write"))
+    const finish = coordinator.run("turn_control_exclusive", async () => trace.push("finish"))
+    blocked.reject(failure)
+    expect(await rejected).toBe(failure)
+    expect(await Promise.all([...reads, write, finish])).toEqual(["a", "b", 3, 4])
+    expect(trace).toEqual(["a", "b", "write", "finish"])
+  })
+
   test("preserves input-resolved execution modes through provider preparation and coordination", async () => {
     const actionAware = bindToolExecutionMode(
       {

@@ -986,6 +986,14 @@ export namespace SessionProcessor {
     }
 
     let pendingSnapshot: { before: string; after?: string } | undefined
+    let stepSnapshotPromise: Promise<void> | undefined
+
+    function observeWorkspaceAccess(tool: string, args: unknown) {
+      if (!activeBatchMonitor) return
+      if (mcpAppToolLifecycles.has(tool) || !isWorkspaceReadOnlyBuiltin(tool, args)) {
+        return stepSnapshotPromise ??= captureStepStart(activeBatchMonitor.signal)
+      }
+    }
 
     async function captureStepStart(signal: AbortSignal) {
       signal.throwIfAborted()
@@ -1036,6 +1044,7 @@ export namespace SessionProcessor {
       partFromToolCall(toolCallID: string) {
         return activeToolParts.get(toolCallID)
       },
+      observeWorkspaceAccess,
       holdToolExecutionDeadline(toolCallID: string, deadline: ToolExecutionDeadline) {
         if (!activeBatchMonitor) {
           throw new Error("Execution deadline requires the exact active SDK Tool call")
@@ -2183,7 +2192,6 @@ export namespace SessionProcessor {
                 await abortSpeculativeExecutions(speculativeStepExecutions)
               } else {
 
-              let stepSnapshotPromise: Promise<void> | undefined
               const batchMonitor = createToolExecutionBatchMonitor({
                 idleMs: activity.session_tool_idle_ms,
                 signal: input.abort,
@@ -2237,11 +2245,7 @@ export namespace SessionProcessor {
                       })
                       return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
                     }
-                    const mayMutate =
-                      mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
-                    if (mayMutate) {
-                      await (stepSnapshotPromise ??= captureStepStart(batchMonitor.signal))
-                    }
+                    await observeWorkspaceAccess(call.toolName, call.input)
                   },
                   onCompleted: async (call, rawOutput) => {
                     const output = normalizeToolResult(rawOutput)
@@ -2344,7 +2348,10 @@ export namespace SessionProcessor {
                   },
                 })
               } finally {
-                if (activeBatchMonitor === batchMonitor) activeBatchMonitor = undefined
+                if (activeBatchMonitor === batchMonitor) {
+                  activeBatchMonitor = undefined
+                  stepSnapshotPromise = undefined
+                }
                 batchMonitor.dispose()
               }
 
