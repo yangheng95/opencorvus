@@ -122,6 +122,60 @@ describe("repeated Tool call runs across assistant turns", () => {
     } })
   }, 30_000)
 
+  test("changing same-path images count as progress until the last frame repeats", async () => {
+    await using project = await memoryProject("repeat-read-image")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Changing board" })
+      const reader = await ReadTool.init()
+      const definition = bindToolRepeatCallPolicy({}, reader.repeatCallPolicy!)
+      const run = SessionProcessor.createToolLoopState(sessionID)
+      const input = { filePath: "board.png" }
+      const icons = await Promise.all(["32x32", "64x64", "128x128", "128x128@2x"].map(name =>
+        fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons", name + ".png")),
+      ))
+      const frames = [0, 1, 3, 0, 2, 1, 0, 3]
+      const actions: string[] = []
+      for (let step = 0; step < frames.length + 6; step++) {
+        await fs.writeFile(path.join(project.path, input.filePath), icons[frames[step] ?? 3]!)
+        const call = evaluateRepeatedToolCall(run, "read", input, Date.now(), String(step), definition, "live")
+        actions.push(call.action)
+        if (call.action === "hard_break") break
+        const result = await reader.execute(input, {
+          sessionID, messageID: Identifier.ascending("message"), callID: "read-" + step,
+          agent: "coding", abort: new AbortController().signal, messages: [], metadata() {},
+          executionAuthority: { kind: "conversation", sessionID, projectID: Instance.project.id, directory: project.path },
+          executionSurface: Tool.executionSurface(["read"], []),
+        })
+        expect(result.attachments).toMatchObject([{ filename: input.filePath, mime: "image/png" }])
+        call.recordCompletion!(result)
+      }
+      expect(actions).toEqual([...Array(10).fill("allow"), ...Array(3).fill("advisory_allow"), "hard_break"])
+    } })
+  }, 30_000)
+
+  test("default comparison observes attachment order and ignores fresh delivery IDs on an unchanged result", () => {
+    const run = SessionProcessor.createToolLoopState("reordered")
+    const actions = []
+    const reminders: number[] = []
+    for (let step = 0; step < 10; step++) {
+      const call = evaluateRepeatedToolCall(run, "run_script", { code: "return 2" }, step, String(step))
+      actions.push(call.action)
+      if (call.action === "hard_break") break
+      const order = step < 3 ? ["left", "right"] : ["right", "left"]
+      const notice = call.recordCompletion!({
+        title: "Pair", output: "2", metadata: {},
+        attachments: order.map((value) => ({
+          type: "file", mime: "text/plain", filename: "panel.txt", url: "data:text/plain;base64," + Buffer.from(value).toString("base64"),
+          id: Identifier.ascending("part"), messageID: "msg_" + step, sessionID: run.sessionID,
+        })),
+      })
+      if (notice) reminders.push(step + 1)
+    }
+    expect(reminders).toEqual([7, 8, 9])
+    expect(actions).toEqual([...Array(3).fill("allow"), "advisory_allow", "allow", "allow",
+      "advisory_allow", "advisory_allow", "advisory_allow", "hard_break"])
+  })
+
   test("paged reads track page content and revisions outside the page, then stop on confirmed stagnation", async () => {
     await using project = await memoryProject("paged-progress")
     await Instance.provide({ directory: project.path, fn: async () => {

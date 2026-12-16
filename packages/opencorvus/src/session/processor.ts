@@ -457,12 +457,17 @@ export namespace SessionProcessor {
       ...(advisoryMessage ? { message: advisoryMessage } : {}),
       recordCompletion: (result, completedAt = Date.now()) => {
         record.at = Math.max(record.at, completedAt)
-        if (typeof comparisonOutput === "function") {
-          const text = comparisonOutput(result)
-          record.resultKey = text === undefined ? null : sha256Text("repeat-call-output", text)
-        } else if (allowDefaultOutputDiff) {
-          const statusTag = resultOutcomeStatusTag(result)
-          record.resultKey = sha256Text("repeat-call-output", `${statusTag}\n${result.output}`)
+        if (allowDefaultOutputDiff) {
+          const text = comparisonOutput
+            ? comparisonOutput(result)
+            : `${resultOutcomeStatusTag(result)}\n${result.output}`
+          // The same success text can deliver a new image or a reordered set of files.
+          // Compare the ordered payloads, excluding per-delivery Part and Message IDs.
+          if (text === undefined) record.resultKey = null
+          else if (Array.isArray(result.attachments) && result.attachments.length) {
+            const files = result.attachments.map(file => [file?.url, file?.mime, file?.filename, file?.presentation])
+            record.resultKey = canonicalWireSha256("repeat-call-output-with-files", [text, files])
+          } else record.resultKey = sha256Text("repeat-call-output", text)
         }
         return resolveAdvisoryIfUnchanged()
       },
