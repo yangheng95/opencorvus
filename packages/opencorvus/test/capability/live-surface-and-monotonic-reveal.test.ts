@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../../src/bus"
@@ -6,6 +6,7 @@ import { Config } from "../../src/config/config"
 import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
+import { ProviderSchema } from "../../src/provider/schema"
 import { Message, Session } from "../../src/session"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
@@ -241,6 +242,8 @@ describe("live capability surface and monotonic-append reveal", () => {
         const providerModel = createModel()
         const session = await Session.create({ kind: "assistant", title: "Live hot reload & graceful omit" })
         const observedSurfaces: string[][] = []
+        using fetched = spyOn(HostSessionMcpRuntime, "exactTool")
+        using projected = spyOn(ProviderSchema, "input")
         let reloadedAfterStep1 = false
         let reloadedAfterStep3 = false
         const unsubHotReload = Bus.subscribe(Message.Event.PartUpdated, async (event) => {
@@ -282,6 +285,13 @@ describe("live capability surface and monotonic-append reveal", () => {
           ))
           expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
           expect(outputs).toEqual(["executed:second_tool:live"])
+          const tools = await Promise.all(fetched.mock.results.map((result) => {
+            if (result.type !== "return") throw new Error("Expected a completed MCP lookup")
+            return result.value
+          }))
+          // Two searches and four live mounts, each with its own current catalog binding.
+          expect(tools.map((tool) => projected.mock.calls.filter(([, schema]) => schema === tool.inputSchema).length))
+            .toEqual([1, 1, 1, 1, 1, 1])
           expect(observedSurfaces).toEqual([
             ["capability_search"],
             ["capability_search", "hot_first_tool"],

@@ -67,7 +67,6 @@ import {
 import {
   createMcpAppToolLifecycle,
   mcpAppAuthorityForRuntimeTool,
-  type McpAppToolLifecycleController,
 } from "@/interactive-artifact/mcp-app-lifecycle"
 import { visibleMentionDirectiveRanges } from "@opencorvus-ai/transport-protocol"
 import {
@@ -658,8 +657,15 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   let capabilityRevealOwner: CapabilityRevealOwner | undefined
   let turnCapabilityProjection: TurnCapabilityProjectionV3 | undefined
 
-  const registerMcpAppLifecycle = (toolName: string, candidate: McpAppToolLifecycleController) =>
-    input.processor.registerMcpAppToolLifecycle(toolName, candidate)
+  const createAppLifecycle = (item: AITool) => {
+    const binding = MCP.appToolBinding(item)
+    if (binding) return createMcpAppToolLifecycle({
+      sessionID: input.session.id,
+      messageID: input.processor.message.id,
+      binding,
+      authority: mcpAppAuthorityForRuntimeTool(item),
+    })
+  }
 
   const dynamicSurfaceTools = new Map<string, SurfaceBridgedTool>()
 
@@ -873,7 +879,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {
     admitProviderToolName(providerToolNameOwners, name, { source: "registry", ref: name }, options)
     tools[name] = prepared
-    return prepared
   }
 
   const runtimeToolOwner = sessionRuntimeToolOwner(runtimeContract)
@@ -990,24 +995,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     return { authority, owner }
   }
 
-  const bindMcpTool = (key: string, item: AITool): AITool | undefined => {
+  const prepareMcpTool = (key: string, item: AITool) => {
     const execute = item.execute
-    if (!execute) return undefined
-    const mcpAppBinding = MCP.appToolBinding(item)
+    if (!execute) return
     const { authority: mcpAuthorityBinding, owner } = mcpProviderBinding(key, item)
     const assertExactMcpCurrent = MCP.exactToolAssertion(item)
-    admitProviderToolName(providerToolNameOwners, key, owner)
-    const mcpAppLifecycle = mcpAppBinding
-      ? registerMcpAppLifecycle(
-          key,
-          createMcpAppToolLifecycle({
-            sessionID: input.session.id,
-            messageID: input.processor.message.id,
-            binding: mcpAppBinding,
-            authority: mcpAppAuthorityForRuntimeTool(item),
-          }),
-        )
-      : undefined
+    let mcpAppLifecycle = createAppLifecycle(item)
     const mcpProviderKind = mcpToolProviderKind({
       serverID: mcpAuthorityBinding.serverID,
       isMcpApp: Boolean(mcpAppLifecycle),
@@ -1076,8 +1069,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       },
     } as AITool
     const prepared = prepareProviderTool({ name: key, source: "mcp", model: input.model, tool: mcpTool })
-    tools[key] = prepared
-    if (!mcpAppLifecycle) {
+    const mount = () => {
+      admitProviderToolName(providerToolNameOwners, key, owner)
+      if (mcpAppLifecycle) mcpAppLifecycle = input.processor.registerMcpAppToolLifecycle(key, mcpAppLifecycle)
+      tools[key] = prepared
+      if (mcpAppLifecycle) return
       const mcpInputSchema = scriptInputJsonSchema((item as { inputSchema?: unknown }).inputSchema)
       dynamicSurfaceTools.set(key, {
         name: key,
@@ -1140,7 +1136,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         },
       })
     }
-    return prepared
+    return { tool: prepared, mount }
   }
 
   const extraProviderOwner = (name: string): ProviderToolNameOwner => ({
@@ -1148,30 +1144,23 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     ref: `${runtimeContract?.identity.agentID ?? input.agentID}:${name}`,
   })
 
-  const bindExtraTool = (name: string, extraTool: AITool): AITool => {
-    const mcpAppBinding = MCP.appToolBinding(extraTool as object)
-    const mcpAppLifecycle = mcpAppBinding
-      ? registerMcpAppLifecycle(
-          name,
-          createMcpAppToolLifecycle({
-            sessionID: input.session.id,
-            messageID: input.processor.message.id,
-            binding: mcpAppBinding,
-            authority: mcpAppAuthorityForRuntimeTool(extraTool as object),
-          }),
-        )
-      : undefined
-    const wrapped = wrapExtraTool(name, extraTool, {
+  const prepareExtraTool = (name: string, extraTool: AITool) => {
+    const ctx: Parameters<typeof wrapExtraTool>[2] = {
       sessionID: input.session.id,
       messageID: input.processor.message.id,
       executionSurface: buildExecutionSurface,
       ensureToolPart: (toolCallID, toolName, toolInput) => input.processor.ensureToolPart(toolCallID, toolName, toolInput),
-      mcpAppLifecycle,
-    })
-    admitProviderToolName(providerToolNameOwners, name, extraProviderOwner(name), { declaredRuntimeShadow: true })
+      mcpAppLifecycle: createAppLifecycle(extraTool),
+    }
+    const wrapped = wrapExtraTool(name, extraTool, ctx)
     const prepared = prepareProviderTool({ name, source: "extra", model: input.model, tool: wrapped })
-    tools[name] = prepared
-    return prepared
+    const mount = () => {
+      admitProviderToolName(providerToolNameOwners, name, extraProviderOwner(name), { declaredRuntimeShadow: true })
+      if (ctx.mcpAppLifecycle) ctx.mcpAppLifecycle = input.processor.registerMcpAppToolLifecycle(name, ctx.mcpAppLifecycle)
+      tools[name] = prepared
+      extras[name] = extraTool
+    }
+    return { tool: prepared, mount }
   }
 
   // Phase A: Immutable permanent base tools in deterministic canonical order.
@@ -1276,9 +1265,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   for (const ref of permanentRefs.filter((ref) => ref.owner_ref !== "tool-registry" && !isSkillLoader(ref.local_ref))) {
     const owned = await runtimeToolOwner?.exact(ref.local_ref)
     if (!owned) continue
-    extras[ref.local_ref] = owned
-    const prepared = bindExtraTool(ref.local_ref, owned)
-    baseMeasurements.push(measureToolDefinition(normalizedProviderToolDefinition(ref.local_ref, prepared)))
+    const { tool, mount } = prepareExtraTool(ref.local_ref, owned)
+    mount()
+    baseMeasurements.push(measureToolDefinition(normalizedProviderToolDefinition(ref.local_ref, tool)))
   }
 
   const exactSkillNameFromCatalog = (catalog: LiveCapabilityCatalog, ref: CapabilityRef): string => {
@@ -1417,11 +1406,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     if (Object.hasOwn(tools, name)) {
       return bound.get(name) === encoded ? normalizedProviderToolDefinition(name, tools[name]!) : undefined
     }
-    const mount = (source: ProviderToolSource, tool: AITool, bind: () => AITool | undefined) => {
-      const prepared = source === "registry" ? tool : prepareProviderTool({ name, source, model: input.model, tool })
-      const definition = normalizedProviderToolDefinition(name, prepared)
+    const admit = ({ tool, mount }: { tool: AITool; mount: () => void }) => {
+      const definition = normalizedProviderToolDefinition(name, tool)
       const next = carriedToolUsage(requestedRef, definition, used)
-      if (!next || !bind()) return
+      if (!next) return
+      mount()
       used = next
       bound.set(name, encoded)
       return definition
@@ -1430,19 +1419,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       if (ref.kind === "tool" && ref.owner_ref === "tool-registry") {
         const item = baseRegistryToolsByID.get(ref.local_ref)
         if (!item) return
-        const { tool: prepared } = prepareRegistryTool(item)
-        return mount("registry", prepared, () => mountRegistryTool(item.id, prepared))
+        const { tool } = prepareRegistryTool(item)
+        return admit({ tool, mount: () => mountRegistryTool(item.id, tool) })
       }
       const extra = (await runtimeToolOwner?.exact(name)) ?? (await materializeExactProjectedExtension(name))
-      if (extra) {
-        return mount("extra", extra, () => {
-          const prepared = bindExtraTool(name, extra)
-          extras[name] = extra
-          return prepared
-        })
-      } else if (ref.kind === "mcp_tool") {
-        const raw = await materializeLiveMcp(ref, currentCatalog)
-        return mount("mcp", raw, () => bindMcpTool(ref.local_ref, raw))
+      if (extra) return admit(prepareExtraTool(name, extra))
+      if (ref.kind === "mcp_tool") {
+        const prepared = prepareMcpTool(name, await materializeLiveMcp(ref, currentCatalog))
+        if (prepared) return admit(prepared)
       }
     } catch (error) {
       log.warn("skipping unavailable revealed capability during live surface resolution", {
