@@ -10,6 +10,8 @@ import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { collectLoopState, currentUnacceptedInputBatch, partitionPendingDelivery } from "../src/runtime/agent-loop"
 import { Session } from "../src/session"
+import { SessionHarnessDriver } from "../src/session/harness-driver"
+import { SessionInboxRunner } from "../src/session/inbox-runner"
 import { SessionCompaction } from "../src/session/compaction"
 import { CompactionCoverage } from "../src/session/compaction-coverage"
 import { Message } from "../src/session/message"
@@ -312,6 +314,46 @@ test.each(["plain", "first batch", "before reply", "after tool", "later input"] 
       } finally {
         await SessionPromptState.release(sessionID, directory)
       }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
+test.each(["plain", "open", "answered", "unanswered", "steer"] as const)("a reopened inbox wake admits the new turn before replying (%s)", async mode => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await writeControlledProject(directory, target, provider.apiURL)
+    const { sessionID, source, answer } = await Instance.provide({ directory, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Shipping receipts" })
+      const history = await CompactionPolicyCase.history({ target, project: directory })
+      const anchor = await history.user(sessionID, "Review shipping costs.")
+      await history.assistant(sessionID, anchor.id, "Shipping costs verified.")
+      const source = await history.user(sessionID, "Reconcile the April shipment.")
+      const answer = mode === "open" || mode === "unanswered" ? undefined : await history.assistant(sessionID, source.id, "April reconciled.")
+      if (mode !== "plain" && mode !== "open") await checkpoint(history, sessionID, source.id, anchor.id)
+      return { sessionID, source: source.id, answer: answer?.id }
+    } })
+    await Instance.disposeAll()
+    Database.close()
+    await Instance.provide({ directory, fn: async () => {
+      const port = SessionHarnessDriver.open(sessionID)
+      const sent = await port.submit({
+        type: "steer", lane: mode === "steer" ? "next_step" : "next_turn",
+        text: "Include the May invoice.", wakeup: true, model: target,
+      })
+      await SessionInboxRunner.waitForDrainForTest(sessionID)
+      const history = await Session.messages({ sessionID })
+      const incoming = history.findLast(row => row.info.role === "user")!.info
+      expect(incoming).toMatchObject({ extra: { sessionInboxItemID: sent.detail?.itemID } })
+      expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true])
+      const final = history.at(-1)!.info
+      expect(final).toMatchObject({
+        parentID: incoming.id, acceptedInputMessageIDs: answer ? [incoming.id] : [source, incoming.id], finish: "stop",
+      })
+      expect((await completedReplyToUserMessage(sessionID, source, false))?.info.id).toBe(answer ?? final.id)
     } })
   } finally {
     await provider.server.stop(true)

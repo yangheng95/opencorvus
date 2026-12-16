@@ -1713,10 +1713,10 @@ export namespace SessionLoop {
                 const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
                 activeRunRuntimeContractTurn = runRuntimeContractTurn
                 const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
-                // An early interrupt may leave a direct user message without
-                // an assistant. A new inbox start answers the new input with
-                // that history, just as a direct submission would.
-                const tail = msgs.at(-1)?.info
+                // A checkpoint can cover a settled reply or an unanswered direct input.
+                // Use the actual turn for inbox admission, respecting deferred arrivals.
+                const inboxTail = (msgs === durableMessages ? inputHistory : msgs).at(-1)
+                const tail = inboxTail?.info
                 const hasUser = tail?.role === "user" || msgs.some((message) => message.info.role === "user")
                 const turn = hasUser ? collectLoopState(msgs, deliver, messageID =>
                   Database.use(db => settledRecoveryReplyExistsInTransaction(db, { sessionID, messageID })),
@@ -1755,12 +1755,12 @@ export namespace SessionLoop {
                   lastUserID: lastUser.id,
                 })
                 if (
-                  lastAssistant &&
+                  inboxTail &&
                   input.retry_failed_reply !== true &&
                   !runRuntimeContractTurn &&
                   !compaction &&
-                  isSettledReplyToUserMessage(lastAssistant, lastUser.id) &&
-                  !Message.acceptedInputMessageIDs(lastAssistant.info).some((id) => attachedTargets.has(id)) &&
+                  isSettledReplyToUserMessage(inboxTail, lastUser.id) &&
+                  !Message.acceptedInputMessageIDs(inboxTail.info).some((id) => attachedTargets.has(id)) &&
                   hasPendingConversationInbox(session)
                 ) {
                   SessionStatus.markContinuingPromptGeneration(sessionID, abort)
