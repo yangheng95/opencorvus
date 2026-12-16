@@ -162,7 +162,7 @@ test.each(["completed", "error"] as const)("a settled tool retains the winning %
   }
 }, 90_000)
 
-test.each(["preview", "deadline"] as const)("a rejected %s write reports the actual command outcome to hooks and the next turn", async phase => {
+test.each(["preview", "deadline", "reasonless deadline"] as const)("a rejected %s write reports the actual command outcome to hooks and the next turn", async phase => {
   await using project = await memoryProject()
   const ref = { providerID: "progress-write", modelID: "local-fixture" }
   const events: string[] = []
@@ -190,6 +190,13 @@ test.each(["preview", "deadline"] as const)("a rejected %s write reports the act
     await writeControlledProject(project.path, ref, provider.apiURL, { permission_mode: "full_access" })
     await Instance.provide({ directory: project.path, fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Progress write attribution" })
+      const append = Session.appendToolProgress
+      // Preserve the actual SQLite rejection but drop its payload at the asynchronous boundary.
+      using reasonless = phase === "reasonless deadline"
+        ? spyOn(Session, "appendToolProgress").mockImplementation(fn(append.schema, (input) =>
+            append.force(input).catch(() => Promise.reject()),
+          ))
+        : undefined
       const condition = phase === "preview"
         ? "json_extract(NEW.metadata, '$.output_bytes') > 0"
         : "json_type(NEW.metadata, '$.execution_deadline') = 'object'"

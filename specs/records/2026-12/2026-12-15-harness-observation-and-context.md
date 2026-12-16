@@ -1114,3 +1114,12 @@
 - 修复后原竞争、进度预览与登记失败三项通过。补测已有失败终态，验证已写操作的执行次数和首个错误原文。处理器同一结算函数中 alreadyCommitted 的两个分支原样返回同一个 control，锁内布尔值无其他消费者。删去重复返回与布尔传递，保留原有自提交身份比较、附件、记录跟踪和控制信号。
 
 - 成功和失败两个持久终态均保留单份记录，命令效果恰好一次，模型分别获得原输出及首个错误。三文件类型、文档、架构索引和差异检查通过。packages/opencorvus 的 bun run test 定向 session/session-loop-tool-deadline 5 项、session/processor-producer-boundary 4 项、session/permission-message-recovery 4 项、tool-failure-progress 2 项、tool-execution-deadline 3 项，共 18 项 68 断言，含跨进程与存活原持有者、串并行、流中断重试、时钟回拨、归档与分叉。结论限于登记事务已见终态，不赋予已开始操作跨进程撤销能力。9a8ab43c2 本地推送遇连接中断，重拉并合并后证实远端 52157204d 已含第 92、93 轮。
+
+## 第九十五轮 Recall 与工具进度的首项失败及重入（2026-12-16）
+
+- 接续 efed90754。查全仓 ToolLiveMetadataSink、liveOutputPreview、progress.close、metadataSink.flush、firstError、PromiseRejectedResult 和 combineFailures。复读 03-control、任务控制面、04-extensions、会话命令与工具期限、真实进度钩子和进程回收检查。注册表工具的会话、任务与使命进入同一个进度写入器，直接会话命令也用它记录输出，子进程准入独立落库。记录异常原因直接用 undefined 表示空值，Promise（异步操作）以 undefined 拒绝时与成功混同，执行前期限未落库也可能继续。首个 write 在赋值 draining 之前调用，若同步触发另一条进度则可能同时进入第二个写入器，破坏单次只保留最新待写项的约定。
+- 并发归属按请求局部，写入器随本次调用释放，重启只读取数据库进度及终态。不同项目、会话和调用均无共享队列。串行正常写、并行进度、重入、关闭排空、持久失败、命令终态与重启后的首项准入分开核对。以真实数据库触发拒绝并在测试边界丢弃原因值，仍用实际流式会话、钩子、工具结果和命令文件区分准入与进度诊断。额外验证重入时第一项和最后一项的执行顺序、重复读取同一失败。以现有异步原语保证先登记后排空并将失败标志与原因分离，移除启动与完成时的二次调度。无持久化或授权策略变化。
+
+- eSySbQ 记录重入的第 2 项早于第 1 项结束、flush 与 close 都错误返回 fulfilled、真实 SQLite 拒绝后命令仍给出 PostToolUse 与 completed。修后以上三项转绿。类型检查还发现旧重开用例推断 providerKind、ref 可为空，原先独立判断两个可选键无法保证配对。将测试输入中的连接身份放入同一对象，在整个回归中统一收窄，重跑原来四来源、两终态元数据组合。
+
+- 最终 22 项 162 断言通过。bun run test 指定 tool-failure-progress 的十二项，session/session-loop-tool-deadline 的真实执行、两个终态与三种进度拒绝共六项，server/session-shell-idempotency 的重放、初始子进程归属拒绝、完成写入和历史终态四项。五文件类型、文档、架构索引和范围差异通过，生产净减 10 行。首次写入在登记执行者后的微任务开始；重入仍按第 1 项结束、第 3 项开始和结束、刷新后第 4 项执行的次序。下一轮单查独立命令的诊断预览是否错误决定执行结果。

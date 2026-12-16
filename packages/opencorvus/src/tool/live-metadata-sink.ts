@@ -13,52 +13,42 @@ export function liveOutputPreview(text: string, omitted = false, bytes = Buffer.
 }
 
 export class ToolLiveMetadataSink<T> {
-  private latest: T | undefined
-  private draining: Promise<void> | undefined
-  private firstError: unknown
+  private latest?: { value: T }
+  private draining?: Promise<void>
+  private failure?: { reason: unknown }
   private closed = false
 
   constructor(private readonly write: (value: T) => Promise<void>) {}
 
   update(value: T): void {
-    if (this.closed) return
-    this.latest = value
-    this.startDrain()
+    if (this.closed || this.failure) return
+    if (this.draining) {
+      this.latest = { value }
+      return
+    }
+    // Install the owner before the first write can synchronously publish another update.
+    this.draining = Promise.resolve().then(() => this.drain(value))
   }
 
-  private startDrain(): void {
-    if (this.draining || this.latest === undefined || this.firstError !== undefined) return
-    this.draining = this.drain()
-      .catch((error) => {
-        this.firstError ??= error
+  private async drain(value: T): Promise<void> {
+    try {
+      for (;;) {
+        await this.write(value)
+        if (!this.latest) return
+        value = this.latest.value
         this.latest = undefined
-      })
-      .finally(() => {
-        this.draining = undefined
-        if (!this.closed && this.latest !== undefined && this.firstError === undefined) {
-          this.startDrain()
-        }
-      })
-  }
-
-  private async drain(): Promise<void> {
-    for (;;) {
-      const value = this.latest
-      if (value === undefined) return
+      }
+    } catch (reason) {
+      this.failure = { reason }
       this.latest = undefined
-      await this.write(value)
+    } finally {
+      this.draining = undefined
     }
   }
 
   async flush(): Promise<void> {
-    for (;;) {
-      if (this.firstError !== undefined) break
-      this.startDrain()
-      const active = this.draining
-      if (active) await active
-      if (!this.draining && this.latest === undefined) break
-    }
-    if (this.firstError !== undefined) throw this.firstError
+    while (this.draining) await this.draining
+    if (this.failure) throw this.failure.reason
   }
 
   async close(): Promise<void> {

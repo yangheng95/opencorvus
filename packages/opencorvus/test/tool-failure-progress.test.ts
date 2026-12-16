@@ -4,6 +4,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import { SessionEventLog } from "@/session/event-log"
 import { ToolPartOutcomeTable, ToolPartProgressTable } from "@/session/session.sql"
 import { renderToolFailureCause, type ToolFailureCause } from "@/session/tool-failure-cause"
@@ -38,16 +39,17 @@ async function openRequest(root: string) {
 for (const source of [
   { name: "command", tool: "bash" },
   { name: "script", tool: "run_script" },
-  { name: "default MCP", tool: defaultMcpToolProviderName("default/mcp/research/tool/read_text"), providerKind: "default-mcp-tool", ref: "default/mcp/research/tool/read_text" },
-  { name: "package MCP", tool: packageMcpToolProviderName("mcp/research/tool/read_text"), providerKind: "package-mcp-tool", ref: "mcp/research/tool/read_text" },
+  { name: "default MCP", tool: defaultMcpToolProviderName("default/mcp/research/tool/read_text"), mcp: { providerKind: "default-mcp-tool", ref: "default/mcp/research/tool/read_text" } },
+  { name: "package MCP", tool: packageMcpToolProviderName("mcp/research/tool/read_text"), mcp: { providerKind: "package-mcp-tool", ref: "mcp/research/tool/read_text" } },
 ] as const) {
+  const mcp = "mcp" in source ? source.mcp : undefined
   test.each([undefined, { phase: "stopped", exit: 143 }])(
     `failed ${source.name} reads preserve committed progress and explicit terminal metadata %j across reopen`,
     async (terminalMetadata) => {
       await using project = await memoryProject()
       const receipt = await Instance.provide({ directory: project.path, fn: async () => {
         const { session, assistant, start } = await openRequest(project.path)
-        const input = "providerKind" in source
+        const input = mcp
           ? { document: "notes.txt" }
           : source.tool === "run_script" ? { code: "console.log(value)" } : { command: "original-command" }
         const running = await Session.updatePart({
@@ -56,8 +58,8 @@ for (const source of [
           state: { status: "running", input, time: { start } },
         })
         if (running.type !== "tool") throw new Error("Canonical running Tool Part required")
-        const metadata = "providerKind" in source
-          ? projectedMcpToolMetadata({ providerKind: source.providerKind, toolRef: source.ref, providerName: source.tool })!
+        const metadata = mcp
+          ? projectedMcpToolMetadata({ providerKind: mcp.providerKind, toolRef: mcp.ref, providerName: source.tool })!
           : { output: "已观察中文🙂\n", output_bytes: Buffer.byteLength("已观察中文🙂\n"), phase: "running" }
         await Session.appendToolProgress({
           sessionID: session.id, messageID: assistant.id, partID: running.id, metadata: { phase: "started" },
@@ -66,8 +68,8 @@ for (const source of [
           sessionID: session.id, messageID: assistant.id, partID: running.id, title: "Collecting", metadata,
         })
         expect(progress.part.state).toMatchObject({ status: "running", metadata })
-        if ("ref" in source) {
-          expect(conversationToolIdentity(source.tool, input, metadata)).toEqual({ kind: "mcp", ref: source.ref })
+        if (mcp) {
+          expect(conversationToolIdentity(source.tool, input, metadata)).toEqual({ kind: "mcp", ref: mcp.ref })
         }
         const failure: ToolFailureCause = { kind: "MessageAbortedError", name: "MessageAbortedError", message: "Operator stopped this command", originSite: "tool-progress-contract", classification: "llm-activity" }
         const stopped = await Session.updatePart({ ...running, state: {
@@ -77,8 +79,8 @@ for (const source of [
         if (stopped.type !== "tool") throw new Error("Canonical stopped Tool Part required")
         const expectedMetadata = { ...metadata, ...terminalMetadata }
         expect(stopped.state).toMatchObject({ status: "error", failure, metadata: expectedMetadata })
-        if ("ref" in source) {
-          expect(conversationToolIdentity(source.tool, input, expectedMetadata)).toEqual({ kind: "mcp", ref: source.ref })
+        if (mcp) {
+          expect(conversationToolIdentity(source.tool, input, expectedMetadata)).toEqual({ kind: "mcp", ref: mcp.ref })
         }
         const facts = Database.use(db => ({
           progress: db.select().from(ToolPartProgressTable).where(eq(ToolPartProgressTable.request_part_id, running.id))
@@ -126,7 +128,7 @@ for (const source of [
           toolName: source.tool,
           output: {
             type: "error-text",
-            value: "providerKind" in source
+            value: mcp
               ? original
               : original + "\n\nRecorded output before cancellation (partial):\n已观察中文🙂\n",
           },
@@ -135,6 +137,35 @@ for (const source of [
     }, 30_000,
   )
 }
+
+test("reentrant progress completes the leading write before the latest pending value", async () => {
+  const events: string[] = []
+  const sink = new ToolLiveMetadataSink<number>(async (value) => {
+    events.push(`start ${value}`)
+    if (value === 1) {
+      sink.update(2)
+      sink.update(3)
+    }
+    await Promise.resolve()
+    events.push(`end ${value}`)
+  })
+  sink.update(1)
+  await sink.flush()
+  sink.update(4)
+  await sink.close()
+  expect(events).toEqual(["start 1", "end 1", "start 3", "end 3", "start 4", "end 4"])
+})
+
+test("a rejected write without a reason remains rejected through flush and close", async () => {
+  const sink = new ToolLiveMetadataSink<string>(() => Promise.reject())
+  sink.update("deadline")
+  const flush = await Promise.allSettled([sink.flush()])
+  const close = await Promise.allSettled([sink.close()])
+  expect([...flush, ...close]).toEqual([
+    { status: "rejected", reason: undefined },
+    { status: "rejected", reason: undefined },
+  ])
+})
 
 test("titleless progress advances once per stored value across a writer clock change", async () => {
   await using project = await memoryProject()
