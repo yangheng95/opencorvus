@@ -844,7 +844,19 @@ export namespace SubagentRuntime {
       ? sql`AND (NOT (${inArray(SessionTable.id, [...inputs.keys()])}) OR ${inArray(sql`m.id`, [...inputs.values()])})`
       : sql``
     return Database.transaction((db) => {
-      const startedAt = sql<number>`coalesce(${delegatedInput.time_created}, ${SessionTable.time_created})`
+      // Steering can own the final step. Order the run by the last independent
+      // input in that reply's accepted batch, before applying the history limit.
+      const startedAt = sql<number>`coalesce(
+        CASE WHEN json_extract(${delegatedInput.data}, '$.deliveryLane') = 'next_step' THEN (
+          SELECT origin.time_created
+          FROM json_each(${delegatedReply.data}, '$.acceptedInputMessageIDs') AS accepted
+          CROSS JOIN message AS origin ON origin.id = accepted.value
+          WHERE origin.session_id = ${SessionTable.id} AND json_extract(origin.data, '$.role') = 'user'
+            AND json_type(origin.data, '$.copySources') IS NULL
+            AND json_extract(origin.data, '$.deliveryLane') IS NOT 'next_step'
+          ORDER BY accepted.key DESC LIMIT 1
+        ) END, ${delegatedInput.time_created}, ${SessionTable.time_created}
+      )`
       const rows = db
         .select({
           id: SessionTable.id,

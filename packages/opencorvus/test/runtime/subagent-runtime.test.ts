@@ -43,11 +43,15 @@ describe("SubagentRuntime unified seam", () => {
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
         })
         const sessionID = child.session.id
+        SubagentRuntime.registerManagedRun({ parentSessionID, handle: child, agent: "coding", model })
         const deadline = AbortSignal.timeout(60_000)
         while (!provider.promptRequests()[0]) {
           deadline.throwIfAborted()
           await Bun.sleep(20)
         }
+        const sibling = await Session.create({
+          kind: "assistant", parentID: parentSessionID, title: "Later delegation", metadata: child.session.metadata,
+        })
         const steer = await SessionHarnessDriver.open(sessionID).submit({
           type: "steer", text: "Include the entry count.", model, agent: "coding", wakeup: true,
         })
@@ -69,14 +73,33 @@ describe("SubagentRuntime unified seam", () => {
         expect(SessionStatus.get(sessionID)).toMatchObject({
           type: "terminal", reason: "completed", final_message_id: outcome.finalMessageID,
         })
-        return { sessionID, parentSessionID, finalMessageID: outcome.finalMessageID }
+        return {
+          sessionID, parentSessionID, finalMessageID: outcome.finalMessageID,
+          siblingID: sibling.id, original: history[0]!.info.time.created, correction: history[2]!.info.time.created,
+          handle: child.time.created, listed: SubagentRuntime.getManagedRun(parentSessionID, sessionID)?.startedAt,
+        }
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
         const restored = await SubagentRuntime.waitManagedRuns({
           parentSessionID: expected.parentSessionID, sessionIDs: [expected.sessionID], waitMs: 0,
         })
-        expect(restored.snapshots).toMatchObject([{ ...expected, status: "completed", handoff: "provider reply 2" }])
+        const { siblingID, original, correction, handle, listed, ...identity } = expected
+        expect(restored.snapshots).toMatchObject([{ ...identity, status: "completed", handoff: "provider reply 2" }])
+        expect(correction).toBeGreaterThan(original)
+        expect([handle, listed, restored.snapshots[0]?.startedAt]).toEqual([original, original, original])
+        const order = () => SubagentRuntime.listManagedRuns(identity.parentSessionID).map(run => run.sessionID)
+        expect(order()).toEqual([siblingID, identity.sessionID])
+        const resumed = await SubagentRuntime.resume({
+          sessionID: identity.sessionID, parentSessionID: identity.parentSessionID, agent: "coding",
+          model, promptText: "Review the follow-up.", dispatchStopHook: false,
+          fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
+        })
+        const reply = await resumed.completion
+        expect(SubagentRuntime.getManagedRun(identity.parentSessionID, identity.sessionID)).toMatchObject({
+          startedAt: resumed.time.created, finalMessageID: reply.finalMessageID, handoff: "provider reply 3",
+        })
+        expect(order()).toEqual([identity.sessionID, siblingID])
       } })
     } finally {
       controls.autoRelease = true
