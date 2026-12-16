@@ -1,8 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
-import { EngineTaskTable } from "@/engine/engine.sql"
-import { TestHooks as Ingress, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
+import { projectTaskRootIngress } from "@/engine/task-root-fact-store"
+import { taskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import { TestHooks as Ingress, readTaskRootIngressEvidence, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import * as Projection from "@/engine/task-package-projection"
 import { Orchestrator, currentOrchestratorControlMessage } from "@/orchestrator/agent"
 import { Instance } from "@/project/instance"
@@ -128,11 +129,6 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
         for (let pass = 0; pass < 3; pass++) await waitForIngressDeliveryHooksForTest()
         await Database.awaitEffectIdle(30_000)
         const task = await EngineService.getTask(taskID)
-        const perAgentModel = await Session.prepareConfigOverlayMergeInProject({
-          sessionID: task.sessionID!,
-          projectID: Instance.project.id,
-          patch: { agent: { orchestrator: { model: "input-runtime/fixture", temperature: 0.3 } } },
-        })
         const entered = Promise.withResolvers<void>(),
           release = Promise.withResolvers<void>()
         const original = Projection.resolvePinnedTaskSchedulerTurnProjection
@@ -177,10 +173,21 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           const active = SessionRuntimeContractStore.get(activeSessionID)!
           prior = active
           expect(() => SessionRuntimeContractStore.set(activeSessionID, active)).toThrow(SessionRuntimeContractBusyError)
+          // The installed Turn still owns its model even if the persisted selection becomes unavailable.
+          await Session.mergeConfigOverlay({ sessionID: task.sessionID!, patch: { model: "input-runtime/withdrawn" } })
           await expect(repeatIngress()).rejects.toBeInstanceOf(SessionRuntimeContractBusyError)
+          if (active.identity.identityKind !== "projected-scheduler") throw new Error("Expected scheduler ownership")
+          expect(projectTaskRootIngress(accepted.ingress_id!, Date.now(), readTaskRootIngressEvidence)).toMatchObject({
+            state: "leased", activationID: active.identity.taskIngressActivationID,
+          })
           expect(SessionRuntimeContractStore.get(activeSessionID)).toBe(active)
           expect(SessionRuntimeContractStore.hasPendingWake(activeSessionID)).toBe(true)
           expect(active.resources.mcp.catalogSnapshot()).toMatchObject({ owner_id: active.resources.mcp.id })
+          const perAgentModel = await Session.prepareConfigOverlayMergeInProject({
+            sessionID: task.sessionID!,
+            projectID: Instance.project.id,
+            patch: { agent: { orchestrator: { model: "input-runtime/fixture", temperature: 0.3 } } },
+          })
           const switching = EngineService.handleTaskMessage(taskID, {
             text: "Use the revised delivery date.",
             source: "api",
@@ -226,6 +233,9 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
                 text: parts.flatMap((part) => part.type === "text" ? [part.text] : []).join("") }]
             : [],
         )
+        expect(Database.transaction((db) =>
+          taskRootIngressDispositionInTransaction(db, { taskID, ingressID: accepted!.ingress_id! }),
+        )).toMatchObject({ disposition: "resolved" })
         const stored = await Session.get(task.sessionID!)
         expect({
           requests: modelRequests,

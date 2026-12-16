@@ -428,15 +428,16 @@ export namespace Orchestrator {
         log.error("orchestrator: no session_id on task", { taskID })
         return
       }
-      await assertTaskRootSessionLineage(task)
-
       // Own one durable participant before any scheduler preparation that can
       // fail. This Session is the real lifecycle/audit identity even when no
       // LLM message is ever materialized.
       const agentSession = await taskOrchestratorSession(task)
       agentSessionID = agentSession.id
       agentSessionInfo = agentSession
-      await SessionRuntimeContractStore.prepareForUse(agentSession.id)
+      // A competing activation cannot own a preparation failure on this live Turn.
+      if (await SessionRuntimeContractStore.prepareForUse(agentSession.id)) {
+        throw new SessionRuntimeContractBusyError(agentSession.id, `Orchestrator already owns Session ${agentSession.id}`)
+      }
       const commitParticipantDelivery = event?.rootMessage
         ? await prepareTaskRootMessageDelivery({
             task,
