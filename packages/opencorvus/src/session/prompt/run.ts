@@ -21,7 +21,6 @@ import { setSessionTitleFromFirstUserMessage } from "../first-message-title"
 import { Database } from "@/storage/db"
 
 export type PromptRuntimeHooks = UserMessagePersistenceHooks & {
-  signal?: AbortSignal
   runtimeClaim?: PreparedUserMessageRuntimeClaim
   /** The committed input may have advanced to preserve the session's message order. */
   onInputPersisted?: (createdAt: number) => void
@@ -160,6 +159,7 @@ export async function runSessionPrompt(
   input: PromptInput,
   runtime: PromptRuntime,
 ) {
+  runtime.signal?.throwIfAborted()
   const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
   using runtimeClaim = claimPreparedUserMessageRuntime(prepared)
   const materialized = await materializeUserMessage(input, { prepared })

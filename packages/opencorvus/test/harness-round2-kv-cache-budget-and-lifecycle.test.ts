@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { tool, type ModelMessage } from "ai"
 import z from "zod"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -348,6 +348,85 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
       },
     })
   }, 30_000)
+
+  test("withdrawn submissions return their caller's reason and the live turn receives the next accepted input", async () => {
+    await using project = await memoryDirectory()
+    const model = { providerID: "local-admission", modelID: "session-prompt-owner-model" }
+    const controls = { autoRelease: false }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Input admission" })
+        const port = SessionHarnessDriver.open(session.id)
+        const turn = { type: "user_turn", agent: "coding", model, text: "Read the draft." } as const
+        const reason = new Error("Withdraw the draft")
+        const options = { signal: AbortSignal.abort(reason) }
+        for (const flags of [{ wait: true }, { wait: false }, { noReply: true }]) {
+          await expect(port.submit({ ...turn, ...flags }, options)).rejects.toBe(reason)
+        }
+
+        const messageID = Identifier.ascending("message")
+        const owner = port.submit({ ...turn, messageID, text: "Review the signed report.", wait: true })
+        try {
+          const request = await waitFor(() => provider.promptRequests()[0], 30_000)
+          await expect(port.submit({ ...turn, wait: false }, options)).rejects.toBe(reason)
+          await expect(port.submit({ type: "steer", text: "Change scope." }, options)).rejects.toBe(reason)
+          const accepted = await port.submit({ ...turn, text: "Check the date.", wait: false })
+          expect(accepted.detail).toMatchObject({ position: 0, lane: "next_turn" })
+          const body = request.body as { messages: { role: string; content: string }[] }
+          expect(body.messages.filter(m => m.role === "user").map(m => m.content)).toEqual(["Review the signed report."])
+        } finally {
+          controls.autoRelease = true
+          for (const request of provider.requests) request.release()
+        }
+        const receipt = await owner
+        expect(receipt.detail?.reply).toMatchObject({ info: { parentID: messageID, finish: "stop" } })
+        const next = await waitFor(() => provider.promptRequests()[1], 30_000)
+        await next.responded
+        const body = next.body as { messages: { role: string; content: string }[] }
+        expect(body.messages.findLast(m => m.role === "user")?.content).toContain("Check the date.")
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
+
+  test("cancellation at the user message transaction leaves a clean retry after restart", async () => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-retry", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const session = await Instance.provide({ directory, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Submit review" })
+        const controller = new AbortController()
+        const reason = new Error("Withdraw while preparing")
+        const persist = Session.persistMessageWithCommit
+        using write = spyOn(Session, "persistMessageWithCommit").mockImplementationOnce((...args) => {
+          controller.abort(reason)
+          return persist(...args)
+        })
+        await expect(SessionHarnessDriver.open(session.id).submit({
+          type: "user_turn", model, text: "Unfinished draft", noReply: true,
+        }, { signal: controller.signal })).rejects.toBe(reason)
+        return session
+      } })
+      await Instance.disposeAll()
+      await Instance.provide({ directory, fn: async () => {
+        const messageID = Identifier.ascending("message")
+        const receipt = await SessionHarnessDriver.open(session.id).submit({
+          type: "user_turn", model, messageID, text: "Review the final draft.", wait: true,
+        })
+        const history = await Session.messages({ sessionID: session.id })
+        expect(history.map(message => message.info.id)).toEqual([messageID, receipt.detail?.messageID])
+        expect(history.at(-1)?.info).toMatchObject({ parentID: messageID, finish: "stop" })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test.each(["caller", "shutdown", "attached caller", "empty caller", "blank shutdown"] as const)("SessionHarnessDriver wait:false settles the active request on %s cancellation", async source => {
     await using project = await memoryDirectory()

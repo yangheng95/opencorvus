@@ -93,6 +93,7 @@ export namespace SessionHarnessDriver {
       sessionID,
       async submit(rawOp: HarnessOp, options?: { signal?: AbortSignal }): Promise<HarnessSubmissionReceipt> {
         const op = HarnessOpSchema.parse(rawOp)
+        options?.signal?.throwIfAborted()
         // Keep interrupt admission and physical cancellation in the same synchronous pass.
         const session = currentSession()
         const submissionID = op.submissionID ?? randomUUID()

@@ -110,6 +110,7 @@ export async function resolvePromptParts(
 }
 
 export type UserMessagePersistenceHooks = {
+  signal?: AbortSignal
   controls?: (message: Message.User) => SessionControl.CreateInput[]
   prepared?: PreparedUserMessage
   executionAuthorityResolution?: {
@@ -742,12 +743,15 @@ function consumeMaterializedUserMessageForPersistence(
   if (persistence.deliveryLane) info.deliveryLane = persistence.deliveryLane
   if (persistence.skipPendingDelivery !== true) markPendingDeliveryIfTurnInFlight(info)
   const { parts } = materialized
-  const { beforeVisibilityEffects, preflightBundle } = persistence
+  const { beforeVisibilityEffects, preflightBundle, signal } = persistence
   return [
     { info, parts, controls: persistence.controls?.(info) },
     () => persistence.commitBundle?.(info, parts),
     beforeVisibilityEffects && (() => beforeVisibilityEffects(info, parts)),
-    preflightBundle && (() => preflightBundle(info, parts)),
+    (signal || preflightBundle) && (() => {
+      signal?.throwIfAborted()
+      preflightBundle?.(info, parts)
+    }),
   ]
 }
 

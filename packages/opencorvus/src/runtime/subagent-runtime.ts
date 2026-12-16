@@ -420,8 +420,6 @@ export namespace SubagentRuntime {
       input.onSessionStarted?.(session)
       signal.throwIfAborted()
       const runPrompt = async () => {
-        // Loading the worktree can outlive this run and even its successor.
-        signal.throwIfAborted()
         using _bridge = bridgeAbortSignal({ signal, session, resolveOrigin: cancelOrigin })
         return await SessionPrompt.prompt({
           sessionID: session.id,
@@ -433,7 +431,6 @@ export namespace SubagentRuntime {
           parts: [{ type: "text", text: input.promptText }],
         }, {
           signal,
-          preflightBundle: () => signal.throwIfAborted(),
           onInputPersisted(created) {
             time.created = created
             inputMessageID = messageID
