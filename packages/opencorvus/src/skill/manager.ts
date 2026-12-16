@@ -329,7 +329,6 @@ export namespace SkillManager {
         const { catalog, paths } = inventoryInput.use()
         const configuredPaths = paths.map(resolveSource)
         const root = managedRoot()
-        const cache = Discovery.dir()
 
         const entries = await SkillReadDiagnostics.phase("inventory.projection", () =>
           Promise.all(
@@ -340,10 +339,9 @@ export namespace SkillManager {
                     Discovery.publishedSnapshotSource(dir),
                   )
                 : undefined
-              const manifest =
-                !skill.builtin && dir
-                  ? await SkillReadDiagnostics.aggregate("inventory.manifest", () => readManifest(dir, root, cache))
-                  : undefined
+              const manifest = dir && !remoteSource
+                ? await SkillReadDiagnostics.aggregate("inventory.manifest", () => readManifest(dir, root))
+                : undefined
               const trust = trustFor(skill, remoteSource ?? manifest?.source)
               const risk = dir ? await riskFor(dir, trust) : Skill.builtinRisk(skill.name)
               return {
@@ -925,10 +923,11 @@ function installationSource(
   remoteSource?: string,
 ): Pick<SkillManager.Installed, "source_type" | "source"> {
   if (!dir) return { source_type: "builtin" }
-  const source = remoteSource ?? manifest?.source
+  if (remoteSource) return { source_type: "config_url", source: remoteSource }
+  const source = manifest?.source
   if (manifest?.kind === "market") return { source_type: "managed_market", source: manifest.market_id ?? source }
   if (manifest?.kind === "git") return { source_type: "managed_git", source }
-  if (remoteSource || (manifest?.kind === "url" && source)) return { source_type: "config_url", source }
+  if (manifest?.kind === "url" && source) return { source_type: "config_url", source }
   if (Filesystem.contains(SkillManager.managedRoot(), dir)) return { source_type: "managed_git", source }
   const configured = configuredPaths.find((item) => Filesystem.contains(item, dir))
   if (configured) return { source_type: "config_path", source: configured }
@@ -1085,7 +1084,7 @@ function recommendedPolicy(trust: z.infer<typeof SkillManager.Trust>, risk: z.in
   return "deny" as const
 }
 
-async function readManifest(dir: string, ...roots: string[]) {
+async function readManifest(dir: string, root: string) {
   let current = dir
   while (true) {
     const file = path.join(current, MANIFEST)
@@ -1098,8 +1097,7 @@ async function readManifest(dir: string, ...roots: string[]) {
     }>(file).catch(() => undefined)
     if (manifest) return manifest
     const parent = path.dirname(current)
-    if (parent === current) return undefined
-    if (roots.some((root) => current === root)) return undefined
+    if (parent === current || current === root) return undefined
     current = parent
   }
 }

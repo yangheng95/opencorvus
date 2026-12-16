@@ -13,6 +13,7 @@ import { Filesystem } from "@/util/filesystem"
 import { Instance } from "@/project/instance"
 import { runFixtureGit } from "./fixture/fixture"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { snapshotSkillConfig } from "./fixture/skill-config"
 
 type RemoteSkillFixture = {
   server: Server
@@ -31,9 +32,11 @@ afterAll(async () => {
 async function remoteSkillFixture(input: {
   name: string
   supportingContent: string
+  supportingPath?: string
   truncateFirstSupportingResponse?: boolean
 }): Promise<RemoteSkillFixture> {
   const requests = new Map<string, number>()
+  const supportingPath = input.supportingPath ?? "references/guide.md"
   const skill = [
     "---",
     `name: ${input.name}`,
@@ -42,10 +45,10 @@ async function remoteSkillFixture(input: {
     "",
     `# ${input.name}`,
     "",
-    "Read references/guide.md before acting.",
+    `Read ${supportingPath} before acting.`,
   ].join("\n")
   const index = JSON.stringify({
-    skills: [{ name: input.name, description: `${input.name} fixture`, files: ["SKILL.md", "references/guide.md"] }],
+    skills: [{ name: input.name, description: `${input.name} fixture`, files: ["SKILL.md", supportingPath] }],
   })
   const server = createServer((request, response) => {
     const pathname = new URL(request.url ?? "/", "http://fixture.invalid").pathname.replace(/^\/skills\.pub/, "")
@@ -61,7 +64,7 @@ async function remoteSkillFixture(input: {
       response.end(skill)
       return
     }
-    if (pathname === `/${encodeURIComponent(input.name)}/references/guide.md`) {
+    if (pathname === `/${encodeURIComponent(input.name)}/${supportingPath}`) {
       if (input.truncateFirstSupportingResponse && count === 1) {
         response.writeHead(200, {
           "content-type": "text/markdown",
@@ -96,15 +99,28 @@ async function remoteSkillFixture(input: {
   return fixture
 }
 
-async function restoreGlobalOnDispose() {
-  const before = await Config.getGlobal()
-  return defer(async () => {
-    await Config.writeGlobal(before)
-    await SkillManager.refreshDiscoveryState()
-  })
-}
-
 describe.serial("Remote Skill cache publication", () => {
+  test.each(["git", "market"])("uses published identity when a snapshot includes a %s installation record", async kind => {
+    await using project = await memoryProject()
+    const name = `republished-${kind}`
+    const supportingPath = ".opencorvus-skill-source.json"
+    const supportingContent = JSON.stringify(kind === "git"
+      ? { kind, source: "https://example.org/archive.git" }
+      : { kind, market_id: "org/archive/old" })
+    const { source } = await remoteSkillFixture({ name, supportingPath, supportingContent })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await using restore = defer(await snapshotSkillConfig())
+      await SkillManager.install({ kind: "url", value: source })
+      const item = (await SkillManager.installed()).find(entry => entry.name === name)
+      if (!item?.dir) throw new Error(`Expected a published Skill directory for ${name}`)
+      const published = await Discovery.requirePublishedSnapshot(item.dir, { source, skill: name })
+      expect(await readFile(path.join(item.dir, supportingPath), "utf8")).toBe(supportingContent)
+      expect(item).toMatchObject({
+        name, source_type: "config_url", source: published.source, trust: "unknown", writable: false,
+      })
+    } })
+  }, 30_000)
+
   test("Git installation publishes the managed path, original repository and policy together", async () => {
     await using project = await memoryProject()
     const source = pathToFileURL(project.path).href
@@ -113,7 +129,7 @@ describe.serial("Remote Skill cache publication", () => {
     await runFixtureGit(project.path, ["add", "SKILL.md"])
     await runFixtureGit(project.path, ["commit", "-m", "Add Skill definition"])
     await Instance.provide({ directory: project.path, fn: async () => {
-      await using restore = await restoreGlobalOnDispose()
+      await using restore = defer(await snapshotSkillConfig())
       const result = await SkillManager.install({ kind: "git", value: source, policy: "deny" })
       if (result.kind !== "git") throw new Error("Expected a managed Git installation")
       await using remove = defer(async () => {
@@ -134,7 +150,7 @@ describe.serial("Remote Skill cache publication", () => {
     const right = await remoteSkillFixture({ name: "right-skill", supportingContent: "right" })
     const keep = right.source.slice(0, -1)
     await Instance.provide({ directory: project.path, fn: async () => {
-      await using restore = await restoreGlobalOnDispose()
+      await using restore = defer(await snapshotSkillConfig())
       await Config.updateGlobalPatch({ skills: { urls: [left.source.slice(0, -1), keep] } })
       const target = (await SkillManager.installed()).find(item => item.name === "left-skill")
       if (!target?.source) throw new Error("Expected the installed publication address")
@@ -162,7 +178,7 @@ describe.serial("Remote Skill cache publication", () => {
     const name = `remote-${crypto.randomUUID()}`
     const { source } = await remoteSkillFixture({ name, supportingContent: "published" })
     await Instance.provide({ directory: project.path, fn: async () => {
-      await using restore = await restoreGlobalOnDispose()
+      await using restore = defer(await snapshotSkillConfig())
       await SkillManager.install({ kind: "url", value: source })
       expect((await Config.getGlobal()).skills?.urls).toEqual([source])
       const inventory = await SkillManager.installed()
@@ -192,7 +208,7 @@ describe.serial("Remote Skill cache publication", () => {
       skillRequests: fixture.requestCount(`/${encodeURIComponent(name)}/SKILL.md`),
       supportingRequests: fixture.requestCount(`/${encodeURIComponent(name)}/references/guide.md`),
     }).toEqual({ skillRequests: 2, supportingRequests: 2 })
-    await using restore = await restoreGlobalOnDispose()
+    await using restore = defer(await snapshotSkillConfig())
     const installation = await SkillManager.install({ kind: "url", value: fixture.source, policy: "allow" })
     Config.global.reset()
     await Config.state.resetAll()

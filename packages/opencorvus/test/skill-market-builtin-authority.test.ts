@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -13,6 +13,7 @@ import { serverErrorResponse } from "@/server/error-handler"
 import { SkillMarketTool } from "@/tool/skill-market"
 import { Tool } from "@/tool/tool"
 import { resetMemoryDatabase } from "./fixture/memory"
+import { snapshotSkillConfig } from "./fixture/skill-config"
 
 const originalFetch = globalThis.fetch
 const temporaryProjectDirectories: string[] = []
@@ -97,7 +98,7 @@ describe.serial("Skill Market authority", () => {
     ["identity", { source: "owner/repository", skillId: "skill", name: "Skill", installs: 7 }],
     ["install count", { id: "owner/repository/skill", source: "owner/repository", skillId: "skill", name: "Skill" }],
   ] as const)("source-aware search reports an upstream %s contract error for a malformed record", async (_field, record) => {
-    globalThis.fetch = (async () => Response.json({ skills: [record] })) as typeof fetch
+    using malformed = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ skills: [record] }))
     await expect(SkillMarket.search({ query: "identity", limit: 5 })).rejects.toMatchObject({
       name: "SkillMarketUpstreamError",
       data: {
@@ -202,7 +203,7 @@ describe.serial("Skill Market authority", () => {
     const id = `opencorvus-tests/market-fixtures/tool-${action}-${crypto.randomUUID()}`
     const name = `market-tool-${action}-${crypto.randomUUID()}`
     marketFixture({ id, name })
-    const before = await Config.getGlobal()
+    const restore = await snapshotSkillConfig()
     let installedPath = ""
     try {
       const tool = await SkillMarketTool.init()
@@ -254,8 +255,7 @@ describe.serial("Skill Market authority", () => {
         }
         await SkillManager.remove({ source: id, kind: "market" })
       }
-      await Config.writeGlobal(before)
-      await SkillManager.refreshDiscoveryState()
+      await restore()
       await Instance.disposeAll()
     }
   })
@@ -264,7 +264,7 @@ describe.serial("Skill Market authority", () => {
     const id = `opencorvus-tests/market-fixtures/exact-${crypto.randomUUID()}`
     const name = `market-exact-${crypto.randomUUID()}`
     marketFixture({ id, name })
-    const before = await Config.getGlobal()
+    const restore = await snapshotSkillConfig()
     let installedPath = ""
     const projectDirectory = await mkdtemp(path.join(tmpdir(), "opencorvus-skill-market-test-"))
     temporaryProjectDirectories.push(projectDirectory)
@@ -375,8 +375,7 @@ describe.serial("Skill Market authority", () => {
       await SkillManager.remove({ source: id, kind: "market" })
       installedPath = ""
     } finally {
-      await Config.writeGlobal(before)
-      await SkillManager.refreshDiscoveryState()
+      await restore()
       if (installedPath) await rm(installedPath, { recursive: true, force: true })
       await Instance.disposeAll()
     }
@@ -385,6 +384,7 @@ describe.serial("Skill Market authority", () => {
   test("reports the first and newly downloaded digests when a candidate changes before install", async () => {
     const id = `opencorvus-tests/market-fixtures/changed-${crypto.randomUUID()}`
     const name = `market-changed-${crypto.randomUUID()}`
+    const restore = await snapshotSkillConfig()
     const before = await Config.getGlobal()
     const fixture = marketFixture({
       id,
@@ -422,8 +422,7 @@ describe.serial("Skill Market authority", () => {
         globalConfig: before,
       })
     } finally {
-      await Config.writeGlobal(before)
-      await SkillManager.refreshDiscoveryState()
+      await restore()
     }
   })
 
@@ -433,7 +432,7 @@ describe.serial("Skill Market authority", () => {
     const secondID = `collision-a/b/skill-${suffix}`
     const firstName = `collision-first-${suffix}`
     const secondName = `collision-second-${suffix}`
-    const before = await Config.getGlobal()
+    const restore = await snapshotSkillConfig()
     const installed: Array<{ id: string; path: string }> = []
     try {
       for (const [id, name] of [
@@ -486,8 +485,7 @@ describe.serial("Skill Market authority", () => {
         await SkillManager.remove({ source: item.id, kind: "market" }).catch(() => undefined)
         await rm(item.path, { recursive: true, force: true })
       }
-      await Config.writeGlobal(before)
-      await SkillManager.refreshDiscoveryState()
+      await restore()
     }
   })
 
@@ -552,9 +550,7 @@ describe.serial("Skill Market authority", () => {
       global: { status: 502, body: malformedBody },
     })
 
-    globalThis.fetch = (async () => {
-      throw new Error("offline fixture")
-    }) as typeof fetch
+    using offline = spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline fixture"))
     const [projectResponse, globalResponse] = await Promise.all([
       app.request("/skill/market/search?query=offline"),
       app.request("/global/skill/market/search?query=offline"),
