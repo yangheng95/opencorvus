@@ -5,6 +5,11 @@ import path from "node:path"
 import { ConfigPaths } from "@/config/paths"
 import { Scheduler } from "@/scheduler"
 import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
+import { EffectiveConfig } from "@/config/effective"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionPromptState } from "@/session/prompt/state"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { Session } from "@/session"
 import { Database, sql } from "@/storage/db"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -17,6 +22,8 @@ import {
   captureContinuousGoalUsage,
   createContinuousGoal,
   readContinuousGoal,
+  readGoalExecutionState,
+  goalContinuationIdentity,
   resolveGoalOwner,
   updateContinuousGoal,
 } from "@/continuous-goal/store"
@@ -28,9 +35,10 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function ownerFor(kind: ContinuousGoalOwner["kind"]) {
+async function ownerFor(kind: ContinuousGoalOwner["kind"], model?: string) {
+  const metadata = model ? { configOverlay: { model } } : undefined
   if (kind === "task") {
-    const session = await Session.create({ kind: "root" })
+    const session = await Session.create({ kind: "root", metadata })
     const id = Identifier.ascending("task")
     Database.immediateTransaction((db) => {
       db.insert(EngineTaskTable)
@@ -56,6 +64,7 @@ async function ownerFor(kind: ContinuousGoalOwner["kind"]) {
       defaultCwd: Instance.directory,
       productPillar: "work",
       heldExpertSquadIDs: ["base"],
+      initialConfigOverlay: metadata?.configOverlay,
     })
     Database.immediateTransaction(() =>
       ProtocolStore.appendEventInTransaction({
@@ -70,7 +79,7 @@ async function ownerFor(kind: ContinuousGoalOwner["kind"]) {
     )
     return resolveGoalOwner({ kind, id: session.id })
   }
-  const session = await Session.create({ kind: "assistant" })
+  const session = await Session.create({ kind: "assistant", metadata })
   return resolveGoalOwner({ kind, id: session.id })
 }
 
@@ -146,6 +155,74 @@ test("parallel Projects retain their own unavailable-model Goal blockers", async
 }, 30_000)
 
 for (const kind of ["chat", "task", "mission"] as const) {
+  test(`${kind} blocks a withdrawn session model before spending its first goal turn`, async () => {
+    await using project = await memoryProject()
+    const directory = project.path
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    const prior = { providerID: "prior-goal", modelID: "review" }
+    const replacement = { providerID: "active-goal", modelID: "revised" }
+    try {
+      await configurePermissionProject(directory, prior, provider.apiURL)
+      const owner = await Instance.provide({ directory, fn: async () => {
+        expect(await Provider.getModel(prior.providerID, prior.modelID)).toMatchObject({ id: prior.modelID })
+        return ownerFor(kind, prior.providerID + "/" + prior.modelID)
+      } })
+      await configurePermissionProject(directory, replacement, provider.apiURL)
+      await Instance.disposeAll()
+      Database.close()
+      await Instance.provide({ directory, fn: async () => {
+        const { sessionID } = owner
+        const config = await EffectiveConfig.effective({ sessionID })
+        await expect(Provider.getModel(prior.providerID, prior.modelID, { config })).rejects.toMatchObject({
+          name: "ProviderModelNotFoundError", data: prior,
+        })
+        const goal = createContinuousGoal(owner, { requestID: "start", objective: "Finish review", turnBudget: 1 }, "user")
+        try {
+          const outcome = await reconcileContinuousGoal(owner)
+          const blocked = readContinuousGoal(owner)!
+          expect({ outcome, goal: blocked }).toMatchObject({
+            outcome: "blocked",
+            goal: { id: goal.id, status: "blocked", reason: "model_unavailable", turnsAccepted: 0, tokensUsed: 0 },
+          })
+          if (kind === "task") {
+            await configurePermissionProject(directory, prior, provider.apiURL)
+            const { EngineService } = await import("@/task-api")
+            expect(await EngineService.getTaskOperatorModelContext(owner.id)).toEqual({
+              taskID: owner.id, sessionID, agent: "orchestrator", model: prior,
+            })
+          } else {
+            await Session.mergeConfigOverlay({
+              sessionID, patch: { model: replacement.providerID + "/" + replacement.modelID },
+            })
+          }
+          updateContinuousGoal(owner, {
+            goalID: goal.id, requestID: "resume", expectedRevision: blocked.revision, status: "active", reason: "Model replaced",
+          }, "user")
+          expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+          const state = readGoalExecutionState(owner)!
+          expect(state.goal).toMatchObject({ id: goal.id, status: "budget_limited", turnsAccepted: 1 })
+          const { messageID } = goalContinuationIdentity(state.previous!)
+          if (kind === "task") {
+            expect(Database.use(db => db.all(sql`
+              SELECT source, source_id FROM engine_task_root_ingress WHERE task_id=${owner.id}
+            `))).toEqual([{ source: "message", source_id: messageID }])
+            expect((await Session.messages({ sessionID }))[0]?.info).toMatchObject({
+              id: messageID, author: "goal-controller", model: prior,
+            })
+            return
+          }
+          const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: messageID })
+          expect(reply.info).toMatchObject({ parentID: messageID, finish: "stop", ...replacement })
+          expect(provider.promptRequests().map(r => r.body)).toMatchObject([{ model: replacement.modelID, stream: true }])
+        } finally {
+          if (kind !== "task") await SessionPromptState.release(sessionID, directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 240_000)
+
   test(`${kind} records a missing model as a durable blocker and preserves usage across explicit retries`, async () => {
     await using project = await memoryProject()
     await Instance.provide({

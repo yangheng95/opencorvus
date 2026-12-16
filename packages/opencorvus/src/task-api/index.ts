@@ -32,6 +32,7 @@ import { ExpertSquadInstallLock } from "@/expert-squad/install-lock"
 import { ExpertSquadPackageManager } from "@/expert-squad/manager"
 import { resolveAgentModelRef, resolveConfiguredModelRef } from "@/agent/model"
 import { parseModelReference } from "@/provider/model-ref"
+import { Provider } from "@/provider/provider"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
@@ -1224,11 +1225,7 @@ async function buildTaskSessionMessageBundle(
     )
   }
   const ctx = await messageContext(task.session_id, task.id, explicitModel)
-  if (!ctx) {
-    throw new Error(
-      `Task ${task.id} session ${task.session_id} has no agent/model context — cannot append operator message`,
-    )
-  }
+  if (kind === "goal-controller") await Provider.getModel(ctx.model.providerID, ctx.model.modelID, { config: ctx.config })
   const info = {
     id: identity?.messageID ?? Identifier.ascending("message"),
     role: "user",
@@ -1306,14 +1303,7 @@ async function buildTaskSessionMessageBundle(
   }
 }
 
-/**
- * Resolve the {agent, model} a task-root operator message should carry. The
- * agent is the session's stable conversation
- * role (history-derived agent is conversation context, allowed); the MODEL is
- * resolved fresh from the single resolver keyed by the CURRENT taskID + agent
- * — never reused from history. Strict — a missing model config is a hard
- * project-setup error that must surface, not be papered over.
- */
+/** Resolve the current task root's orchestrator and its model before admission. */
 async function messageContext(sessionID: string, taskID: string, explicitModel?: NonNullable<Message.User["model"]>) {
   const task = requireTaskInCurrentProject(taskID)
   if (task.session_id !== sessionID) {
@@ -1326,14 +1316,7 @@ async function messageContext(sessionID: string, taskID: string, explicitModel?:
   const config = await EffectiveConfig.effective({ taskID, sessionID })
   const agent = await HostAgentRegistry.get("orchestrator", { config })
   const model = await resolveAgentModelRef(agent.name, { taskID, explicitModel })
-  if (!model) throw new Error("Task operator message requires an orchestrator model")
-  return {
-    agent: agent.name,
-    model: {
-      providerID: model.providerID,
-      modelID: model.modelID,
-    },
-  }
+  return { agent: agent.name, model, config }
 }
 
 async function prepareProject(project?: string) {
@@ -4256,13 +4239,7 @@ export namespace EngineService {
         `Task ${task.id} has no root session — cannot resolve operator model context; recreate the task or repair task.session_id`,
       )
     }
-    const rootSession = await assertTaskRootSessionLineageInCurrentProject(task)
-    const ctx = await messageContext(rootSession.id, task.id)
-    if (!ctx) {
-      throw new Error(
-        `Task ${task.id} session ${task.session_id} has no agent/model context — cannot resolve operator model context`,
-      )
-    }
+    const ctx = await messageContext(task.session_id, task.id)
     return {
       taskID: task.id,
       sessionID: task.session_id,

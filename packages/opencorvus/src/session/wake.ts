@@ -252,6 +252,7 @@ export namespace SessionWake {
         config,
         identity,
         modelScope: { sessionID },
+        requireAvailableModel: reason.source === "continuous_goal",
       })
       const prior = input.carryVariantFrom
       if (

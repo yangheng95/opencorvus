@@ -197,6 +197,7 @@ export async function preflightUserMessageModel(input: {
   config: Config.Info
   identity: SessionMessageIdentity
   modelScope?: { sessionID: string }
+  requireAvailableModel?: boolean
 }): Promise<UserMessageModelPreflight> {
   const { prompt, config, identity } = input
   if (
@@ -228,8 +229,9 @@ export async function preflightUserMessageModel(input: {
       })
   const agent = identity.runtime
   const full =
-    !prompt.variant && agent.variant
+    input.requireAvailableModel || (!prompt.variant && agent.variant)
       ? await Provider.getModel(model.providerID, model.modelID, { config }).catch((error) => {
+          if (input.requireAvailableModel) throw error
           log.warn("optional agent variant lookup failed", {
             sessionID: prompt.sessionID,
             agent: identity.agentID,

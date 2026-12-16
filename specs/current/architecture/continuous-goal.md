@@ -259,7 +259,11 @@ Message, count a turn, choose a model or retry through another execution path.
 After configuring the model, the operator explicitly resumes the same goal;
 original usage and accepted input identities remain intact.
 An unavailable configured model uses the same blocker writer with reason
-`model_unavailable`. Project-initialization failures are observed before the
+`model_unavailable`. Before committing a new automatic input and spending its
+turn, Chat, Mission and Task check the selected model in the effective provider
+catalog. A session override can outlive its model even when the project default
+still works. Previously accepted inputs keep their original recovery path.
+Project-initialization failures are observed before the
 delivery callback can run, so the read-only plan retains its exact owner and
 Goal revision for that attempt. The initialized execution path still replans
 under its real authority. If initialization reports the typed model failure,
