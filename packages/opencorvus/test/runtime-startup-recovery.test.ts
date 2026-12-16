@@ -15,6 +15,7 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import * as IsolatedCheckWorkspace from "@/project/isolated-check-workspace"
 import { ImplicitProject } from "@/project/implicit-project"
 import * as SchedulerMessage from "@/protocol/scheduler-message"
+import * as GlobalTools from "@/tool/global-tools"
 import { recoverStartedTaskProjects } from "@/engine/host-recovery"
 import { TaskControlDriver } from "@/engine/task-control-driver"
 import { restartReplacementEnvironment } from "@/server/restart-handoff"
@@ -80,6 +81,15 @@ describe("runtime startup recovery", () => {
 
   test("serves health while the owned application recovery is still running", async () => {
     const order: string[] = []
+    const loadTools = GlobalTools.builtInGlobalTools
+    const tools = spyOn(GlobalTools, "builtInGlobalTools").mockImplementation(async () => {
+      const definitions = await loadTools()
+      expect(definitions.map((tool) => tool.id)).toEqual(
+        expect.arrayContaining(["read", "write", "delegate_agent", "schedule"]),
+      )
+      order.push("built-in-tools-ready")
+      return definitions
+    })
     let releaseRecovery!: () => void
     const recoveryHeld = new Promise<void>((resolve) => (releaseRecovery = resolve))
     let reportRecoveryStarted!: () => void
@@ -145,6 +155,7 @@ describe("runtime startup recovery", () => {
         status: 200,
         body: expect.objectContaining({ healthy: true }),
         order: [
+          "built-in-tools-ready",
           "project-promotions-recovered",
           "orphan-requests-recovered",
           "orphan-workspaces-recovered",
@@ -156,6 +167,7 @@ describe("runtime startup recovery", () => {
       releaseRecovery()
       await within(prepared.recovery, "application recovery completion")
       expect(order).toEqual([
+        "built-in-tools-ready",
         "project-promotions-recovered",
         "orphan-requests-recovered",
         "orphan-workspaces-recovered",
@@ -167,6 +179,7 @@ describe("runtime startup recovery", () => {
     } finally {
       releaseRecovery()
       await prepared.server.stop(true)
+      tools.mockRestore()
       listen.mockRestore()
       promotions.mockRestore()
       requests.mockRestore()

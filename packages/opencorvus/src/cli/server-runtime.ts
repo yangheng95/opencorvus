@@ -12,6 +12,8 @@ import { recoverProjectDeletionCleanup } from "@/project/deletion-cleanup"
 import { recoverSessionDeletionCleanup } from "@/session/deletion-cleanup"
 import { recoverProjectMaintenanceFences } from "@/project/deletion-registry"
 import { ImplicitProject } from "@/project/implicit-project"
+import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
+import { builtInGlobalTools } from "@/tool/global-tools"
 import { Log } from "@/util/log"
 import { Workspace } from "@/workspace/workspace"
 
@@ -53,6 +55,12 @@ export async function prepareServerRuntimeForListener(input: {
   disposeInstances(): Promise<void>
 }): Promise<{ occurrence: RuntimeProcessOccurrenceInfo }> {
   const occurrence = currentRuntimeProcessOccurrence()
+  // Resolve the shared definitions alongside their protocol imports. Loading
+  // them on the first turn can mix source revisions in a long-lived dev server
+  // and cache a rejected registry for every project. Tool.init stays project-local.
+  installDefaultControlPlaneToolLoaders()
+  await builtInGlobalTools()
+
   // Opening owns its own rollback. Runtime settlement needs the database
   // itself, so entering it on an open failure would retry and mask the cause.
   Database.Client()
