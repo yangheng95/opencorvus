@@ -36,7 +36,7 @@ import { isStepCount, type ModelMessage } from "ai"
 import { TodoStore } from "./todo-store"
 import { SessionControl } from "./control"
 import { createHash } from "node:crypto"
-import { assertToolOutputFiles } from "./tool-output-authority"
+import { assertToolOutputFiles, materializedToolOutputPath } from "./tool-output-authority"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { shellTermination, type ShellTermination } from "@opencorvus-ai/util/shell-result"
@@ -328,7 +328,7 @@ export namespace SessionCompaction {
   }
   type TranscriptSegment = string | TranscriptField
   type TranscriptFieldRenderer = (
-    full: string | undefined,
+    full: string,
     compactPayload: unknown,
     priority?: number,
   ) => TranscriptSegment
@@ -390,30 +390,18 @@ export namespace SessionCompaction {
           }
           lines.push("<metadata>", field(jsonForTranscript(metadata), compactJsonProjection(metadata), 3), "</metadata>\n")
         }
+        const pruned = prunedToolText === undefined
+          ? undefined
+          : jsonForTranscript({ kind: "tool_context_pruned", text: prunedToolText })
         if (part.state.status === "completed") {
-          const truncatedOutputPath =
-            part.state.metadata.truncated === true && typeof part.state.metadata.outputPath === "string"
-              ? part.state.metadata.outputPath
-              : undefined
-          const compactOutput =
-            prunedToolText !== undefined
-              ? { kind: "tool_context_pruned", text: prunedToolText }
-              : truncatedOutputPath
-                ? {
-                    ...largeTextProjection(part.state.output),
-                    kind: "truncated_tool_output",
-                    outputPath: truncatedOutputPath,
-                  }
-                : largeTextProjection(part.state.output)
+          // A page with more results may be the only copy of the returned text.
+          const outputPath = materializedToolOutputPath({ id: part.id, state: part.state })
+          const output = part.state.output
           lines.push(
             "<output>",
-            field(
-              prunedToolText !== undefined || part.state.metadata.truncated === true
-                ? undefined
-                : escapeTranscriptText(part.state.output),
-              compactOutput,
-              context.recent ? 1 : 2,
-            ),
+            pruned ?? (outputPath
+              ? jsonForTranscript({ ...largeTextProjection(output), kind: "truncated_tool_output", outputPath })
+              : field(escapeTranscriptText(output), largeTextProjection(output), context.recent ? 1 : 2)),
             "</output>\n",
           )
           if (part.state.attachments?.length) {
@@ -432,13 +420,7 @@ export namespace SessionCompaction {
         } else if (part.state.status === "error") {
           lines.push(
             "<error>",
-            field(
-              prunedToolText === undefined ? jsonForTranscript(part.state.failure) : undefined,
-              prunedToolText === undefined
-                ? compactJsonProjection(part.state.failure)
-                : { kind: "tool_context_pruned", text: prunedToolText },
-              0,
-            ),
+            pruned ?? field(jsonForTranscript(part.state.failure), compactJsonProjection(part.state.failure), 0),
             "</error>\n",
           )
         } else {
@@ -500,7 +482,6 @@ export namespace SessionCompaction {
     const fields: TranscriptField[] = []
     const field: TranscriptFieldRenderer = (full, compactPayload, priority = 2) => {
       const compact = jsonForTranscript(compactPayload)
-      if (full === undefined) return compact
       const small = Token.countScripts(JSON.stringify(compact))
       const large = Token.countScripts(JSON.stringify(full))
       const delta = { dense: large.dense - small.dense, latin: large.latin - small.latin }

@@ -195,7 +195,8 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
     const model = { providerID: "local-observations", modelID: "session-prompt-owner-model" }
     const source = path.join(project.path, "source.txt")
     const saved = path.join(project.path, "saved.txt")
-    await fs.writeFile(source, "first\nsecond\n")
+    const firstLine = "first " + "before ".repeat(50) + "invoice 418 due Friday" + " after".repeat(50)
+    await fs.writeFile(source, `${firstLine}\nsecond\n`)
     const names = ["saved.txt", ...Array.from({ length: 40 }, (_, i) => `note-${i}.txt`)]
     const patch = ["*** Begin Patch", ...names.map(name => `*** Add File: ${name}\n+draft`), "*** End Patch"].join("\n")
     const retained = 'echo "exited and will recreate"'
@@ -260,8 +261,8 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           expect(call).toMatchObject({ state: { status: "completed", metadata: { refused: true, exit: null } } })
         } else if (mode === "mixed read") {
           expect(call).toMatchObject({ state: {
-            status: "completed", input: request.arguments, metadata: { batchCount: 3, missingIndexes: [1] },
-            output: expect.stringContaining("1: first"),
+            status: "completed", input: request.arguments, metadata: { batchCount: 3, missingIndexes: [1], truncated: true },
+            output: expect.stringContaining(`1: ${firstLine}`),
           } })
           const next = history.flatMap(message => message.parts).find(part => part.type === "tool" && part.callID === "next")
           expect(next).toMatchObject({ state: {
@@ -301,6 +302,8 @@ test.each(["mixed read", "script write", "script failure", "repeated write", "re
           expect(prompt).toContain(`- [refused] ${command}`)
         } else if (mode === "mixed read") {
           expect(ledger.filesRead).toEqual([{ path: ".", reads: 1 }, { path: "source.txt", reads: 2 }])
+          const page = prompt.split("<output>")[1]?.split("</output>")[0]
+          expect(page).toContain(`1: ${firstLine}`)
           expect(prompt).toContain("Paths returned by read (pages or snapshots may be partial):\n- .\n- source.txt (read 2x)")
         } else if (mode === "repeated write") {
           const paths = [...names.slice(2).map(name => path.join(project.path, name)), saved]
