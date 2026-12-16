@@ -16,7 +16,6 @@ import { entries } from "@/util/object"
 import { ProviderInfoSchema, ProviderModelSchema, type ProviderInfo, type ProviderModel } from "./model-schema"
 
 import { ProviderTransform } from "./transform"
-import { applyProviderPolicy } from "./policy"
 import { CUSTOM_LOADERS, smallModelPriority, type CustomModelLoader } from "./vendor"
 import { installProvider, loadProviderModule } from "./install"
 import { InvalidModelReferenceError as ProviderInvalidModelReferenceError, parseModelReference } from "./model-ref"
@@ -965,7 +964,6 @@ export namespace Provider {
       const provider = runnableProvider(s, model.providerID)!
       const options = { ...provider.options }
       if (options["apiKey"] === undefined && provider.key) options["apiKey"] = provider.key
-      applyProviderPolicy(model.providerID, options)
 
       if (model.providerID === "google-vertex" && !model.api.npm.includes("@ai-sdk/openai-compatible")) {
         delete options.fetch
@@ -1027,14 +1025,7 @@ export namespace Provider {
           limit: await globalExecutionCapacity("provider"),
           signal: opts.signal ?? undefined,
         })
-        let capacityReleased = false
-        const requestSignal = opts.signal ? AbortSignal.any([opts.signal, capacity.signal]) : capacity.signal
-        const releaseCapacity = () => {
-          if (capacityReleased) return
-          capacityReleased = true
-          capacity.release()
-        }
-        opts.signal = requestSignal
+        opts.signal = opts.signal ? AbortSignal.any([opts.signal, capacity.signal]) : capacity.signal
 
         // Stable providers retain the 5min minimum for long model thinking.
         // alibaba-coding-plan-cn is documented to hang during peak hours, so
@@ -1072,6 +1063,7 @@ export namespace Provider {
           opts.signal = fetchActivity.signal
         }
 
+        let response: Response
         try {
           // Ordinary replay items carry optional upstream IDs. Native context
           // and reference items use IDs as part of their continuation contract.
@@ -1099,118 +1091,78 @@ export namespace Provider {
             }
           }
 
-          const response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))
-
-          // Response headers are physical upstream activity.
+          response = await fetchFn(input, providerFetchInit(opts, proxyUrl, customFetch ? requestContext : undefined))
           fetchActivity?.observe()
-
-          // Some SDKs (e.g. @ai-sdk/openai-compatible) do not surface HTTP
-          // errors from streaming responses — they silently consume the body
-          // and later throw a generic "No output generated" error.  Extract
-          // the upstream error here so callers get actionable messages.
-          //
-          // We throw an APICallError (not a plain Error) so:
-          //   1. Message.fromError takes the APICallError branch and produces a
-          //      Message.APIError with statusCode/isRetryable preserved
-          //      (instead of falling through to NamedError.Unknown which loses
-          //      the status and is treated as fatal).
-          //   2. SessionRetry.retryable / llm/api.ts retryable() classify
-          //      transient 408/429/5xx as retryable via the standard AI SDK
-          //      contract, so the session loop backs off and retries instead
-          //      of bubbling the failure up to the orchestrator stream-error
-          //      path. Without this, an alibaba 429 rate-limit blew up the
-          //      orchestrator into an "unknown session error" wake loop —
-          //      see _session-20260428-130617.out incident.
-          if (!response.ok) {
-            fetchActivity?.dispose()
-            const text = ProviderError.redactSensitiveProviderText(await response.text().catch(() => ""))
-            let detail = ""
-            try {
-              const json = JSON.parse(text)
-              detail = json?.error?.message ?? json?.message ?? text
-            } catch {
-              detail = text
-            }
-            const responseHeaders: Record<string, string> = {}
-            response.headers.forEach((value, key) => {
-              responseHeaders[key] = value
-            })
-            let requestBodyValues: unknown = undefined
-            if (typeof opts.body === "string") {
-              try {
-                requestBodyValues = JSON.parse(opts.body)
-              } catch {
-                requestBodyValues = opts.body
-              }
-            }
-            // fetch accepts string | URL | Request; URL has .href, Request has .url
-            const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input?.url ?? "")
-            throw new APICallError({
-              message: ProviderError.redactSensitiveProviderText(
-                `Provider ${model.providerID} returned HTTP ${response.status}: ${detail || response.statusText}`,
-              ),
-              url,
-              requestBodyValues,
-              statusCode: response.status,
-              responseHeaders: ProviderError.redactSensitiveProviderHeaders(responseHeaders),
-              responseBody: text,
-            })
-          }
-
-          const responseObserver = response.body ? takeProviderResponseObserver(response) : undefined
-          const observeChunk = responseObserver
-            ? (chunk: Uint8Array) => responseObserver.onChunk(chunk.byteLength)
-            : undefined
-          const settleResponse = (settlement: ReadableStreamActivitySettlement, error?: ReadableStreamErrorFacts) => {
-            try {
-              responseObserver?.onSettlement(settlement, error)
-            } finally {
-              releaseCapacity()
-            }
-          }
-
-          // For streaming responses, wrap the body so each chunk resets the timer.
-          if (fetchActivity && response.body) {
-            const wrapped = activityTrackedReadableStream({
-              source: response.body,
-              activity: fetchActivity,
-              onChunk: observeChunk,
-              onSettlement: settleResponse,
-            })
-            responseObserver?.onBind(requestContext)
-
-            // Return a new Response with the wrapped body, preserving headers/status
-            return new Response(wrapped, {
-              status: response.status,
-              statusText: response.statusText,
-              headers: response.headers,
-            })
-          }
-
           if (response.body) {
-            const wrapped = settlementTrackedReadableStream({
+            const observer = response.ok ? takeProviderResponseObserver(response) : undefined
+            const body = {
               source: response.body,
-              signal: opts.signal ?? undefined,
-              onChunk: observeChunk,
-              onSettlement: settleResponse,
-            })
-            responseObserver?.onBind(requestContext)
-            return new Response(wrapped, {
+              onChunk: observer ? (chunk: Uint8Array) => observer.onChunk(chunk.byteLength) : undefined,
+              onSettlement(settlement: ReadableStreamActivitySettlement, error?: ReadableStreamErrorFacts) {
+                try {
+                  observer?.onSettlement(settlement, error)
+                } finally {
+                  capacity.release()
+                }
+              },
+            }
+            const wrapped = fetchActivity
+              ? activityTrackedReadableStream({ ...body, activity: fetchActivity })
+              : settlementTrackedReadableStream({ ...body, signal: opts.signal ?? undefined })
+            observer?.onBind(requestContext)
+            response = new Response(wrapped, {
               status: response.status,
               statusText: response.statusText,
               headers: response.headers,
             })
+          } else {
+            fetchActivity?.dispose()
+            capacity.release()
           }
-
-          // Non-streaming response — clear the inactivity timer
-          fetchActivity?.dispose()
-          releaseCapacity()
-          return response
         } catch (error) {
           fetchActivity?.dispose()
-          releaseCapacity()
+          capacity.release()
           throw error
         }
+        if (response.ok) return response
+
+        // Some streaming clients mask HTTP errors as empty output. Preserve
+        // their status and retry headers, letting the reader own physical cleanup.
+        const text = ProviderError.redactSensitiveProviderText(await response.text().catch(() => {
+          opts.signal?.throwIfAborted()
+          return ""
+        }))
+        let detail = ""
+        try {
+          const json = JSON.parse(text)
+          detail = json?.error?.message ?? json?.message ?? text
+        } catch {
+          detail = text
+        }
+        const responseHeaders: Record<string, string> = {}
+        response.headers.forEach((value, key) => {
+          responseHeaders[key] = value
+        })
+        let requestBodyValues: unknown = undefined
+        if (typeof opts.body === "string") {
+          try {
+            requestBodyValues = JSON.parse(opts.body)
+          } catch {
+            requestBodyValues = opts.body
+          }
+        }
+        // fetch accepts string | URL | Request; URL has .href, Request has .url
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input?.url ?? "")
+        throw new APICallError({
+          message: ProviderError.redactSensitiveProviderText(
+            `Provider ${model.providerID} returned HTTP ${response.status}: ${detail || response.statusText}`,
+          ),
+          url,
+          requestBodyValues,
+          statusCode: response.status,
+          responseHeaders: ProviderError.redactSensitiveProviderHeaders(responseHeaders),
+          responseBody: text,
+        })
       }
 
       const bundledFn = BUNDLED_PROVIDERS[model.api.npm]

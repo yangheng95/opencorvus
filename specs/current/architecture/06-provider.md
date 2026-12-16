@@ -357,6 +357,8 @@ release。abort 可立即终止下游读取，但只有上游 reader 的 cancel 
 物理清理完成时继续持有并续租该槽。进程崩溃由有限 lease expiry 接管，同一 SQLite data root 上的并行 backend 因而共享同一
 上限。Provider 的业务重试、幂等、usage 和 Message 终态仍由原有 occurrence owner 管理；退避期间
 不持有物理槽，下一次真实 fetch 重新 admission。
+非成功 HTTP 状态的响应正文沿用同一物理读取器和空闲期限。读取中止或超时保留取消来源，
+清理完成后才归还槽位。完整错误正文仍按原状态、重试响应头和脱敏规则交给调用方。
 
 真实 Provider checker 的响应观测绑定实际 `Response` 对象，且只使用上述现有 body reader。
 `provider-response-observation.ts` 的瞬时 WeakMap 交接同一对象的诊断 owner；读取时仅记录实际

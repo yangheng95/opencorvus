@@ -13,7 +13,8 @@ import { Global } from "@/global"
 import { Config } from "@/config/config"
 import { BUNDLED_PROVIDERS } from "@/provider/bundled"
 import { Instance } from "@/project/instance"
-import { memoryProject } from "./fixture/memory"
+import { memoryDirectory, memoryProject } from "./fixture/memory"
+import { controlledProviderDefinition } from "./fixture/controlled-streaming-provider"
 import { ExecutionCapacityTestHooks } from "@/runtime/execution-capacity"
 
 describe.serial("Provider cache identity", () => {
@@ -375,6 +376,7 @@ describe.serial("Provider cache identity", () => {
       const customFetch = async (input: string) => {
         starts += 1
         const start = starts
+        const parked = input.endsWith("/aborted-body")
         active += 1
         maximumActive = Math.max(maximumActive, active)
         if (input.endsWith("/error")) {
@@ -390,16 +392,14 @@ describe.serial("Provider cache identity", () => {
                   active -= 1
                   controller.close()
                 }
-              } else {
-                if (start !== 3 && start !== 7) {
-                  active -= 1
-                  controller.close()
-                }
+              } else if (start !== 3 && !parked) {
+                active -= 1
+                controller.close()
               }
             },
             cancel() {
               cancellations += 1
-              if (start === 7) {
+              if (parked) {
                 return new Promise<void>((resolve) => {
                   completeAbortedCleanup = () => {
                     active -= 1
@@ -410,6 +410,7 @@ describe.serial("Provider cache identity", () => {
               active -= 1
             },
           }),
+          { status: input.endsWith("/503/aborted-body") ? 503 : 200 },
         )
       }
       BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = (options: Record<string, unknown>) => {
@@ -453,19 +454,22 @@ describe.serial("Provider cache identity", () => {
         expect(await transportError.catch((error: Error) => error.message)).toBe("capacity fixture transport error")
         expect(await (await afterError).text()).toBe("response-6")
 
-        const controller = new AbortController()
-        const aborted = await providerFetch("http://capacity.invalid/aborted-body", { signal: controller.signal })
-        const abortedRead = aborted.text()
-        const afterAbort = providerFetch("http://capacity.invalid/after-abort")
-        await Bun.sleep(50)
-        expect({ active, starts }).toEqual({ active: 1, starts: 7 })
-        controller.abort(new DOMException("capacity fixture caller abort", "AbortError"))
-        expect((await abortedRead.catch((error: Error) => error)).name).toBe("AbortError")
-        await Bun.sleep(50)
-        expect({ active, starts }).toEqual({ active: 1, starts: 7 })
-        completeAbortedCleanup()
-        expect(await (await afterAbort).text()).toBe("response-8")
-        expect({ cancellations, maximumActive, starts }).toEqual({ cancellations: 2, maximumActive: 1, starts: 8 })
+        for (const [status, expectedStart] of [[200, 7], [503, 9]] as const) {
+          const controller = new AbortController()
+          const reason = new DOMException("capacity fixture caller abort", "AbortError")
+          const body = providerFetch(`http://capacity.invalid/${status}/aborted-body`, { signal: controller.signal })
+            .then((response) => response.text())
+          const afterAbort = providerFetch("http://capacity.invalid/after-abort")
+          await Bun.sleep(50)
+          expect({ active, starts }).toEqual({ active: 1, starts: expectedStart })
+          controller.abort(reason)
+          await expect(body).rejects.toBe(reason)
+          await Bun.sleep(50)
+          expect({ active, starts }).toEqual({ active: 1, starts: expectedStart })
+          completeAbortedCleanup()
+          expect(await (await afterAbort).text()).toBe(`response-${expectedStart + 1}`)
+        }
+        expect({ cancellations, maximumActive, starts }).toEqual({ cancellations: 3, maximumActive: 1, starts: 10 })
       } finally {
         if (originalFactory) BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"] = originalFactory
         else delete BUNDLED_PROVIDERS["@ai-sdk/openai-compatible"]
@@ -473,6 +477,70 @@ describe.serial("Provider cache identity", () => {
       }
     } })
   })
+
+  test.each(["idle", "owner"] as const)("a streaming HTTP error body honors %s cancellation before the next request", async (mode) => {
+    await using project = await memoryDirectory()
+    const owner = new AbortController()
+    const reason = new DOMException("Stop reading the diagnostic response", "AbortError")
+    const requests: { model: string; stream: boolean }[] = []
+    const modelID = "local-error-body"
+    const providerID = "alibaba-coding-plan-cn"
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        const body = await request.json() as { model: string; stream: boolean }
+        requests.push({ model: body.model, stream: body.stream })
+        if (requests.length > 1) {
+          return Response.json({ error: { message: "Retry the report later" } }, { status: 429, headers: { "retry-after": "3" } })
+        }
+        let timer: ReturnType<typeof setTimeout>
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"error":{"message":"waiting' + " ".repeat(16_384)))
+            timer = setTimeout(() => controller.close(), 2_500)
+          },
+          cancel() { clearTimeout(timer) },
+        }), { status: 503, headers: { "content-type": "application/json" } })
+      },
+    })
+    try {
+      await Instance.provide({ directory: project.path, fn: async () => {
+        using _capacity = ExecutionCapacityTestHooks.install({ provider: 1 })
+        const definition = controlledProviderDefinition(modelID, server.url.href)
+        const config = Config.Info.parse({
+          enabled_providers: [providerID],
+          provider: { [providerID]: {
+            ...definition,
+            options: {
+              ...definition.options, timeout: 500,
+              fetch: async (_url: string, init: RequestInit) => {
+                const response = await fetch(server.url, init)
+                if (response.status === 503 && mode === "owner") setTimeout(() => owner.abort(reason), 25)
+                return response
+              },
+            },
+          } },
+        })
+        const model = await Provider.getModel(providerID, modelID, { config })
+        const language = await Provider.getLanguage(model, { config })
+        if (typeof language === "string" || language.specificationVersion !== "v4") throw new Error("Expected the installed v4 client")
+        const send = (abortSignal?: AbortSignal) => language.doStream({
+          prompt: [{ role: "user", content: [{ type: "text", text: "Read the report." }] }], abortSignal,
+        }).catch((error: unknown) => error)
+        const interrupted = await send(owner.signal)
+        if (mode === "owner") expect(interrupted).toBe(reason)
+        else expect(interrupted).toMatchObject({ name: "AbortError", message: `stream idle > 500ms (provider:${providerID})` })
+        const rejected = await send()
+        expect(rejected).toMatchObject({
+          name: "AI_APICallError", statusCode: 429, responseHeaders: { "retry-after": "3" },
+          message: `Provider ${providerID} returned HTTP 429: Retry the report later`,
+        })
+        expect(requests).toEqual([{ model: modelID, stream: true }, { model: modelID, stream: true }])
+      } })
+    } finally {
+      await server.stop(true)
+    }
+  }, 60_000)
 
   test("shares the final Provider stream capacity lease across two backend processes", async () => {
     const processRoot = process.env.OPENCORVUS_TEST_PROCESS_ROOT
