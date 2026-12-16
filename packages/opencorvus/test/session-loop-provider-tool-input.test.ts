@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { asSchema, streamText, InvalidToolInputError, tool, type ToolExecutionOptions } from "ai"
+import { asSchema, jsonSchema, streamText, InvalidToolInputError, tool, type ToolExecutionOptions } from "ai"
+import { createGoogleGenerativeAI } from "@ai-sdk/google"
+import type { JSONSchema7 } from "@ai-sdk/provider"
 import z from "zod"
 import Ajv from "ajv"
 import { createAzure } from "@ai-sdk/azure"
@@ -149,6 +151,65 @@ function acceptanceGap(
 }
 
 describe("SessionLoop provider Tool execution input", () => {
+  test("Gemini sends typed enums in either key order and executes the same literal values", async () => {
+    const literal = { type: "row", enum: [3, false], properties: { label: "kept" } }
+    const args = { first: 1, second: 2, enabled: false, row: { required: "title" }, selection: [2], cells: [2, "a", null] }
+    const parameters: JSONSchema7 = {
+      type: "object",
+      properties: {
+        first: { type: "integer", enum: [1, 2] },
+        second: { enum: [1, 2], type: "integer" },
+        enabled: { type: "boolean", enum: [true, false] },
+        row: {
+          type: ["object", "null"],
+          properties: { type: { type: "string" }, required: { type: "string" } },
+          required: ["required"],
+        },
+        selection: { type: "array", items: { enum: [1, 2] } },
+        cells: { type: "array", items: {} },
+      },
+      examples: [literal],
+      required: Object.keys(args),
+    }
+    const compiled = new Ajv({ strict: false }).compile(parameters)
+    const inputSchema = jsonSchema(parameters, {
+      validate: value => compiled(value)
+        ? { success: true, value }
+        : { success: false, error: new Error("Expected the original enum values") },
+    })
+    const calls: unknown[] = []
+    let submitted: JSONSchema7 | undefined
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        const body = await request.json()
+        submitted = body.tools[0].functionDeclarations[0].parametersJsonSchema
+        const part = { functionCall: { name: "choose", args } }
+        const chunk = { candidates: [{ content: { role: "model", parts: [part] }, index: 0, finishReason: "STOP" }] }
+        return new Response(`data: ${JSON.stringify(chunk)}\n\n`, { headers: { "content-type": "text/event-stream" } })
+      },
+    })
+    try {
+      const id = "gemini-2.5-flash"
+      const baseURL = `http://127.0.0.1:${server.port}/v1beta`
+      const google = createGoogleGenerativeAI({ baseURL, apiKey: "local-test-transport" })
+      const model = { ...openAIModel(), id, providerID: "google", api: { id, npm: "@ai-sdk/google", url: baseURL } }
+      const choose = SessionLoop.prepareProviderTool({
+        name: "choose", source: "extra", model,
+        tool: tool({ inputSchema, execute: async value => { calls.push(value); return "selected" } }),
+      })
+      const result = streamText({ model: google(id), tools: { choose }, prompt: "Choose the second row.", maxRetries: 0 })
+      for await (const part of result.fullStream) if (part.type === "error") throw part.error
+      expect(calls).toEqual([args])
+      expect(submitted).toMatchObject(parameters)
+      expect(submitted?.properties?.selection).toEqual({ type: "array", items: { type: "number", enum: [1, 2] } })
+      expect(parameters.properties?.selection).toEqual({ type: "array", items: { enum: [1, 2] } })
+      expect(new Ajv({ strict: false }).validate(submitted!, args)).toBe(true)
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test("aliases sharing one endpoint send and execute their own union shape in either order", async () => {
     const providerID = "alias-contract"
     const upstream = "shared-deployment"

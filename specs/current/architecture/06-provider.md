@@ -334,7 +334,9 @@ SDK 命名空间映射，辅助调用不得使用空选项遗漏 `store` 等服�
 
 条件 `StructuredOutput` 响应编码器在 `format.type === "json_schema"` 时为必选提交工具（普通探索步不锁定 `toolChoice` 以允许先收集证据；末步或缺失结构化输出的恢复步保持 Byte-0 `tools` 表不变并下发 `toolChoice: { type: "tool", toolName: "StructuredOutput" }`，同时 `ProviderTransform.optionsForToolRequest` 对存在思考模式冲突的 DashScope Kimi、DeepSeek 推理模型与 Zhipu/ZAI 自动关闭思考模式以避免 HTTP 400）。成功捕获规范值后，由现有最终 assistant 写入钩子保存 `structured` 字段；若 Provider 步以 `tool-calls` 结束且无规范错误，同一 assistant 最终分类为 `stop`。若模型在未产生有效 `structured` 的情况下提前结束回合，编排器按 `format.retryCount`（默认 `2`）将本步与真实可见的 `author: "orchestrator"`、`kind: "control"` 续步控制消息原子提交，沿前一助手的受理集合继续答复原始输入。普通缺交步骤只保留物理结束原因，等待最终助手交付。强制提交时库报告的工具选择违例仅在原因为 `stop` 且双方指定同一结构化工具时按缺交处理，继续接收本步用量；若重试耗尽（或 `retryCount: 0`）仍未提交符合 schema 的结构化载荷，最终 assistant 以规范 `StructuredOutputPayloadError`（`finish: "error"`）结束，绝不静默返回空 `structured`。真实 step-finish 仍保留 Provider 原原因。完整工具结果收敛、`acceptedInputMessageIDs` 与原 TypeScript/SQL 回复判定、Task 决策、权限恢复和错误优先级保持同一合同，不把普通工具步当最终回复或合成隐藏消息。
 
-严格工具声明和根联合约束去重共用实际schema位置遍历，使用json-schema-traverse与同一primitive的2019/2020标准子schema入口；const、enum、default、examples中的JSON数据与schema映射名称不作为schema解释。可选属性null语义先在未修改原根计算，严格声明只修改独立副本。无显式type的有限const/enum域补其确定JSON类型集合，保留原值和其他全部约束，不猜无约束类型。去重只忽略实际schema注释，字面数据中的description/title等业务键仍决定值身份；相同约束的不同schema说明继续沿原选择合同。此投影不承诺Provider接受任意JSON Schema子集。
+严格工具声明、Gemini 参数声明和根联合约束去重共用实际schema位置遍历，使用json-schema-traverse与同一primitive的2019/2020标准子schema入口；const、enum、default、examples中的JSON数据与schema映射名称不作为schema解释。可选属性null语义先在未修改原根计算，严格声明只修改独立副本。无显式type的有限const/enum域补其确定JSON类型集合，保留原值和其他全部约束，不猜无约束类型。去重只忽略实际schema注释，字面数据中的description/title等业务键仍决定值身份；相同约束的不同schema说明继续沿原选择合同。此投影不承诺Provider接受任意JSON Schema子集。
+
+Gemini 通过 `parametersJsonSchema` 交付原始枚举值。数字、布尔值和空值保持其 JSON 类型，键的排列顺序不影响约束。可空对象保留属性和必填键。数组元素已有的有限值约束沿用同一类型推断，未限定的元素可接收不同类型的值。
 Zod 开放 record 的 provider projection 必须保留可接受非空 JSON map 的语义。当前 SDK 7 保留
 `additionalProperties` 的真实值 schema；未知值采用空 schema `{}`，不再修补旧 SDK 的 `false` 投影。该策略只串行化
 单个 Provider step 内的 Tool calls，不得串行化不同 Session、Task、Agent、Project 或 scheduler

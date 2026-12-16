@@ -279,8 +279,7 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
     const g1 = ProviderTransform.schema(geminiModel, rawSchema)
     const g2 = ProviderTransform.schema(geminiModel, rawSchema)
     expect(g1).toBe(g2)
-    expect((g1.properties?.mode as JSONSchema7).type).toBe("string")
-    expect((g1.properties?.mode as JSONSchema7).enum).toEqual(["1", "2"])
+    expect(g1.properties?.mode).toEqual({ type: "integer", enum: [1, 2] })
 
     const s1 = ProviderTransform.schema(openaiModel, rawSchema)
     const s2 = ProviderTransform.schema(openaiModel, rawSchema)

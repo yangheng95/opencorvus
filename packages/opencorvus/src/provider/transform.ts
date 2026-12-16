@@ -1468,66 +1468,24 @@ export namespace ProviderTransform {
     }
 
     let current: JSONSchema.BaseSchema | JSONSchema7 = schema
-    // Convert integer enums to string enums for Google/Gemini
     if (isGemini) {
-      const sanitizeGemini = (obj: any): any => {
-        if (obj === null || typeof obj !== "object") {
-          return obj
-        }
-
-        if (Array.isArray(obj)) {
-          return obj.map(sanitizeGemini)
-        }
-
-        const result: any = {}
-        for (const [key, value] of Object.entries(obj)) {
-          if (key === "enum" && Array.isArray(value)) {
-            // Convert all enum values to strings
-            result[key] = value.map((v) => String(v))
-            // If we have integer type with enum, change type to string
-            if (result.type === "integer" || result.type === "number") {
-              result.type = "string"
-            }
-          } else if (typeof value === "object" && value !== null) {
-            result[key] = sanitizeGemini(value)
-          } else {
-            result[key] = value
+      // parametersJsonSchema carries JSON values. Traverse schema positions only:
+      // a literal or property map may itself contain enum, type or required.
+      current = structuredClone(schema)
+      visitSchemaObjects(current, node => {
+        declareLiteralType(node)
+        const types = Array.isArray(node.type) ? node.type : [node.type]
+        if (types.includes("array") && node.items === undefined) node.items = {}
+        if (types.includes("object")) {
+          const properties = node.properties
+          if (properties && typeof properties === "object" && Array.isArray(node.required)) {
+            node.required = node.required.filter(name => Object.hasOwn(properties, name))
           }
+        } else if (node.type !== undefined) {
+          delete node.properties
+          delete node.required
         }
-
-        // Filter required array to only include fields that exist in properties
-        if (result.type === "object" && result.properties && Array.isArray(result.required)) {
-          result.required = result.required.filter((field: any) => field in result.properties)
-        }
-
-        if (result.type === "array") {
-          if (result.items == null) {
-            result.items = {}
-          }
-          // Ensure items has at least a type if it's an empty object
-          // This handles nested arrays like { type: "array", items: { type: "array", items: {} } }
-          if (
-            typeof result.items === "object" &&
-            !Array.isArray(result.items) &&
-            !result.items.type &&
-            !result.items.$ref &&
-            !result.items.anyOf &&
-            !result.items.oneOf
-          ) {
-            result.items.type = "string"
-          }
-        }
-
-        // Remove properties/required from non-object types (Gemini rejects these)
-        if (result.type && result.type !== "object") {
-          delete result.properties
-          delete result.required
-        }
-
-        return result
-      }
-
-      current = sanitizeGemini(current)
+      })
     }
 
     // OpenAI Responses and Gemini require tool parameters to be a root object.
@@ -1551,6 +1509,15 @@ export namespace ProviderTransform {
     }
 
     return transformed
+  }
+
+  function declareLiteralType(node: Record<string, unknown>) {
+    if (node.type !== undefined) return
+    const values = Object.hasOwn(node, "const") ? [node.const] : Array.isArray(node.enum) ? node.enum : []
+    const types = unique(values.map(jsonLiteralType))
+    if (types.length && types.every(type => type !== undefined)) {
+      node.type = types.length === 1 ? types[0] : types
+    }
   }
 
   function normalizeOpenAIStrictToolSchema(schema: JSONSchema7): JSONSchema7 {
@@ -1596,13 +1563,7 @@ export namespace ProviderTransform {
           Object.assign(node, literal)
         }
       }
-      if (node.type === undefined) {
-        const values = Object.hasOwn(node, "const") ? [node.const] : Array.isArray(node.enum) ? node.enum : []
-        const types = unique(values.map(jsonLiteralType))
-        if (types.length > 0 && types.every((type) => type !== undefined)) {
-          node.type = types.length === 1 ? types[0] : types
-        }
-      }
+      declareLiteralType(node)
       const properties = node.properties
       if (!properties || typeof properties !== "object" || Array.isArray(properties)) return
       const strictProperties = Object.fromEntries(
