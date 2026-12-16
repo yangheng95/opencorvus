@@ -48,6 +48,19 @@ test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared
   expect(images!.resolve(4)).toEqual({ path: "gallery/second/图 标.svg", fragment: "#%E8%A5%BF" })
 })
 
+test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("declared roots qualify complete nested image paths in %s", async directory => {
+  const images = await projectScriptImages([
+    { sourceType: "script", source: "const root = './原件%20A/'" },
+    { sourceType: "module", source: "export const items = ['甲/分区/票.png', '乙/分区/票.png', '分区/图%23号.svg?v=1#北']" },
+  ], { directory, path: "review/index.html" })
+  const paths = images!.names.map((_, i) => images!.resolve(images!.names.length + i))
+  expect(paths).toEqual([
+    { path: "review/原件 A/乙/分区/票.png", fragment: "" },
+    { path: "review/原件 A/分区/图#号.svg", fragment: "#%E5%8C%97" },
+    { path: "review/原件 A/甲/分区/票.png", fragment: "" },
+  ])
+})
+
 test.each(["D:\\项目", "/work/project", "\\\\host\\share\\project"])("a directory template joins a separately declared image name in %s", async directory => {
   const images = await projectScriptImages([
     { sourceType: "script", source: "const files = [{ name: '图%20标.svg?v=3#东' }, { name: 'sheet.JPG' }]" },

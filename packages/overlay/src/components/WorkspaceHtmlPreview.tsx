@@ -4,7 +4,6 @@ import { openFileReference, selectedFileTarget, type FileContent, type FileEdito
 import { openImagePreview } from "../services/image-preview"
 import type { createDocumentReads } from "../services/shared-resource-read"
 import {
-  PROJECT_PAGE_LINK,
   PROJECT_RESOURCE_PORT,
   UNAVAILABLE_IMAGE,
   ProjectAssetError,
@@ -26,6 +25,7 @@ export function WorkspaceHtmlPreview(props: {
   refresh: number
   dependencies: ReturnType<typeof createDocumentReads<FileContent>>
   read: (target: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal) => Promise<FileContent | null>
+  download: (path: string, current: () => boolean) => Promise<void>
 }) {
   const [document, setDocument] = createSignal<string>()
   const [failure, setFailure] = createSignal<{ names: string[]; cause: unknown }>()
@@ -58,7 +58,9 @@ export function WorkspaceHtmlPreview(props: {
     const previous = displayed
     // Script bodies and the module graph are part of the literals. Equal
     // literals imply the same sorted file and directory indices.
-    if (previous && previous.literals.length === page.literals.length &&
+    if (previous && previous.links?.length === page.links?.length &&
+        !previous.links?.some((link, i) => link.path !== page.links![i]!.path || link.download !== page.links![i]!.download) &&
+        previous.literals.length === page.literals.length &&
         previous.literals.every((text, i) => text === page.literals[i])) {
       const changes = page.resources.flatMap(({ value }, i) => {
         const old = previous.resources[i]!.value
@@ -77,7 +79,7 @@ export function WorkspaceHtmlPreview(props: {
   const connect = (event: MessageEvent) => {
     if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
         event.data?.type !== PROJECT_RESOURCE_PORT || event.data.revision !== revision ||
-        !(displayed?.resources.length || displayed?.images) || channel || event.ports.length !== 1) return
+        !(displayed?.resources.length || displayed?.images || displayed?.links?.length) || channel || event.ports.length !== 1) return
     const port = event.ports[0]!
     channel = port
     port.onmessage = ({ data }) => {
@@ -86,6 +88,17 @@ export function WorkspaceHtmlPreview(props: {
         port.close()
         channel = undefined
         for (const index of requested.keys()) releaseImage(index)
+      } else if (Number.isSafeInteger(data?.link)) {
+        const link = displayed?.links?.[data.link]
+        const source = selectedFileTarget()
+        const { authority, target } = props
+        const current = () => channel === port && isApiAuthorityCurrent(authority) &&
+          owner?.directory === target.directory && owner.path === target.path
+        if (!link || !current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
+            !source || source.path !== target.path || source.directory !== target.directory) return
+        if (link.download) void props.download(link.path, current)
+        else void openFileReference(link.path, { directory: target.directory, authority }, undefined, { target: source })
+          .catch(cause => { if (current()) setFailure({ names: [link.path], cause }) })
       } else if (requested.has(data?.release)) {
         const entry = requested.get(data.release)
         releaseImage(data.release)
@@ -143,18 +156,6 @@ export function WorkspaceHtmlPreview(props: {
       return
     }
     const current = () => !signal.aborted && isApiAuthorityCurrent(authority)
-    let pages: string[] = []
-    const navigate = (event: MessageEvent) => {
-      if (!current() || !frame?.isConnected || frame.ownerDocument.activeElement !== frame ||
-          event.source !== frame.contentWindow || event.origin !== "null" ||
-          event.data?.type !== PROJECT_PAGE_LINK || !Number.isSafeInteger(event.data.index)) return
-      const path = pages[event.data.index]
-      const source = selectedFileTarget()
-      if (!path || !source || source.path !== target.path || source.directory !== target.directory) return
-      void openFileReference(path, { directory: target.directory, authority }, undefined, { target: source })
-        .catch(cause => { if (current()) setFailure({ names: [path], cause }) })
-    }
-    onCleanup(() => window.removeEventListener("message", navigate))
     const pass = dependencies.begin(signal, async (path, requestSignal) => {
       const file = await props.read({ directory: target.directory, path }, authority, requestSignal)
       if (!file) throw new Error(path)
@@ -162,8 +163,6 @@ export function WorkspaceHtmlPreview(props: {
     })
     void projectHtml({ html: draft, directory: target.directory, path: target.path, read: pass.read }).then(result => {
       if (!current()) return
-      pages = result.pages
-      if (pages.length) window.addEventListener("message", navigate)
       present(result.markup)
       reportMissing = () => {
         const missing = new Map(result.missing)

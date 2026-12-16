@@ -782,19 +782,22 @@ export function FileEditorPane(props: {
     setDownloading(false)
   }
 
-  const downloadCurrentFile = async () => {
+  const downloadCurrentFile = async (linked?: { path: string; current: () => boolean }) => {
     const file = content()
     const resource = target()
     if (!file || !resource || !downloadable() || isBusy() || fileEditorReserved() || downloading()) return
     const authority = captureApiAuthority()
-    const filename = fileTitle()
+    const filename = linked ? linked.path.split("/").at(-1)! : fileTitle()
     const controller = new AbortController()
     downloadController = controller
     setDownloading(true)
-    const current = () => downloadController === controller && ownsFileTarget(resource) && isApiAuthorityCurrent(authority)
+    const current = () => downloadController === controller && ownsFileTarget(resource) && isApiAuthorityCurrent(authority) &&
+      (!linked || linked.current())
     try {
       let blob: Blob
-      if (file.encoding === "base64") {
+      if (linked) {
+        blob = await readFileOriginal({ directory: resource.directory, path: linked.path }, authority, controller.signal)
+      } else if (file.encoding === "base64") {
         blob = new Blob([bytesToArrayBuffer(base64ToUint8(file.content))], { type: file.mimeType ?? "application/octet-stream" })
       } else if (file.type === "text" && writable()) {
         blob = new Blob([draft()], { type: `${file.mimeType ?? "text/plain"};charset=utf-8` })
@@ -1562,6 +1565,7 @@ export function FileEditorPane(props: {
                           refresh={previewRevision()}
                           dependencies={htmlDependencies}
                           read={readFileContent}
+                          download={(path, current) => downloadCurrentFile({ path, current })}
                         />
                       </Match>
                       <Match when={tableFormat()}>{(format) => (

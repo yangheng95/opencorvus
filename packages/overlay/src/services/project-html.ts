@@ -28,6 +28,7 @@ export type ProjectMarkup = {
   literals: string[]
   resources: { field: ResourceField; value: string }[]
   images?: ScriptImages
+  links?: { path: string; download: boolean }[]
   scriptStart?: { literal: number; offset: number }
 }
 
@@ -37,12 +38,11 @@ export class ProjectAssetError extends Error {
   }
 }
 
-export const PROJECT_PAGE_LINK = "opencorvus-project-page"
 export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 
 export function previewDocument(page: ProjectMarkup, revision: number) {
   const { literals, resources, images } = page
-  if (!resources.length && !images) return literals[0]!
+  if (!resources.length && !images && !page.links?.length) return literals[0]!
   // The frame creates the channel. A subsequent navigation of the frame
   // cannot inherit the receiving port or read another project's resources.
   const bridge = `<script>
@@ -84,20 +84,50 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       const { port1, port2 } = new MessageChannel()
+      // The parent owns each link's action and project path. A click in
+      // this document can select only an entry in that document's list.
+      document.addEventListener("click", event => {
+        const link = event.target.closest?.("a[data-project-page]")
+        if (!link || event.defaultPrevented || !event.isTrusted) return
+        const index = Number(link.dataset.projectPage)
+        if ((link.getAttribute("href") ?? link.getAttribute("xlink:href")) !== "#project-page-" + index) return
+        event.preventDefault()
+        port1.postMessage({ link: index })
+      })
       const files = ${JSON.stringify(images?.names ?? []).replaceAll("<", "\\u003c")}
       const directories = ${JSON.stringify(images?.directories ?? []).replaceAll("<", "\\u003c")}
       const templates = ${JSON.stringify(images?.templates ?? []).replaceAll("<", "\\u003c")}
-      const indices = new Map(files.map((name, i) => [name, i]))
-      const rows = new Map(directories.map((name, i) => [name, i + 1]))
+      // A data record may hold a literal path while the page encodes its
+      // segments for img.src. Preserve separators, queries and fragments.
+      function imageKey(name) {
+        const path = name.split(/[?#]/, 1)[0]
+        try {
+          return path.split("/").map(part =>
+            encodeURIComponent(decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, "%25")))
+          ).join("/") + name.slice(path.length)
+        } catch {
+          return name
+        }
+      }
+      const indices = new Map(files.map((name, i) => [imageKey(name), i]))
+      const rows = new Map(directories.map((name, i) => [imageKey(name), i + 1]))
       function imageIndex(src) {
         if (!src) return
         let name = src.trim()
         while (name.startsWith("./")) name = name.slice(2)
-        if (indices.has(name)) return indices.get(name)
-        const end = name.split(/[?#]/, 1)[0].lastIndexOf("/") + 1
-        const row = rows.get(name.slice(0, end))
-        const file = indices.get(name.slice(end))
-        if (row && file !== undefined) return row * files.length + file
+        if (/^[a-z][a-z0-9+.-]*:/i.test(name)) return
+        const key = imageKey(name)
+        if (indices.has(key)) return indices.get(key)
+        if (rows.size) {
+          // Prefer the most specific declared root with a matching suffix.
+          const path = key.split(/[?#]/, 1)[0]
+          for (let i = path.lastIndexOf("/"); i > 0; i = path.lastIndexOf("/", i - 1)) {
+            const row = rows.get(key.slice(0, i + 1))
+            if (!row) continue
+            const file = indices.get(key.slice(i + 1))
+            if (file !== undefined) return row * files.length + file
+          }
+        }
         for (const [index, [prefix, suffix]] of templates.entries()) {
           if (!name.startsWith(prefix) || !name.endsWith(suffix)) continue
           const token = name.slice(prefix.length, -suffix.length)
@@ -179,12 +209,12 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
             return decode.call(this)
           })
         }
-        // A sandbox cannot open a new tab. Offer the same loaded original
-        // to the workbench without accepting addresses supplied by the frame.
+        // Keep the running page for both ordinary and new-tab links to
+        // an already displayed original. Never forward a frame-supplied URL.
         document.addEventListener("click", event => {
           const link = event.target.closest?.("a[href]")
           if (!link || !event.isTrusted || event.defaultPrevented || link.hasAttribute("download") ||
-              link.getAttribute("target")?.toLowerCase() !== "_blank") return
+              !["", "_self", "_blank"].includes((link.getAttribute("target") || "").toLowerCase())) return
           const index = imageIndex(link.getAttribute("href"))
           if (!images.get(index)?.value?.startsWith("data:image/")) return
           event.preventDefault()
@@ -258,7 +288,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
   </script>`
   // Install before synchronous page scripts, without moving the doctype,
   // header metadata or any resource whose encoded length can change.
-  const start = images && page.scriptStart
+  const start = images || page.links?.length ? page.scriptStart : undefined
   const markup = literals.map((text, index) => {
     if (start?.literal === index) text = text.slice(0, start.offset) + bridge + text.slice(start.offset)
     const slot = resources[index]
@@ -266,19 +296,6 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
     return text + (slot.field === "sheet" ? slot.value : escapeAttribute(slot.value))
   }).join("")
   return start ? markup : markup + bridge
-}
-
-// An opaque sandbox cannot delegate a click through the parent DOM. Send only
-// an index into this preview's static links, never a path or a host command.
-function pageNavigation() {
-  return `<script>
-    document.addEventListener("click", function(event) {
-      const link = event.target.closest?.("a[data-project-page]")
-      if (!link || event.defaultPrevented || !event.isTrusted) return
-      event.preventDefault()
-      parent.postMessage({type: "${PROJECT_PAGE_LINK}", index: Number(link.dataset.projectPage)}, ${JSON.stringify(location.origin)})
-    })
-  </script>`
 }
 
 // Patch just the authored URL spans. Parsing and serializing the entire document
@@ -327,7 +344,7 @@ export async function projectHtml(input: {
 }) {
   const { html, directory, read } = input
   const sources: ProjectScript[] = []
-  const pages: string[] = []
+  const links: NonNullable<ProjectMarkup["links"]> = []
   const missing = new Map<string, ProjectAssetError>()
 
   async function script(path: string) {
@@ -426,7 +443,7 @@ export async function projectHtml(input: {
   let owner = input.path
   if (href && !/^[?#]/.test(href)) {
     const resolved = projectWebResource(href.endsWith("/") ? href + "index.html" : href, input)
-    if (!resolved) return { markup: { literals: [html], resources: [] }, pages, missing }
+    if (!resolved) return { markup: { literals: [html], resources: [] }, missing }
     owner = resolved.path
   }
 
@@ -467,7 +484,8 @@ export async function projectHtml(input: {
       case "a": {
         const href = attr(hrefName)
         const range = location.attrs?.[hrefName]
-        if (!href || !range || attr("download") !== undefined || !/\.html?(?:[?#]|$)/i.test(href)) break
+        const download = attr("download") !== undefined
+        if (!href || !range || (!download && !/\.html?(?:[?#]|$)/i.test(href))) break
         let page: ReturnType<typeof projectWebResource>
         try {
           page = projectWebResource(href, { directory, path: owner })
@@ -480,7 +498,7 @@ export async function projectHtml(input: {
           break
         }
         if (!page) break
-        const index = pages.push(page.path) - 1
+        const index = links.push({ path: page.path, download }) - 1
         spans.push({ start: range.startOffset, end: range.endOffset,
           value: Promise.resolve(`${hrefName}="#project-page-${index}" data-project-page="${index}"`) })
         break
@@ -568,8 +586,8 @@ export async function projectHtml(input: {
     }
   }
   const markup = await replaceSpans(html, spans, firstScript)
-  if (pages.length) markup.literals[markup.resources.length] += pageNavigation()
+  if (links.length) markup.links = links
   markup.images = await projectScriptImages(sources, { directory, path: owner })
   const loadImage = markup.images ? imageContent : undefined
-  return { markup, pages, missing, loadImage }
+  return { markup, missing, loadImage }
 }

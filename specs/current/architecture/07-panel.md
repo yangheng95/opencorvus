@@ -2019,12 +2019,15 @@ data blocks in that same index. Read nested arrays and object values as
 data, preserving the original block for the page. Do not execute the
 block, fetch a data block by URL or load images merely because they are
 listed. Allow leading `./`
-on either side. A separate directory literal with a slash can qualify a
-declared bare filename. A fixed directory followed by one template
+on either side. Match equivalent percent encodings one path segment at a
+time while keeping query and fragment boundaries. A separate directory
+literal with a slash can qualify a declared image name, including a nested
+child path without parent traversal. A fixed directory followed by one template
 substitution for a complete filename uses this same pairing. For example,
 `./art/${file.name}` pairs the directory with an independently declared
 image name. Index directories and files separately, giving
-exact references precedence. Resolve the selected pair against the project
+exact references precedence, then using the longest matching declared
+directory with a declared suffix. Resolve the selected pair against the project
 only on demand. The page never enumerates project directories or generates
 the cross product of the two lists. Only a matching image selected by the
 document or by a script assigning an image's `src` property requests
@@ -2047,9 +2050,14 @@ native decoder. A superseded read rejects the pending decode with
 image as a failed read, so native error handling can finish. Non-project
 sources retain native loading behavior.
 The parent owns the project paths, reader and diagnostics. A trusted click on an original
-image link targeting a new tab can show the already loaded binding in the
+image link targeting the current frame or a new tab can show the already loaded binding in the
 workbench image viewer. This keeps the focused document and its selection
 in place without granting the sandbox popup access.
+Static project page links and local links with a `download` attribute use
+the same private document channel. The workbench owns the indexed path
+and action. A trusted click supplies only the link index. Page links open
+in the file workbench. Downloads use the editor's original file reader and
+the on-disk filename. Retiring the preview discards outstanding results.
 A changed or removed image cannot be overwritten
 by a late response. Retain a detached consumer only while it waits for
 bytes. Release the dynamic resource and its diagnostic after the last

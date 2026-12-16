@@ -141,8 +141,8 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
   const names = [...entries.keys()].sort()
   const directories = [...folders].sort()
   const templates = [...patterns.keys()].sort().map(key => patterns.get(key)!)
-  // Row zero is an exact reference. Other rows pair a declared directory
-  // with one bare filename. Never expand the directory × filename product.
+  // Row zero is an exact reference. Other rows prefix a declared child
+  // path on demand. Parent traversal belongs only to exact references.
   return {
     names, directories, templates,
     resolve(index) {
@@ -151,7 +151,7 @@ export async function projectScriptImages(scripts: ProjectScript[], document: { 
       const name = names[index % names.length]!
       if (index < names.length) return entries.get(name)
       const directory = directories[Math.floor(index / names.length) - 1]
-      if (!directory || name.split(/[?#]/, 1)[0]!.includes("/")) return
+      if (!directory || name.split(/[?#]/, 1)[0]!.split("/").some(part => decodeMarkdownFilePath(part) === "..")) return
       return projectWebResource(directory + name, document)
     },
   }
