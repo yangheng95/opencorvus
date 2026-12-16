@@ -5,7 +5,7 @@ import { EffectiveConfig } from "@/config/effective"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
-import type { Message } from "@/session/message"
+import { Message } from "@/session/message"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 
 type FrontierToolResult = {
@@ -59,7 +59,7 @@ export async function recoverInterruptedDispatchAgentsPart(input: {
             kind: "tool-execute-error",
             data: { outerToolPartID: input.part.id },
           }),
-          time: { start: startedAt, end: Math.max(Date.now(), startedAt + 1) },
+          time: Message.completedToolTime(startedAt),
         },
       })
     } catch (settlementError) {
@@ -121,7 +121,7 @@ export async function recoverInterruptedDispatchAgentsPart(input: {
             output: result.output,
             title: result.title,
             metadata: result.metadata,
-            time: { start: startedAt, end: Math.max(Date.now(), startedAt + 1) },
+            time: Message.completedToolTime(startedAt),
           },
         })
         return "completed" as const

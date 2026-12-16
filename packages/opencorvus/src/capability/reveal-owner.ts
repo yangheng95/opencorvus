@@ -656,10 +656,7 @@ export function createCapabilityRevealOwner(input: {
               output,
               title: "Capability search",
               metadata,
-              time: {
-                start: current.state.time.start,
-                end: Math.max(Date.now(), current.state.time.start + 1),
-              },
+              time: Message.completedToolTime(current.state.time.start),
             },
           }),
           {

@@ -517,66 +517,40 @@ export namespace ProtocolStore {
     return eventView(row)
   }
 
-  function latestByEmittedAt<T extends { emitted_at: number; id: string }>(left: T | undefined, right: T | undefined): T | undefined {
-    if (!left) return right
-    if (!right) return left
-    if (right.emitted_at !== left.emitted_at) return right.emitted_at > left.emitted_at ? right : left
-    return right.id > left.id ? right : left
+  function readLatestSessionEvent(sessionID: string, type: string, inputMessageID?: string) {
+    const row = Database.use((db) => {
+      const events = ProtocolEventTable
+      const occurrence = inputMessageID === undefined
+        ? undefined
+        : sql`json_extract(${events.payload}, '$.inputMessageID') = ${inputMessageID}`
+      const matches = and(eq(events.type, type), occurrence)
+      // Keep the aggregate and session indexes separate. Sequence is authoritative
+      // within one aggregate, even when a later publication has an earlier clock.
+      const identity = { aggregate_type: events.aggregate_type, aggregate_id: events.aggregate_id }
+      const direct = db.select({ ...identity, seq: events.seq }).from(events)
+        .where(and(eq(events.aggregate_type, "session"), eq(events.aggregate_id, sessionID), matches))
+        .orderBy(desc(events.seq)).limit(1).as("direct")
+      const scoped = db.select({ ...identity, seq: sql<number>`max(${events.seq})`.as("seq") }).from(events)
+        .where(and(eq(events.session_id, sessionID), matches))
+        .groupBy(events.aggregate_type, events.aggregate_id)
+      const heads = db.select().from(direct).unionAll(scoped).as("heads")
+      return db.select({ event: events }).from(heads)
+        .innerJoin(events, and(
+          eq(events.aggregate_type, heads.aggregate_type),
+          eq(events.aggregate_id, heads.aggregate_id),
+          eq(events.seq, heads.seq),
+        ))
+        .orderBy(desc(events.emitted_at), desc(events.id)).limit(1).get()?.event
+    })
+    return row ? eventView(row) : undefined
   }
 
   export function latestSessionEvent(sessionID: string, type: string) {
-    // Split aggregate and session_id lookups so SQLite uses
-    // protocol_event_aggregate_seq_idx and protocol_event_session_type_status_order_idx
-    // instead of scanning protocol_event_type_idx across all sessions.
-    const row = Database.use((db) => {
-      const aggregateRow = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(
-          and(
-            eq(ProtocolEventTable.aggregate_type, "session"),
-            eq(ProtocolEventTable.aggregate_id, sessionID),
-            eq(ProtocolEventTable.type, type),
-          ),
-        )
-        .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .get()
-      const scopedRow = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(and(eq(ProtocolEventTable.session_id, sessionID), eq(ProtocolEventTable.type, type)))
-        .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .get()
-      return latestByEmittedAt(aggregateRow, scopedRow)
-    })
-    return row ? eventView(row) : undefined
+    return readLatestSessionEvent(sessionID, type)
   }
 
   export function latestSessionOccurrenceEvent(sessionID: string, type: string, inputMessageID: string) {
-    const row = Database.use((db) => {
-      const inputMatch = sql`json_extract(${ProtocolEventTable.payload}, '$.inputMessageID') = ${inputMessageID}`
-      const aggregateRow = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(
-          and(
-            eq(ProtocolEventTable.aggregate_type, "session"),
-            eq(ProtocolEventTable.aggregate_id, sessionID),
-            eq(ProtocolEventTable.type, type),
-            inputMatch,
-          ),
-        )
-        .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .get()
-      const scopedRow = db
-        .select()
-        .from(ProtocolEventTable)
-        .where(and(eq(ProtocolEventTable.session_id, sessionID), eq(ProtocolEventTable.type, type), inputMatch))
-        .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-        .get()
-      return latestByEmittedAt(aggregateRow, scopedRow)
-    })
-    return row ? eventView(row) : undefined
+    return readLatestSessionEvent(sessionID, type, inputMessageID)
   }
 
   export async function appendEvent(input: EventInput, existing?: () => ProtocolEventView | undefined) {

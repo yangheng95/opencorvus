@@ -19,7 +19,7 @@ import { materializeMcpToolResult } from "@/mcp/materialize"
 import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
-import { Session } from "@/session"
+import { Message, Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
@@ -278,10 +278,6 @@ async function updateModelContext(
   return {}
 }
 
-function terminalTime(start: number): number {
-  return Math.max(Date.now(), start + 1)
-}
-
 async function callTool(input: {
   artifact: ReturnType<typeof requireMcpApp>
   params: z.infer<typeof CallToolRequestSchema>["params"]
@@ -371,7 +367,7 @@ async function callTool(input: {
         title: currentTool.title ?? currentTool.name,
         metadata: { ...materialized.metadata, ...source },
         attachments: toolResultFileParts(materialized.attachments, input.artifact),
-        time: { start, end: terminalTime(start) },
+        time: Message.completedToolTime(start),
       },
     })
     return result
@@ -393,7 +389,7 @@ async function callTool(input: {
           classification: "tool-execution",
         }),
         metadata: source,
-        time: { start, end: terminalTime(start) },
+        time: Message.completedToolTime(start),
       },
     })
     throw error

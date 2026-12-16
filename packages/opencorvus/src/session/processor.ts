@@ -822,11 +822,6 @@ export namespace SessionProcessor {
       MessageStore.openToolParts({ sessionID: input.sessionID, messageID: input.assistantMessage.id })
 
     const toolStartTime = (part: Message.ToolPart): number => part.state.time.start
-    const completedToolTime = (start: number) => ({
-      start,
-      end: Math.max(Date.now(), start + 1),
-    })
-
     const failToolPart = async (part: Message.ToolPart, failure: ToolFailureCause): Promise<void> => {
       if (await recoverCompletedToolResult(part)) {
         activeToolParts.delete(part.callID)
@@ -839,7 +834,7 @@ export namespace SessionProcessor {
           status: "error",
           input: part.state.input,
           failure,
-          time: completedToolTime(start),
+          time: Message.completedToolTime(start),
         },
       })
       activeToolParts.delete(part.callID)
@@ -993,7 +988,7 @@ export namespace SessionProcessor {
             output: value.output.output,
             metadata,
             title: value.output.title,
-            time: completedToolTime(toolStartTime(match)),
+            time: Message.completedToolTime(toolStartTime(match)),
             attachments: value.output.attachments,
           } },
           display: displayParts,
@@ -1560,7 +1555,7 @@ export namespace SessionProcessor {
                         input: resolvedInput,
                         failure,
                         ...(errorInput.metadata ? { metadata: errorInput.metadata } : {}),
-                        time: completedToolTime(toolStartTime(match)),
+                        time: Message.completedToolTime(toolStartTime(match)),
                       },
                     }
                     if (errorInput.signal) await Session.updatePartWithSignal(errorInput.signal, updatedPart)

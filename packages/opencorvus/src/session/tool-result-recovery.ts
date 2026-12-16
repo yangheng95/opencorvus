@@ -30,7 +30,7 @@ export async function recoverCompletedToolResult(part: Message.ToolPart): Promis
     tool: { ...part, state: {
       status: "completed", input: part.state.input, output: result.output, title: result.title,
       metadata: result.metadata, attachments,
-      time: { start: part.state.time.start, end: Math.max(receipt.completedAt, part.state.time.start + 1) },
+      time: Message.completedToolTime(part.state.time.start, receipt.completedAt),
     } },
     display, sources: Array.isArray(result.sources) ? result.sources : [],
     expectedResultAttemptID: receipt.attemptID,

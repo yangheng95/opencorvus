@@ -497,13 +497,6 @@ export function projectConversationAgentView(
     }
     if (!existing.parentSessionID && session.parentSessionID) existing.parentSessionID = session.parentSessionID
   }
-  const sessionStatusEvents = [...lifecycleEvents]
-    .filter((event) => event.type === "agent.execution.lifecycle")
-    .sort((left, right) => {
-      const time = lifecycleObservedAt(left) - lifecycleObservedAt(right)
-      if (time !== 0) return time
-      return Number(lifecyclePayload(left).sequence || 0) - Number(lifecyclePayload(right).sequence || 0)
-    })
   const transcriptByMessageID = new Map(
     (Array.isArray(transcript) ? transcript : []).map((message) => [String(message?.info?.id || ""), message]),
   )
@@ -589,7 +582,10 @@ export function projectConversationAgentView(
     return execution
   }
   for (const prepared of preparedExecutions) ensureExecution(prepared)
-  for (const event of sessionStatusEvents) {
+  // The task ledger is already in publication order. The session reader
+  // appends the selected occurrence receipt after any historical task events.
+  for (const event of lifecycleEvents) {
+    if (event.type !== "agent.execution.lifecycle") continue
     const payload = lifecyclePayload(event)
     const sessionID = String(payload.sessionID || "")
     const inputMessageID = String(payload.inputMessageID || "")

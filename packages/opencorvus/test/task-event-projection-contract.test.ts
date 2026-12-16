@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { executionProjectionLifecycleEvents, projectConversationAgentView } from "@/conversation/view"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { requireTask } from "@/engine/store"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
@@ -272,7 +273,8 @@ test("projects each reused Session lifecycle event from its exact occurrence des
           source: "system",
         })
         const dispatchID = Identifier.ascending("artifact")
-        const identity = descriptorPayload(agentID, message.id, control, dispatchID).identity
+        if (control.type !== "text") throw new Error("Expected a persisted control text part")
+        const descriptor = descriptorPayload(agentID, message.id, control, dispatchID)
         recordTestDispatchLineage({
           origin: createDispatchLineageOrigin({
             dispatchID,
@@ -282,7 +284,7 @@ test("projects each reused Session lifecycle event from its exact occurrence des
             toolPartID: Identifier.ascending("part"),
             toolCallID: Identifier.ascending("call"),
             targetAgentID: agentID,
-            projectedWorkerIdentity: identity,
+            projectedWorkerIdentity: descriptor.identity,
             workScope: { kind: "task" },
             workflowBinding,
             workflowNodeID: null,
@@ -292,7 +294,7 @@ test("projects each reused Session lifecycle event from its exact occurrence des
         })
         WorkerTurnDescriptor.create({
           sessionID: worker.id,
-          payload: descriptorPayload(agentID, message.id, control, dispatchID),
+          payload: descriptor,
         })
         return Database.transaction((db) => ProtocolStore.appendEventInTransaction({
           kind: "event",
@@ -410,7 +412,7 @@ test("resolves latest session lifecycle across session and task aggregates and p
           payload: { inputMessageID: message.id, status: { type: "streaming" } },
         }),
       )
-      const taskBusyEvent = Database.transaction(() =>
+      const taskStreamingEvent = Database.transaction(() =>
         ProtocolStore.appendEventInTransaction({
           kind: "event",
           type: "agent.execution.lifecycle",
@@ -419,9 +421,10 @@ test("resolves latest session lifecycle across session and task aggregates and p
           task_id: null,
           session_id: child.id,
           source: "test.indexed-lookup",
-          emitted_at: now + 20,
+          // The task clock moves back before the terminal publication.
+          emitted_at: now + 40,
           order_key: timelineOrderKey({ domain: "session", time: message.time.created, id: message.id }),
-          payload: { inputMessageID: message.id, status: { type: "busy" } },
+          payload: { inputMessageID: message.id, status: { type: "streaming" } },
         }),
       )
       const taskTerminalEvent = Database.transaction(() =>
@@ -447,7 +450,7 @@ test("resolves latest session lifecycle across session and task aggregates and p
       )
       expect(latest?.id).toBe(taskTerminalEvent.id)
       expect(latestOccurrence?.id).toBe(taskTerminalEvent.id)
-      expect(sessionEvent.id).not.toBe(taskTerminalEvent.id)
+      expect(sessionEvent).toMatchObject({ aggregate: "session", time: { emitted: now + 10 } })
 
       const sessions = listTaskConversationAgentSessions(taskID)
       const childLedger = sessions.find((entry) => entry.sessionID === child.id)
@@ -460,10 +463,16 @@ test("resolves latest session lifecycle across session and task aggregates and p
       expect(projectionReused).toEqual(projectionDefault)
       expect(projectionReused.occurrences).toHaveLength(1)
       expect(projectionReused.occurrences[0]?.events.map((event) => event.eventID)).toEqual([
-        taskBusyEvent.id,
+        taskStreamingEvent.id,
         taskTerminalEvent.id,
       ])
 
+      const view = projectConversationAgentView(
+        [], executionProjectionLifecycleEvents(projectionReused), sessions, new Map(), new Map(), projectionReused.occurrences,
+      )
+      expect(view.sessions.find((row) => row.inputMessageID === message.id)).toMatchObject({
+        sessionID: child.id, status: "completed",
+      })
       const topologyDefault = sessionInvocationTopologyForTask(taskID)
       const topologyReused = sessionInvocationTopologyForTask(taskID, { sessions })
       expect(topologyReused).toEqual(topologyDefault)

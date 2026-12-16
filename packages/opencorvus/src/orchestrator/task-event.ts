@@ -279,29 +279,32 @@ export function listConversationAgentSessionsForSessionTree(input: {
         WHERE rn = 1
       ),
       session_lifecycle_events AS (
-        SELECT pe.aggregate_id AS sid, pe.id, pe.emitted_at, pe.payload
+        SELECT pe.aggregate_id AS sid, pe.aggregate_type, pe.aggregate_id, pe.seq, pe.id, pe.emitted_at, pe.payload
         FROM protocol_event pe
         JOIN session_tree st ON st.id = pe.aggregate_id
         WHERE pe.aggregate_type = 'session'
           AND pe.type = 'agent.execution.lifecycle'
         UNION ALL
-        SELECT pe.session_id AS sid, pe.id, pe.emitted_at, pe.payload
+        SELECT pe.session_id AS sid, pe.aggregate_type, pe.aggregate_id, pe.seq, pe.id, pe.emitted_at, pe.payload
         FROM protocol_event pe
         JOIN session_tree st ON st.id = pe.session_id
         WHERE pe.session_id IS NOT NULL
           AND pe.aggregate_type <> 'session'
           AND pe.type = 'agent.execution.lifecycle'
       ),
-      ranked_pe AS (
-        SELECT
-          e.sid,
-          e.emitted_at,
-          e.payload,
-          ROW_NUMBER() OVER (PARTITION BY e.sid ORDER BY e.emitted_at DESC, e.id DESC) AS rn
+      aggregate_heads AS (
+        SELECT e.sid, e.id, e.emitted_at, e.payload,
+          ROW_NUMBER() OVER (PARTITION BY e.sid, e.aggregate_type, e.aggregate_id ORDER BY e.seq DESC) AS position
         FROM session_lifecycle_events e
         LEFT JOIN latest_wtd lw ON lw.session_id = e.sid
         WHERE lw.id IS NULL
            OR json_extract(e.payload, '$.inputMessageID') = lw.user_message_id
+      ),
+      ranked_pe AS (
+        SELECT sid, emitted_at, payload,
+          ROW_NUMBER() OVER (PARTITION BY sid ORDER BY emitted_at DESC, id DESC) AS rn
+        FROM aggregate_heads
+        WHERE position = 1
       )
       SELECT
         s.id AS sessionID,
@@ -459,7 +462,7 @@ export function taskExecutionProjectionForTask(
       WHERE aggregate_type = 'task'
         AND aggregate_id = ${taskID}
         AND type = 'agent.execution.lifecycle'
-      ORDER BY emitted_at, seq
+      ORDER BY seq
     `),
   )
   const occurrences = new Map<string, AgentExecutionOccurrence>()

@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { fn } from "@/util/fn"
 import { Hono } from "hono"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -12,7 +13,8 @@ import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionTable, ToolPartProgressTable } from "@/session/session.sql"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { Database, eq } from "@/storage/db"
+import { Database, and, eq } from "@/storage/db"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "@/tool/live-metadata-sink"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionShell } from "@/session/shell-exec"
@@ -69,6 +71,54 @@ test("successive real user commands publish completed occurrences with their act
     )
   } })
 }, 30_000)
+
+test("a real shell retains its exit and one terminal time across a wall clock rollback", async () => {
+  await using project = await memoryProject()
+  const inputID = Identifier.ascending("message")
+  const saved = await Instance.provide({ directory: project.path, fn: async () => {
+    ensureTaskMessageProtocolBridge()
+    const session = await Session.create({ kind: "assistant", title: "Command clock correction" })
+    const append = Session.appendToolProgress
+    using clock = spyOn(Date, "now")
+    let start = 0
+    using observed = spyOn(Session, "appendToolProgress").mockImplementation(fn(append.schema, async (input) => {
+      const result = await append.force(input)
+      if (input.sessionID === session.id && input.metadata?.exit === 7) {
+        start = result.part.state.time.start
+        clock.mockReturnValue(start - 5000)
+      }
+      return result
+    }))
+    const response = await SessionShell.shell({
+      sessionID: session.id, messageID: inputID, agent: "chat", model, command: "echo receipt && exit 7",
+    })
+    expect(start).toBeGreaterThan(0)
+    const expected = {
+      info: { id: response.info.id, finish: "stop", time: { completed: start + 1 } },
+      parts: [{ type: "tool", state: { status: "completed", metadata: { exit: 7 }, time: { start, end: start + 1 } } }],
+    }
+    expect(response).toMatchObject(expected)
+    return { sessionID: session.id, expected }
+  } })
+  await Instance.disposeAll()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const result = (await Session.messages({ sessionID: saved.sessionID })).find((message) => message.info.id === saved.expected.info.id)
+    expect(result).toMatchObject(saved.expected)
+    const history = Database.use((db) => db.select().from(ProtocolEventTable).where(and(
+      eq(ProtocolEventTable.aggregate_type, "session"),
+      eq(ProtocolEventTable.aggregate_id, saved.sessionID),
+      eq(ProtocolEventTable.type, "agent.execution.lifecycle"),
+    )).orderBy(ProtocolEventTable.seq).all())
+    expect(history.map((event) => event.payload?.status)).toEqual([
+      { type: "streaming" },
+      { type: "terminal", reason: "completed", final_message_id: saved.expected.info.id },
+    ])
+    expect(history[1]!.emitted_at).toBeLessThan(history[0]!.emitted_at)
+    expect(lifecycle(saved.sessionID, inputID)).toEqual({
+      type: "terminal", reason: "completed", final_message_id: saved.expected.info.id,
+    })
+  } })
+}, 60_000)
 
 test("a real running user command publishes its exact occurrence and retains its operator-stop disposition", async () => {
   await using project = await memoryProject()
@@ -152,6 +202,7 @@ test("a user command stores emitted data as a verified project file and keeps it
     expect(result.info).toMatchObject({ finish: "stop" })
     const part = result.parts[0]
     if (part?.type !== "tool" || part.state.status !== "completed") throw Error("Expected completed shell")
+    const originalOutput = part.state.output
     const emitted = Buffer.from("original 中文")
     const outputBytes = Buffer.byteLength("data:text/plain;base64," + emitted.toString("base64"))
     expect(part.state.metadata).toMatchObject({ exit: 0, output_bytes: outputBytes })
@@ -178,7 +229,7 @@ test("a user command stores emitted data as a verified project file and keeps it
       for (const copy of [imported, fork, replay]) {
         const tool = (await Session.messages({ sessionID: copy.id })).flatMap(m => m.parts).find(p => p.type === "tool")!
         expect(tool.state).toMatchObject({
-          status: "completed", output: part.state.output, metadata: { exit: 0, output_bytes: outputBytes },
+          status: "completed", output: originalOutput, metadata: { exit: 0, output_bytes: outputBytes },
           attachments: [{
             sessionID: copy.id, messageID: tool.messageID, type: "file", url: local.url,
             mime: "text/plain", presentation: "attachment-index",

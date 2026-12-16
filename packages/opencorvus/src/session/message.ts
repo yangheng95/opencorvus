@@ -552,6 +552,11 @@ export namespace Message {
     })
   export type ToolStateRunning = z.infer<typeof ToolStateRunning>
 
+  /** Terminal tools require positive elapsed time, even on equal or regressing wall-clock reads. */
+  export function completedToolTime(start: number, observedAt = Date.now()) {
+    return { start, end: Math.max(observedAt, start + 1) }
+  }
+
   export const ToolStateCompleted = z
     .object({
       status: z.literal("completed"),

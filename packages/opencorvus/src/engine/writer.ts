@@ -1,6 +1,6 @@
 /** Exact Session termination writers. */
 import { MessageStore } from "@/session/message-store"
-import { Session } from "@/session"
+import { Message, Session } from "@/session"
 import { SessionPromptState } from "@/session/prompt/state"
 import { Instance } from "@/project/instance"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "./cancellation-scope"
@@ -25,13 +25,6 @@ export type TerminateOwnedExecutionResult = {
   releaseHandoff(): void
 }
 
-function completedToolTime(start: number, observedAt = Date.now()): { start: number; end: number } {
-  return {
-    start,
-    end: Math.max(observedAt, start + 1),
-  }
-}
-
 async function abortOpenToolParts(sessionID: string, reason: string): Promise<number> {
   const messages = await Session.messages({ sessionID })
   let updated = 0
@@ -40,8 +33,6 @@ async function abortOpenToolParts(sessionID: string, reason: string): Promise<nu
     for (const part of parts) {
       if (part.type !== "tool") continue
       if (part.state.status === "completed" || part.state.status === "error") continue
-      const now = Date.now()
-      const start = part.state.time.start
       await Session.updatePart({
         ...part,
         state: {
@@ -56,7 +47,7 @@ async function abortOpenToolParts(sessionID: string, reason: string): Promise<nu
             toolCallID: part.callID,
             toolName: part.tool,
           }),
-          time: completedToolTime(start, now),
+          time: Message.completedToolTime(part.state.time.start),
         },
       })
       updated += 1

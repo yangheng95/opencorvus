@@ -204,6 +204,7 @@ export namespace SessionShell {
     let completedAt = now
     let failedPart = input.part
     if (input.part.state.status === "pending" || input.part.state.status === "running") {
+      const time = Message.completedToolTime(input.part.state.time.start, now)
       failedPart = {
         ...input.part,
         state: {
@@ -216,10 +217,10 @@ export namespace SessionShell {
                 occurrence: failureOccurrenceAnchor({ sessionID: input.message.sessionID, assistantMessageID: input.message.id, error }),
               })
             : toolFailureCauseFromUnknown({ ...failureContext, error: input.error, kind: "session-shell-execution-failed" }),
-          time: { start: input.part.state.time.start, end: Math.max(now, input.part.state.time.start + 1) },
+          time,
         },
       }
-      completedAt = failedPart.state.status === "error" ? failedPart.state.time.end : now
+      completedAt = time.end
     } else if (input.part.state.status === "completed" || input.part.state.status === "error") {
       completedAt = input.part.state.time.end
     }
@@ -663,11 +664,12 @@ export namespace SessionShell {
           value: { output: shellResultOutput(capturedOutput.result, exitCode), attachments: [] as Message.FilePart[] },
         })
         executionAbort.throwIfAborted()
+        const time = Message.completedToolTime(part.state.time.start)
         const completedPart: Message.ToolPart = {
           ...part,
           state: {
             status: "completed",
-            time: { ...part.state.time, end: Date.now() },
+            time,
             input: part.state.input,
             title: "",
             metadata: {
@@ -683,7 +685,7 @@ export namespace SessionShell {
         const completedMessage: Message.Assistant = {
           ...msg,
           finish: "stop",
-          time: { ...msg.time, completed: Date.now() },
+          time: { ...msg.time, completed: time.end },
         }
         return settleOwnedTerminal({ message: completedMessage, part: completedPart, ownership })
       })().catch(async (error) => {

@@ -1134,3 +1134,24 @@
 - khMZ4g 修后结果和退出码正确，新增回归误用纯文本预期。按 shell/output.ts 与 shell-command-result 的双流正文协议核对，拆出退出码并分别断言标准输出和标准错误，首次响应、重放与数据库三者通过。类型检查发现现存重开测试 owners 空数组推断为 never[]，补齐其实际会话、部件和物理子进程类型，复跑原导入及分叉用例。
 
 - 实际退出 7 的命令在预览拒绝后输出 receipt，首次响应、持久助手与同编号重放均交付相同双流结果及退出码，协议生命周期为 completed，文件一次写入。RLnckk 组合回归中模型工具预览超过 40 秒，日志 09:08:50 已在协调配置，09:09:15 进入提示，09:09:25 工具完成后下一步遇清理，附带实例释放异常。原时限单跑 36.10 秒通过。独立命令的准入、失去租约、进程与完成写入失败、重放及跨进程回收 11 项，session-shell-lifecycle 的停止、并行与输出 3 项，session-loop-tool-deadline 的三种写入拒绝 3 项，共 17 项通过。四文件类型、路由、文档、架构索引与差异通过。生产净减 12 行。第 94 轮已推送 efed90754。下一轮查退出时钟回拨与不同工具结束时间的计算。
+
+## 第九十七轮 Recall 与命令终态时间（2026-12-16）
+
+- 接 53acfb943。复读 02-data、03-control、真实命令生命周期、12 月 14 日 semantic-contracts 进度与时钟回拨记录。全仓查 completedToolTime、terminalTime、ToolStateCompleted、ToolStateError、end: Date.now、start + 1、settleOwnedTerminal、updateMessageAndPartWithCommit、执行接回、任务终止、权限结果、交互连接工具和能力搜索。存储前要求工具结束严格晚于开始。独立命令成功分支两次读取系统时钟，直接用作工具和助手完成时间；同一分支的失败路径和处理器已用最小一毫秒。若时钟相同或回拨，命令已执行但正式提交可能被拒。其他入口散落相同计算，无法保证后续修改一致。排除仅有推理、文本及数据迁移的时间和外部协议时间。旧行不改写。
+- 以实际 SessionShell 命令完成输出后回拨当前测试进程读到的墙钟，核对原始退出、结果、助手、重开及生命周期。按证据在 Message 工具状态契约旁统一现有计算。独立命令将同一时刻写入工具和助手。固定重放继续使用原终态或原确定性中断值，权限回执按实际完成时间，普通工具批次、任务停止、使命和子会话恢复按各自观察时间。串并行、跨项目与重启均不共享时钟或计数器，不重算历史、租约、唤醒、超时和调度窗口。处理器当前另有并行压缩改动，只操作精确时间计算片段并保留其余工作。
+
+- MA8MoY 真实命令输出 8 字节且退出 7，回拨后 Session.updateMessageAndPartWithCommit 在 state.time.end 拒绝，助手为 UnknownError，错误路径反而写入开始后一毫秒。扩大同义检索至 startedAt，发现 dispatch-agents-recovery 的两处成功与失败路径，纳入共享计算。mission/caller-receipt 是文本时间。打包验收的静态区间和能力搜索提交前的占位区间不采样运行时间，保持原义。任务终止 writer 还对已含 parts 的会话消息逐条重复读取，留下一轮独立验证。
+
+- feYOOa 补充现场。命令实际效果、工具与助手同一完成时间、实例释放后重读均通过，公开生命周期却选中 streaming。立即横查 ProtocolStore.latestSessionEvent、latestSessionOccurrenceEvent、task-event 会话树与任务执行记录、dispatch-delivery-disposition、SessionStatus.settle、任务与会话事件桥、持续目标、worker 终态、命令行与重连。task-control-plane 明确跨聚合按 emitted_at 和事件编号比较；单个聚合有唯一持久化 seq。先追加原表查询核对事件编号与顺序，然后独立处理生命周期读取，保留 feYOOa 的最终断言。新旧观察必须从同一存储事实得出，不能强行让终态胜过真实新一轮。
+
+### 第九十七轮追加调查与修复范围
+
+- iPIBJv 重开后原表按 seq 正好为 streaming、terminal，后一项真实时间更早，生命周期返回的却是第一项。回拨造成的两层错误在同一真实回归相继暴露，保留原断言一并修复。复读 task-control-plane 跨聚合比较和恢复约束、协议表索引、任务执行映射、会话事件和会话树、任务板、控制器、任务 worker 与持续目标终态读取。直接读取、任务范围查询和树状账本可因 emitted_at 回拨选择旧值。会话投影还会按时间重新排序发来的权威事件。以会话和输入范围确定候选，在各聚合内按唯一 seq 取最后一项，再按 emitted_at 和全局事件编号比较不同聚合。避免把不同任务的序号直接比较。协议的两个读取入口归并，共享同一条语句的已提交快照，保留聚合和会话索引分路。树状账本按相同两级顺序。单一任务的执行事件和派发终态引用按 seq；会话投影消费已排序的任务事件与追加在其后的精确会话结果。保留观察时间、停止边界、自身仍在运行的实例和重连事件身份，既不回写历史也不假设 terminal 永远胜过一次实际重启。
+- 补实际任务内回拨的红绿验收，复核跨聚合同时间戳、精确输入、错误与重开、任务投影、目标和委派。时钟与生命周期必须在同一范围内复审，以免拆出单独回归仍失败的中间提交。其他消息队列、物理流游标和时间线显示保持原协议。
+
+- s6FyPI 在实际任务上将运行中事件的时间设在终态之后，旧 latestSessionEvent 选错事件。改序后查询、账本和任务投影前九项检查通过，进入原来未覆盖的对话投影时发现测试仍使用已废弃 busy。SessionStatus.Info 与对话读者仅定义 streaming、retry 等现行状态。改用真实 streaming 保持时钟倒序和全部断言，不新增兼容。
+
+- 目标类型检查发现历史测试失去两处类型约束。导出回调在另一个异步作用域读取原工具状态，应从已确认 completed 的时刻取原始输出。复用委派会话的描述符构造器要求正文，需先确认持久化控制部件为 text，随后同一描述符供派发与保存使用。两处不改产品契约。并行压缩改动已独立提交 7cc0150fe，确认 processor 工作树干净后再应用本轮时间替换。
+
+- 最终原表 streaming → terminal 时间倒序、持久助手与命令、按输入与整会话查询、会话树、任务执行投影和重连均正确。组合 O97OLr 并行期限用例 09:48:44 开始目录装配、09:49:06 才进入处理器，超过 30 秒并在清理时读空。原限额单跑 28.77 秒，两个执行者持有原期限，各自文件和完成输出均通过。15 文件类型、文档、路由、索引与范围差异通过。第 95 轮已上游。并行 7cc0150fe 独立提交后确认仅有本轮时间差异。
+- 去重后共 24 项。bun run test 指定 session-shell-lifecycle 的正常、取消、并行、回拨、导入五项，server/session-event-connection-snapshot 的跨聚合重连一项、task-event-projection-contract 三项，session/tool-result-recovery 三项、capability/reveal-owner 两项，settled-terminal-publication 三项、session/prompt-cancellation-occurrence 两项、continuous-goal 两项、session/processor-producer-boundary 三项。未做产品界面操作。下一轮验证进程关闭时已成功而尚未结算的工具。

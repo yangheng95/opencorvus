@@ -418,7 +418,7 @@ function dispatchCollectionWakeDecisionForLineageInTransaction(
           sql`json_extract(${ProtocolEventTable.payload}, '$.status.type') = 'terminal'`,
         ),
       )
-      .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.seq), desc(ProtocolEventTable.id))
+      .orderBy(desc(ProtocolEventTable.seq))
       .get()
     source = lifecycle
       ? {

@@ -177,10 +177,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
             status: "error",
             input: part.state.input,
             failure,
-            time: {
-              start: part.state.time.start,
-              end: Math.max(recoveryCompletedAt, part.state.time.start + 1),
-            },
+            time: Message.completedToolTime(part.state.time.start, recoveryCompletedAt),
           },
         })
         continue
@@ -199,10 +196,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
             ...(Array.isArray(recoveredCoordination.attachments)
               ? { attachments: recoveredCoordination.attachments as Message.FilePart[] }
               : {}),
-            time: {
-              start: part.state.time.start,
-              end: Math.max(recoveryCompletedAt, part.state.time.start + 1),
-            },
+            time: Message.completedToolTime(part.state.time.start, recoveryCompletedAt),
           },
         })
         continue
@@ -223,7 +217,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
             title: recoveredPanelCreation.title,
             output: recoveredPanelCreation.output,
             metadata: recoveredPanelCreation.metadata,
-            time: { start: part.state.time.start, end: Math.max(now, part.state.time.start + 1) },
+            time: Message.completedToolTime(part.state.time.start, now),
           },
         })
         continue
@@ -238,10 +232,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
             title: recoveredScheduledEffect.title,
             output: recoveredScheduledEffect.output,
             metadata: recoveredScheduledEffect.metadata,
-            time: {
-              start: part.state.time.start,
-              end: Math.max(now, part.state.time.start + 1),
-            },
+            time: Message.completedToolTime(part.state.time.start, now),
           },
         })
         continue
@@ -283,10 +274,7 @@ export async function terminalizeRecoveredIncompleteAssistant(
           status: "error",
           input: part.state.input,
           failure,
-          time: {
-            start: part.state.time.start,
-            end: Math.max(now, part.state.time.start + 1),
-          },
+          time: Message.completedToolTime(part.state.time.start, now),
         },
       })
       signal?.throwIfAborted()
