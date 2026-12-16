@@ -1362,3 +1362,14 @@
 
 - 改后 OZmyuo 原场景恢复到相同的持久输入时间和错误终态。撤除取消用例对整个 Prompt 的替换与过期 Git 完成入口，只有执行循环返回原错误，父输入、子输入和会话权属按正式入口取得。runtime/subagent-runtime 的回读失败、接收前取消、新输入接手、实际流式委派、新建续作分叉、工具纠正和级联停止 7 项 65 断言。execution-cancellation-lifecycle 全部 7 项 18 断言，orchestrator-control-message 控制输入提交、竞争、先登记再可见 3 项 14 断言。共 17 项 97 断言。六文件类型零诊断，解决第 110 轮的六条取消类型错误，文档、架构和路由通过。
 - 补查相邻用例 neA1cn，tool/delegate-agent 中三次跨项目并行调用没有找到同输入回执，单个成功回复被拒为属于其他输入。下一轮检查另一处自造输入和工具作用域，保留生产严格接收校验。
+
+## 第 112 轮　委派错误和并行结果按真实输入回验
+
+### Recall
+
+- 承接总 Recall 与第 111 轮 6f6306e9b。复读 03-control、task-control-plane、delegate-agent、session/prompt、runtime/subagent-runtime、MessageStore、Message.acceptsInputMessage、tool/delegate-agent、执行取消和独立委派流式验收。全仓查 beginChildOccurrence、SessionPrompt.prompt 替换、SessionLoop.loop、权限来源、委派入口和执行结果验证。无委托。
+- neA1cn 普通子回复被严格输入校验拒绝，跨项目并行在错误输入上找不到协议回执。用例绕开输入持久化、自定编号、用另一版输入装配助手，并手写旧的执行目录。生产发起、继续、分叉和并行会话已有明确的输入和接收契约；保留这些校验。相同证据已在上轮原始拒绝路径验证。新问题是否还涉及当前工具响应或真实文件操作待查。
+- 改用真实输入持久化，在实际循环边界按 reply_to_message_id 读取原消息，只在该点提供受控回复。移除重复输入组装。核对错误类型、父子和终态编号、并行结果与项目、工具实际文件和进程证据、父模型与工作权限，并以本地受控流式请求交叉验证。无界面、外部模型凭据、消息存储或产品校验修改。
+
+- 用户已暂停目标，当前为调查检查点。正式输入和回执替代临时分配的输入编号，原始单次与并行跨项目用例已通过，类型诊断为零。zHoStA 整文件 10 项中通过 9 项，父级在子回复入库时取消仍失败。输入 msg_g0VdybG6d00AT18fCSHy 的终态含 aborted 与原始原因，但缺少已写回复 msg_g0VdybGWT00OJiOOqAen 的 final_message_id。保留原断言。已见 provideInitializedProjectExecution 在 fn 返回后再次检查信号，SubagentRuntime 须先取得返回值才登记回复；仍须核实是否由该检查中断，以及其他调用、原始取消和已完成回复的边界。未修改此生产路径。
+- 第 110 轮 6e574fc8f 已核实进入上游 f890122f9。第 111 轮 6f6306e9b 已本地提交。第 112 轮仅保留测试及记录的范围提交，暂停时不发起新的推送。恢复后先复读 Recall、核对上游和工作区，再复跑 tool/delegate-agent 的 parent cancellation at reply admission 及关联路径。第 110 轮尚余五份既有测试的 76 条类型诊断待跟踪。

@@ -12,7 +12,8 @@ import {
   awaitTaskMessageProtocolBridgeIdle,
   ensureTaskMessageProtocolBridge,
 } from "../../src/orchestrator/protocol/message-bridge"
-import { SessionPrompt } from "../../src/session/prompt"
+import { SessionLoop } from "../../src/session/loop"
+import { fn } from "../../src/util/fn"
 import { SessionStatus } from "../../src/session/status"
 import { DelegateAgentTool } from "../../src/tool/delegate-agent"
 import { Tool } from "../../src/tool/tool"
@@ -28,7 +29,7 @@ afterEach(async () => {
 })
 
 async function childReply(
-  input: Parameters<typeof SessionPrompt.prompt>[0] & { messageID: string },
+  input: Message.User,
   text: string,
   options: { error?: Message.Assistant["error"]; finish?: string } = {},
 ): Promise<Message.WithParts> {
@@ -38,14 +39,14 @@ async function childReply(
       id: messageID,
       sessionID: input.sessionID,
       role: "assistant",
-      author: input.agent ?? "coding",
-      parentID: input.messageID,
+      author: input.agent,
+      parentID: input.id,
       time: { created: Date.now(), completed: Date.now() },
-      agent: input.agent ?? "coding",
+      agent: input.agent,
       finish: options.finish ?? "stop",
       ...(options.error ? { error: options.error } : {}),
-      providerID: input.model?.providerID ?? "test",
-      modelID: input.model?.modelID ?? "test-model",
+      providerID: input.model.providerID,
+      modelID: input.model.modelID,
       cost: 0,
       tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       path: { cwd: Instance.directory, root: Instance.worktree },
@@ -64,18 +65,15 @@ async function childReply(
   })
 }
 
-async function beginChildOccurrence(input: Parameters<typeof SessionPrompt.prompt>[0]) {
-  const inputMessage = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    role: "user",
-    sessionID: input.sessionID,
-    author: input.author ?? "coding",
-    time: { created: Date.now() },
-    agent: input.agent ?? "coding",
-    model: input.model ?? { providerID: "test", modelID: "test-model" },
-  })
-  SessionStatus.beginExecutionOccurrence(input.sessionID, inputMessage.id, new AbortController().signal)
-  return inputMessage.id
+function respondToChild(reply: (input: Message.User, parts: Message.Part[]) => Promise<Message.WithParts>) {
+  spyOn(SessionLoop, "loop").mockImplementation(
+    fn(SessionLoop.LoopInput, async ({ sessionID, reply_to_message_id: messageID }) => {
+      if (!messageID) throw new Error("Expected the delegated input")
+      const { info, parts } = await MessageStore.get({ sessionID, messageID })
+      if (info.role !== "user") throw new Error("Expected a committed user Message")
+      return reply(info, parts)
+    }),
+  )
 }
 
 function context(input: {
@@ -96,7 +94,7 @@ function context(input: {
       kind: "conversation" as const,
       sessionID: input.parentID,
       projectID: Instance.project.id,
-      rootDirectory: Instance.directory,
+      directory: Instance.directory,
     }),
     executionSurface: Tool.executionSurface(["delegate_agent"], []),
     metadata: () => {},
@@ -194,10 +192,10 @@ describe("delegate_agent", () => {
           const parent = await Session.create({ kind: "assistant", title: "Parent Work failure contract" })
           const parentAbort = new AbortController()
           // This boundary returns real durable Message facts; it does not simulate a Provider qualification.
-          spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
+          respondToChild(async (input) => {
             childID = input.sessionID
-            inputID = await beginChildOccurrence(input)
-            const result = await childReply({ ...input, messageID: inputID }, failure.text, failure)
+            inputID = input.id
+            const result = await childReply(input, failure.text, failure)
             finalID = result.info.id
             if (failure.cancelParent) parentAbort.abort(new Error(failure.detail))
             return result
@@ -268,17 +266,16 @@ describe("delegate_agent", () => {
       { parent: parents[1]!, directory: second.path, callID: "call_other_project", failure: false },
     ]
     const replies = new Map<string, { childID: string; inputID: string; finalID: string }>()
-    spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
+    respondToChild(async (input) => {
       const child = await Session.get(input.sessionID)
       const callID = String((child.metadata?.delegation as { parentToolCallID?: string })?.parentToolCallID)
       const scenario = cases.find((item) => item.callID === callID)!
-      const inputID = await beginChildOccurrence(input)
       const final = await childReply(
-        { ...input, messageID: inputID },
+        input,
         "Recorded evidence.",
         scenario.failure ? { error: providerError, finish: "error" } : {},
       )
-      replies.set(callID, { childID: child.id, inputID, finalID: final.info.id })
+      replies.set(callID, { childID: child.id, inputID: input.id, finalID: final.info.id })
       return final
     })
     const results = await Promise.all(
@@ -339,8 +336,7 @@ describe("delegate_agent", () => {
       directory: tmp.path,
       fn: async () => {
         const parent = await Session.create({ kind: "assistant", title: "parent Work session" })
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
-          const inputMessageID = await beginChildOccurrence(input)
+        respondToChild(async (input) => {
           const executionAuthority = await resolveSessionExecutionAuthority({
             sessionID: input.sessionID,
             projectID: Instance.project.id,
@@ -348,7 +344,7 @@ describe("delegate_agent", () => {
           })
           const toolContext: Tool.Context = {
             sessionID: input.sessionID,
-            messageID: "msg_child_execution",
+            messageID: input.id,
             callID: "call_child_execution",
             agent: "work",
             abort: new AbortController().signal,
@@ -372,7 +368,7 @@ describe("delegate_agent", () => {
             ),
           )
           return childReply(
-            { ...input, messageID: inputMessageID },
+            input,
             JSON.stringify({
               persisted: read.output.includes("delegated-conversation-evidence"),
               exit: bash.metadata.exit,
@@ -414,15 +410,9 @@ describe("delegate_agent", () => {
           title: "parent coding session",
           permission: [{ permission: "bash", pattern: "*", action: "allow" }],
         })
-        let captured: Parameters<typeof SessionPrompt.prompt>[0] | undefined
-        spyOn(SessionPrompt, "prompt").mockImplementation(async (input) => {
-          captured = input
-          const inputMessageID = await beginChildOccurrence(input)
-          return childReply(
-            { ...input, messageID: inputMessageID },
-            "Confirmed the boundary and reviewed the relevant files.",
-          )
-        })
+        respondToChild(async (input) =>
+          childReply(input, "Confirmed the boundary and reviewed the relevant files."),
+        )
 
         const tool = await DelegateAgentTool.init()
         const result = await tool.execute(
@@ -446,20 +436,19 @@ describe("delegate_agent", () => {
             },
           },
         })
-        expect(captured).toMatchObject({
+        const history = await Session.messages({ sessionID: child.id })
+        const captured = history.find((row) => row.info.role === "user")!
+        expect(captured.info).toMatchObject({
           sessionID: child.id,
           agent: "coding",
           author: "coding",
           model: { providerID: "test", modelID: "exact-parent-model" },
         })
-        expect(captured!.parts[0]).toMatchObject({ type: "text" })
-        expect((captured!.parts[0] as { text: string }).text).toContain("This is not an engine task")
-
-        const persistedChild = await Session.get(child.id)
-        expect(CapabilityRules.evaluate("bash", "*", persistedChild.permission).action).toBe("allow")
-        const final = (await Session.messages({ sessionID: child.id })).find(
-          (message) => message.info.role === "assistant",
-        )!
+        const prompt = captured.parts.find((part) => part.type === "text")
+        expect(prompt?.text).toContain("Inspect the local delegation boundary and return evidence.")
+        expect(CapabilityRules.evaluate("bash", "*", child.permission).action).toBe("allow")
+        const final = history.find((row) => row.info.role === "assistant")!
+        expect(final.info).toMatchObject({ parentID: captured.info.id })
         expect(SessionStatus.get(child.id)).toEqual({
           type: "terminal",
           reason: "completed",
