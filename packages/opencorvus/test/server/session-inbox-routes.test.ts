@@ -172,6 +172,64 @@ describe("Session inbox HTTP and SSE routes", () => {
     }
   }, 120_000)
 
+  test.each(["dispatch", "wake"])("Mission %s replaces a withdrawn role model for the next input", async operation => {
+    await using project = await memoryProject("mission-model-" + operation)
+    const model = { providerID: "local-mission", modelID: "session-prompt-owner-model" }
+    const selected = model.providerID + "/" + model.modelID
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await provideInitializedProjectExecution({ directory: project.path, fn: async () => {
+        ensureSessionProtocolBridge()
+        const app = createApp().route("/mission", MissionRoutes())
+        const post = (url: string, body: unknown) => app.request(url, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        })
+        const start = "Review the report."
+        const draft = await post("/mission/draft", {
+          requestID: "draft", title: "Review", request: start, productPillar: "work", expertSquadIDs: ["base"],
+        })
+        expect(draft.status).toBe(200)
+        const { missionID, sessionID } = await draft.json() as { missionID: string; sessionID: string }
+        await Session.mergeConfigOverlay({ sessionID, patch: { agent: {
+          mission: { model: "local-mission/withdrawn", temperature: 0.3 }, chat: { model: selected },
+        } } })
+        let parked = Promise.withResolvers<string>()
+        using standby = SessionLoop.TestHooks.installStandbyObserver(id => parked.resolve(id))
+        const replace = () => operation === "dispatch"
+          ? post("/mission/" + missionID + "/dispatch", { requestID: "replace", model: selected })
+          : post("/mission/wake", { missionID, requestID: "replace", text: start, model: selected, productPillar: "work" })
+        const replaced = await replace()
+        expect({ status: replaced.status, body: await replaced.json() })
+          .toMatchObject({ status: 200, body: { sessionID, missionID } })
+        expect(await awaitWithAbort(parked.promise, AbortSignal.timeout(45_000))).toBe(sessionID)
+        expect((await replace()).status).toBe(200)
+        expect((await Session.get(sessionID)).metadata?.configOverlay).toEqual({
+          model: selected, agent: { mission: { temperature: 0.3 }, chat: { model: selected } },
+        })
+        parked = Promise.withResolvers<string>()
+        const follow = await post("/mission/wake", {
+          missionID, requestID: "follow", text: "Summarize the review.", productPillar: "work",
+        })
+        expect(follow.status).toBe(200)
+        expect(await awaitWithAbort(parked.promise, AbortSignal.timeout(45_000))).toBe(sessionID)
+        expect(provider.promptRequests().map(request => request.body)).toMatchObject([
+          { model: model.modelID, stream: true }, { model: model.modelID, stream: true },
+        ])
+        expect((await Session.messages({ sessionID })).map(({ info }) => info)).toMatchObject([
+          { role: "user", model }, { role: "assistant", modelID: model.modelID, finish: "stop" },
+          { role: "user", model }, { role: "assistant", modelID: model.modelID, finish: "stop" },
+        ])
+        await closeMissionExecutionOperation({
+          sessionID, missionID, source: "mission.abort", requestID: "finish",
+          provenance: { kind: "request", surface: "api", reason: "Review complete" },
+        })
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test.each(["resume", "wake"])("a Mission stopped before ownership answers only the new %s input", async operation => {
     await using project = await memoryProject("mission-before-owner")
     const model = { providerID: "local-mission", modelID: "session-prompt-owner-model" }

@@ -63,6 +63,7 @@ import {
   closeMissionExecutionOperation,
   currentMissionExecutionClosure,
   missionOperatorAttachmentInputs,
+  missionOperatorConfigPatch,
   missionOperatorWakeReason,
   openMissionExecutionWithWake,
 } from "@/mission/execution-closure"
@@ -166,22 +167,21 @@ function missionWakeBadRequest(c: Context, error: unknown): never {
   throw new HTTPException(400, { res: c.json(body, 400), cause: error })
 }
 
-async function validateNewMissionWakeModel(
-  c: Context,
-  session: Session.Info | undefined,
-  model: string | undefined,
-  patch: z.input<typeof Config.Overlay>,
-) {
+function missionWakePatch(model?: string): Config.Overlay {
+  return model ? { prompt_profile: null, model } : { prompt_profile: null }
+}
+
+async function validateNewMissionWakeModel(c: Context, session: Session.Info | undefined, patch: Config.Overlay) {
   try {
-    const storedOverlay = Config.parseStoredOverlay(session?.metadata?.configOverlay)
-    const preview = Config.previewOverlayUpdate(await Config.get(), storedOverlay, patch)
+    const stored = Config.parseStoredOverlay(session?.metadata?.configOverlay)
+    const preview = Config.previewOverlayUpdate(await Config.get(), stored, missionOperatorConfigPatch(stored, patch))
     await validateConfigModelReferences(preview.effective, "mission.configOverlay")
   } catch (error) {
     missionWakeBadRequest(c, error)
   }
   await resolveAgentModel("mission", {
     sessionID: session?.id,
-    explicitModel: model ? Provider.parseModel(model) : undefined,
+    explicitModel: patch.model ? Provider.parseModel(patch.model) : undefined,
   })
 }
 
@@ -615,8 +615,7 @@ export function MissionRoutes() {
         const input = c.req.valid("json")
         const session = await missionRouteSession(missionID)
         const requestID = input.requestID ?? resolveRequestID(c)
-        const configPatch: z.input<typeof Config.Overlay> = { prompt_profile: null }
-        if (input.model) configPatch.model = input.model
+        const configPatch = missionWakePatch(input.model)
         let prompt: string
         await openMissionExecutionWithWake({
           missionID,
@@ -626,7 +625,7 @@ export function MissionRoutes() {
           acceptedInput: async (persisted) => {
             const pending = persisted ?? missionPendingPrompt(session)
             if (!pending) missionWakeBadRequest(c, new Error(`Mission ${missionID} has no pending operator prompt.`))
-            if (!persisted) await validateNewMissionWakeModel(c, session, input.model, configPatch)
+            if (!persisted) await validateNewMissionWakeModel(c, session, configPatch)
             prompt = pending.text
             return {
               text: prompt,
@@ -705,8 +704,7 @@ export function MissionRoutes() {
         const missionID = input.missionID ?? firstMissionWakeID(requestID)
         const existingSessionID = findExistingMissionSession({ missionID, directory: Instance.directory })
         const existingSession = existingSessionID ? await Session.get(existingSessionID) : undefined
-        const configPatch: z.input<typeof Config.Overlay> = { prompt_profile: null }
-        if (input.model) configPatch.model = input.model
+        const configPatch = missionWakePatch(input.model)
         const resolveLaunchSquads = async () => {
           try {
             return await resolveMissionLaunchExpertSquadIDs({
@@ -722,7 +720,7 @@ export function MissionRoutes() {
         let initialSquads: MissionVisibleExpertSquadIDs | undefined
         if (!session) {
           initialSquads = await resolveLaunchSquads()
-          await validateNewMissionWakeModel(c, undefined, input.model, configPatch)
+          await validateNewMissionWakeModel(c, undefined, configPatch)
           try {
             session = await ensureMissionSession({
               missionID,
@@ -760,7 +758,7 @@ export function MissionRoutes() {
                 if (error instanceof HTTPException) throw error
                 missionWakeBadRequest(c, error)
               }
-              if (!persisted) await validateNewMissionWakeModel(c, existingSession, input.model, configPatch)
+              if (!persisted) await validateNewMissionWakeModel(c, existingSession, configPatch)
             }
             attachmentParts = await materializeUserUploadParts(input.attachments, "mission wake attachment")
             return {

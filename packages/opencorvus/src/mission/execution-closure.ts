@@ -141,6 +141,13 @@ export const MissionOperatorAcceptedInput = z
   .strict()
 export type MissionOperatorAcceptedInput = z.input<typeof MissionOperatorAcceptedInput>
 
+// The request fingerprint covers the caller's patch. Resolve the old role selection
+// only against the Session being updated, never against a later replay.
+export function missionOperatorConfigPatch(current: Readonly<Config.Overlay>, patch: Config.Overlay): Config.Overlay {
+  if (!patch.model || patch.agent !== undefined || !current.agent?.mission?.model) return patch
+  return { ...patch, agent: { mission: { model: null } } }
+}
+
 export function missionOperatorAttachmentInputs(parts: readonly unknown[]) {
   return parts.map((part) => {
     const value = z
@@ -936,7 +943,7 @@ export async function openMissionExecutionWithWake(input: MissionOperatorWakeIde
   const preparedConfig = await Session.prepareConfigOverlayMergeInProject({
     sessionID: input.sessionID,
     projectID: Instance.project.id,
-    patch: acceptedInput.configPatch,
+    patch: (current) => missionOperatorConfigPatch(current, acceptedInput.configPatch),
   })
   const admission = prepareOperatorWakeAdmission({
     ...input,
