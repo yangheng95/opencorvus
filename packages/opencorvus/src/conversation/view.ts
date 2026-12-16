@@ -290,8 +290,17 @@ export function projectConversationView(input: {
   transcript: any[]
   ledgerSessions?: ConversationAgentSessionLedgerEntry[]
 }): ConversationView {
-  const { transcript, ledgerSessions = [] } = input
-  const sorted = [...(Array.isArray(transcript) ? transcript : [])].sort(conversationTranscriptMessageOrder)
+  return projectOrderedConversation(orderedTranscript(input.transcript), input.ledgerSessions)
+}
+
+function orderedTranscript(transcript: any[]) {
+  return [...(Array.isArray(transcript) ? transcript : [])].sort(conversationTranscriptMessageOrder)
+}
+
+function projectOrderedConversation(
+  sorted: any[],
+  ledgerSessions: ConversationAgentSessionLedgerEntry[] = [],
+): ConversationView {
   const ledgerBySession = new Map<string, ConversationAgentSessionLedgerEntry>()
   for (const ledger of ledgerSessions) {
     // Root/system rows are control-plane sessions, not callable agent
@@ -437,7 +446,8 @@ export function projectConversationAgentView(
   todoSnapshotsBySession: ReadonlyMap<string, TodoStore.Snapshot> = new Map(),
   preparedExecutions: ConversationPreparedExecution[] = [],
 ): ConversationAgentView {
-  const view = projectConversationView({ transcript, ledgerSessions })
+  const sorted = orderedTranscript(transcript)
+  const view = projectOrderedConversation(sorted, ledgerSessions)
   const bySession = new Map<string, ConversationSessionView>()
   const projectedSessions = new Map(view.sessions.map((session) => [session.sessionID, session]))
   for (const session of ledgerSessions) {
@@ -467,24 +477,25 @@ export function projectConversationAgentView(
     }
     if (!existing.parentSessionID && session.parentSessionID) existing.parentSessionID = session.parentSessionID
   }
-  const transcriptByMessageID = new Map(
-    (Array.isArray(transcript) ? transcript : []).map((message) => [String(message?.info?.id || ""), message]),
-  )
-  const acceptedInputsByExecution = new Map<string, Set<string>>()
+  const transcriptByMessageID = new Map<string, Message.WithParts>()
+  const messageIDsByExecution = new Map<string, Set<string>>()
   const acceptingExecutionByInput = new Map<string, { sessionID: string; inputMessageID: string }>()
-  for (const message of [...transcriptByMessageID.values()].sort(conversationTranscriptMessageOrder)) {
+  for (const message of sorted) {
     const info = message.info
+    transcriptByMessageID.set(info.id, message)
+    const executionID = info.role === "assistant" ? info.parentID : info.id
+    const members = messageIDsByExecution.get(executionID) ?? new Set<string>()
+    messageIDsByExecution.set(executionID, members)
+    members.add(info.id)
     if (info.role !== "assistant") continue
-    const accepted = acceptedInputsByExecution.get(info.parentID) ?? new Set<string>()
     for (const id of Message.acceptedInputMessageIDs(info)) {
-      accepted.add(id)
+      members.add(id)
       // The first actual reply owns an input's initial acceptance. Later Tool
       // steps and retries can carry the same immutable batch again.
       if (!acceptingExecutionByInput.has(id)) {
         acceptingExecutionByInput.set(id, { sessionID: info.sessionID, inputMessageID: info.parentID })
       }
     }
-    acceptedInputsByExecution.set(info.parentID, accepted)
   }
   const executionSessions = new Map<string, ConversationSessionView>()
   const sessionsWithExecutions = new Set<string>()
@@ -513,15 +524,9 @@ export function projectConversationAgentView(
       return existing
     }
     const inputMessage = transcriptByMessageID.get(inputMessageID)
-    const acceptedInputs = acceptedInputsByExecution.get(inputMessageID)
-    const scopedMessageIDs = (Array.isArray(transcript) ? transcript : [])
-      .filter(
-        (message) =>
-          String(message?.info?.sessionID || "") === sessionID &&
-          (String(message?.info?.id || "") === inputMessageID ||
-            acceptedInputs?.has(String(message?.info?.id || "")) ||
-            String(message?.info?.parentID || "") === inputMessageID),
-      )
+    const scopedMessageIDs = [...(messageIDsByExecution.get(inputMessageID) ?? [])]
+      .map((id) => transcriptByMessageID.get(id))
+      .filter((message): message is Message.WithParts => message?.info.sessionID === sessionID)
       .sort(conversationTranscriptMessageOrder)
       .map((message) => String(message.info.id))
     const observedAt = inputMessage
@@ -605,7 +610,7 @@ export function projectConversationAgentView(
     if (!sessionsWithExecutions.has(sessionID)) executionSessions.set(`precommit:${sessionID}`, session)
   }
   const transcriptActivityByMessageID = new Map<string, ConversationAgentActivityItem[]>()
-  for (const message of Array.isArray(transcript) ? transcript : []) {
+  for (const message of sorted) {
     // Input is already represented by inputPreview and the complete transcript.
     // Activity has the same assistant-output ownership as live Part updates.
     if (message?.info?.role !== "assistant") continue

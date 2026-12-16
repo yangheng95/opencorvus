@@ -160,6 +160,30 @@ test("hydrates bounded activity for parallel Sessions and repeated execution occ
       expect(chunkedActivity.get(chunkedExecutions[0]!.inputMessageID)).toMatchObject([{ text: "chunk-0" }])
       expect(chunkedActivity.get(chunkedExecutions[64]!.inputMessageID)).toMatchObject([{ text: "chunk-64" }])
 
+      const ledger = listConversationAgentSessionsForSessionTree({ sessionID: reused.id, projectID: Instance.project.id })
+      const transcript = (await MessageStore.latestAcrossSessions({ sessionIDs: [reused.id], limit: 128 }))
+        .map(projectPersistedSessionMessage)
+      // Count reads on the same ordered history to measure work independently of host scheduling.
+      const projectWindow = (turns: number) => {
+        let reads = 0
+        const window = transcript.slice(-2 * turns).map(({ info, parts }) => ({
+          get info() {
+            reads++
+            return info
+          },
+          parts,
+        }))
+        const view = projectConversationAgentView(window, [], ledger)
+        expect(view.sessions.map((row) => row.messageIDs)).toEqual(
+          chunkedOccurrences.slice(-turns).map((row) => [row.inputMessageID, row.assistantMessageID]),
+        )
+        return reads
+      }
+      const half = projectWindow(32)
+      const full = projectWindow(64)
+      // Doubling an ordered window must stay below the fourfold cost of repeated full scans.
+      expect(full).toBeLessThanOrEqual(3 * half)
+
       const removable = chunkedOccurrences[0]!
       let unsubscribe: () => void = () => undefined
       const removedEvent = new Promise<unknown>((resolve) => {
