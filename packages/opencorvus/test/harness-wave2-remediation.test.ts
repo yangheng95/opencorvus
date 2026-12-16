@@ -5,6 +5,8 @@ import { tool } from "ai"
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { LspManager } from "@/lsp/manager"
+import { closeMissionExecutionOperation } from "@/mission/execution-closure"
+import { ensureMissionSession } from "@/mission/session"
 import { permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
@@ -40,6 +42,7 @@ import { hostGit } from "@/util/git"
 import { conversationAuthority } from "./fixture/conversation-authority"
 import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { openMissionThroughRealWake } from "./fixture/mission-opened"
 
 async function makeToolCtx(
   sessionID: string,
@@ -99,6 +102,73 @@ afterEach(async () => {
 })
 
 describe("Wave 2 Harness Remediation Positive Contracts", () => {
+  test.each(["archive", "archive at zero", "remove origin", "stop", "reopen", "same mission"])("background queue ownership after %s during worktree inspection", async change => {
+    await using project = await memoryProject("parent-wake")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const mission = change === "stop" || change === "reopen" || change === "same mission"
+        ? await ensureMissionSession({
+            missionID: "parent-wake", defaultCwd: project.path, productPillar: "work", heldExpertSquadIDs: ["base"],
+          })
+        : undefined
+      const parent = mission ?? await Session.create({ kind: "assistant" })
+      const sessionID = parent.id
+      if (mission) await openMissionThroughRealWake({
+        missionID: mission.missionID, sessionID, source: "mission.dispatch", requestID: "launch",
+      })
+      const { assistantID } = await seedPersistedOriginMessages(sessionID)
+      const child = await Session.create({ kind: "assistant", parentID: sessionID })
+      const checking = Promise.withResolvers<void>()
+      const inspected = Promise.withResolvers<undefined>()
+      const publishing = Promise.withResolvers<void>()
+      BackgroundWakeup.notifySubagentSettled({
+        directory: project.path, parentSessionID: sessionID, originMessageID: assistantID,
+        snapshot: {
+          sessionID: child.id, parentSessionID: sessionID, title: child.title, agent: "coding",
+          model: { providerID: "test-provider", modelID: "test-model" }, readOnly: true, forked: false,
+          status: "completed", startedAt: Date.now(), endedAt: Date.now(), handoff: "Finished the previous review.",
+        },
+        inspectWorktree: () => { checking.resolve(); return inspected.promise },
+        isConsumed: () => { publishing.resolve(); return false },
+      })
+      await checking.promise
+      if (mission && change !== "same mission") {
+        const closed = await closeMissionExecutionOperation({
+          missionID: mission.missionID, sessionID, source: "mission.abort", requestID: "pause",
+          provenance: { kind: "request", surface: "api", reason: "Pause the review" },
+        })
+        expect(closed.state).toBe("closed")
+        if (change === "reopen") await openMissionThroughRealWake({
+          missionID: mission.missionID, sessionID, source: "mission.wake", requestID: "resume",
+        })
+      } else if (change === "archive" || change === "archive at zero") {
+        await Session.setArchived({ sessionID, time: change === "archive" ? Date.now() : 0 })
+      } else if (change === "remove origin") {
+        await Session.removeMessage({ sessionID, messageID: assistantID })
+      }
+      const owner = SessionPromptState.start(sessionID, project.path)
+      if (!owner) throw new Error("Expected to acquire the next prompt")
+      try {
+        inspected.resolve(undefined)
+        await publishing.promise
+        if (change === "archive" || change === "archive at zero") await Session.setArchived({ sessionID, time: null })
+        const next = SessionInbox.enqueue({
+          sessionID, sourceKind: mission ? "mission" : "user", agent: mission ? "mission" : "coding",
+          requestID: "next-review", parts: [{ type: "text", text: "Review the current changes." }],
+        }, { wakeup: false })
+        const requests = SessionInbox.state(sessionID).nextTurn.map(item => item.requestID)
+        if (change === "same mission") {
+          expect(requests).toEqual([expect.stringContaining("subagent-settled:" + child.id), "next-review"])
+          expect(next).toMatchObject({ position: 1, view: { revision: 2 } })
+        } else {
+          expect(requests).toEqual(["next-review"])
+          expect(next).toMatchObject({ position: 0, view: { revision: 1 } })
+        }
+      } finally {
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+    } })
+  }, 60_000)
+
   test("Wave2-P0-1: background subagents and background processes enqueue reactive SessionInbox wake items and retire them on synchronous consumption", async () => {
     await using proj = await memoryDirectory()
     const model = { providerID: "local-wake", modelID: "session-prompt-owner-model" }

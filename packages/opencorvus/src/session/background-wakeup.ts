@@ -1,9 +1,10 @@
-import { currentMissionExecutionClosure } from "@/mission/execution-closure"
+import { isDeepStrictEqual } from "node:util"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import type { ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import type { BackgroundProcessExit } from "@/shell/background-registry"
 import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-shell"
-import { NotFoundError } from "@/storage/db"
+import { Database } from "@/storage/db"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
@@ -18,27 +19,57 @@ const SUBAGENT_WAKE_PREFIX = "subagent-settled:"
 const PROCESS_WAKE_PREFIX = "process-settled:"
 const SHELL_WAKE_PREFIX = "shell-settled:"
 
-function isSessionWakeEligible(session: Pick<Session.Info, "id" | "kind" | "time">): boolean {
-  if (session.time.archived) return false
-  if (session.kind === "assistant") return true
-  if (session.kind === "mission") {
-    return currentMissionExecutionClosure(session.id)?.state === "opened"
-  }
-  return false
-}
-
-function resolveOriginTurnAuthority(sessionID: string, messageID: string) {
+function publish(input: {
+  directory: string
+  sessionID: string
+  originMessageID: string
+  requestID: string
+  isConsumed: () => boolean
+  inspectWorktree?: () => Promise<SubagentWorktreeSummary | undefined>
+  message: (summary?: SubagentWorktreeSummary) => Pick<SessionInbox.EnqueueInput, "sourceKind" | "author" | "parts" | "metadata">
+}) {
+  const { directory, sessionID, originMessageID: messageID, requestID } = input
   if (!messageID) return
-  try {
+  function target(db: Database.TxOrDb) {
+    const session = Session.readLiveInTransaction(db, { sessionID, projectID: Instance.project.id })
+    if (session.time.archived !== undefined || (session.kind !== "assistant" && session.kind !== "mission")) return
+    const current = session.kind === "mission" ? currentMissionExecutionClosureInTransaction(db, sessionID) : undefined
+    if (session.kind === "mission" && current?.state !== "opened") return
     const origin = MessageStore.info({ sessionID, messageID })
-    const model = origin.role === "user"
-      ? origin.model
-      : { providerID: origin.providerID, modelID: origin.modelID }
-    return { agent: origin.agent, model, ...(origin.variant ? { variant: origin.variant } : {}) }
-  } catch (error) {
-    if (NotFoundError.isInstance(error)) return
-    throw error
+    return {
+      openedEventID: current?.eventID,
+      turn: {
+        directory: session.directory, agent: origin.agent,
+        model: origin.role === "user" ? origin.model : { providerID: origin.providerID, modelID: origin.modelID },
+        ...(origin.variant ? { variant: origin.variant } : {}),
+      },
+    }
   }
+
+  void reenterActiveInstance({
+    directory,
+    ifProcessClosing: "decline",
+    fn: async () => {
+      const initial = Database.transaction(target)
+      if (!initial) return
+      const summary = await input.inspectWorktree?.().catch(() => undefined)
+      const { SessionInboxRunner } = await import("./inbox-runner")
+      if (input.isConsumed()) return
+      SessionInboxRunner.enqueueAndWake({
+        sessionID, requestID, lane: "next_turn",
+        ...initial.turn,
+        ...input.message(summary),
+        // Inspection can span deletion, archival, or a complete stop and reopen.
+        admitNew: db => {
+          if (!isDeepStrictEqual(target(db), initial)) throw new Error("Background wake target changed")
+        },
+      })
+    },
+  }).catch((error) => {
+    log.debug("background wakeup skipped", {
+      sessionID, requestID, error: error instanceof Error ? error.message : String(error),
+    })
+  })
 }
 
 function boundedPreview(raw: string | undefined, maxChars = 1200): string | undefined {
@@ -83,21 +114,14 @@ export namespace BackgroundWakeup {
   }): void {
     if (input.snapshot.status !== "completed" && input.snapshot.status !== "error") return
 
-    void reenterActiveInstance({
+    publish({
       directory: input.directory,
-      ifProcessClosing: "decline",
-      fn: async () => {
-        const parent = await Session.getInProject({
-          sessionID: input.parentSessionID,
-          projectID: Instance.project.id,
-        }).catch(() => undefined)
-        if (!parent || !isSessionWakeEligible(parent)) return
-        const turnAuthority = resolveOriginTurnAuthority(parent.id, input.originMessageID)
-        if (!turnAuthority) return
-
-        const wtSummary = await input.inspectWorktree?.().catch(() => undefined)
-        const requestID = subagentRequestID(input.snapshot)
-
+      sessionID: input.parentSessionID,
+      originMessageID: input.originMessageID,
+      requestID: subagentRequestID(input.snapshot),
+      isConsumed: input.isConsumed,
+      inspectWorktree: input.inspectWorktree,
+      message: wtSummary => {
         const lines: string[] = [
           `<background_subagent_settled session_id="${input.snapshot.sessionID}" agent="${input.snapshot.agent}" status="${input.snapshot.status}">`,
           `Background subagent "${input.snapshot.title}" (${input.snapshot.sessionID}) finished with status=${input.snapshot.status}.`,
@@ -118,18 +142,9 @@ export namespace BackgroundWakeup {
           )
         }
         lines.push("</background_subagent_settled>")
-
-        const { SessionInboxRunner } = await import("./inbox-runner")
-        // A synchronous wait may have collected this run during worktree inspection.
-        if (input.isConsumed()) return
-        SessionInboxRunner.enqueueAndWake({
-          directory: parent.directory,
-          sessionID: parent.id,
-          requestID,
-          lane: "next_turn",
+        return {
           sourceKind: "subagent",
           author: "subagent",
-          ...turnAuthority,
           parts: [{ type: "text", text: lines.join("\n") }],
           metadata: {
             backgroundWakeup: {
@@ -139,14 +154,8 @@ export namespace BackgroundWakeup {
               ...(input.snapshot.finalMessageID ? { finalMessageID: input.snapshot.finalMessageID } : {}),
             },
           },
-        })
+        }
       },
-    }).catch((error) => {
-      log.debug("background subagent wakeup skipped", {
-        parentSessionID: input.parentSessionID,
-        childSessionID: input.snapshot.sessionID,
-        error: error instanceof Error ? error.message : String(error),
-      })
     })
   }
 
@@ -164,17 +173,12 @@ export namespace BackgroundWakeup {
       ? `${SHELL_WAKE_PREFIX}${event.shellID}:${event.commandID}`
       : PROCESS_WAKE_PREFIX + processID
     let collected = false
-    void reenterActiveInstance({
+    publish({
       directory: input.directory,
-      ifProcessClosing: "decline",
-      fn: async () => {
-        const session = await Session.getInProject({ sessionID, projectID: Instance.project.id }).catch(() => undefined)
-        if (!session || !isSessionWakeEligible(session)) return
-        const turnAuthority = resolveOriginTurnAuthority(sessionID, input.originMessageID)
-        if (!turnAuthority) return
-
-        const { SessionInboxRunner } = await import("./inbox-runner")
-        if (collected) return
+      sessionID, requestID,
+      originMessageID: input.originMessageID,
+      isConsumed: () => collected,
+      message: () => {
         // The exit is durable evidence even when the handle changed during publication.
         const preview = boundedPreview(event.outputTail)
         const lines = [
@@ -190,28 +194,17 @@ export namespace BackgroundWakeup {
               : `Call process(action="output", process_id="${processID}") if you need full retained output.`,
           "</background_process_settled>",
         ]
-
-        SessionInboxRunner.enqueueAndWake({
-          directory: session.directory,
-          sessionID,
-          requestID,
-          lane: "next_turn",
+        return {
           sourceKind: "tool_context",
           author: "process",
-          ...turnAuthority,
           parts: [{ type: "text", text: lines.join("\n") }],
           metadata: {
             backgroundWakeup: shell
               ? { kind: "persistent_shell", processID, shellID: event.shellID, commandCount: event.commandCount, exitCode }
               : { kind: "process", processID, exitCode },
           },
-        })
+        }
       },
-    }).catch((error) => {
-      log.debug("background process wakeup skipped", {
-        sessionID, processID,
-        error: error instanceof Error ? error.message : String(error),
-      })
     })
     return () => {
       if (collected) return
