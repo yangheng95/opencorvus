@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { sql } from "drizzle-orm"
 import { BusPublicationOutboxTable } from "../../src/bus/bus.sql"
+import { CapabilityRules } from "../../src/capability/rules"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -73,6 +74,38 @@ function assistantReply(
 }
 
 describe("Session fork commits the target and its transcript in one transaction", () => {
+  test("fork and side chat publish the permissions in effect when the copy commits", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const original = CapabilityRules.fromConfig({ edit: "allow" })
+      const review = CapabilityRules.fromConfig({ read: "allow", edit: "deny" })
+      const delegated = CapabilityRules.fromConfig({ read: "allow", glob: "allow", edit: "deny" })
+      const { id: sessionID } = await Session.create({ kind: "assistant", permission: original })
+      const copies = Promise.all([
+        Session.fork({ sessionID }),
+        Session.fork({ sessionID, purpose: "side-chat" }),
+        Session.fork({ sessionID, permission: delegated }),
+        Session.fork({ sessionID, purpose: "subagent", permission: delegated }),
+      ])
+      const changed = await Session.setPermission({ sessionID, permission: review })
+      expect(changed.permission).toEqual(review)
+      const created = await copies
+      expect(created.map(copy => copy.permission)).toEqual([review, review, delegated, delegated])
+      await Session.setPermission({ sessionID, permission: original })
+      for (const copy of created) {
+        const stored = await Session.get(copy.id)
+        const publication = Database.use(db => db.select({ properties: BusPublicationOutboxTable.properties })
+          .from(BusPublicationOutboxTable)
+          .where(sql`${BusPublicationOutboxTable.event_type} = ${Session.Event.Created.type}
+            AND json_extract(${BusPublicationOutboxTable.properties}, '$.info.id') = ${copy.id}`).get())
+        expect(publication?.properties).toMatchObject({ info: { id: copy.id, permission: copy.permission } })
+        expect(stored.permission).toEqual(copy.permission)
+        expect(CapabilityRules.evaluate("write", "report.md", stored.permission))
+          .toEqual({ permission: "edit", pattern: "*", action: "deny" })
+      }
+    } })
+  }, 120_000)
+
   test("a fork's first observable state is the complete bounded transcript with remapped identities", async () => {
     await using project = await memoryProject()
     await Instance.provide({

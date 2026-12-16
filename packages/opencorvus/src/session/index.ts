@@ -665,7 +665,7 @@ export namespace Session {
         }
 
         const rawOverlay = !subagent ? await EffectiveConfig.overlay({ sessionID: original.id }) : undefined
-        const normalizedOverlay = rawOverlay ? Config.Overlay.parse(stripNullValues(rawOverlay) ?? {}) : undefined
+        const normalizedOverlay = !side && rawOverlay ? Config.Overlay.parse(stripNullValues(rawOverlay) ?? {}) : undefined
         const sourceExperience = rightSidebarConversationExperience(original)
         const sourceSelectedTaskID = rightSidebarConversationSelectedTaskID(original)
         const inheritedConversation =
@@ -693,29 +693,20 @@ export namespace Session {
           parentID: subagent ? input.sessionID : undefined,
           kind: side ? "assistant" : original.kind,
           title: initialTitle,
-          ...(side
-            ? {
-                permission: original.permission,
-                metadata: { configOverlay: rawOverlay ?? {} },
-              }
+          metadata: side
+            ? { configOverlay: rawOverlay ?? {} }
             : subagent
               ? {
-                  ...(input.permission !== undefined ? { permission: input.permission } : {}),
-                  metadata: {
-                    ...(input.metadata ?? {}),
-                    forkedCacheAffinityKey: resolveSessionCacheAffinityKey(original),
-                  },
+                  ...input.metadata,
+                  forkedCacheAffinityKey: resolveSessionCacheAffinityKey(original),
                 }
               : {
-                  permission: input.permission !== undefined ? input.permission : original.permission,
-                  metadata: {
-                    ...inheritedConversation,
-                    ...(normalizedOverlay && Object.keys(normalizedOverlay).length > 0
-                      ? { configOverlay: normalizedOverlay }
-                      : {}),
-                    ...(input.metadata ?? {}),
-                  },
-                }),
+                  ...inheritedConversation,
+                  ...(normalizedOverlay && Object.keys(normalizedOverlay).length > 0
+                    ? { configOverlay: normalizedOverlay }
+                    : {}),
+                  ...input.metadata,
+                },
         })
 
         const idMap = new Map(msgs.map((msg) => [msg.info.id, Identifier.ascending("message")]))
@@ -854,7 +845,9 @@ export namespace Session {
 
         const forkedSession = Database.immediateTransaction((db) => {
           assertSessionDeletionAdmissionInTransaction(db, original.id)
-          assertCopyOwnership(readLiveInTransaction(db, { sessionID: original.id, projectID: original.projectID }))
+          const source = readLiveInTransaction(db, { sessionID: original.id, projectID: original.projectID })
+          assertCopyOwnership(source)
+          prepared.permission = side || (!subagent && input.permission === undefined) ? source.permission : input.permission
           if (snapshot.transcriptSession.id !== original.id) {
             assertSessionDeletionAdmissionInTransaction(db, snapshot.transcriptSession.id)
           }
