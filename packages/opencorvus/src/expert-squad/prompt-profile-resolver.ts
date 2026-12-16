@@ -31,6 +31,7 @@ import { materializeMcpToolResult } from "@/mcp/materialize"
 import { toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { withTaskScopedPluginToolHost } from "@/tool/plugin-tool-host"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
+import { joinAll } from "@/util/queue"
 import { assertSkillProjectionExecutable } from "@/skill/eligibility"
 import {
   bindPackageToolRuntime,
@@ -632,44 +633,40 @@ export namespace PromptProfileResolver {
     return { packages: result, installations, issues, warnings: discovered.warnings }
   }
 
-  async function loadExternalPackageByID(
-    projectDirectory: string,
-    profileID: string,
-    reconcileEvolutionMutations = true,
-  ): Promise<ExpertSquadRegistry.LoadedPackage | undefined> {
-    ExpertSquadRegistry.parseID(profileID)
-    const discovered = await discoverAvailableExternalPackages(projectDirectory, reconcileEvolutionMutations)
-    const entry = discovered.items.find((candidate) => candidate.id === profileID)
+  /** Resolve a live selection once. A pinned Task uses its recorded snapshot instead. */
+  async function requireProfile(input: SchedulerCapabilityInput, profileID: string) {
+    PromptProfileIDSchema.parse(profileID)
+    const directory = input.scope === "global" ? undefined : input.projectDirectory
+    const discovered =
+      directory || input.scope === "global"
+        ? await discoverAvailableExternalPackages(directory, input.reconcileEvolutionMutations)
+        : undefined
+    const builtIns = builtInPackages()
+    if (Object.hasOwn(builtIns, profileID)) {
+      if (discovered && hasBuiltInProfileCollision(profileID, discovered.installations, discovered.issues)) {
+        assertNoBuiltInCollision(profileID)
+      }
+      return { builtIn: true as const, pkg: builtIns[profileID]! }
+    }
+
+    const entry = discovered?.items.find((candidate) => candidate.id === profileID)
     if (!entry) {
-      const issue = discovered.issues.find((candidate) => candidate.id === profileID)
+      const issue = discovered?.issues.find((candidate) => candidate.id === profileID)
       if (issue) throw new Error(issue.message)
-      return undefined
+      throw new PromptProfileNotFoundError({
+        message: `Unknown prompt profile ${JSON.stringify(profileID)}`,
+        profileID,
+        scope: input.scope ?? "project",
+      })
     }
     const loaded = await ExpertSquadRegistry.loadPackage(entry.root)
     if (loaded.id !== profileID) {
+      const scope = input.scope === "global" ? "global " : ""
       throw new Error(
-        `Discovered expert squad ${JSON.stringify(profileID)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
+        `Discovered ${scope}expert squad ${JSON.stringify(profileID)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
       )
     }
-    assertNoBuiltInCollision(loaded.id)
-    return { ...loaded, installationScope: entry.installationScope }
-  }
-
-  async function loadGlobalExternalPackageByID(
-    profileID: string,
-  ): Promise<ExpertSquadRegistry.LoadedPackage | undefined> {
-    ExpertSquadRegistry.parseID(profileID)
-    const identities = await ExpertSquadRegistry.findInstalledPackageIdentitiesForProjects([], profileID)
-    const identity = identities[0]
-    if (!identity) return undefined
-    const loaded = await ExpertSquadRegistry.loadPackage(identity.root)
-    if (loaded.id !== profileID) {
-      throw new Error(
-        `Discovered global expert squad ${JSON.stringify(profileID)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
-      )
-    }
-    assertNoBuiltInCollision(loaded.id)
-    return { ...loaded, installationScope: identity.location }
+    return { builtIn: false as const, pkg: { ...loaded, installationScope: entry.installationScope } }
   }
 
   async function loadBuiltInRuntimePackage(profileID: string): Promise<ExpertSquadRegistry.LoadedPackage> {
@@ -707,31 +704,9 @@ export namespace PromptProfileResolver {
       }
     }
     const profileID = PromptProfile.activeID(input.config)
-    const builtIn = builtInPackages()[profileID]
-    if (builtIn) {
-      const directory = input.scope === "global" ? undefined : input.projectDirectory
-      if (directory || input.scope === "global") {
-        const discovered = await discoverAvailableExternalPackages(directory, input.reconcileEvolutionMutations)
-        if (hasBuiltInProfileCollision(profileID, discovered.installations, discovered.issues)) {
-          throw new Error(
-            `External expert squad package id ${JSON.stringify(profileID)} collides with a built-in expert squad id.`,
-          )
-        }
-      }
-      return { profileID, builtIn: true, pkg: await loadBuiltInRuntimePackage(profileID) }
-    }
-    const externalPackage =
-      input.scope === "global"
-        ? await loadGlobalExternalPackageByID(profileID)
-        : input.projectDirectory
-          ? await loadExternalPackageByID(input.projectDirectory, profileID, input.reconcileEvolutionMutations)
-          : undefined
-    if (externalPackage) return { profileID, builtIn: false, pkg: externalPackage }
-    throw new PromptProfileNotFoundError({
-      message: `Unknown prompt profile ${JSON.stringify(profileID)}`,
-      profileID,
-      scope: input.scope ?? "project",
-    })
+    const selected = await requireProfile(input, profileID)
+    if (selected.builtIn) return { profileID, builtIn: true, pkg: await loadBuiltInRuntimePackage(profileID) }
+    return { profileID, ...selected }
   }
 
   function skillInventoryByName(skills: Skill.Info[]): ReadonlyMap<string, Skill.Info> {
@@ -859,7 +834,7 @@ export namespace PromptProfileResolver {
       if (!input.projectDirectory) return Skill.all()
       return Instance.provide({ directory: input.projectDirectory, fn: () => Skill.all() })
     }
-    const [active, defaultSkills] = await Promise.all([
+    const [active, defaultSkills] = await joinAll([
       SkillReadDiagnostics.phase("projection.package", () => packageForActiveProfile(input)),
       SkillReadDiagnostics.phase("projection.skills", loadDefaultSkills),
     ])
@@ -2729,51 +2704,14 @@ export namespace PromptProfileResolver {
   }
 
   export async function assertKnownProfileID(input: ProfileIDInput): Promise<void> {
-    PromptProfileIDSchema.parse(input.profileID)
-    if (Object.hasOwn(builtInPackages(), input.profileID)) {
-      let collision = false
-      if (input.scope === "global") {
-        const discovered = await ExpertSquadRegistry.discoverGlobalAvailable()
-        collision = hasBuiltInProfileCollision(input.profileID, discovered.items, discovered.issues)
-      } else if (input.projectDirectory) {
-        const discovered = await ExpertSquadRegistry.discoverAvailable(input.projectDirectory)
-        collision = hasBuiltInProfileCollision(input.profileID, discovered.installations, discovered.issues)
-      }
-      if (collision) {
-        throw new Error(
-          `External expert squad package id ${JSON.stringify(input.profileID)} collides with a built-in expert squad id.`,
-        )
-      }
-      return
-    }
-    const externalPackage =
-      input.scope === "global"
-        ? await loadGlobalExternalPackageByID(input.profileID)
-        : input.projectDirectory
-          ? await loadExternalPackageByID(input.projectDirectory, input.profileID)
-          : undefined
-    if (externalPackage) {
-      return
-    }
-    throw new PromptProfileNotFoundError({
-      message: `Unknown prompt profile ${JSON.stringify(input.profileID)}`,
-      profileID: input.profileID,
-      scope: input.scope ?? "project",
-    })
+    await requireProfile(input, input.profileID)
   }
 
   export async function assertProfileSupportsProductPillar(
     input: ProfileIDInput & { productPillar: "code" | "work" },
   ): Promise<void> {
-    await assertKnownProfileID(input)
-    const pkg = Object.hasOwn(builtInPackages(), input.profileID)
-      ? builtInPackages()[input.profileID]
-      : input.scope === "global"
-        ? await loadGlobalExternalPackageByID(input.profileID)
-        : input.projectDirectory
-          ? await loadExternalPackageByID(input.projectDirectory, input.profileID)
-          : undefined
-    if (!pkg?.manifest.product_pillars.includes(input.productPillar)) {
+    const { pkg } = await requireProfile(input, input.profileID)
+    if (!pkg.manifest.product_pillars.includes(input.productPillar)) {
       throw new Error(
         `Expert squad ${JSON.stringify(input.profileID)} does not support product pillar ${JSON.stringify(input.productPillar)}.`,
       )
@@ -3322,7 +3260,7 @@ export namespace PromptProfileResolver {
 
   export async function catalog(input: ExpertSquadCatalogInput): Promise<ExpertSquadCatalog> {
     const projectDirectory = input.scope.directory
-    const [inventory, defaultSkills] = await Promise.all([
+    const [inventory, defaultSkills] = await joinAll([
       catalogInventory(projectDirectory),
       input.defaultSkills === undefined
         ? Instance.provideProjectIdentity({ directory: projectDirectory, fn: () => Skill.all() })

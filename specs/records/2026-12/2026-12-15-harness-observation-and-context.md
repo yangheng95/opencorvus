@@ -1057,3 +1057,12 @@
 - yAmuAz 揭示两个独立入口：原全局安装用例通过项目查看全局档案，而显式全局查看走另一条加载路径并返回未限制的错误。第 88 轮保留并补齐原项目查询所需配置，下一轮纳入实际全局范围的新增断言与加载器修复，保留两种调用证据。本轮目录与技能响应各从合计 10 次会话读取降至 4 次，其中 2 次为项目入口校验，2 次为配置所有者链路。
 
 - 聚焦检查共 9 项通过。真实后端目录与挂载、项目查看两种安装范围和冷启动 4 项，跨项目拒绝和会话覆盖 2 项，实际任务固定版本与普通会话当前版本 1 项，模型切换与单次归属 2 项。路由、文档、架构索引、四文件类型与差异通过。生产净减 20 行。新增全局入口的未限制诊断在下一轮单独处理。
+
+## 第八十九轮 Recall 与全局角色档案的实际选择（2026-12-16）
+
+- 续第 88 轮 188ad08bd 与 yAmuAz 全局诊断差异。复读 04-extensions、05-config、registry 的发现与恢复、manager 的安装归属、档案解析、任务产品类型校验及内建冲突回归。全仓查 loadGlobalExternalPackageByID、loadExternalPackageByID、findInstalledPackageIdentitiesForProjects、discoverGlobalAvailable、discoverAvailableExternalPackages、assertKnownProfileID、assertProfileSupportsProductPillar、packageForActiveProfile、DiscoveryIssue、uniqueAvailableIdentitiesInScope、hasBuiltInProfileCollision 和固定任务快照。原项目发现按可用性目录返回受限诊断。全局查找按安装身份取首项直接加载，绕过无效清单的 4096 字符约定与同范围重名的隔离。检查产品类型时还会先验明身份再加载同一包，可能跨两次不同发现结果。
+- 使用真实损坏安装、同一全局范围两个合法同名声明、实际全局合法包和项目优先案例，验证明确错误、真实加载来源及单次产品校验。合并成同一份未绑定角色选择逻辑，复用全局与项目各自的发现索引、内建冲突判断、实际加载后身份校验。保留显式全局与项目的范围区别、绑定版本快照、安装变更协调、无项目时的错误、反馈修订的独立身份枚举。避免在已有内建档案时为单纯验证物化运行时包。目录构造还有自我比较与冗余复制，先核实边界，留后续独立复核。无需任务、使命或会话调度变化，无配置、迁移和界面变更。
+
+- aZ71VM 三项复现重名漏报、错误过长、同包读取两次。统一加载后 AS6xeh 业务断言通过，却出现进程请求 bd1f191b-feb2-4f4c-9010-b4bdcf4e6e54，Git 启动时项目目录已释放（Windows 错误 267），另有 memory-EenUVp 项目完整性错误。横查全部投影入口、任务快照、执行器、工具目录、技能挂载及路由。普通会话、任务和使命通过相同调度与工作角色投影读取档案和技能，目录也并发读取两者。Promise.all 在首项失败时提前归还调用权，外层重试、结束或清理不能代收未完成的 Instance.provide 及其项目初始化。此工作属于单次读取，没有可跨项目、重启或下一轮接手的持久队列。串行和预给技能不触发该竞态。复用已有 joinAll 只在失败时等待已启动工作收尾，保留首个错误、顺序与成功并行度，以真实技能读取先于错误交付验证。调度与工作角色的能力计算本身无异步资源，单独的内建清单只是同步对象。登记表内部路径解析、技能递归、跨范围发现及覆盖修订比对另查，暂不推断均有相同后果。
+
+- FUSfQt 记录实际技能完成晚于返回，也校准了命名错误的类型前缀。修后 20 项 81 断言通过。两个真实全局重名包、损坏安装、产品支持及单次加载、项目覆盖和读取收尾、冷启动配置与服务端目录共 9 项，四种内建冲突、挂载与已固定实际任务等 9 项，任务版本落库和幂等重放 2 项。运行 packages/opencorvus 的 bun run test，限定 expert-squad/builtin-collision-authority、expert-squad/discovery-diagnostic 及 task-package-revision-binding 的 commits one exact package revision 和 creates and idempotently replays。三个文件类型、文档、架构索引与范围差异通过，生产净减 62 行。第 88 轮本地推送与远端并发更新指向同一 188ad08bd，重新获取、合并和祖先检查确认已交付。

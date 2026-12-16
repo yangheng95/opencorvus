@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { writeExpertSquadPackage, type ExpertSquadPackageDefinition } from "@opencorvus-ai/sdk/expert-squad-authoring"
@@ -16,6 +16,7 @@ import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-bindi
 import { requireTaskPackageRevisionBinding } from "@/engine/task-package-revision-binding"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
 import { SkillMount } from "@/skill/mounts"
+import { Skill } from "@/skill/skill"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -54,18 +55,18 @@ function definition(id: string, namespace: string): ExpertSquadPackageDefinition
     files: { "README.md": `# ${namespace}/${id}\n`, "selector.md": "# Identity contract\n" },
   }
 }
-async function collision(directory: string, scope: "project" | "global", malformed: boolean, id = "base") {
+async function collision(directory: string, scope: "project" | "global", malformed: boolean, id = "base", namespace = "collision-check") {
   const root = path.join(
     (scope === "project" ? ExpertSquadPackageLocations.project(directory) : ExpertSquadPackageLocations.global())
       .packagesRoot,
-    "collision-check",
+    namespace,
     id,
   )
   if (scope === "global") globalRoots.add(root)
   if (malformed) {
     await fs.mkdir(root, { recursive: true })
     await fs.writeFile(path.join(root, "expert-squad.jsonc"), "{}")
-  } else await writeExpertSquadPackage({ directory: root, definition: definition(id, "collision-check") })
+  } else await writeExpertSquadPackage({ directory: root, definition: definition(id, namespace) })
   await ExpertSquadRegistry.invalidateAvailable()
   return root
 }
@@ -200,6 +201,63 @@ test("lawful external Project wins over broken same-ID global and unbound builti
   })
   expect({ recovered: recovered.id, separate: separate.id }).toEqual({ recovered: "base", separate: "base" })
 })
+
+test("global profile resolution reports the registry's duplicate diagnosis for two real packages", async () => {
+  await using project = await memoryProject()
+  const id = "global-review"
+  await collision(project.path, "global", false, id, "review-first")
+  await collision(project.path, "global", false, id, "review-second")
+  const inventory = await ExpertSquadRegistry.discoverGlobalAvailable()
+  const issue = inventory.issues.find((item) => item.id === id && item.phase === "identity.duplicate")!
+  expect(issue.message).toContain('duplicate expert squad id "global-review"')
+  const config = { prompt_profile: { active: id } }
+  const selected = { scope: "global" as const, projectDirectory: project.path, config }
+  await expect(PromptProfileResolver.assertKnownProfileID({ ...selected, profileID: id })).rejects.toThrow(issue.message)
+  await expect(PromptProfileResolver.resolveActivePackageRevision(selected)).rejects.toThrow(issue.message)
+}, 60_000)
+
+test("failed active profile selection settles the project's skill inventory before returning", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const order: string[] = []
+      const all = Skill.all
+      let pending: ReturnType<typeof all> | undefined
+      using inventory = spyOn(Skill, "all").mockImplementation(() => {
+        pending = all().then((skills) => {
+          order.push("skills")
+          return skills
+        })
+        return pending
+      })
+      const config = { prompt_profile: { active: "missing-review" } }
+      const result = await observed(() => PromptProfileResolver.resolveActivePackageRevision({ config }))
+      order.push("returned")
+      await pending
+      expect({ result: collisionFact(result), order }).toEqual({
+        result: { kind: "error", name: "PromptProfileNotFoundError", message: 'PromptProfileNotFoundError: Unknown prompt profile "missing-review"' },
+        order: ["skills", "returned"],
+      })
+    },
+  })
+}, 60_000)
+
+test("global product validation uses one actual package and its declared product pillars", async () => {
+  await using project = await memoryProject()
+  const id = "global-product"
+  const root = await collision(project.path, "global", false, id)
+  const input = { scope: "global" as const, projectDirectory: project.path, profileID: id, config: { prompt_profile: { active: id } } }
+  {
+    using loaded = spyOn(ExpertSquadRegistry, "loadPackage")
+    await PromptProfileResolver.assertProfileSupportsProductPillar({ ...input, productPillar: "code" })
+    expect(loaded.mock.calls.map(([file]) => file)).toEqual([root])
+  }
+  await expect(PromptProfileResolver.assertProfileSupportsProductPillar({ ...input, productPillar: "work" }))
+    .rejects.toThrow('Expert squad "global-product" does not support product pillar "work".')
+  expect(await PromptProfileResolver.resolveActivePackageRevision(input))
+    .toMatchObject({ scope: "global", id, namespace: "collision-check" })
+}, 60_000)
 
 test("explicit global scope keeps global authority when a Project directory is supplied", async () => {
   await using project = await memoryProject("collision94-global-scope")

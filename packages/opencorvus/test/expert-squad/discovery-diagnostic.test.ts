@@ -70,6 +70,14 @@ for (const scope of ["project", "global"] as const) {
         PromptProfileResolver.assertKnownProfileID({ ...selection, profileID: "oversized" }),
       ).rejects.toThrow(issue.message)
       await PromptProfileResolver.assertKnownProfileID({ ...selection, profileID: "base" })
+      if (scope === "global") {
+        const global = { scope, config: await Config.getGlobal(), projectDirectory: project.path }
+        await expect(PromptProfileResolver.assertKnownProfileID({ ...global, profileID: "oversized" }))
+          .rejects.toThrow(issue.message)
+        await expect(PromptProfileResolver.resolveActivePackageRevision({
+          ...global, config: { ...global.config, prompt_profile: { active: "oversized" } },
+        })).rejects.toThrow(issue.message)
+      }
       const catalog = await PromptProfileResolver.searchCatalog({ projectDirectory: project.path, limit: 20 })
       expect(catalog.entries.find((entry) => entry.id === "base")).toMatchObject({ id: "base", built_in: true })
     } finally {
