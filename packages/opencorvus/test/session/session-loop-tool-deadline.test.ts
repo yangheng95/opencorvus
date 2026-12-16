@@ -2,6 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../../src/config/config"
+import { fn } from "../../src/util/fn"
 import { writeControlledProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -52,10 +53,10 @@ test("the real SessionLoop and Bash executor commit a finite deadline and settle
       // Both the initial publication and final progress flush take longer
       // than the generic idle window. The batch owns the call through both.
       const append = Session.appendToolProgress
-      using publication = spyOn(Session, "appendToolProgress").mockImplementation(async input => {
+      using publication = spyOn(Session, "appendToolProgress").mockImplementation(fn(append.schema, async input => {
         if (input.metadata?.execution_deadline) await Bun.sleep(1250)
-        return append(input)
-      })
+        return append.force(input)
+      }))
       try {
         await SessionPrompt.prompt({
           sessionID: session.id, author: "user", agent: "coding", model: ref,

@@ -3,7 +3,13 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
-import { SubagentSessionIDSchema, SubagentSessionIDsSchema, validateSubagentTargets } from "@/runtime/harness-protocol"
+import {
+  DEFAULT_SUBAGENT_WAIT_MS,
+  MAX_SUBAGENT_WAIT_MS,
+  SubagentSessionIDSchema,
+  SubagentSessionIDsSchema,
+  validateSubagentTargets,
+} from "@/runtime/harness-protocol"
 import { SubagentRuntime, type SubagentRunHandle, type SubagentTurnExecutionInput } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
@@ -39,8 +45,6 @@ import { Tool } from "./tool"
 import { Truncate } from "./truncation"
 
 const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
-const DEFAULT_SUBAGENT_WAIT_MS = 30_000
-const MAX_SUBAGENT_WAIT_MS = 120_000
 const WORKTREE_CONTEXT =
   "A worktree starts with the parent's uncommitted changes and non-ignored new files. Top-level node_modules and .venv may be shared."
 
@@ -80,7 +84,7 @@ const DelegateAgentParameters = z
       .min(0)
       .max(MAX_SUBAGENT_WAIT_MS)
       .optional()
-      .describe("Wait ms (default 30000, max 120000)"),
+      .describe(`Wait ms (default ${DEFAULT_SUBAGENT_WAIT_MS}, max ${MAX_SUBAGENT_WAIT_MS})`),
     model: z
       .string()
       .trim()
@@ -420,14 +424,14 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     }
 
     if (action === "wait") {
-      const waitMs = Math.min(input.wait_ms ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS)
+      const waitMs = input.wait_ms ?? DEFAULT_SUBAGENT_WAIT_MS
       using deadline = createToolWaitDeadline(waitMs, ctx.abort)
       await observeToolExecutionDeadline(ctx.extra, deadline)
       const waited = await waitManagedSubagents({
         parentSessionID: parent.id,
         sessionIDs: input.session_ids ?? [input.session_id!],
         waitMs,
-        signal: ctx.abort,
+        signal: deadline.signal,
       })
       if (waited.snapshots.length === 1 && waited.snapshots[0]?.status === "completed") {
         const single = waited.snapshots[0]

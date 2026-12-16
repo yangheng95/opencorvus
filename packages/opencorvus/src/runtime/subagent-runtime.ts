@@ -4,6 +4,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Identifier } from "@/id/id"
 import { ProjectInstanceContext } from "@/project/instance-context"
+import { DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS } from "./harness-protocol"
 import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
 import { assistantAcceptsInputSql, completedReplyPredicateSql, isCompletedReplyToUserMessage } from "@/session/completed-reply"
@@ -1053,7 +1054,7 @@ export namespace SubagentRuntime {
         }
       },
     }
-    const waitMs = Math.max(0, Math.min(input.waitMs ?? 30_000, 120_000))
+    const waitMs = Math.max(0, Math.min(input.waitMs ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS))
     if (waitMs && (active.length || remote.length)) {
       const deadline = abortAfterAny(waitMs, ...(input.signal ? [input.signal] : []))
       const observer = remote.length ? SessionWakeHub.createSignalWaiter({

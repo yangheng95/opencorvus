@@ -26,6 +26,8 @@ export const HarnessUserInputSchema = z
   })
   .strict()
 
+export const DEFAULT_SUBAGENT_WAIT_MS = 30_000
+export const MAX_SUBAGENT_WAIT_MS = 120_000
 export const SubagentSessionIDSchema = z.string().trim().min(1)
 export const SubagentSessionIDsSchema = z.array(SubagentSessionIDSchema).min(1).max(16)
 
@@ -140,7 +142,7 @@ export const HarnessOpSchema = z
         action: z.enum(["list", "wait", "cancel", "discard"]),
         sessionID: SubagentSessionIDSchema.optional(),
         sessionIDs: SubagentSessionIDsSchema.optional(),
-        waitMs: z.number().int().min(0).max(120_000).optional(),
+        waitMs: z.number().int().min(0).max(MAX_SUBAGENT_WAIT_MS).optional(),
       })
       .strict(),
   ])

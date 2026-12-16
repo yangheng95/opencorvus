@@ -168,7 +168,7 @@ export function startControlledStreamingProvider(options?: {
       const injectedFailure =
         kind === "prompt" && options?.failPromptFrom !== undefined && promptOrdinal >= options.failPromptFrom
       if (options?.autoRelease || kind === "memory" || injectedFailure) released.resolve()
-      request.signal.addEventListener("abort", released.resolve, { once: true })
+      request.signal.addEventListener("abort", () => released.resolve(), { once: true })
       await released.promise
       if (injectedFailure) {
         responded.resolve()

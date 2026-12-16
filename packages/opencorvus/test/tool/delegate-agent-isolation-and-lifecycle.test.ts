@@ -25,6 +25,7 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Tool } from "@/tool/tool"
 import { DelegateAgentTool } from "@/tool/delegate-agent"
+import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { RunScriptTool } from "@/tool/run-script"
 import { awaitWithAbort } from "@/util/abort"
 import { hostGit } from "@/util/git"
@@ -553,6 +554,44 @@ function controlledReview() {
     },
   }
 }
+
+test("a delegate wait that expired during publication leaves the persisted run available for a fresh call", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  using review = controlledReview()
+  await writeProviderConfig(directory, review.provider.server.port!)
+  await Instance.provide({ directory, fn: async () => {
+    const parent = await Session.create({ kind: "assistant", title: "Delegation deadline" })
+    const child = await Session.createNext({
+      kind: "assistant", parentID: parent.id, directory, title: "Original review",
+      metadata: { delegation: { kind: "session-local", parentAgent: "coding" } },
+    })
+    const model = await Provider.getModel("local-p1", "coder")
+    const context = () => makeDelegateCtx(parent.id, directory, model, Identifier.ascending("call"))
+    const tool = await DelegateAgentTool.init()
+    const params = { action: "wait" as const, session_id: child.id, wait_ms: 0 }
+    const ctx = context()
+    let deadline!: ToolExecutionDeadline
+    const expired = tool.execute(params, {
+      ...ctx, extra: {
+        ...ctx.extra,
+        toolExecutionDeadlineObserver: async (current: ToolExecutionDeadline) => {
+          deadline = current
+          if (current.signal.aborted) return
+          await new Promise<void>(resolve => current.signal.addEventListener("abort", () => resolve(), { once: true }))
+        },
+      },
+    })
+    const reason = await expired.catch(error => error)
+    expect(reason).toMatchObject({ name: "TimeoutError" })
+    expect(reason).toBe(deadline.timeoutReason)
+    const fresh = await tool.execute(params, context())
+    expect(JSON.parse(fresh.output)).toMatchObject({
+      kind: "wait_settled", all_settled: true, timed_out: false,
+      subagents: [{ sessionID: child.id, status: "aborted", title: "Original review" }],
+    })
+  } })
+}, 60_000)
 
 test("a cold batch validates ownership before collection and preserves the caller's cancellation", async () => {
   await using project = await memoryDirectory()
@@ -1391,7 +1430,7 @@ test.each([false, true])("delegation retains read-only restrictions after reload
       fn: async () => {
         const { id: parentID } = await Session.create({ kind: "assistant", title: "Review owner" })
         const messageID = Identifier.ascending("message")
-        await Session.persistMessageWithCommit({
+        await Session.persistMessage({
           info: {
             id: messageID, sessionID: parentID, role: "user", author: "user", agent: "coding",
             model: { providerID: "local-p1", modelID: "coder" }, time: { created: Date.now() },
