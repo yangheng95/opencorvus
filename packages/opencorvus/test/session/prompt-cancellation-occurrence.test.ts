@@ -15,8 +15,8 @@ import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionStatus } from "@/session/status"
 import { publishSessionStatus } from "@/session/status-publication"
-import { Database, eq } from "@/storage/db"
-import { MessageTable } from "@/session/session.sql"
+import { Database, eq, sql } from "@/storage/db"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -47,7 +47,7 @@ async function ownedInput(status?: SessionStatus.Info, finishOnAbort = true) {
   if (status) {
     await publishSessionStatus(session, status, { inputMessageID: input.id, promptGenerationOwner: owner })
   }
-  let finish: Promise<void> | undefined
+  let finish: ReturnType<typeof SessionPromptState.finish> | undefined
   const complete = () => (finish ??= SessionPromptState.finish(session.id, owner, session.directory))
   if (finishOnAbort) owner.addEventListener("abort", () => void complete(), { once: true })
   return { session, input, owner, finish: () => finish, complete }
@@ -57,6 +57,43 @@ function inputFact(sessionID: string, inputMessageID: string) {
   const event = ProtocolStore.latestSessionOccurrenceEvent(sessionID, SessionStatus.Event.Status.type, inputMessageID)
   return { sessionID: event?.sessionID, inputMessageID: event?.payload?.inputMessageID, status: event?.payload?.status }
 }
+
+test("process shutdown settles the exact input when optional session details cannot be decoded", async () => {
+  await using project = await memoryProject("shutdown-owner-identity")
+  const owned = await Instance.provide({
+    directory: project.path,
+    fn: () => ownedInput({ type: "streaming" }),
+  })
+  const { session, input } = owned
+  const reason = "Close the owner by durable identity"
+  const { terminateCurrentProcessOwnedExecution } = await import("@/engine/writer")
+  try {
+    Database.use((db) =>
+      db.update(SessionTable).set({ permission: sql`'['` }).where(eq(SessionTable.id, session.id)).run(),
+    )
+    const settlement = await terminateCurrentProcessOwnedExecution({ reason })
+    try {
+      expect({
+        settled: settlement.sessions,
+        aborted: owned.owner.aborted,
+        ...inputFact(session.id, input.id),
+      }).toEqual({
+        settled: 1,
+        aborted: true,
+        sessionID: session.id,
+        inputMessageID: input.id,
+        status: { type: "terminal", reason: "aborted", error: reason },
+      })
+    } finally {
+      settlement.releaseHandoff()
+    }
+  } finally {
+    Database.use((db) =>
+      db.update(SessionTable).set({ permission: session.permission ?? null }).where(eq(SessionTable.id, session.id)).run(),
+    )
+    await owned.complete()
+  }
+}, 30_000)
 
 test("production process shutdown preserves settled inputs and cancels exact active inputs across two Projects", async () => {
   await using first = await memoryProject("shutdown-input-first")
@@ -356,13 +393,10 @@ test("parallel exact-owner cancellations settle their original inputs after boun
       }),
     ),
   )
-  expect(
-    results.map((result) => (result.status === "fulfilled" ? result.value.actual : { error: result.reason.name })),
-  ).toEqual(
-    results.map((result) =>
-      result.status === "fulfilled" ? result.value.expected : { expected: "settled original input" },
-    ),
-  )
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason
+    expect(result.value.actual).toEqual(result.value.expected)
+  }
 }, 30_000)
 
 test("an already-aborted subtree waiter retains completion for every admitted input", async () => {

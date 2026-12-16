@@ -60,14 +60,8 @@ export async function terminateCurrentProcessOwnedExecution(input: {
   reason: string
 }): Promise<TerminateOwnedExecutionResult> {
   const cancellationRequestID = randomUUID()
-  const owners = (
-    await Promise.all(
-      SessionPromptState.ownedPromptSessionIDs().map(async (sessionID) => ({
-        sessionID,
-        session: await Session.get(sessionID).catch(() => undefined),
-      })),
-    )
-  ).filter((owner): owner is { sessionID: string; session: Session.Info } => owner.session !== undefined)
+  const sessionIDs = SessionPromptState.ownedPromptSessionIDs()
+  const owners = sessionIDs.length ? Database.transaction((db) => Session.promptSessionsInTransaction(db, sessionIDs)) : []
 
   const taskHandoffs = new Map<
     string,
@@ -76,11 +70,11 @@ export async function terminateCurrentProcessOwnedExecution(input: {
       ownedSessionIDs: string[]
     }
   >()
-  for (const owner of owners) {
+  for (const session of owners) {
     const binding = await Instance.provideProjectIdentity({
-      directory: owner.session.directory,
+      directory: session.directory,
       fn: async () => {
-        const taskID = taskIDForSession(owner.sessionID)
+        const taskID = taskIDForSession(session.id)
         if (!taskID) return undefined
         const task = findTask(taskID)
         if (!task?.session_id) return undefined
@@ -93,12 +87,12 @@ export async function terminateCurrentProcessOwnedExecution(input: {
     if (!binding) continue
     const existing = taskHandoffs.get(binding.taskID)
     if (existing) {
-      existing.ownedSessionIDs.push(owner.sessionID)
+      existing.ownedSessionIDs.push(session.id)
       continue
     }
     taskHandoffs.set(binding.taskID, {
       rootDirectory: binding.rootDirectory,
-      ownedSessionIDs: [owner.sessionID],
+      ownedSessionIDs: [session.id],
     })
   }
 
@@ -132,7 +126,7 @@ export async function terminateCurrentProcessOwnedExecution(input: {
     handoffReleased = true
     for (const scope of handoffScopes.reverse()) scope.close()
   }
-  const cancelled: Session.Info[] = []
+  const cancelled: typeof owners = []
   let toolParts = 0
   const failures: unknown[] = []
 
@@ -171,13 +165,13 @@ export async function terminateCurrentProcessOwnedExecution(input: {
     // Otherwise an idle root loop can block sibling worker cancellation while
     // it re-enters the same project to finalize.
     const cancellationResults = await Promise.allSettled(
-      owners.map((owner) =>
+      owners.map((session) =>
         Instance.provideProjectIdentity({
-          directory: owner.session.directory,
+          directory: session.directory,
           fn: () => {
-            const taskID = taskIDForSession(owner.session.id)
+            const taskID = taskIDForSession(session.id)
             return cancelSessionPromptInScope({
-              session: owner.session,
+              session,
               handle: "SessionPrompt.terminate",
               origin: createExecutionCancellationOrigin({
                 actor: "runtime",
@@ -185,7 +179,7 @@ export async function terminateCurrentProcessOwnedExecution(input: {
                 surface: "runtime",
                 requestID: cancellationRequestID,
                 reason: input.reason,
-                targetSessionID: owner.session.id,
+                targetSessionID: session.id,
                 ...(taskID ? { taskID } : {}),
               }),
               settleBeforeReuse: true,
@@ -200,7 +194,7 @@ export async function terminateCurrentProcessOwnedExecution(input: {
         failures.push(result.reason)
         continue
       }
-      if (result.value) cancelled.push(owners[index]!.session)
+      if (result.value) cancelled.push(owners[index]!)
     }
 
     const finishResults = await Promise.allSettled(

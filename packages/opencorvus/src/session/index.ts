@@ -1858,12 +1858,10 @@ export namespace Session {
   })
 
   /** Retained history belongs to the physical tree, but cannot own a live prompt. */
-  export const promptTreeInProject = fn(SessionProjectInput, input => Database.transaction(db => {
-    const sessionIDs = treeInProjectInTransaction(db, input)
+  export function promptSessionsInTransaction(db: Database.TxOrDb, sessionIDs: readonly string[]) {
     const promptSessions: Pick<Info, "id" | "directory">[] = []
     for (let offset = 0; offset < sessionIDs.length; offset += TREE_QUERY_PAGE_SIZE) {
       const ids = sessionIDs.slice(offset, offset + TREE_QUERY_PAGE_SIZE)
-      // These exact keys were scoped to the project in this same read snapshot.
       const rows = db.select({ id: SessionTable.id, directory: SessionTable.directory })
         .from(SessionTable)
         .where(and(inArray(SessionTable.id, ids), sessionNotDeletedSql(SessionTable.id)))
@@ -1874,7 +1872,12 @@ export namespace Session {
         if (session) promptSessions.push(session)
       }
     }
-    return { sessionIDs, promptSessions }
+    return promptSessions
+  }
+
+  export const promptTreeInProject = fn(SessionProjectInput, input => Database.transaction(db => {
+    const sessionIDs = treeInProjectInTransaction(db, input)
+    return { sessionIDs, promptSessions: promptSessionsInTransaction(db, sessionIDs) }
   }))
 
   export function deleteExactTreeInProject(

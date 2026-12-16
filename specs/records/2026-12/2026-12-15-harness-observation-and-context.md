@@ -1169,3 +1169,20 @@
 
 - 复查工具文件类型后修正前述测试方案。toolResultFileParts 接受已物化的附件库引用，原始文件类型不能直接套用。两项纯文本读取只传真实标题、正文、元数据和来源；生产文件绑定不变。来源写入失败重试、显示绑定错误原样重跑通过。最终 7 文件类型、文档、架构索引、控制租约与差异通过。
 - 去重后 15 项 84 断言。bun run test 指定 session/tool-result-recovery 的当前与先前输入、来源、分支和并发 8 项、session-shell-lifecycle 两种停止 2 项、session/prompt-cancellation-occurrence 跨项目与待处理输入 2 项、session/processor-producer-boundary 终态批量选择 1 项、session/permission-message-recovery 同消息续行 2 项。第 96 轮并发推送拒绝后重新拉取合并，确认 19b99a987 已包含 53acfb943。下一轮查关闭时逐项读取会话及隐藏读取失败的问题。
+
+## 第 99 轮　进程关停按持久化身份定位控制器
+
+### Recall
+
+- 承接总 Recall 和用户仅修产品缺陷的要求。第 98 轮 e9672019d 已验证并提交，第 97 轮推送检查中。全仓检索 terminateCurrentProcessOwnedExecution、promptTreeInProject、ownedPromptSessionIDs、hasProjectOwnedPromptControllers、promptSessionsInTransaction、关停规格，复读 02-data、12 月 15 日 harness-goal-guidance 会话树记录、server/server、engine/writer、runtime、task-session-lineage、cancellation-scope、session/index、session.sql、retention-read、prompt/state 及 prompt-cancellation-occurrence、session-tree-bounded。未委托。
+- 现象假设为独立会话仍在流式执行，服务器却报告已完成关停。server 在取得启动排他权后调用 writer；后者逐个 Session.get 读取所有列，连可选权限与元数据都反序列化，任意异常统一当作不存在，执行者因而可能被跳过。上一轮修工具收尾只作用于已经找到的控制器。权限列为可空文本，具体故障用隔离库实测，不推断线上频率。
+- 横查物理目录索引、重入、同会话不同轮次、跨项目、任务与子代理、使命、独立命令、权限恢复、归档与删除。SessionPromptState 的物理标识决定候选，目录必须取自持久层以检测错绑。任务祖先由 kind、parent_id、project_id 确定，保留各目录内根冻结、唤醒交接、所有执行者先取消再并发等待、原输入终态与重启恢复。已删保留行按现有规则过滤。项目操作检查、任务枚举与此入口分开，下一轮查。
+- 先在隔离项目启动真实控制器和流式输入，只使可选详情损坏，核对实际关闭计数、原信号和持久终态。若证实，抽出树取消已用的同事务按页读取标识与目录逻辑，关停复用；保留候选顺序和空集短路，真实查询异常正常上抛。验证跨项目、并行、待处理和高扇出树路径。仅内部投影与测试，数据格式、权限执行契约、公开接口和用户界面不变。保留 session/index 中并行任务的分叉变更。
+
+- 修前 6NuX2M 运行真实关闭，ses_-zUM2R32RzziZ4PcTbJ7 / msg_g0VdxYwz800pzQ9Zs6Yg 的结果为 settled 0、aborted false，协议最新状态 streaming。仅此行权限值为截断数组，测试结束恢复原值。确认无关详情会造成拥有者漏选，删除整行解码与笼统异常吞并。
+
+- 同一测试文件类型核查发现 finish 实际返回 Promise<boolean>，旧测试写为 Promise<void>，并行取消测试用两种不一致的对象伪装拒绝结果，丢失异常详情。按实际函数推导类型，保留 allSettled 等待每个项目，失败抛出原因为准，逐一核对原始终态。复跑同文件。
+
+- 4D47pm 组合运行并行取消超时；单跑 pkkFBp 从 18:34:51 建第一个项目到 18:35:21 才写第二个项目身份，日志仅到测试释放，尚未进入取消。只将本次新建的官方 script/run-tests.ts 检查器及其确认证实的 Bun 子进程以 AboveNormal 调度，36760/44716 原 30 秒用例在 18.89 秒完成，两个项目分别如期超时返回后继续清理，各自原输入收到正确取消，共 4 断言。未改变时限或已有进程。
+
+- 最终原检查器重跑 prompt-cancellation-occurrence 六项 14 断言含延迟、跨项目、终态和并行路径，session-tree-bounded 全三项 20 断言含高扇出、保留分支和删除，共 9 项 34 断言。三文件类型、docs:check、架构索引、控制租约与范围差异通过。第 97 轮推送时远端已前进，重新获取合并确认 38e03ef88 已含第 97、98 轮。下一轮复核同一树在任务活动、重启候选与模型观察的项目边界。
