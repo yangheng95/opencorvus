@@ -1,4 +1,5 @@
 import z from "zod"
+import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { lazy } from "../util/lazy"
 import { Process } from "../util/process"
@@ -207,7 +208,8 @@ export namespace Ripgrep {
   }
 
   async function* files(input: FilesRequest) {
-    input.signal?.throwIfAborted()
+    const signal = input.signal && AbortSignal.any([input.signal])
+    signal?.throwIfAborted()
     if (input.maxDepth !== undefined && (!Number.isInteger(input.maxDepth) || input.maxDepth < 0)) {
       throw new RangeError(`Ripgrep maxDepth must be a non-negative integer, got ${input.maxDepth}`)
     }
@@ -239,12 +241,13 @@ export namespace Ripgrep {
       executable,
       args,
       owner: "ripgrep-files",
+      signal,
     }
     const proc = input.owner === "task"
       ? await ProcessSupervisor.spawnTaskCommand({ taskID: input.taskID, cwd: input.cwd }, options)
       : await ProcessSupervisor.spawnHostCommand({ ...options, cwd: input.cwd })
     const abort = () => void proc.terminate().catch(() => undefined)
-    input.signal?.addEventListener("abort", abort, { once: true })
+    signal?.addEventListener("abort", abort, { once: true })
 
     let stderr: Promise<Buffer> | undefined
     let buffer = ""
@@ -252,18 +255,17 @@ export namespace Ripgrep {
     let sawFile = false
     let completed = false
     try {
-      if (input.signal?.aborted) {
-        abort()
-        input.signal.throwIfAborted()
-      }
+      signal?.throwIfAborted()
       if (!proc.stdout || !proc.stderr) {
         throw new Error("Process output not available")
       }
       stderr = readStreamBuffer(proc.stderr)
       void stderr.catch(() => undefined)
-      const stream = proc.stdout as AsyncIterable<Buffer | string>
-      for await (const chunk of stream) {
-        input.signal?.throwIfAborted()
+      // The supervisor owns the pipe. A bounded reader can return early
+      // without destroying stdout and manufacturing a stream failure.
+      const stream = proc.stdout as Readable
+      for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
+        signal?.throwIfAborted()
 
         buffer += decoder.decode(typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk, { stream: true })
         const lines = buffer.split("\0")
@@ -273,6 +275,7 @@ export namespace Ripgrep {
           if (line) {
             sawFile = true
             yield line
+            signal?.throwIfAborted()
           }
         }
       }
@@ -280,24 +283,20 @@ export namespace Ripgrep {
       buffer += decoder.decode()
       if (buffer) throw new Error("ripgrep file list ended without a NUL terminator")
       const [code, stderrBuffer] = await Promise.all([proc.exited, stderr, proc.outputSettled])
-      if (code === 1 && !sawFile && !stderrBuffer.toString().trim()) {
-        completed = true
-        return
-      }
-      if (code !== 0) {
+      signal?.throwIfAborted()
+      if (code !== 0 && !(code === 1 && !sawFile && !stderrBuffer.toString().trim())) {
         throw new Error(ripgrepFailure("files", code, stderrBuffer))
       }
-
-      input.signal?.throwIfAborted()
       completed = true
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw error
     } finally {
-      input.signal?.removeEventListener("abort", abort)
+      signal?.removeEventListener("abort", abort)
       if (!completed) {
+        proc.stdout?.resume()
         await ProcessSupervisor.terminateAndWaitForExit(proc, "ripgrep files")
-        await Promise.all([
-          stderr?.catch(() => undefined),
-          proc.outputSettled.catch(() => undefined),
-        ])
+        await Promise.allSettled([stderr, proc.settled])
       } else {
         await proc.dispose()
       }

@@ -55,6 +55,29 @@ test("actual NUL file enumeration retains Unicode and whitespace names under exp
   } })
 })
 
+test("cancelling between buffered filenames settles the real iterator with the caller's reason", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const names = Array.from({ length: 96 }, (_, i) => `索引 ${i}.txt`)
+    await Promise.all(names.map(name => fs.writeFile(path.join(project.path, name), "indexed")))
+    const source = { cwd: project.path, glob: ["*.txt"] }
+    const owner = new AbortController()
+    const reason = new Error("Stop after the first filename")
+    owner.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+    const files = Ripgrep.filesForHost({ ...source, signal: owner.signal })
+    try {
+      const first = await files.next()
+      expect(names).toContain(first.value as string)
+      owner.abort(reason)
+      const stopped = await files.next().catch(error => error)
+      expect(stopped).toBe(reason)
+    } finally {
+      await files.return()
+    }
+    expect((await Array.fromAsync(Ripgrep.filesForHost(source))).sort()).toEqual(names.sort())
+  } })
+}, 60_000)
+
 test("the streaming file-list reader retains a Unicode filename split inside a UTF-8 character", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {

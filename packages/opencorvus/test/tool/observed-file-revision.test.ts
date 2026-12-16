@@ -105,6 +105,21 @@ async function scope(fn: (directory: string, ctx: Tool.Context) => Promise<void>
   await Instance.provide({ directory: project.path, fn: async () => fn(project.path, await context(project.path)) })
 }
 
+test("Task codebase glob respects a withdrawn invocation and a fresh call enumerates the project", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    await fs.writeFile(path.join(directory, "名录.txt"), "entry")
+    const glob = createCodebaseToolFactory(directory).materializeExact("glob")!
+    const options = { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID } }
+    const input = { pattern: "名录.txt" }
+    const reason = new Error("Task cancelled before enumeration")
+    await expect(glob.execute!(input, {
+      ...options, toolCallId: "withdrawn", abortSignal: AbortSignal.abort(reason),
+    })).rejects.toBe(reason)
+    expect(await glob.execute!(input, { ...options, toolCallId: "fresh" })).toBe(input.pattern)
+  })
+}, 60_000)
+
 async function readTurn(
   directory: string,
   sessionID: string,
