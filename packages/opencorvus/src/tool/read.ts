@@ -184,9 +184,9 @@ async function resolveReadTarget(
   ctx: Tool.Context,
   raw: string,
   adapter: ReturnType<typeof executionFiles>,
-  batch: boolean,
+  batch?: { location: ReturnType<typeof resolveAttachmentPath>; signal: AbortSignal },
 ) {
-  const location = resolveAttachmentPath(raw)
+  const location = batch ? batch.location : resolveAttachmentPath(raw)
   if (batch && location && location.projectID !== Instance.project.id) {
     throw new Error(`Batch 'files' read cannot access cross-project attachment ${raw}. Use single 'filePath'.`)
   }
@@ -213,18 +213,54 @@ async function resolveReadTarget(
   if (location && stat && !stat.isFile()) {
     throw new Error(`attachment ${location.projectID}/${location.name} is not a file`)
   }
-  const original = stat && location ? await readAttachmentReference(ctx, location) : undefined
+  const original = stat && location ? await readAttachmentReference(ctx, location, batch?.signal ?? ctx.abort) : undefined
   const title = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.relative(Instance.worktree, filepath)
   const streamText = owned || Tool.requireExecutionAuthority(ctx).kind !== "task"
   const attachmentLocator = location?.occurrence?.locator ?? original?.url
   return { filepath, files, stat, original, title, streamText, attachmentLocator }
 }
 
+async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof BatchReadFileEntry>[]) {
+  ctx.abort.throwIfAborted()
+  const adapter = executionFiles(ctx)
+  const native = Tool.requireExecutionAuthority(ctx).kind !== "task"
+  const stop = new AbortController()
+  const signal = AbortSignal.any([ctx.abort, stop.signal])
+  // Overlap only immutable attachment metadata within the bounded batch.
+  // Mutable workspace stats and Task file workers stay on demand.
+  const prepared = entries.map(async ({ filePath }) => {
+    try {
+      const location = resolveAttachmentPath(filePath)
+      if (!location || !native) return { location }
+      return { target: await resolveReadTarget(ctx, filePath, adapter, { location, signal }) }
+    } catch (error) {
+      return { error }
+    }
+  })
+  try {
+    for (const [idx, entry] of entries.entries()) {
+      const result = await prepared[idx]!
+      ctx.abort.throwIfAborted()
+      if ("error" in result) throw result.error
+      const target = result.target ?? await resolveReadTarget(ctx, entry.filePath, adapter, { location: result.location, signal })
+      yield { idx, entry, target }
+    }
+  } finally {
+    // A failed page must release later lock waiters before the tool settles.
+    stop.abort()
+    await Promise.all(prepared)
+  }
+}
+
 // An explicit locator binds the recorded name even across sessions. A bare
 // content address can identify an upload name only when the latest matching
 // message is unambiguous.
-async function readAttachmentReference(ctx: Tool.Context, location: NonNullable<ReturnType<typeof resolveAttachmentPath>>) {
-  const stored = await AttachmentStore.readReference(location.projectID, location.name, ctx.abort)
+async function readAttachmentReference(
+  ctx: Tool.Context,
+  location: NonNullable<ReturnType<typeof resolveAttachmentPath>>,
+  signal: AbortSignal,
+) {
+  const stored = await AttachmentStore.readReference(location.projectID, location.name, signal)
   if (location.occurrence) {
     return location.occurrence.filename ? { ...stored, filename: location.occurrence.filename } : stored
   }
@@ -380,7 +416,6 @@ export const ReadTool = Tool.define("read", {
         typeof entry === "string" ? { filePath: entry } : entry,
       )
       entries.forEach(checkImageRegion)
-      const fsAdapter = executionFiles(ctx)
       const sections: string[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
@@ -395,11 +430,8 @@ export const ReadTool = Tool.define("read", {
       let totalSourceLines = 0
       let anyTruncated = false
 
-      for (let idx = 0; idx < entries.length; idx++) {
-        ctx.abort.throwIfAborted()
-        const entry = entries[idx]!
-        const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText, attachmentLocator } =
-          await resolveReadTarget(ctx, entry.filePath, fsAdapter, true)
+      for await (const { idx, entry, target } of batchReadTargets(ctx, entries)) {
+        const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText, attachmentLocator } = target
         if (!stat) {
           missing.push({ index: idx, path: filepath })
           const block = `<path>${filepath}</path>\n<type>missing</type>\nRead item ${idx + 1}: File not found.`
@@ -523,7 +555,7 @@ export const ReadTool = Tool.define("read", {
 
     checkImageRegion(params)
     const { filepath, files, stat, original, title, streamText } =
-      await resolveReadTarget(ctx, params.filePath!, executionFiles(ctx), false)
+      await resolveReadTarget(ctx, params.filePath!, executionFiles(ctx))
     if (!stat) {
       const dir = path.dirname(filepath)
       const base = path.basename(filepath)

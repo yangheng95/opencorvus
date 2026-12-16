@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test"
+import { afterAll, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
@@ -430,6 +430,66 @@ test("read preserves the upload name for each source while identical bytes retai
     expect((await reader.execute({ filePath: image.url }, other)).title).toBe(image.filename!)
     ctx.messages.push(upload(renamed, { ...renamed, filename: "第二份.png" }))
     expect((await reader.execute({ filePath: image.url }, ctx)).title).toBe(image.filename!)
+  } })
+}, 30_000)
+
+test("batch metadata can finish out of order while images and source labels follow the request", async () => {
+  await using project = await memoryProject("ordered-attachment-preparation")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const reader = await ReadTool.init()
+    const ctx = await context()
+    const refs = await Promise.all(["128x128.png", "128x128@2x.png"].map(async (icon, index) => {
+      const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons", icon))
+      return AttachmentStore.write(projectID, bytes, "image/png", `sheet-${index}.png`)
+    }))
+    const files = refs.map(ref => ref.url)
+    const first = AttachmentStore.nameFromUrl(files[0]!)!
+    const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(projectID, first.name)!, { realpath: false })
+    const completed: string[] = []
+    const read = AttachmentStore.readReference
+    const probe = spyOn(AttachmentStore, "readReference").mockImplementation(async (...args) => {
+      const ref = await read(...args)
+      completed.push(ref.url)
+      if (ref.url === files[1]) await release()
+      return ref
+    })
+    const deadline = setTimeout(() => void release(), 3_000)
+    try {
+      const result = await reader.execute({ files }, ctx)
+      expect(completed).toEqual([files[1]!, files[0]!])
+      expect(result.attachments?.map(file => file.url)).toEqual(files)
+      expect(result.sources?.map(source => source.title)).toEqual(refs.map(ref => ref.filename))
+      expect(decodeReadOutput(result.output, result.metadata)?.sections.map(section => section.path)).toEqual(files)
+    } finally {
+      clearTimeout(deadline)
+      probe.mockRestore()
+      await release()
+    }
+  } })
+}, 30_000)
+
+test("an earlier batch error settles while a later attachment is locked, then retry reads it", async () => {
+  await using project = await memoryProject("ordered-attachment-failure")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const reader = await ReadTool.init()
+    const ctx = await context()
+    await fs.writeFile(path.join(project.path, "note.txt"), "Review both versions.")
+    const ref = await AttachmentStore.write(projectID, Buffer.from("Next page."), "text/plain", "page.txt")
+    const name = AttachmentStore.nameFromUrl(ref.url)!.name
+    const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(projectID, name)!, { realpath: false })
+    const abort = AbortSignal.timeout(4_000)
+    try {
+      const crop = { filePath: "note.txt", imageRegion: { x1: 0, y1: 0, x2: 500, y2: 500 } }
+      await expect(reader.execute({ files: [crop, ref.url] }, { ...ctx, abort }))
+        .rejects.toThrow("imageRegion requires a raster image file.")
+    } finally {
+      await release()
+    }
+    const retry = await reader.execute({ files: ["note.txt", ref.url] }, ctx)
+    expect(decodeReadOutput(retry.output, retry.metadata)?.sections.map(section => section.body))
+      .toEqual(["1: Review both versions.", "1: Next page."])
   } })
 }, 30_000)
 
