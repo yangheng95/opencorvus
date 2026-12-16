@@ -4,7 +4,7 @@ import type { Message } from "../src/session/message"
 import { ReadAgentMessageInputSchema, ReadAgentMessageTestHooks } from "../src/tool/read-agent-message"
 
 describe("Harness Phase 3: compact settlement digest and priority compaction transcript", () => {
-  test("read_agent_message accepts digest/reads_only/full modes and bounds long reports to <= 2 KB head+tail", () => {
+  test("read_agent_message keeps whole reports through 1600 UTF-16 units and counts the omission marker", () => {
     expect(
       ReadAgentMessageInputSchema.parse({
         sources: [{ kind: "dispatch_result", message_id: "msg_final" }],
@@ -26,11 +26,21 @@ describe("Harness Phase 3: compact settlement digest and priority compaction tra
       truncated: false,
     })
 
+    const head = "原".repeat(1100)
+    const tail = "尾".repeat(450)
+    const exact = head + "🪶".repeat(25) + tail
+    expect(ReadAgentMessageTestHooks.compactDigestText(exact)).toEqual({
+      text: exact, total_chars: 1600, truncated: false,
+    })
+    const over = ReadAgentMessageTestHooks.compactDigestText(head + "🪶".repeat(25) + "字" + tail)
+    expect(over).toEqual({
+      text: head + "\n\n[51 UTF-16 units omitted]\n\n" + tail, total_chars: 1601, truncated: true,
+    })
     const longBody = "HEAD_MARKER " + "x".repeat(6_000) + " TAIL_MARKER"
     const digest = ReadAgentMessageTestHooks.compactDigestText(longBody)
     expect(digest.truncated).toBe(true)
     expect(digest.total_chars).toBe(longBody.length)
-    expect(digest.text.length).toBeLessThan(2_000)
+    expect(digest.text.length).toBeLessThanOrEqual(1600)
     expect(digest.text).toContain("HEAD_MARKER")
     expect(digest.text).toContain("TAIL_MARKER")
   })

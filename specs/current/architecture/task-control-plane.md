@@ -114,6 +114,12 @@ The Mission tool `panel_read_task_dispatch_evidence` passes the shared evidence
 request through to the same reader as `read_agent_message`. Omitted mode selects
 `full`. The `digest` and `reads_only` modes retain the same scope and carry the
 child Task identity and revalidated observation alongside the requested result.
+Each `text_digest.text` fits 1,600 UTF-16 code units including any omission
+marker. The count in that marker measures the actual gap in the joined report.
+Source identities, original text Part IDs and tool summaries are separate fields.
+The complete reference array in `full` fits 40,000 UTF-16 units of compact JSON.
+Larger indexes return their count and `complete=false` with paged inventories.
+These limits apply to the named fields. Encoded response size varies by content.
 
 ## Task lifecycle and execution epoch
 

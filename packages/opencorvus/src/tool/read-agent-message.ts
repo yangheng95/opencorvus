@@ -274,7 +274,7 @@ function compactDigestText(fullText: string): {
   const tail = sliceUtf16(fullText, fullText.length - DIGEST_TEXT_TAIL_CHARS)
   const omitted = fullText.length - head.length - tail.length
   return {
-    text: `${head}\n\n...[${omitted} UTF-16 units omitted. Use evidence_reads or mode='full' for the exact range.]...\n\n${tail}`,
+    text: `${head}\n\n[${omitted} UTF-16 units omitted]\n\n${tail}`,
     total_chars: fullText.length,
     truncated: true,
   }
@@ -362,7 +362,7 @@ export const ReadAgentMessageInputSchema = z
       .enum(["full", "digest", "reads_only"])
       .optional()
       .describe(
-        "Response projection mode. 'digest' returns a compact structured summary (<= 2 KB per worker report with bounded text digest and tool-call/failure counts, omitting the 40 KB causal index); 'reads_only' returns only origins and requested evidence_reads chunks without repeating messages or causal inventories; 'full' (default) returns the complete messages, causal index, and inventory.",
+        `'digest' returns report text (up to ${DIGEST_TEXT_MAX_CHARS} UTF-16 units including the omission marker), Part IDs and tool summaries. 'reads_only' returns origins and requested chunks. 'full' (default) returns reports and paged inventories. Its compact reference array is included when its JSON fits ${CAUSAL_PART_REFERENCE_INDEX_MAX_CHARS} UTF-16 units.`,
       ),
     inventory_before: z
       .array(InventoryCursor)
@@ -416,7 +416,7 @@ const READ_AGENT_MESSAGE_DESCRIPTION =
   "Read exact Task participant evidence. sources accepts {kind:'dispatch_result',message_id} for exact physically settled worker final reports, " +
   "or {kind:'dispatch_origin',dispatch_id} for the root's completed Tool facts strictly before that dispatch's Provider step. " +
   "Use current_dispatch_id from your real dispatch context for root evidence. Discover other exact dispatch/result identities in Task dispatch facts. " +
-  "Prefer mode='digest' for routine settlement inspection (compact <= 2 KB per worker with bounded text digest and tool-call/failure summary) and mode='reads_only' for follow-up evidence_reads pagination so you do not re-download the 40 KB causal index on every call; use mode='full' (default) when you need the complete causal Part index and inventory. " +
+  "Use 'digest' to inspect settlements, 'reads_only' with evidence_reads for exact fields or excerpts, and 'full' for complete reports and paged evidence. " +
   "Origin facts are historical observations, not a final report or proof of current state. Same-step calls and outcomes at/after the boundary are outside that source; absence does not prove an operation never occurred. " +
   "The full result includes a compact redacted causal Part index plus pages of at most 16 Parts per source. Worker result sources include that worker's visible text and Tool facts from the exact accepted input occurrence through the final; intermediate prose remains attributed to its original Message and is not a final decision. Root origin sources contain only the bounded Tool facts. part_type distinguishes text from Tool Parts. If complete=false, follow the exact inventory_next_before Message/Part cursors. " +
   EVIDENCE_READS_DESCRIPTION +
@@ -424,7 +424,7 @@ const READ_AGENT_MESSAGE_DESCRIPTION =
   "Offsets and limits count UTF-16 code units. A page may be shorter to keep a Unicode character intact."
 
 export async function readAgentMessages(taskID: string, rawInput: unknown) {
-  return JSON.stringify(await projectAgentMessageEvidence(taskID, rawInput), null, 2)
+  return JSON.stringify(await projectAgentMessageEvidence(taskID, rawInput))
 }
 
 function summarizeTools(messages: { info: Message.Info; parts: (Message.ToolPart | Message.TextPart)[] }[]) {

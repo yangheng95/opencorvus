@@ -21167,7 +21167,7 @@ export type GatewayControlActionData = {
               }
         }>
         /**
-         * Response projection mode. 'digest' returns a compact structured summary (<= 2 KB per worker report with bounded text digest and tool-call/failure counts, omitting the 40 KB causal index); 'reads_only' returns only origins and requested evidence_reads chunks without repeating messages or causal inventories; 'full' (default) returns the complete messages, causal index, and inventory.
+         * 'digest' returns report text (up to 1600 UTF-16 units including the omission marker), Part IDs and tool summaries. 'reads_only' returns origins and requested chunks. 'full' (default) returns reports and paged inventories. Its compact reference array is included when its JSON fits 40000 UTF-16 units.
          */
         mode?: "full" | "digest" | "reads_only"
         /**

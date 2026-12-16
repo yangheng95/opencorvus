@@ -103,7 +103,9 @@ test("selected report projection preserves exact cross-Session sources, bounded 
           cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
-        const text = `Source ${index}: observed fields and unresolved interpretation. ${"record ".repeat(index === 8 ? 1 : 1200)}`
+        const text = index === 8
+          ? "原".repeat(1100) + "🪶".repeat(25) + "字" + "尾".repeat(450)
+          : `Source ${index}: observed fields and unresolved interpretation. ${"record ".repeat(1200)}`
         originalTexts.push(text)
         await Session.updatePart({
           id: Identifier.ascending("part"),
@@ -176,6 +178,16 @@ test("selected report projection preserves exact cross-Session sources, bounded 
         [originalTexts[8]],
       ])
       const short = (await projectSelectedDispatchReportQuotes(taskID, [finals[8]!]))!
+      const serialized = await readAgentMessages(taskID, { mode: "digest", sources: result.deferred_sources })
+      const digest = JSON.parse(serialized)
+      expect(digest.digests[0]).toMatchObject({
+        message_id: finals[8]!.message_id,
+        text_part_ids: short.reports[0]!.text_part_ids,
+        text_digest: { truncated: true, total_chars: 1601 },
+        tool_summary: { total_calls: 0, completed_calls: 0, error_calls: 0 },
+      })
+      expect(digest.digests[0].text_digest.text.length).toBeLessThanOrEqual(1600)
+      expect(serialized).toBe(JSON.stringify(digest))
       expect(short.reports[0]!.text).toMatchObject({
         content: originalTexts[8],
         next_offset: null,
