@@ -636,6 +636,18 @@
 | **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 正式跨过半程达 `20,534 / 41,000` 步（`50.1%`，`total_loss = 1.092e-6`）** | 前 `8` 组 `41,000` 步完训审验；**第 9 组 `wave-hybrid-s345-lr1e-03` 30 分钟推进 `6,302` 步至 `18,626 / 41,000` 步（`45.4%`，`total_loss = 3.303e-3`）** |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1200m-arm-a.png` 清晰呈现 `Work · Mission · Full access · openai/gpt-6.2-sol` 运行态 | `snap-t1200m-arm-b.png` 完整记录 `13:00` 第二次 `prt_g0VdwFeLV00jWK05ZYDq` Bug #7 现场证据及 `347 turns 912 steps · Cache hit 99% · ~31.7K` 状态栏 |
 
+#### T+1230m（20.5 小时 · Bug #7 `91bef5d86` 热更新上线后双臂无损续跑、合计突破 2,600 次工具调用）巡检（2026-12-16 13:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与热重启恢复** | 新服务进程 `127.0.0.1:15124`（`PID 24152`，加载 Bug #1–#7 全套修复）RSS **`842.62 MB`**；SQLite `347.29 MB`（WAL 连续 **19.0 小时恒定 `33.59 MB`**）；GPU `54%` / 显存 `5,148 MiB`（余 `27,043 MiB`） / `43°C` / `134.76 W`；**`48` 个已提交快照（`2.51 MB`）`/conversation` 水合 `2,282.7 ms`** | 同左（双臂合计词元达 **`307.19M`**，**合计成功工具调用正式突破 `2,600` 次**！） |
+| **跨热重启无损恢复实证** | `active`（启动日志 `runtime project recovery attempted=1 initialized=1 ... failures=0` 秒级自动恢复，已提交快照增至 `48` 个） | `active`（对齐 `state.pt` `2.2 s` 安全窗口热重启后，旧 `PID 15132` 提交至 `21,500` 步、新 `PID 30132` 从 `21,501` 步无缝接续，**仅重放 `47` 步未落盘更新**并同步拉起独立 CPU 审计器） |
+| **会话与轮次数** | `11` 个会话 / `1,050` 条消息 / `935` 助手轮 / **成功工具调用突破 `1,208` 次** | `7` 个会话 / `1,369` 条消息 / `1,015` 助手轮 / `1,392` 成功工具调用（热更新后零新增错误） |
+| **20.5 小时词元与 KV Cache** | `178.87M` 总词元，跨越 `6` 次压缩保持 **`95.50%` KV Cache 命中率** | `128.32M` 总词元，跨越 `3` 次压缩保持 **`98.93%` 累计 KV Cache 命中率**（活跃窗口 `~43.1K` 实时命中率 **`99%`**） |
+| **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验（`published_snapshots_count = 48`）；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 已达 `22,293 / 41,000` 步（`54.4%`，`total_loss = 1.092e-6`）** | 前 `8` 组 `41,000` 步完训审验；**第 9 组 `wave-hybrid-s345-lr1e-03` 跨重启无缝推进至 `21,977 / 41,000` 步（`53.6%`，`total_loss = 2.531e-3`）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1230m-live-arm-a.png` 秒开呈现 `Work · Mission · Full access · openai/gpt-6.2-sol · Running` | `snap-t1230m-live-arm-b.png` 清晰呈现 `old PID 15132 -> new PID 30132` 精确第 `21,501` 步交接汇报与 `348 turns 921 steps · openai/gpt-6.2-sol · Cache hit 99% · ~43.1K` 状态栏 |
+
+
 
 
 
