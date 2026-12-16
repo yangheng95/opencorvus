@@ -10135,3 +10135,19 @@ neutral display and original diagnostic format. Cancelled tool calls use a
 single cancelled presentation in group counts, expanded rows and detail cards.
 Their summary keeps the invocation identity and the localized status. The
 original cancellation reason remains available in the diagnostic details.
+
+### Local Provider and credential auto-discovery presentation
+
+`ProviderDiscoveryBanner` renders inline within the active conversation column
+(`#solidChatComposer`, above `ProjectMemoryBanner` and `.chat-composer-stack`) or
+at the top of `.mission-board-activity`, never as a viewport-centered fixed
+modal, with at most one mounted banner instance at a time. After healthy
+connection establishment and on Provider mutations or scope transitions, Overlay
+reads the scoped `/provider/discovery` or `/global/providers/discovery` report
+under `ApiAuthority` and directory ownership. The banner surfaces undismissed
+`activatable` and `auth_required` items, `process_env` `ready` items whose
+Provider is not already selected in the Composer, `saved_auth` `ready` items only
+when the Composer currently lacks a runnable model selection, and newly
+connected receipts offering one-click model selection. Dismissals persist by
+server-owned fingerprint; Providers Settings separately lists the complete
+discovered local inventory with an explicit rescan control.

@@ -6,6 +6,7 @@ import { ConfigDialogHost } from "./ConfigDialogHost"
 import { ConnectionBanner } from "./ConnectionBanner"
 import { FloatingStatusHud } from "./FloatingStatusHud"
 import { ProjectMemoryBanner } from "./ProjectMemoryBanner"
+import { ProviderDiscoveryBanner } from "./ProviderDiscoveryBanner"
 import { ChatHeaderRightDockToggle } from "./ChatHeaderRightDockToggle"
 import { ConversationAgentRail } from "./ConversationAgentRail"
 import { GoalDialogHost } from "./GoalDialogHost"
@@ -1029,6 +1030,7 @@ export function App(props: AppProps) {
                                       <div id="solidChatHomePromptMount" />
                                       <div id="solidChatComposer">
                                         <Show when={props.primarySurface() === "conversation"}>
+                                          <ProviderDiscoveryBanner />
                                           <ProjectMemoryBanner />
                                         </Show>
                                         {props.composer(openGoalForm, renderGoalHud)}
@@ -1053,6 +1055,7 @@ export function App(props: AppProps) {
                         <div class="center-workbench-activity mission-board-activity">
                           <Show when={props.primarySurface() === "mission-board"}>
                             <div class="memory-banner-board-slot">
+                              <ProviderDiscoveryBanner />
                               <ProjectMemoryBanner />
                             </div>
                           </Show>

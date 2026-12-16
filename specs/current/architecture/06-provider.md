@@ -893,4 +893,21 @@ canonical Tool/StructuredOutput validation remains authoritative. This changes
 only the Provider expression of that proven subset, with no alternate Tool ABI,
 execution path, persistent format or claim of arbitrary Provider schema support.
 
+`ProviderDiscovery` (`src/provider/discovery.ts`) owns local credential, CLI and
+loopback runtime discovery for project (`/provider/discovery/**`), global
+(`/global/providers/discovery/**`) and `opencorvus auth scan` consumers. Probes
+never spawn interactive login shells or contact non-loopback endpoints; shell
+profiles, `.env` files and Windows `HKCU\Environment` are read statically with
+bounded timeouts. Discovery reports expose only non-secret source metadata,
+model counts/IDs and irreversible domain-separated SHA-256 fingerprints — never
+raw or partially masked secrets. Each allowed Provider resolves to one canonical
+item ordered `ready` > `activatable` > `auth_required` > `installed_inactive`,
+where `ready` requires runnable models in the active scope's `Provider.catalog`.
+External CLI credentials, unloaded environment keys and loopback runtimes
+(Ollama, LM Studio, filtering out embedding-only models) commit only on explicit
+operator activation into `auth.json` and/or global `opencorvus.jsonc` without
+dirtying project Git worktrees; dismissed fingerprints persist under cross-process
+lock in `provider-discovery-state.json`.
+
+
 Single-source Thinking-Mode Chain-of-Thought (CoT) and tool-call signature continuity (`src/session/processor.ts`, `src/session/message.ts`, `src/provider/vendor-messages.ts`): `SessionProcessor.process` executes exactly one provider step per invocation (Phase 1 pure streaming, Phase 2 `ToolPipeline` batch execution), while `AgentLoop` owns multi-step continuation exclusively over persisted SQLite messages projected by `Message.toModelMessages` (no duplicate inline multi-step loop or shadow wire serializer). `Message.toModelProjection` / `convertToModelMessages` projects persisted `reasoning` parts (including `providerMetadata` such as Anthropic cryptographic `signature`), `text` parts, and `tool-call` / `tool-result` `providerMetadata` (such as Google Gemini `thoughtSignature`) in deterministic canonical order, guaranteeing both Thinking-Mode protocol validity (DeepSeek `reasoning_content` on every tool-calling assistant turn, Anthropic `thinking` + `signature` before `tool_use`, Gemini `thoughtSignature`) and 100% byte-for-byte KV-cache prefix identity across steps and restarts. Every `SessionProcessor` step binds its `stepKey` to the freshly allocated `step-start` Part ID so retained-assistant multi-step runs (such as Task-root assistants) never collide cross-step tool calls into same-step burst counts. `interleavedReasoning` in `vendor-messages.ts` extracts `reasoning_content` / `reasoning_details` for models declaring `interleaved` (including `interleaved: true` on `@ai-sdk/openai-compatible`) whenever reasoning parts, existing reasoning metadata, or tool calls are present, without injecting empty reasoning fields onto plain text-only assistant messages. Non-same-prefix `SessionCompaction` assembles its system prompt once via `PromptAssembler.assembleRequestSystemPrompt` and passes `systemPrecomposed: true` to `SessionProcessor.process`, keeping compaction budget estimates and wire system prompts identical.

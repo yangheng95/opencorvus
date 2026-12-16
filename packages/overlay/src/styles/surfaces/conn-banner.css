@@ -67,12 +67,19 @@
 }
 
 .memory-banner-board-slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
   width: min(100%, var(--conversation-message-content-width));
   max-width: 100%;
   margin: var(--ui-gap-md) auto 0;
   padding-inline: var(--ui-gap-lg);
   box-sizing: border-box;
   flex-shrink: 0;
+}
+
+.memory-banner-board-slot:empty {
+  display: none;
 }
 
 .memory-banner.oc-feedback {
@@ -111,6 +118,169 @@
 }
 
 .memory-banner__error.oc-feedback {
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  padding-inline-start: calc(var(--ui-gap-lg) + var(--ui-gap-md));
+  border-radius: var(--oc-radius-medium);
+  box-shadow: none;
+  font-size: var(--ui-font-secondary);
+}
+
+/* ─────────────────────────────────────────────────────────────
+   Provider Discovery Banner (.discovery-banner)
+   Inline non-blocking local Auth / API key / model discovery card
+   aligned to the conversation & mission-board width above the composer.
+   ───────────────────────────────────────────────────────────── */
+
+.discovery-banner-host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  width: 100%;
+  min-width: 0;
+  margin-bottom: var(--ui-gap-sm);
+}
+
+.discovery-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+  color: var(--text);
+}
+
+.discovery-banner__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-md);
+  flex-wrap: wrap;
+}
+
+.discovery-banner__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+  color: var(--text-strong);
+}
+
+.discovery-banner__title {
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-strong);
+  line-height: var(--ui-line-height-tight);
+  color: var(--text-strong);
+}
+
+.discovery-banner__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  flex-shrink: 0;
+}
+
+.discovery-banner__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  min-width: 0;
+}
+
+.discovery-banner__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  flex-wrap: wrap;
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.discovery-banner__row:hover,
+.discovery-banner__row:focus-within {
+  border-color: var(--border-hover);
+}
+
+.discovery-banner__row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-md);
+  flex: 1 1 calc(220px * var(--ui-scale));
+  min-width: 0;
+}
+
+.discovery-banner__row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--text-soft);
+}
+
+.discovery-banner__row-icon[data-tone="ready"] {
+  color: var(--good);
+}
+
+.discovery-banner__row-icon[data-tone="activatable"] {
+  color: var(--accent-fg);
+}
+
+.discovery-banner__row-icon[data-tone="auth"] {
+  color: var(--warn);
+}
+
+.discovery-banner__row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-3xs);
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.discovery-banner__row-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.discovery-banner__provider-name {
+  font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discovery-banner__row-detail {
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-normal);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discovery-banner__row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.discovery-banner__error.oc-feedback {
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   padding-inline-start: calc(var(--ui-gap-lg) + var(--ui-gap-md));
   border-radius: var(--oc-radius-medium);

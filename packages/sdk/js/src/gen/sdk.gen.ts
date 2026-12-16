@@ -281,6 +281,12 @@ import type {
   GlobalProvidersAuthResponses,
   GlobalProvidersDiscoverModelsErrors,
   GlobalProvidersDiscoverModelsResponses,
+  GlobalProvidersDiscoveryActivateErrors,
+  GlobalProvidersDiscoveryActivateResponses,
+  GlobalProvidersDiscoveryDismissErrors,
+  GlobalProvidersDiscoveryDismissResponses,
+  GlobalProvidersDiscoveryScanErrors,
+  GlobalProvidersDiscoveryScanResponses,
   GlobalProvidersListResponses,
   GlobalProvidersModelsRefreshErrors,
   GlobalProvidersModelsRefreshResponses,
@@ -452,6 +458,12 @@ import type {
   ProviderAuthResponses,
   ProviderDiscoverModelsErrors,
   ProviderDiscoverModelsResponses,
+  ProviderDiscoveryActivateErrors,
+  ProviderDiscoveryActivateResponses,
+  ProviderDiscoveryDismissErrors,
+  ProviderDiscoveryDismissResponses,
+  ProviderDiscoveryScanErrors,
+  ProviderDiscoveryScanResponses,
   ProviderListResponses,
   ProviderModelsRefreshErrors,
   ProviderModelsRefreshResponses,
@@ -7021,6 +7033,98 @@ export class Discover extends HeyApiClient {
   }
 }
 
+export class Discovery extends HeyApiClient {
+  /**
+   * Scan global Provider credentials, CLIs, and local model runtimes
+   *
+   * Read-only local scan of active environment variables, static shell/registry declarations, external AI/Cloud CLIs, and loopback local runtimes without requiring an active project.
+   */
+  public scan<ThrowOnError extends boolean = false>(
+    parameters?: {
+      refresh?: "true" | "false"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "refresh" }] }])
+    return (options?.client ?? this.client).get<
+      GlobalProvidersDiscoveryScanResponses,
+      GlobalProvidersDiscoveryScanErrors,
+      ThrowOnError
+    >({
+      url: "/global/providers/discovery",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Activate a discovered local Provider credential or runtime globally
+   *
+   * Commit an operator-confirmed local credential or loopback local runtime into user-global credentials/configuration without requiring an active project.
+   */
+  public activate<ThrowOnError extends boolean = false>(
+    parameters: {
+      targetID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "targetID" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalProvidersDiscoveryActivateResponses,
+      GlobalProvidersDiscoveryActivateErrors,
+      ThrowOnError
+    >({
+      url: "/global/providers/discovery/activate",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Dismiss global discovered Provider prompt fingerprints
+   *
+   * Persist dismissed discovery item fingerprints in user-global state without requiring an active project.
+   */
+  public dismiss<ThrowOnError extends boolean = false>(
+    parameters: {
+      fingerprints: Array<string>
+      restore?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "body", key: "fingerprints" },
+            { in: "body", key: "restore" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      GlobalProvidersDiscoveryDismissResponses,
+      GlobalProvidersDiscoveryDismissErrors,
+      ThrowOnError
+    >({
+      url: "/global/providers/discovery/dismiss",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Models extends HeyApiClient {
   /**
    * Refresh global configured provider model lists
@@ -7378,6 +7482,11 @@ export class Providers extends HeyApiClient {
   private _discover?: Discover
   get discover(): Discover {
     return (this._discover ??= new Discover({ client: this.client }))
+  }
+
+  private _discovery?: Discovery
+  get discovery(): Discovery {
+    return (this._discovery ??= new Discovery({ client: this.client }))
   }
 
   private _models?: Models
@@ -11746,6 +11855,122 @@ export class Discover2 extends HeyApiClient {
   }
 }
 
+export class Discovery2 extends HeyApiClient {
+  /**
+   * Scan local Provider credentials, CLIs, and local model runtimes
+   *
+   * Read-only local scan of active environment variables, static shell/registry declarations, external AI/Cloud CLIs, and loopback local runtimes (Ollama and LM Studio). Never exposes raw or partial secret values.
+   */
+  public scan<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      refresh?: "true" | "false"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "refresh" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      ProviderDiscoveryScanResponses,
+      ProviderDiscoveryScanErrors,
+      ThrowOnError
+    >({
+      url: "/provider/discovery",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Activate a discovered local Provider credential or runtime
+   *
+   * Commit an operator-confirmed local credential or loopback local runtime into user-global credentials/configuration and refresh active Provider catalogs.
+   */
+  public activate<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      targetID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "targetID" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProviderDiscoveryActivateResponses,
+      ProviderDiscoveryActivateErrors,
+      ThrowOnError
+    >({
+      url: "/provider/discovery/activate",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Dismiss discovered Provider prompt fingerprints
+   *
+   * Persist dismissed discovery item fingerprints in user-global state so inline banners stay quiet until new credentials or models appear.
+   */
+  public dismiss<ThrowOnError extends boolean = false>(
+    parameters: {
+      directory?: string
+      fingerprints: Array<string>
+      restore?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "body", key: "fingerprints" },
+            { in: "body", key: "restore" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<
+      ProviderDiscoveryDismissResponses,
+      ProviderDiscoveryDismissErrors,
+      ThrowOnError
+    >({
+      url: "/provider/discovery/dismiss",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Models2 extends HeyApiClient {
   /**
    * Refresh configured provider model lists
@@ -12156,6 +12381,11 @@ export class Provider extends HeyApiClient {
   private _discover?: Discover2
   get discover(): Discover2 {
     return (this._discover ??= new Discover2({ client: this.client }))
+  }
+
+  private _discovery?: Discovery2
+  get discovery(): Discovery2 {
+    return (this._discovery ??= new Discovery2({ client: this.client }))
   }
 
   private _models?: Models2

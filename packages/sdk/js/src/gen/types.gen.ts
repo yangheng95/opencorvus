@@ -5088,6 +5088,92 @@ export type ProviderConnectionTestResult = {
   status: "connected" | "error"
 }
 
+export type ProviderDiscoveryAction =
+  | {
+      defaultModelID: string
+      defaultModelName: string
+      kind: "use_model"
+      modelCount: number
+      sampleModels: Array<string>
+    }
+  | {
+      credentialKind: "api_key" | "oauth" | "external" | "local"
+      hasCustomBaseURL?: boolean
+      kind: "activate"
+      modelCount?: number
+      sampleModels?: Array<string>
+      targetID: string
+    }
+  | {
+      kind: "provider_auth"
+      methodIndex?: number
+      methodLabel: string
+      methodType: "oauth" | "api" | "external"
+    }
+  | {
+      kind: "none"
+    }
+
+export type ProviderDiscoveryActivationResult = {
+  connected: boolean
+  defaultModelID?: string
+  defaultModelName?: string
+  issues: Array<{
+    message: string
+    modelID?: string
+    phase: string
+    providerID?: string
+  }>
+  modelCount: number
+  ok: boolean
+  providerID: string
+  providerName: string
+  sampleModels: Array<string>
+}
+
+export type ProviderDiscoveryDismissResult = {
+  dismissedCount: number
+  ok: true
+}
+
+export type ProviderDiscoveryItem = {
+  action: ProviderDiscoveryAction
+  detail?: string
+  dismissed: boolean
+  envVarName?: string
+  fingerprint: string
+  id: string
+  providerID: string
+  providerName: string
+  sourceKind: ProviderDiscoverySourceKind
+  sourceName: string
+  status: ProviderDiscoveryStatus
+}
+
+export type ProviderDiscoveryReport = {
+  issues: Array<{
+    message: string
+    modelID?: string
+    phase: string
+    providerID?: string
+  }>
+  items: Array<ProviderDiscoveryItem>
+  scannedAt: number
+  scope: ProviderDiscoveryScope
+}
+
+export type ProviderDiscoveryScope = "project" | "global"
+
+export type ProviderDiscoverySourceKind =
+  | "process_env"
+  | "saved_auth"
+  | "shell_env"
+  | "windows_registry_env"
+  | "external_cli"
+  | "local_runtime"
+
+export type ProviderDiscoveryStatus = "ready" | "activatable" | "auth_required" | "installed_inactive"
+
 export type ProviderMonetaryBalanceUsage = {
   currency: "USD"
   exceeded: boolean
@@ -23452,6 +23538,109 @@ export type GlobalProvidersDiscoverModelsResponses = {
 export type GlobalProvidersDiscoverModelsResponse =
   GlobalProvidersDiscoverModelsResponses[keyof GlobalProvidersDiscoverModelsResponses]
 
+export type GlobalProvidersDiscoveryScanData = {
+  body?: never
+  path?: never
+  query?: {
+    refresh?: "true" | "false"
+  }
+  url: "/global/providers/discovery"
+}
+
+export type GlobalProvidersDiscoveryScanErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Saved Provider credentials could not be observed safely
+   */
+  503: AuthReadError
+}
+
+export type GlobalProvidersDiscoveryScanError =
+  GlobalProvidersDiscoveryScanErrors[keyof GlobalProvidersDiscoveryScanErrors]
+
+export type GlobalProvidersDiscoveryScanResponses = {
+  /**
+   * Global Provider discovery report
+   */
+  200: ProviderDiscoveryReport
+}
+
+export type GlobalProvidersDiscoveryScanResponse =
+  GlobalProvidersDiscoveryScanResponses[keyof GlobalProvidersDiscoveryScanResponses]
+
+export type GlobalProvidersDiscoveryActivateData = {
+  body: {
+    targetID: string
+  }
+  path?: never
+  query?: never
+  url: "/global/providers/discovery/activate"
+}
+
+export type GlobalProvidersDiscoveryActivateErrors = {
+  /**
+   * Invalid discovery activation request or unavailable target
+   */
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderDiscoveryTargetNotFoundError"
+      }
+  /**
+   * Saved Provider credentials could not be observed safely
+   */
+  503: AuthReadError
+}
+
+export type GlobalProvidersDiscoveryActivateError =
+  GlobalProvidersDiscoveryActivateErrors[keyof GlobalProvidersDiscoveryActivateErrors]
+
+export type GlobalProvidersDiscoveryActivateResponses = {
+  /**
+   * Global Provider discovery activation receipt
+   */
+  200: ProviderDiscoveryActivationResult
+}
+
+export type GlobalProvidersDiscoveryActivateResponse =
+  GlobalProvidersDiscoveryActivateResponses[keyof GlobalProvidersDiscoveryActivateResponses]
+
+export type GlobalProvidersDiscoveryDismissData = {
+  body: {
+    fingerprints: Array<string>
+    restore?: boolean
+  }
+  path?: never
+  query?: never
+  url: "/global/providers/discovery/dismiss"
+}
+
+export type GlobalProvidersDiscoveryDismissErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalProvidersDiscoveryDismissError =
+  GlobalProvidersDiscoveryDismissErrors[keyof GlobalProvidersDiscoveryDismissErrors]
+
+export type GlobalProvidersDiscoveryDismissResponses = {
+  /**
+   * Updated dismissed fingerprint count
+   */
+  200: ProviderDiscoveryDismissResult
+}
+
+export type GlobalProvidersDiscoveryDismissResponse =
+  GlobalProvidersDiscoveryDismissResponses[keyof GlobalProvidersDiscoveryDismissResponses]
+
 export type GlobalProvidersModelsRefreshData = {
   body?: never
   path?: never
@@ -28954,6 +29143,119 @@ export type ProviderDiscoverModelsResponses = {
 }
 
 export type ProviderDiscoverModelsResponse = ProviderDiscoverModelsResponses[keyof ProviderDiscoverModelsResponses]
+
+export type ProviderDiscoveryScanData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+    refresh?: "true" | "false"
+  }
+  url: "/provider/discovery"
+}
+
+export type ProviderDiscoveryScanErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Saved Provider credentials could not be observed safely
+   */
+  503: AuthReadError
+}
+
+export type ProviderDiscoveryScanError = ProviderDiscoveryScanErrors[keyof ProviderDiscoveryScanErrors]
+
+export type ProviderDiscoveryScanResponses = {
+  /**
+   * Local Provider discovery report
+   */
+  200: ProviderDiscoveryReport
+}
+
+export type ProviderDiscoveryScanResponse = ProviderDiscoveryScanResponses[keyof ProviderDiscoveryScanResponses]
+
+export type ProviderDiscoveryActivateData = {
+  body: {
+    targetID: string
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/provider/discovery/activate"
+}
+
+export type ProviderDiscoveryActivateErrors = {
+  /**
+   * Invalid discovery activation request or unavailable target
+   */
+  400:
+    | BadRequestError
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "ProviderDiscoveryTargetNotFoundError"
+      }
+  /**
+   * Saved Provider credentials could not be observed safely
+   */
+  503: AuthReadError
+}
+
+export type ProviderDiscoveryActivateError = ProviderDiscoveryActivateErrors[keyof ProviderDiscoveryActivateErrors]
+
+export type ProviderDiscoveryActivateResponses = {
+  /**
+   * Provider discovery activation receipt
+   */
+  200: ProviderDiscoveryActivationResult
+}
+
+export type ProviderDiscoveryActivateResponse =
+  ProviderDiscoveryActivateResponses[keyof ProviderDiscoveryActivateResponses]
+
+export type ProviderDiscoveryDismissData = {
+  body: {
+    fingerprints: Array<string>
+    restore?: boolean
+  }
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/provider/discovery/dismiss"
+}
+
+export type ProviderDiscoveryDismissErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type ProviderDiscoveryDismissError = ProviderDiscoveryDismissErrors[keyof ProviderDiscoveryDismissErrors]
+
+export type ProviderDiscoveryDismissResponses = {
+  /**
+   * Updated dismissed fingerprint count
+   */
+  200: ProviderDiscoveryDismissResult
+}
+
+export type ProviderDiscoveryDismissResponse =
+  ProviderDiscoveryDismissResponses[keyof ProviderDiscoveryDismissResponses]
 
 export type ProviderModelsRefreshData = {
   body?: never

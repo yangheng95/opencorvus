@@ -5,6 +5,7 @@ import z from "zod"
 import { Config } from "../../config/config"
 import { Auth } from "../../auth"
 import { Provider } from "../../provider/provider"
+import { ProviderDiscovery } from "../../provider/discovery"
 import { discoverProviderModels, ProviderConnectionTestResult, testProviderConnection } from "../../provider/operations"
 import { NativeAgentRegistryLifecycle } from "@/agent/native-agent-registry-lifecycle"
 import { ProviderAuth } from "../../provider/auth"
@@ -110,6 +111,106 @@ export const ProviderRoutes = lazy(() =>
       }),
       async (c) => {
         return c.json(await ProviderAuth.methods())
+      },
+    )
+    .get(
+      "/discovery",
+      describeRoute({
+        summary: "Scan local Provider credentials, CLIs, and local model runtimes",
+        description:
+          "Read-only local scan of active environment variables, static shell/registry declarations, external AI/Cloud CLIs, and loopback local runtimes (Ollama and LM Studio). Never exposes raw or partial secret values.",
+        operationId: "provider.discovery.scan",
+        responses: {
+          200: {
+            description: "Local Provider discovery report",
+            content: {
+              "application/json": {
+                schema: resolver(ProviderDiscovery.Report),
+              },
+            },
+          },
+          ...errors(400),
+          503: AuthReadUnavailableResponse,
+        },
+      }),
+      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+      async (c) => {
+        const { refresh } = c.req.valid("query")
+        return c.json(await ProviderDiscovery.scan({ scope: "project", refresh: refresh === "true" }))
+      },
+    )
+    .post(
+      "/discovery/activate",
+      describeRoute({
+        summary: "Activate a discovered local Provider credential or runtime",
+        description:
+          "Commit an operator-confirmed local credential or loopback local runtime into user-global credentials/configuration and refresh active Provider catalogs.",
+        operationId: "provider.discovery.activate",
+        responses: {
+          200: {
+            description: "Provider discovery activation receipt",
+            content: {
+              "application/json": {
+                schema: resolver(ProviderDiscovery.ActivationResult),
+              },
+            },
+          },
+          400: badRequestOrNamedErrorResponse(
+            "Invalid discovery activation request or unavailable target",
+            "ProviderDiscoveryTargetNotFoundError",
+          ),
+          503: AuthReadUnavailableResponse,
+        },
+      }),
+      validator("json", z.object({ targetID: z.string().trim().min(1) }).strict()),
+      async (c) => {
+        try {
+          const { targetID } = c.req.valid("json")
+          const result = await ProviderDiscovery.activate({
+            targetID,
+            scope: "project",
+            invalidate: settleCanonicalProviderCatalogInvalidation,
+          })
+          return c.json(result)
+        } catch (error) {
+          if (ProviderDiscovery.TargetNotFoundError.isInstance(error)) {
+            return c.json(error.toObject(), 400)
+          }
+          throw error
+        }
+      },
+    )
+    .post(
+      "/discovery/dismiss",
+      describeRoute({
+        summary: "Dismiss discovered Provider prompt fingerprints",
+        description:
+          "Persist dismissed discovery item fingerprints in user-global state so inline banners stay quiet until new credentials or models appear.",
+        operationId: "provider.discovery.dismiss",
+        responses: {
+          200: {
+            description: "Updated dismissed fingerprint count",
+            content: {
+              "application/json": {
+                schema: resolver(ProviderDiscovery.DismissResult),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator(
+        "json",
+        z
+          .object({
+            fingerprints: z.array(z.string().trim().min(1)).max(128),
+            restore: z.boolean().optional(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const { fingerprints, restore } = c.req.valid("json")
+        return c.json(await ProviderDiscovery.dismiss({ fingerprints, restore }))
       },
     )
     .delete(

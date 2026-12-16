@@ -16,6 +16,7 @@ import { Instance } from "../../project/instance"
 import type { Hooks } from "@opencorvus-ai/plugin"
 import { entries } from "@/util/object"
 import { ProviderAuth } from "@/provider/auth"
+import { ProviderDiscovery } from "@/provider/discovery"
 
 type PluginAuth = NonNullable<Hooks["auth"]>
 type AuthPromptRuntime = Pick<typeof prompts, "select" | "text" | "password" | "isCancel" | "log" | "spinner" | "outro">
@@ -191,6 +192,7 @@ export const AuthCommand = cmd({
       .command(AuthLoginCommand)
       .command(AuthLogoutCommand)
       .command(AuthListCommand)
+      .command(AuthScanCommand)
       .command(AuthExportCommand)
       .command(AuthImportCommand)
       .demandCommand(),
@@ -497,5 +499,144 @@ export const AuthImportCommand = cmd({
       await Auth.set(providerID, credential)
     }
     prompts.log.success(`Imported ${entriesList.length} credential${entriesList.length === 1 ? "" : "s"}`)
+  },
+})
+
+export const AuthScanCommand = cmd({
+  command: "scan",
+  aliases: ["discover"],
+  describe: "scan local environment for API keys, authenticated CLIs, and local models",
+  builder: (yargs) =>
+    yargs.option("json", {
+      describe: "output discovery report as JSON",
+      type: "boolean",
+      default: false,
+    }),
+  async handler(args) {
+    await Instance.provide({
+      directory: process.cwd(),
+      async fn() {
+        const report = await ProviderDiscovery.scan({ scope: "project", refresh: true })
+        if (args.json) {
+          process.stdout.write(JSON.stringify(report, null, 2) + "\n")
+          return
+        }
+
+        UI.empty()
+        prompts.intro("Local Provider & Model Discovery")
+
+        const readyItems = report.items.filter((item) => item.status === "ready")
+        const activatableItems = report.items.filter((item) => item.status === "activatable")
+        const authItems = report.items.filter((item) => item.status === "auth_required")
+        const inactiveItems = report.items.filter((item) => item.status === "installed_inactive")
+
+        for (const item of readyItems) {
+          const modelSummary =
+            item.action.kind === "use_model"
+              ? `${item.action.modelCount} models ready (default: ${item.action.defaultModelID})`
+              : "ready"
+          const via = item.envVarName ?? item.sourceName
+          prompts.log.success(`${item.providerName} ${UI.Style.TEXT_DIM}${modelSummary} · ${via}`)
+        }
+
+        for (const item of activatableItems) {
+          const via = [item.sourceName, item.envVarName, item.detail].filter(Boolean).join(" · ")
+          prompts.log.info(`${item.providerName} ${UI.Style.TEXT_DIM}ready to connect · ${via}`)
+        }
+
+        for (const item of authItems) {
+          const label = item.action.kind === "provider_auth" ? item.action.methodLabel : "authenticate"
+          prompts.log.warn(`${item.providerName} ${UI.Style.TEXT_DIM}${item.sourceName} · ${label}`)
+        }
+
+        for (const item of inactiveItems) {
+          prompts.log.message(
+            `${item.providerName} ${UI.Style.TEXT_DIM}installed (${item.detail ?? item.sourceName})`,
+          )
+        }
+
+        if (report.items.length === 0) {
+          prompts.outro("No local credentials, AI CLIs, or local model servers detected")
+          return
+        }
+
+        const actionable = [...activatableItems, ...authItems]
+        if (!process.stdin.isTTY || !process.stdout.isTTY || actionable.length === 0) {
+          prompts.outro(
+            `${readyItems.length} ready, ${activatableItems.length} ready to connect, ${authItems.length} ready for auth`,
+          )
+          return
+        }
+
+        const selection = await prompts.select({
+          message: "Connect or authenticate a discovered provider now?",
+          options: [
+            ...actionable.map((item) => ({
+              value: item.id,
+              label:
+                item.status === "activatable"
+                  ? `Connect ${item.providerName} (${item.sourceName}${item.envVarName ? ` · ${item.envVarName}` : ""})`
+                  : `Authenticate ${item.providerName} (${item.sourceName})`,
+              hint:
+                item.action.kind === "activate" && item.action.modelCount
+                  ? `${item.action.modelCount} models`
+                  : item.action.kind === "provider_auth"
+                    ? item.action.methodLabel
+                    : undefined,
+            })),
+            {
+              value: "__skip__",
+              label: "Skip for now",
+            },
+          ],
+        })
+
+        if (prompts.isCancel(selection) || selection === "__skip__") {
+          prompts.outro(
+            `${readyItems.length} ready, ${activatableItems.length} ready to connect, ${authItems.length} ready for auth`,
+          )
+          return
+        }
+
+        const chosen = actionable.find((item) => item.id === selection)
+        if (!chosen) {
+          prompts.outro("Done")
+          return
+        }
+
+        if (chosen.action.kind === "activate") {
+          const result = await ProviderDiscovery.activate({
+            targetID: chosen.action.targetID,
+            scope: "project",
+          })
+          if (result.connected) {
+            prompts.log.success(
+              `Connected ${result.providerName} (${result.modelCount} models ready${result.defaultModelID ? `, default: ${result.defaultModelID}` : ""})`,
+            )
+          } else {
+            prompts.log.warn(`Saved ${result.providerName}, but 0 runnable models were projected`)
+          }
+          prompts.outro("Done")
+          return
+        }
+
+        const plugin = await Plugin.list().then((hooks) =>
+          hooks.findLast((hook) => hook.auth?.provider === chosen.providerID),
+        )
+        if (plugin?.auth) {
+          const handled = await handlePluginAuth({ auth: plugin.auth }, chosen.providerID)
+          if (handled) return
+        }
+
+        const key = await prompts.password({
+          message: `Enter API key for ${chosen.providerName}`,
+          validate: (x) => (x && x.trim().length > 0 ? undefined : "Required"),
+        })
+        if (prompts.isCancel(key)) throw new UI.CancelledError()
+        await Auth.set(chosen.providerID, { type: "api", key: key.trim() })
+        prompts.log.success(`Connected ${chosen.providerName}`)
+        prompts.outro("Done")
+      },
+    })
   },
 })

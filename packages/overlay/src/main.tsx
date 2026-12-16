@@ -220,6 +220,7 @@ import {
 import { openGoalDialog } from "./services/dialog"
 import { closeConfigDialog, openConfigDialog } from "./services/config-dialog-control"
 import { installClipboardApiKeyPrompt } from "./services/clipboard-api-key-prompt"
+import { scanLocalProviders } from "./services/provider-discovery"
 import { cardTreeStore } from "./store/card-tree"
 import {
   workspaceComposerDraftKey,
@@ -4031,6 +4032,15 @@ disposers.push(
       window.addEventListener("beforeunload", confirmUnsavedPageExit)
       onCleanup(() => window.removeEventListener("beforeunload", confirmUnsavedPageExit))
     })
+    createEffect(
+      on(
+        () => [appStore.connected, activeDirectory().trim(), captureApiAuthority().revision] as const,
+        ([connected, directory]) => {
+          if (!connected) return
+          void scanLocalProviders({ directory })
+        },
+      ),
+    )
     return dispose
   }),
 )

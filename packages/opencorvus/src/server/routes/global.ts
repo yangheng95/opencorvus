@@ -19,6 +19,7 @@ import { Auth } from "../../auth"
 import { ConfigCandidateValidationError } from "@/config/candidate-validation"
 import { Provider } from "../../provider/provider"
 import { ProviderAuth } from "../../provider/auth"
+import { ProviderDiscovery } from "../../provider/discovery"
 import { ProviderOAuthFlowStore } from "../../provider/oauth-flow-store"
 import { ProviderRemovalReceipt, removeProvider } from "../../provider/removal"
 import { discoverProviderModels, ProviderConnectionTestResult, testProviderConnection } from "../../provider/operations"
@@ -776,6 +777,106 @@ export const GlobalRoutes = lazy(() =>
         },
       }),
       async (c) => c.json(await ProviderAuth.methods("global")),
+    )
+    .get(
+      "/providers/discovery",
+      describeRoute({
+        summary: "Scan global Provider credentials, CLIs, and local model runtimes",
+        description:
+          "Read-only local scan of active environment variables, static shell/registry declarations, external AI/Cloud CLIs, and loopback local runtimes without requiring an active project.",
+        operationId: "global.providers.discovery.scan",
+        responses: {
+          200: {
+            description: "Global Provider discovery report",
+            content: {
+              "application/json": {
+                schema: resolver(ProviderDiscovery.Report),
+              },
+            },
+          },
+          ...errors(400),
+          503: AuthReadUnavailableResponse,
+        },
+      }),
+      validator("query", z.object({ refresh: z.enum(["true", "false"]).optional() })),
+      async (c) => {
+        const { refresh } = c.req.valid("query")
+        return c.json(await ProviderDiscovery.scan({ scope: "global", refresh: refresh === "true" }))
+      },
+    )
+    .post(
+      "/providers/discovery/activate",
+      describeRoute({
+        summary: "Activate a discovered local Provider credential or runtime globally",
+        description:
+          "Commit an operator-confirmed local credential or loopback local runtime into user-global credentials/configuration without requiring an active project.",
+        operationId: "global.providers.discovery.activate",
+        responses: {
+          200: {
+            description: "Global Provider discovery activation receipt",
+            content: {
+              "application/json": {
+                schema: resolver(ProviderDiscovery.ActivationResult),
+              },
+            },
+          },
+          400: badRequestOrNamedErrorResponse(
+            "Invalid discovery activation request or unavailable target",
+            "ProviderDiscoveryTargetNotFoundError",
+          ),
+          503: AuthReadUnavailableResponse,
+        },
+      }),
+      validator("json", z.object({ targetID: z.string().trim().min(1) }).strict()),
+      async (c) => {
+        try {
+          const { targetID } = c.req.valid("json")
+          const result = await ProviderDiscovery.activate({
+            targetID,
+            scope: "global",
+            invalidate: settleCanonicalProviderCatalogInvalidation,
+          })
+          return c.json(result)
+        } catch (error) {
+          if (ProviderDiscovery.TargetNotFoundError.isInstance(error)) {
+            return c.json(error.toObject(), 400)
+          }
+          throw error
+        }
+      },
+    )
+    .post(
+      "/providers/discovery/dismiss",
+      describeRoute({
+        summary: "Dismiss global discovered Provider prompt fingerprints",
+        description:
+          "Persist dismissed discovery item fingerprints in user-global state without requiring an active project.",
+        operationId: "global.providers.discovery.dismiss",
+        responses: {
+          200: {
+            description: "Updated dismissed fingerprint count",
+            content: {
+              "application/json": {
+                schema: resolver(ProviderDiscovery.DismissResult),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator(
+        "json",
+        z
+          .object({
+            fingerprints: z.array(z.string().trim().min(1)).max(128),
+            restore: z.boolean().optional(),
+          })
+          .strict(),
+      ),
+      async (c) => {
+        const { fingerprints, restore } = c.req.valid("json")
+        return c.json(await ProviderDiscovery.dismiss({ fingerprints, restore }))
+      },
     )
     .post(
       "/providers/:providerID/auth/prompts",

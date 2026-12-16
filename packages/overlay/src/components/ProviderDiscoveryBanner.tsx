@@ -1,0 +1,365 @@
+import { createMemo, For, Show } from "solid-js"
+import { appStore } from "../store/app"
+import { openConfigDialog } from "../services/config-dialog-control"
+import {
+  activateDiscoveredProvider,
+  authenticateDiscoveredProvider,
+  clearDiscoveryError,
+  currentActivationReceipts,
+  currentDiscoveryError,
+  currentDiscoveryReport,
+  dismissDiscoveryFingerprints,
+  isDiscoveryProviderBusy,
+  selectBannerDiscoveryItems,
+  useDiscoveredModel,
+  type BannerDiscoveryEntry,
+  type ProviderDiscoveryItem,
+} from "../services/provider-discovery"
+import { t, tc } from "../utils/i18n"
+import { Badge } from "./ui/Badge"
+import { Button } from "./ui/Button"
+import { Feedback } from "./ui/Feedback"
+import { Icon, type IconName } from "./ui/Icon"
+
+function itemLeadIcon(entry: BannerDiscoveryEntry): IconName {
+  if (entry.entryKind === "just_activated") return "status-completed"
+  const { item } = entry
+  if (item.status === "ready") return "status-completed"
+  if (item.sourceKind === "local_runtime") return "model-metadata"
+  if (item.status === "auth_required") return "interaction-permission"
+  return "terminal"
+}
+
+function describeDiscoveredSource(item: ProviderDiscoveryItem): string {
+  if (item.status === "ready") {
+    const count = item.action.kind === "use_model" ? item.action.modelCount : 0
+    const countLabel = tc("provider.models.count", count)
+    if (item.sourceKind === "process_env" && item.envVarName) {
+      return t("discovery.banner.ready_from_env", { env: item.envVarName, count: countLabel })
+    }
+    return t("discovery.banner.ready_models", { count: countLabel })
+  }
+
+  if (item.status === "activatable") {
+    if (item.sourceKind === "local_runtime") {
+      const count = item.action.kind === "activate" ? (item.action.modelCount ?? 0) : 0
+      const samples =
+        item.action.kind === "activate" && item.action.sampleModels?.length
+          ? item.action.sampleModels.slice(0, 2).join(", ")
+          : ""
+      return samples
+        ? t("discovery.banner.local_runtime_ready_with_samples", {
+            count: tc("provider.models.count", count),
+            models: samples,
+          })
+        : t("discovery.banner.local_runtime_ready", {
+            count: tc("provider.models.count", count),
+          })
+    }
+    if (item.sourceKind === "process_env") {
+      return t("discovery.banner.process_env_activatable", {
+        env: item.envVarName ?? item.sourceName,
+      })
+    }
+    if (item.sourceKind === "shell_env" || item.sourceKind === "windows_registry_env") {
+      return t("discovery.banner.env_file_detected", {
+        env: item.envVarName ?? "API_KEY",
+        source: item.sourceName,
+      })
+    }
+    if (item.action.kind === "activate" && item.action.hasCustomBaseURL && item.detail) {
+      return t("discovery.banner.cli_credential_with_endpoint", {
+        source: item.sourceName,
+        endpoint: item.detail,
+      })
+    }
+    const extraDetail =
+      item.envVarName && item.envVarName !== item.sourceName
+        ? item.envVarName
+        : item.detail && item.detail !== item.sourceName
+          ? item.detail
+          : ""
+    return extraDetail
+      ? t("discovery.banner.cli_credential_detected", {
+          source: item.sourceName,
+          detail: extraDetail,
+        })
+      : t("discovery.banner.cli_credential_simple", {
+          source: item.sourceName,
+        })
+  }
+
+  const methodLabel = item.action.kind === "provider_auth" ? item.action.methodLabel : ""
+  return t("discovery.banner.cli_auth_available", {
+    source: item.sourceName,
+    method: methodLabel,
+  })
+}
+
+export function ProviderDiscoveryBanner() {
+  const bannerView = createMemo(() => {
+    const report = currentDiscoveryReport()
+    const receipts = currentActivationReceipts()
+    if (!appStore.connected || (!report && receipts.size === 0)) {
+      return { visible: [], allFingerprints: [], totalCount: 0, overflowCount: 0 }
+    }
+    return selectBannerDiscoveryItems({
+      items: report?.items ?? [],
+      receipts,
+      currentComposerModel: appStore.composerModel,
+    })
+  })
+
+  const hasEntries = () => bannerView().visible.length > 0
+
+  function handleDismissAll(): void {
+    const view = bannerView()
+    const receiptProviders = Array.from(currentActivationReceipts().keys())
+    void dismissDiscoveryFingerprints(view.allFingerprints, {
+      clearReceiptProviders: receiptProviders,
+    })
+  }
+
+  return (
+    <Show when={hasEntries()}>
+      <section
+        class="discovery-banner-host"
+        data-ui="provider-discovery-banner"
+        aria-label={t("discovery.banner.aria_label")}
+      >
+        <div class="discovery-banner">
+          <div class="discovery-banner__header">
+            <div class="discovery-banner__heading">
+              <Icon name="inspect" size="standard" />
+              <strong class="discovery-banner__title">{t("discovery.banner.title")}</strong>
+              <Badge tone="neutral">{bannerView().totalCount}</Badge>
+            </div>
+            <div class="discovery-banner__header-actions">
+              <Show when={bannerView().overflowCount > 0}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  data-ui="provider-discovery-view-all"
+                  onClick={() => openConfigDialog("providers")}
+                >
+                  {t("discovery.banner.view_all", { count: String(bannerView().totalCount) })}
+                </Button>
+              </Show>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                tone="neutral"
+                data-ui="provider-discovery-dismiss-all"
+                onClick={handleDismissAll}
+              >
+                {t("discovery.banner.dismiss_all")}
+              </Button>
+            </div>
+          </div>
+
+          <div class="discovery-banner__list" role="list">
+            <For each={bannerView().visible}>
+              {(entry) => {
+                const providerID = () =>
+                  entry.entryKind === "just_activated" ? entry.providerID : entry.item.providerID
+                const busy = () => isDiscoveryProviderBusy(providerID())
+
+                return (
+                  <div
+                    class="discovery-banner__row"
+                    role="listitem"
+                    data-ui="provider-discovery-row"
+                    data-provider-id={providerID()}
+                    data-entry-kind={
+                      entry.entryKind === "just_activated" ? "just_activated" : entry.item.status
+                    }
+                  >
+                    <div class="discovery-banner__row-main">
+                      <span
+                        class="discovery-banner__row-icon"
+                        data-tone={
+                          entry.entryKind === "just_activated" ||
+                          (entry.entryKind === "discovered" && entry.item.status === "ready")
+                            ? "ready"
+                            : entry.entryKind === "discovered" && entry.item.status === "activatable"
+                              ? "activatable"
+                              : "auth"
+                        }
+                      >
+                        <Icon name={itemLeadIcon(entry)} size="standard" />
+                      </span>
+                      <div class="discovery-banner__row-copy">
+                        <div class="discovery-banner__row-title-line">
+                          <strong class="discovery-banner__provider-name">
+                            {entry.entryKind === "just_activated"
+                              ? entry.providerName
+                              : entry.item.providerName}
+                          </strong>
+                          <Badge
+                            tone={
+                              entry.entryKind === "just_activated" ||
+                              (entry.entryKind === "discovered" && entry.item.status === "ready")
+                                ? "ok"
+                                : entry.entryKind === "discovered" && entry.item.status === "activatable"
+                                  ? "accent"
+                                  : "warn"
+                            }
+                          >
+                            {entry.entryKind === "just_activated"
+                              ? t("discovery.status.just_activated")
+                              : entry.item.status === "ready"
+                                ? t("discovery.status.ready")
+                                : entry.item.status === "activatable"
+                                  ? t("discovery.status.activatable")
+                                  : t("discovery.status.auth_required")}
+                          </Badge>
+                        </div>
+                        <span class="discovery-banner__row-detail">
+                          {entry.entryKind === "just_activated"
+                            ? t("discovery.banner.just_activated_detail", {
+                                count: tc("provider.models.count", entry.modelCount),
+                                model: entry.defaultModelName,
+                              })
+                            : describeDiscoveredSource(entry.item)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="discovery-banner__row-actions">
+                      {entry.entryKind === "just_activated" ? (
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          tone="accent"
+                          disabled={busy()}
+                          data-ui="provider-discovery-use-model"
+                          onClick={() =>
+                            void useDiscoveredModel({
+                              providerID: entry.providerID,
+                              modelID: entry.defaultModelID,
+                              fingerprint: entry.fingerprint,
+                            })
+                          }
+                        >
+                          <Icon name={busy() ? "loading" : "check"} size="compact" />
+                          {t("discovery.action.use_model", { model: entry.defaultModelName })}
+                        </Button>
+                      ) : entry.item.action.kind === "use_model" ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          disabled={busy()}
+                          data-ui="provider-discovery-use-model"
+                          onClick={() => {
+                            if (entry.item.action.kind !== "use_model") return
+                            void useDiscoveredModel({
+                              providerID: entry.item.providerID,
+                              modelID: entry.item.action.defaultModelID,
+                              fingerprint: entry.item.fingerprint,
+                            })
+                          }}
+                        >
+                          <Icon name={busy() ? "loading" : "check"} size="compact" />
+                          {t("discovery.action.use_model", {
+                            model: entry.item.action.defaultModelName,
+                          })}
+                        </Button>
+                      ) : entry.item.action.kind === "activate" ? (
+                        <Button
+                          type="button"
+                          variant="solid"
+                          size="sm"
+                          tone="accent"
+                          disabled={busy()}
+                          data-ui="provider-discovery-activate"
+                          onClick={() => void activateDiscoveredProvider(entry.item)}
+                        >
+                          <Icon name={busy() ? "loading" : "plus"} size="compact" />
+                          {busy()
+                            ? t("discovery.action.activating")
+                            : entry.item.sourceKind === "local_runtime"
+                              ? t("discovery.action.connect_local")
+                              : t("discovery.action.activate")}
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          tone="neutral"
+                          disabled={busy()}
+                          data-ui="provider-discovery-auth"
+                          onClick={() => void authenticateDiscoveredProvider(entry.item)}
+                        >
+                          <Icon name={busy() ? "loading" : "interaction-permission"} size="compact" />
+                          {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
+                        </Button>
+                      )}
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        tone="neutral"
+                        data-chrome="icon-action"
+                        data-ui="provider-discovery-dismiss-item"
+                        aria-label={t("discovery.action.dismiss_item", {
+                          provider:
+                            entry.entryKind === "just_activated"
+                              ? entry.providerName
+                              : entry.item.providerName,
+                        })}
+                        title={t("discovery.action.dismiss")}
+                        onClick={() => {
+                          if (entry.entryKind === "just_activated") {
+                            void dismissDiscoveryFingerprints(
+                              entry.fingerprint ? [entry.fingerprint] : [],
+                              { clearReceiptProviders: [entry.providerID] },
+                            )
+                          } else {
+                            void dismissDiscoveryFingerprints([entry.item.fingerprint])
+                          }
+                        }}
+                      >
+                        <Icon name="close" size="compact" />
+                      </Button>
+                    </div>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+        </div>
+
+        <Show when={currentDiscoveryError()}>
+          {(err) => (
+            <Feedback
+              tone="error"
+              class="discovery-banner__error"
+              details={err()}
+              actions={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  tone="neutral"
+                  onClick={clearDiscoveryError}
+                >
+                  {t("discovery.action.dismiss")}
+                </Button>
+              }
+            >
+              {t("discovery.error.action_failed")}
+            </Feedback>
+          )}
+        </Show>
+      </section>
+    </Show>
+  )
+}

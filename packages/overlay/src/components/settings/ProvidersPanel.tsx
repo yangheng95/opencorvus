@@ -61,6 +61,18 @@ import { getHostTransport } from "../../services/host-transport-runtime"
 import { formatErrorDetails } from "../../utils/error-details"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 import { SettingsDetailSection, SettingsEmpty, SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
+import {
+  activateDiscoveredProvider,
+  authenticateDiscoveredProvider,
+  clearDiscoveryError,
+  currentDiscoveryError,
+  currentDiscoveryReport,
+  isDiscoveryProviderBusy,
+  isDiscoveryScanning,
+  scanLocalProviders,
+  useDiscoveredModel,
+  type ProviderDiscoveryItem,
+} from "../../services/provider-discovery"
 
 interface ProviderFeedback {
   key: string
@@ -77,7 +89,13 @@ function formatRelative(ms: number, now: number): string {
   return t("provider.refresh.hours_ago", { n: hours })
 }
 
-function RefreshTimestamp(props: { value: number; labelKey: "provider.catalog_refresh.last" | "provider.model_refresh.last" }) {
+function RefreshTimestamp(props: {
+  value: number
+  labelKey:
+    | "provider.catalog_refresh.last"
+    | "provider.model_refresh.last"
+    | "discovery.settings.last_scanned"
+}) {
   const now = useNowTick()
   return (
     <Tooltip.Root placement="bottom-start" gutter={6} fitViewport>
@@ -436,6 +454,9 @@ export default function ProvidersPanel() {
         setModelRefreshError(null)
         setProviderInfoRetry(undefined)
         void reloadProviderInfo(providerLoadOptions(directory))
+        if (!currentDiscoveryReport()) {
+          void scanLocalProviders({ directory })
+        }
       },
     ),
   )
@@ -1247,6 +1268,38 @@ export default function ProvidersPanel() {
     )
     return new Map(visible.map((row) => [row.id, row]))
   })
+  const filteredDiscoveryItems = createMemo<ProviderDiscoveryItem[]>(() => {
+    const items = currentDiscoveryReport()?.items ?? []
+    return items.filter((item) =>
+      providerMatchesSearch([
+        item.providerID,
+        item.providerName,
+        item.sourceName,
+        item.envVarName,
+        item.detail,
+        item.status,
+      ]),
+    )
+  })
+  function discoveryBadgeTone(status: ProviderDiscoveryItem["status"]): BadgeTone {
+    if (status === "ready") return "ok"
+    if (status === "activatable") return "accent"
+    if (status === "auth_required") return "warn"
+    return "neutral"
+  }
+  function discoveryStatusText(status: ProviderDiscoveryItem["status"]): string {
+    if (status === "ready") return t("discovery.status.ready")
+    if (status === "activatable") return t("discovery.status.activatable")
+    if (status === "auth_required") return t("discovery.status.auth_required")
+    return t("discovery.status.installed_inactive")
+  }
+  function discoveryModelCountText(item: ProviderDiscoveryItem): string {
+    if (item.action.kind === "use_model") return tc("provider.models.count", item.action.modelCount)
+    if (item.action.kind === "activate" && typeof item.action.modelCount === "number") {
+      return tc("provider.models.count", item.action.modelCount)
+    }
+    return ""
+  }
   const totalProviderCount = createMemo(() => unfilteredProviderEntries().length + unfilteredCatalogEntries().length)
   const visibleProviderCount = createMemo(() => providerEntries().size + catalogEntries().size)
   const hasProviderSearch = createMemo(() => providerSearch().trim().length > 0)
@@ -1311,6 +1364,20 @@ export default function ProvidersPanel() {
               variant="outline"
               size="md"
               tone="neutral"
+              title={t("discovery.settings.scan_title")}
+              data-ui="provider-local-scan"
+              aria-disabled={isDiscoveryScanning() || undefined}
+              aria-busy={isDiscoveryScanning() || undefined}
+              onClick={() => void scanLocalProviders({ refresh: true })}
+            >
+              <Icon name={isDiscoveryScanning() ? "loading" : "inspect"} />
+              {t(isDiscoveryScanning() ? "discovery.settings.scanning" : "discovery.settings.scan_button")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              tone="neutral"
               title={t("provider.catalog_refresh.title")}
               data-ui="provider-catalog-refresh"
               aria-disabled={refreshingProviders() || undefined}
@@ -1370,6 +1437,11 @@ export default function ProvidersPanel() {
             <Show when={lastModelsRefreshedAt()}>
               {(ts) => (
                 <RefreshTimestamp value={ts()} labelKey="provider.model_refresh.last" />
+              )}
+            </Show>
+            <Show when={currentDiscoveryReport()?.scannedAt}>
+              {(ts) => (
+                <RefreshTimestamp value={ts()} labelKey="discovery.settings.last_scanned" />
               )}
             </Show>
           </div>
@@ -1468,6 +1540,145 @@ export default function ProvidersPanel() {
         </Show>
 
         <Show when={!showAdd() ? formError() : null}>{(messages) => <ProviderMessages messages={messages()} />}</Show>
+
+        <Show when={currentDiscoveryError()}>
+          {(err) => (
+            <Feedback
+              tone="error"
+              details={err()}
+              actions={
+                <Button type="button" variant="ghost" size="sm" tone="neutral" onClick={clearDiscoveryError}>
+                  {t("discovery.action.dismiss")}
+                </Button>
+              }
+            >
+              {t("discovery.error.action_failed")}
+            </Feedback>
+          )}
+        </Show>
+
+        <Show when={filteredDiscoveryItems().length > 0}>
+          <SettingsDetailSection
+            class="provider-flat-section"
+            title={t("discovery.settings.section_title")}
+            description={t("discovery.settings.section_description", { count: String(filteredDiscoveryItems().length) })}
+          >
+            <div class="provider-flat-list" data-ui="provider-discovery-settings-list">
+              <For each={filteredDiscoveryItems()}>
+                {(item) => {
+                  const busy = () => isDiscoveryProviderBusy(item.providerID)
+                  const modelCountLabel = () => discoveryModelCountText(item)
+                  return (
+                    <SettingsRow
+                      class="provider-settings-row"
+                      data-ui="provider-discovery-settings-row"
+                      data-provider-id={item.providerID}
+                      data-discovery-status={item.status}
+                      customContent
+                      interactive
+                    >
+                      <div class="provider-row-main">
+                        <span
+                          class="provider-row-mark"
+                          data-tone={discoveryBadgeTone(item.status)}
+                          aria-hidden="true"
+                        >
+                          {(item.providerName || item.providerID).slice(0, 1).toUpperCase()}
+                        </span>
+                        <div class="provider-row-copy">
+                          <div class="provider-row-title-line">
+                            <strong class="provider-row-title">{item.providerName}</strong>
+                            <span class="provider-row-id">{item.providerID}</span>
+                          </div>
+                          <div class="provider-row-meta">
+                            <span>{t("discovery.settings.source_label", { source: item.sourceName })}</span>
+                            <Show when={item.envVarName && item.envVarName !== item.sourceName ? item.envVarName : ""}>
+                              {(envName) => (
+                                <span>
+                                  {t("provider.label.env")}: {envName()}
+                                </span>
+                              )}
+                            </Show>
+                            <Show when={item.detail}>
+                              {(detail) => (
+                                <span>
+                                  {item.status === "installed_inactive"
+                                    ? t("discovery.settings.inactive_hint", { detail: detail() })
+                                    : detail()}
+                                </span>
+                              )}
+                            </Show>
+                            <Show when={item.action.kind === "provider_auth" ? item.action.methodLabel : ""}>
+                              {(method) => <span>{method()}</span>}
+                            </Show>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="provider-row-summary">
+                        <Show when={modelCountLabel()}>
+                          {(label) => <span class="provider-model-count">{label()}</span>}
+                        </Show>
+                        <Badge class="provider-auth-status" tone={discoveryBadgeTone(item.status)}>
+                          {discoveryStatusText(item.status)}
+                        </Badge>
+                      </div>
+                      <div class="provider-row-actions">
+                        {item.action.kind === "activate" ? (
+                          <Button
+                            type="button"
+                            variant="solid"
+                            size="md"
+                            tone="accent"
+                            disabled={busy()}
+                            data-ui="provider-discovery-settings-activate"
+                            onClick={() => void activateDiscoveredProvider(item)}
+                          >
+                            {busy()
+                              ? t("discovery.action.activating")
+                              : item.sourceKind === "local_runtime"
+                                ? t("discovery.action.connect_local")
+                                : t("discovery.action.activate")}
+                          </Button>
+                        ) : item.action.kind === "provider_auth" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="md"
+                            tone="neutral"
+                            disabled={busy()}
+                            data-ui="provider-discovery-settings-auth"
+                            onClick={() => void authenticateDiscoveredProvider(item)}
+                          >
+                            {busy() ? t("discovery.action.authenticating") : t("discovery.action.authenticate")}
+                          </Button>
+                        ) : item.action.kind === "use_model" ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="md"
+                            tone="neutral"
+                            disabled={busy()}
+                            data-ui="provider-discovery-settings-use-model"
+                            onClick={() => {
+                              if (item.action.kind !== "use_model") return
+                              void useDiscoveredModel({
+                                providerID: item.providerID,
+                                modelID: item.action.defaultModelID,
+                                fingerprint: item.fingerprint,
+                              })
+                            }}
+                          >
+                            {t("discovery.action.use_model", { model: item.action.defaultModelName })}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </SettingsRow>
+                  )
+                }}
+              </For>
+            </div>
+          </SettingsDetailSection>
+        </Show>
 
         <Show when={providerEntries().size > 0 && providerScope()} keyed>
           <SettingsDetailSection
