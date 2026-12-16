@@ -44,6 +44,21 @@ test("actual host search decodes byte-encoded line content while preserving its 
   } })
 })
 
+test("host search returns a global prefix, supports retries and reports native failures", async () => {
+  await using project = await memoryProject()
+  const input = { cwd: project.path, pattern: "needle", glob: ["*.log"] }
+  for (const name of ["b.log", "a.log", "c.txt"]) {
+    await fs.writeFile(path.join(project.path, name), "needle needle\nsecond needle\n")
+  }
+  const reason = new Error("Search request closed")
+  await expect(Ripgrep.searchHost({ ...input, signal: AbortSignal.abort(reason) })).rejects.toBe(reason)
+  const first = await Ripgrep.searchHost({ ...input, limit: 1 })
+  expect(first.map(match => [match.path.text, match.line_number, match.submatches.length])).toEqual([["a.log", 1, 2]])
+  expect(await Ripgrep.searchHost(input)).toHaveLength(4)
+  expect(await Ripgrep.searchHost({ ...input, pattern: "absent" })).toEqual([])
+  await expect(Ripgrep.searchHost({ ...input, pattern: "(" })).rejects.toThrow("ripgrep search failed with code 2")
+}, 30_000)
+
 test("actual NUL file enumeration retains Unicode and whitespace names under explicit glob rules", async () => {
   await using project = await memoryProject()
   await Instance.provide({ directory: project.path, fn: async () => {

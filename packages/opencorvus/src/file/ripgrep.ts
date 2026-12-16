@@ -3,7 +3,7 @@ import fs from "node:fs/promises"
 import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { lazy } from "../util/lazy"
-import { Process } from "../util/process"
+import type { Process } from "../util/process"
 import { Filesystem } from "../util/filesystem"
 import { resolveRipgrepRuntime } from "@/runtime/ripgrep"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -117,31 +117,31 @@ export namespace Ripgrep {
   export type ParsedMatch = { data: Match["data"]; lineBytes: Buffer }
   export type ParsedSearchRecord = ParsedMatch & { kind: "match" | "context" }
 
+  function parseSearchRecord(line: string, includeContext = false): ParsedSearchRecord | undefined {
+    const result = WireResult.parse(JSON.parse(line))
+    if (result.type !== "match" && !(includeContext && result.type === "context")) return
+    const lineBytes = "text" in result.data.lines
+      ? Buffer.from(result.data.lines.text, "utf8")
+      : Buffer.from(result.data.lines.bytes, "base64")
+    return {
+      kind: result.type,
+      data: {
+        ...result.data,
+        path: decodedText(result.data.path, true),
+        lines: { text: lineBytes.toString("utf8") },
+        submatches: result.data.submatches.map((match) => ({ ...match, match: decodedText(match.match) })),
+      },
+      lineBytes,
+    }
+  }
+
   export function parseSearchRecords(output: string, options?: { includeContext?: boolean }): ParsedSearchRecord[] {
-    const includeContext = options?.includeContext === true
-    return output
-      .split(/\r?\n/)
-      .filter(Boolean)
-      .flatMap((line) => {
-        const result = WireResult.parse(JSON.parse(line))
-        if (result.type !== "match" && !(includeContext && result.type === "context")) return []
-        const lineBytes =
-          "text" in result.data.lines
-            ? Buffer.from(result.data.lines.text, "utf8")
-            : Buffer.from(result.data.lines.bytes, "base64")
-        return [
-          {
-            kind: result.type,
-            data: {
-              ...result.data,
-              path: decodedText(result.data.path, true),
-              lines: { text: lineBytes.toString("utf8") },
-              submatches: result.data.submatches.map((match) => ({ ...match, match: decodedText(match.match) })),
-            },
-            lineBytes,
-          },
-        ]
-      })
+    const records: ParsedSearchRecord[] = []
+    for (const line of output.split(/\r?\n/)) {
+      const record = line && parseSearchRecord(line, options?.includeContext)
+      if (record) records.push(record)
+    }
+    return records
   }
 
   export function parseSearchOutput(output: string): ParsedMatch[] {
@@ -233,13 +233,11 @@ export namespace Ripgrep {
   }
 
   async function* files(input: FilesRequest) {
-    const signal = input.signal && AbortSignal.any([input.signal])
-    signal?.throwIfAborted()
+    input.signal?.throwIfAborted()
     if (input.maxDepth !== undefined && (!Number.isInteger(input.maxDepth) || input.maxDepth < 0)) {
       throw new RangeError(`Ripgrep maxDepth must be a non-negative integer, got ${input.maxDepth}`)
     }
 
-    const executable = await filepath(input.owner)
     // Callers stop after a bounded prefix. Sort each directory during the
     // walk so worker scheduling cannot change which files enter that prefix.
     const args = ["--files", "--null", "--sort=path"]
@@ -256,14 +254,19 @@ export namespace Ripgrep {
     args.push("--glob=!.git/*", "--glob=!**/.git/**")
     if (ambient) for (const exclude of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) args.push(`--glob=${exclude}`)
 
-    await Filesystem.assertExistingDirectory(input.cwd)
-
-    const options = {
-      executable,
-      args,
-      owner: "ripgrep-files",
-      signal,
+    for await (const name of frames(input, args, "files")) {
+      if (!filter || filter.typeArgs || filter.match(name)) yield name
     }
+  }
+
+  async function* frames(input: FilesRequest, args: string[], action: "files" | "search") {
+    const signal = input.signal && AbortSignal.any([input.signal])
+    signal?.throwIfAborted()
+    const executable = await filepath(input.owner)
+    await Filesystem.assertExistingDirectory(input.cwd)
+    signal?.throwIfAborted()
+    const separator = action === "files" ? "\0" : "\n"
+    const options = { executable, args, owner: `ripgrep-${action}`, signal }
     const proc = input.owner === "task"
       ? await ProcessSupervisor.spawnTaskCommand({ taskID: input.taskID, cwd: input.cwd }, options)
       : await ProcessSupervisor.spawnHostCommand({ ...options, cwd: input.cwd })
@@ -273,7 +276,7 @@ export namespace Ripgrep {
     let stderr: Promise<Buffer> | undefined
     let buffer = ""
     const decoder = pathDecoder()
-    let sawFile = false
+    let sawOutput = false
     let completed = false
     try {
       signal?.throwIfAborted()
@@ -289,13 +292,12 @@ export namespace Ripgrep {
         signal?.throwIfAborted()
 
         buffer += decoder.decode(typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk, { stream: true })
-        const lines = buffer.split("\0")
+        const lines = buffer.split(separator)
         buffer = lines.pop() || ""
 
         for (const line of lines) {
           if (line) {
-            sawFile = true
-            if (filter && !filter.typeArgs && !filter.match(line)) continue
+            sawOutput = true
             yield line
             signal?.throwIfAborted()
           }
@@ -303,11 +305,16 @@ export namespace Ripgrep {
       }
 
       buffer += decoder.decode()
-      if (buffer) throw new Error("ripgrep file list ended without a NUL terminator")
+      if (buffer) {
+        if (action === "files") throw new Error("ripgrep file list ended without a NUL terminator")
+        yield buffer
+      }
       const [code, stderrBuffer] = await Promise.all([proc.exited, stderr, proc.outputSettled])
       signal?.throwIfAborted()
-      if (code !== 0 && !(code === 1 && !sawFile && !stderrBuffer.toString().trim())) {
-        throw new Error(ripgrepFailure("files", code, stderrBuffer))
+      // A search with no matches still emits a JSON summary.
+      const empty = code === 1 && (action === "search" || !sawOutput) && !stderrBuffer.toString().trim()
+      if (code !== 0 && !empty) {
+        throw new Error(ripgrepFailure(action, code, stderrBuffer))
       }
       completed = true
     } catch (error) {
@@ -317,7 +324,7 @@ export namespace Ripgrep {
       signal?.removeEventListener("abort", abort)
       if (!completed) {
         proc.stdout?.resume()
-        await ProcessSupervisor.terminateAndWaitForExit(proc, "ripgrep files")
+        await ProcessSupervisor.terminateAndWaitForExit(proc, `ripgrep ${action}`)
         await Promise.allSettled([stderr, proc.settled])
       } else {
         await proc.dispose()
@@ -331,27 +338,26 @@ export namespace Ripgrep {
     glob?: string[]
     limit?: number
     follow?: boolean
+    signal?: AbortSignal
   }) {
     if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
       throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
     }
-    const args = [`${await filepath()}`, "--json", "--line-number", "--hidden", "--glob=!.git/*"]
+    const args = ["--json", "--line-number", "--hidden", "--glob=!.git/*"]
     if (input.follow) args.push("--follow")
+    for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
+    if (input.limit !== undefined) args.push("--sort=path")
+    args.push("--", input.pattern)
 
-    if (input.glob) {
-      for (const g of input.glob) {
-        args.push(`--glob=${g}`)
-      }
+    // --max-count applies to each file. Stop the producer at the global limit.
+    const matches: Match["data"][] = []
+    for await (const line of frames({ ...input, owner: "host" }, args, "search")) {
+      const record = parseSearchRecord(line)
+      if (!record) continue
+      matches.push(record.data)
+      if (matches.length === input.limit) break
     }
-
-    if (input.limit !== undefined) {
-      args.push(`--max-count=${input.limit}`)
-    }
-
-    args.push("--")
-    args.push(input.pattern)
-
-    const result = await Process.runHost(args, { cwd: input.cwd, nothrow: true })
-    return parseSearchOutput(searchText(result)).map((match) => match.data)
+    input.signal?.throwIfAborted()
+    return matches
   }
 }

@@ -62,6 +62,7 @@ export const FileRoutes = lazy(() =>
           cwd: Instance.directory,
           pattern,
           limit: 10,
+          signal: c.req.raw.signal,
         })
         return c.json(result)
       },

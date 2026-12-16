@@ -60,6 +60,23 @@ test("cold file readers use exact Project file facts with unavailable execution 
   }
 }, 30_000)
 
+test("project text search returns the first ten matching lines across files", async () => {
+  await using project = await memoryProject("file-search-limit")
+  await configure(project.path, "Search limits\n")
+  const pattern = "ProjectSearchMarker"
+  for (const name of ["b.txt", "a.txt"]) {
+    await fs.writeFile(path.join(project.path, name), (pattern + "  \n").repeat(6))
+  }
+  const result = await read(project.path, "/find?" + new URLSearchParams({ pattern }))
+  expect(result.status).toBe(200)
+  expect(result.body).toHaveLength(10)
+  expect(result.body).toMatchObject(Array.from({ length: 10 }, (_, i) => ({
+    path: { text: i < 6 ? "a.txt" : "b.txt" },
+    lines: { text: pattern + "  \n" },
+    line_number: i % 6 + 1,
+  })))
+}, 30_000)
+
 test("nested path queries return original file identities and each Project's content", async () => {
   await using first = await memoryProject("file-search-path-first")
   await using second = await memoryProject("file-search-path-second")
