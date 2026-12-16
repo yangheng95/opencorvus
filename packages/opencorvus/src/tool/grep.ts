@@ -359,10 +359,8 @@ export const SearchCodeTool = Tool.define("search_code", {
       try {
         if (outputMode === "content") {
           for (const record of Ripgrep.parseSearchRecords(result.stdout.toString(), { includeContext: contextLines > 0 })) {
-            if (record.kind === "context") {
-              contextRecords.push(record)
-              continue
-            }
+            if (contextLines > 0) contextRecords.push(record)
+            if (record.kind === "context") continue
             const file = record.data.path.text
             const existing = matchesByFile.get(file)
             if (existing) existing.push(record)
@@ -471,11 +469,12 @@ export const SearchCodeTool = Tool.define("search_code", {
     }
 
     // Only scan displayed page files (with line_number > 1) for bare CR (`\r[^\n]`) line offsets.
-    const displayedPrefixFiles = [
-      ...new Set(pageEntries.filter((item) => item.recordLine > 1).map((item) => item.path)),
-    ]
-    const prefixRecords: Ripgrep.ParsedMatch[] = []
-    for (const targets of batches(displayedPrefixFiles, rgPath.length + 128)) {
+    const displayedPrefixFiles = new Set(pageEntries.filter(item => item.recordLine > 1).map(item => item.path))
+    // For a page starting and ending on the first LF record we already
+    // have the prefix of its following context, including any bare CRs.
+    const prefixRecords = contextRecords.filter(rec =>
+      !displayedPrefixFiles.has(rec.data.path.text) && rec.data.lines.text.includes("\r"))
+    for (const targets of batches([...displayedPrefixFiles], rgPath.length + 128)) {
       const result = await run(["--json", "--line-number", "--encoding=none", "--regexp", "\\r[^\\n]", ...targets])
       if (result.code === 1) continue
       if (result.code !== 0) {
@@ -491,22 +490,6 @@ export const SearchCodeTool = Tool.define("search_code", {
     }
     const extraLines = searchCodeLineOffsets(prefixRecords)
 
-    const contextByFileAndLine = new Map<string, Map<number, string>>()
-    if (contextLines > 0) {
-      const displayedSet = new Set(pageEntries.map((item) => item.path))
-      for (const rec of contextRecords) {
-        if (!displayedSet.has(rec.data.path.text)) continue
-        const offsetCr = extraLines(rec.data.path.text, rec.data.line_number)
-        const adjustedLine = rec.data.line_number + offsetCr
-        let perFile = contextByFileAndLine.get(rec.data.path.text)
-        if (!perFile) {
-          perFile = new Map()
-          contextByFileAndLine.set(rec.data.path.text, perFile)
-        }
-        perFile.set(adjustedLine, rec.data.lines.text.replace(/\r?\n$/, ""))
-      }
-    }
-
     const presentedMatches = pageEntries.map(({ path, recordLine, line }) => {
       const shift = extraLines(path, recordLine)
       return {
@@ -518,61 +501,41 @@ export const SearchCodeTool = Tool.define("search_code", {
     const headerRange = offset === 0 ? `showing first ${shown}` : `showing ${offset + 1}..${offset + shown}`
     const outputLines: string[] = [`Found ${totalMatches} matches${truncated ? ` (${headerRange})` : ""}`]
 
-    let currentFile = ""
-    const matchedLinesByFile = new Map<string, Set<number>>()
-    if (contextLines > 0) {
-      for (const m of presentedMatches) {
-        let set = matchedLinesByFile.get(m.path)
-        if (!set) {
-          set = new Set()
-          matchedLinesByFile.set(m.path, set)
-        }
-        for (let ln = m.lineNum; ln <= m.endLine; ln++) set.add(ln)
+    // Reserve only visible lines. Overlapping context windows share their
+    // position and cannot replace an adjacent match or split a matched span.
+    const pages = new Map<string, Map<number, string | undefined>>()
+    for (const [index, match] of presentedMatches.entries()) {
+      let rows = pages.get(match.path)
+      if (!rows) {
+        rows = new Map()
+        pages.set(match.path, rows)
+      }
+      const prev = presentedMatches[index - 1]
+      const next = presentedMatches[index + 1]
+      const start = Math.max(match.lineNum - contextLines, prev?.path === match.path ? prev.endLine + 1 : 1)
+      const end = Math.min(match.endLine + contextLines, next?.path === match.path ? next.lineNum - 1 : Infinity)
+      for (let n = start; n < match.lineNum; n++) rows.set(n, undefined)
+      const location = match.endLine === match.lineNum ? `Line ${match.lineNum}` : `Lines ${match.lineNum}-${match.endLine}`
+      rows.set(match.lineNum, `  ${location}: ${match.snippet}`)
+      for (let n = match.endLine + 1; n <= end; n++) rows.set(n, undefined)
+    }
+
+    for (const { data } of contextRecords) {
+      const rows = pages.get(data.path.text)
+      if (!rows) continue
+      const start = data.line_number + extraLines(data.path.text, data.line_number)
+      const lines = data.lines.text.replace(/\r?\n$|\r$/, "").split(/\r\n|\r|\n/)
+      for (const [i, text] of lines.entries()) {
+        const n = start + i
+        if (rows.has(n) && rows.get(n) === undefined) rows.set(n, `    Line ${n}: ${clampLinePreview(text)}`)
       }
     }
-    const emittedContextLinesByFile = new Map<string, Set<number>>()
 
-    for (const match of presentedMatches) {
-      if (currentFile !== match.path) {
-        if (currentFile !== "") {
-          outputLines.push("")
-        }
-        currentFile = match.path
-        const safePath = match.path.includes("data:") ? redactInlinePayloads(match.path) : match.path
-        outputLines.push(`${safePath}:`)
-      }
-      const perFileCtx = contextLines > 0 ? contextByFileAndLine.get(match.path) : undefined
-      let emittedCtx = emittedContextLinesByFile.get(match.path)
-      if (!emittedCtx) {
-        emittedCtx = new Set()
-        emittedContextLinesByFile.set(match.path, emittedCtx)
-      }
-      const matchedSet = matchedLinesByFile.get(match.path)
-
-      if (perFileCtx) {
-        for (let ln = match.lineNum - contextLines; ln < match.lineNum; ln++) {
-          if (ln < 1 || emittedCtx.has(ln) || matchedSet?.has(ln)) continue
-          const ctxText = perFileCtx.get(ln)
-          if (ctxText !== undefined) {
-            emittedCtx.add(ln)
-            outputLines.push(`    Line ${ln}: ${clampLinePreview(ctxText)}`)
-          }
-        }
-      }
-
-      const location = match.endLine === match.lineNum ? `Line ${match.lineNum}` : `Lines ${match.lineNum}-${match.endLine}`
-      outputLines.push(`  ${location}: ${match.snippet}`)
-
-      if (perFileCtx) {
-        for (let ln = match.endLine + 1; ln <= match.endLine + contextLines; ln++) {
-          if (emittedCtx.has(ln) || matchedSet?.has(ln)) continue
-          const ctxText = perFileCtx.get(ln)
-          if (ctxText !== undefined) {
-            emittedCtx.add(ln)
-            outputLines.push(`    Line ${ln}: ${clampLinePreview(ctxText)}`)
-          }
-        }
-      }
+    for (const [file, rows] of pages) {
+      if (outputLines.length > 1) outputLines.push("")
+      const safePath = file.includes("data:") ? redactInlinePayloads(file) : file
+      outputLines.push(`${safePath}:`)
+      for (const row of rows.values()) if (row !== undefined) outputLines.push(row)
     }
 
     if (truncated) {

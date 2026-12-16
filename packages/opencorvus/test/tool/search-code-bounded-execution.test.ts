@@ -9,6 +9,8 @@ import { prepareTaskProcessBinding } from "../../src/engine/task-execution-capsu
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionHarnessDriver } from "../../src/session/harness-driver"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { ProcessSupervisor } from "../../src/shell/process-supervisor"
 import { SearchCodeExecutionError, SearchCodeTool } from "../../src/tool/grep"
 import { Tool } from "../../src/tool/tool"
@@ -277,6 +279,53 @@ describe("search_code bounded execution", () => {
       expect(result.sources).toEqual(lines.slice(80, 180).map((text, i) => expectedSearchSource(file, i + 83, text, 4)))
       expect(projection).toHaveBeenCalledTimes(1)
     } })
+  }, 60_000)
+
+  test.each(["conversation", "task"] as const)("mixed newline context keeps adjacent source lines in a real %s", async kind => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const file = path.join(project.path, "mixed.txt")
+      await fs.writeFile(file, "file-start\rprior\nleft\rHIT\rright\nnext\rend\r\n")
+      const ctx = kind === "task" ? await taskContext(project.path)
+        : await conversationContext(await Session.create({ kind: "assistant", title: "Search context" }))
+      const result = await (await SearchCodeTool.init()).execute({ path: file, pattern: "HIT", context_lines: 2 }, ctx)
+      expect(result.output.split("\n")).toEqual([
+        "Found 1 matches", file + ":", "    Line 2: prior", "    Line 3: left",
+        "  Line 4: HIT", "    Line 5: right", "    Line 6: next",
+      ])
+      expect(result.sources).toEqual([expectedSearchSource(file, 4, "HIT", 1)])
+    } })
+  }, 60_000)
+
+  test("first-record context reaches the next streamed turn with overlapping windows and an empty line", async () => {
+    await using project = await memoryProject()
+    const file = path.join(project.path, "first.txt")
+    await fs.writeFile(file, "before\rHIT 1\r\rHIT 2\r\nafter\nend")
+    const model = { providerID: "context-search", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [{ id: "search-page", name: "search_code", arguments: { path: file, pattern: "HIT", context_lines: 2 } }],
+    })
+    try {
+      await configurePermissionProject(project.path, model, provider.apiURL)
+      await Instance.provide({ directory: project.path, fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Overlapping windows" })
+        await SessionHarnessDriver.open(session.id).submit({
+          type: "user_turn", text: "Show both hits and their two adjacent lines.", model, agent: "coding", wait: true,
+        })
+        const saved = (await Session.messages({ sessionID: session.id })).flatMap(row => row.parts)
+          .find(part => part.type === "tool" && part.callID === "search-page")
+        if (saved?.type !== "tool" || saved.state.status !== "completed") throw Error("Expected a saved code search")
+        const next = provider.promptRequests()[1]!.body as { messages: { tool_call_id?: string; content: string }[] }
+        expect(next.messages.find(message => message.tool_call_id === saved.callID)?.content).toBe(saved.state.output)
+        expect(saved.state.output.split("\n")).toEqual([
+          "Found 2 matches", file + ":", "    Line 1: before", "  Line 2: HIT 1",
+          "    Line 3: ", "  Line 4: HIT 2", "    Line 5: after", "    Line 6: end",
+        ])
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
   }, 60_000)
 
   test("publishes each real matching CR line from one ripgrep record", async () => {
