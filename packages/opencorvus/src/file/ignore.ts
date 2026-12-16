@@ -1,6 +1,48 @@
+import { braceExpand, Minimatch } from "minimatch"
 import { Glob } from "../util/glob"
 
 export namespace FileIgnore {
+  const MAX_INCLUDE_PATTERN_LENGTH = 4096
+  const MAX_INCLUDE_EXPANSIONS = 256
+  const MAX_INCLUDE_GLOBSTARS = 32
+
+  /** Include patterns narrow the ignore-aware traversal. A positive --glob
+   * would instead override both .gitignore and .ignore. */
+  export function searchFilter(patterns: readonly string[]) {
+    const rules = patterns.map(raw => {
+      const exclude = raw.startsWith("!")
+      const pattern = (exclude ? raw.slice(1) : raw).replaceAll("\\", "/")
+      if (pattern.length > MAX_INCLUDE_PATTERN_LENGTH) {
+        throw new Error(`include exceeds ${MAX_INCLUDE_PATTERN_LENGTH} characters`)
+      }
+      const expanded = braceExpand(pattern, { braceExpandMax: MAX_INCLUDE_EXPANSIONS + 1 })
+      if (expanded.length > MAX_INCLUDE_EXPANSIONS) {
+        throw new Error(`include expands to more than ${MAX_INCLUDE_EXPANSIONS} patterns`)
+      }
+      if (expanded.some(item => item.split("/").filter(segment => segment === "**").length > MAX_INCLUDE_GLOBSTARS)) {
+        throw new Error(`include contains more than ${MAX_INCLUDE_GLOBSTARS} globstar path segments`)
+      }
+      const matcher = new Minimatch(pattern.replace(/^\//, ""), {
+        dot: true, matchBase: !pattern.includes("/"), braceExpandMax: MAX_INCLUDE_EXPANSIONS,
+        noext: true, nonegate: true, nocomment: true,
+      })
+      return { exclude, expanded, matcher }
+    })
+    const excludeOnly = rules.every(rule => rule.exclude)
+    const native = rules.every(rule => !rule.exclude && rule.expanded.length > 0 &&
+      rule.expanded.every(item => item.length > 0 && !item.includes("/") && !item.startsWith("!") && !item.includes(":")))
+    return {
+      typeArgs: native && rules.length
+        ? [...rules.flatMap(rule => rule.expanded.flatMap(item => ["--type-add", `oc:${item}`])), "-t", "oc"]
+        : undefined,
+      match(file: string) {
+        const normalized = file.replaceAll("\\", "/")
+        const rule = rules.findLast(item => item.matcher.match(normalized))
+        return rule ? !rule.exclude : excludeOnly
+      },
+    }
+  }
+
   const FOLDERS = new Set([
     "node_modules",
     "bower_components",

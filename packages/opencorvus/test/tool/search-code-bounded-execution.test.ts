@@ -673,6 +673,48 @@ describe("search_code bounded execution", () => {
     } })
   })
 
+  test("streamed glob and Task searches agree on ignored files and explicit re-inclusions", async () => {
+    await using project = await memoryProject()
+    const directory = project.path
+    await fs.mkdir(path.join(directory, "src"))
+    await fs.writeFile(path.join(directory, ".gitignore"), "root-skip.page\nsrc/*.page\n!src/keep.page\n!src/generated.page\n")
+    await fs.writeFile(path.join(directory, "src", ".ignore"), "generated.page\n")
+    const root = path.join(directory, "visible.page")
+    const keep = path.join(directory, "src", "keep.page")
+    for (const file of [root, keep, "root-skip.page", "src/skip.page", "src/generated.page"]) {
+      await fs.writeFile(path.resolve(directory, file), "searchable")
+    }
+    await fs.utimes(root, 1_700_000_000, 1_700_000_000)
+    const pattern = "*.page"
+    const patterns = ["src/**/*.page", "visible.page", "!visible.page"]
+    const pages = await streamedSearch(directory, "Find the available project files, then narrow to src.", [
+      { id: "all", name: "glob", arguments: { pattern } },
+      { id: "src", name: "glob", arguments: { patterns } },
+    ])
+    await Instance.provide({ directory, fn: async () => {
+      const ctx = await taskContext(directory)
+      const search = await (await SearchCodeTool.init()).execute({
+        pattern: "searchable", include: pattern, output_mode: "files_with_matches",
+      }, ctx)
+      const glob = await GlobTool.init()
+      const all = await glob.execute({ pattern: "**/*.page" }, ctx)
+      const src = await glob.execute({ patterns }, ctx)
+      const included = await glob.execute({ patterns: ["*.page", "!src/**/*.page", "src/keep.page"] }, ctx)
+      const outside = await glob.execute({ patterns: [pattern, "!src"] }, ctx)
+      expect(outside.output).toBe(root)
+      const available = [keep, root]
+      expect({
+        search: search.sources!.map(source => source.path), all: all.output.split("\n"),
+        included: included.output.split("\n"), src: src.output, turns: pages.map(page => page.output),
+      }).toEqual({
+        search: available, all: available, included: available, src: keep, turns: [available.join("\n"), keep],
+      })
+      expect(pages.map(page => page.metadata)).toMatchObject([
+        { count: 2, totalMatches: 2, truncated: false }, { count: 1, totalMatches: 1, truncated: false },
+      ])
+    } })
+  }, 120_000)
+
   test("keeps repository ignore boundaries when include is broad", async () => {
     await using project = await memoryProject()
     await Instance.provide({

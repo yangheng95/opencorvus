@@ -1,5 +1,4 @@
 import z from "zod"
-import { braceExpand, Minimatch } from "minimatch"
 import { Tool } from "./tool"
 import { searchPage } from "./search-page"
 import { Filesystem } from "../util/filesystem"
@@ -19,9 +18,6 @@ import { redactInlinePayloads } from "../util/inline-base64"
 const MAX_LINE_LENGTH = 2000
 const MATCH_CONTEXT_BEFORE = 40
 const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
-const MAX_INCLUDE_PATTERN_LENGTH = 4096
-const MAX_INCLUDE_EXPANSIONS = 256
-const MAX_INCLUDE_GLOBSTARS = 32
 const DEFAULT_SEARCH_LIMIT = 100
 const MAX_SEARCH_LIMIT = 500
 const MAX_CONTEXT_LINES = 20
@@ -40,54 +36,11 @@ function executionError(cause: unknown) {
   return new SearchCodeExecutionError(`search_code execution failed: ${detail}`, { cause })
 }
 
-function parseIncludeFilter(searchPath: string, searchIsFile: boolean, include: string | undefined): {
-  match: (filePath: string) => boolean
-  nativeTypeGlobs?: string[]
-} {
-  if (!include) return { match: (_filePath: string) => true }
-  const pattern = include.replaceAll("\\", "/")
-  let matcher: Minimatch
-  let expanded: string[]
+function parseIncludeFilter(include: string | undefined) {
   try {
-    if (pattern.length > MAX_INCLUDE_PATTERN_LENGTH) {
-      throw new Error(`include exceeds ${MAX_INCLUDE_PATTERN_LENGTH} characters`)
-    }
-    expanded = braceExpand(pattern, { braceExpandMax: MAX_INCLUDE_EXPANSIONS + 1 })
-    if (expanded.length > MAX_INCLUDE_EXPANSIONS) {
-      throw new Error(`include expands to more than ${MAX_INCLUDE_EXPANSIONS} patterns`)
-    }
-    if (
-      expanded.some(
-        (expandedPattern) =>
-          expandedPattern.split("/").filter((segment) => segment === "**").length > MAX_INCLUDE_GLOBSTARS,
-      )
-    ) {
-      throw new Error(`include contains more than ${MAX_INCLUDE_GLOBSTARS} globstar path segments`)
-    }
-    matcher = new Minimatch(pattern, {
-      dot: true,
-      matchBase: !pattern.includes("/"),
-      braceExpandMax: MAX_INCLUDE_EXPANSIONS,
-      noext: true,
-    })
+    return include ? FileIgnore.searchFilter([include]) : undefined
   } catch (cause) {
     throw executionError(cause)
-  }
-  const canUseNativeType =
-    !searchIsFile &&
-    expanded.length > 0 &&
-    expanded.every(
-      (item) => item.length > 0 && !item.includes("/") && !item.startsWith("!") && !item.includes(":"),
-    )
-  return {
-    match: (filePath: string) => {
-      const candidate = (searchIsFile ? path.basename(filePath) : path.relative(searchPath, filePath)).replaceAll(
-        "\\",
-        "/",
-      )
-      return matcher.match(candidate)
-    },
-    ...(canUseNativeType ? { nativeTypeGlobs: expanded } : {}),
   }
 }
 
@@ -204,8 +157,7 @@ export const SearchCodeTool = Tool.define("search_code", {
         throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
       }
     }
-    const includeFilter = parseIncludeFilter(searchPath, searchStat.isFile(), params.include)
-    const matchesInclude = includeFilter.match
+    const includeFilter = parseIncludeFilter(params.include)
     let remainingOutputBytes = SEARCH_CODE_MAX_OUTPUT_BYTES
     const run = async (args: string[], input?: AsyncIterable<Uint8Array>) => {
       const timeoutMs = deadlineAt - Date.now()
@@ -284,22 +236,15 @@ export const SearchCodeTool = Tool.define("search_code", {
     let hasErrors = false
     let partialErrorDetail = ""
     if (searchStat.isFile()) {
-      if (!matchesInclude(searchPath)) {
+      if (includeFilter && !includeFilter.match(path.basename(searchPath))) {
         await validatePattern()
         return noFiles(params.pattern)
       }
       searchTargets = [[searchPath]]
-    } else if (includeFilter.nativeTypeGlobs) {
-      // Ripgrep --type-add / -t filters strictly AFTER .gitignore/.ignore rules
-      // without overriding repository ignores, avoiding two-phase enumeration and
-      // multi-process CLI batching for basename globs like "*.ts" or "*.{ts,tsx}".
-      nativeTypeArgs = [
-        ...includeFilter.nativeTypeGlobs.flatMap((glob) => ["--type-add", `oc:${glob}`]),
-        "-t",
-        "oc",
-      ]
+    } else if (includeFilter?.typeArgs) {
+      nativeTypeArgs = includeFilter.typeArgs
       searchTargets = [[searchPath]]
-    } else if (params.include) {
+    } else if (includeFilter) {
       const files = await run(["--files", "--null", "--hidden", "--glob", "!**/.git/**", ...runtimeGlobArgs, searchPath])
       let filePaths: string[]
       try {
@@ -317,7 +262,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       const candidates: string[] = []
       for (const filePath of filePaths) {
         check()
-        if (matchesInclude(filePath)) candidates.push(filePath)
+        if (includeFilter.match(path.relative(searchPath, filePath))) candidates.push(filePath)
       }
       if (candidates.length === 0) {
         await validatePattern()

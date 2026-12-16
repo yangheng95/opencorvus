@@ -246,19 +246,15 @@ export namespace Ripgrep {
     if (input.follow) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
     if (input.maxDepth !== undefined) args.push(`--max-depth=${input.maxDepth}`)
-    if (input.glob) {
-      for (const g of input.glob) {
-        args.push(`--glob=${g}`)
-      }
-    }
-    // Negative exclusions MUST come AFTER caller include globs (e.g. `**/*`) because
-    // ripgrep evaluates `--glob` flags in order and later positive globs override earlier `!` globs.
+    const ambient = FileIgnore.shouldExcludeInternalRuntimePaths(input.cwd, input.glob)
+    const patterns = input.glob ?? []
+    // Trailing exclusions can prune entire directories during the walk.
+    const split = ambient ? patterns.findLastIndex(pattern => !pattern.startsWith("!")) + 1 : 0
+    const filter = split ? FileIgnore.searchFilter(patterns.slice(0, split)) : undefined
+    if (filter?.typeArgs) args.push(...filter.typeArgs)
+    for (const pattern of patterns.slice(split)) args.push(`--glob=${pattern}`)
     args.push("--glob=!.git/*", "--glob=!**/.git/**")
-    if (FileIgnore.shouldExcludeInternalRuntimePaths(input.cwd, input.glob)) {
-      for (const exclude of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) {
-        args.push(`--glob=${exclude}`)
-      }
-    }
+    if (ambient) for (const exclude of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) args.push(`--glob=${exclude}`)
 
     await Filesystem.assertExistingDirectory(input.cwd)
 
@@ -299,6 +295,7 @@ export namespace Ripgrep {
         for (const line of lines) {
           if (line) {
             sawFile = true
+            if (filter && !filter.typeArgs && !filter.match(line)) continue
             yield line
             signal?.throwIfAborted()
           }
