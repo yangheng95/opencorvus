@@ -196,7 +196,7 @@ export async function preflightUserMessageModel(input: {
   prompt: PromptInput
   config: Config.Info
   identity: SessionMessageIdentity
-  modelScope?: { sessionID: string }
+  layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>
   requireAvailableModel?: boolean
 }): Promise<UserMessageModelPreflight> {
   const { prompt, config, identity } = input
@@ -215,18 +215,8 @@ export async function preflightUserMessageModel(input: {
       ? identity.runtimeContract.identity
       : undefined
   const model = projectedIdentity
-    ? await resolveProjectedWorkerModelRef(
-        {
-          expertSquadID: projectedIdentity.expertSquadID,
-          agentID: projectedIdentity.agentID,
-          baseRole: projectedIdentity.baseRole,
-        },
-        { explicitModel: prompt.model, ...input.modelScope },
-      )
-    : await resolveAgentModelRef(identity.baseRole, {
-        explicitModel: prompt.model,
-        ...input.modelScope,
-      })
+    ? await resolveProjectedWorkerModelRef(projectedIdentity, { config, explicitModel: prompt.model })
+    : await resolveAgentModelRef(identity.baseRole, { layers: input.layers, explicitModel: prompt.model })
   const agent = identity.runtime
   const full =
     input.requireAvailableModel || (!prompt.variant && agent.variant)
@@ -278,7 +268,8 @@ export function preparedUserMessageFromPreflight(input: {
 
 export async function prepareUserMessage(input: PromptInput): Promise<PreparedUserMessage> {
   Database.immediateTransaction((db) => assertSessionDeletionAdmissionInTransaction(db, input.sessionID))
-  const config = await EffectiveConfig.effective({ sessionID: input.sessionID })
+  const layers = await EffectiveConfig.layers({ sessionID: input.sessionID })
+  const config = await layers.effective()
   const session = await Session.get(input.sessionID)
   const identity = await resolveSessionMessageIdentity({
     session,
@@ -289,7 +280,7 @@ export async function prepareUserMessage(input: PromptInput): Promise<PreparedUs
     prompt: input,
     config,
     identity,
-    modelScope: { sessionID: input.sessionID },
+    layers,
   })
   return preparedUserMessageFromPreflight({ prompt: input, config, session, identity, modelPreflight })
 }

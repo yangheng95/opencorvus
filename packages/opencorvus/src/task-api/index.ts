@@ -1313,9 +1313,10 @@ async function messageContext(sessionID: string, taskID: string, explicitModel?:
   if (session.kind !== "root") {
     throw new Error(`Task ${taskID} root session ${sessionID} has invalid kind ${session.kind}`)
   }
-  const config = await EffectiveConfig.effective({ taskID, sessionID })
+  const layers = await EffectiveConfig.layers({ taskID, sessionID })
+  const config = await layers.effective()
   const agent = await HostAgentRegistry.get("orchestrator", { config })
-  const model = await resolveAgentModelRef(agent.name, { taskID, explicitModel })
+  const model = await resolveAgentModelRef(agent.name, { layers, explicitModel })
   return { agent: agent.name, model, config }
 }
 

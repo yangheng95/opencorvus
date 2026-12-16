@@ -34,6 +34,7 @@ type ModelRef = {
 
 type ProjectedIdentity = Parameters<typeof runtimeOverrideLayers>[1]
 type ModelOptions = { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null }
+type ModelLayers = Awaited<ReturnType<typeof EffectiveConfig.layers>>
 
 export function configuredProjectedWorkerModelRef(
   config: RuntimeOverrideConfig & { model?: string },
@@ -67,14 +68,14 @@ export function configuredProjectedWorkerModelRef(
  */
 export async function resolveAgentModelRef(
   name: string,
-  opts?: ModelOptions,
+  opts?: ModelOptions | { layers: ModelLayers; explicitModel?: ModelRef },
 ): Promise<ModelRef> {
   const explicit = opts?.explicitModel
   if (explicit) return { providerID: explicit.providerID, modelID: explicit.modelID }
-  return fixedModelRef(name, await EffectiveConfig.layers(opts))
+  return fixedModelRef(name, opts && "layers" in opts ? opts.layers : await EffectiveConfig.layers(opts))
 }
 
-async function fixedModelRef(name: string, layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>): Promise<ModelRef> {
+async function fixedModelRef(name: string, layers: ModelLayers): Promise<ModelRef> {
   const selected = layers.overlay?.agent?.[name]?.model ?? layers.overlay?.model
   if (selected) return Provider.parseModel(selected)
   const base = await layers.base()
@@ -110,10 +111,13 @@ function requireProjectedModel(config: RuntimeOverrideConfig & { model?: string 
   })
 }
 
-export async function resolveProjectedWorkerModelRef(identity: ProjectedIdentity, opts?: ModelOptions): Promise<ModelRef> {
+export async function resolveProjectedWorkerModelRef(
+  identity: ProjectedIdentity,
+  opts?: ModelOptions | { config: RuntimeOverrideConfig & { model?: string }; explicitModel?: ModelRef },
+): Promise<ModelRef> {
   const explicit = opts?.explicitModel
   if (explicit) return { providerID: explicit.providerID, modelID: explicit.modelID }
-  return requireProjectedModel(await EffectiveConfig.effective(opts), identity)
+  return requireProjectedModel(opts && "config" in opts ? opts.config : await EffectiveConfig.effective(opts), identity)
 }
 
 export async function resolveProjectedWorkerModel(identity: ProjectedIdentity, opts?: ModelOptions): Promise<Provider.Model> {

@@ -3,7 +3,9 @@ import { resolveAgentModel, resolveAgentModelRef, resolveProjectedWorkerModel, r
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
+import { Database } from "@/storage/db"
 import { Session } from "@/session"
+import { materializeUserMessage, persistMaterializedUserMessage, prepareUserMessage } from "@/session/prompt/parts"
 import { controlledProviderDefinition, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
 
@@ -14,7 +16,7 @@ const initial = { providerID: "catalog-first", modelID: "original" }
 const revised = { providerID: "catalog-next", modelID: "updated" }
 const localAPI = "http://127.0.0.1:1/v1"
 
-test.each(["a projected worker", "a fixed role"] as const)("%s loads its selected model from the configuration it read", async role => {
+test.each(["a projected worker", "a fixed role", "a prepared input"] as const)("%s loads its selected model from the configuration it read", async role => {
   await using project = await memoryDirectory()
   await writeControlledProject(project.path, initial, localAPI)
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -34,6 +36,24 @@ test.each(["a projected worker", "a fixed role"] as const)("%s loads its selecte
       }
       return previous
     })
+    if (role === "a prepared input") {
+      const choices = []
+      for (const text of ["First question", "Next question"]) {
+        const input = {
+          ...opts, author: "user", agent: "coding", parts: [{ type: "text" as const, text }],
+        }
+        const prepared = await prepareUserMessage(input)
+        await persistMaterializedUserMessage(await materializeUserMessage(input, { prepared }))
+        choices.push([prepared.config.model, prepared.model])
+      }
+      Database.close()
+      const history = await Session.messages(opts)
+      expect({ choices, delivered: history.map(({ info }) => info.role === "user" && info.model) }).toEqual({
+        choices: [["catalog-first/original", initial], ["catalog-next/updated", revised]],
+        delivered: [initial, revised],
+      })
+      return
+    }
     const load = () => role === "a fixed role"
       ? resolveAgentModel("coding", opts)
       : resolveProjectedWorkerModel(identity, opts)

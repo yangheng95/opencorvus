@@ -10,7 +10,7 @@ import { SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionContext } from "./context"
 import { EffectiveConfig } from "@/config/effective"
 import { resolveNativeSessionMessageIdentity, resolveSessionMessageIdentity } from "./message-identity"
-import type { PreparedUserMessage, UserMessagePersistenceHooks } from "./prompt/parts"
+import type { UserMessagePersistenceHooks } from "./prompt/parts"
 import { preflightUserMessageModel, preparedUserMessageFromPreflight } from "./prompt/parts"
 import { Identifier } from "@/id/id"
 import { PanelSurface } from "@/panel/capability"
@@ -198,78 +198,50 @@ export namespace SessionWake {
         ? applyRightSidebarConversationPromptOverlay(authoredPrompt, { experience: input.newConversationExperience })
         : authoredPrompt,
     )
-    let session: Session.Info
-    let config
-    let identity
-    let modelPreflight
-    let resolvedPromptInput: SessionPrompt.PromptInput
-    let prepared: PreparedUserMessage
-    if (!input.sessionID) {
-      config = await EffectiveConfig.effective()
-      identity = await resolveNativeSessionMessageIdentity({
-        sessionID,
-        sessionKind: "assistant",
-        requestedAgentID: promptInput.agent,
-        config,
-      })
-      resolvedPromptInput = { ...promptInput, agent: identity.agentID }
-      modelPreflight = await preflightUserMessageModel({ prompt: resolvedPromptInput, config, identity })
-      session = await Session.createNext({
-        id: sessionID,
-        kind: "assistant",
-        directory: Instance.directory,
-        title: `Scheduled: ${input.prompt.slice(0, 60)}`,
-        metadata: input.newConversationExperience
-          ? rightSidebarConversationMetadata(input.newConversationExperience)
-          : undefined,
-      })
-      prepared = preparedUserMessageFromPreflight({
-        prompt: resolvedPromptInput,
-        config,
-        session,
-        identity,
-        modelPreflight,
-      })
-      log.info("created new session for wake", { sessionID })
-    } else {
-      session = await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
-      config = await EffectiveConfig.effective({ sessionID })
-      const runtimeContract = SessionPrompt.getSessionRuntimeContract(sessionID)
-      const conversationExperience = rightSidebarConversationExperience(session)
-      const sessionPromptInput = conversationExperience
-        ? SessionPrompt.PromptInput.parse(
-            applyRightSidebarConversationPromptOverlay(promptInput, { experience: conversationExperience }),
-          )
-        : promptInput
-      identity = await resolveSessionMessageIdentity({
-        session,
-        requestedAgentID: runtimeContract?.identity.agentID ?? sessionPromptInput.agent,
-        config,
-      })
-      resolvedPromptInput = { ...sessionPromptInput, agent: identity.agentID }
-      modelPreflight = await preflightUserMessageModel({
-        prompt: resolvedPromptInput,
-        config,
-        identity,
-        modelScope: { sessionID },
-        requireAvailableModel: reason.source === "continuous_goal",
-      })
-      const prior = input.carryVariantFrom
-      if (
-        prior?.variant &&
-        prior.model.providerID === modelPreflight.model.providerID &&
-        prior.model.modelID === modelPreflight.model.modelID
-      ) {
-        modelPreflight.variant ??= prior.variant
-      }
-      prepared = preparedUserMessageFromPreflight({
-        prompt: resolvedPromptInput,
-        config,
-        session,
-        identity,
-        modelPreflight,
-      })
+    const existing = input.sessionID
+      ? await Session.assertLineageInProject({ sessionID, projectID: Instance.project.id })
+      : undefined
+    const layers = await EffectiveConfig.layers({ sessionID: existing?.id })
+    const config = await layers.effective()
+    const experience = existing && rightSidebarConversationExperience(existing)
+    const prompt = experience
+      ? SessionPrompt.PromptInput.parse(applyRightSidebarConversationPromptOverlay(promptInput, { experience }))
+      : promptInput
+    const identity = existing
+      ? await resolveSessionMessageIdentity({
+          session: existing,
+          requestedAgentID: SessionPrompt.getSessionRuntimeContract(sessionID)?.identity.agentID ?? prompt.agent,
+          config,
+        })
+      : await resolveNativeSessionMessageIdentity({
+          sessionID, sessionKind: "assistant", requestedAgentID: prompt.agent, config,
+        })
+    const resolvedPromptInput = { ...prompt, agent: identity.agentID }
+    const modelPreflight = await preflightUserMessageModel({
+      prompt: resolvedPromptInput, config, identity, layers,
+      requireAvailableModel: reason.source === "continuous_goal",
+    })
+    const prior = existing && input.carryVariantFrom
+    if (
+      prior?.variant &&
+      prior.model.providerID === modelPreflight.model.providerID &&
+      prior.model.modelID === modelPreflight.model.modelID
+    ) {
+      modelPreflight.variant ??= prior.variant
     }
+    const session = existing ?? await Session.createNext({
+      id: sessionID,
+      kind: "assistant",
+      directory: Instance.directory,
+      title: `Scheduled: ${input.prompt.slice(0, 60)}`,
+      metadata: input.newConversationExperience
+        ? rightSidebarConversationMetadata(input.newConversationExperience)
+        : undefined,
+    })
+    const prepared = preparedUserMessageFromPreflight({
+      prompt: resolvedPromptInput, config, session, identity, modelPreflight,
+    })
+    if (!existing) log.info("created new session for wake", { sessionID })
 
     return SessionContext.provide(session, async () => {
       if (input.signal?.aborted) throw input.signal.reason
