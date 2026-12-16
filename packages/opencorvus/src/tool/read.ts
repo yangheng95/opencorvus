@@ -431,6 +431,7 @@ async function readSnapshot(ctx: Tool.Context, input: {
       preview,
       output: preview,
       source,
+      facts: { source },
       attachment: { type: "file" as const, mime, filename: source.filename, url: source.url },
     }
   }
@@ -469,7 +470,7 @@ export const ReadTool = Tool.define("read", {
       )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
-      const snapshots: Array<{ index: number; source: AttachmentStore.Reference; profile?: string }> = []
+      const snapshots: Array<{ index: number; attachmentIndex?: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
 
@@ -497,7 +498,11 @@ export const ReadTool = Tool.define("read", {
           files: entryFiles, filepath, size: stat.size, original, column: entry.column, imageRegion: entry.imageRegion,
         })
         if (snapshot) {
-          snapshots.push({ index: idx, ...(snapshot.facts ?? { source: snapshot.source }) })
+          snapshots.push({
+            index: idx,
+            ...(snapshot.attachment ? { attachmentIndex: attachments.length } : {}),
+            ...snapshot.facts,
+          })
           // The storage path cannot distinguish two uploads of identical bytes.
           const lines = [`<path>${attachmentLocator ?? filepath}</path>`, "<type>binary</type>"]
           if (snapshot.attachment) {

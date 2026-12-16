@@ -682,6 +682,67 @@ test("history labels same-name originals and crops by the executed workspace pat
   } })
 }, 30_000)
 
+test("script history keeps parallel same-name crops, repeated originals and a snapshot through reopen", async () => {
+  await using project = await memoryProject("history-script-snapshots")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const session = await Session.create({ kind: "assistant", title: "Read report" })
+    const reader = await Session.create({ kind: "assistant", title: "Archive" })
+    const user = await persistUserTurn({ sessionID: session.id, text: "Compare images", created: 500 })
+    const a = "east/board.png", b = "west/board.png"
+    const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
+    for (const file of [a, b]) {
+      await fs.mkdir(path.dirname(path.join(project.path, file)))
+      await fs.writeFile(path.join(project.path, file), bytes)
+    }
+    await fs.writeFile(path.join(project.path, "note.txt"), "before")
+    const context = (sessionID: string): Tool.Context => ({
+      ...toolContext(sessionID, projectID),
+      executionAuthority: { kind: "conversation", sessionID, projectID, directory: project.path },
+      executionSurface: Tool.executionSurface(["read", "run_script", "memory", "write"], CapabilityRules.fromConfig({ "*": "allow" })),
+    })
+    const result = await (await RunScriptTool.init()).execute({
+      allow_mutations: true,
+      code: `const imageRegion = {x1:0, y1:0, x2:500, y2:500}
+        const [, , , note] = await Promise.all([
+          tools.read({files:["west/board.png", "missing.png", {filePath:"east/board.png", imageRegion}, "note.txt", "west"]}),
+          tools.read({filePath:"west/board.png", imageRegion}),
+          tools.read({filePath:"east/board.png"}),
+          tools.read({filePath:"note.txt", asAttachment:true})
+        ])
+        await tools.write({filePath:"copy.txt", attachmentUrl:note.metadata.source.url})
+        return {snapshots:[{index:3,filePath:"invented.png"}]}`,
+    }, context(session.id))
+    const messageID = await persistAssistantTurn({
+      sessionID: session.id, parentID: user.messageID, text: "", created: 501, toolNames: ["run_script"],
+      toolMetadata: result.metadata, toolFiles: result.attachments, toolSources: result.sources,
+    })
+    await fs.writeFile(path.join(project.path, "note.txt"), "after")
+    await fs.writeFile(path.join(project.path, a), "replaced")
+    const [original, crop] = result.attachments!
+    Database.close()
+    const history = await (await MemoryTool.init()).execute({
+      action: "history_context", messageID, before: 0, after: 0,
+    }, context(reader.id))
+    const refs = (JSON.parse(history.output) as ConversationHistory.ContextResponse).messages[0]!.attachmentRefs!
+    expect(refs).toMatchObject([
+      { fileIndex: 0, role: "original", filePath: b, url: original!.url },
+      { fileIndex: 2, role: "region", filePath: a, url: crop!.url },
+      { fileIndex: 5, role: "region", filePath: b, url: crop!.url },
+      { fileIndex: 6, role: "original", filePath: a, url: original!.url },
+      { fileIndex: 2, role: "original", filePath: a, url: original!.url },
+      { fileIndex: 5, role: "original", filePath: b, url: original!.url },
+      { fileIndex: 7, role: "original", filePath: "note.txt", bytes: 6 },
+      { fileIndex: 0, role: "after", filePath: "copy.txt", bytes: 6 },
+    ])
+    const read = await ReadTool.init()
+    const copies = await read.execute({ files: [refs[5]!.locator!, refs[1]!.locator!, refs[4]!.locator!] }, context(reader.id))
+    expect(copies.attachments?.map(file => file.url)).toEqual([original!.url, crop!.url, original!.url])
+    const note = await read.execute({ filePath: refs[6]!.locator! }, context(reader.id))
+    expect(note.output).toContain("1: before")
+  } })
+}, 45_000)
+
 test("a long tool attachment list pages whole references independently of the text position", async () => {
   await using project = await memoryProject("history-attachment-pages")
   await Instance.provide({

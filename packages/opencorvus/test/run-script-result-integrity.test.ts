@@ -167,6 +167,11 @@ test("script snapshots keep original source order across Office, text and strict
       extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
     })
     expect(result.metadata.rpcCalls).toBe(3)
+    expect(result.metadata.snapshots).toMatchObject([
+      { index: 0, filePath: files[0], source: { filename: files[0], size: workbook.length } },
+      { index: 1, filePath: files[1], source: { filename: files[1], size: 6 } },
+      { index: 2, filePath: files[2], source: { filename: files[2], size: workbook.length } },
+    ])
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual({
       files: [["原始.xlsx", workbook.length], ["note.txt", 6], ["汇总.xlsx", workbook.length]],
       page: expect.stringContaining("<content>\n2: B\n\n(Showing lines 2-2 of 3. Use offset=3 to continue.)"),
@@ -199,6 +204,10 @@ test("concurrent script reads retain same-name image originals and sources in in
       path.join("east", "ticket.png"), "missing", "note.txt", path.join("west", "ticket.png"),
     ])
     expect(result.attachments?.map((item) => item.filename)).toEqual(["ticket.png", "ticket.png"])
+    expect(result.metadata.snapshots).toMatchObject([
+      { index: 0, attachmentIndex: 0, filePath: "east/ticket.png", source: { url: result.attachments![0]!.url } },
+      { index: 2, attachmentIndex: 1, filePath: "west/ticket.png", source: { url: result.attachments![1]!.url } },
+    ])
     expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)
     const received = await Promise.all(result.attachments!.map(async ({ url, mime }) =>
       (await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url, mime })).bytes,

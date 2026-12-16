@@ -6,6 +6,7 @@ import { scriptInputJsonSchema } from "@/provider/tool-execution-input"
 import z from "zod"
 import { CapabilityRules } from "@/capability/rules"
 import type { Message } from "@/session/message"
+import { readInputPaths } from "@/session/tool-input-norm"
 import { PermissionAuthority } from "@/permission/authority"
 import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { Plugin } from "@/plugin"
@@ -184,10 +185,13 @@ function isScriptObservation(name: string, args: unknown) {
     (name !== "todo" || (args as { action?: unknown })?.action === "read")
 }
 
+type ReadSnapshot = { index: number; attachmentIndex?: number; source: unknown; imageRegion?: unknown }
+
 interface BridgedInvocationOutcome {
   title: string
   output: string
   observedFiles?: string[]
+  read?: { paths: ReturnType<typeof readInputPaths>; snapshots: ReadSnapshot[] }
   metadata: Record<string, unknown>
   attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
   sources?: Message.SourcePayload[]
@@ -247,6 +251,7 @@ async function invokeBridgedTool(
     ...ctx,
     callID: bridgedCallID,
   }
+  const readPaths = binding.source === "builtin" && builtinName === "read" ? readInputPaths(effectiveArgs) : undefined
   const run = async () => initialized.execute(effectiveArgs as never, bridgedCtx)
   try {
     const executed = await PermissionAuthority.authorizeAndExecute(
@@ -268,7 +273,14 @@ async function invokeBridgedTool(
       { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
       executed,
     )
-    return executed
+    if (!readPaths) return executed
+    const { source, imageRegion, snapshots } = executed.metadata
+    const records: ReadSnapshot[] = Array.isArray(snapshots) ? snapshots : []
+    if (!Array.isArray(snapshots) && source) records.push({
+      index: 0, source, imageRegion,
+      ...(executed.attachments?.length ? { attachmentIndex: 0 } : {}),
+    })
+    return { ...executed, read: { paths: readPaths, snapshots: records } }
   } catch (error) {
     throw await dispatchPostToolFailureHook({
       tool: builtinName,
@@ -304,7 +316,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
     let mutationRpcQueue: Promise<void> = Promise.resolve()
-    const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles">[] = []
+    const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles" | "read">[] = []
     const edits: unknown[][] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     const scriptAbortController = new AbortController()
@@ -448,11 +460,12 @@ export const RunScriptTool = Tool.define("run_script", {
             respond(true, serializePtcRpcResponse({ title, output, metadata }))
             // An Office or explicit file snapshot has provenance even when it
             // supplies no model media. Keep the whole producing call in order.
-            const snapshot = message.tool === "read" &&
-              (metadata.readType === "binary" || (Array.isArray(metadata.snapshots) && metadata.snapshots.length > 0))
-            const observedFiles = isRegistryBinding(binding) && binding.source === "builtin" && message.tool === "read" ? result.observedFiles : undefined
-            if (attachments?.length || snapshot || observedFiles?.length) {
-              evidence[rpcIndex - 1] = { attachments, sources: attachments?.length || snapshot ? sources : undefined, observedFiles }
+            const read = isRegistryBinding(binding) && binding.source === "builtin" && message.tool === "read" ? result.read : undefined
+            if (attachments?.length || read) {
+              evidence[rpcIndex - 1] = {
+                attachments, sources: attachments?.length || read?.snapshots.length ? sources : undefined,
+                observedFiles: read ? result.observedFiles : undefined, read,
+              }
             }
           } catch (error) {
             respond(false, error instanceof Error ? error.message : String(error))
@@ -515,7 +528,25 @@ export const RunScriptTool = Tool.define("run_script", {
       sections.push("(script completed with no output)")
     }
     const observedFiles = evidence.flatMap((result) => result.observedFiles ?? [])
-    const attachments = evidence.flatMap((result) => result.attachments ?? [])
+    const attachments: NonNullable<BridgedInvocationOutcome["attachments"]> = []
+    const snapshots: (ReadSnapshot & { filePath?: string })[] = []
+    let readOffset = 0
+    // Read slots include missing entries, directories and text. Media slots
+    // include attachments from other tools. Both follow invocation order.
+    for (const item of evidence) {
+      if (!item) continue
+      if (item.read) {
+        for (const { index, attachmentIndex, source, imageRegion } of item.read.snapshots) {
+          snapshots.push({
+            index: readOffset + index, filePath: item.read.paths[index], source,
+            ...(imageRegion ? { imageRegion } : {}),
+            ...(attachmentIndex !== undefined ? { attachmentIndex: attachments.length + attachmentIndex } : {}),
+          })
+        }
+        readOffset += item.read.paths.length
+      }
+      if (item.attachments) attachments.push(...item.attachments)
+    }
     const sources = evidence.flatMap((result) => result.sources ?? [])
     return {
       title: params.description ?? `PTC script (${rpcCount} tool calls)`,
@@ -528,6 +559,7 @@ export const RunScriptTool = Tool.define("run_script", {
         availableToolCount: availableTools.length,
         allowMutations,
         hasResult: true,
+        ...(snapshots.length ? { snapshots } : {}),
         ...(files.length ? { files } : {}),
       },
     }

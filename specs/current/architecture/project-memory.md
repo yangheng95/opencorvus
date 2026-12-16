@@ -846,6 +846,14 @@ An original and its region share that label. A single full image or PDF
 can carry the input index and label while retaining its `result/0` locator.
 Use the locator to recover the historical bytes, since the path may now hold
 a different version. Pair versions by Part and index, never by name.
+For successful `run_script` calls, native reads use positions across all
+successful read inputs in invocation order. Missing items inside a partial
+batch, text and directories keep their positions. Recorded media positions
+bind each region or full image even when other Tools returned the same bytes.
+An original saved without a media Part remains available by its own locator.
+These positions are independent of script write indices and the order of
+values returned by the script. History exposes only the references recorded
+at delivery, including when an older script recorded just its returned media.
 The result comes from the recorded observation, independent of the current file,
 script output and conversation text. A reference
 identifies the historical resource. The normal attachment reader resolves its

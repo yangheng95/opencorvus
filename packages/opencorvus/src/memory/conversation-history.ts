@@ -314,7 +314,7 @@ export namespace ConversationHistory {
   // A write records immutable endpoints, not result attachments. A read may
   // have a separate crop or only a snapshot. Keep large text diffs and script
   // output out of the history query and retain the script's original indices.
-  function recordedFiles() {
+  function recordedWrites() {
     const data = ToolPartOutcomeTable.data
     return sql<string | null>`CASE WHEN json_extract(${data}, '$.outcome') = 'completed'
       THEN CASE json_extract(${ToolPartRequestTable.data}, '$.tool')
@@ -325,9 +325,17 @@ export namespace ConversationHistory {
             CASE WHEN json_type(f.value, '$.source') = 'object' THEN json(f.value) END
           END ORDER BY f.key) FROM json_each(${data}, '$.metadata.files') AS f
         )
+      END END`
+  }
+
+  function recordedReads() {
+    const data = ToolPartOutcomeTable.data
+    return sql<string | null>`CASE WHEN json_extract(${data}, '$.outcome') = 'completed'
+      THEN CASE json_extract(${ToolPartRequestTable.data}, '$.tool')
+        WHEN 'run_script' THEN json_extract(${data}, '$.metadata.snapshots')
         WHEN 'read' THEN coalesce(json_extract(${data}, '$.metadata.snapshots'),
           CASE WHEN json_type(${data}, '$.metadata.source') = 'object' THEN json_array(json_object(
-            'index', 0, 'source', json_extract(${data}, '$.metadata.source'),
+            'index', 0, 'single', 1, 'source', json_extract(${data}, '$.metadata.source'),
             'imageRegion', json_extract(${data}, '$.metadata.imageRegion')
           )) END)
       END END`
@@ -426,7 +434,8 @@ export namespace ConversationHistory {
           files: scope
             ? sql<string | null>`json_extract(${ToolPartOutcomeTable.data}, '$.attachments')`
             : sql<null>`null`,
-          recorded: scope ? recordedFiles() : sql<null>`null`,
+          writes: scope ? recordedWrites() : sql<null>`null`,
+          snapshots: scope ? recordedReads() : sql<null>`null`,
           read: scope && !scope.toolPartID ? sql<string | null>`CASE
             WHEN json_extract(${ToolPartRequestTable.data}, '$.tool') = 'read'
               AND json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'
@@ -442,43 +451,49 @@ export namespace ConversationHistory {
       for (const request of toolRows) {
         if (!scope) continue
         const files: PartDataLike[] = request.files ? JSON.parse(request.files) : []
-        const rows = request.recorded ? JSON.parse(request.recorded) : undefined
+        const writes = request.writes ? JSON.parse(request.writes) : undefined
+        const snapshots = request.snapshots ? JSON.parse(request.snapshots) : undefined
         const read = request.read ? JSON.parse(request.read) : undefined
         const cwd = row.data.path?.cwd
-        const paths = read ? readInputPaths(read.input, read.redirected).map(file =>
-          file && cwd ? historicalProjectPath(cwd, file, readSources) : undefined,
-        ) : []
+        const paths = read ? readInputPaths(read.input, read.redirected) : []
+        const readLabel = (file: unknown) => typeof file === "string" && cwd && !scope.toolPartID
+          ? historicalProjectPath(cwd, file, readSources) : undefined
         const matched = new Map<number, Observation>()
         const extra: { file: PartDataLike; observation: Observation }[] = []
-        if (Array.isArray(rows)) for (const [index, row] of rows.entries()) {
-          if (!row || typeof row !== "object") continue
-          if (request.tool === "read") {
-            const fileIndex = row.index
-            const source = recordedAttachmentEndpoint(row.source)
-            if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || source?.projectID !== scope.projectID) continue
-            const detail = recordedAttachmentEndpoint(row.imageRegion?.detail)
-            const returned = detail ?? source
-            // The same original can be requested full-size and cropped, or
-            // twice under two names. Consume each result position only once.
-            const at = files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
-            const filePath = paths[fileIndex]
-            if (at >= 0) matched.set(at, { role: detail ? "region" : "original", fileIndex, filePath, bytes: returned.bytes })
-            if (detail || at < 0) extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes } })
-          } else {
-            const change = conversationAttachmentWriteChange(row)
-            if (!change) continue
-            const filePath = historicalProjectPath(scope.directory, change.filePath)
-            for (const role of ["before", "after"] as const) {
-              const file = recordedAttachmentEndpoint(role === "before" ? row.previousSource : row.source)
-              if (file?.projectID === scope.projectID) {
-                extra.push({ file, observation: { role, fileIndex: index, filePath, bytes: file.bytes } })
-              }
+        if (Array.isArray(snapshots)) for (const snapshot of snapshots) {
+          const fileIndex = snapshot?.index
+          const source = recordedAttachmentEndpoint(snapshot?.source)
+          if (!Number.isSafeInteger(fileIndex) || fileIndex < 0 || source?.projectID !== scope.projectID) continue
+          const detail = recordedAttachmentEndpoint(snapshot.imageRegion?.detail)
+          const returned = detail ?? source
+          const script = request.tool === "run_script"
+          // A sibling Tool inside a script can emit the very same URL. Its
+          // media slot belongs to that call, not to the nested read.
+          const at = script ? snapshot.attachmentIndex
+            : files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
+          const filePath = readLabel(script ? snapshot.filePath : paths[fileIndex])
+          const delivered = Number.isSafeInteger(at) && at >= 0 && !matched.has(at) && files[at]?.url === returned.url
+          if (delivered) {
+            const role = detail ? "region" : snapshot.single ? undefined : "original"
+            matched.set(at, { role, fileIndex, filePath, bytes: returned.bytes })
+          }
+          if (detail || !delivered) extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes } })
+        }
+        if (Array.isArray(writes)) for (const [index, row] of writes.entries()) {
+          const change = conversationAttachmentWriteChange(row)
+          if (!change) continue
+          const filePath = historicalProjectPath(scope.directory, change.filePath)
+          for (const role of ["before", "after"] as const) {
+            const file = recordedAttachmentEndpoint(role === "before" ? row.previousSource : row.source)
+            if (file?.projectID === scope.projectID) {
+              extra.push({ file, observation: { role, fileIndex: index, filePath, bytes: file.bytes } })
             }
           }
         }
-        // A single full image or PDF carries its original as result/0 without a snapshot row.
-        if (!rows && files.length === 1 && paths.length === 1 && paths[0]) {
-          matched.set(0, { fileIndex: 0, filePath: paths[0] })
+        // A full image or PDF can also be recorded solely in the media sequence.
+        if (files.length === 1 && paths.length === 1 && !matched.has(0)) {
+          const filePath = readLabel(paths[0])
+          if (filePath) matched.set(0, { fileIndex: 0, filePath })
         }
         files.forEach((file, i) => reference(file, request.id, request.tool, matched.get(i), i))
         for (const { file, observation } of extra) reference(file, request.id, request.tool, observation)
