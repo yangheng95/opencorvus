@@ -169,6 +169,76 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     } })
   }, 60_000)
 
+  test("a collected child stays consumed during worktree inspection across a full parent history", async () => {
+    await using project = await memoryDirectory()
+    const model = { providerID: "local-wake", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    using server = provider.server
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant" })
+      const { assistantID } = await seedPersistedOriginMessages(sessionID)
+      const owner = SessionPromptState.start(sessionID, project.path)
+      if (!owner) throw new Error("Expected the parent to own its prompt")
+      const checking = Promise.withResolvers<void>()
+      const inspected = Promise.withResolvers<undefined>()
+      const consumed = Promise.withResolvers<boolean>()
+      const hold = Promise.withResolvers<void>()
+      const stop = new AbortController()
+      const siblings: Promise<unknown>[] = []
+      const input = {
+        parentID: sessionID, parentSessionID: sessionID, directory: project.path, model, agent: "coding",
+        promptText: "Review the change.", dispatchStopHook: false,
+        metadata: { delegation: { kind: "session-local", parentAgent: "coding", readOnly: true } },
+        fallbackCancellation: {
+          actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "Parent stopped",
+        },
+      } as const
+      try {
+        const handle = await SubagentRuntime.spawn({ ...input, title: "Original review" })
+        SubagentRuntime.registerManagedRun({
+          parentSessionID: sessionID, handle, agent: "coding", model, readOnly: true,
+          onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
+            directory: project.path, parentSessionID: sessionID, originMessageID: assistantID, snapshot,
+            inspectWorktree: () => { checking.resolve(); return inspected.promise },
+            isConsumed: () => { const claimed = isConsumed(); consumed.resolve(claimed); return claimed },
+          }),
+        })
+        const reply = await handle.completion
+        await checking.promise
+        for (let index = 0; index < 32; index++) {
+          const sibling = await SubagentRuntime.spawn({
+            ...input, title: "Pending review " + index, signal: stop.signal,
+            withExecutionContext: async run => { await hold.promise; return run() },
+          })
+          siblings.push(sibling.completion)
+          SubagentRuntime.registerManagedRun({ parentSessionID: sessionID, handle: sibling, agent: "coding", model })
+        }
+        expect(SubagentRuntime.listManagedRuns(sessionID).filter(run => run.status === "running")).toHaveLength(32)
+        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+          type: "subagent", action: "wait", sessionID: handle.session.id, waitMs: 0,
+        })
+        expect(receipt.detail).toMatchObject({
+          allSettled: true, snapshots: [{ finalMessageID: reply.finalMessageID, handoff: "provider reply 1" }],
+        })
+        inspected.resolve(undefined)
+        const claimed = await consumed.promise
+        const next = SessionInbox.enqueue({
+          sessionID, sourceKind: "user", agent: "coding", requestID: "next-review",
+          parts: [{ type: "text", text: "Review the next change." }],
+        }, { wakeup: false })
+        expect({ claimed, position: next.position, requests: SessionInbox.state(sessionID).nextTurn.map(item => item.requestID) })
+          .toEqual({ claimed: true, position: 0, requests: ["next-review"] })
+      } finally {
+        inspected.resolve(undefined)
+        stop.abort()
+        hold.resolve()
+        await Promise.allSettled(siblings)
+        await SessionPromptState.finish(sessionID, owner, project.path)
+      }
+    } })
+  }, 120_000)
+
   test("Wave2-P0-1: background subagents and background processes enqueue reactive SessionInbox wake items and retire them on synchronous consumption", async () => {
     await using proj = await memoryDirectory()
     const model = { providerID: "local-wake", modelID: "session-prompt-owner-model" }
@@ -206,15 +276,13 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
             agent: "coding",
             model,
             readOnly: true,
-            onSettled: (snapshot, isConsumed) => {
-              BackgroundWakeup.notifySubagentSettled({
-                directory: proj.path,
-                parentSessionID: parent.id,
-                originMessageID: assistantID,
-                snapshot,
-                isConsumed,
-              })
-            },
+            onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
+              directory: proj.path,
+              parentSessionID: parent.id,
+              originMessageID: assistantID,
+              snapshot,
+              isConsumed,
+            }),
           })
 
           const waitForInboxNextTurn = async (expectedCount: number, timeoutMs = 5_000) => {

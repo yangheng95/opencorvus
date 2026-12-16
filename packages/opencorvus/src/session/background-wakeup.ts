@@ -46,7 +46,7 @@ function publish(input: {
     }
   }
 
-  void reenterActiveInstance({
+  return reenterActiveInstance({
     directory,
     ifProcessClosing: "decline",
     fn: async () => {
@@ -111,10 +111,10 @@ export namespace BackgroundWakeup {
     inspectWorktree?: () => Promise<SubagentWorktreeSummary | undefined>
     snapshot: ManagedSubagentRunSnapshot
     isConsumed: () => boolean
-  }): void {
+  }) {
     if (input.snapshot.status !== "completed" && input.snapshot.status !== "error") return
 
-    publish({
+    return publish({
       directory: input.directory,
       sessionID: input.parentSessionID,
       originMessageID: input.originMessageID,

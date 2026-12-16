@@ -177,7 +177,7 @@ export interface RegisterManagedSubagentRunInput {
   readonly onSettled?: (
     snapshot: ManagedSubagentRunSnapshot,
     isConsumed: () => boolean,
-  ) => void
+  ) => void | Promise<void>
 }
 
 interface ManagedSubagentEntry {
@@ -608,17 +608,26 @@ export namespace SubagentRuntime {
   }
 
   function pruneSettledManagedRuns(store: ManagedSubagentStore, parentSessionID: string): void {
+    const inUse = (entry: ManagedSubagentEntry | undefined) =>
+      entry && (entry.status === "running" || entry.activeWaiters > 0 || entry.onSettled !== undefined)
     const ids = store.byParentID.get(parentSessionID)
-    if (!ids || ids.size <= MAX_MANAGED_RUNS_PER_PARENT) return
-    const entries = [...ids]
-      .map((id) => store.bySessionID.get(id))
-      .filter((item): item is ManagedSubagentEntry => Boolean(item))
-      .sort(compareManagedRuns)
-    while (ids.size > MAX_MANAGED_RUNS_PER_PARENT && entries.length > 0) {
-      const candidate = entries.pop()!
-      if (candidate.status === "running") break
-      ids.delete(candidate.sessionID)
-      store.bySessionID.delete(candidate.sessionID)
+    if (ids && ids.size > MAX_MANAGED_RUNS_PER_PARENT) {
+      const idle = [...ids]
+        .map(id => store.bySessionID.get(id))
+        .filter((entry): entry is ManagedSubagentEntry => !!entry && !inUse(entry))
+        .sort(compareManagedRuns)
+      while (ids.size > MAX_MANAGED_RUNS_PER_PARENT && idle.length) {
+        const { sessionID } = idle.pop()!
+        ids.delete(sessionID)
+        store.bySessionID.delete(sessionID)
+      }
+    }
+    if (store.byParentID.size <= MAX_TRACKED_PARENTS) return
+    for (const [parentID, children] of store.byParentID) {
+      if (store.byParentID.size <= MAX_TRACKED_PARENTS) break
+      if ([...children].some(id => inUse(store.bySessionID.get(id)))) continue
+      for (const id of children) store.bySessionID.delete(id)
+      store.byParentID.delete(parentID)
     }
   }
 
@@ -672,25 +681,29 @@ export namespace SubagentRuntime {
   )
 
   // Waiters observe the first terminal state, even when physical cleanup is late.
-  function settleManagedRun(entry: ManagedSubagentEntry, status: Exclude<ManagedSubagentRunStatus, "running">) {
+  function settleManagedRun(store: ManagedSubagentStore, entry: ManagedSubagentEntry, status: Exclude<ManagedSubagentRunStatus, "running">) {
     entry.status = status
     entry.settled.resolve()
-    publishUnclaimedSettlement(entry)
+    publishUnclaimedSettlement(store, entry)
   }
 
-  // A batch waiter may still abort before it can return this child's result.
-  // Keep its one notification until the last waiter releases the run.
-  function publishUnclaimedSettlement(entry: ManagedSubagentEntry) {
+  // Keep the original receipt reachable until the last waiter and asynchronous
+  // worktree inspection agree on whether this occurrence has been collected.
+  function publishUnclaimedSettlement(store: ManagedSubagentStore, entry: ManagedSubagentEntry) {
+    if (entry.activeWaiters || entry.status === "running") return
     const notify = entry.onSettled
-    if (!notify || entry.activeWaiters || entry.status === "running") return
-    entry.onSettled = undefined
-    if (entry.status === "aborted") return
-    queueMicrotask(() => {
-      if (entry.consumedByParent) return
+    const release = () => {
+      entry.onSettled = undefined
+      pruneSettledManagedRuns(store, entry.parentSessionID)
+    }
+    if (!notify || entry.status === "aborted" || entry.consumedByParent) return release()
+    queueMicrotask(async () => {
       try {
-        notify(toManagedSnapshot(entry), () => entry.consumedByParent)
+        if (!entry.consumedByParent) await notify(toManagedSnapshot(entry), () => entry.consumedByParent)
       } catch (error) {
         log.warn("subagent settlement notification failed", { sessionID: entry.sessionID, error })
+      } finally {
+        release()
       }
     })
   }
@@ -730,7 +743,7 @@ export namespace SubagentRuntime {
         entry.endedAt = entry.handle.time.completed
         entry.finalMessageID = outcome.finalMessageID
         entry.handoff = outcome.handoff
-        settleManagedRun(entry, "completed")
+        settleManagedRun(store, entry, "completed")
       },
       (error) => {
         if (entry.status !== "running") return
@@ -742,7 +755,7 @@ export namespace SubagentRuntime {
         entry.endedAt = entry.handle.time.completed ?? Date.now()
         entry.finalMessageID = entry.handle.finalMessageID
         entry.error = error instanceof Error ? error.message : String(error)
-        settleManagedRun(entry, isAbort ? "aborted" : "error")
+        settleManagedRun(store, entry, isAbort ? "aborted" : "error")
       },
     ).catch(entry.settled.reject)
     store.bySessionID.set(sessionID, entry)
@@ -756,24 +769,6 @@ export namespace SubagentRuntime {
     store.byParentID.set(input.parentSessionID, children)
     children.add(sessionID)
     pruneSettledManagedRuns(store, input.parentSessionID)
-    if (store.byParentID.size > MAX_TRACKED_PARENTS) {
-      for (const [candidateParentID, candidateChildren] of store.byParentID) {
-        if (store.byParentID.size <= MAX_TRACKED_PARENTS) break
-        if (candidateParentID === input.parentSessionID) continue
-        let hasRunning = false
-        for (const childID of candidateChildren) {
-          if (store.bySessionID.get(childID)?.status === "running") {
-            hasRunning = true
-            break
-          }
-        }
-        if (hasRunning) continue
-        for (const childID of candidateChildren) {
-          store.bySessionID.delete(childID)
-        }
-        store.byParentID.delete(candidateParentID)
-      }
-    }
     return toManagedSnapshot(entry)
   }
 
@@ -979,11 +974,11 @@ export namespace SubagentRuntime {
   }
 
   function resolveManagedRuns(
+    store: ManagedSubagentStore,
     parentSessionID: string,
     targets: ReadonlySet<string> | undefined,
     options: { includeRunning?: boolean; waitInputs?: Map<string, string> } = {},
   ) {
-    const store = managedSubagentStore()
     const local = new Map<string, ManagedSubagentEntry>()
     const candidates = options.includeRunning ? store.byParentID.get(parentSessionID) : targets
     for (const id of candidates ?? []) {
@@ -1003,7 +998,7 @@ export namespace SubagentRuntime {
   }
 
   export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {
-    const run = resolveManagedRuns(parentSessionID, new Set([sessionID])).get(sessionID)
+    const run = resolveManagedRuns(managedSubagentStore(), parentSessionID, new Set([sessionID])).get(sessionID)
     return run && snapshotOf(run)
   }
 
@@ -1013,7 +1008,7 @@ export namespace SubagentRuntime {
     parentSessionID: string,
     referenced?: ReadonlySet<string>,
   ): ManagedSubagentRunSnapshot[] {
-    const runs = resolveManagedRuns(parentSessionID, referenced, { includeRunning: true })
+    const runs = resolveManagedRuns(managedSubagentStore(), parentSessionID, referenced, { includeRunning: true })
     const ordered = Array.from(runs.values(), snapshotOf).sort(compareManagedRuns)
     if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
     return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
@@ -1035,7 +1030,8 @@ export namespace SubagentRuntime {
     input.signal?.throwIfAborted()
     const uniqueIDs = new Set(input.sessionIDs)
     const waitInputs = new Map<string, string>()
-    const runs = resolveManagedRuns(input.parentSessionID, uniqueIDs, { waitInputs })
+    const store = managedSubagentStore()
+    const runs = resolveManagedRuns(store, input.parentSessionID, uniqueIDs, { waitInputs })
     const resolved = Array.from(uniqueIDs, id => {
       const run = runs.get(id)
       if (!run) throw new Error(`Managed subagent '${id}' was not found under parent session ${input.parentSessionID}`)
@@ -1050,7 +1046,7 @@ export namespace SubagentRuntime {
       [Symbol.dispose]() {
         for (const entry of active) {
           entry.activeWaiters--
-          publishUnclaimedSettlement(entry)
+          publishUnclaimedSettlement(store, entry)
         }
       },
     }
@@ -1115,7 +1111,8 @@ export namespace SubagentRuntime {
     readonly sessionID: string
     readonly reason?: string
   }): Promise<ManagedSubagentRunSnapshot> {
-    const entry = resolveManagedRuns(input.parentSessionID, new Set([input.sessionID])).get(input.sessionID)
+    const store = managedSubagentStore()
+    const entry = resolveManagedRuns(store, input.parentSessionID, new Set([input.sessionID])).get(input.sessionID)
     if (!entry) throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
     if (!("handle" in entry)) {
       if (entry.status === "running") throw new Session.BusyError(input.sessionID)
@@ -1131,7 +1128,7 @@ export namespace SubagentRuntime {
         if (entry.status === "running") {
           entry.endedAt = Date.now()
           entry.error = reason
-          settleManagedRun(entry, "aborted")
+          settleManagedRun(store, entry, "aborted")
         }
       }
     }

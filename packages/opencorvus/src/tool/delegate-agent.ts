@@ -334,16 +334,14 @@ async function settleManagedSubagentRun(input: {
     forked: delegation.forked === true,
     ...(input.background
       ? {
-          onSettled: (snapshot, isConsumed) => {
-            BackgroundWakeup.notifySubagentSettled({
-              directory: input.parentDirectory,
-              parentSessionID: input.parentSessionID,
-              originMessageID: input.originMessageID,
-              inspectWorktree: () => inspectSubagentWorktree(delegation),
-              snapshot,
-              isConsumed,
-            })
-          },
+          onSettled: (snapshot, isConsumed) => BackgroundWakeup.notifySubagentSettled({
+            directory: input.parentDirectory,
+            parentSessionID: input.parentSessionID,
+            originMessageID: input.originMessageID,
+            inspectWorktree: () => inspectSubagentWorktree(delegation),
+            snapshot,
+            isConsumed,
+          }),
         }
       : {}),
   })
