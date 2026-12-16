@@ -16,6 +16,7 @@ import { AttachmentStore } from "../storage/attachment-store"
 import { requireRuntimePackage } from "../runtime/package-require"
 import { MAX_MODEL_IMAGE_INPUT_DIMENSION, modelImageInputTargetDimensions } from "../session/model-image-pixel-summary"
 import { redactInlinePayloads } from "../util/inline-base64"
+import { AsyncLruCache } from "../util/lru-cache"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
   MAX_TEXT_FILE_PAGE_BYTES,
@@ -180,11 +181,16 @@ const ReadToolParameters = z.object({
   limit: z.coerce.number().int().min(1).describe("Max lines/entries, default 2000 (`filePath` only)").optional(),
 })
 
+type ReadBatch = {
+  signal: AbortSignal
+  references?: AsyncLruCache<string, AttachmentStore.Reference>
+}
+
 async function resolveReadTarget(
   ctx: Tool.Context,
   raw: string,
   adapter: ReturnType<typeof executionFiles>,
-  batch?: { location: ReturnType<typeof resolveAttachmentPath>; signal: AbortSignal },
+  batch?: ReadBatch & { location: ReturnType<typeof resolveAttachmentPath> },
 ) {
   const location = batch ? batch.location : resolveAttachmentPath(raw)
   if (batch && location && location.projectID !== Instance.project.id) {
@@ -213,7 +219,7 @@ async function resolveReadTarget(
   if (location && stat && !stat.isFile()) {
     throw new Error(`attachment ${location.projectID}/${location.name} is not a file`)
   }
-  const original = stat && location ? await readAttachmentReference(ctx, location, batch?.signal ?? ctx.abort) : undefined
+  const original = stat && location ? await readAttachmentReference(ctx, location, batch) : undefined
   const title = original ? original.filename ?? AttachmentStore.displayFilename(original) : path.relative(Instance.worktree, filepath)
   const streamText = owned || Tool.requireExecutionAuthority(ctx).kind !== "task"
   const attachmentLocator = location?.occurrence?.locator ?? original?.url
@@ -225,14 +231,17 @@ async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof Batc
   const adapter = executionFiles(ctx)
   const native = Tool.requireExecutionAuthority(ctx).kind !== "task"
   const stop = new AbortController()
-  const signal = AbortSignal.any([ctx.abort, stop.signal])
+  const batch: ReadBatch = {
+    signal: AbortSignal.any([ctx.abort, stop.signal]),
+    references: entries.length > 1 ? new AsyncLruCache(entries.length) : undefined,
+  }
   // Overlap only immutable attachment metadata within the bounded batch.
   // Mutable workspace stats and Task file workers stay on demand.
   const prepared = entries.map(async ({ filePath }) => {
     try {
       const location = resolveAttachmentPath(filePath)
       if (!location || !native) return { location }
-      return { target: await resolveReadTarget(ctx, filePath, adapter, { location, signal }) }
+      return { target: await resolveReadTarget(ctx, filePath, adapter, { ...batch, location }) }
     } catch (error) {
       return { error }
     }
@@ -242,7 +251,7 @@ async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof Batc
       const result = await prepared[idx]!
       ctx.abort.throwIfAborted()
       if ("error" in result) throw result.error
-      const target = result.target ?? await resolveReadTarget(ctx, entry.filePath, adapter, { location: result.location, signal })
+      const target = result.target ?? await resolveReadTarget(ctx, entry.filePath, adapter, { ...batch, location: result.location })
       yield { idx, entry, target }
     }
   } finally {
@@ -258,9 +267,12 @@ async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof Batc
 async function readAttachmentReference(
   ctx: Tool.Context,
   location: NonNullable<ReturnType<typeof resolveAttachmentPath>>,
-  signal: AbortSignal,
+  batch?: ReadBatch,
 ) {
-  const stored = await AttachmentStore.readReference(location.projectID, location.name, signal)
+  // Each path has already been admitted. Share only its publication metadata,
+  // never the name selected by an individual upload or a history locator.
+  const load = () => AttachmentStore.readReference(location.projectID, location.name, batch?.signal ?? ctx.abort)
+  const stored = await (batch?.references ? batch.references.load(location.path, load) : load())
   if (location.occurrence) {
     return location.occurrence.filename ? { ...stored, filename: location.occurrence.filename } : stored
   }

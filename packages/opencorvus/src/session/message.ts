@@ -3,6 +3,8 @@ import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import { createPreparedImageCache } from "@/util/prepared-image-cache"
+import { AsyncLruCache } from "@/util/lru-cache"
+import type { AttachmentStore } from "@/storage/attachment-store"
 import z from "zod"
 import {
   attachmentNameFromUrl,
@@ -1019,8 +1021,11 @@ export namespace Message {
     return match[1]
   }
 
+  type VerifiedOriginal = Awaited<ReturnType<typeof AttachmentStore.readVerifiedReference>>
+
   const resolveToolResultAttachment = async (
     attachment: ToolResultAttachment,
+    originals?: AsyncLruCache<string, VerifiedOriginal>,
   ): Promise<ResolvedToolResultAttachment> => {
     if (!attachment.mime.trim()) {
       throw new Error(`Tool-result attachment ${attachment.filename ?? "unnamed"} has an empty MIME type`)
@@ -1057,11 +1062,10 @@ export namespace Message {
 
     try {
       const { AttachmentStore } = await import("@/storage/attachment-store")
-      const { reference, bytes } = await AttachmentStore.readVerifiedReference({
-        projectID: ProjectInstanceContext.use().project.id,
-        url: attachment.url,
-        mime: attachment.mime,
-      })
+      const projectID = ProjectInstanceContext.use().project.id
+      const { url, mime } = attachment
+      const verify = () => AttachmentStore.readVerifiedReference({ projectID, url, mime })
+      const { reference, bytes } = await (originals ? originals.load(JSON.stringify([projectID, url, mime]), verify) : verify())
       return {
         mime: reference.mime,
         bytes,
@@ -1130,11 +1134,11 @@ export namespace Message {
       ? { providerOptions: { [MCP_TOOL_RESULT_METADATA_FIELD]: mcpResult } }
       : {}
     const rawAttachments = outputObject.attachments ?? []
-    // Resolve and integrity-check every attachment before consulting provider
-    // capability. This makes unsupported transports observable without letting
-    // missing or corrupt evidence masquerade as a harmless provider omission.
+    // Verify each original and declared media type before choosing a transport.
+    // A replay gets a fresh scope even if the prepared pixels are cached.
+    const originals = rawAttachments.length > 1 ? new AsyncLruCache<string, VerifiedOriginal>(rawAttachments.length) : undefined
     const verified = await Promise.all(rawAttachments.map(async (value, index) => ({
-      ...await resolveToolResultAttachment(value),
+      ...await resolveToolResultAttachment(value, originals),
       ordinal: index + 1,
       indexText: attachmentIndexText({ ...value, type: "file" }),
     })))

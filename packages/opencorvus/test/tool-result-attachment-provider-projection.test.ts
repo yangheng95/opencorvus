@@ -237,6 +237,38 @@ describe("tool-result attachment provider projection", () => {
     } })
   })
 
+  test("each projection verifies a shared original once and retains both upload names and pixels", async () => {
+    await using project = await memoryProject("verified-alias-batch")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const bytes = await sharp({ create: { width: 24, height: 16, channels: 3, background: "#316194" } }).png().toBuffer()
+      const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "source.png")
+      const checked: string[] = []
+      const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+      AttachmentStore.TestHooks.afterVerifiedBlobStat = ({ name }) => { checked.push(name) }
+      try {
+        const names = ["第一稿.png", "第二稿.png"]
+        for (const order of [names, names.toReversed()]) {
+          const attachments = order.map(filename => ({ ...ref, filename }))
+          const result = await Message.toolResultToModelOutput({ attachments }, openAIModel)
+          if (result.type !== "content") throw new Error("Expected two projected images")
+          const [note, ...images] = result.value
+          if (note?.type !== "text") throw new Error("Expected image positions")
+          for (const [index, name] of order.entries()) {
+            expect(note.text).toContain(`Tool attachment ${index + 1} "${name}" -> image ${index + 1}; ref=${ref.url}`)
+          }
+          expect(images).toEqual(order.map(() => ({ type: "image-data", mediaType: ref.mime, data: bytes.toString("base64") })))
+        }
+        const name = AttachmentStore.nameFromUrl(ref.url)!.name
+        expect(checked).toEqual([name, name])
+      } finally {
+        AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      }
+      await expect(Message.toolResultToModelOutput({
+        attachments: [ref, { ...ref, filename: "wrong.jpg", mime: "image/jpeg" }],
+      }, openAIModel)).rejects.toThrow("attachment MIME does not match canonical metadata")
+    } })
+  }, 30_000)
+
   test("binds shared decode failures to each current attachment name", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({ directory: tmp.path, fn: async () => {

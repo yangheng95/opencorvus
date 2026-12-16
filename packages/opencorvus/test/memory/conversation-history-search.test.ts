@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { decodeReadOutput } from "@opencorvus-ai/transport-protocol"
@@ -470,11 +470,21 @@ test("replayed upload positions keep independent names across native and script 
       executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
     }
     const files = [1, 2, 0, 1].map(i => refs[i]!.locator!)
-    const batch = await (await ReadTool.init()).execute({ files }, ctx)
     const ordered = [names[1], names[2], names[0], names[1]]
-    expect(decodeReadOutput(batch.output, batch.metadata)?.sections.map(section => section.path)).toEqual(files)
-    expect(batch.attachments!.map(file => file.filename)).toEqual(ordered)
-    expect(batch.sources!.map(file => file.title)).toEqual(ordered)
+    const readerTool = await ReadTool.init()
+    const metadata = spyOn(AttachmentStore, "readReference")
+    try {
+      const batch = await readerTool.execute({ files }, ctx)
+      expect(decodeReadOutput(batch.output, batch.metadata)?.sections.map(section => section.path)).toEqual(files)
+      expect(batch.attachments!.map(file => file.filename)).toEqual(ordered)
+      expect(batch.sources!.map(file => file.title)).toEqual(ordered)
+      const retry = await readerTool.execute({ files: files.toReversed() }, ctx)
+      expect(retry.attachments!.map(file => file.filename)).toEqual(ordered.toReversed())
+      const key = [projectID, AttachmentStore.nameFromUrl(image.url)!.name]
+      expect(metadata.mock.calls.map(([project, name]) => [project, name])).toEqual([key, key])
+    } finally {
+      metadata.mockRestore()
+    }
     const script = await (await RunScriptTool.init()).execute({
       allow_mutations: true,
       code: `const files = ${JSON.stringify(files)}
