@@ -203,6 +203,43 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
+  test("compaction segments preserve upload positions and distinct access to shared originals", () => {
+    const url = `/attachment/prj_images/${"a".repeat(64)}.png`
+    const rows = ["first", "second"].map((key, i): Message.WithParts => {
+      const info = { id: "msg_" + key, sessionID: "ses_images", role: "user" as const, author: "user" as const,
+        agent: "chat", model: target, time: { created: i + 1 } }
+      const base = { sessionID: info.sessionID, messageID: info.id }
+      const image: Message.FilePart = { ...base, id: "prt_" + key, type: "file", presentation: "attachment-index",
+        filename: "A&B.png", mime: "image/png", url }
+      return { info, parts: [
+        image,
+        { ...base, id: "prt_note_" + key, type: "text", text: "Compare these originals" },
+        { ...image, id: image.id + "_again", filename: i === 0 ? "A&B.png" : "B.png" },
+      ] }
+    })
+    const options = { system: [], promptText: "Continue", maxTokens: 10_000 }
+    const render = (messages: Message.WithParts[]) => SessionCompaction.TestHooks.createCompactionTranscript(messages)
+      .render({ ...options, expandFields: false })
+    const chunks = SessionCompaction.TestHooks.createCompactionTranscript(rows).partition({
+      ...options, maxTokens: render([rows[0]!]).totalTokens,
+    })
+    expect(chunks.map(chunk => chunk.length)).toEqual([1, 1])
+    const indexes = chunks.map(chunk => {
+      const body = render(chunk).messages[0]!.content
+      return JSON.stringify(body).match(/\[Attached file index [^\]]+\]/g)
+    })
+    expect(indexes).toEqual([
+      [
+        `[Attached file index 1: A&amp;B.png — image/png — read/write: attachment:prt_first/file/0 — link: ${url}]`,
+        `[Attached file index 2: A&amp;B.png — image/png — read/write: attachment:prt_first_again/file/0 — link: ${url}]`,
+      ],
+      [
+        `[Attached file index 1: A&amp;B.png — image/png — read/write: attachment:prt_second/file/0 — link: ${url}]`,
+        `[Attached file index 2: B.png — image/png — read/write: attachment:prt_second_again/file/0 — link: ${url}]`,
+      ],
+    ])
+  })
+
   test.each(["transcript", "prefix", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const withPrefix = mode !== "transcript"
@@ -337,6 +374,9 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(requests).toHaveLength(withPrefix ? 2 : 1)
           const summary = requests.at(-1)
           expect(summary).toMatchObject({ stream: true, model: target.modelID })
+          const uploadIndexes = urls.map((url, index) =>
+            `[Attached file index ${index + 1}: receipt.png — image/png — read/write: attachment:${uploads[index]!.id}/file/0 — link: ${url}]`)
+          expect(JSON.stringify(summary.messages).match(/\[Attached file index [^\]]+\]/g)).toEqual(uploadIndexes)
           const revision = mode === "switch" || mode === "permission" ? 2 : 1
           expect({
             revisions: summary.messages[0].content.match(/Audit policy revision \d+\./g),
@@ -391,10 +431,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const [replayed] = await Message.toModelMessages([projected[1]!], model)
           expect(replayed?.content).toEqual([
             { type: "text", text: correctionText },
-            ...urls.map((url, index) => ({
-              type: "text",
-              text: `[Attached file index ${index + 1}: receipt.png — image/png — read/write: attachment:${uploads[index]!.id}/file/0 — link: ${url}]`,
-            })),
+            ...uploadIndexes.map(text => ({ type: "text", text })),
           ])
         },
       })
