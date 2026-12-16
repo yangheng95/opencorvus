@@ -2106,8 +2106,19 @@ changed by the running application. For inline style, compare individual
 declarations and their priority, so a change to opacity preserves that
 opacity while a project background image can still refresh. Keep filters,
 form input, disclosure state and scroll position in the document itself.
-Replacing the page or its scripts loads the new document. The workbench
-does not copy application state between documents or grant same-origin access.
+Replacing the page or its scripts requires a new document. A project preview,
+including a self-contained page, reports its first trusted text edit over
+the private channel. No field names or values cross the channel. Selecting
+a mode or moving a slider alone leaves automatic replacement enabled.
+After a text edit, keep the live page usable during a rebuild of the same
+resource. Offer the latest successfully prepared replacement with a localized
+notice that switching clears the current input. Retire a superseded action
+as soon as rechecking starts. A failed rebuild keeps the edited document
+and offers a retry. Resolve image requests and links against the displayed
+page until the user switches. Styles and images that can update in place
+continue to do so. Changing the resource or leaving its history ends this
+protection. The workbench does not copy application state between documents
+or grant same-origin access.
 The resource channel belongs to one preview document and is retired on replacement.
 
 Relative file links with an extension, including pages, data and source files, are indexed by the accepted

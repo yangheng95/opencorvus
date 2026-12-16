@@ -43,7 +43,6 @@ export const PROJECT_RESOURCE_PORT = "opencorvus-project-resources"
 
 export function previewDocument(page: ProjectMarkup, revision: number) {
   const { literals, resources, images } = page
-  if (!resources.length && !images && !page.links?.length) return literals[0]!
   // The frame creates the channel. A subsequent navigation of the frame
   // cannot inherit the receiving port or read another project's resources.
   const bridge = `<script>
@@ -85,6 +84,14 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         }
       }
       const { port1, port2 } = new MessageChannel()
+      // Even a self-contained page may have a form. Only report the first
+      // real text edit. Field identities and values stay in this document.
+      function textEdited(event) {
+        if (!event.isTrusted || !(event instanceof InputEvent)) return
+        removeEventListener("input", textEdited, true)
+        port1.postMessage({ textEdited: true })
+      }
+      addEventListener("input", textEdited, true)
       const links = ${JSON.stringify(page.links?.map(link => link.href) ?? []).replaceAll("<", "\\u003c")}
       const files = ${JSON.stringify(images?.names ?? []).replaceAll("<", "\\u003c")}
       const directories = ${JSON.stringify(images?.directories ?? []).replaceAll("<", "\\u003c")}
@@ -305,7 +312,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
   </script>`
   // Install before synchronous page scripts, without moving the doctype,
   // header metadata or any resource whose encoded length can change.
-  const start = images || page.links?.length ? page.scriptStart : undefined
+  const start = page.scriptStart
   const markup = literals.map((text, index) => {
     if (start?.literal === index) text = text.slice(0, start.offset) + bridge + text.slice(start.offset)
     const slot = resources[index]
@@ -352,12 +359,29 @@ function textUrl(type: string, value: string) {
   return "data:text/" + type + ";charset=utf-8;base64," + uint8ToBase64(new TextEncoder().encode(value))
 }
 
+type ProjectReader = (path: string, consumer?: ScriptImageKey) => Promise<FileContent>
+
+/** A retained page can still request its own images while a new script loads. */
+export async function readProjectImage(
+  read: ProjectReader,
+  { path, fragment }: { path: string; fragment: string },
+  consumer?: ScriptImageKey,
+) {
+  try {
+    const file = await read(path, consumer)
+    if (file.encoding !== "base64" || !file.mimeType?.startsWith("image/")) throw new TypeError("Unsupported preview resource")
+    return { value: "data:" + file.mimeType + ";base64," + file.content + fragment }
+  } catch (cause) {
+    return { value: UNAVAILABLE_IMAGE, error: new ProjectAssetError(path, cause) }
+  }
+}
+
 /** Materialize a single draft. Only project files use the editor's scoped reader. */
 export async function projectHtml(input: {
   html: string
   directory: string
   path: string
-  read: (path: string, consumer?: ScriptImageKey) => Promise<FileContent>
+  read: ProjectReader
 }) {
   const { html, directory, read } = input
   const sources: ProjectScript[] = []
@@ -378,18 +402,8 @@ export async function projectHtml(input: {
     return UNAVAILABLE_IMAGE
   }
 
-  async function imageContent({ path, fragment }: { path: string; fragment: string }, consumer?: ScriptImageKey) {
-    try {
-      const file = await read(path, consumer)
-      if (file.encoding !== "base64" || !file.mimeType?.startsWith("image/")) throw new TypeError("Unsupported preview resource")
-      return { value: "data:" + file.mimeType + ";base64," + file.content + fragment }
-    } catch (cause) {
-      return { value: UNAVAILABLE_IMAGE, error: new ProjectAssetError(path, cause) }
-    }
-  }
-
   async function imageUrl(image: { path: string; fragment: string }) {
-    const { value, error } = await imageContent(image)
+    const { value, error } = await readProjectImage(read, image)
     if (error) missing.set(image.path, error)
     else originals.set(imageKey(image), value)
     return value
@@ -622,6 +636,5 @@ export async function projectHtml(input: {
     markup.links = links
   }
   markup.images = await projectScriptImages(sources, { directory, path: owner }, dataAttributes, links)
-  const loadImage = markup.images ? imageContent : undefined
-  return { markup, missing, loadImage }
+  return { markup, missing }
 }

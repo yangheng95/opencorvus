@@ -9,6 +9,7 @@ import {
   ProjectAssetError,
   previewDocument,
   projectHtml,
+  readProjectImage,
   type ProjectMarkup,
 } from "../services/project-html"
 import { formatErrorDetails } from "../utils/error-details"
@@ -32,12 +33,14 @@ export function WorkspaceHtmlPreview(props: {
 }) {
   const [document, setDocument] = createSignal<string>()
   const [ready, setReady] = createSignal(false)
+  const [pendingPage, setPendingPage] = createSignal<ProjectMarkup | "checking">()
   const [failure, setFailure] = createSignal<{ names: string[]; cause: unknown }>()
   const [retry, setRetry] = createSignal(0)
   let owner: FileEditorTarget | undefined
   let resourceID: string | undefined
   let frame: HTMLIFrameElement | undefined
   let displayed: ProjectMarkup | undefined
+  let textEdited = false
   let revision = 0
   let channel: MessagePort | undefined
   let returnEntry: FileEditorTarget | undefined
@@ -67,10 +70,12 @@ export function WorkspaceHtmlPreview(props: {
   }
 
   function replaceDocument(page?: ProjectMarkup) {
+    setPendingPage(undefined)
+    textEdited = false
     returnEntry = undefined
     channel?.close()
     channel = undefined
-    requested.clear()
+    for (const index of requested.keys()) releaseImage(index)
     displayed = page
     revision++
     setDocument(page && previewDocument(page, revision))
@@ -88,23 +93,30 @@ export function WorkspaceHtmlPreview(props: {
         const old = previous.resources[i]!.value
         return value === old ? [] : [[i, old, value]]
       })
-      if (!changes.length) {
+      if (!changes.length || channel) {
+        if (changes.length) channel?.postMessage(changes)
         displayed = page
-        return
-      }
-      if (channel) {
-        channel.postMessage(changes)
-        displayed = page
+        setPendingPage(undefined)
         return
       }
     }
+    // Restarting the scripts destroys the live form. Keep its document
+    // intact until the user chooses the newly built page, never copy values.
+    if (textEdited && channel) setPendingPage(page)
+    else replaceDocument(page)
+  }
+
+  function switchPreview() {
+    const page = pendingPage()
+    if (!page || page === "checking" || !props.active || !isApiAuthorityCurrent(props.authority)) return
     replaceDocument(page)
+    reportMissing?.()
   }
 
   const connect = (event: MessageEvent) => {
     if (!frame?.isConnected || event.source !== frame.contentWindow || event.origin !== "null" ||
         event.data?.type !== PROJECT_RESOURCE_PORT || event.data.revision !== revision ||
-        !(displayed?.resources.length || displayed?.images || displayed?.links?.length) || channel || event.ports.length !== 1) return
+        !displayed || channel || event.ports.length !== 1) return
     const port = event.ports[0]!
     channel = port
     port.onmessage = ({ data }) => {
@@ -112,8 +124,12 @@ export function WorkspaceHtmlPreview(props: {
       if (data === "retired") {
         port.close()
         channel = undefined
+        textEdited = false
+        setPendingPage(undefined)
         returnEntry = undefined
         for (const index of requested.keys()) releaseImage(index)
+      } else if (data?.textEdited === true) {
+        textEdited = true
       } else if (Number.isSafeInteger(data?.link) || requested.has(data?.preview)) {
         const source = selectedFileTarget()
         const { authority, target } = props
@@ -187,6 +203,9 @@ export function WorkspaceHtmlPreview(props: {
     const controller = new AbortController()
     const { signal } = controller
     onCleanup(() => {
+      // Retire the previous action immediately, without shifting the live
+      // form on every disk notification in a multi-file update.
+      setPendingPage(page => page ? "checking" : undefined)
       requestImage = undefined
       reportMissing = undefined
       controller.abort()
@@ -210,6 +229,21 @@ export function WorkspaceHtmlPreview(props: {
       if (!file) throw new Error(path)
       return file
     })
+    // Always resolve the selection against the displayed document. The
+    // candidate may have different image indices or no images at all.
+    requestImage = index => {
+      const port = channel
+      const file = displayed?.images?.resolve(index)
+      const previous = requested.get(index)
+      if (!port || !file || !previous || !current()) return
+      void readProjectImage(pass.read, file, index).then(image => {
+        if (!current() || port !== channel || requested.get(index) !== previous) return
+        requested.set(index, image)
+        if (previous.value !== image.value) port.postMessage({ image: index, value: image.value })
+        if (previous.error || image.error) reportMissing?.()
+      })
+    }
+    for (const index of requested.keys()) requestImage(index)
     void projectHtml({ html: draft, directory: target.directory, path: target.path, read: pass.read }).then(result => {
       if (!current()) return
       present(result.markup)
@@ -236,34 +270,30 @@ export function WorkspaceHtmlPreview(props: {
         })
       }
       reportMissing()
-      const load = result.loadImage
-      if (load) {
-        requestImage = index => {
-          const port = channel
-          const file = displayed?.images?.resolve(index)
-          const previous = requested.get(index)
-          if (!port || !file || !previous || !current()) return
-          void load(file, index).then(image => {
-            if (!current() || port !== channel || requested.get(index) !== previous) return
-            requested.set(index, image)
-            if (previous.value !== image.value) port.postMessage({ image: index, value: image.value })
-            if (previous.error || image.error) reportMissing?.()
-          })
-        }
-        // A disk check or retry keeps the running page and its selection.
-        for (const index of requested.keys()) requestImage(index)
-      }
       pass.prune()
     }, cause => {
       if (!current()) return
       pass.prune()
-      replaceDocument()
+      setPendingPage(undefined)
+      if (textEdited && channel) setReady(true)
+      else replaceDocument()
       setFailure(cause instanceof ProjectAssetError ? { names: [cause.path], cause: cause.cause } : { names: [target.path], cause })
     })
   })
 
   return (
     <>
+      <Show when={props.active && ready() && pendingPage()}>
+        <Feedback class="file-editor-load-feedback" tone="info"
+          actions={
+            <Button variant="outline" tone="neutral" size="sm" disabled={pendingPage() === "checking"} onClick={switchPreview}>
+              {t("file_editor.preview_switch")}
+            </Button>
+          }
+        >
+          {t("file_editor.preview_update_ready")}
+        </Feedback>
+      </Show>
       <Show when={props.active && failure()}>
         {(error) => (
           <Feedback class="file-editor-load-feedback" tone={document() === undefined ? "error" : "warning"}
