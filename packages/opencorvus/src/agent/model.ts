@@ -24,7 +24,6 @@
 import { EffectiveConfig } from "@/config/effective"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { Provider } from "@/provider/provider"
-import type { RuntimeTemplateID } from "@/agent/runtime-template-id"
 import { runtimeOverrideLayers, type RuntimeOverrideConfig } from "@/agent/runtime-override"
 import { isUniversalBuildAgentID } from "@/agent/universal-build"
 
@@ -33,14 +32,12 @@ type ModelRef = {
   modelID: string
 }
 
+type ProjectedIdentity = Parameters<typeof runtimeOverrideLayers>[1]
+type ModelOptions = { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null }
+
 export function configuredProjectedWorkerModelRef(
   config: RuntimeOverrideConfig & { model?: string },
-  identity: {
-    expertSquadID: string
-    agentID: string
-    baseRole: RuntimeTemplateID
-    capabilityOwner?: "package" | "platform"
-  },
+  identity: ProjectedIdentity,
 ): ModelRef | undefined {
   const overrides = runtimeOverrideLayers(config, identity)
   const configured = overrides.projectedAgent?.model ?? overrides.template?.model ?? config.model
@@ -70,7 +67,7 @@ export function configuredProjectedWorkerModelRef(
  */
 export async function resolveAgentModelRef(
   name: string,
-  opts?: { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null },
+  opts?: ModelOptions,
 ): Promise<ModelRef> {
   if (opts?.explicitModel) {
     return { providerID: opts.explicitModel.providerID, modelID: opts.explicitModel.modelID }
@@ -94,25 +91,13 @@ export async function resolveAgentModelRef(
 /** As resolveAgentModelRef, but returns the loaded Provider.Model. */
 export async function resolveAgentModel(
   name: string,
-  opts?: { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null },
+  opts?: ModelOptions,
 ): Promise<Provider.Model> {
   const ref = await resolveAgentModelRef(name, opts)
   return Provider.getModel(ref.providerID, ref.modelID, { config: await EffectiveConfig.effective(opts) })
 }
 
-export async function resolveProjectedWorkerModelRef(
-  identity: {
-    expertSquadID: string
-    agentID: string
-    baseRole: RuntimeTemplateID
-    capabilityOwner?: "package" | "platform"
-  },
-  opts?: { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null },
-): Promise<ModelRef> {
-  if (opts?.explicitModel) {
-    return { providerID: opts.explicitModel.providerID, modelID: opts.explicitModel.modelID }
-  }
-  const config = await EffectiveConfig.effective(opts)
+function requireProjectedModel(config: RuntimeOverrideConfig & { model?: string }, identity: ProjectedIdentity): ModelRef {
   const configured = configuredProjectedWorkerModelRef(config, identity)
   if (configured) return configured
   throw new MissingModelConfigError({
@@ -124,17 +109,16 @@ export async function resolveProjectedWorkerModelRef(
   })
 }
 
-export async function resolveProjectedWorkerModel(
-  identity: {
-    expertSquadID: string
-    agentID: string
-    baseRole: RuntimeTemplateID
-    capabilityOwner?: "package" | "platform"
-  },
-  opts?: { taskID?: string; sessionID?: string; explicitModel?: ModelRef | null },
-): Promise<Provider.Model> {
-  const ref = await resolveProjectedWorkerModelRef(identity, opts)
-  return Provider.getModel(ref.providerID, ref.modelID, { config: await EffectiveConfig.effective(opts) })
+export async function resolveProjectedWorkerModelRef(identity: ProjectedIdentity, opts?: ModelOptions): Promise<ModelRef> {
+  const explicit = opts?.explicitModel
+  if (explicit) return { providerID: explicit.providerID, modelID: explicit.modelID }
+  return requireProjectedModel(await EffectiveConfig.effective(opts), identity)
+}
+
+export async function resolveProjectedWorkerModel(identity: ProjectedIdentity, opts?: ModelOptions): Promise<Provider.Model> {
+  const config = await EffectiveConfig.effective(opts)
+  const ref = opts?.explicitModel ?? requireProjectedModel(config, identity)
+  return Provider.getModel(ref.providerID, ref.modelID, { config })
 }
 
 /**
