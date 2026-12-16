@@ -832,8 +832,16 @@ the returned media order, then any additional recorded originals. Each reference
 identifies its file or Tool request Part, canonical URL, optional display filename
 and originating Tool when applicable. A snapshot can add its byte count and
 zero-based `fileIndex`. A read pairs a returned `region` with the `original`
-at the same input index, including repeated reads of one image. An explicit
-snapshot or Office read can identify its original without a returned media Part.
+at the same input index, including repeated reads of one image. When the
+receipt records a valid crop, the region reference exposes `imageRegion`.
+`sourceWidth` and `sourceHeight` describe the oriented original in pixels.
+`left` and `top` are zero-based offsets from its upper left, and `width` and
+`height` give the crop extent in those same pixels. `outputWidth` and
+`outputHeight` describe the delivered crop after scaling and pixel limits.
+These values come from that read, including reads inside scripts. The
+history query never infers dimensions from a filename or requested zoom.
+An explicit snapshot or Office read can identify its original without a
+returned media Part.
 Attachment writes use the same verified receipt shape as Review. Creations
 contribute the `after` reference. Replacements contribute `before` then `after`.
 Script writes retain their original comparison index, including intervening text

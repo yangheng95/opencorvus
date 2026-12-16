@@ -584,10 +584,15 @@ test("history associates a crop with its original and preserves the input index 
     const filePath = "panel.png"
     await fs.copyFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"), path.join(project.path, filePath))
     const read = await ReadTool.init()
-    const region = { filePath, imageRegion: { x1: 0, y1: 500, x2: 1000, y2: 1000 } }
+    const region = { filePath, imageRegion: { x1: 250, y1: 500, x2: 750, y2: 1000, zoom: 32 } }
+    const pixels = {
+      sourceWidth: 128, sourceHeight: 128, left: 32, top: 64, width: 64, height: 64,
+      outputWidth: 1024, outputHeight: 1024,
+    }
     const full = await read.execute({ filePath, asAttachment: true }, ctx)
     const single = await read.execute(region, ctx)
-    const batch = await read.execute({ files: [filePath, "missing.txt", region] }, ctx)
+    const adjacent = { filePath, imageRegion: { x1: 249, y1: 126, x2: 748, y2: 501, zoom: 2 } }
+    const batch = await read.execute({ files: [filePath, "missing.txt", region, adjacent] }, ctx)
     const turns = []
     for (const result of [full, single, batch]) {
       turns.push(await persistAssistantTurn({
@@ -600,11 +605,20 @@ test("history associates a crop with its original and preserves the input index 
     const page = ConversationHistory.readContext({ projectId: projectID, messageID: turns[0]!, before: 0, after: 2 })
     expect(page?.messages.map(message => message.attachmentRefs)).toMatchObject([
       [{ role: "original", fileIndex: 0, url }],
-      [{ role: "region", fileIndex: 0, url: detailUrl }, { role: "original", fileIndex: 0, url }],
-      [{ role: "original", fileIndex: 0, url }, { role: "region", fileIndex: 2, url: detailUrl },
-        { role: "original", fileIndex: 2, url }],
+      [{ role: "region", fileIndex: 0, url: detailUrl, imageRegion: pixels }, { role: "original", fileIndex: 0, url }],
+      [
+        { role: "original", fileIndex: 0, url },
+        { role: "region", fileIndex: 2, url: detailUrl, imageRegion: pixels },
+        { role: "region", fileIndex: 3, url: batch.attachments![2]!.url, imageRegion: {
+          sourceWidth: 128, sourceHeight: 128, left: 31, top: 16, width: 65, height: 49,
+          outputWidth: 130, outputHeight: 98,
+        } },
+        { role: "original", fileIndex: 2, url },
+        { role: "original", fileIndex: 3, url },
+      ],
     ])
-    const [fullRef, crop, original] = page!.messages[2]!.attachmentRefs!
+    const [fullRef, crop, , original] = page!.messages[2]!.attachmentRefs!
+    expect(crop!.imageRegion).toEqual(pixels)
     const reread = await read.execute({ files: [crop!.locator!, { filePath: original!.locator! }, fullRef!.locator!] }, ctx)
     expect(decodeReadOutput(reread.output, reread.metadata)?.sections.map(section => section.path))
       .toEqual([crop!.locator, original!.locator, fullRef!.locator])
@@ -703,7 +717,7 @@ test("script history keeps parallel same-name crops, repeated originals and a sn
     })
     const result = await (await RunScriptTool.init()).execute({
       allow_mutations: true,
-      code: `const imageRegion = {x1:0, y1:0, x2:500, y2:500}
+      code: `const imageRegion = {x1:125, y1:250, x2:875, y2:500, zoom:3}
         const [, , , note] = await Promise.all([
           tools.read({files:["west/board.png", "missing.png", {filePath:"east/board.png", imageRegion}, "note.txt", "west"]}),
           tools.read({filePath:"west/board.png", imageRegion}),
@@ -725,10 +739,14 @@ test("script history keeps parallel same-name crops, repeated originals and a sn
       action: "history_context", messageID, before: 0, after: 0,
     }, context(reader.id))
     const refs = (JSON.parse(history.output) as ConversationHistory.ContextResponse).messages[0]!.attachmentRefs!
+    const pixels = {
+      sourceWidth: 128, sourceHeight: 128, left: 16, top: 32, width: 96, height: 32,
+      outputWidth: 288, outputHeight: 96,
+    }
     expect(refs).toMatchObject([
       { fileIndex: 0, role: "original", filePath: b, url: original!.url },
-      { fileIndex: 2, role: "region", filePath: a, url: crop!.url },
-      { fileIndex: 5, role: "region", filePath: b, url: crop!.url },
+      { fileIndex: 2, role: "region", filePath: a, url: crop!.url, imageRegion: pixels },
+      { fileIndex: 5, role: "region", filePath: b, url: crop!.url, imageRegion: pixels },
       { fileIndex: 6, role: "original", filePath: a, url: original!.url },
       { fileIndex: 2, role: "original", filePath: a, url: original!.url },
       { fileIndex: 5, role: "original", filePath: b, url: original!.url },

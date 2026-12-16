@@ -1,5 +1,6 @@
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
+import z from "zod"
 import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
 import { attachmentLocator, attachmentLocatorPattern } from "@/session/attachment-index"
 import { recordedAttachmentWrites } from "@/session/tool-attachment-facts"
@@ -42,6 +43,16 @@ export namespace ConversationHistory {
   const MAX_READ_MAX_CHARS = 4000
   const PART_SEPARATOR = "\n\n"
 
+  // Project only recorded pixel geometry. The nested detail endpoint already
+  // has its own verified reference, and requested zoom can exceed the pixel budget.
+  const dimension = z.number().int().positive()
+  const recordedRegion = z.object({
+    sourceWidth: dimension, sourceHeight: dimension,
+    left: z.number().int().nonnegative(), top: z.number().int().nonnegative(),
+    width: dimension, height: dimension,
+    outputWidth: dimension, outputHeight: dimension,
+  }).refine(r => r.left + r.width <= r.sourceWidth && r.top + r.height <= r.sourceHeight)
+
   export type AttachmentRef = {
     partID: string
     locator?: string
@@ -52,11 +63,12 @@ export namespace ConversationHistory {
     fileIndex?: number
     filePath?: string
     bytes?: number
+    imageRegion?: z.infer<typeof recordedRegion>
   }
 
   type AttachmentScope = { projectID: string; directory: string; toolPartID?: string }
   type AttachmentSource = Pick<AttachmentRef, "url" | "filename" | "locator">
-  type Observation = Pick<AttachmentRef, "role" | "fileIndex" | "filePath" | "bytes">
+  type Observation = Pick<AttachmentRef, "role" | "fileIndex" | "filePath" | "bytes" | "imageRegion">
 
   export type ContextMessage = {
     messageID: string
@@ -460,7 +472,12 @@ export namespace ConversationHistory {
           const delivered = Number.isSafeInteger(at) && at >= 0 && !matched.has(at) && files[at]?.url === returned.url
           if (delivered) {
             const role = detail ? "region" : snapshot.single ? undefined : "original"
-            matched.set(at, { role, fileIndex, filePath, bytes: returned.bytes })
+            const observation: Observation = { role, fileIndex, filePath, bytes: returned.bytes }
+            if (detail && !scope.toolPartID) {
+              const region = recordedRegion.safeParse(snapshot.imageRegion)
+              if (region.success) observation.imageRegion = region.data
+            }
+            matched.set(at, observation)
           }
           if (detail || !delivered) extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes } })
         }
