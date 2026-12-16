@@ -237,9 +237,12 @@ async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof Batc
   }
   // Overlap only immutable attachment metadata within the bounded batch.
   // Mutable workspace stats and Task file workers stay on demand.
+  const uploads = new Map<string, NonNullable<ReturnType<typeof resolveAttachmentPath>>>()
   const prepared = entries.map(async ({ filePath }) => {
     try {
-      const location = resolveAttachmentPath(filePath)
+      // Several windows can refer to one occurrence. Equal bytes can belong to different uploads.
+      const location = uploads.get(filePath) ?? resolveAttachmentPath(filePath)
+      if (location?.occurrence) uploads.set(filePath, location)
       if (!location || !native) return { location }
       return { target: await resolveReadTarget(ctx, filePath, adapter, { ...batch, location }) }
     } catch (error) {

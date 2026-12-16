@@ -472,8 +472,10 @@ test("replayed upload positions keep independent names across native and script 
     const files = [1, 2, 0, 1].map(i => refs[i]!.locator!)
     const ordered = [names[1], names[2], names[0], names[1]]
     const readerTool = await ReadTool.init()
-    const metadata = spyOn(AttachmentStore, "readReference")
-    try {
+    {
+      using metadata = spyOn(AttachmentStore, "readReference")
+      using history = spyOn(ConversationHistory, "resolveAttachmentLocator")
+      const scope = await readAttachmentRuleScope({ files })
       const batch = await readerTool.execute({ files }, ctx)
       expect(decodeReadOutput(batch.output, batch.metadata)?.sections.map(section => section.path)).toEqual(files)
       expect(batch.attachments!.map(file => file.filename)).toEqual(ordered)
@@ -482,8 +484,9 @@ test("replayed upload positions keep independent names across native and script 
       expect(retry.attachments!.map(file => file.filename)).toEqual(ordered.toReversed())
       const key = [projectID, AttachmentStore.nameFromUrl(image.url)!.name]
       expect(metadata.mock.calls.map(([project, name]) => [project, name])).toEqual([key, key])
-    } finally {
-      metadata.mockRestore()
+      expect([...new Set(scope.resource.paths)]).toEqual([AttachmentStore.resolveAbsolute(projectID, key[1]!)!])
+      // Rule evaluation and both executions independently resolve the three upload positions.
+      expect(history.mock.calls.map(([locator]) => files.indexOf(locator))).toEqual([0, 1, 2, 0, 1, 2, 0, 2, 1])
     }
     const script = await (await RunScriptTool.init()).execute({
       allow_mutations: true,

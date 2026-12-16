@@ -435,7 +435,7 @@ async function readLocator(candidate: unknown) {
 /** Keep explicit deny rules effective for both the submitted locator and the stored file. */
 export async function readAttachmentRuleScope(args: unknown) {
   const paths: string[] = []
-  for (const path of readInputPaths(args)) {
+  for (const path of new Set(readInputPaths(args))) {
     const located = await readLocator(path)
     if (located) paths.push(located.path)
   }
