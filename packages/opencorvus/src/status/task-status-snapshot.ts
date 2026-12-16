@@ -2,8 +2,8 @@ import z from "zod"
 import { TaskBoard } from "@/engine/model"
 import { MissionOutcomeFact } from "@/mission/completion"
 import { ProductPillarSchema } from "@opencorvus-ai/sdk/expert-squad-manifest-v2"
-import { listTaskSessionIDs } from "@/engine/task-session-lineage"
-import { SessionStatus } from "@/session/status"
+import { taskHasActiveSessionInTransaction } from "@/engine/task-observation"
+import { Database } from "@/storage/db"
 
 export const TaskActivityState = z.enum(["running", "inactive"])
 
@@ -86,9 +86,7 @@ export function activityFromTaskExecution(
   taskStatus: TaskActivityState = "inactive",
 ): TaskActivityState {
   if (taskStatus === "running") return "running"
-  return listTaskSessionIDs(taskID).some((sessionID) => SessionStatus.isActive(sessionID))
-    ? "running"
-    : "inactive"
+  return Database.use((db) => taskHasActiveSessionInTransaction(db, taskID)) ? "running" : "inactive"
 }
 
 function activitySummary(states: TaskActivityState[]): z.infer<typeof TaskActivitySummary> {

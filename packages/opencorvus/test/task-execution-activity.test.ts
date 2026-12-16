@@ -7,7 +7,9 @@ import {
   ensureTaskMessageProtocolBridge,
   awaitTaskMessageProtocolBridgeIdle,
 } from "@/orchestrator/protocol/message-bridge"
-import { requireTask } from "@/engine/store"
+import { listRecoverableTaskIDs, requireTask, sessionIDsForTask } from "@/engine/store"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { SessionTable } from "@/session/session.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { ProtocolStore } from "@/protocol/store"
 import { ensureMissionSession, type MissionSession } from "@/mission/session"
@@ -16,7 +18,8 @@ import { activityFromTaskExecution } from "@/status/task-status-snapshot"
 import { Server } from "@/server/server"
 import { listWorkLedger } from "@/work-ledger/projection"
 import { WorkLedgerEvent } from "@opencorvus-ai/transport-protocol"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
+import { joinAll } from "@/util/queue"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { persistedSessionAgentID } from "@/agent/persisted-session-identity"
@@ -145,37 +148,102 @@ test("Task, Mission and ledger project park, descendant work and a new input fro
   })
 }, 30_000)
 
-test("parallel Task and Project trees retain independent activity, including terminal tasks", async () => {
-  await using first = await memoryProject("activity-first")
-  await using second = await memoryProject("activity-second")
-  let liveSessionID = ""
-  await Instance.provide({
-    directory: first.path,
-    fn: async () => {
-      const { taskID, root } = await createTask()
-      liveSessionID = root.id
-      await begin(root.id)
-      await SessionStatus.set(root.id, { type: "streaming" })
-      expect(activityFromTaskExecution(taskID)).toBe("running")
-      const sibling = await createTask()
-      expect(activityFromTaskExecution(sibling.taskID)).toBe("inactive")
-      const ledger = await listWorkLedger({ directory: first.path })
-      expect(ledger.rows.find((row) => row.id === sibling.taskID)).toMatchObject({
-        activityStatus: "inactive",
-      })
-    },
-  })
+test("Task activity and recovery follow the project of every persisted descendant", async () => {
+  await using first = await memoryProject("task-project-parked")
+  await using second = await memoryProject("task-project-executing")
+  const parked = await Instance.provide({ directory: first.path, fn: () => createTask() })
   await Instance.provide({
     directory: second.path,
     fn: async () => {
-      const { taskID } = await createTask()
-      expect(SessionStatus.get(liveSessionID).type).toBe("streaming")
-      expect(activityFromTaskExecution(taskID)).toBe("inactive")
-      const settled = await createTask()
-      expect(activityFromTaskExecution(settled.taskID)).toBe("inactive")
-      expect(requireTask(settled.taskID).activity_status).toBe("inactive")
+      const live = await createTask()
+      const worker = await Session.create({ kind: "assistant", parentID: live.root.id, title: "Executing worker" })
+      const parentID = await begin(worker.id)
+      await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: worker.id,
+        role: "assistant",
+        author: "agent",
+        parentID,
+        providerID: "test",
+        modelID: "test",
+        agent: "work",
+        path: { cwd: second.path, root: second.path },
+        cost: 0,
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        time: { created: Date.now() },
+      })
+      await SessionStatus.set(worker.id, { type: "streaming" })
+      await awaitTaskMessageProtocolBridgeIdle()
+      // A persisted parent edge can outlive the original project assignment.
+      const link = (parent_id: string | null) =>
+        Database.use((db) => db.update(SessionTable).set({ parent_id }).where(eq(SessionTable.id, live.root.id)).run())
+      const snapshot = (taskID: string) => ({
+        sessions: sessionIDsForTask(taskID),
+        activity: activityFromTaskExecution(taskID),
+        storedActivity: requireTask(taskID).activity_status,
+        settled: currentTaskObservationAnchor(taskID).settled,
+      })
+      try {
+        link(parked.root.id)
+        expect({
+          parked: snapshot(parked.taskID),
+          live: snapshot(live.taskID),
+          recovery: listRecoverableTaskIDs(),
+        }).toEqual({
+          parked: { sessions: [parked.root.id], activity: "inactive", storedActivity: "inactive", settled: true },
+          live: {
+            sessions: [live.root.id, worker.id].sort(),
+            activity: "running",
+            storedActivity: "running",
+            settled: false,
+          },
+          recovery: [live.taskID],
+        })
+      } finally {
+        link(null)
+        await SessionStatus.set(worker.id, { type: "terminal", reason: "completed" })
+      }
     },
   })
+}, 60_000)
+
+test("parallel Task and Project trees retain independent activity, including terminal tasks", async () => {
+  await using projects = new AsyncDisposableStack()
+  const open = async (seed: string) => projects.use(await memoryProject(seed))
+  const [first, second] = await joinAll([open("activity-first"), open("activity-second")])
+  const liveSessionID = await Instance.provide({
+    directory: first.path,
+    fn: async () => {
+      const { taskID, root } = await createTask()
+      await begin(root.id)
+      await SessionStatus.set(root.id, { type: "streaming" })
+      expect(activityFromTaskExecution(taskID)).toBe("running")
+      return root.id
+    },
+  })
+  await joinAll([
+    Instance.provide({
+      directory: first.path,
+      fn: async () => {
+        const sibling = await createTask()
+        expect(activityFromTaskExecution(sibling.taskID)).toBe("inactive")
+        const ledger = await listWorkLedger({ directory: first.path })
+        expect(ledger.rows.find((row) => row.id === sibling.taskID)).toMatchObject({
+          activityStatus: "inactive",
+        })
+      },
+    }),
+    Instance.provide({
+      directory: second.path,
+      fn: async () => {
+        const [{ taskID }, settled] = await joinAll([createTask(), createTask()])
+        expect(SessionStatus.get(liveSessionID).type).toBe("streaming")
+        expect(activityFromTaskExecution(taskID)).toBe("inactive")
+        expect(activityFromTaskExecution(settled.taskID)).toBe("inactive")
+        expect(requireTask(settled.taskID).activity_status).toBe("inactive")
+      },
+    }),
+  ])
 }, 30_000)
 
 test("global ledger stream delivers real Task execution park and wake invalidations across projects", async () => {

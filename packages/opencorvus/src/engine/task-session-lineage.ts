@@ -1,7 +1,7 @@
 import { EngineTaskTable } from "./engine.sql"
 import { SessionTable, type SessionKind } from "@/session/session.sql"
 import { assertSessionNotDeleted, sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, eq } from "@/storage/db"
 import { LruCache } from "@/util/lru-cache"
 import path from "node:path"
 import { resolveTaskProcessExecution } from "./task-execution-capsule-binding"
@@ -107,27 +107,6 @@ export function taskSession(taskID: string): string | undefined {
       .get(),
   )
   return row?.sessionID ?? undefined
-}
-
-export function listTaskSessionIDs(taskID: string): string[] {
-  return Database.use((db) =>
-    db
-      .all<{ id: string }>(
-        sql`
-        WITH RECURSIVE session_tree(id) AS (
-          SELECT session_id
-          FROM engine_task
-          WHERE id = ${taskID} AND session_id IS NOT NULL
-          UNION ALL
-          SELECT session.id
-          FROM session
-          JOIN session_tree ON session.parent_id = session_tree.id
-        )
-        SELECT id FROM session_tree ORDER BY id
-      `,
-      )
-      .map((row) => row.id),
-  )
 }
 
 export function taskIDForSession(sessionID: string): string | undefined {

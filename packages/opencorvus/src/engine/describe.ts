@@ -46,6 +46,7 @@ import { listOwnedPromptSessionsForTask } from "./runtime"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { AgentRoleContract } from "@/agent/role-contract"
 import { MessageTable, SessionTable } from "@/session/session.sql"
+import { taskSessionTreeSql } from "./task-session-tree"
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
 import { taskRewindCursor } from "./rewind"
 import { listCurrentTaskWaits } from "./task-wait"
@@ -430,16 +431,7 @@ function listOpenToolCallsWithoutCurrentOwner(task: TaskRow): OpenToolCallDesc[]
       call_id: string | null
       status: string | null
     }>(sql`
-      WITH RECURSIVE session_tree(id, kind) AS (
-        SELECT id, kind
-        FROM session
-        WHERE id = ${task.session_id}
-          AND project_id = ${task.project_id}
-        UNION ALL
-        SELECT s.id, s.kind
-        FROM session s
-        JOIN session_tree st ON s.parent_id = st.id
-      )
+      ${taskSessionTreeSql(task.id)}
       SELECT
         p.time_created AS time_created,
         m.session_id AS session_id,
@@ -451,7 +443,8 @@ function listOpenToolCallsWithoutCurrentOwner(task: TaskRow): OpenToolCallDesc[]
         'running' AS status
       FROM tool_part_request p
       JOIN message m ON m.id = p.message_id
-      JOIN session_tree st ON st.id = m.session_id
+      JOIN session_tree tree ON tree.id = m.session_id
+      JOIN session st ON st.id = tree.id
       LEFT JOIN tool_part_outcome o ON o.request_part_id = p.id
       WHERE o.id IS NULL
       ORDER BY p.time_created DESC, p.id DESC
@@ -483,16 +476,7 @@ function listCompletedToolCallRefs(task: TaskRow): CompletedToolCallRefDesc[] {
   if (!task.session_id) return []
   return Database.use((db) =>
     db.all<CompletedToolCallRefDesc>(sql`
-      WITH RECURSIVE session_tree(id, kind) AS (
-        SELECT id, kind
-        FROM session
-        WHERE id = ${task.session_id}
-          AND project_id = ${task.project_id}
-        UNION ALL
-        SELECT s.id, s.kind
-        FROM session s
-        JOIN session_tree st ON s.parent_id = st.id
-      )
+      ${taskSessionTreeSql(task.id)}
       SELECT
         p.time_created AS time_created,
         m.session_id AS session_id,
@@ -503,7 +487,8 @@ function listCompletedToolCallRefs(task: TaskRow): CompletedToolCallRefDesc[] {
         json_extract(p.data, '$.callID') AS call_id
       FROM tool_part_request p
       JOIN message m ON m.id = p.message_id
-      JOIN session_tree st ON st.id = m.session_id
+      JOIN session_tree tree ON tree.id = m.session_id
+      JOIN session st ON st.id = tree.id
       JOIN tool_part_outcome o ON o.request_part_id = p.id
       WHERE st.kind NOT IN ('root', 'orchestrator', 'mission', 'system')
         AND json_extract(o.data, '$.outcome') = 'completed'
@@ -534,16 +519,7 @@ function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
       worker_turn_descriptor_id: string | null
       worker_turn_descriptor_hash: string | null
     }>(sql`
-      WITH RECURSIVE session_tree(id, kind) AS (
-        SELECT id, kind
-        FROM session
-        WHERE id = ${task.session_id}
-          AND project_id = ${task.project_id}
-        UNION ALL
-        SELECT s.id, s.kind
-        FROM session s
-        JOIN session_tree st ON s.parent_id = st.id
-      )
+      ${taskSessionTreeSql(task.id)}
       SELECT
         CAST(json_extract(m.data, '$.time.completed') AS INTEGER) AS time_completed,
         json_extract(m.data, '$.finish') AS finish,
@@ -555,7 +531,8 @@ function listAgentMessageRefs(task: TaskRow): AgentMessageRefDesc[] {
         json_extract(parent.data, '$.extra.workerTurnDescriptor.id') AS worker_turn_descriptor_id,
         json_extract(parent.data, '$.extra.workerTurnDescriptor.hash') AS worker_turn_descriptor_hash
       FROM message m
-      JOIN session_tree st ON st.id = m.session_id
+      JOIN session_tree tree ON tree.id = m.session_id
+      JOIN session st ON st.id = tree.id
       LEFT JOIN message parent
         ON parent.id = json_extract(m.data, '$.parentID')
        AND parent.session_id = m.session_id

@@ -1,10 +1,9 @@
 import { Database, and, desc, eq, isNull, sql } from "@/storage/db"
-import { MessageTable, SessionTable } from "@/session/session.sql"
+import { listTaskSessionIDsInTransaction, taskSessionRootSql, taskSessionTreeSql } from "./task-session-tree"
 import { SessionStatus } from "@/session/status"
 import {
   EngineArtifactTable,
   EngineTaskRootIngressTable,
-  EngineTaskTable,
   EngineTaskWaitRegistrationTable,
   EngineTaskWaitSettlementTable,
 } from "./engine.sql"
@@ -108,11 +107,7 @@ export function taskHasUnsettledWorkInTransaction(db: Database.TxOrDb, taskID: s
 
 export function taskHasIncompleteAssistantMessageInTransaction(db: Database.TxOrDb, taskID: string): boolean {
   const incomplete = db.get<{ id: string }>(sql`
-    WITH RECURSIVE session_tree(id) AS (
-      SELECT session_id FROM engine_task WHERE id = ${taskID}
-      UNION ALL
-      SELECT s.id FROM session s JOIN session_tree st ON s.parent_id = st.id
-    )
+    ${taskSessionTreeSql(taskID)}
     SELECT m.id AS id
     FROM message m
     JOIN session_tree st ON st.id = m.session_id
@@ -127,25 +122,14 @@ export function taskHasRecoverableWorkInTransaction(db: Database.TxOrDb, taskID:
   return taskHasUnsettledWorkInTransaction(db, taskID) || taskHasIncompleteAssistantMessageInTransaction(db, taskID)
 }
 
-function listTaskSessionIDsInTransaction(db: Database.TxOrDb, taskID: string): string[] {
-  return db
-    .all<{ id: string }>(sql`
-      WITH RECURSIVE session_tree(id) AS (
-        SELECT session_id FROM engine_task WHERE id = ${taskID}
-        UNION ALL
-        SELECT s.id FROM session s JOIN session_tree st ON s.parent_id = st.id
-      )
-      SELECT id FROM session_tree WHERE id IS NOT NULL
-    `)
-    .map((row) => row.id)
+export function taskHasActiveSessionInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+  return listTaskSessionIDsInTransaction(db, taskID).some(SessionStatus.isActive)
 }
 
 export function taskActivityStatusInTransaction(db: Database.TxOrDb, taskID: string): "running" | "inactive" {
-  if (taskHasUnsettledWorkInTransaction(db, taskID)) return "running"
-  if (listTaskSessionIDsInTransaction(db, taskID).some((sessionID) => SessionStatus.isActive(sessionID))) {
-    return "running"
-  }
-  return "inactive"
+  return taskHasUnsettledWorkInTransaction(db, taskID) || taskHasActiveSessionInTransaction(db, taskID)
+    ? "running"
+    : "inactive"
 }
 
 export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, taskID: string): TaskObservationAnchor {
@@ -159,34 +143,17 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
     .limit(1)
     .get()
 
-  const task = db
-    .select({ sessionID: EngineTaskTable.session_id })
-    .from(EngineTaskTable)
-    .where(eq(EngineTaskTable.id, taskID))
-    .get()
-
-  const latestOrchestratorMessage = task?.sessionID
-    ? db
-        .select({ id: MessageTable.id })
-        .from(MessageTable)
-        .innerJoin(SessionTable, eq(SessionTable.id, MessageTable.session_id))
-        .where(
-          and(
-            eq(SessionTable.parent_id, task.sessionID),
-            eq(SessionTable.kind, "orchestrator"),
-            sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-            sql`json_extract(${MessageTable.data}, '$.time.completed') IS NOT NULL`,
-            sql`json_extract(${MessageTable.data}, '$.summary') IS NOT 1`,
-          ),
-        )
-        .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-        .limit(1)
-        .get()
-    : undefined
-
-  const executing = listTaskSessionIDsInTransaction(db, taskID).some((sessionID) =>
-    SessionStatus.isActive(sessionID),
-  )
+  const latestOrchestratorMessage = db.get<{ id: string }>(sql`
+    SELECT m.id FROM (${taskSessionRootSql(taskID)}) root
+    JOIN session child ON child.parent_id = root.id AND child.project_id = root.project_id
+    JOIN message m ON m.session_id = child.id
+    WHERE child.kind = 'orchestrator'
+      AND json_extract(m.data, '$.role') = 'assistant'
+      AND json_extract(m.data, '$.time.completed') IS NOT NULL
+      AND json_extract(m.data, '$.summary') IS NOT 1
+    ORDER BY m.time_created DESC, m.id DESC LIMIT 1
+  `)
+  const executing = taskHasActiveSessionInTransaction(db, taskID)
   const settled = !executing && !taskHasUnsettledWorkInTransaction(db, taskID)
 
   return TaskObservationAnchorSchema.parse({

@@ -1186,3 +1186,20 @@
 - 4D47pm 组合运行并行取消超时；单跑 pkkFBp 从 18:34:51 建第一个项目到 18:35:21 才写第二个项目身份，日志仅到测试释放，尚未进入取消。只将本次新建的官方 script/run-tests.ts 检查器及其确认证实的 Bun 子进程以 AboveNormal 调度，36760/44716 原 30 秒用例在 18.89 秒完成，两个项目分别如期超时返回后继续清理，各自原输入收到正确取消，共 4 断言。未改变时限或已有进程。
 
 - 最终原检查器重跑 prompt-cancellation-occurrence 六项 14 断言含延迟、跨项目、终态和并行路径，session-tree-bounded 全三项 20 断言含高扇出、保留分支和删除，共 9 项 34 断言。三文件类型、docs:check、架构索引、控制租约与范围差异通过。第 97 轮推送时远端已前进，重新获取合并确认 38e03ef88 已含第 97、98 轮。下一轮复核同一树在任务活动、重启候选与模型观察的项目边界。
+
+## 第 100 轮　任务活动与恢复共用项目内会话树
+
+### Recall
+
+- 承接总 Recall 和第 99 轮关停身份复查，只处理产品缺陷。读 02-data、03-control、12 月 15 日 harness-goal-guidance 会话树性能实测、session/tree-sql、session/index、session.sql、engine/task-session-lineage、task-observation、store、host-recovery、task-execution-capsule-binding、describe、goal-workload-relational-integrity、runtime、durable-activity、status/task-status-snapshot、session/context-diagnostics、orchestrator/task-event、continuous-goal/store、task-execution-activity、stateless-squad-task、compaction-thrashing-and-projection 和 mission-streamed-recovery。全仓查 listTaskSessionIDs、sessionIDsForTask、listTaskSessionIDsInTransaction、projectSessionTreeSql、session_tree、恢复候选和观察锚点。无委托。
+- 发现七段独立递归查询。三份编号枚举、未完成助手查询与三份模型消息或工具引用只按 parent_id 下探，后者只在根查项目。旧关联越过项目时，正在执行的另一项目可能让本任务和使命显示忙碌、改变跨任务观察锚点、进入重启恢复、带入无关上下文。UNION ALL 对环缺乏去重。正常创建会验证祖先，存量 parent_id 是普通文本，异常来源及频率未知；仅在隔离库写入故障关系。旧目标、工作量关系和协议会话树虽已逐层检查，未覆盖任务状态与编排器读路径。
+- 横向审计任务根、直属编排器和多层子代理、使命聚合、交互和停机围栏、待重试与已闲置、串并行与多项目。活动和恢复语义仍分开，物理执行或未结工作决定运行态，未完成助手另计恢复候选；已归档和已删除任务保留原过滤。任务入口、交互、派发、等待、撤销、任务停止与启动恢复触发条件不变。durable-activity 已过滤项目但全量加载；反向 taskIDForSession 和 runtime 控制器枚举另行审查，不能凭本轮认定其安全。
+- 先用两个隔离项目的真实任务、会话、消息、工具和流式状态复现。按证据合并到 projectSessionTreeSql，核对任务根与项目、每一层项目和唯一访问。保留按标识排序、工具和消息可见性，复用既有 store 调用面，删重复查询和编号入口。直接编排器观察也应取本项目直属消息。回归真实任务活动、恢复筛选、编排器读取、留存与正常分支。仅内部查询与当前架构，不变更持久格式、外部接口、模型策略和界面。
+
+- Tak8Nf 修前复现。对两个已成立并空闲的任务，仅在第二个任务的子会话提交真实用户输入、未完成助手和 streaming，然后在隔离库临时将第二个根的父标识指向第一个根。原任务 tsk_g00VdxeYjd00nC8LcT8s 从单根变为三行，原始活动和状态快照均为 running、settled false，并同 tsk_g00VdxeaVp00kPAk5lI1 一起进入 listRecoverableTaskIDs。测试恢复原关系。合并编号查询、未完成消息、工作量关系和三项编排器引用；同事务的直属编排器改为从经项目核对的根直接读取。
+
+- 修后原跨项目用例 17.10 秒通过，首次受测助手带旧 mode 字段，类型诊断据此移除，并改为直接核对生产编号顺序。描述投影 1 项 2 断言、stateless-squad-task 恢复发现与停止结算 1 项 2 断言通过。TzX8CB 组合在 30 秒到期进入释放后出现 protocol_publication 准入已关闭；x5QNXE 单跑使命已创建至首次检查前超时，改用同套 Git 的 mingw64/bin，原时限使命、任务、工作记录 1 项 36 断言用时 11.88 秒。BNlpD0、TE3b0P、0txbhr 另一并行任务用例仍在创建多个真实执行绑定中超时，只完成 1 至 3 个断言。维持原验收，先处理查到的共享目录扫描问题。
+- 第 99 轮 1b7722d79 仅四文件。其间本地分支前进，已取消本轮独立的过期临时索引刷新，保留原始索引与无关暂存，复用当前索引的文件状态并校验提交范围。首次获取连接中断，重取合并成功，复核至 b0043a592 的其余三笔验证记录后进入推送检查。
+
+- 第 100 轮复审。eJZGBo 在六个断言后超时，qy0R8G 单跑第一项目两次创建分别在 11:19:35 与 40，第二项目 11:19:40.973 才开始打开，41.321 测试释放开始，检查器记录回收一进程，46.358 目录才结束。检查 shell/process-supervisor、util/process、独立工作区生命周期、测试的项目创建、任务绑定与状态发布。缺少完成回执时现有 Windows 主管会等待并按契约报告错误。此样本回执错误出现在测试超时清理期，不能证明产品中的正常退出丢失。原并行测试实际串行创建两个项目及四个任务。改为同时准备两个隔离目录，启动第一个任务后并发核对同项目兄弟和另一项目，等待全部工作后释放。保留四次真实绑定、原状态与台账断言、原 30 秒时限。
+- 最终保留原 30 秒与原始 7 个断言的同项目和跨项目并行任务用时 12.99 秒，所有分支完成才释放。原项目边界重跑由生产查询直接提供有序编号。加上数据库重开后读取真实职责工作量 1 项 1 断言，第 100 轮共 6 项 49 断言。9 文件类型、文档、架构索引、控制租约和路由检查均通过。七份重复递归移除，生产净减 80 行。修后继续查反向归属读取与事务回滚。

@@ -8,8 +8,8 @@ import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contra
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { EffectiveConfig } from "@/config/effective"
 import { listDispatchLineage } from "@/engine/dispatch-lineage"
-import { listMissionTasks } from "@/engine/store"
-import { listTaskSessionIDs, taskIDForSession } from "@/engine/task-session-lineage"
+import { listMissionTasks, sessionIDsForTask } from "@/engine/store"
+import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
   listConversationAgentSessionsForSessionTree,
   listTaskConversationAgentSessions,
@@ -1804,7 +1804,7 @@ function resolveSubagentsForSession(session: Session.Info): {
       const sessionIDsByTask = new Map<string, string[]>()
       const allTaskSessionIDs: string[] = []
       for (const task of missionTasks) {
-        const sids = listTaskSessionIDs(task.id)
+        const sids = sessionIDsForTask(task.id)
         sessionIDsByTask.set(task.id, sids)
         allTaskSessionIDs.push(...sids)
       }

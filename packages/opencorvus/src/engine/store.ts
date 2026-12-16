@@ -40,6 +40,7 @@ import {
 import { pendingTaskCancellationProjection } from "./cancellation-projection"
 import { isTaskStoppingInTransaction } from "./task-stop-fence"
 import { taskActivityStatusInTransaction, taskHasRecoverableWorkInTransaction } from "./task-observation"
+import { listTaskSessionIDsInTransaction } from "./task-session-tree"
 import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "./goal-workload-types"
 import { validateGoalWorkloadArtifactRelationalIntegrity } from "./goal-workload-relational-integrity"
 import { RequirementSetArtifactPayloadSchema, type RequirementSet } from "@/requirements/types"
@@ -277,27 +278,8 @@ export function projectTaskRowsInTransaction(db: Database.TxOrDb, rows: readonly
   return rows.filter((row) => !taskDeletedInTransaction(db, row.id)).map((row) => projectTaskRowInTransaction(db, row))
 }
 
-// Resolve a task into the set of session IDs that belong to it (root +
-// orchestrator + every nested executor / sub-agent session). Memory rows are
-// keyed by session_id, so to surface "task context" the panel must collect
-// every session under the task tree. Returns an empty array when the task
-// has no root session (deleted task / dangling FK), which collapses any
-// downstream filter to "this task contributed nothing yet".
 export function sessionIDsForTask(taskID: string): string[] {
-  return Database.use((db) =>
-    db
-      .all<{ id: string }>(
-        sql`
-        WITH RECURSIVE session_tree(id) AS (
-          SELECT session_id FROM engine_task WHERE id = ${taskID}
-          UNION ALL
-          SELECT s.id FROM session s JOIN session_tree st ON s.parent_id = st.id
-        )
-        SELECT id FROM session_tree WHERE id IS NOT NULL
-      `,
-      )
-      .map((row) => row.id),
-  )
+  return Database.use((db) => listTaskSessionIDsInTransaction(db, taskID))
 }
 
 export function missionTaskBinding(

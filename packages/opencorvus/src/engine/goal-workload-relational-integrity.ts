@@ -8,7 +8,7 @@ import { findDispatchLineageByDispatchIDInTransaction } from "@/engine/dispatch-
 import { EngineArtifactTable, EngineGoalTable } from "@/engine/engine.sql"
 import { Message } from "@/session/message"
 import { MessageTable, SessionTable } from "@/session/session.sql"
-import { projectSessionTreeSql } from "@/session/tree-sql"
+import { taskSessionTreeSql } from "./task-session-tree"
 import type { Database } from "@/storage/db"
 import { and, eq, sql } from "drizzle-orm"
 import {
@@ -67,11 +67,7 @@ export function validateGoalWorkloadArtifactRelationalIntegrity(input: {
     throw new Error(`Goal Workload ${input.row.id} producer Session is inconsistent`)
   }
   const orchestratorInTaskTree = input.db.get<{ id: string }>(sql`
-    ${projectSessionTreeSql(sql`
-      SELECT session_id, project_id
-      FROM engine_task
-      WHERE id = ${input.row.task_id} AND session_id IS NOT NULL
-    `)}
+    ${taskSessionTreeSql(input.row.task_id)}
     SELECT id
     FROM session_tree
     WHERE id = ${lineage.payload.orchestrator_session_id}
