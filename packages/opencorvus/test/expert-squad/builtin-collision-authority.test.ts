@@ -287,6 +287,41 @@ test("explicit global scope keeps global authority when a Project directory is s
   expect(collisionFact(result)).toEqual({ kind: "error", name: "Error", message: message("base") })
 })
 
+test("one physical built-in collision reports one precise identity issue", async () => {
+  await using project = await memoryProject()
+  const root = await collision(project.path, "project", false)
+  const diagnostics = await PromptProfileResolver.catalogDiagnostics({ projectDirectory: project.path })
+  expect(diagnostics.entries).toEqual([{
+    kind: "issue",
+    issue: { phase: "identity.duplicate", id: "base", namespace: "collision-check", location: root, message: message("base") },
+  }])
+})
+
+test("a constructor project declaration owns its mount and one selector after global override", async () => {
+  await using project = await memoryProject()
+  const id = "constructor"
+  await collision(project.path, "global", false, id, "shared")
+  await collision(project.path, "project", false, id, "local")
+  const input = {
+    projectDirectory: project.path,
+    config: { ...config, skill_mounts: { [id]: { orchestrator: {} } } },
+    defaultSkills: [],
+  }
+  await PromptProfileResolver.assertSkillMountConfig(input)
+  const resolution = await PromptProfileResolver.resolveActivePackageRevision({
+    ...input, config: { ...input.config, prompt_profile: { active: id } },
+  })
+  expect(resolution).toMatchObject({ id, scope: "project", namespace: "local" })
+  const projection = await PromptProfileResolver.resolveSkillProjection(input)
+  expect(projection.selectorSkillNames).toEqual([
+    "advanced-expert-squad",
+    "constructor-expert-squad",
+    "dynamic-expert-squad",
+    "research-studio-expert-squad",
+    "squad-sdk-expert-squad",
+  ])
+}, 60_000)
+
 test("nonactive builtin mount collision returns original Error and lawful empty mount validates identity", async () => {
   await using project = await memoryProject("collision94-mount")
   await installExternal(project.path, "mount-active94")

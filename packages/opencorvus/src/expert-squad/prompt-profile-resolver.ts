@@ -542,95 +542,35 @@ export namespace PromptProfileResolver {
     return Object.freeze(value)
   }
 
-  function builtInPackages() {
-    return Object.fromEntries(getLoadedBuiltInPackages().map((pkg) => [pkg.id, pkg])) as Record<string, BuiltInPackage>
+  function builtInPackage(id: string) {
+    return getLoadedBuiltInPackages().find((pkg) => pkg.id === id)
   }
 
-  function assertNoBuiltInCollision(profileID: string) {
-    if (Object.hasOwn(builtInPackages(), profileID)) {
-      throw new Error(
-        `External expert squad package id ${JSON.stringify(profileID)} collides with a built-in expert squad id.`,
-      )
-    }
+  function builtInCollisionMessage(id: string) {
+    return `External expert squad package id ${JSON.stringify(id)} collides with a built-in expert squad id.`
   }
 
   async function discoverAvailableExternalPackages(projectDirectory?: string, reconcileEvolutionMutations = true) {
-    const result = projectDirectory
+    const project = projectDirectory
       ? await ExpertSquadRegistry.discoverAvailable(projectDirectory, { reconcileEvolutionMutations })
-      : await ExpertSquadRegistry.discoverGlobalAvailable()
-    const items: ExpertSquadRegistry.CatalogDeclaration[] = []
+      : undefined
+    const result = project ?? (await ExpertSquadRegistry.discoverGlobalAvailable())
     const issues = [...result.issues]
-    for (const entry of result.items) {
-      if (Object.hasOwn(builtInPackages(), entry.id)) {
-        issues.push({
-          phase: "identity.duplicate",
-          location: entry.root,
-          namespace: entry.namespace,
-          id: entry.id,
-          message: `External expert squad package id ${JSON.stringify(entry.id)} collides with a built-in expert squad id.`,
-        })
-        continue
-      }
-      items.push(entry)
-    }
-    if (projectDirectory) {
-      const effective = result as ExpertSquadRegistry.EffectiveDiscoveryResult<ExpertSquadRegistry.CatalogDeclaration>
-      return { items, issues, installations: effective.installations, warnings: effective.warnings }
-    }
-    return { items, issues, installations: result.items, warnings: [] as ExpertSquadRegistry.DiscoveryWarning[] }
-  }
-
-  async function externalCatalogPackages(projectDirectory?: string): Promise<{
-    packages: Record<string, ExpertSquadRegistry.CatalogDeclaration>
-    installations: ExpertSquadRegistry.CatalogDeclaration[]
-    issues: ExpertSquadRegistry.DiscoveryIssue[]
-    warnings: ExpertSquadRegistry.DiscoveryWarning[]
-  }> {
-    const result: Record<string, ExpertSquadRegistry.CatalogDeclaration> = {}
-    const discovered = await discoverAvailableExternalPackages(projectDirectory)
-    const issues = [...discovered.issues]
-    for (const entry of discovered.items) {
-      try {
-        const loaded = entry
-        if (loaded.id !== entry.id) {
-          throw new Error(
-            `Discovered expert squad ${JSON.stringify(entry.id)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
-          )
-        }
-        assertNoBuiltInCollision(loaded.id)
-        if (Object.hasOwn(result, loaded.id)) {
-          throw new Error(`External expert squad catalog loaded duplicate id ${JSON.stringify(loaded.id)}.`)
-        }
-        result[loaded.id] = loaded
-      } catch (error) {
-        issues.push({
-          phase: "package.catalog",
-          location: entry.root,
-          namespace: entry.namespace,
-          id: entry.id,
-          message: error instanceof Error ? error.message : String(error),
-        })
-      }
-    }
-    const installations: ExpertSquadRegistry.CatalogDeclaration[] = []
-    for (const entry of discovered.installations) {
-      try {
-        const loaded = entry
-        assertNoBuiltInCollision(loaded.id)
-        installations.push(loaded)
-      } catch (error) {
-        if (!issues.some((issue) => issue.location === entry.root && issue.phase === "package.catalog")) {
-          issues.push({
-            phase: "package.catalog",
-            location: entry.root,
-            namespace: entry.namespace,
-            id: entry.id,
-            message: error instanceof Error ? error.message : String(error),
-          })
-        }
-      }
-    }
-    return { packages: result, installations, issues, warnings: discovered.warnings }
+    // The registry already resolved project precedence and quarantined duplicate identities.
+    // Report each physical collision once, including a shadowed global installation.
+    const installations = (project?.installations ?? result.items).filter((entry) => {
+      if (!builtInPackage(entry.id)) return true
+      issues.push({
+        phase: "identity.duplicate",
+        location: entry.root,
+        namespace: entry.namespace,
+        id: entry.id,
+        message: builtInCollisionMessage(entry.id),
+      })
+      return false
+    })
+    const items = project ? project.items.filter((entry) => !builtInPackage(entry.id)) : installations
+    return { items, installations, issues, warnings: project?.warnings ?? [] }
   }
 
   /** Resolve a live selection once. A pinned Task uses its recorded snapshot instead. */
@@ -641,12 +581,12 @@ export namespace PromptProfileResolver {
       directory || input.scope === "global"
         ? await discoverAvailableExternalPackages(directory, input.reconcileEvolutionMutations)
         : undefined
-    const builtIns = builtInPackages()
-    if (Object.hasOwn(builtIns, profileID)) {
-      if (discovered && hasBuiltInProfileCollision(profileID, discovered.installations, discovered.issues)) {
-        assertNoBuiltInCollision(profileID)
+    const builtIn = builtInPackage(profileID)
+    if (builtIn) {
+      if (discovered?.issues.some((issue) => issue.id === profileID)) {
+        throw new Error(builtInCollisionMessage(profileID))
       }
-      return { builtIn: true as const, pkg: builtIns[profileID]! }
+      return { builtIn: true as const, pkg: builtIn }
     }
 
     const entry = discovered?.items.find((candidate) => candidate.id === profileID)
@@ -778,20 +718,14 @@ export namespace PromptProfileResolver {
     const projectEntriesByID = new Map(discovered.items.map((entry) => [entry.id, entry]))
     for (const expertSquadID of Object.keys(input.config.skill_mounts ?? {}).sort(compareCanonicalStrings)) {
       ExpertSquadRegistry.parseID(expertSquadID)
-      const builtIn = builtInPackages()[expertSquadID]
+      const builtIn = builtInPackage(expertSquadID)
       const projectEntry = projectEntriesByID.get(expertSquadID)
       const pinned =
         input.packageRevision?.id === expertSquadID
           ? await ExpertSquadRegistry.loadPackageRevisionSnapshot(input.packageRevision.packageDigest)
           : undefined
-      if (
-        builtIn &&
-        !pinned &&
-        hasBuiltInProfileCollision(expertSquadID, discovered.installations, discovered.issues)
-      ) {
-        throw new Error(
-          `External expert squad package id ${JSON.stringify(expertSquadID)} collides with a built-in expert squad id.`,
-        )
+      if (builtIn && !pinned && discovered.issues.some((issue) => issue.id === expertSquadID)) {
+        throw new Error(builtInCollisionMessage(expertSquadID))
       }
       const active: SkillMountProfilePackage = pinned
         ? {
@@ -1035,18 +969,10 @@ export namespace PromptProfileResolver {
     })
   }
 
-  function catalogIndexFromPackage(input: {
-    pkg:
-      | BuiltInPackage
-      | ExpertSquadRegistry.CatalogDeclaration
-      | ExpertSquadRegistry.CatalogPackage
-      | ExpertSquadRegistry.LoadedPackage
-    builtIn: boolean
-  }): ExpertSquadCatalogIndexEntry {
-    return catalogIndexFromCapabilityPackage({
-      pkg: input.pkg,
-      builtIn: input.builtIn,
-    })
+  function catalogRow(
+    row: { pkg: BuiltInPackage; builtIn: true } | { pkg: ExpertSquadRegistry.CatalogDeclaration; builtIn: false },
+  ) {
+    return { ...row, index: catalogIndexFromCapabilityPackage(row) }
   }
 
   function catalogInspectionFromPackage(input: {
@@ -2475,38 +2401,11 @@ export namespace PromptProfileResolver {
     )
   }
 
-  type ProjectSelectorPackage = {
-    pkg: ExpertSquadRegistry.CatalogDeclaration
-  }
-
-  async function loadProjectSelectorPackages(
-    projectDirectory: string | undefined,
-    activeProfileID: string,
-  ): Promise<ProjectSelectorPackage[]> {
-    if (!projectDirectory) return []
-    const selectors: ProjectSelectorPackage[] = []
-    for (const entry of (await discoverAvailableExternalPackages(projectDirectory)).items) {
-      assertNoBuiltInCollision(entry.id)
-      if (entry.id === activeProfileID) continue
-      const loaded = entry
-      if (loaded.id !== entry.id) {
-        throw new Error(
-          `Discovered selector expert squad ${JSON.stringify(entry.id)} loaded mismatched manifest id ${JSON.stringify(loaded.id)}.`,
-        )
-      }
-      if (selectors.some((selector) => selector.pkg.id === loaded.id)) {
-        throw new Error(`External expert squad selector catalog loaded duplicate id ${JSON.stringify(loaded.id)}.`)
-      }
-      selectors.push({ pkg: loaded })
-    }
-    return selectors
-  }
-
   async function resolveSkillProjectionForContext(input: {
     context: CapabilityResolutionContext
     config: ConfigLike
     projectDirectory?: string
-    projectSelectorPackages?: ProjectSelectorPackage[]
+    projectSelectorPackages?: ExpertSquadRegistry.CatalogDeclaration[]
     capabilitySet?: ResolvedPackageCapabilitySet
   }): Promise<ResolvedSkillProjection> {
     const active = input.context.active
@@ -2529,23 +2428,14 @@ export namespace PromptProfileResolver {
     const productionSkills = mergeProductionSkillGrants(active.pkg.id, capabilities)
     const disabledDefaultMcpServers = [...new Set(capabilities.flatMap((role) => role.disabledDefaultMcpServers))]
       .sort(compareCanonicalStrings)
-    const selectorPackages = [
-      ...getLoadedBuiltInPackages()
-        .filter((pkg) => pkg.id !== active.profileID)
-        .map((pkg) => ({ pkg })),
-      ...(
-        input.projectSelectorPackages ??
-        (await SkillReadDiagnostics.phase("projection.selectors", () =>
-          loadProjectSelectorPackages(input.projectDirectory, active.profileID),
-        ))
-      )
-        .filter((entry) => entry.pkg.id !== active.profileID)
-        .map((entry) => ({ pkg: entry.pkg })),
-    ]
-    const selectorSkillNames = selectorPackages
-      .map((entry) => ({ id: entry.pkg.id, name: selectorSkillName(entry.pkg.id) }))
-      .sort((left, right) => compareCanonicalStrings(left.id, right.id))
-      .map((entry) => entry.name)
+    const external = input.projectSelectorPackages ?? (await SkillReadDiagnostics.phase("projection.selectors", async () =>
+      input.projectDirectory ? (await discoverAvailableExternalPackages(input.projectDirectory)).items : [],
+    ))
+    const selectorSkillNames = [...getLoadedBuiltInPackages(), ...external]
+      .map((pkg) => pkg.id)
+      .filter((id) => id !== active.profileID)
+      .sort(compareCanonicalStrings)
+      .map(selectorSkillName)
     const productionSkillNames = canonicalStringSet(
       [...new Set(productionSkills.map((grant) => grant.skill.name))],
       `active expert squad ${active.pkg.id}.productionSkillNames`,
@@ -2695,14 +2585,6 @@ export namespace PromptProfileResolver {
       .join("\n\n")
   }
 
-  function hasBuiltInProfileCollision(
-    profileID: string,
-    records: readonly Pick<ExpertSquadRegistry.CatalogDeclaration, "id">[],
-    issues: readonly Pick<ExpertSquadRegistry.DiscoveryIssue, "id">[],
-  ): boolean {
-    return records.some((entry) => entry.id === profileID) || issues.some((entry) => entry.id === profileID)
-  }
-
   export async function assertKnownProfileID(input: ProfileIDInput): Promise<void> {
     await requireProfile(input, input.profileID)
   }
@@ -2814,30 +2696,19 @@ export namespace PromptProfileResolver {
   }
 
   async function buildCatalogInventory(projectDirectory?: string) {
-    const [external, builtInPackagesByID] = await Promise.all([
-      externalCatalogPackages(projectDirectory),
-      Promise.resolve(builtInPackages()),
-    ])
-    const projectPackagesByID = external.packages
-    const effectiveRows = [
-      ...Object.values(builtInPackagesByID).map((pkg) => ({ pkg, builtIn: true as const })),
-      ...Object.values(projectPackagesByID).map((pkg) => ({ pkg, builtIn: false as const })),
-    ].map((row) => ({
-      ...row,
-      index: catalogIndexFromPackage(row),
-    }))
+    const external = await discoverAvailableExternalPackages(projectDirectory)
+    const builtIns = getLoadedBuiltInPackages().map((pkg) => catalogRow({ pkg, builtIn: true }))
+    const installed = (pkg: ExpertSquadRegistry.CatalogDeclaration) => catalogRow({ pkg, builtIn: false })
+    const effectiveRows = [...builtIns, ...external.items.map(installed)]
     const installationRows = [
-      ...Object.values(builtInPackagesByID).map((pkg) => ({ pkg, builtIn: true as const })),
-      ...[...external.installations]
+      ...builtIns,
+      ...external.installations
         .sort((left, right) => {
           if (left.installationScope === right.installationScope) return left.id.localeCompare(right.id)
           return left.installationScope === "project" ? -1 : 1
         })
-        .map((pkg) => ({ pkg, builtIn: false as const })),
-    ].map((row) => ({
-      ...row,
-      index: catalogIndexFromPackage(row),
-    }))
+        .map(installed),
+    ]
     const declarationRevision = (row: (typeof installationRows)[number]) =>
       createHash("sha256")
         .update(JSON.stringify({ version: row.pkg.version, manifest: row.pkg.manifest }))
@@ -2853,13 +2724,10 @@ export namespace PromptProfileResolver {
       )
       .digest("hex")
     return {
-      projectPackagesByID,
-      builtInPackagesByID,
-      externalInstallations: external.installations,
+      projectSelectorPackages: external.items,
       effectiveRows,
       installationRows,
-      squads: effectiveRows.map((row) => row.index),
-      installations: installationRows.map((row) => row.index),
+      builtInCount: builtIns.length,
       revision,
       issues: external.issues,
       warnings: external.warnings,
@@ -3151,9 +3019,9 @@ export namespace PromptProfileResolver {
     const inventory = await catalogInventory(projectDirectory)
     return ExpertSquadInventoryStatusSchema.parse({
       catalog_revision: inventory.revision,
-      effective_count: inventory.squads.length,
-      installation_count: inventory.installations.length,
-      built_in_count: inventory.installations.filter((entry) => entry.built_in).length,
+      effective_count: inventory.effectiveRows.length,
+      installation_count: inventory.installationRows.length,
+      built_in_count: inventory.builtInCount,
       issue_count: inventory.issues.length,
       warning_count: inventory.warnings.length,
     })
@@ -3214,8 +3082,7 @@ export namespace PromptProfileResolver {
     })
     let selected: ExpertSquadCatalogSummary | undefined
     if (input.installationScope === "built_in") {
-      const pkg = inventory.builtInPackagesByID[input.id]
-      if (pkg) selected = catalogSummaryFromPackage({ pkg, builtIn: true })
+      if (declaration?.builtIn) selected = catalogSummaryFromPackage(declaration)
     } else {
       if (!input.namespace) throw new Error("Installed expert squad settings detail requires namespace.")
       const loaded = await ExpertSquadRegistry.loadInstalledCatalogPackage({
@@ -3246,8 +3113,7 @@ export namespace PromptProfileResolver {
     if (!selected) return undefined
     const winner = inventory.effectiveRows.find((row) => row.index.id === input.id)
     const collision =
-      input.installationScope === "built_in" &&
-      hasBuiltInProfileCollision(input.id, inventory.externalInstallations, inventory.issues)
+      input.installationScope === "built_in" && inventory.issues.some((issue) => issue.id === input.id)
     return ExpertSquadSettingsDetailSchema.parse({
       scope: { kind: "project", directory: input.projectDirectory },
       selected,
@@ -3287,7 +3153,7 @@ export namespace PromptProfileResolver {
       context,
       config: input.config,
       projectDirectory,
-      projectSelectorPackages: Object.values(inventory.projectPackagesByID).map((pkg) => ({ pkg })),
+      projectSelectorPackages: inventory.projectSelectorPackages,
       capabilitySet: activeCapabilitySet,
     })
     const packageRevision = resolvedPackageRevision(context)

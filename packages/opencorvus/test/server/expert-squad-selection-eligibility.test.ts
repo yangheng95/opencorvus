@@ -108,6 +108,21 @@ const identity = (id: string, scope: "project" | "global", namespace: string) =>
   source: { kind: "installed_package" as const, installation_scope: scope, namespace },
 })
 
+test("an installed constructor profile has project detail and a typed missing built-in response", async () => {
+  await using project = await memoryProject()
+  const id = "constructor"
+  const namespace = "project-author"
+  await install(project.path, id, namespace, "project")
+  await cold()
+  const selected = await detail(project.path, id, "project", namespace)
+  expect(selected.selection.effective_identity).toEqual(identity(id, "project", namespace))
+  const missing = await request(project.path, `/expert-squad/settings/detail?id=${id}&installationScope=built_in`)
+  expect(missing).toMatchObject({
+    status: 404,
+    body: { name: "NotFoundError", data: { message: "Expert squad not found: constructor" } },
+  })
+}, 60_000)
+
 test("inactive builtin, project and global winners support real Project and ordinary Session selection", async () => {
   await using project = await memoryProject("eligibility89-writers")
   await install(project.path, "project-select89", "project-author", "project")

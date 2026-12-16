@@ -1066,3 +1066,11 @@
 - aZ71VM 三项复现重名漏报、错误过长、同包读取两次。统一加载后 AS6xeh 业务断言通过，却出现进程请求 bd1f191b-feb2-4f4c-9010-b4bdcf4e6e54，Git 启动时项目目录已释放（Windows 错误 267），另有 memory-EenUVp 项目完整性错误。横查全部投影入口、任务快照、执行器、工具目录、技能挂载及路由。普通会话、任务和使命通过相同调度与工作角色投影读取档案和技能，目录也并发读取两者。Promise.all 在首项失败时提前归还调用权，外层重试、结束或清理不能代收未完成的 Instance.provide 及其项目初始化。此工作属于单次读取，没有可跨项目、重启或下一轮接手的持久队列。串行和预给技能不触发该竞态。复用已有 joinAll 只在失败时等待已启动工作收尾，保留首个错误、顺序与成功并行度，以真实技能读取先于错误交付验证。调度与工作角色的能力计算本身无异步资源，单独的内建清单只是同步对象。登记表内部路径解析、技能递归、跨范围发现及覆盖修订比对另查，暂不推断均有相同后果。
 
 - FUSfQt 记录实际技能完成晚于返回，也校准了命名错误的类型前缀。修后 20 项 81 断言通过。两个真实全局重名包、损坏安装、产品支持及单次加载、项目覆盖和读取收尾、冷启动配置与服务端目录共 9 项，四种内建冲突、挂载与已固定实际任务等 9 项，任务版本落库和幂等重放 2 项。运行 packages/opencorvus 的 bun run test，限定 expert-squad/builtin-collision-authority、expert-squad/discovery-diagnostic 及 task-package-revision-binding 的 commits one exact package revision 和 creates and idempotently replays。三个文件类型、文档、架构索引与范围差异通过，生产净减 62 行。第 88 轮本地推送与远端并发更新指向同一 188ad08bd，重新获取、合并和祖先检查确认已交付。
+
+## 第九十轮 Recall 与档案目录、选择器和技能挂载的同一身份（2026-12-16）
+
+- 续第 89 轮 cd75e7e3b。复读 04-extensions 的项目与全局覆盖和内建精确冲突、11 月 24 日 passive-expert-catalog-project-bootstrap、服务端详情、配置候选及会话挂载、管理器与注册表，查全仓 builtInPackages、getLoadedBuiltInPackages、externalCatalogPackages、loadProjectSelectorPackages、projectSelectorPackages、settingsDetail、assertSkillMountConfig、identity.duplicate、package.catalog。ID 允许单词 constructor。激活和管理器校验精确身份，挂载和设置详情仍用普通对象下标读取内建包，可能以对象继承成员代替合法项目安装或已缺失的内建详情。注册表已隔离同范围重复、保留物理安装且选定每个 ID 的有效声明，目录与选择器又把同一对象赋给另一变量并与自身比较，逐项重建五个内建项的对象，还会为一个碰撞重复生成身份与目录两种诊断。
+- 以真实项目安装、详情请求、挂载、选择器顺序和单个物理冲突的诊断验证。用已加载的内建声明精确匹配；由发现层按物理来源只记录一次内建碰撞，保持项目覆盖的两个有效物理来源、警告、受损包原始诊断、固定任务豁免和实际加载后的身份比较。删除二次索引、自比较、包装对象、同步值伪并发和重复扫描。目录版本仍按公开内容计算，诊断变化引起的游标失效符合契约。全局与项目实例按原有发现范围隔离，未改安装、数据库、调度、协议或产品界面。
+
+- d1KtIT 首跑三项失败。项目包 constructor 被当成同名内建冲突，详情返回 400 ExpertSquadPackageError 和读取 capability_projection 的内部错误，单个 base 安装的相同路径和错误在两个阶段重复。修后项目详情与技能挂载可用，选择器只列一次，按内建范围查询得到 404 NotFoundError，物理冲突只报告 identity.duplicate。复审确认注册表的 effectiveItems 源自按根路径建立的 installations，筛选返回新数组，排序只操作当前调用的副本。
+- 20 项 103 断言通过。bun run test 定向运行 expert-squad/builtin-collision-authority 和 server/expert-squad-selection-eligibility 的新三项及重名、归属、任务固定共 9 项，expert-squad/catalog-index 的百包分页、精确读取、路由和覆盖 7 项，expert-squad/discovery-diagnostic 的项目与全局、损坏清单及运行时技能挂载 4 项。三文件类型、路由、文档、架构索引与差异通过，生产增加 59 行、删除 193 行。复审发现技能写入在锁释放后又查询最新状态，下一轮验证两次覆盖下的响应归属。
