@@ -166,19 +166,20 @@ function shouldIncludeAgentStage(stage: string): boolean {
   return stage !== "user" && stage !== "system"
 }
 
-function statusFromLifecycleStatus(status: unknown): NonNullable<ConversationSessionView["status"]> {
+function applyObservedStatus(session: ConversationSessionView, status: unknown, observedAt: number): void {
   const value =
     status && typeof status === "object" && !Array.isArray(status) ? (status as Record<string, unknown>) : {}
-  const type = String(value.type || "")
-  if (type === "streaming" || type === "retry") return "running"
-  if (type === "idle") return "idle"
-  if (type === "terminal") {
-    const reason = String(value.reason || "")
-    if (reason === "error") return "error"
-    if (reason === "completed" || reason === "coordinated") return "completed"
-    if (reason === "aborted") return "skipped"
-  }
-  throw new Error(`projectConversationAgentView: unknown lifecycle status ${JSON.stringify(status)}`)
+  const type = value.type
+  const reason = value.reason
+  if (type === "streaming" || type === "retry") session.status = "running"
+  else if (type === "idle") session.status = "idle"
+  else if (type === "terminal" && reason === "error") session.status = "error"
+  else if (type === "terminal" && (reason === "completed" || reason === "coordinated")) session.status = "completed"
+  else if (type === "terminal" && reason === "aborted") session.status = "skipped"
+  else throw new Error(`projectConversationAgentView: unknown lifecycle status ${JSON.stringify(status)}`)
+  session.errorReason = String(value.error || "").trim() || undefined
+  session.firstObservedAt = Math.min(session.firstObservedAt ?? session.firstMessageTime, observedAt)
+  session.lastObservedAt = Math.max(session.lastObservedAt ?? session.lastMessageTime, observedAt)
 }
 
 function lifecyclePayload(event: ConversationLifecycleEvent): Record<string, unknown> {
@@ -189,33 +190,6 @@ function lifecyclePayload(event: ConversationLifecycleEvent): Record<string, unk
 function lifecycleObservedAt(event: ConversationLifecycleEvent): number {
   if (typeof event.emittedAt === "number" && event.emittedAt > 0) return event.emittedAt
   throw new Error(`projectConversationAgentView: lifecycle event ${event.type || "<missing>"} missing emittedAt`)
-}
-
-function applyLifecycleSession(
-  bySession: Map<string, ConversationSessionView>,
-  event: ConversationLifecycleEvent,
-): void {
-  if (event.type !== "agent.execution.lifecycle") return
-  const payload = lifecyclePayload(event)
-  const sessionID = String(payload.sessionID || "")
-  if (!sessionID) throw new Error("projectConversationAgentView: execution lifecycle missing sessionID")
-  const existing = bySession.get(sessionID)
-  if (!existing) return
-  const stage = existing.stage
-  if (!shouldIncludeAgentStage(stage)) return
-  const observedAt = lifecycleObservedAt(event)
-  const parentSessionID = String(payload.parentSessionID || existing.parentSessionID || "")
-  const status = statusFromLifecycleStatus(payload.status)
-  existing.firstObservedAt = Math.min(existing.firstObservedAt ?? existing.firstMessageTime, observedAt)
-  existing.lastObservedAt = Math.max(existing.lastObservedAt ?? existing.lastMessageTime, observedAt)
-  existing.status = status
-  const lifecycleStatus =
-    payload.status && typeof payload.status === "object" && !Array.isArray(payload.status)
-      ? (payload.status as Record<string, unknown>)
-      : {}
-  const errorReason = String(lifecycleStatus.error || "").trim()
-  if (errorReason) existing.errorReason = errorReason
-  if (!existing.parentSessionID && parentSessionID) existing.parentSessionID = parentSessionID
 }
 
 function applyLedgerSession(
@@ -278,11 +252,7 @@ function applyLedgerLatestStatus(session: ConversationSessionView, ledger: Conve
   if (!(observedAt > 0)) {
     throw new Error(`projectConversationAgentView: ledger session ${ledger.sessionID} status missing emitted time`)
   }
-  session.status = statusFromLifecycleStatus(ledger.latestStatus)
-  const errorReason = String(ledger.latestStatus.error || "").trim()
-  if (errorReason) session.errorReason = errorReason
-  session.firstObservedAt = Math.min(session.firstObservedAt ?? session.firstMessageTime, observedAt)
-  session.lastObservedAt = Math.max(session.lastObservedAt ?? session.lastMessageTime, observedAt)
+  applyObservedStatus(session, ledger.latestStatus, observedAt)
 }
 
 export function conversationPartHasDisplay(part: any): boolean {
@@ -575,6 +545,7 @@ export function projectConversationAgentView(
       firstObservedAt: observedAt,
       lastObservedAt: observedAt,
       status: initialStatus,
+      errorReason: undefined,
       inputPreview: inputMessage ? userMessageInputPreview(inputMessage) : undefined,
       activity: [],
     }
@@ -594,15 +565,17 @@ export function projectConversationAgentView(
     }
     const owner = bySession.get(sessionID)
     if (!owner) continue
+    const observedAt = lifecycleObservedAt(event)
     const execution = ensureExecution({
       sessionID,
       inputMessageID,
       agent: String(payload.agentID || ""),
       kind: executionSessions.get(inputMessageID)?.stage ?? owner.stage,
-      preparedAt: lifecycleObservedAt(event),
+      preparedAt: observedAt,
     })
-    if (!execution) continue
-    applyLifecycleSession(new Map([[sessionID, execution]]), event)
+    if (!execution || !shouldIncludeAgentStage(execution.stage)) continue
+    applyObservedStatus(execution, payload.status, observedAt)
+    if (!execution.parentSessionID && payload.parentSessionID) execution.parentSessionID = String(payload.parentSessionID)
   }
   // Prepared/lifecycle occurrences remain authoritative, including an earlier
   // failed execution whose input was accepted again. Only transcript-only

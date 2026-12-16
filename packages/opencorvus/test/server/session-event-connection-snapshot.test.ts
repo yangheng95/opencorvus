@@ -185,13 +185,17 @@ function sessionEventReader(response: Response) {
   }
 }
 
-test("ordinary Session hydrate, history and reconnect retain both idle input occurrences", async () => {
+test.each(["idle", "mixed"] as const)("ordinary Session hydrate, history and reconnect retain both %s input occurrences", async (scenario) => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const work = await createRightSidebarConversationSession("work")
-      const inputs = []
+      const inputs: Array<{ id: string }> = []
+      const failure = "Second input failed while reading the project"
+      const outcomes: SessionStatus.Info[] = scenario === "idle"
+        ? [{ type: "idle" }, { type: "idle" }]
+        : [{ type: "terminal", reason: "completed" }, { type: "terminal", reason: "error", error: failure }]
       const started = Date.now() - 2_000
       for (let index = 0; index < 2; index += 1) {
         const input = await Session.updateMessage({
@@ -211,13 +215,25 @@ test("ordinary Session hydrate, history and reconnect retain both idle input occ
           text: `Actual accepted input ${index + 1}`,
         })
         await publishSessionStatus(work, { type: "streaming" }, { inputMessageID: input.id })
-        await publishSessionStatus(work, { type: "idle" }, { inputMessageID: input.id })
+        await publishSessionStatus(work, outcomes[index]!, { inputMessageID: input.id })
         inputs.push(input)
       }
-      const expectedEvents = inputs.map((input) => {
+      const latest = listConversationAgentSessionsForSessionTree({ sessionID: work.id, projectID: Instance.project.id })
+        .find((entry) => entry.sessionID === work.id)
+      expect(latest).toMatchObject({ latestStatus: outcomes[1], latestInputMessageID: inputs[1]!.id })
+      if (scenario === "mixed") SessionStatus.release(work.id)
+      const expectedEvents = inputs.map((input, index) => {
         const original = ProtocolStore.latestSessionOccurrenceEvent(work.id, "agent.execution.lifecycle", input.id)!
-        return { id: original.id, input: input.id, status: { type: "idle" } }
+        return { id: original.id, input: input.id, status: outcomes[index] }
       })
+      const rows = (sessions: Array<{ inputMessageID?: string; status?: string; errorReason?: string }>) =>
+        sessions.map((row) => ({ input: row.inputMessageID, status: row.status, error: row.errorReason ?? null }))
+      const expectedRows = scenario === "idle"
+        ? inputs.map((input) => ({ input: input.id, status: "idle", error: null }))
+        : [
+            { input: inputs[0]!.id, status: "completed", error: null },
+            { input: inputs[1]!.id, status: "error", error: failure },
+          ]
       const eventFacts = (events: any[]) =>
         events.map((event) => ({
           id: event.event_id,
@@ -229,10 +245,10 @@ test("ordinary Session hydrate, history and reconnect retain both idle input occ
       expect(fullResponse.status).toBe(200)
       const full = await fullResponse.json()
       expect({
-        rows: full.agentView.sessions.map((row: any) => ({ input: row.inputMessageID, status: row.status })),
+        rows: rows(full.agentView.sessions),
         events: eventFacts(full.events),
       }).toEqual({
-        rows: inputs.map((input) => ({ input: input.id, status: "idle" })),
+        rows: expectedRows,
         events: expectedEvents,
       })
       const tailResponse = await Server.App().request(`/session/${work.id}/conversation?tail_limit=1`, { headers })
@@ -255,7 +271,8 @@ test("ordinary Session hydrate, history and reconnect retain both idle input occ
       expect(response.status).toBe(200)
       const reader = sessionEventReader(response)
       try {
-        await reader.next("session.connected")
+        const connected = SessionConnectedEvent.parse(await reader.next("session.connected"))
+        expect(rows(connected.payload.conversationSnapshot.agentView.sessions)).toEqual(expectedRows)
         const replay = [await reader.next("agent.execution.lifecycle"), await reader.next("agent.execution.lifecycle")]
         expect(eventFacts(replay)).toEqual(expectedEvents)
       } finally {
@@ -283,7 +300,13 @@ for (const kind of ["assistant", "mission"] as const) {
             : await Session.create({ kind, title: "Snapshot root" })
         const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Snapshot member" })
         const started = Date.now() - 10_000
-        const occurrences = []
+        const occurrences: Array<{
+          input: Message.Info
+          output: Message.Assistant
+          part: Message.Part
+          sources: Message.SourcePart[]
+          created: number
+        }> = []
         for (let index = 0; index < 2; index++) {
           const created = started + index * 1_000
           const input = await Session.updateMessage({
@@ -324,7 +347,7 @@ for (const kind of ["assistant", "mission"] as const) {
             text: `Member result ${index + 1}`,
             time: { start: created + 100, end: created + 500 },
           })
-          const sources = []
+          const sources: Message.SourcePart[] = []
           for (const source of [
             { type: "source-url", sourceId: "public-guide", url: "https://example.com/guide", title: "Public guide" },
             {
@@ -342,14 +365,9 @@ for (const kind of ["assistant", "mission"] as const) {
               filename: "guide.pdf",
             },
           ] as const) {
-            sources.push(
-              await Session.updatePart({
-                ...source,
-                id: Identifier.ascending("part"),
-                sessionID: child.id,
-                messageID: output.id,
-              }),
-            )
+            const entry = { ...source, id: Identifier.ascending("part"), sessionID: child.id, messageID: output.id }
+            await Session.updatePart(entry)
+            sources.push(entry)
           }
           if (output.role !== "assistant") throw new Error("Expected the original assistant reply")
           await Session.updateMessage({ ...output, time: { ...output.time, completed: created + 500 }, finish: "stop" })
@@ -610,9 +628,10 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
       await events.cancel()
       abort.abort()
 
+      if (!durable || !durableError) throw new Error("Expected the committed lifecycle and error events")
       expect({
         streamed: SessionProtocolEvent.parse(lifecycle),
-        durable: durable && {
+        durable: {
           id: durable.id,
           aggregate: durable.aggregate,
           aggregateID: durable.aggregateID,
@@ -621,7 +640,7 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
           payload: durable.payload,
         },
         streamedError: SessionProtocolEvent.parse(streamedError),
-        durableError: durableError && {
+        durableError: {
           id: durableError.id,
           aggregate: durableError.aggregate,
           aggregateID: durableError.aggregateID,
@@ -631,7 +650,7 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
         },
       }).toEqual({
         streamed: expect.objectContaining({
-          event_id: durable?.id,
+          event_id: durable.id,
           session_id: work.id,
           type: "agent.execution.lifecycle",
           payload: expect.objectContaining({
@@ -641,7 +660,7 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
           }),
         }),
         durable: {
-          id: durable?.id,
+          id: durable.id,
           aggregate: "session",
           aggregateID: work.id,
           taskID: undefined,
@@ -653,7 +672,7 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
           }),
         },
         streamedError: expect.objectContaining({
-          event_id: durableError?.id,
+          event_id: durableError.id,
           session_id: work.id,
           type: "session.error",
           payload: expect.objectContaining({
@@ -662,7 +681,7 @@ test("Session stream receives durable lifecycle and error facts for a non-Task S
           }),
         }),
         durableError: {
-          id: durableError?.id,
+          id: durableError.id,
           aggregate: "session",
           aggregateID: work.id,
           taskID: undefined,

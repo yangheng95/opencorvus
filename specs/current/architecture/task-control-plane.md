@@ -160,6 +160,8 @@ Persisted history resolves that execution identity once for each parent Message.
 
 The standalone conversation tail, earlier pages, individual Message projection and live events use the same actor and parent Session metadata. Each child Message identifies its direct parent Session through `parentSessionID`. The Message's own `parentID` continues to identify its input Message. Role, parent and Session metadata for a Message come from one Session read.
 
+Each execution carries the status and error reason of its own input occurrence. Reusing a Session preserves earlier outcomes. A newer observation replaces both fields together. The Session ledger supplies its own status only for a row that still represents the Session as a whole.
+
 Session-local delegates classify the returned canonical assistant Message before
 publishing a terminal fact. They use the same hard-error conversion as Task
 workers and Orchestrator, preserve the original error as its cause, handle
