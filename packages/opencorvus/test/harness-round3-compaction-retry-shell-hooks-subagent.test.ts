@@ -9,6 +9,7 @@ import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
 import { RequestBudget } from "@/session/request-budget"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
@@ -16,6 +17,7 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
 import { BashTool } from "@/tool/bash"
 import { MemoryTool } from "@/tool/memory"
+import { withTimeout } from "@/util/await-with-timeout"
 import { Identifier } from "@/id/id"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -331,12 +333,20 @@ describe("Harness Round 3: Compaction Clamping, LLMActivity Retry-After/408/TLS,
             cancel: async () => undefined,
           },
         })
+        const direct = SubagentRuntime.waitManagedRuns({ parentSessionID: parent.id, sessionIDs: [slowChild.id] })
+        const protocol = SessionHarnessDriver.open(parent.id).submit({
+          type: "subagent", action: "wait", sessionID: slowChild.id,
+        })
         const cancelled = await SubagentRuntime.cancelManagedRun({
           parentSessionID: parent.id,
           sessionID: slowChild.id,
           reason: "operator cancelled",
         })
         expect(cancelled.status).toBe("aborted")
+        const [waited, receipt] = await withTimeout(Promise.all([direct, protocol]), 2_000, "collect forced cancellation")
+        for (const result of [waited, receipt.detail]) {
+          expect(result).toMatchObject({ allSettled: true, timedOut: false, snapshots: [cancelled] })
+        }
 
         resolveLate({
           session: slowChild,

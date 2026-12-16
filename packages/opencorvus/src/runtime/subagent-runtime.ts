@@ -21,6 +21,7 @@ import { SessionStatus } from "@/session/status"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
+import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Log } from "@/util/log"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "./run-error"
@@ -190,7 +191,7 @@ interface ManagedSubagentEntry {
   activeWaiters: number
   consumedByParent: boolean
   onSettled?: RegisterManagedSubagentRunInput["onSettled"]
-  settledPromise: Promise<void>
+  readonly settled: ReturnType<typeof Promise.withResolvers<void>>
 }
 
 const MAX_MANAGED_RUNS_PER_PARENT = 32
@@ -695,12 +696,19 @@ export namespace SubagentRuntime {
       for (const entry of running) {
         cancelEntryInBackground(entry, "Project instance disposed")
       }
-      await Promise.allSettled(running.map((entry) => entry.settledPromise))
+      await Promise.allSettled(running.map((entry) => entry.handle.completion))
       store.bySessionID.clear()
       store.byParentID.clear()
     },
     "runtime-managed-subagents",
   )
+
+  // Waiters observe the first terminal state, even when physical cleanup is late.
+  function settleManagedRun(entry: ManagedSubagentEntry, status: Exclude<ManagedSubagentRunStatus, "running">) {
+    entry.status = status
+    entry.settled.resolve()
+    publishUnclaimedSettlement(entry)
+  }
 
   // A batch waiter may still abort before it can return this child's result.
   // Keep its one notification until the last waiter releases the run.
@@ -746,20 +754,16 @@ export namespace SubagentRuntime {
       activeWaiters: 0,
       consumedByParent: false,
       onSettled: input.onSettled,
-      settledPromise: Promise.resolve(),
+      settled: Promise.withResolvers<void>(),
     }
-    entry.settledPromise = input.handle.completion.then(
+    void input.handle.completion.then(
       (outcome) => {
-        // Monotonic terminal guard: if cancelManagedRun already forced a terminal
-        // aborted state after its wait budget expired, never regress back to completed.
         if (entry.status !== "running") return
         entry.title = outcome.session.title
-        entry.status = "completed"
         entry.endedAt = entry.handle.time.completed
         entry.finalMessageID = outcome.finalMessageID
         entry.handoff = outcome.handoff
-        entry.error = undefined
-        publishUnclaimedSettlement(entry)
+        settleManagedRun(entry, "completed")
       },
       (error) => {
         if (entry.status !== "running") return
@@ -768,14 +772,13 @@ export namespace SubagentRuntime {
           isExecutionCancellationError(error) ||
           (error != null && Message.AbortedError.isInstance(error)) ||
           (error instanceof DOMException && error.name === "AbortError")
-        entry.status = isAbort ? "aborted" : "error"
         entry.endedAt = entry.handle.time.completed ?? Date.now()
         const execution = SessionStatus.getExecution(sessionID, entry.handle.inputMessageID)
         if (execution.type === "terminal") entry.finalMessageID = execution.final_message_id
         entry.error = error instanceof Error ? error.message : String(error)
-        publishUnclaimedSettlement(entry)
+        settleManagedRun(entry, isAbort ? "aborted" : "error")
       },
-    )
+    ).catch(entry.settled.reject)
     store.bySessionID.set(sessionID, entry)
     let children = store.byParentID.get(input.parentSessionID)
     if (children) {
@@ -1082,7 +1085,7 @@ export namespace SubagentRuntime {
         while (!deadline.signal.aborted && !refresh()) await observer.waitNext()
       }
       try {
-        await awaitWithAbort(Promise.all([followPeer(), ...active.map(entry => entry.settledPromise)]), deadline.signal)
+        await awaitWithAbort(Promise.all([followPeer(), ...active.map(entry => entry.settled.promise)]), deadline.signal)
       } catch (error) {
         if (!deadline.signal.aborted || error !== deadline.signal.reason) throw error
         if (input.signal?.aborted) throw defaultAbortError(input.signal, "Subagent wait aborted")
@@ -1126,17 +1129,15 @@ export namespace SubagentRuntime {
       const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
       entry.controller?.abort(new Error(reason))
       await entry.handle.cancel({ reason })
-      await Promise.race([
-        entry.settledPromise,
-        new Promise<void>((resolve) => {
-          const t = setTimeout(resolve, 2_000)
-          t.unref?.()
-        }),
-      ])
-      if (entry.status === "running") {
-        entry.status = "aborted"
-        entry.endedAt = Date.now()
-        entry.error = reason
+      try {
+        await withTimeout(entry.settled.promise, 2_000, "subagent cancellation")
+      } catch (error) {
+        if (!(error instanceof AwaitTimeoutError)) throw error
+        if (entry.status === "running") {
+          entry.endedAt = Date.now()
+          entry.error = reason
+          settleManagedRun(entry, "aborted")
+        }
       }
     }
     return toManagedSnapshot(entry)
