@@ -245,25 +245,14 @@ test("same-byte file and directory replacements follow actual physical entry typ
         process.platform === "win32" ? "junction" : "dir",
       )
       const committed = await commitFixtureChanges("Finite directory replacement")
-      console.log(
-        "physical-directory-replacement",
-        JSON.stringify({
-          info: committed.info,
-          status: (await git(project.path, ["status", "--porcelain=v1", "-z", "--untracked-files=no"])).text(),
-          index: (await git(project.path, ["ls-files", "--stage", "-z"])).text(),
-          diff: await Vcs.diff("git"),
-          files: await File.status(),
-        }),
-      )
       expect(committed.info.clean).toBe(true)
-      expect(
-        (await git(project.path, ["ls-tree", "-r", "--name-only", "HEAD"])).text().split("\n").filter(Boolean),
-      ).toEqual([
-        ".opencorvus-test-project-identity",
-        "aliases/root-back",
-        "data/note.txt",
-        "root-link/back",
-        "root-link/note.txt",
+      const entries = (await git(project.path, ["ls-tree", "-r", "-z", "HEAD"])).text().split("\0").filter(Boolean)
+      expect(entries.map(entry => [entry.slice(0, 6), entry.split("\t")[1]])).toEqual([
+        ["100644", ".opencorvus-test-project-identity"],
+        ["120000", "aliases/root-back"],
+        ["100644", "data/note.txt"],
+        ["120000", "root-link/back"],
+        ["100644", "root-link/note.txt"],
       ])
       expect((await git(project.path, ["show", "HEAD:root-link/back"])).stdout).toEqual(target)
     },

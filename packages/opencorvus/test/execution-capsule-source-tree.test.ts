@@ -41,6 +41,27 @@ test("Task source snapshot remains stable across Host runtime publications", asy
   }
 })
 
+test("concurrent Task source snapshots keep the ordered bytes of each independent project", async () => {
+  const parent = await mkdtemp(path.join(os.tmpdir(), "opencorvus-source-reads-"))
+  try {
+    const projects = ["left", "right"]
+    const paths = Array.from({ length: 137 }, (_, i) => `src/${String(i).padStart(3, "0")}.bin`)
+    const snapshots = await Promise.all(projects.map(async (project, id) => {
+      const root = path.join(parent, project)
+      await mkdir(path.join(root, "src"), { recursive: true })
+      await git(root, "init", "--quiet")
+      await Promise.all(paths.map((file, i) =>
+        writeFile(path.join(root, file), i === 0 ? "" : Buffer.from([id, i, 0, 255]))))
+      await git(root, "add", "--", paths[1]!)
+      const snapshot = await executionCapsuleSourceTreeSnapshot(root)
+      return snapshot.files.map(file => [file.path, [...Buffer.from(file.bytes_base64, "base64")]])
+    }))
+    expect(snapshots).toEqual(projects.map((_, id) => paths.map((file, i) => [file, i === 0 ? [] : [id, i, 0, 255]])))
+  } finally {
+    await rm(parent, { recursive: true, force: true })
+  }
+}, 60_000)
+
 test("Task source snapshot equals the complete Git source selection", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "opencorvus-task-git-source-"))
   const dependency = await mkdtemp(path.join(os.tmpdir(), "opencorvus-task-dependency-"))

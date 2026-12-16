@@ -3,6 +3,7 @@ import path from "node:path"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Filesystem } from "./filesystem"
+import { mapBounded } from "./queue"
 import { ProjectRuntimePaths } from "../project/runtime-paths"
 import { hostGit, type GitResult } from "./git"
 
@@ -53,30 +54,18 @@ function relativePath(value: string): string {
   return pathname
 }
 
-async function mapBounded<T, R>(items: readonly T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
-  if (items.length === 0) return []
-  const results = new Array<R>(items.length)
-  let nextIndex = 0
-  const count = Math.min(limit, items.length)
-  await Promise.all(
-    Array.from({ length: count }, async () => {
-      while (nextIndex < items.length) {
-        const current = nextIndex++
-        results[current] = await worker(items[current]!)
-      }
-    }),
-  )
-  return results
-}
+const SOURCE_STAT_CONCURRENCY = 64
 
-async function assertUniqueAncestors(
-  root: string,
-  entries: readonly { ancestor: string; samplePath: string }[],
-  inspected: Set<string>,
-) {
-  const uninspected = entries.filter((item) => !inspected.has(item.ancestor))
-  if (uninspected.length === 0) return
-  const checks = await mapBounded(uninspected, 64, async ({ ancestor, samplePath }) => {
+async function assertUniqueAncestors(root: string, pathnames: readonly string[], inspected: Set<string>) {
+  const pending = new Map<string, string>()
+  for (const pathname of pathnames) {
+    const parts = pathname.split("/")
+    for (let index = 1; index < parts.length; index++) {
+      const ancestor = parts.slice(0, index).join("/")
+      if (!inspected.has(ancestor) && !pending.has(ancestor)) pending.set(ancestor, pathname)
+    }
+  }
+  const checks = await mapBounded([...pending], SOURCE_STAT_CONCURRENCY, async ([ancestor, samplePath]) => {
     let stat
     try {
       stat = await fs.lstat(path.join(root, ancestor))
@@ -91,38 +80,6 @@ async function assertUniqueAncestors(
   for (const check of checks) {
     if (check.linked) fail("linked_ancestor", check.samplePath, `Git source path ${check.samplePath} crosses link ${check.ancestor}`)
     if (check.exists) inspected.add(check.ancestor)
-  }
-}
-
-function collectOrderedAncestors(pathnames: readonly string[], inspected: Set<string>) {
-  const seen = new Set<string>(inspected)
-  const ordered: { ancestor: string; samplePath: string }[] = []
-  for (const pathname of pathnames) {
-    const parts = pathname.split("/")
-    for (let index = 1; index < parts.length; index++) {
-      const ancestor = parts.slice(0, index).join("/")
-      if (seen.has(ancestor)) continue
-      seen.add(ancestor)
-      ordered.push({ ancestor, samplePath: pathname })
-    }
-  }
-  return ordered
-}
-
-async function assertAncestors(root: string, pathname: string, inspected: Set<string>) {
-  const parts = pathname.split("/")
-  for (let index = 1; index < parts.length; index++) {
-    const ancestor = parts.slice(0, index).join("/")
-    if (inspected.has(ancestor)) continue
-    let stat
-    try {
-      stat = await fs.lstat(path.join(root, ancestor))
-    } catch (error) {
-      if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return
-      throw error
-    }
-    if (stat.isSymbolicLink()) fail("linked_ancestor", pathname, `Git source path ${pathname} crosses link ${ancestor}`)
-    inspected.add(ancestor)
   }
 }
 
@@ -175,18 +132,21 @@ export async function gitSourceSnapshot(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
 ) {
-  const [indexed, other] = await Promise.all([
+  const [indexResult, otherResult] = await Promise.allSettled([
     gitSourceIndexEntries(run),
     checked(run, ["ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", "."]),
   ])
+  if (indexResult.status === "rejected") throw indexResult.reason
+  if (otherResult.status === "rejected") throw otherResult.reason
+  const indexed = indexResult.value
   const tracked = [...new Set(indexed.map((entry) => entry.pathname))].sort()
   const inspected = new Set<string>()
-  await assertUniqueAncestors(root, collectOrderedAncestors(tracked, inspected), inspected)
+  await assertUniqueAncestors(root, tracked, inspected)
   const trackedSet = new Set(tracked)
   const untracked = new Set<string>()
   const gitlinks = new Set(indexed.filter((entry) => entry.mode === "160000").map((entry) => entry.pathname))
   const nonGitlinkTracked = tracked.filter((pathname) => !gitlinks.has(pathname))
-  const trackedDirChecks = await mapBounded(nonGitlinkTracked, 64, async (pathname) => {
+  const trackedDirChecks = await mapBounded(nonGitlinkTracked, SOURCE_STAT_CONCURRENCY, async (pathname) => {
     const fullPath = path.join(root, pathname)
     const entry = await fs.lstat(fullPath).catch((error: NodeJS.ErrnoException) => {
       if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
@@ -196,51 +156,44 @@ export async function gitSourceSnapshot(
   })
   const replacedDirectories = trackedDirChecks.filter((pathname): pathname is string => pathname !== undefined)
 
-  async function visit(pathname: string, candidates: string[]) {
-    // Linked worktrees can predate the primary checkout's runtime ignore rule.
-    // Only prune discovery. Indexed entries above retain their actual Git state.
-    if (!ProjectRuntimePaths.isSourceEnumerationAllowed(pathname)) return
-    await assertAncestors(root, pathname, inspected)
+  async function visit(pathname: string): Promise<string[]> {
     const absolute = path.join(root, pathname)
     const before = await fs.lstat(absolute)
     if (before.isSymbolicLink() || before.isFile()) {
       if (!trackedSet.has(pathname)) untracked.add(pathname)
-      return
+      return []
     }
     if (!before.isDirectory())
       fail("unsupported_entry", pathname, `Git source entry ${pathname} is not a file, link or directory`)
-    if (gitlinks.has(pathname)) return
+    if (gitlinks.has(pathname)) return []
     if (pathname && Filesystem.isGitRepo(absolute)) {
       if (!trackedSet.has(pathname)) untracked.add(pathname)
-      return
+      return []
     }
     const children = await fs.readdir(absolute, { withFileTypes: true })
     const after = await fs.lstat(absolute)
     if (after.isSymbolicLink() || !after.isDirectory() || before.dev !== after.dev || before.ino !== after.ino) {
       fail("entry_changed", pathname, `Git source directory ${pathname} changed during enumeration`)
     }
-    candidates.push(
-      ...children
-        .filter((entry) => entry.name !== ".git")
-        .map(
-          (entry) =>
-            `${pathname ? pathname + "/" : ""}${entry.name}${entry.isDirectory() && !entry.isSymbolicLink() ? "/" : ""}`,
-        ),
-    )
+    return children
+      .filter((entry) => entry.name !== ".git")
+      .map((entry) => `${pathname ? pathname + "/" : ""}${entry.name}${entry.isDirectory() && !entry.isSymbolicLink() ? "/" : ""}`)
   }
 
   // In a subdirectory Git can aggregate all new entries as the current ./ boundary.
   // The empty traversal prefix is internal; returned source paths remain canonical.
   let pending = [
     ...new Set([
-      ...records(other, "Git other paths").map((value) => (value === "./" ? "" : relativePath(value))),
+      ...records(otherResult.value, "Git other paths").map((value) => (value === "./" ? "" : relativePath(value))),
       ...replacedDirectories,
     ]),
   ]
   while (pending.length > 0) {
-    const candidates: string[] = []
-    for (const pathname of pending) await visit(pathname, candidates)
-    pending = [...new Set((await included(run, candidates, root)).map(relativePath))]
+    // Prune only discovery. Indexed entries retain their actual Git state.
+    const layer = pending.filter(ProjectRuntimePaths.isSourceEnumerationAllowed)
+    await assertUniqueAncestors(root, layer, inspected)
+    const children = await mapBounded(layer, SOURCE_STAT_CONCURRENCY, visit)
+    pending = [...new Set((await included(run, children.flat(), root)).map(relativePath))]
   }
   const others = [...untracked].sort()
   return { tracked, untracked: others, paths: [...new Set([...tracked, ...others])].sort(), indexed, trackedSet, gitlinks }

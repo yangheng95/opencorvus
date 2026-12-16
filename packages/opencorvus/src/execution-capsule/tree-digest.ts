@@ -4,6 +4,7 @@ import path from "node:path"
 import { workspaceTreeDigest, type WorkspaceTreeSnapshot } from "@opencorvus-ai/plugin"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { EngineGitProcess } from "@/engine/git-process"
+import { mapBounded } from "@/util/queue"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import z from "zod"
 
@@ -83,16 +84,7 @@ function sameNodeIdentity(left: StableStat, right: StableStat): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.mode === right.mode
 }
 
-function sameFileState(left: StableStat, right: StableStat): boolean {
-  return (
-    sameNodeIdentity(left, right) &&
-    left.size === right.size &&
-    left.mtimeNs === right.mtimeNs &&
-    left.ctimeNs === right.ctimeNs
-  )
-}
-
-function sameDirectoryState(left: StableStat, right: StableStat): boolean {
+function sameEntryState(left: StableStat, right: StableStat): boolean {
   return (
     sameNodeIdentity(left, right) &&
     left.size === right.size &&
@@ -190,7 +182,7 @@ async function captureDirectory(root: StableRoot, directory: string, expected?: 
 async function assertDirectoryStable(root: StableRoot, directory: string, expected: StableStat, expectedReal: string) {
   const current = await stableLstat(directory, "directory_identity_changed")
   const resolved = await containedRealPath(root, directory)
-  if (!current.isDirectory() || !sameDirectoryState(expected, current) || resolved !== expectedReal) {
+  if (!current.isDirectory() || !sameEntryState(expected, current) || resolved !== expectedReal) {
     inspectionConflict(directory, "directory_identity_changed")
   }
 }
@@ -211,19 +203,19 @@ async function readStableFile(root: StableRoot, pathname: string, expected: Stab
   let openedAfter: StableStat
   try {
     openedBefore = await handle.stat({ bigint: true })
-    if (!openedBefore.isFile() || !sameFileState(expected, openedBefore)) {
+    if (!openedBefore.isFile() || !sameEntryState(expected, openedBefore)) {
       inspectionConflict(pathname, "file_identity_changed")
     }
     bytes = await handle.readFile()
     openedAfter = await handle.stat({ bigint: true })
-    if (!sameFileState(openedBefore, openedAfter)) inspectionConflict(pathname, "file_identity_changed")
+    if (!sameEntryState(openedBefore, openedAfter)) inspectionConflict(pathname, "file_identity_changed")
   } finally {
     await handle.close()
   }
   const current = await stableLstat(pathname, "file_identity_changed")
   await containedRealPath(root, pathname)
   await assertDirectoryStable(root, path.dirname(pathname), parent.stat, parent.real)
-  if (!current.isFile() || !sameFileState(openedAfter!, current)) {
+  if (!current.isFile() || !sameEntryState(openedAfter!, current)) {
     inspectionConflict(pathname, "file_identity_changed")
   }
   return bytes!
@@ -240,7 +232,7 @@ async function readStableSymlink(root: StableRoot, pathname: string, expected: S
   }
   const current = await stableLstat(pathname, "symlink_identity_changed")
   await assertDirectoryStable(root, path.dirname(pathname), parent.stat, parent.real)
-  if (!current.isSymbolicLink() || !sameFileState(expected, current)) {
+  if (!current.isSymbolicLink() || !sameEntryState(expected, current)) {
     inspectionConflict(pathname, "symlink_identity_changed")
   }
   return target
@@ -294,6 +286,8 @@ async function filesystemTreeSnapshot(root: string): Promise<WorkspaceTreeSnapsh
   }
 }
 
+const SOURCE_READ_CONCURRENCY = 16
+
 async function selectedTreeSnapshot(
   root: string,
   relativePaths: readonly string[],
@@ -301,7 +295,8 @@ async function selectedTreeSnapshot(
 ): Promise<WorkspaceTreeSnapshot> {
   const stableRoot = await captureStableRoot(root)
   const files: WorkspaceTreeSnapshot["files"] = []
-  for (const relativePath of relativePaths) {
+  // A nested repository occupies its parent's slot, including its own reads.
+  await mapBounded(relativePaths, prefix ? 1 : SOURCE_READ_CONCURRENCY, async relativePath => {
     const absolute = path.join(root, ...relativePath.split("/"))
     if (!pathInside(path.resolve(root), path.resolve(absolute))) inspectionConflict(absolute, "path_outside_root")
     const stat = await stableLstat(absolute, "file_identity_changed")
@@ -309,14 +304,14 @@ async function selectedTreeSnapshot(
     if (stat.isSymbolicLink()) {
       const target = await readStableSymlink(stableRoot, absolute, stat)
       files.push({ path: projectedPath, bytes_base64: target.toString("base64") })
-      continue
+      return
     }
     if (stat.isDirectory()) {
       const captured = await captureDirectory(stableRoot, absolute, stat)
       const topLevel = await EngineGitProcess.topLevel(absolute)
       if (topLevel.exitCode !== 0 || !(await sameFilesystemPath(topLevel.text().trim(), absolute))) {
         await assertDirectoryStable(stableRoot, absolute, captured.stat, captured.real)
-        continue
+        return
       }
       const listed = await EngineGitProcess.sourceSnapshotPaths(absolute)
       const initialSourcePaths = sourcePaths(listed)
@@ -329,12 +324,12 @@ async function selectedTreeSnapshot(
       assertExecutionCapsuleSourceEnumerationStable(absolute, initialSourcePaths, sourcePaths(finalListed))
       await assertDirectoryStable(stableRoot, absolute, captured.stat, captured.real)
       files.push(...nested.files)
-      continue
+      return
     }
     if (!stat.isFile()) throw new Error(`Execution Capsule tree contains a non-regular entry: ${relativePath}`)
     const bytes = await readStableFile(stableRoot, absolute, stat)
     files.push({ path: projectedPath, bytes_base64: bytes.toString("base64") })
-  }
+  })
   await assertRootStable(stableRoot)
   return {
     protocol: "opencorvus/workspace-tree@1",

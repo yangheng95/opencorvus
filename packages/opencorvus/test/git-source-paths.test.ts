@@ -17,6 +17,30 @@ async function link(target: string, filename: string) {
   await fs.symlink(target, filename, process.platform === "win32" ? "junction" : "dir")
 }
 
+test("source discovery settles the companion Git read before reporting an index failure", async () => {
+  await using root = await tmpdir({ git: true })
+  await fs.writeFile(path.join(root.path, "new.txt"), "available")
+  const indexDone = Promise.withResolvers<void>()
+  const seen: string[] = []
+  const outcome = gitSourcePaths(root.path, async args => {
+    if (args.includes("--stage")) {
+      try {
+        return await hostGit(["ls-files", "--error-unmatch", "--", "missing.txt"], { cwd: root.path })
+      } finally {
+        indexDone.resolve()
+      }
+    }
+    await indexDone.promise
+    const other = await hostGit(args, { cwd: root.path })
+    seen.push(other.stdout.toString())
+    return other
+  })
+  await expect(outcome).rejects.toMatchObject({
+    name: "GitSourceEnumerationError", data: { reason: "git_failure", path: "ls-files" },
+  })
+  expect(seen).toEqual(["new.txt\0"])
+}, 60_000)
+
 test("source entries preserve the Git index and real nested ignore/negation rules", async () => {
   await using root = await tmpdir({ git: true })
   await fs.writeFile(path.join(root.path, "tracked.txt"), "tracked\n")

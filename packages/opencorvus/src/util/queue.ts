@@ -59,6 +59,28 @@ export async function settledWork<T, R>(input: {
   return results
 }
 
+/** Stop taking inputs on error, but join the active readers before rejecting. */
+export async function mapBounded<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  if (!items.length) return []
+  const results: R[] = []
+  let failure: PromiseRejectedResult | undefined
+  function* pending() {
+    for (const item of items) {
+      if (failure) return
+      yield item
+    }
+  }
+  await settledWork({
+    items: pending(), concurrency: Math.min(limit, items.length), run,
+    onSettled(result, index) {
+      if (result.status === "rejected") failure ??= result
+      else results[index] = result.value
+    },
+  })
+  if (failure) throw failure.reason
+  return results
+}
+
 type PermitWaiter = {
   resolve: (release: () => void) => void
   reject: (reason: unknown) => void

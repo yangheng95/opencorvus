@@ -1,7 +1,28 @@
 import { describe, expect, test } from "bun:test"
-import { FifoPermitPool, settledWork } from "@/util/queue"
+import { FifoPermitPool, mapBounded, settledWork } from "@/util/queue"
 
 describe("work-conserving physical admission", () => {
+  test("bounded array mapping joins active readers before returning the original failure", async () => {
+    const failed = Promise.withResolvers<void>()
+    const reason = new Error("source file changed")
+    const trace: string[] = []
+    const result = await mapBounded(["first", "second", "third"], 2, async name => {
+      if (name === "second") {
+        failed.resolve()
+        throw reason
+      }
+      await failed.promise
+      await Bun.sleep(5)
+      trace.push(name + " closed")
+      return name
+    }).catch(error => {
+      trace.push("rejected")
+      return error
+    })
+    expect(result).toBe(reason)
+    expect(trace).toEqual(["first closed", "rejected"])
+  })
+
   test("refills the first released worker slot while preserving settled result order", async () => {
     const releaseFirst = Promise.withResolvers<void>()
     const fifthStarted = Promise.withResolvers<void>()
