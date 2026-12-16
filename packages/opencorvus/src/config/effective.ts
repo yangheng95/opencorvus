@@ -2,6 +2,7 @@ import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import type { Session } from "@/session"
 import { SessionContext } from "@/session/context"
+import { lazy } from "@/util/lazy"
 import { MissingModelConfigError } from "./model-resolution-error"
 
 export namespace EffectiveConfig {
@@ -18,12 +19,19 @@ export namespace EffectiveConfig {
     return projectBase(root, local)
   }
 
-  export async function effective(opts?: Scope & { expectedProjectID?: string }): Promise<Config.Info> {
+  /** Bind one selection to one owner. An overlay-only lookup can skip loading its project. */
+  export async function layers(opts?: Scope & { expectedProjectID?: string }) {
     const { root, local } = await source(opts, true)
     if (opts?.expectedProjectID !== undefined && root?.projectID !== opts.expectedProjectID) {
       throw new Error(`Configuration owner does not match expected project ${opts.expectedProjectID}`)
     }
-    return Config.mergeOverlay(await projectBase(root, local), parseOverlay(root?.metadata?.configOverlay) ?? {})
+    const overlay = parseOverlay(root?.metadata?.configOverlay)
+    const base = lazy(() => projectBase(root, local))
+    return { overlay, base, effective: async () => Config.mergeOverlay(await base(), overlay ?? {}) }
+  }
+
+  export async function effective(opts?: Scope & { expectedProjectID?: string }): Promise<Config.Info> {
+    return (await layers(opts)).effective()
   }
 
   async function projectBase(root: Session.Info | undefined, local: boolean): Promise<Config.Info> {
@@ -80,8 +88,7 @@ export namespace EffectiveConfig {
   }
 
   export async function overlay(opts?: Scope): Promise<Config.Overlay | undefined> {
-    const { root } = await source(opts, true)
-    return parseOverlay(root?.metadata?.configOverlay)
+    return (await layers(opts)).overlay
   }
 
   // An ambient root already runs under its owning config context. Explicit targets and

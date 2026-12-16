@@ -1,7 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
-import { resolveProjectedWorkerModel, resolveProjectedWorkerModelRef } from "@/agent/model"
+import { resolveAgentModel, resolveAgentModelRef, resolveProjectedWorkerModel, resolveProjectedWorkerModelRef } from "@/agent/model"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { controlledProviderDefinition, writeControlledProject } from "../fixture/controlled-streaming-provider"
 import { memoryDirectory, resetMemoryDatabase } from "../fixture/memory"
@@ -13,7 +14,7 @@ const initial = { providerID: "catalog-first", modelID: "original" }
 const revised = { providerID: "catalog-next", modelID: "updated" }
 const localAPI = "http://127.0.0.1:1/v1"
 
-test("a projected worker loads its selected model from the configuration it read", async () => {
+test.each(["a projected worker", "a fixed role"] as const)("%s loads its selected model from the configuration it read", async role => {
   await using project = await memoryDirectory()
   await writeControlledProject(project.path, initial, localAPI)
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -33,10 +34,16 @@ test("a projected worker loads its selected model from the configuration it read
       }
       return previous
     })
-    const first = await resolveProjectedWorkerModel(identity, opts)
-    const next = await resolveProjectedWorkerModel(identity, opts)
+    const load = () => role === "a fixed role"
+      ? resolveAgentModel("coding", opts)
+      : resolveProjectedWorkerModel(identity, opts)
+    const first = await load()
+    const next = await load()
     expect([first, next].map(model => ({ providerID: model.providerID, modelID: model.id }))).toEqual([initial, revised])
-    expect(await resolveProjectedWorkerModelRef(identity, opts)).toEqual(revised)
+    const ref = role === "a fixed role"
+      ? await resolveAgentModelRef("coding", opts)
+      : await resolveProjectedWorkerModelRef(identity, opts)
+    expect(ref).toEqual(revised)
   } })
 }, 90_000)
 
@@ -73,5 +80,47 @@ test("a worker without a configured model reports its exact role", async () => {
       name: "MissingModelConfigError",
       data: { agent: "reviewer", message: expect.stringContaining("base/reviewer") },
     })
+  } })
+}, 60_000)
+
+test("fixed model selection reads the descendant chain once and preserves layer priority", async () => {
+  await using project = await memoryDirectory()
+  await writeControlledProject(project.path, initial, localAPI)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const catalog = ["project-role", "session", "session-role"].map(id => controlledProviderDefinition(id, localAPI).models)
+    await Config.updateProjectPatch({
+      provider: { [initial.providerID]: { models: Object.assign({}, ...catalog) } },
+      agent: { coding: { model: "catalog-first/project-role" } },
+    })
+    const parent = await Session.create({ kind: "assistant" })
+    const child = await Session.create({ kind: "assistant", parentID: parent.id })
+    const opts = { sessionID: child.id }
+    {
+      using leaf = spyOn(Session, "get")
+      using ancestors = spyOn(Session, "getInProject")
+      using base = spyOn(Config, "get")
+      const lookup = Provider.getModel
+      let reads = 0
+      using catalog = spyOn(Provider, "getModel").mockImplementation((...args) => {
+        reads = base.mock.calls.length
+        return lookup(...args)
+      })
+      const model = await resolveAgentModel("coding", opts)
+      expect({
+        selected: model.id, leaf: leaf.mock.calls.map(([id]) => id),
+        parents: ancestors.mock.calls.map(([input]) => input.sessionID), reads,
+      }).toEqual({ selected: "project-role", leaf: [child.id], parents: [parent.id], reads: 1 })
+    }
+    expect(await resolveAgentModelRef("chat", opts)).toEqual(initial)
+    await Session.mergeMetadata({ sessionID: parent.id, patch: {
+      configOverlay: { model: "catalog-first/session", agent: { chat: { model: "catalog-first/session-role" } } },
+    } })
+    const models = await Promise.all([
+      resolveAgentModel("coding", opts),
+      resolveAgentModel("chat", opts),
+      resolveAgentModel("chat", { ...opts, explicitModel: initial }),
+    ])
+    expect(models.map(model => model.id)).toEqual(["session", "session-role", "original"])
+    expect(await resolveAgentModelRef("coding", opts)).toEqual({ providerID: initial.providerID, modelID: "session" })
   } })
 }, 60_000)

@@ -57,7 +57,7 @@ export function configuredProjectedWorkerModelRef(
  *   5. project base              — agent.<name>.model, then top-level model
  *   6. MissingModelConfigError   — NO history-derived / DEFAULT_MODEL fallback.
  *
- * The session overlay is sourced through the single `EffectiveConfig.overlay`
+ * The session overlay is sourced through the single `EffectiveConfig.layers`
  * chokepoint (R5.1 item 3) so model and prompt/temperature reuse the exact
  * same overlay. Explicit `taskID` / `sessionID` take precedence over the
  * ambient context (R5.1 item 3); ambient and an explicit task root are NOT a
@@ -69,17 +69,17 @@ export async function resolveAgentModelRef(
   name: string,
   opts?: ModelOptions,
 ): Promise<ModelRef> {
-  if (opts?.explicitModel) {
-    return { providerID: opts.explicitModel.providerID, modelID: opts.explicitModel.modelID }
-  }
-  const overlay = await EffectiveConfig.overlay(opts)
-  const overlayAgentModel = overlay?.agent?.[name]?.model
-  if (overlayAgentModel) return Provider.parseModel(overlayAgentModel)
-  if (overlay?.model) return Provider.parseModel(overlay.model)
-  const cfg = await EffectiveConfig.base(opts)
-  const agent = (cfg.agent as Record<string, { disable?: boolean; model?: string }> | undefined)?.[name]
-  if (!agent?.disable && agent?.model) return Provider.parseModel(agent.model)
-  if (cfg.model) return Provider.parseModel(cfg.model)
+  const explicit = opts?.explicitModel
+  if (explicit) return { providerID: explicit.providerID, modelID: explicit.modelID }
+  return fixedModelRef(name, await EffectiveConfig.layers(opts))
+}
+
+async function fixedModelRef(name: string, layers: Awaited<ReturnType<typeof EffectiveConfig.layers>>): Promise<ModelRef> {
+  const selected = layers.overlay?.agent?.[name]?.model ?? layers.overlay?.model
+  if (selected) return Provider.parseModel(selected)
+  const base = await layers.base()
+  const configured = base.agent?.[name]?.model ?? base.model
+  if (configured) return Provider.parseModel(configured)
   throw new MissingModelConfigError({
     agent: name,
     message:
@@ -93,8 +93,9 @@ export async function resolveAgentModel(
   name: string,
   opts?: ModelOptions,
 ): Promise<Provider.Model> {
-  const ref = await resolveAgentModelRef(name, opts)
-  return Provider.getModel(ref.providerID, ref.modelID, { config: await EffectiveConfig.effective(opts) })
+  const layers = await EffectiveConfig.layers(opts)
+  const ref = opts?.explicitModel ?? await fixedModelRef(name, layers)
+  return Provider.getModel(ref.providerID, ref.modelID, { config: await layers.effective() })
 }
 
 function requireProjectedModel(config: RuntimeOverrideConfig & { model?: string }, identity: ProjectedIdentity): ModelRef {
