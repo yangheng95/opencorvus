@@ -458,6 +458,42 @@ test("canceling a multi-file waiter releases its first key and keeps successors 
   } })
 })
 
+test("a new file shares one write queue through its directory alias before creation", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const writer = await WriteTool.init()
+    const root = path.join(project.path, "files")
+    const alias = path.join(project.path, "alias")
+    await fs.mkdir(root)
+    await fs.symlink(root, alias, process.platform === "win32" ? "junction" : "dir")
+    const direct = path.join(root, "new", "nested", "draft.txt")
+    const indirect = path.join(alias, "new", "nested", "draft.txt")
+    const { pending } = await FileTime.withLocks([indirect], async () => {
+      const key = FileTime.revisionKey(indirect)
+      const { locks } = FileTime.state()
+      const holder = locks.get(key)
+      let finished = false
+      const pending = writer.execute({ filePath: direct, content: "second" }, ctx).finally(() => { finished = true })
+      const limit = AbortSignal.timeout(30_000)
+      while (holder === locks.get(key) && !finished) {
+        limit.throwIfAborted()
+        await Bun.sleep(5)
+      }
+      await fs.mkdir(path.dirname(indirect), { recursive: true })
+      await fs.writeFile(indirect, "first")
+      FileTime.read(ctx.sessionID, indirect, Buffer.from("first"))
+      return { pending }
+    })
+    const result = await pending
+    expect({ diff: result.metadata.filediff, saved: await fs.readFile(indirect, "utf8") }).toMatchObject({
+      diff: { status: "modified", before: "first", after: "second" }, saved: "second",
+    })
+    FileTime.assert(ctx.sessionID, indirect, Buffer.from("second"))
+    expect((await FileCheckpoints.list(ctx.sessionID)).map(row => row.files.map(file => file.existedBefore))).toEqual([[true]])
+  } })
+}, 60_000)
+
 test("parallel writes from one session record their actual ordered file endpoints", async () => {
   await using project = await memoryProject()
   await Instance.provide({

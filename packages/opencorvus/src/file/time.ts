@@ -3,6 +3,7 @@ import { Log } from "../util/log"
 import { LruCache } from "../util/lru-cache"
 import { Flag } from "../flag/flag"
 import { Filesystem } from "../util/filesystem"
+import { resolveCanonicalPathSync } from "../sandbox"
 import { awaitWithAbort } from "../util/abort"
 import { contentRevision, FileWriteConflictError } from "./content-revision"
 
@@ -14,7 +15,8 @@ export namespace FileTime {
   type Observation = Readonly<{ revision: string; messageID?: string }>
 
   export function revisionKey(file: string) {
-    return Filesystem.normalizeForCompare(Filesystem.normalizePath(file))
+    // Anchor future files at the same physical directory as existing ones.
+    return Filesystem.normalizeForCompare(resolveCanonicalPathSync(file))
   }
   // Per-session observed byte revisions plus per-file write locks.
   // All tools that overwrite existing files should run their
@@ -91,7 +93,10 @@ export namespace FileTime {
   }
 
   export async function withLock<T>(filepath: string, fn: (queued: boolean) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    const key = revisionKey(filepath)
+    return withKey(revisionKey(filepath), fn, signal)
+  }
+
+  async function withKey<T>(key: string, fn: (queued: boolean) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const { locks } = state()
     const predecessor = locks.get(key)
     const previous = predecessor ?? Promise.resolve()
@@ -115,14 +120,13 @@ export namespace FileTime {
   export function withLocks<T>(filepaths: readonly string[], fn: (queued: boolean) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const keys = [...new Set(filepaths.map(revisionKey))].sort()
     const acquire = (index: number, queued: boolean): Promise<T> =>
-      index === keys.length ? fn(queued) : withLock(keys[index], (waited) => acquire(index + 1, queued || waited), signal)
+      index === keys.length ? fn(queued) : withKey(keys[index]!, (waited) => acquire(index + 1, queued || waited), signal)
     return acquire(0, false)
   }
 
   function checkRevision(sessionID: string, filepath: string, bytes: Uint8Array, required: boolean) {
     if (Flag.OPENCORVUS_DISABLE_FILETIME_CHECK === true) return
-    filepath = Filesystem.normalizePath(filepath)
-    const key = Filesystem.normalizeForCompare(filepath)
+    const key = revisionKey(filepath)
     const observed = state().read.get(sessionID)?.get(key)
     if (!observed) {
       if (required) throw new Error(`You must read file ${filepath} before overwriting it. Use the Read tool first`)
