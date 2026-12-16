@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [模型服务商设置页（`ProvidersPanel`）视觉层级与美感重构方案](records/2026-12/2026-12-17-providers-panel-aesthetic-refinement.md)
+
 - [原生内建四大高热度社区插件核心能力方案（`vision_inspect` + `archify` + `open-design` + `nuwa`）](records/2026-12/2026-12-16-builtin-flagship-community-capabilities.md)
 
 - [本地 Auth、API Key 与可用模型全生态自动扫描及无感引导方案](records/2026-12/2026-12-16-local-auth-apikey-model-auto-discovery.md)
