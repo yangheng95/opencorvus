@@ -2,6 +2,10 @@ import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Session } from "@/session"
+import { indexedUserParts } from "@/session/attachment-index"
+import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
+import { ConversationHistory } from "@/memory/conversation-history"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { MessageTable, PartTable } from "@/session/session.sql"
@@ -17,7 +21,7 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 afterEach(resetMemoryDatabase)
 
 async function seed(
-  options: { brokenBoundary?: boolean; historicalDescriptor?: boolean; citeEvidence?: boolean } = {},
+  options: { brokenBoundary?: boolean; historicalDescriptor?: boolean; citeEvidence?: boolean; uploadURL?: string } = {},
 ) {
   const session = await Session.create({ kind: "assistant", title: "Forked compaction evidence" })
   async function user(text: string, extra?: Message.User["extra"]) {
@@ -131,6 +135,22 @@ async function seed(
     })
   }
   await Session.updateMessage({ ...earlier, finish: "stop", time: { ...earlier.time, completed: Date.now() } })
+  if (options.uploadURL) {
+    const batch = await user("Use both source positions")
+    for (const filename of ["first.csv", "repeat.csv"]) {
+      await Session.updatePart({
+        type: "file", presentation: "attachment-index", id: Identifier.ascending("part"),
+        messageID: batch.id, sessionID: session.id, filename, mime: "text/csv", url: options.uploadURL,
+      })
+    }
+    const reply = await assistant(batch.id, "Both positions recorded")
+    await Session.updateMessage({ ...reply, finish: "stop", time: { ...reply.time, completed: Date.now() } })
+    for (let i = 1; i <= CompactionRetainedUsers.MAX_MESSAGES + 1; i++) {
+      const request = await user("Correction " + i)
+      const answer = await assistant(request.id, "Recorded " + i)
+      await Session.updateMessage({ ...answer, finish: "stop", time: { ...answer.time, completed: Date.now() } })
+    }
+  }
   const correction = await user("Current correction overrides the earlier value")
   const tail = await assistant(correction.id, "Latest verified evidence")
   await Session.updateMessage({ ...tail, finish: "stop", time: { ...tail.time, completed: Date.now() } })
@@ -268,6 +288,91 @@ test.each(["fork", "side-chat"] as const)(
     })
   },
 )
+
+test("older upload prefixes use only surplus after recent corrections and the current memory notice", () => {
+  function input(i: number, text: string): Message.WithParts {
+    const id = "msg_note_" + i
+    const sessionID = "ses_replay"
+    return {
+      info: { id, sessionID, role: "user", author: "user", agent: "chat", time: { created: i },
+        model: { providerID: "local", modelID: "fork-contract" } },
+      parts: [
+        { id: "prt_text_" + i, sessionID, messageID: id, type: "text", text },
+        { id: "prt_update_" + i, sessionID, messageID: id, type: "text", kind: "context", source: "system",
+          text: "Review the latest record.", metadata: { runtime_context: { version: 1, kind: "project_memory", snapshot: "v" + i } } },
+      ],
+    }
+  }
+  const old = input(1, "Earlier request")
+  const early = input(2, "Review the latest record.")
+  const recent = input(3, "Use the corrected totals.")
+  const files = ["first.png", "very-long-".repeat(20) + ".png", "tiny.png"].map((filename, i): Message.FilePart => ({
+    id: "prt_upload_" + i, sessionID: old.info.sessionID, messageID: old.info.id, type: "file",
+    mime: "image/png", presentation: "attachment-index", url: `/attachment/prj_test/${"a".repeat(64)}.png`, filename,
+  }))
+  old.parts.push(...files)
+  const select = (maxTotalChars: number) => CompactionRetainedUsers.select({
+    chronological: [old, early, recent], cutoffMessageID: recent.info.id,
+    alreadyIncludedIDs: new Set(), maxMessages: 2, maxTotalChars,
+  })
+  const current = [{ info: early.info, parts: [early.parts[0]!] }, recent]
+  const reserved = "Review the latest record.".length * 2 + "Use the corrected totals.".length
+  const [first, , last] = [...indexedUserParts(files)].map(item => item.index!.length)
+  expect(select(reserved + first! - 1)).toEqual(current)
+  expect(select(reserved + first! + last!)).toEqual([{ info: old.info, parts: [files[0]!] }, ...current])
+  expect(select(12_000)).toEqual([{ info: old.info, parts: files }, ...current])
+  const long = input(4, "Keep the original instructions. ".repeat(150))
+  const text = long.parts[0] as Message.TextPart
+  const memory = long.parts[1] as Message.TextPart
+  const calendar: Message.TextPart = {
+    ...memory, id: "prt_calendar", text: "New local date",
+    metadata: { runtime_context: { version: 1, kind: "calendar", snapshot: "2026-12-16" } },
+  }
+  long.parts = [calendar, text, memory]
+  const compact = CompactionRetainedUsers.select({
+    chronological: [long], cutoffMessageID: long.info.id, alreadyIncludedIDs: new Set(), maxMessageChars: 360,
+  })
+  expect(compact).toEqual([{ info: long.info, parts: [
+    calendar,
+    { ...text, text: CompactionRetainedUsers.boundText(text.text, 360 - memory.text.length - calendar.text.length) },
+    memory,
+  ] }])
+})
+
+test("a reopened copy replays early uploads from its own parts after source retirement", async () => {
+  await using project = await memoryProject("retained-upload-copy")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const bytes = Buffer.from("id,amount\nA,72\n")
+      const original = await AttachmentStore.write(projectID, bytes, "text/csv", "first.csv")
+      const { session } = await seed({ uploadURL: original.url })
+      const side = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
+      const copy = await Session.fork({ sessionID: side.id })
+      expect(await EngineService.deleteSession(session.id, { projectID })).toMatchObject({
+        ok: true, status: "tombstoned", sessionHistoryRetained: true,
+      })
+      await Database.awaitEffectIdle(30_000)
+      Database.close()
+      const history = await Session.messages({ sessionID: copy.id })
+      const files = history.flatMap(m => m.parts).filter(p => p.type === "file")
+      expect(files.map(p => p.filename)).toEqual(["first.csv", "repeat.csv"])
+      const replay = await Message.filterCompacted(MessageStore.stream(copy.id))
+      expect(replay.find(message => message.info.id === files[0]!.messageID)?.parts).toEqual(files)
+      const uploads = replay.flatMap(m => [...indexedUserParts(m.parts)].filter(item => item.index))
+      expect(uploads.map(item => item.part)).toEqual(files)
+      for (const [i, { index }] of uploads.entries()) {
+        const file = files[i]!
+        const locator = `attachment:${file.id}/file/0`
+        expect(index).toBe(`[Attached file index ${i + 1}: ${file.filename} — text/csv — read/write: ${locator} — link: ${original.url}]`)
+        const occurrence = ConversationHistory.resolveAttachmentLocator(locator, projectID)
+        expect(occurrence).toEqual({ locator, url: original.url, filename: file.filename })
+        expect((await AttachmentStore.readVerifiedReference({ projectID, url: occurrence.url })).bytes).toEqual(bytes)
+      }
+    },
+  })
+}, 120_000)
 
 test("preserves a deep copied evidence chain across 32 generations", async () => {
   await using project = await memoryProject("copy-depth")

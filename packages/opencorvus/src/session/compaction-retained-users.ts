@@ -1,5 +1,7 @@
 import type { Message } from "./message"
 import { indexedUserParts } from "./attachment-index"
+import { isHostRuntimeContextPart } from "./runtime-context-part"
+import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { sliceUtf16 } from "@/util/utf8"
 
 /**
@@ -10,6 +12,7 @@ import { sliceUtf16 } from "@/util/utf8"
 export namespace CompactionRetainedUsers {
   // First-pass allowance. Only intact upload indexes may use unallocated space afterwards.
   export const MAX_MESSAGE_CHARS = 2_000
+  // Recent inputs keep their text. Earlier uploads can use the remaining character budget.
   export const MAX_MESSAGES = 12
   export const MAX_TOTAL_CHARS = 12_000
   export const OMITTED_MARKER = "\n\n[... middle omitted from compacted user message ...]\n\n"
@@ -35,12 +38,21 @@ export namespace CompactionRetainedUsers {
     chars: number
   }
 
-  function reserveUserMessage(message: Message.WithParts, budgetChars: number): Reservation | undefined {
-    const textParts = message.parts.filter(
-      (part): part is Message.TextPart => part.type === "text" && part.text.trim().length > 0,
-    )
+  function reserveUserMessage(
+    message: Message.WithParts,
+    budgetChars: number,
+    retainedNotices: Set<string>,
+  ): Reservation | undefined {
+    const textParts: Message.TextPart[] = []
+    const runtime: Message.TextPart[] = []
+    for (const part of message.parts) {
+      if (part.type !== "text" || !part.text.trim()) continue
+      if (isHostRuntimeContextPart(part)) runtime.push(part)
+      else textParts.push(part)
+    }
     const totalLen = textParts.reduce((sum, part) => sum + part.text.length, 0)
-    const fileBudget = budgetChars - Math.min(totalLen, MIN_SLICE_BUDGET)
+    const reservedText = Math.min(totalLen, MIN_SLICE_BUDGET)
+    const fileBudget = budgetChars - reservedText
     const retained = new Map<Message.Part, Message.Part>()
     const pending: Reservation["pending"] = []
     let fileChars = 0
@@ -54,16 +66,26 @@ export namespace CompactionRetainedUsers {
       retained.set(part, part)
       fileChars += index.length
     }
+    // Runtime snapshots must stay on their own Parts, even when the user's text is sliced.
+    let chars = fileChars
+    for (const part of runtime) {
+      const notice = part.metadata?.[RUNTIME_CONTEXT_METADATA_KEY]?.kind === "project_memory"
+      if (notice && retainedNotices.has(part.text)) continue
+      if (chars + part.text.length + reservedText > budgetChars) continue
+      retained.set(part, part)
+      chars += part.text.length
+      if (notice) retainedNotices.add(part.text)
+    }
     if (!retained.size && !textParts.length) return undefined
-    if (totalLen + fileChars <= budgetChars) {
+    if (totalLen + chars <= budgetChars) {
       for (const part of textParts) retained.set(part, part)
-      return { message, retained, pending, chars: totalLen + fileChars }
+      return { message, retained, pending, chars: totalLen + chars }
     }
     // Keep the first text part's identity and the original positions of the file parts.
-    const bounded = boundText(textParts.map((part) => part.text).join("\n\n"), budgetChars - fileChars)
+    const bounded = boundText(textParts.map((part) => part.text).join("\n\n"), budgetChars - chars)
     const first = textParts[0]!
     retained.set(first, { ...first, text: bounded })
-    return { message, retained, pending, chars: bounded.length + fileChars }
+    return { message, retained, pending, chars: bounded.length + chars }
   }
 
   export function select(input: {
@@ -87,16 +109,18 @@ export namespace CompactionRetainedUsers {
       : -1
 
     const selectedNewestFirst: Reservation[] = []
+    const retainedNotices = new Set<string>()
     let remainingTotal = maxTotalChars
 
-    for (let index = endIndex; index > anchorIndex; index--) {
+    let index = endIndex
+    for (; index > anchorIndex; index--) {
       if (selectedNewestFirst.length >= maxMessages) break
       if (remainingTotal < MIN_SLICE_BUDGET) break
       const candidate = input.chronological[index]!
       if (candidate.info.role !== "user") continue
       if (input.alreadyIncludedIDs.has(candidate.info.id)) continue
       const messageBudget = Math.min(maxMessageChars, remainingTotal)
-      const reservation = reserveUserMessage(candidate, messageBudget)
+      const reservation = reserveUserMessage(candidate, messageBudget, retainedNotices)
       if (!reservation) continue
       selectedNewestFirst.push(reservation)
       remainingTotal -= reservation.chars
@@ -111,9 +135,24 @@ export namespace CompactionRetainedUsers {
         remainingTotal -= chars
       }
     }
-    return selectedNewestFirst.reverse().map(({ message, retained }) => ({
+    const result = selectedNewestFirst.map(({ message, retained }) => ({
       info: message.info,
       parts: message.parts.flatMap((part) => retained.get(part) ?? []),
     }))
+    // Older summaries can cite a different session's uploads after a fork.
+    // Replay only complete prefixes from the actual local user parts.
+    for (; index > anchorIndex && remainingTotal > 0; index--) {
+      const message = input.chronological[index]!
+      if (message.info.role !== "user" || input.alreadyIncludedIDs.has(message.info.id)) continue
+      const parts: Message.Part[] = []
+      for (const { part, index: upload } of indexedUserParts(message.parts)) {
+        if (upload === undefined) continue
+        if (upload.length > remainingTotal) break
+        parts.push(part)
+        remainingTotal -= upload.length
+      }
+      if (parts.length) result.push({ info: message.info, parts })
+    }
+    return result.reverse()
   }
 }
