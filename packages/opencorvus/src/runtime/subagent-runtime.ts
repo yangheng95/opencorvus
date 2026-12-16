@@ -94,9 +94,15 @@ export interface SubagentTurnOutcome {
   readonly streamErrors: readonly SubagentStreamError[]
 }
 
+interface TurnReceipt {
+  time: Message.Assistant["time"]
+  finalMessageID?: string
+}
+
 export interface SubagentRunHandle {
   readonly session: Session.Info
   readonly inputMessageID: string
+  readonly finalMessageID?: string
   readonly time: Readonly<Message.Assistant["time"]>
   readonly signal: AbortSignal
   readonly completion: Promise<SubagentTurnOutcome>
@@ -370,7 +376,7 @@ export namespace SubagentRuntime {
   async function executeTurnOnSession(
     session: Session.Info,
     messageID: string,
-    time: Message.Assistant["time"],
+    receipt: TurnReceipt,
     input: SubagentTurnExecutionInput & { signal: AbortSignal },
     cancelOrigin: () => ExecutionCancellationOrigin,
   ): Promise<SubagentTurnOutcome> {
@@ -384,7 +390,6 @@ export namespace SubagentRuntime {
     const { signal } = input
     let promptGenerationOwner: AbortSignal | undefined
     let executionInputID: string | undefined
-    let finalMessageID: string | undefined
     try {
       input.onSessionStarted?.(session)
       signal.throwIfAborted()
@@ -401,7 +406,7 @@ export namespace SubagentRuntime {
         }, {
           signal,
           onInputPersisted(created) {
-            time.created = created
+            receipt.time.created = created
             executionInputID = messageID
           },
         })
@@ -415,8 +420,9 @@ export namespace SubagentRuntime {
       }
       // A correction can own the last model step while the handoff still answers the original brief.
       executionInputID = result.info.parentID
-      finalMessageID = result.info.id
-      time.completed = result.info.time.completed
+      const finalMessageID = result.info.id
+      receipt.finalMessageID = finalMessageID
+      receipt.time.completed = result.info.time.completed
       promptGenerationOwner = verifyPromptGenerationOwner({
         sessionID: session.id,
         finalMessageID: result.info.id,
@@ -463,33 +469,19 @@ export namespace SubagentRuntime {
     } catch (error) {
       // Before admission there is no execution to settle on this session.
       if (!executionInputID) throw error
-      if (
-        signal.aborted ||
-        isExecutionCancellationError(error) ||
+      const aborted = signal.aborted || isExecutionCancellationError(error) ||
         (error != null && Message.AbortedError.isInstance(error))
-      ) {
-        await SessionStatus.set(
-          session.id,
-          {
-            type: "terminal",
-            reason: "aborted",
-            error: signal.aborted ? defaultAbortError(signal).message : (error as Error).message,
-            ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
-          },
-          { promptGenerationOwner, inputMessageID: executionInputID },
-        )
-      } else {
-        await SessionStatus.set(
-          session.id,
-          {
-            type: "terminal",
-            reason: "error",
-            error: error instanceof Error ? error.message : String(error),
-            ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
-          },
-          { promptGenerationOwner, inputMessageID: executionInputID },
-        )
-      }
+      const cause = signal.aborted ? defaultAbortError(signal) : error
+      await SessionStatus.set(
+        session.id,
+        {
+          type: "terminal",
+          reason: aborted ? "aborted" : "error",
+          error: cause instanceof Error ? cause.message : String(cause),
+          ...(receipt.finalMessageID ? { final_message_id: receipt.finalMessageID } : {}),
+        },
+        { promptGenerationOwner, inputMessageID: executionInputID },
+      )
       throw error
     } finally {
       errorUnsub()
@@ -509,12 +501,13 @@ export namespace SubagentRuntime {
     })
     const inputMessageID = Identifier.ascending("message")
     // Report launch until the prompt returns its durable input timestamp.
-    const time = { created: Date.now() }
-    const completion = executeTurnOnSession(session, inputMessageID, time, { ...input, signal }, cancelOrigin)
+    const receipt: TurnReceipt = { time: { created: Date.now() } }
+    const completion = executeTurnOnSession(session, inputMessageID, receipt, { ...input, signal }, cancelOrigin)
     return {
       session,
       inputMessageID,
-      time,
+      time: receipt.time,
+      get finalMessageID() { return receipt.finalMessageID },
       signal,
       completion,
       cancel: async (override) => {
@@ -746,8 +739,7 @@ export namespace SubagentRuntime {
           (error != null && Message.AbortedError.isInstance(error)) ||
           (error instanceof DOMException && error.name === "AbortError")
         entry.endedAt = entry.handle.time.completed ?? Date.now()
-        const execution = SessionStatus.getExecution(sessionID, entry.handle.inputMessageID)
-        if (execution.type === "terminal") entry.finalMessageID = execution.final_message_id
+        entry.finalMessageID = entry.handle.finalMessageID
         entry.error = error instanceof Error ? error.message : String(error)
         settleManagedRun(entry, isAbort ? "aborted" : "error")
       },

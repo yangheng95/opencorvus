@@ -20,7 +20,7 @@ afterEach(async () => {
 })
 
 describe("SubagentRuntime unified seam", () => {
-  test("a tool-step correction keeps the original delegation identity through handoff", async () => {
+  test.each(["stop", "content_filter"] as const)("a tool-step correction preserves delegated handoff identity on %s", async finish => {
     await using project = await memoryDirectory()
     const directory = project.path
     const model = { providerID: "local-correction", modelID: "session-prompt-owner-model" }
@@ -29,6 +29,7 @@ describe("SubagentRuntime unified seam", () => {
     const controls = {
       autoRelease: false,
       promptToolCalls: [{ id: "read_changes", name: "read", arguments: { filePath } }],
+      finishReasons: ["stop", finish] as const,
     }
     const provider = startControlledStreamingProvider(controls)
     try {
@@ -43,10 +44,10 @@ describe("SubagentRuntime unified seam", () => {
           fallbackCancellation: { actor: "runtime", source: "delegate_agent.parent_signal", surface: "agent", reason: "cancelled" },
         })
         const sessionID = child.session.id
-        const notification = Promise.withResolvers<() => boolean>()
+        const notification = Promise.withResolvers<{ isConsumed: () => boolean; finalMessageID?: string }>()
         SubagentRuntime.registerManagedRun({
           parentSessionID, handle: child, agent: "coding", model,
-          onSettled: (_run, isConsumed) => notification.resolve(isConsumed),
+          onSettled: (run, isConsumed) => notification.resolve({ isConsumed, finalMessageID: run.finalMessageID }),
         })
         const deadline = AbortSignal.timeout(60_000)
         while (!provider.promptRequests()[0]) {
@@ -61,7 +62,10 @@ describe("SubagentRuntime unified seam", () => {
         })
         controls.autoRelease = true
         for (const request of provider.requests) request.release()
-        const outcome = await SubagentRuntime.awaitResult(child)
+        const outcome = await SubagentRuntime.awaitResult(child).then(
+          result => ({ status: "completed" as const, handoff: result.handoff, inputMessageID: result.inputMessageID }),
+          error => ({ status: "error" as const, error: error.message }),
+        )
         const history = await Session.messages({ sessionID })
         expect(history.map(row => row.info.role)).toEqual(["user", "assistant", "user", "assistant"])
         expect(history[1]!.parts.find(part => part.type === "tool")).toMatchObject({
@@ -69,24 +73,32 @@ describe("SubagentRuntime unified seam", () => {
         })
         const correctionID = history[2]!.info.id
         expect(history[2]!.info).toMatchObject({ extra: { sessionInboxItemID: steer.detail?.itemID } })
-        expect(outcome.finalMessage.info).toMatchObject({
+        const final = history.at(-1)!.info
+        expect(final).toMatchObject({
           parentID: correctionID, acceptedInputMessageIDs: [child.inputMessageID, correctionID],
         })
-        expect(outcome.inputMessageID).toBe(child.inputMessageID)
-        expect(outcome.handoff).toBe("provider reply 2")
-        const isConsumed = await notification.promise
+        if (finish === "stop") {
+          expect(outcome).toEqual({ status: "completed", handoff: "provider reply 2", inputMessageID: child.inputMessageID })
+        } else {
+          expect(outcome.status).toBe("error")
+          if (outcome.status === "error") expect(outcome.error).toContain("content-filter")
+        }
+        const { isConsumed, finalMessageID } = await notification.promise
+        expect(finalMessageID).toBe(final.id)
+        const status = outcome.status
+        const result = status === "completed" ? { status, handoff: outcome.handoff } : { status, error: outcome.error }
         const collected = await SessionHarnessDriver.open(parentSessionID).submit({
           type: "subagent", action: "wait", sessionID, waitMs: 0,
         })
         expect(collected.detail).toMatchObject({
-          allSettled: true, snapshots: [{ sessionID, finalMessageID: outcome.finalMessageID, handoff: outcome.handoff }],
+          allSettled: true, snapshots: [{ sessionID, finalMessageID: final.id, ...result }],
         })
         expect(isConsumed()).toBe(true)
         expect(SessionStatus.get(sessionID)).toMatchObject({
-          type: "terminal", reason: "completed", final_message_id: outcome.finalMessageID,
+          type: "terminal", reason: status, final_message_id: final.id,
         })
         return {
-          sessionID, parentSessionID, finalMessageID: outcome.finalMessageID,
+          sessionID, parentSessionID, finalMessageID: final.id, ...result,
           siblingID: sibling.id, original: history[0]!.info.time.created, correction: history[2]!.info.time.created,
           handle: child.time.created, listed: SubagentRuntime.getManagedRun(parentSessionID, sessionID)?.startedAt,
         }
@@ -97,7 +109,7 @@ describe("SubagentRuntime unified seam", () => {
           parentSessionID: expected.parentSessionID, sessionIDs: [expected.sessionID], waitMs: 0,
         })
         const { siblingID, original, correction, handle, listed, ...identity } = expected
-        expect(restored.snapshots).toMatchObject([{ ...identity, status: "completed", handoff: "provider reply 2" }])
+        expect(restored.snapshots).toMatchObject([identity])
         expect(correction).toBeGreaterThan(original)
         expect([handle, listed, restored.snapshots[0]?.startedAt]).toEqual([original, original, original])
         const order = () => SubagentRuntime.listManagedRuns(identity.parentSessionID).map(run => run.sessionID)
