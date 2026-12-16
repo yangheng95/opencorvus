@@ -593,6 +593,8 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 ## Session 交互消息队列（SessionInbox）
 
+后台子代理和命令完成后的唤醒沿用发起消息的助手、模型和显式变体。来源按父会话及消息编号读取，已移除的来源不再产生新的通知。领取和撤销仍按原始后台执行身份处理。
+
 直接发送消息、收件箱入队、恢复及更新在运行时暂时拒绝新执行时，服务返回 HTTP（Hypertext Transfer Protocol，超文本传输协议）503。响应名为 `RuntimeExecutionAdmissionClosedError`，`data.kind` 标明暂停的执行类别，`data.message` 为固定原因，响应头保留请求追踪编号。直接发送原有的 `AuthReadError` 仍为单独的 503 原因。
 
 运行时停止接收新会话执行期间，需要唤醒的新请求、插话、立即发送及非空恢复在收件箱事务内返回 `RuntimeExecutionAdmissionClosedError`。精确重放仍返回已有回执，被动停泊和仅保存的输入按原契约接收。立即发送在同一事务核对当前持有者和执行轮次、选择车道并请求唤醒。停泊时合并车道并把目标放到队首，运行中将目标转为下一步插话。失败时原顺序和修订保留，提交后按对应修订交接执行。

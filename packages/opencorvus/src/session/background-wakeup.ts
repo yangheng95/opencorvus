@@ -3,13 +3,13 @@ import { Instance, reenterActiveInstance } from "@/project/instance"
 import type { ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import type { BackgroundProcessExit } from "@/shell/background-registry"
 import type { PersistentShellBackgroundSettledEvent } from "@/shell/persistent-shell"
-import { Database, and, eq } from "@/storage/db"
+import { NotFoundError } from "@/storage/db"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { sliceUtf16 } from "@/util/utf8"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
-import { MessageTable } from "./session.sql"
+import { MessageStore } from "./message-store"
 import type { SubagentWorktreeSummary } from "./subagent-worktree"
 
 const log = Log.create({ service: "session.background-wakeup" })
@@ -27,42 +27,18 @@ function isSessionWakeEligible(session: Pick<Session.Info, "id" | "kind" | "time
   return false
 }
 
-function resolveOriginTurnAuthority(
-  sessionID: string,
-  originMessageID: string,
-): { agent: string; model?: { providerID: string; modelID: string } } | undefined {
-  if (!originMessageID) return undefined
-  const row = Database.use((db) =>
-    db
-      .select({ data: MessageTable.data })
-      .from(MessageTable)
-      .where(and(eq(MessageTable.id, originMessageID), eq(MessageTable.session_id, sessionID)))
-      .get(),
-  )
-  if (!row) return undefined
-  const data = row.data as Record<string, unknown>
-  const agent = typeof data.agent === "string" && data.agent ? data.agent : "coding"
-  if (data.role === "assistant") {
-    const providerID = typeof data.providerID === "string" ? data.providerID : undefined
-    const modelID = typeof data.modelID === "string" ? data.modelID : undefined
-    return {
-      agent,
-      ...(providerID && modelID ? { model: { providerID, modelID } } : {}),
-    }
+function resolveOriginTurnAuthority(sessionID: string, messageID: string) {
+  if (!messageID) return
+  try {
+    const origin = MessageStore.info({ sessionID, messageID })
+    const model = origin.role === "user"
+      ? origin.model
+      : { providerID: origin.providerID, modelID: origin.modelID }
+    return { agent: origin.agent, model, ...(origin.variant ? { variant: origin.variant } : {}) }
+  } catch (error) {
+    if (NotFoundError.isInstance(error)) return
+    throw error
   }
-  if (data.role === "user") {
-    const model =
-      data.model && typeof data.model === "object" && !Array.isArray(data.model)
-        ? (data.model as Record<string, unknown>)
-        : undefined
-    const providerID = typeof model?.providerID === "string" ? model.providerID : undefined
-    const modelID = typeof model?.modelID === "string" ? model.modelID : undefined
-    return {
-      agent,
-      ...(providerID && modelID ? { model: { providerID, modelID } } : {}),
-    }
-  }
-  return undefined
 }
 
 function boundedPreview(raw: string | undefined, maxChars = 1200): string | undefined {
@@ -153,8 +129,7 @@ export namespace BackgroundWakeup {
           lane: "next_turn",
           sourceKind: "subagent",
           author: "subagent",
-          agent: turnAuthority.agent,
-          ...(turnAuthority.model ? { model: turnAuthority.model } : {}),
+          ...turnAuthority,
           parts: [{ type: "text", text: lines.join("\n") }],
           metadata: {
             backgroundWakeup: {
@@ -223,8 +198,7 @@ export namespace BackgroundWakeup {
           lane: "next_turn",
           sourceKind: "tool_context",
           author: "process",
-          agent: turnAuthority.agent,
-          ...(turnAuthority.model ? { model: turnAuthority.model } : {}),
+          ...turnAuthority,
           parts: [{ type: "text", text: lines.join("\n") }],
           metadata: {
             backgroundWakeup: shell

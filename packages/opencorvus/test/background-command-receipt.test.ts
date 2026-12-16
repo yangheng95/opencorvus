@@ -27,7 +27,7 @@ import { LIVE_PROCESS_POLL_SOFT_THRESHOLD, ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { persistEstablishedTask } from "./fixture/engine-task"
-import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { configurePermissionProject, controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryDirectory, memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
@@ -391,7 +391,7 @@ async function withProcessInbox(directory: string, run: (sessionID: string, call
       const ctx = await context()
       const sessionID = ctx.sessionID
       const origin = await SessionPrompt.prompt({
-        sessionID, agent: "coding", author: "user", model: processModel, noReply: true,
+        sessionID, agent: "coding", author: "user", model: processModel, variant: "review", noReply: true,
         parts: [{ type: "text", text: "Collect the two reports." }],
       })
       const call = () => ({ ...ctx, messageID: origin.info.id, callID: Identifier.ascending("call") })
@@ -474,6 +474,46 @@ test.each([false, true])("background readiness outlasts the tool idle window and
   })
 }, 120_000)
 
+test("a background exit resumes the originating model variant on the wire", async () => {
+  await using project = await memoryDirectory()
+  await withProcessProvider(project.path, async (provider, calls) => {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const config = controlledProviderDefinition(processModel.modelID, provider.apiURL)
+      Object.assign(config.models![processModel.modelID]!, {
+        reasoning: true, variants: { review: { reasoningEffort: "high" } },
+      })
+      await Config.updateProjectPatch({
+        permission_mode: "full_access", snapshot: false, provider: { [processModel.providerID]: config },
+      })
+      const { sessionID } = await context()
+      const port = SessionHarnessDriver.open(sessionID)
+      calls.push({ id: "report", name: "bash", arguments: {
+        command: waitForReleaseCommand(Shell.preferred()) + "; echo ReportReady",
+        description: "Read the report when available", background: true, timeout: 90_000,
+      } })
+      try {
+        await port.submit({ type: "user_turn", text: "Check the report.", model: processModel, variant: "review" })
+        await fs.writeFile(path.join(project.path, "release.flag"), "release")
+        const deadline = AbortSignal.timeout(60_000)
+        while (!provider.promptRequests()[2]) {
+          deadline.throwIfAborted()
+          await Bun.sleep(25)
+        }
+        await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true, signal: deadline }))
+        const history = await Session.messages({ sessionID })
+        const wake = history.find(row => row.info.role === "user" && row.info.author === "process")!
+        expect(wake.parts.find(part => part.type === "text")?.text).toContain("ReportReady")
+        const efforts = provider.promptRequests().map(({ body }) => (body as { reasoning_effort?: string }).reasoning_effort)
+        expect(efforts).toEqual(["high", "high", "high"])
+        expect(wake.info).toMatchObject({ model: processModel, variant: "review" })
+        expect(history.at(-1)?.info).toMatchObject({ parentID: wake.info.id, variant: "review", finish: "stop" })
+      } finally {
+        await BackgroundProcessRegistry.disposeSession(sessionID)
+      }
+    } })
+  })
+}, 150_000)
+
 test.each([false, true])("the process inbox receives the actual background handoff across the readiness boundary (tty=%s)", async tty => {
   await using project = await memoryDirectory()
   await withProcessInbox(project.path, async (sessionID, call) => {
@@ -499,6 +539,8 @@ test.each([false, true])("the process inbox receives the actual background hando
       .map(result => "process-settled:" + result.metadata.process_id)
     while (!expected.every(requestID => pending().some(item => item.requestID === requestID)) && !limit.aborted) await Bun.sleep(25)
     expect(pending().map(item => item.requestID).sort()).toEqual(expected.sort())
+    expect(pending().find(item => item.requestID === "process-settled:" + id))
+      .toMatchObject({ model: processModel, variant: "review" })
     expect(pending().find(item => item.requestID === "process-settled:" + id)!.textPreview).toContain("DeferredReport")
     const result = await (await ProcessTool.init()).execute({ action: "output", process_id: id }, call())
     expect(result.metadata.snapshot).toMatchObject({ id, status: "exited", exitCode: 0 })
@@ -587,6 +629,7 @@ test.each(["input", "reset", "unicode"])("unclaimed shell commands keep their ow
     }
     const [first] = await commandReport("FirstReport", false, 1)
     expect(first?.sourceKind).toBe("tool_context")
+    expect(first).toMatchObject({ model: processModel, variant: "review" })
     if (mode === "input") {
       const reply = await proc.execute({ action: "input", process_id, input: "echo Interactive", wait_ms: 10_000 }, call())
       expect(reply.output).toContain("Interactive")

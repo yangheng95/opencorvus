@@ -83,6 +83,7 @@ async function seedPersistedOriginMessages(sessionID: string) {
     time: { created: Date.now() },
     agent: "coding",
     mode: "coding",
+    variant: "review",
     providerID: "test-provider",
     modelID: "test-model",
     path: { cwd: Instance.directory, root: Instance.worktree },
@@ -160,6 +161,9 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           const afterSubagent = await waitForInboxNextTurn(1)
           expect(afterSubagent.nextTurn.length).toBe(1)
           expect(afterSubagent.nextTurn[0]?.sourceKind).toBe("subagent")
+          expect(afterSubagent.nextTurn[0]).toMatchObject({
+            agent: "coding", model: { providerID: "test-provider", modelID: "test-model" }, variant: "review",
+          })
           expect(afterSubagent.nextTurn[0]?.author).toBe("subagent")
           expect(afterSubagent.nextTurn[0]?.editable).toBe(false)
           expect(afterSubagent.nextTurn[0]?.textPreview).toContain("..." + summary)
@@ -204,6 +208,9 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
           const afterProc = await waitForInboxNextTurn(1)
           expect(afterProc.nextTurn.map(item => item.requestID)).toEqual(["process-settled:" + bgID])
           expect(afterProc.nextTurn[0]?.sourceKind).toBe("tool_context")
+          expect(afterProc.nextTurn[0]).toMatchObject({
+            agent: "coding", model: { providerID: "test-provider", modelID: "test-model" }, variant: "review",
+          })
           expect(afterProc.nextTurn[0]?.author).toBe("process")
           expect(afterProc.nextTurn[0]?.editable).toBe(false)
           expect(afterProc.nextTurn[0]?.textPreview).toContain("..." + report)
