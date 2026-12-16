@@ -1153,7 +1153,7 @@ export const SessionRoutes = lazy(() =>
         const board = {
           kind: "session" as const,
           sessionID,
-          status: session.time.archived ? "archived" : resolveSessionActivityStatus(sessionID),
+          status: session.time.archived !== undefined ? "archived" : resolveSessionActivityStatus(sessionID),
           composerReferences: conversationLaunchReferences(rootMessages),
           title: session.title ?? null,
           directory: session.directory ?? null,

@@ -68,6 +68,48 @@ async function reply(sessionID: string, parentID: string, text: string, complete
 }
 
 describe("source-scoped side conversations", () => {
+  test("an archive at time zero agrees across conversation state and both side chat routes", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id } = await Session.create({ kind: "assistant", title: "Review" })
+      const base = "/session/" + id
+      const headers = { "x-opencorvus-directory": project.path, "content-type": "application/json" }
+      const archive = (archived: number | null) => Server.App().request(base, {
+        method: "PATCH", headers, body: JSON.stringify({ time: { archived } }),
+      })
+      const side = () => Server.App().request(base + "/side-chat", { method: "POST", headers })
+      expect(await (await archive(0)).json()).toMatchObject({ id, time: { archived: 0 } })
+      const conversation = await Server.App().request(base + "/conversation", { headers })
+      const responses = [await side(), await Server.App().request(base + "/fork", {
+        method: "POST", headers, body: JSON.stringify({ purpose: "side-chat" }),
+      })]
+      expect({
+        status: (await conversation.json()).board.status,
+        copies: await Promise.all(responses.map(async response => {
+          const body = await response.json()
+          return [response.status, body.name, body.data?.reason]
+        })),
+      }).toEqual({
+        status: "archived",
+        copies: [[400, "SideChatSourceError", "archived"], [400, "SideChatSourceError", "archived"]],
+      })
+      expect((await archive(null)).status).toBe(200)
+      expect(await (await side()).json()).toMatchObject({ metadata: { sideChat: { sourceSessionID: id } } })
+    } })
+  }, 120_000)
+
+  test("an archive committed during copy preparation owns side chat admission", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Review" })
+      await reply(sessionID, await input(sessionID, "Review the file."), "Complete.")
+      const pending = Session.fork({ sessionID, purpose: "side-chat" })
+      const archived = await Session.setArchived({ sessionID, time: Date.now() })
+      expect(archived.time.archived).toBeGreaterThan(0)
+      await expect(pending).rejects.toMatchObject({ name: "SideChatSourceError", data: { sessionID, reason: "archived" } })
+    } })
+  }, 90_000)
+
   test("cold status reads retain each Project's exact terminal map with an unavailable model", async () => {
     await using first = await memoryProject("side-status-first")
     await using second = await memoryProject("side-status-second")

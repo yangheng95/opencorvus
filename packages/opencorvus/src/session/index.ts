@@ -518,7 +518,6 @@ export namespace Session {
         throw new Error("Session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both")
       }
       const original = await getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
-      if (!original) throw new Error("session not found")
       const purpose = input.purpose ?? "fork"
       const side = purpose === "side-chat"
       const subagent = purpose === "subagent"
@@ -527,27 +526,27 @@ export namespace Session {
         throw new Error("Cannot open a side chat in an isolated worktree")
       }
       const { taskIDForSession } = await import("@/engine/task-session-lineage")
-      const assertCopyOwnership = () => {
-        if (side) return
-        assertPublicSessionOperationAuthority(original, "session.fork")
-        const taskID = taskIDForSession(original.id)
+      const assertCopyOwnership = (source: Info) => {
+        if (side) {
+          const archived = source.time.archived !== undefined
+          if (!archived && !sideChatIdentity(source.metadata)) return
+          throw new SideChatSourceError({
+            sessionID: source.id,
+            reason: archived ? "archived" : "nested",
+            message: `Cannot open a side chat from ${archived ? "an archived" : "a nested"} source.`,
+          })
+        }
+        assertPublicSessionOperationAuthority(source, "session.fork")
+        const taskID = taskIDForSession(source.id)
         if (taskID) {
           throw new TaskBoundSessionForkError({
-            sessionID: original.id,
+            sessionID: source.id,
             taskID,
             message: "Task execution identity belongs to its dispatch. Use an independent side chat to copy this history.",
           })
         }
       }
-      assertCopyOwnership()
-      if (side && (sideChatIdentity(original.metadata) || original.time.archived)) {
-        const reason = original.time.archived ? "archived" : "nested"
-        throw new SideChatSourceError({
-          sessionID: original.id,
-          reason,
-          message: `Cannot open a side chat from a ${reason} source.`,
-        })
-      }
+      assertCopyOwnership(original)
 
       const snapshot = Database.transaction((db) => {
         const orchestratorChildRow =
@@ -854,8 +853,8 @@ export namespace Session {
           createdWorktree || !Project.samePath(targetDirectory, original.directory) ? "worktree" : requestedIsolation
 
         const forkedSession = Database.immediateTransaction((db) => {
-          assertCopyOwnership()
           assertSessionDeletionAdmissionInTransaction(db, original.id)
+          assertCopyOwnership(readLiveInTransaction(db, { sessionID: original.id, projectID: original.projectID }))
           if (snapshot.transcriptSession.id !== original.id) {
             assertSessionDeletionAdmissionInTransaction(db, snapshot.transcriptSession.id)
           }
