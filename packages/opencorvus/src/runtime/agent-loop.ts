@@ -6,7 +6,7 @@ import type { Provider } from "@/provider/provider"
 import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
-import { isSettledReplyToUserMessage } from "@/session/completed-reply"
+import { isSettledReplyToUserMessage, unfinishedToolStep } from "@/session/completed-reply"
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import {
   compactionAnchorIndex,
@@ -155,13 +155,6 @@ export function failedAcceptedInputBatch(
     const accepted = Message.acceptedInputMessageIDs(message.info)
     if (accepted.some((messageID) => attachedTargets.has(messageID))) return accepted
   }
-}
-
-function unfinishedToolStep(message: Message.WithParts | undefined) {
-  if (message?.info.role !== "assistant") return
-  const { info } = message
-  if (info.finish !== "tool-calls" || info.copySources || info.summary || info.error) return
-  if (!isSettledReplyToUserMessage(message, info.parentID)) return info
 }
 
 /** Hold queued arrivals behind the open step while corrections join its batch. */

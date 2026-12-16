@@ -101,6 +101,13 @@ export function isSettledReplyToUserMessage(
   )
 }
 
+export function unfinishedToolStep(message: Message.WithParts | undefined) {
+  if (message?.info.role !== "assistant") return
+  const { info } = message
+  if (info.finish !== "tool-calls" || info.copySources || info.summary || info.error) return
+  if (!isSettledReplyToUserMessage(message, info.parentID)) return info
+}
+
 export function isCompletedReplyToUserMessage(
   message: Message.WithParts,
   userMessageID: string,
@@ -158,6 +165,56 @@ export function continuationInputs(user: Message.User): string[] | undefined {
   return [...Message.acceptedInputMessageIDs(previous), user.id]
 }
 
+/** Stop may arrive on either side of the handoff to the last admitted correction. */
+function stoppedInputs(
+  db: Database.TxOrDb,
+  active: Message.Info,
+  position: { id: string; timeCreated: number } | undefined,
+) {
+  const inputs = active.role === "assistant"
+    ? [...Message.acceptedInputMessageIDs(active)]
+    : continuationInputs(active) ?? [active.id]
+  if (active.copySources) return inputs
+  const { sessionID } = active
+  if (active.role === "user") {
+    if (active.deliveryLane !== "next_step") return inputs
+    position = db.select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+      .from(MessageTable)
+      .where(and(
+        eq(MessageTable.session_id, sessionID),
+        sql`(${MessageTable.time_created}, ${MessageTable.id}) < (${active.time.created}, ${active.id})`,
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        sql`coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1`,
+      ))
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .limit(1).get()
+  } else if (active.time.completed === undefined || (active.finish && active.finish !== "tool-calls")) return inputs
+  if (!position) return inputs
+  const rows = db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
+    .where(and(
+      eq(MessageTable.session_id, sessionID),
+      sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${position.timeCreated}, ${position.id})`,
+      sql`coalesce(json_extract(${MessageTable.data}, '$.summary'), 0) <> 1`,
+      sql`coalesce(json_extract(${MessageTable.data}, '$.pendingDelivery'), 0) <> 1`,
+    )).orderBy(MessageTable.time_created, MessageTable.id).all()
+  const corrections: string[] = []
+  for (const { id, data } of rows) {
+    if (data.role !== "user" || data.copySources) break
+    const user = Message.User.parse({ ...data, sessionID, id })
+    if (active.role === "assistant" && !active.finish) {
+      const source = continuationSource(user)
+      if (source?.assistantID === active.id && Message.acceptsInputMessage(active, source.inputID)) inputs.push(id)
+      continue
+    }
+    if (user.deliveryLane !== "next_step") break
+    corrections.push(id)
+  }
+  if (active.role === "assistant") return inputs.concat(corrections)
+  if (!corrections.includes(active.id)) return inputs
+  const step = unfinishedToolStep(MessageStore.getInTransaction(db, { sessionID, messageID: position.id }))
+  return step ? [...Message.acceptedInputMessageIDs(step), ...corrections] : corrections
+}
+
 const OPERATOR_INPUT_STOP = "operator_input_stop"
 
 /** A stop is an instruction on the executing input, even when there is no
@@ -181,28 +238,8 @@ export function recordOperatorInputStop(
     latestReplyPosition(db, sessionID, messageID, completedReplyPredicateSql({
       data: sql`${MessageTable.data}`, messageID: sql`${MessageTable.id}`, userMessageID: sql`${replyInput.id}`,
     }))) return
-  // A control and its preceding step commit together. The owner can still
-  // name the previous input, or name the control before the next assistant exists.
   const active = step ?? MessageStore.info({ sessionID, messageID })
-  const inputs = active.role === "assistant"
-    ? [...Message.acceptedInputMessageIDs(active)]
-    : continuationInputs(active) ?? [messageID]
-  if (step?.role === "assistant" && step.time.completed !== undefined && !step.finish && position) {
-    const controls = db.select({ id: MessageTable.id, data: MessageTable.data }).from(MessageTable)
-      .where(and(
-        eq(MessageTable.session_id, sessionID),
-        sql`(${MessageTable.time_created}, ${MessageTable.id}) > (${position.timeCreated}, ${step.id})`,
-        sql`json_extract(${MessageTable.data}, '$.role') = 'user'`,
-        sql`coalesce(json_extract(${MessageTable.data}, '$.pendingDelivery'), 0) <> 1`,
-      )).all()
-    for (const row of controls) {
-      const source = continuationSource(Message.User.parse({ ...row.data, sessionID, id: row.id }))
-      if (source?.assistantID === step.id && Message.acceptsInputMessage(step, source.inputID)) {
-        inputs.push(row.id)
-      }
-    }
-  }
-  for (const refID of inputs) {
+  for (const refID of stoppedInputs(db, active, position)) {
     const row = db.select({ data: MessageTable.data, timeCreated: MessageTable.time_created })
       .from(MessageTable)
       .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, refID)))
