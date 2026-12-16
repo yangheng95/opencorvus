@@ -8,7 +8,7 @@ import { completedReplyToUserMessage } from "../src/session/completed-reply"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
-import { collectLoopState, partitionPendingDelivery } from "../src/runtime/agent-loop"
+import { collectLoopState, currentUnacceptedInputBatch, partitionPendingDelivery } from "../src/runtime/agent-loop"
 import { Session } from "../src/session"
 import { SessionCompaction } from "../src/session/compaction"
 import { CompactionCoverage } from "../src/session/compaction-coverage"
@@ -217,12 +217,13 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
       const { id: sessionID } = await Session.create({ kind: "assistant", title: "Open receipts" })
       const history = await CompactionPolicyCase.history({ target, project: directory })
       const anchor = await history.user(sessionID, "Reconcile the latest receipts.")
+      const prior = await history.assistant(sessionID, anchor.id, "The prior receipts are reconciled.")
       const earlier = await history.user(sessionID, "Read receipt.txt.")
       await Session.updateMessage({ ...earlier, pendingDelivery: true })
       const later = await history.user(sessionID, "Confirm the review date.")
       const answer = settled ? await history.assistant(sessionID, later.id, "Date confirmed.") : undefined
       const summary = await checkpoint(history, sessionID, later.id, anchor.id)
-      return { sessionID, earlier: earlier.id, later: later.id, answer: answer?.id, summary: summary.id }
+      return { sessionID, earlier: earlier.id, later: later.id, answer: answer?.id, summary: summary.id, anchor: anchor.id, prior: prior.id }
     } })
     await Instance.disposeAll()
     Database.close()
@@ -240,10 +241,74 @@ test.each(["settled", "unanswered"] as const)("a reopened checkpoint delivers it
         expect(turns[0]?.parts.find(part => part.type === "tool")).toMatchObject({
           tool: "read", state: { status: "completed", output: expect.stringContaining("Receipt 204 approved.") },
         })
+        expect((await completedReplyToUserMessage(sessionID, batch.anchor, false))?.info.id).toBe(batch.prior)
         expect((await completedReplyToUserMessage(sessionID, later, false))?.info.id).toBe(answer ?? reply.info.id)
         expect((await completedReplyToUserMessage(sessionID, earlier, false))?.info.id).toBe(reply.info.id)
         expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
         expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true, true])
+      } finally {
+        await SessionPromptState.release(sessionID, directory)
+      }
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
+
+test.each(["plain", "first batch", "before reply", "after tool", "later input"] as const)("a reopened multi-input turn keeps every receipt across a checkpoint (%s)", async mode => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await writeControlledProject(directory, target, provider.apiURL)
+    const batch = await Instance.provide({ directory, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Stock review" })
+      const history = await CompactionPolicyCase.history({ target, project: directory })
+      const anchor = await history.user(sessionID, "Verify the inventory.")
+      const done = mode === "first batch" ? undefined : await history.assistant(sessionID, anchor.id, "Inventory verified.")
+      const entries = ["Check the new invoice.", "Use the April statement."].map(text => ({
+        input: {
+          sessionID, author: "user", agent: "chat", noReply: true,
+          parts: [{ type: "text" as const, text }],
+        },
+      }))
+      const inputs = await SessionPrompt.persistNoReplySequence(entries)
+      const ids = inputs.map(row => row.info.id)
+      if (!done) ids.unshift(anchor.id)
+      const source = ids.at(-1)!
+      if (mode === "after tool" && done) {
+        const id = Identifier.ascending("message")
+        const now = Date.now()
+        await Session.persistMessage({
+          info: {
+            role: "assistant", id, sessionID, author: "chat", agent: "chat", ...target,
+            path: done.path, tokens: done.tokens, cost: 0,
+            parentID: source, acceptedInputMessageIDs: ids, finish: "tool-calls",
+            time: { created: now, completed: now + 1 },
+          },
+          parts: [{
+            type: "tool", id: Identifier.ascending("part"), sessionID, messageID: id,
+            callID: "read_april", tool: "read",
+            state: { status: "completed", input: { filePath: "april.txt" }, title: "April", output: "Paid.",
+              metadata: {}, time: { start: now, end: now + 1 } },
+          }],
+        })
+      }
+      if (mode !== "plain") await checkpoint(history, sessionID, source, anchor.id)
+      if (mode === "later input") ids.push((await history.user(sessionID, "Include March too.")).id)
+      return { sessionID, ids, source: ids.at(-1)!, anchor: anchor.id, done: done?.id }
+    } })
+    await Instance.disposeAll()
+    Database.close()
+    const { sessionID, ids, source } = batch
+    await Instance.provide({ directory, fn: async () => {
+      try {
+        const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: source })
+        const info = Message.Assistant.parse(reply.info)
+        expect([info.parentID, info.finish, info.acceptedInputMessageIDs]).toEqual([source, "stop", ids])
+        if (batch.done) expect((await completedReplyToUserMessage(sessionID, batch.anchor, false))?.info.id).toBe(batch.done)
+        for (const id of ids) expect((await completedReplyToUserMessage(sessionID, id, false))?.info.id).toBe(reply.info.id)
+        expect(provider.promptRequests().map(r => (r.body as { stream: boolean }).stream)).toEqual([true])
       } finally {
         await SessionPromptState.release(sessionID, directory)
       }
@@ -265,10 +330,11 @@ test("a user queued during compaction retains its separate pending delivery", as
       const queued = await history.user(session.id, "The next distinct request is waiting.")
       await Session.updateMessage({ ...queued, pendingDelivery: true })
       const summary = await checkpoint(history, session.id, current.id, initial.id, queued.id)
-      const projected = await Message.filterCompacted(MessageStore.stream(session.id))
+      const { messages: projected, inputHistory } = await Message.compactedHistory(MessageStore.stream(session.id))
       expect(projected.map((m) => m.info.id)).toEqual([initial.id, current.id, summary.id, queued.id])
       const partition = partitionPendingDelivery(projected, new Set([current.id]))
       expect(partition.visible.map((m) => m.info.id)).toEqual([initial.id, current.id, summary.id])
+      expect(currentUnacceptedInputBatch(inputHistory, current, partition.deliver)).toEqual([initial.id, current.id])
       expect((await MessageStore.get({ sessionID: session.id, messageID: queued.id })).info).toMatchObject({
         role: "user",
         pendingDelivery: true,

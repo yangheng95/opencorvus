@@ -163,23 +163,15 @@ export function currentUnacceptedInputBatch(
   deliver: readonly Message.WithParts[],
   alreadySettled?: (input: Message.User) => boolean,
 ): readonly string[] {
-  let newestAssistantIndex = -1
-  for (let index = msgs.length - 1; index >= 0; index--) {
-    if (msgs[index]?.info.role === "assistant") {
-      newestAssistantIndex = index
-      break
-    }
-  }
+  const newestAssistantIndex = msgs.findLastIndex(message => message.info.role === "assistant")
   const previous = msgs[newestAssistantIndex]
   const currentIDs = new Set(deliver.map(message => message.info.id))
-  // The checkpoint itself did not accept its source. Keep the selected target in the batch.
-  if (previous?.info.role === "assistant" && previous.info.summary) currentIDs.add(lastUser.id)
   const ids = msgs
     .filter(
       (message, index): message is Message.WithParts & { info: Message.User } =>
         message.info.role === "user" &&
         message.info.copySources === undefined &&
-        (index > newestAssistantIndex || currentIDs.has(message.info.id)) &&
+        (Message.isPendingInput(message) ? currentIDs.has(message.info.id) : index > newestAssistantIndex) &&
         (message.info.id === lastUser.id || !alreadySettled?.(message.info)),
     )
     .map((message) => message.info.id)

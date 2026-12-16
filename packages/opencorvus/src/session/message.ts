@@ -1618,7 +1618,12 @@ export namespace Message {
 
   /** Project newest-first durable input into chronological model history. */
   export async function filterCompacted(stream: AsyncIterable<Message.WithParts> | Iterable<Message.WithParts>) {
-    const result = [] as Message.WithParts[]
+    return (await compactedHistory(stream)).messages
+  }
+
+  export async function compactedHistory(stream: AsyncIterable<WithParts> | Iterable<WithParts>) {
+    const result: WithParts[] = []
+    let inputHistory = result
     const sources = new Map<string, Message.WithParts>()
     const completed = new Map<string, { part: Message.CompactionPart; summaryID: string }>()
     let projectedCheckpointID: string | undefined
@@ -1751,6 +1756,14 @@ export namespace Message {
       }
       result.splice(result.findIndex((message) => message.info.id === marker.info.id) + 1, 0, ...suffixes)
       const chronological = [...sources.values()].reverse()
+      if (chronological.findLast(row => row.info.role === "assistant")?.info.id === marker.info.id) {
+        // Only an ordinary assistant can close an input batch. Recover its receipt
+        // and the outstanding inputs from the same read, before projecting the summary.
+        const boundary = chronological.findLastIndex(row => row.info.role === "assistant" && !row.info.summary)
+        inputHistory = chronological.filter((row, index) =>
+          index === boundary || (row.info.role === "user" && (index > boundary || isPendingInput(row))),
+        )
+      }
       const positions = new Map(chronological.map((message, index) => [message.info.id, index]))
       const existing = new Set(result.map((message) => message.info.id))
       // An input is still needed verbatim when the checkpoint predates its
@@ -1896,7 +1909,7 @@ export namespace Message {
         }
       }
     }
-    return result
+    return { messages: result, inputHistory }
   }
 
   const AssistantErrorSchema = Assistant.shape.error.unwrap()

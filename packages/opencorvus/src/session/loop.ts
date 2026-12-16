@@ -1663,10 +1663,9 @@ export namespace SessionLoop {
                 touch(sessionID, directory)
                 log.info("loop", { step: currentStep, sessionID })
                 if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
-                const durableMessages = await Message.filterCompacted(MessageStore.stream(sessionID))
+                const { messages: durableMessages, inputHistory } = await Message.compactedHistory(MessageStore.stream(sessionID))
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
-                const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets, acceptedInputMessageIDs)
-                const msgs = visible
+                const { visible: msgs, deliver } = partitionPendingDelivery(durableMessages, attachedTargets, acceptedInputMessageIDs)
                 const promptOwner = state(directory)[sessionID]
                 if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
                 const ownerGeneration = promptOwner.durableOwner.generation
@@ -1942,12 +1941,12 @@ export namespace SessionLoop {
                 activeValidatedRuntimeContract = validatedRuntimeContract
 
                 if (!acceptedInputMessageIDs && !deliver.length) {
-                  acceptedInputMessageIDs = failedAcceptedInputBatch(msgs, attachedTargets, lastUser.id)
+                  acceptedInputMessageIDs = failedAcceptedInputBatch(inputHistory, attachedTargets, lastUser.id)
                 }
                 acceptedInputMessageIDs ??= continuationInputs(lastUser)
                 // Retain older completed inputs in history, outside this reply's acceptance set.
                 acceptedInputMessageIDs ??= currentUnacceptedInputBatch(
-                  msgs, lastUser, deliver, (user) =>
+                  inputHistory, lastUser, deliver, (user) =>
                     completedControllerFrontier(user) !== undefined || isPriorConversationWake(session, user) ||
                     !!operatorInputStop(sessionID, user.id),
                 )
