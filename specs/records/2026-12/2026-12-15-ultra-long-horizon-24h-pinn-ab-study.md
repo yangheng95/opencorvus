@@ -880,4 +880,15 @@
 | **科研工程进展与纯数值审计** | 前 `5` 组完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03`（`PID 3420`）继续推进至 `18,219 / 41,000` 步（`11,000` Adam + `7,219` L-BFGS = `44.4%`），`total_loss` 进一步压低至 `1.776e-6`** | 前 `11` 组完训审验；**第 12 组 `convection-hybrid-s456-lr1e-04`（常驻 `PID 30132`）30 分钟推进 `5,217` 步强 Wolfe L-BFGS 至 `16,750 / 41,000` 步（`40.9%`），`total_loss` 从 `6.000e-3` 骤降至 `2.431e-3`（已超越同种子纯 Adam 41,000 步 `2.722e-3`）** |
 | **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 `25 s` 完成双臂抓拍；`snap-t1680m-arm-a.png` 完整呈现 `Work · Mission · Full access · openai/gpt-6.2-sol · Running · Online` | `snap-t1680m-arm-b.png` 直观印证第 4 次压缩后状态栏：`Code · Chat · Full access · openai/gpt-6.2-sol · 444 turns 1,212 steps · Loaded 31M tok · Cache hit 99% · ~46.6K · Online` |
 
+#### T+1710m（28.5 小时 · 双臂合计词元正式突破 4 亿大关 `403.85M`、Arm A 发布第 61 个快照且第 6 组逼近半程、Arm B 第 12 组推进过半达 `59.0%`）巡检（2026-12-16 21:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储稳态** | `127.0.0.1:15124`（`PID 24152`）RSS 自然回落 `-102.98 MB` 至 **`2,045.82 MB`**（宿主机空闲物理内存升至 `26.51 / 63.87 GiB`）；SQLite `436.25 MB`（**WAL 连续满 27.0 小时字节恒定 `33.59 MB`**！）；GPU **`67%`** / 显存 `4,463 MiB`（余 `27,728 MiB`） / `43°C` / **`128.77 W`**；已发布第 **`61` 个不可变快照**，**`Arm A /conversation` 水合耗时仅 `2,552.9 ms`（`3.16 MB`）** | 同左（**双臂合计词元正式突破 4 亿大关达 `403.85M`、合计成功工具调用达 `3,386` 次**；Bug #7 热更新上线满 8.0 小时 **双臂持续零新增会话消息错误**） |
+| **持续目标与逐条回执审计** | `active`（`turnsAccepted = 3`，`last_message_age_sec = 51.2 s`；发布第 `61` 个不可变快照，零新增失败工具调用） | `active`（`turnsAccepted` 增至 **`436`**；专项审计新增 2 条 `read` 越界回执 `prt_g0VdyIrx900PB9dqjPMh`/`prt_g0VdyIw4S00DYM889y6y`：系模型探测 `attempts.jsonl` `offset=16751` 行数边界的正向错误契约，并在确认 `16,750` 步检查点后自动以新 `PID 36684` 从 `restart.pt` 无损接续推进，全机扫描确认零孤儿 Python 进程） |
+| **会话与轮次数** | `11` 个会话 / **总消息数突破 `1,302` 条** / `1,166` 助手轮 / **`1,473` 次成功工具调用**（`failed = 10` 零新增） | `7` 个会话 / `1,790` 条消息 / **助手轮突破 `1,333` 轮** / **单臂成功工具调用突破 `1,913` 次**（`failed = 18`） |
+| **28.5 小时词元与 KV Cache** | `232.98M`（`232,980,540`）总词元，跨越 `7` 次压缩保持 **`95.90%` 累计 KV Cache 命中率** | `170.87M`（`170,865,715`）总词元，跨越 `4` 次压缩保持 **`99.02%` 累计 KV Cache 命中率**（`168.83M` 缓存读取 / `1.67M` 未缓存输入） |
+| **科研工程进展与纯数值审计** | 前 `5` 组完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03`（`PID 54552`）推进至 `20,214 / 41,000` 步（`11,000` Adam + `9,214` L-BFGS = `49.3%`，逼近半程），`total_loss` 进一步压低至 `1.770e-6`** | 前 `11` 组完训审验；**第 12 组 `convection-hybrid-s456-lr1e-04`（`PID 36684`）30 分钟推进 `7,447` 步强 Wolfe L-BFGS 跨过半程至 `24,197 / 41,000` 步（`59.0%`），`total_loss` 进一步压低至 `1.742e-3`** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 `23 s` 完成双臂抓拍；`snap-t1710m-arm-a.png` 完整呈现 `Work · Mission · Full access · openai/gpt-6.2-sol · Running · Online` | `snap-t1710m-arm-b.png` 完整呈现 `Code · Chat · Full access · openai/gpt-6.2-sol · 451 turns 1,239 steps · Loaded 29.1M tok · Cache hit 99% · ~63.7K · Online` |
+
 
