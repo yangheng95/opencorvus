@@ -131,13 +131,20 @@ describe("Session inbox HTTP and SSE routes", () => {
       parked = Promise.withResolvers<string>()
       await Database.awaitEffectIdle(30_000)
       const owner = SessionPromptOwner.current(sessionID)!
+      const messageID = (await Session.messages({ sessionID }))[0]!.info.id
+      const replays = Array.from({ length: 2 }, () => SessionWake.resumePersistedWakeWithReceipt({
+        sessionID, messageID, directory,
+      }))
+      expect(await Promise.all(replays.map(replay => replay.completion))).toEqual([{ ok: true }, { ok: true }])
+      expect((await Promise.all(replays.map(replay => replay.activation))).map(fact => "owner" in fact && fact.owner))
+        .toEqual([SessionPrompt.promptOwner(sessionID), SessionPrompt.promptOwner(sessionID)])
       const otherID = await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })
       const result = await Instance.converge({ maximumRetained: 1 })
       expect(result.disposed).toEqual([directory])
       expect(await Instance.provideProjectIdentity({ directory: other.path, fn: () => Instance.project.id })).toBe(otherID)
-      expect(RuntimeExecutionSettlement.snapshot()).toContainEqual({
-        kind: "session_wake_loop", label: expect.stringContaining("session-wake-loop:" + sessionID),
-      })
+      const label = `session-wake-loop:${sessionID}:${messageID}`
+      expect(RuntimeExecutionSettlement.snapshot().filter(entry => entry.label === label))
+        .toEqual([{ kind: "session_wake_loop", label }])
       await provideInitializedProjectExecution({ directory, fn: async () => {
         const response = await app.request(`/session/${sessionID}/inbox`, {
           method: "POST", headers: { "Content-Type": "application/json" },

@@ -130,9 +130,10 @@ export namespace SessionPromptState {
   const rootSessionProcessShutdownHandoffs = new Map<string, Set<symbol>>()
   const promptStartReservations = new Map<string, symbol>()
   const promptSettlementReservations = new Map<string, { token: symbol; owner?: AbortSignal }>()
+  type OwnerCapture = (owner: AbortSignal, startedOwner: boolean) => void
   const promptOwnerCapture = new AsyncLocalStorage<{
     sessionID: string
-    capture(owner: AbortSignal): void
+    capture: OwnerCapture
     preflight?: (db: Database.TxOrDb) => void
     lifecycle?: (owner: AbortSignal) => Disposable
   }>()
@@ -143,7 +144,7 @@ export namespace SessionPromptState {
 
   export function withPromptOwnerCapture<Result>(
     sessionID: string,
-    capture: (owner: AbortSignal) => void,
+    capture: OwnerCapture,
     run: () => Result,
     preflight?: (db: Database.TxOrDb) => void,
     lifecycle?: (owner: AbortSignal) => Disposable,
@@ -151,9 +152,9 @@ export namespace SessionPromptState {
     return promptOwnerCapture.run({ sessionID, capture, preflight, lifecycle }, run)
   }
 
-  function publishPromptOwnerCapture(sessionID: string, owner: AbortSignal): void {
+  function publishPromptOwnerCapture(sessionID: string, owner: AbortSignal, startedOwner: boolean): void {
     const target = promptOwnerCapture.getStore()
-    if (target?.sessionID === sessionID) target.capture(owner)
+    if (target?.sessionID === sessionID) target.capture(owner, startedOwner)
   }
 
   function directoryKey(directory?: string) {
@@ -310,7 +311,7 @@ export namespace SessionPromptState {
           : new AggregateError(cleanupErrors, `Session ${sessionID} failed prompt admission cleanup`),
       )
     }
-    publishPromptOwnerCapture(sessionID, controller.signal)
+    publishPromptOwnerCapture(sessionID, controller.signal, true)
     return { type: "owner", abort: controller.signal }
   }
 
@@ -445,7 +446,7 @@ export namespace SessionPromptState {
       return Promise.reject(new Error(`Session ${sessionID} prompt owner missing during attach`))
     }
     if (match.terminating) return Promise.reject(new BusyError(sessionID))
-    publishPromptOwnerCapture(sessionID, match.abort.signal)
+    publishPromptOwnerCapture(sessionID, match.abort.signal, false)
     if (match.abort.signal.aborted || match.timeCancelled !== undefined) {
       if (!match.cancellation) {
         return Promise.reject(new Error(`Session ${sessionID} has an aborted prompt owner without typed cancellation`))
@@ -819,7 +820,7 @@ export namespace SessionPromptState {
 
   export function capturePromptOwner(sessionID: string, directory?: string): AbortSignal | undefined {
     const owner = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]?.abort.signal
-    if (owner) publishPromptOwnerCapture(sessionID, owner)
+    if (owner) publishPromptOwnerCapture(sessionID, owner, false)
     return owner
   }
 

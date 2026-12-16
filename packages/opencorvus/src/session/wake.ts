@@ -381,11 +381,13 @@ export namespace SessionWake {
           input.signal.throwIfAborted()
         }
         let localOwner: AbortSignal | undefined
+        let startedOwner = false
         const reply = await SessionPrompt.withPromptOwnerCapture(
           input.sessionID,
-          (owner) => {
+          (owner, started) => {
             if (localOwner) return
             localOwner = owner
+            startedOwner = started
             input.activated({ owner })
           },
           () =>
@@ -414,10 +416,10 @@ export namespace SessionWake {
             ...(cancellation ? { cancellation } : {}),
           })
         }
-        return localOwner
+        return startedOwner ? localOwner : undefined
       },
     })
-    // Standby keeps its cancellation bridge, but must release the Project lease.
+    // Only the original driver waits through standby, outside the Project lease.
     if (owner) await SessionPrompt.waitForOwnedFinish(input.sessionID, input.directory, owner)
   }
 
