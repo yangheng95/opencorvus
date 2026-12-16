@@ -963,14 +963,14 @@ export namespace SessionLoop {
           const ensureTurnAdmitted = async () => {
             if (turnAdmitted) return
             stepInput.abort.throwIfAborted()
-            await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
+            await Session.beginAssistantReplyWithCommit(assistantMessage, (db, acceptedInputs) => {
               calendar.commit?.(db)
               pendingMemoryBaselineCommit?.(db)
               pendingSkillBaselineCommit?.(db)
               settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
                 sessionID: assistantMessage.sessionID,
                 assistantMessageID: assistantMessage.id,
-                acceptedInputMessageIDs: assistantMessage.acceptedInputMessageIDs ?? [],
+                acceptedInputs,
                 now: Date.now(),
               })
             }, pendingRuntimeContextParts)

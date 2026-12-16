@@ -54,37 +54,7 @@ export function currentAutomationDefinitionsInTransaction(db: Database.TxOrDb) {
     .all()
 }
 
-/** The exact current one-shot delay frontier for one Session. This query is
- * safe inside assistant admission: its work is bounded by that Session's live
- * delay definitions rather than every Automation revision in the database. */
-export function currentSessionDelayDefinitionsInTransaction(db: Database.TxOrDb, sessionID: string) {
-  return db
-    .select()
-    .from(AutomationTable)
-    .where(
-      and(
-        eq(AutomationTable.session_id, sessionID),
-        eq(AutomationTable.kind, "delay"),
-        eq(AutomationTable.status, "active"),
-        sql`NOT EXISTS (
-          SELECT 1 FROM automation AS candidate
-          WHERE candidate.definition_id=${AutomationTable.definition_id}
-            AND (
-              candidate.revision>${AutomationTable.revision}
-              OR (candidate.revision=${AutomationTable.revision} AND candidate.id>${AutomationTable.id})
-            )
-        )`,
-        sql`NOT EXISTS (
-          SELECT 1 FROM automation_definition_tombstone AS tombstone
-          WHERE tombstone.definition_id=${AutomationTable.definition_id}
-            AND tombstone.revision>=${AutomationTable.revision}
-        )`,
-      ),
-    )
-    .orderBy(AutomationTable.definition_id, desc(AutomationTable.revision), desc(AutomationTable.id))
-    .all()
-}
-
+/** Assistant admission and pending wake views use the same session-scoped delay frontier. */
 export function currentSessionDelayDefinitionsForSessionsInTransaction(
   db: Database.TxOrDb,
   sessionIDs: readonly string[],

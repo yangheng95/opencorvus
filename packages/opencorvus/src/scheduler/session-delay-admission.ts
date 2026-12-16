@@ -8,31 +8,10 @@ import {
   AutomationDelaySettlementTable,
   AutomationRunReceiptTable,
   AutomationRunTable,
-  AutomationTable,
 } from "./automation.sql"
 import { SessionWakeReason } from "@/session/wake-reason"
-import { currentSessionDelayDefinitionsInTransaction } from "./automation-projection"
+import { currentSessionDelayDefinitionsForSessionsInTransaction } from "./automation-projection"
 import { clearAutomationFireFrontierInTransaction } from "./automation-fire-frontier"
-
-function acceptedInputsInTransaction(db: Database.TxOrDb, sessionID: string, messageIDs: readonly string[]) {
-  if (messageIDs.length === 0) return []
-  const rows = db
-    .select({ id: MessageTable.id, data: MessageTable.data, sessionID: MessageTable.session_id })
-    .from(MessageTable)
-    .where(inArray(MessageTable.id, [...messageIDs]))
-    .all()
-  const byID = new Map(rows.map((row) => [row.id, row]))
-  return messageIDs.map((messageID) => {
-    const row = byID.get(messageID)
-    if (!row || row.sessionID !== sessionID) {
-      throw new Error(`Session delay acceptance references missing input Message ${messageID}`)
-    }
-    const info = Message.Info.parse({ ...row.data, id: messageID, sessionID: row.sessionID })
-    if (info.role !== "user") throw new Error(`Session delay acceptance input ${messageID} is not a user Message`)
-    const wake = SessionWakeReason.safeParse(info.extra?.wake_reason)
-    return { info, wake: wake.success ? wake.data : undefined }
-  })
-}
 
 /** Resolve ordinary Session input versus one-shot delay ownership in the same
  * transaction that accepts those input Messages for an assistant Turn. */
@@ -41,20 +20,22 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
   input: {
     sessionID: string
     assistantMessageID: string
-    acceptedInputMessageIDs: readonly string[]
+    acceptedInputs: readonly Message.User[]
     now: number
   },
-): string[] {
-  const accepted = acceptedInputsInTransaction(db, input.sessionID, input.acceptedInputMessageIDs)
-  const ordinary = accepted.filter((entry) => !entry.wake?.source.startsWith("scheduler."))
-  const consumed: string[] = []
-  const delays = currentSessionDelayDefinitionsInTransaction(db, input.sessionID)
+) {
+  const delays = currentSessionDelayDefinitionsForSessionsInTransaction(db, [input.sessionID])
+  if (!delays.length) return
+  const acceptedInputMessageIDs = input.acceptedInputs.map(user => user.id)
+  const accepted = input.acceptedInputs.map(user => {
+    const wake = SessionWakeReason.safeParse(user.extra?.wake_reason)
+    return wake.success ? wake.data : undefined
+  })
+  const hasOrdinaryInput = accepted.some(wake => !wake?.source.startsWith("scheduler."))
   const definitionIDs = delays.map((delay) => delay.definition_id)
   const revisionIDs = delays.map((delay) => delay.id)
   const leases = currentControlLeasesInTransaction(db, "automation", definitionIDs)
-  const runs = revisionIDs.length
-    ? db.select().from(AutomationRunTable).where(inArray(AutomationRunTable.automation_revision_id, revisionIDs)).all()
-    : []
+  const runs = db.select().from(AutomationRunTable).where(inArray(AutomationRunTable.automation_revision_id, revisionIDs)).all()
   const runIDs = runs.map((run) => run.id)
   const receipts = runIDs.length
     ? db.select().from(AutomationRunReceiptTable).where(inArray(AutomationRunReceiptTable.run_id, runIDs)).all()
@@ -63,21 +44,19 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
     receipts.filter((receipt) => receipt.outcome !== "retry_wait").map((receipt) => receipt.run_id),
   )
   const runsByRevision = Map.groupBy(runs, (run) => run.automation_revision_id)
-  const pendingWakeRows = definitionIDs.length
-    ? db
-        .select({ id: MessageTable.id, data: MessageTable.data, sessionID: MessageTable.session_id })
-        .from(MessageTable)
-        .where(
-          and(
-            eq(MessageTable.session_id, input.sessionID),
-            sql`json_extract(${MessageTable.data}, '$.role')='user'`,
-            sql`json_extract(${MessageTable.data}, '$.pendingDelivery')=1`,
-            sql`json_extract(${MessageTable.data}, '$.extra.wake_reason.source')='scheduler.automation'`,
-            inArray(sql<string>`json_extract(${MessageTable.data}, '$.extra.wake_reason.jobID')`, definitionIDs),
-          ),
-        )
-        .all()
-    : []
+  const pendingWakeRows = db
+    .select({ id: MessageTable.id, data: MessageTable.data, sessionID: MessageTable.session_id })
+    .from(MessageTable)
+    .where(
+      and(
+        eq(MessageTable.session_id, input.sessionID),
+        sql`json_extract(${MessageTable.data}, '$.role')='user'`,
+        sql`json_extract(${MessageTable.data}, '$.pendingDelivery')=1`,
+        sql`json_extract(${MessageTable.data}, '$.extra.wake_reason.source')='scheduler.automation'`,
+        inArray(sql<string>`json_extract(${MessageTable.data}, '$.extra.wake_reason.jobID')`, definitionIDs),
+      ),
+    )
+    .all()
   const pendingWakes = pendingWakeRows.flatMap((row) => {
     const info = Message.Info.parse({ ...row.data, id: row.id, sessionID: row.sessionID })
     if (info.role !== "user") return []
@@ -87,19 +66,12 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
   for (const delay of delays) {
     const lease = leases.get(delay.definition_id)
     const delayRuns = runsByRevision.get(delay.id) ?? []
-    const acceptedDue = accepted.find((entry) => {
-      const wake = entry.wake
-      return (
-        wake?.source === "scheduler.automation" &&
-        wake.jobID === delay.definition_id &&
-        delayRuns.some((run) => run.fire_id === wake.fireID)
-      )
-    })
-    if (acceptedDue) {
-      const wake = acceptedDue.wake
-      if (!wake || wake.source !== "scheduler.automation") {
-        throw new Error(`Session delay ${delay.definition_id} accepted wake lost its exact provenance`)
-      }
+    const wake = accepted.find(candidate =>
+      candidate?.source === "scheduler.automation" &&
+      candidate.jobID === delay.definition_id &&
+      delayRuns.some(run => run.fire_id === candidate.fireID),
+    )
+    if (wake?.source === "scheduler.automation") {
       const admitted = db
         .select()
         .from(AutomationDelaySettlementTable)
@@ -109,7 +81,7 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
         if (
           admitted.disposition !== "due_accepted" ||
           admitted.fire_id !== wake.fireID ||
-          JSON.stringify(admitted.accepted_input_message_ids) !== JSON.stringify(input.acceptedInputMessageIDs)
+          JSON.stringify(admitted.accepted_input_message_ids) !== JSON.stringify(acceptedInputMessageIDs)
         ) {
           throw new Error(`Session delay ${delay.definition_id} already has a conflicting assistant admission`)
         }
@@ -127,7 +99,7 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
           definition_id: delay.definition_id,
           disposition: "due_accepted",
           assistant_message_id: input.assistantMessageID,
-          accepted_input_message_ids: [...input.acceptedInputMessageIDs],
+          accepted_input_message_ids: acceptedInputMessageIDs,
           fire_id: wake.fireID,
           time_created: input.now,
         })
@@ -143,13 +115,13 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
         settlement.disposition !== "due_accepted" ||
         settlement.assistant_message_id !== input.assistantMessageID ||
         settlement.fire_id !== wake.fireID ||
-        JSON.stringify(settlement.accepted_input_message_ids) !== JSON.stringify(input.acceptedInputMessageIDs)
+        JSON.stringify(settlement.accepted_input_message_ids) !== JSON.stringify(acceptedInputMessageIDs)
       ) {
         throw new Error(`Session delay ${delay.definition_id} already has a conflicting assistant admission`)
       }
       continue
     }
-    if (ordinary.length === 0) continue
+    if (!hasOrdinaryInput) continue
     if (lease && lease.expires_at > input.now) {
       throw new Error(
         `Session delay ${delay.definition_id} owns a live due occurrence; assistant ${input.assistantMessageID} must retry`,
@@ -197,12 +169,10 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
         definition_id: delay.definition_id,
         disposition: "input_accepted",
         assistant_message_id: input.assistantMessageID,
-        accepted_input_message_ids: [...input.acceptedInputMessageIDs],
+        accepted_input_message_ids: acceptedInputMessageIDs,
         fire_id: fireIDs[0] ?? null,
         time_created: input.now,
       })
       .run()
-    consumed.push(delay.definition_id)
   }
-  return consumed
 }

@@ -2025,7 +2025,7 @@ export namespace Session {
       preserveCreated?: boolean
       inputContext?: readonly Message.TextPart[]
     },
-    commitAcceptance?: (db: Database.TxOrDb) => void,
+    commitAcceptance?: (db: Database.TxOrDb, inputs: readonly Message.User[]) => void,
   ): Message.VisibleInfo {
     let persisted: Message.VisibleInfo | undefined
     Database.immediateTransaction((db) => {
@@ -2178,9 +2178,9 @@ export namespace Session {
         })
       }
       if (persistedMessage.role === "assistant" && (!existing || commitAcceptance)) {
-        checkReplyInputs(db, persistedMessage, Boolean(commitAcceptance))
+        const inputs = checkReplyInputs(db, persistedMessage, Boolean(commitAcceptance))
+        commitAcceptance?.(db, inputs)
       }
-      commitAcceptance?.(db)
       if (persistedMessage.role === "assistant" && persistedMessage.time.completed !== undefined) {
         PermissionAuthority.retireMessageContinuations({ sessionID, messageID: id })
       }
@@ -2260,7 +2260,7 @@ export namespace Session {
    */
   export async function beginAssistantReplyWithCommit(
     raw: z.input<typeof Message.Assistant>,
-    commit: (db: Database.TxOrDb) => void,
+    commit: (db: Database.TxOrDb, inputs: readonly Message.User[]) => void,
     inputContext?: readonly Message.TextPart[],
   ) {
     const msg = Message.Assistant.parse(raw)
@@ -2272,12 +2272,17 @@ export namespace Session {
   }
 
   function checkReplyInputs(db: Database.TxOrDb, msg: Message.Assistant, consume: boolean) {
-    for (const messageID of Message.acceptedInputMessageIDs(msg)) {
-      const row = db
-        .select({ data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, messageID))
-        .get()
+    const ids = Message.acceptedInputMessageIDs(msg)
+    const rows = db
+      .select({ id: MessageTable.id, data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
+      .from(MessageTable)
+      .where(sql`${MessageTable.id} IN (SELECT value FROM json_each(${JSON.stringify(ids)}))`)
+      .all()
+    const byID = new Map(rows.map(row => [row.id, row]))
+    const inputs: Message.User[] = []
+    // Admission order governs both delivery events and the first invalid input.
+    for (const messageID of ids) {
+      const row = byID.get(messageID)
       // A partial history may reference an earlier input outside the snapshot.
       // An explicit acceptance batch must resolve every input.
       if (!row && !msg.acceptedInputMessageIDs) continue
@@ -2290,8 +2295,10 @@ export namespace Session {
       if (consume) {
         const input = Message.User.parse({ ...row.data, id: messageID, sessionID: row.sessionID })
         MessageStore.clearPendingDeliveryInTransaction(db, input, row)
+        inputs.push(input)
       }
     }
+    return inputs
   }
 
   /** Persist one assistant Turn and consume its accepted delivery batch atomically. */

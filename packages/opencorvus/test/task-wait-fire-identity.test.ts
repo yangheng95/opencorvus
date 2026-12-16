@@ -626,11 +626,11 @@ function assistantAccepting(sessionID: string, inputMessageID: string, now: numb
 }
 
 function beginAssistantWithDelayAdmission(assistant: Message.Assistant) {
-  return Session.beginAssistantReplyWithCommit(assistant, (db) => {
+  return Session.beginAssistantReplyWithCommit(assistant, (db, acceptedInputs) => {
     settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
       sessionID: assistant.sessionID,
       assistantMessageID: assistant.id,
-      acceptedInputMessageIDs: assistant.acceptedInputMessageIDs ?? [],
+      acceptedInputs,
       now: assistant.time.created,
     })
   })
@@ -967,17 +967,27 @@ describe("Session one-shot delay admission", () => {
           prompt: "resume later",
           occurrence,
         })
-        const input = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "user",
-          agent: "primary",
-          model: { providerID: "test", modelID: "session-delay" },
-          pendingDelivery: true,
-          time: { created: Date.now() },
+        // Allocate IDs before delivery so primary-key order differs from admission order.
+        const ids = Array.from({ length: 16 }, () => Identifier.ascending("message")).reverse()
+        for (const id of ids) {
+          await Session.updateMessage({
+            id, sessionID: session.id, role: "user", author: "user", agent: "primary",
+            model: { providerID: "test", modelID: "session-delay" },
+            pendingDelivery: true, time: { created: Date.now() },
+          })
+        }
+        const assistant = { ...assistantAccepting(session.id, ids.at(-1)!, Date.now() + 1), acceptedInputMessageIDs: ids }
+        const missing = Identifier.ascending("message")
+        await expect(beginAssistantWithDelayAdmission({
+          ...assistant, acceptedInputMessageIDs: [ids[0]!, missing, ...ids.slice(1)],
+        })).rejects.toThrow(`Assistant Message ${assistant.id} accepted missing Session input ${missing}`)
+        expect(MessageStore.pendingInputCount(session.id)).toBe(ids.length)
+        await beginAssistantWithDelayAdmission(assistant)
+        const settlement = Database.use(db => db.select().from(AutomationDelaySettlementTable)
+          .where(eq(AutomationDelaySettlementTable.definition_id, delay.id)).get())
+        expect(settlement).toMatchObject({
+          disposition: "input_accepted", assistant_message_id: assistant.id, accepted_input_message_ids: ids,
         })
-        await beginAssistantWithDelayAdmission(assistantAccepting(session.id, input.id, Date.now() + 1))
         expect(
           Database.use((db) =>
             db
@@ -987,10 +997,9 @@ describe("Session one-shot delay admission", () => {
               .get(),
           ),
         ).toMatchObject({ definition_id: delay.id, revision: 2 })
-        expect((await MessageStore.get({ sessionID: session.id, messageID: input.id })).info).toMatchObject({
-          id: input.id,
-          role: "user",
-        })
+        expect(MessageStore.pendingInputCount(session.id)).toBe(0)
+        expect((await MessageStore.get({ sessionID: session.id, messageID: assistant.id })).info)
+          .toMatchObject({ parentID: ids.at(-1), acceptedInputMessageIDs: ids })
       },
     })
   })
@@ -1000,7 +1009,7 @@ describe("Session one-shot delay admission", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const delays = []
+        const delays: Awaited<ReturnType<typeof createDelayedSessionWake>>[] = []
         for (const position of [1, 2]) {
           const session = await Session.create({ kind: "root", title: `Capacity delay ${position}` })
           const occurrence = await persistedToolOccurrence({
