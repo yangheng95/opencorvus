@@ -107,10 +107,15 @@ function controlledProjectConfig(model: ControlledModel, apiURL: string) {
 }
 
 /** Seed a new test directory before the first project load. */
-export async function writeControlledProject(directory: string, model: ControlledModel, apiURL: string) {
+export async function writeControlledProject(
+  directory: string,
+  model: ControlledModel,
+  apiURL: string,
+  settings: Partial<Pick<import("../../src/config/config").Config.Info, "permission_mode" | "assistant">> = {},
+) {
   const root = path.join(directory, ".opencorvus")
   await fs.mkdir(root, { recursive: true })
-  await fs.writeFile(path.join(root, "opencorvus.jsonc"), JSON.stringify(controlledProjectConfig(model, apiURL)), { flag: "wx" })
+  await fs.writeFile(path.join(root, "opencorvus.jsonc"), JSON.stringify({ ...controlledProjectConfig(model, apiURL), ...settings }), { flag: "wx" })
 }
 
 export async function configurePermissionProject(directory: string, model: ControlledModel, apiURL: string) {

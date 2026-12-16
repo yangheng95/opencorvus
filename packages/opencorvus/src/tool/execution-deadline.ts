@@ -6,6 +6,8 @@ export interface ToolExecutionDeadline extends Disposable {
   readonly settlementDeadlineAt: number
   readonly signal: AbortSignal
   readonly timeoutReason: DOMException
+  /** Reconcile synchronous preparation with the deadline before starting more work. */
+  refresh(): AbortSignal
 }
 
 const armed = new WeakSet<object>()
@@ -36,7 +38,11 @@ export function createToolExecutionDeadline(input: {
   const settlementDeadlineAt = deadlineAt + input.settlementMs
   if (!Number.isSafeInteger(settlementDeadlineAt)) throw new Error("Tool execution deadline exceeds the clock range")
   const controller = new AbortController()
-  const timeoutReason = new DOMException(`Tool execution deadline ${deadlineAt} exceeded`, "TimeoutError")
+  const signal = AbortSignal.any([input.signal, controller.signal])
+  const timeoutReason = new DOMException(
+    `Tool execution timed out after ${input.timeoutMs}ms including preparation (deadline ${deadlineAt})`,
+    "TimeoutError",
+  )
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
   const stopTimer = () => {
@@ -44,17 +50,16 @@ export function createToolExecutionDeadline(input: {
     clearTimeout(timer)
     timer = undefined
   }
-  const arm = () => {
-    if (disposed || input.signal.aborted) {
+  const refresh = () => {
+    if (!disposed && !signal.aborted && Date.now() >= deadlineAt) {
       stopTimer()
-      return
-    }
-    const remaining = deadlineAt - Date.now()
-    if (remaining <= 0) {
       controller.abort(timeoutReason)
-      return
     }
-    timer = setTimeout(arm, Math.min(remaining, 2_147_483_647))
+    return signal
+  }
+  const arm = () => {
+    if (disposed || refresh().aborted) return
+    timer = setTimeout(arm, Math.min(deadlineAt - Date.now(), 2_147_483_647))
     timer.unref?.()
   }
   if (!input.signal.aborted) {
@@ -65,7 +70,8 @@ export function createToolExecutionDeadline(input: {
     deadlineAt,
     settlementDeadlineAt,
     timeoutReason,
-    signal: AbortSignal.any([input.signal, controller.signal]),
+    signal,
+    refresh,
     [Symbol.dispose]() {
       input.signal.removeEventListener("abort", stopTimer)
       stopTimer()
@@ -95,4 +101,5 @@ export async function observeToolExecutionDeadline(
   assertToolExecutionDeadline(deadline)
   const observer = extra?.toolExecutionDeadlineObserver as ToolExecutionDeadlineObserver | undefined
   await observer?.(deadline)
+  deadline.refresh()
 }

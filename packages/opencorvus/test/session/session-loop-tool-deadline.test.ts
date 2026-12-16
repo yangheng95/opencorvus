@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Config } from "../../src/config/config"
-import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { writeControlledProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
@@ -43,12 +43,11 @@ test("the real SessionLoop and Bash executor commit a finite deadline and settle
     }],
   })
   try {
-    await configurePermissionProject(project.path, ref, provider.apiURL)
+    await writeControlledProject(project.path, ref, provider.apiURL, {
+      permission_mode: "full_access",
+      assistant: { activity: { session_llm_idle_ms: 1000, session_tool_idle_ms: 1000 } },
+    })
     await Instance.provide({ directory: project.path, fn: async () => {
-      await Config.updateProjectPatch({
-        permission_mode: "full_access",
-        assistant: { activity: { session_llm_idle_ms: 1000, session_tool_idle_ms: 1000 } },
-      })
       const session = await Session.create({ kind: "assistant", title: "Owned managed Bash" })
       // Both the initial publication and final progress flush take longer
       // than the generic idle window. The batch owns the call through both.
@@ -114,9 +113,8 @@ test.each(["preview", "deadline"] as const)("a rejected %s write reports the act
   try {
     const hook = { type: "http" as const, url: receiver.url.href, allow_private_network: true }
     await Config.updateGlobalPatch({ hooks: { PostToolUse: [hook], PostToolUseFailure: [hook] } })
-    await configurePermissionProject(project.path, ref, provider.apiURL)
+    await writeControlledProject(project.path, ref, provider.apiURL, { permission_mode: "full_access" })
     await Instance.provide({ directory: project.path, fn: async () => {
-      await Config.updateProjectPatch({ permission_mode: "full_access" })
       const session = await Session.create({ kind: "assistant", title: "Progress write attribution" })
       const condition = phase === "preview"
         ? "json_extract(NEW.metadata, '$.output_bytes') > 0"
@@ -206,8 +204,20 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
             description: "Exercise owned physical cleanup",
           },
           ctx,
-        )
+        ).catch((error: unknown) => {
+          // A deadline during setup or native admission has no child exit receipt.
+          if (boundary !== "timeout" || !observed || error !== observed.timeoutReason) throw error
+          expect(error).toMatchObject({
+            name: "TimeoutError",
+            message: `Tool execution timed out after 1100ms including preparation (deadline ${observed.deadlineAt})`,
+          })
+          expect(Date.now()).toBeGreaterThanOrEqual(observed.deadlineAt)
+          return undefined
+        })
         const settledAt = Date.now()
+        expect(observed?.signal.reason).toMatchObject({ name: boundary === "timeout" ? "TimeoutError" : "AbortError" })
+        expect(settledAt).toBeLessThanOrEqual(observed!.settlementDeadlineAt)
+        if (!result) return
         expect(result.metadata).toMatchObject({
           exit: expect.any(Number), background: false, termination: boundary === "timeout" ? "timeout" : "cancelled",
         })
@@ -216,8 +226,6 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
             ? "bash tool terminated command after exceeding timeout 1000 ms"
             : "User aborted the command",
         )
-        expect(observed?.signal.reason).toMatchObject({ name: boundary === "timeout" ? "TimeoutError" : "AbortError" })
-        expect(settledAt).toBeLessThanOrEqual(observed!.settlementDeadlineAt)
       },
     })
   }, 30_000)

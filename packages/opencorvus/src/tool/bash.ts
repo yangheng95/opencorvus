@@ -316,6 +316,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
       // Normalize Git Bash, Cygwin and WSL paths before checking or spawning on Windows.
       const cwd = resolveShellWorkdir(params.workdir)
       await scope.checkDirectory(cwd)
+      deadline.refresh().throwIfAborted()
       let shouldAppendForegroundLifecycleHint = false
       const analysis = await shellCommandAnalysis(params.command, { shell }).catch((error) => {
         // Permission evaluation already classified dynamic shell syntax as raw.
@@ -376,11 +377,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         }
       }
 
+      deadline.refresh().throwIfAborted()
       const shellEnv = await Plugin.trigger(
         "shell.env",
         { cwd, sessionID: ctx.sessionID, callID: ctx.callID },
         { env: {} },
       )
+      deadline.refresh().throwIfAborted()
       const localEnvironment = await LocalEnvironment.projectShellCommand(params.command)
       const guardEnv = await PidGuard.env(shell)
       const commandEnvironment = { ...process.env, ...shellEnv.env, ...localEnvironment.variables }
@@ -477,6 +480,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           Sandbox.assertFileWriteAllowed(sandboxPolicy, resolvedTarget)
         }
       }
+      deadline.refresh().throwIfAborted()
       if (
         !reusingPersistentShell &&
         sandboxPolicy.mode !== "full-access" &&
@@ -532,6 +536,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         sandboxWrapped.backend !== "windows-restricted-token"
           ? Sandbox.toPosixShellCommand(sandboxWrapped)
           : runnableCommand
+      if (deadline.refresh().aborted) {
+        await closeSandboxNetwork()
+        throw deadline.signal.reason
+      }
       log.info("spawning shell", {
         ...spawnDiagnostics,
         sandboxMode: sandboxPolicy.mode,
@@ -542,10 +550,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         ...(sandboxProxy ? { sandboxProxyPort: sandboxProxy.port } : {}),
         ...(bwrapProxyBridge ? { sandboxProxyBridge: true } : {}),
       })
-      if (deadline.signal.aborted) {
-        await closeSandboxNetwork()
-        throw deadline.signal.reason
-      }
       const keepStdinAndDescendantsAlive = handoffMs !== undefined
 
       if (params.shell_id) {

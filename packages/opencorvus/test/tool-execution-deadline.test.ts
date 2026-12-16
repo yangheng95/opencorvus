@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import {
   assertToolExecutionDeadline,
   createToolExecutionDeadline,
+  observeToolExecutionDeadline,
   type ToolExecutionDeadline,
 } from "../src/tool/execution-deadline"
 import { withStreamActivity } from "../src/util/stream-activity"
@@ -23,11 +24,38 @@ test("the executor arms its published fixed deadline and bounded settlement", as
     observedAt: Date.now(),
     settlement: deadline.settlementDeadlineAt - deadline.deadlineAt,
   }).toMatchObject({
-    reason: { name: "TimeoutError", message: `Tool execution deadline ${deadline.deadlineAt} exceeded` },
+    reason: { name: "TimeoutError", message: `Tool execution timed out after 40ms including preparation (deadline ${deadline.deadlineAt})` },
     settlement: 100,
   })
   expect(reason).toBe(deadline.timeoutReason)
   expect(Date.now()).toBeGreaterThanOrEqual(deadline.deadlineAt)
+})
+
+test("a synchronous deadline publication that consumes the budget reports timeout on return", async () => {
+  using deadline = createToolExecutionDeadline({
+    timeoutMs: 30, settlementMs: 1_000, signal: new AbortController().signal,
+  })
+  const publication = observeToolExecutionDeadline({
+    toolExecutionDeadlineObserver: async () => {
+      // A synchronous storage commit can finish before the timer task runs.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    },
+  }, deadline).then(() => deadline.signal.throwIfAborted())
+  await expect(publication).rejects.toBe(deadline.timeoutReason)
+  expect(deadline.signal.reason).toBe(deadline.timeoutReason)
+})
+
+test("a caller that already stopped the operation keeps its reason across a late publication", async () => {
+  const owner = new AbortController()
+  const reason = new Error("Owner withdrew")
+  using deadline = createToolExecutionDeadline({ timeoutMs: 30, settlementMs: 1000, signal: owner.signal })
+  await observeToolExecutionDeadline({
+    toolExecutionDeadlineObserver: async () => {
+      owner.abort(reason)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    },
+  }, deadline)
+  expect(deadline.signal.reason).toBe(reason)
 })
 
 test("the caller cancellation keeps its exact physical reason", async () => {
