@@ -1,6 +1,6 @@
 import z from "zod"
 import { Identifier } from "../id/id"
-import { Database, NotFoundError, and, desc, eq, inArray, isNull, lt, lte, or, sql } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, getColumns, inArray, isNull, lt, lte, or, sql } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 import { fn } from "@/util/fn"
 import { Bus } from "@/bus"
@@ -105,16 +105,22 @@ function conversationActivityChunks<T>(items: T[]): T[][] {
   return chunks
 }
 
-function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[]): LoadedPartRow[] {
-  if (messageIDs.length === 0) return []
+function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[], partIDs?: string[]): LoadedPartRow[] {
+  if (messageIDs.length === 0 || partIDs?.length === 0) return []
   const parts: LoadedPartRow[] = []
   const tools: LoadedPartRow[] = []
   for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
     const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
-    for (const row of db.select().from(PartTable).where(inArray(PartTable.message_id, chunk)).all()) {
+    for (const row of db.select().from(PartTable).where(and(
+      inArray(PartTable.message_id, chunk),
+      partIDs && inArray(PartTable.id, partIDs),
+    )).all()) {
       parts.push({ kind: "part", row })
     }
-    for (const row of db.select().from(ToolPartRequestTable).where(inArray(ToolPartRequestTable.message_id, chunk)).all()) {
+    for (const row of db.select().from(ToolPartRequestTable).where(and(
+      inArray(ToolPartRequestTable.message_id, chunk),
+      partIDs && inArray(ToolPartRequestTable.id, partIDs),
+    )).all()) {
       tools.push({ kind: "tool", row })
     }
   }
@@ -165,11 +171,11 @@ function partsByMessageIDsInTransaction(
   db: Database.TxOrDb,
   messageIDs: readonly string[],
   knownSessionIDByMessageID?: ReadonlyMap<string, string>,
-  copies?: Map<string, CopiedToolFacts>,
+  options?: { copies?: Map<string, CopiedToolFacts>; partIDs?: string[] },
 ): Map<string, Message.Part[]> {
   const result = new Map<string, Message.Part[]>()
   if (messageIDs.length === 0) return result
-  const loadedRows = loadPartRows(db, messageIDs)
+  const loadedRows = loadPartRows(db, messageIDs, options?.partIDs)
   if (loadedRows.length === 0) return result
 
   const sessionIDByMessageID = resolveSessionIDsForMessageIDs(
@@ -180,7 +186,7 @@ function partsByMessageIDsInTransaction(
   const toolRows = loadedRows
     .filter((entry): entry is Extract<LoadedPartRow, { kind: "tool" }> => entry.kind === "tool")
     .map((entry) => entry.row)
-  const { parts: projectedTools } = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID, copies)
+  const { parts: projectedTools } = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID, options?.copies)
 
   for (const loaded of loadedRows) {
     const part: Message.Part =
@@ -463,35 +469,27 @@ export namespace MessageStore {
     return byIDs({ sessionID: input.sessionID, messageIDs: rows.map((row) => row.id) })
   }
 
-  export async function byIDs(input: { sessionID: string; messageIDs: string[] }): Promise<Message.WithParts[]> {
-    const messageIDs = [...new Set(input.messageIDs.map((id) => String(id || "").trim()).filter(Boolean))]
+  /** An explicit Part selection keeps message metadata and projects only the named Parts. */
+  export async function byIDs(input: { sessionID: string; messageIDs: string[]; partIDs?: string[] }): Promise<Message.WithParts[]> {
+    const messageIDs = [...new Set(input.messageIDs)]
     if (messageIDs.length === 0) return []
-    const rows = Database.use((db) => {
-      const fetched: (typeof MessageTable.$inferSelect)[] = []
-      for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
-        const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
-        fetched.push(
-          ...db
-            .select()
-            .from(MessageTable)
-            .where(and(eq(MessageTable.session_id, input.sessionID), inArray(MessageTable.id, chunk)))
-            .all(),
-        )
-      }
-      return fetched.sort(
-        (left, right) => left.time_created - right.time_created || compareCanonicalStrings(left.id, right.id),
+    return Database.use(db => {
+      // Drive primary-key lookups from the requested IDs, even in long Sessions.
+      // SQLite must break timestamp ties in the same order as stream().
+      const rows = db.select(getColumns(MessageTable))
+        .from(sql`json_each(${JSON.stringify(messageIDs)}) as requested`)
+        .crossJoin(MessageTable)
+        .where(and(eq(MessageTable.id, sql`requested.value`), eq(MessageTable.session_id, input.sessionID)))
+        .orderBy(MessageTable.time_created, MessageTable.id)
+        .all()
+      const parts = partsByMessageIDsInTransaction(
+        db, rows.map(row => row.id), new Map(rows.map(row => [row.id, row.session_id])), { partIDs: input.partIDs },
       )
+      return rows.map(row => ({
+        info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
+        parts: parts.get(row.id) ?? [],
+      }))
     })
-    if (rows.length === 0) return []
-    const sessionIDByMessageID = new Map(rows.map((row) => [row.id, row.session_id]))
-    const partsByMessage = partsByMessageIDs(
-      rows.map((row) => row.id),
-      sessionIDByMessageID,
-    )
-    return rows.map((row) => ({
-      info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
-      parts: partsByMessage.get(row.id) ?? [],
-    }))
   }
 
   export function forkSnapshot(db: Database.TxOrDb, sessionID: string) {
@@ -499,7 +497,7 @@ export namespace MessageStore {
       .orderBy(MessageTable.time_created, MessageTable.id).all()
     const tools = new Map<string, CopiedToolFacts>()
     const parts = partsByMessageIDsInTransaction(
-      db, rows.map((row) => row.id), new Map(rows.map((row) => [row.id, sessionID])), tools,
+      db, rows.map((row) => row.id), new Map(rows.map((row) => [row.id, sessionID])), { copies: tools },
     )
     const messages = rows.map((row) => ({
       info: { ...row.data, id: row.id, sessionID } as Message.Info,

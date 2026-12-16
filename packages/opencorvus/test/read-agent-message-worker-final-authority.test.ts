@@ -573,7 +573,7 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
             time: { created: Date.now() },
           })
           if (nextFinal.role !== "assistant") throw new Error("Expected actual continuation assistant Message")
-          await Session.updatePart({
+          const nextText = await Session.updatePart({
             id: Identifier.ascending("part"),
             sessionID: worker.id,
             messageID: nextFinal.id,
@@ -591,14 +591,19 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
             inputMessageID: nextInput.id,
             status: { type: "terminal", reason: "completed", final_message_id: nextFinal.id },
           })
-          const both = JSON.parse(
-            await readAgentMessages(taskID, {
-              sources: [final.id, nextFinal.id].map((message_id) => ({
-                kind: "dispatch_result" as const,
-                message_id,
-              })),
-            }),
-          )
+          const bothSources = [final.id, nextFinal.id].map(message_id => ({ kind: "dispatch_result" as const, message_id }))
+          const both = JSON.parse(await readAgentMessages(taskID, { sources: bothSources }))
+          const nextRead = { message_id: nextFinal.id, part_id: nextText.id, field: "text" }
+          const chunks = JSON.parse(await readAgentMessages(taskID, {
+            sources: bothSources, mode: "reads_only",
+            evidence_reads: [nextRead, { message_id: final.id, part_id: text.id, field: "text" }],
+          }))
+          expect(chunks.evidence_reads.map((chunk: { content: string }) => chunk.content)).toEqual([nextBody, body])
+          await expect(readAgentMessages(taskID, { sources, mode: "reads_only", evidence_reads: [nextRead] }))
+            .rejects.toMatchObject({
+              code: "TASK_EVIDENCE_SOURCE_INVALID",
+              message: `Evidence Part ${nextText.id} of Message ${nextFinal.id} is not causal to the selected sources`,
+            })
           console.log(
             JSON.stringify({
               case: "same-session-continuation-116",

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { DispatchOutcome } from "@/agent/dispatch-outcome"
 import { Config } from "@/config/config"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
@@ -15,6 +15,7 @@ import { ensureMissionSession } from "@/mission/session"
 import { panelLeafToolID } from "@/panel/action-ids"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { readAgentMessages, TaskEvidenceSourceError } from "@/tool/read-agent-message"
@@ -286,13 +287,15 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         }),
       )
       expect(readOrigin.evidence_reads[0].content).toBe('{"approved_until":"2026-03-31"}')
-      for (const part_id of [siblingID, lateID, coincidentID]) {
-        await expect(
-          readAgentMessages(taskID, {
-            ...originInput,
-            evidence_reads: [{ message_id: rootMessageID, part_id, field: "output" }],
-          }),
-        ).rejects.toBeInstanceOf(TaskEvidenceSourceError)
+      for (const mode of ["full", "reads_only"]) {
+        for (const part_id of [siblingID, lateID, coincidentID]) {
+          await expect(
+            readAgentMessages(taskID, {
+              ...originInput, mode,
+              evidence_reads: [{ message_id: rootMessageID, part_id, field: "output" }],
+            }),
+          ).rejects.toBeInstanceOf(TaskEvidenceSourceError)
+        }
       }
       await expect(readAgentMessages(Identifier.ascending("task"), originInput)).rejects.toMatchObject({
         code: "TASK_EVIDENCE_SOURCE_INVALID",
@@ -428,11 +431,15 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
         message: `Evidence Part ${later.part_id} of Message ${later.message_id} is not causal to the selected sources`,
       })
       const digest = await executeRead({ ...selected, mode: "digest" }, "read-failed-worker-digest")
+      using batchRead = spyOn(MessageStore, "byIDs")
       const evidence = await executeRead(
         {
           ...selected,
           mode: "reads_only",
-          evidence_reads: [{ message_id: toolMessage.id, part_id: toolPart.id, field: "output" }],
+          evidence_reads: [
+            { message_id: toolMessage.id, part_id: toolPart.id, field: "output" },
+            { message_id: toolMessage.id, part_id: toolPart.id, field: "input" },
+          ],
         },
         "read-failed-worker-tool-result",
       )
@@ -447,9 +454,36 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
       })
       expect(evidence).toMatchObject({
         taskID, task_observation: observationAnchor,
-        evidence_reads: [{ message_id: toolMessage.id, part_id: toolPart.id, field: "output", next_offset: null }],
+        evidence_reads: [
+          { message_id: toolMessage.id, part_id: toolPart.id, field: "output", next_offset: null },
+          { message_id: toolMessage.id, part_id: toolPart.id, field: "input", next_offset: null },
+        ],
       })
       expect(JSON.parse(evidence.evidence_reads[0].content)).toEqual({ values: [["candidate", "eligible"]] })
+      expect(JSON.parse(evidence.evidence_reads[1].content)).toEqual({ service: "sheets", operation: "spreadsheets.values.get" })
+      const mixed = JSON.parse(await readAgentMessages(taskID, {
+        sources: [originSource, ...selected.sources], mode: "reads_only",
+        evidence_reads: [
+          { message_id: earlier.message_id, part_id: earlier.part_id, field: "text" },
+          { message_id: rootMessageID, part_id: rootReadID, field: "output" },
+        ],
+      }))
+      expect(mixed.origins).toEqual(originEvidence.origins)
+      expect(mixed.evidence_reads.map((read: { content: string }) => read.content))
+        .toEqual([earlier.text, readOrigin.evidence_reads[0].content])
+      const batches = []
+      for (const [index, [input]] of batchRead.mock.calls.entries()) {
+        if (input.sessionID !== worker.id && input.sessionID !== taskRoot.id) continue
+        const result = batchRead.mock.results[index]!
+        if (result.type !== "return") throw new Error("Expected a stored evidence batch")
+        const rows = await result.value
+        batches.push(rows.map(row => [row.info.id, row.parts.map(part => part.id)]))
+      }
+      expect(batches).toEqual([
+        [[toolMessage.id, [toolPart.id]], [workerFinal.id, []]],
+        [[rootMessageID, [rootReadID]]],
+        [[earlier.message_id, [earlier.part_id]], [workerFinal.id, []]],
+      ])
 
       const otherMission = await ensureMissionSession({
         missionID: "unrelated-mission-failed-dispatch-evidence",

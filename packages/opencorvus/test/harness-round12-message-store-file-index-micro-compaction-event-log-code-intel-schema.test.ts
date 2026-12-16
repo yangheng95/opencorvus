@@ -50,9 +50,10 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
 
         Database.immediateTransaction((db) => {
           for (let index = 0; index < 12; index += 1) {
-            const msgID = Identifier.ascending("message")
+            // Same-time imported IDs can differ in UTF-16 and database ordering.
+            const msgID = ["msg_\uE000", "msg_\u{10000}"][index] ?? Identifier.ascending("message")
             messageIDs.push(msgID)
-            const timeCreated = now + index * 10
+            const timeCreated = index < 2 ? now : now + index * 10
             db.insert(MessageTable)
               .values({
                 id: msgID,
@@ -165,8 +166,11 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           }
         })
 
-        const loaded = await MessageStore.byIDs({ sessionID: session.id, messageIDs })
-        expect(loaded).toHaveLength(12)
+        const loaded = await MessageStore.byIDs({
+          sessionID: session.id,
+          messageIDs: [...messageIDs.toReversed(), messageIDs[0]!],
+        })
+        expect(loaded.map(row => row.info.id)).toEqual(messageIDs)
         for (let index = 0; index < 12; index += 1) {
           const msg = loaded[index]!
           expect(msg.info.sessionID).toBe(session.id)

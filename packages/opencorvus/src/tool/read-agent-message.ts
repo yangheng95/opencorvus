@@ -1,6 +1,6 @@
 import { assistantActionFactScopeInTransaction } from "@/agent/artifact-provenance-facts"
 import { findDispatchLineageByDispatchIDInTransaction } from "@/engine/dispatch-lineage-facts"
-import { Database, and, eq, sql } from "@/storage/db"
+import { Database, and, eq, inArray, sql } from "@/storage/db"
 import { MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { findTaskWorkerFinalMessageAuthority } from "@/engine/task-worker-terminal-facts"
 import { taskIDForSession } from "@/engine/task-session-lineage"
@@ -60,7 +60,7 @@ export class TaskEvidenceSourceError extends Error {
   }
 }
 
-function originEvidence(taskID: string, dispatchID: string) {
+function originEvidence(taskID: string, dispatchID: string, requested?: string[]) {
   return Database.use((db) => {
     const lineage = findDispatchLineageByDispatchIDInTransaction({ db, taskID, dispatchID })
     if (!lineage) throw new TaskEvidenceSourceError(`Dispatch ${dispatchID} does not belong to Task ${taskID}`)
@@ -75,6 +75,7 @@ function originEvidence(taskID: string, dispatchID: string) {
       origin.tool_part_id,
     )
     const boundary = scope.before
+    if (requested?.length === 0) return { origin, boundary, partIDs: new Set<string>() }
     const parts = db
       .select({ partID: ToolPartRequestTable.id })
       .from(ToolPartRequestTable)
@@ -83,6 +84,7 @@ function originEvidence(taskID: string, dispatchID: string) {
       .where(
         and(
           eq(MessageTable.session_id, origin.orchestrator_session_id),
+          requested && inArray(ToolPartRequestTable.id, requested),
           sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
           sql`${ToolPartRequestTable.time_created} < ${boundary.timeCreated}`,
           sql`${ToolPartOutcomeTable.time_created} < ${boundary.timeCreated}`,
@@ -93,11 +95,8 @@ function originEvidence(taskID: string, dispatchID: string) {
   })
 }
 
-function validateSource(taskID: string, source: EvidenceSource) {
-  if (source.kind === "dispatch_origin") {
-    originEvidence(taskID, source.dispatch_id)
-    return
-  }
+function validateSource(taskID: string, source: EvidenceSource, requested?: string[]) {
+  if (source.kind === "dispatch_origin") return originEvidence(taskID, source.dispatch_id, requested)
   if (!findTaskWorkerFinalMessageAuthority({ taskID, messageID: source.message_id })) {
     throw new TaskEvidenceSourceError(
       `Message ${source.message_id} is not a physically settled worker final for Task ${taskID}`,
@@ -167,17 +166,20 @@ function safeTextPreview(text: string, limit = TOOL_INPUT_PREVIEW_CHARS) {
   }
 }
 
-function causalPartFact(part: Message.ToolPart | Message.TextPart): CausalPartFact {
-  if (part.type === "text") return { part_id: part.id, part_type: "text", ...safeTextPreview(part.text) }
+function toolFact(part: Message.ToolPart): Omit<CausalToolFact, "part_type"> {
   return {
     part_id: part.id,
-    part_type: "tool",
     call_id: part.callID,
     tool_name: part.tool,
     status: part.state.status,
     ...safeInputPreview(part.state.input),
     ...(part.state.status === "completed" ? { stored_output_chars: part.state.output.length } : {}),
   }
+}
+
+function causalPartFact(part: Message.ToolPart | Message.TextPart): CausalPartFact {
+  if (part.type === "text") return { part_id: part.id, part_type: "text", ...safeTextPreview(part.text) }
+  return { ...toolFact(part), part_type: "tool" }
 }
 
 function causalPartReference(source: EvidenceSource, messageID: string, fact: CausalPartFact): CausalPartReference {
@@ -291,24 +293,14 @@ export const ReadAgentMessageTestHooks = Object.freeze({
   evidenceReadsDescription: EVIDENCE_READS_DESCRIPTION,
 })
 
-async function selectTaskEvidenceSource(taskID: string, source: EvidenceSource) {
-  validateSource(taskID, source)
-  const origin = source.kind === "dispatch_origin" ? originEvidence(taskID, source.dispatch_id) : undefined
+function selectTaskEvidenceSource(taskID: string, source: EvidenceSource, requested?: string[]) {
+  const origin = validateSource(taskID, source, requested)
   const message_id = source.kind === "dispatch_result" ? source.message_id : origin!.origin.orchestrator_message_id
   const session_id = Session.messageOccurrenceSessionID(message_id)
   if (!session_id || taskIDForSession(session_id) !== taskID) {
     throw new TaskEvidenceSourceError(`Message ${message_id} does not belong to Task ${taskID}`)
   }
-  const message = await MessageStore.get({ sessionID: session_id, messageID: message_id })
-  if (message.info.role !== "assistant")
-    throw new TaskEvidenceSourceError(`Message ${message_id} is not an assistant message`)
-  return {
-    source,
-    origin,
-    session_id,
-    message_id,
-    message: message as Message.WithParts & { info: Message.Assistant },
-  }
+  return { source, origin, session_id, message_id }
 }
 
 /** Project only caller-selected settled reports into the existing visible Turn. */
@@ -319,31 +311,34 @@ export async function projectSelectedDispatchReportQuotes(taskID: string, locato
   } catch (cause) {
     throw new TaskEvidenceSourceError(cause instanceof Error ? cause.message : String(cause))
   }
-  const sources = messageLocators
-    .filter((locator) => findTaskWorkerFinalMessageAuthority({ taskID, messageID: locator.message_id }))
-    .map((locator) => ({ kind: "dispatch_result" as const, message_id: locator.message_id }))
+  const sources = messageLocators.filter(locator =>
+    findTaskWorkerFinalMessageAuthority({ taskID, messageID: locator.message_id }),
+  )
   if (sources.length === 0) return undefined
   const selected = sources.slice(0, EVIDENCE_SOURCE_LIMIT)
-  const selections = await Promise.all(selected.map((source) => selectTaskEvidenceSource(taskID, source)))
   const limit = Math.min(
     EVIDENCE_OUTPUT_DEFAULT_CHARS,
     Math.floor(EVIDENCE_OUTPUT_MAX_CHARS_PER_CALL / selected.length),
   )
-  return {
-    reports: selections.map(({ source, session_id, message_id, message }) => ({
-      source,
+  const reports = await Promise.all(selected.map(async ({ session_id, message_id }) => {
+    const { info, parts } = await MessageStore.get({ sessionID: session_id, messageID: message_id })
+    if (info.role !== "assistant") throw new TaskEvidenceSourceError(`Message ${message_id} is not an assistant message`)
+    const text = parts.filter(part => part.type === "text")
+    return {
+      source: { kind: "dispatch_result" as const, message_id },
       session_id,
       message_id,
-      author: message.info.author,
-      time_completed: message.info.time.completed ?? null,
-      text_part_ids: message.parts.flatMap((part) => (part.type === "text" ? [part.id] : [])),
-      text: evidenceOutputChunk(
-        message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n"),
-        0,
-        limit,
-      ),
+      author: info.author,
+      time_completed: info.time.completed ?? null,
+      text_part_ids: text.map(part => part.id),
+      text: evidenceOutputChunk(text.map(part => part.text).join("\n\n"), 0, limit),
+    }
+  }))
+  return {
+    reports,
+    deferred_sources: sources.slice(EVIDENCE_SOURCE_LIMIT).map(({ message_id }) => ({
+      kind: "dispatch_result" as const, message_id,
     })),
-    deferred_sources: sources.slice(EVIDENCE_SOURCE_LIMIT),
   }
 }
 
@@ -432,45 +427,71 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
   return JSON.stringify(await projectAgentMessageEvidence(taskID, rawInput), null, 2)
 }
 
+function summarizeTools(messages: { info: Message.Info; parts: (Message.ToolPart | Message.TextPart)[] }[]) {
+  const toolsUsed = new Set<string>()
+  const failedTools: Array<{ message_id: string; part_id: string; tool_name: string }> = []
+  let totalCalls = 0
+  let completedCalls = 0
+  let errorCalls = 0
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type !== "tool") continue
+      totalCalls += 1
+      toolsUsed.add(part.tool)
+      if (part.state.status === "completed") completedCalls += 1
+      else if (part.state.status === "error") {
+        errorCalls += 1
+        if (failedTools.length < 8) {
+          failedTools.push({ message_id: message.info.id, part_id: part.id, tool_name: part.tool })
+        }
+      }
+    }
+  }
+  return {
+    total_calls: totalCalls,
+    completed_calls: completedCalls,
+    error_calls: errorCalls,
+    tools_used: [...toolsUsed].slice(0, 20),
+    failed_tools: failedTools,
+  }
+}
+
 export async function projectAgentMessageEvidence(taskID: string, rawInput: unknown) {
-  const { sources, mode = "full", inventory_before, evidence_reads } = ReadAgentMessageInputSchema.parse(rawInput)
+  const { sources, mode = "full", inventory_before, evidence_reads = [] } = ReadAgentMessageInputSchema.parse(rawInput)
   for (const cursor of inventory_before ?? []) {
     if (!sources.some((source) => sourceKey(source) === sourceKey(cursor.source))) {
       throw new TaskEvidenceSourceError(`Inventory cursor does not name a selected source: ${sourceKey(cursor.source)}`)
     }
   }
-  const selections = await Promise.all(sources.map((source) => selectTaskEvidenceSource(taskID, source)))
-  const messages = selections
-    .filter((selection) => !selection.origin)
-    .map(({ source, session_id, message_id, message }) => ({
-      source,
-      session_id,
-      message_id,
-      role: message.info.role,
-      author: message.info.author,
-      finish: message.info.finish ?? null,
-      time_completed: message.info.time.completed ?? null,
-      text: message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])),
-      tool_facts_complete:
-        message.parts.filter((part) => part.type === "tool").length <= CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE,
-      tool_facts: message.parts
-        .filter((part) => part.type === "tool")
-        .slice(0, CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE)
-        .flatMap((part) =>
-          part.type === "tool"
-            ? [
-                {
-                  part_id: part.id,
-                  call_id: part.callID,
-                  tool_name: part.tool,
-                  status: part.state.status,
-                  ...safeInputPreview(part.state.input),
-                  ...(part.state.status === "completed" ? { stored_output_chars: part.state.output.length } : {}),
-                },
-              ]
-            : [],
-        ),
-    }))
+  const requested = Map.groupBy(evidence_reads, read => read.message_id)
+  const partIDs = mode === "reads_only" ? [...new Set(evidence_reads.map(read => read.part_id))] : undefined
+  const selections = sources.map(source => selectTaskEvidenceSource(taskID, source, partIDs))
+  const batches = new Map<string, Message.WithParts[]>()
+  if (partIDs) {
+    for (const [sessionID, group] of Map.groupBy(selections, selection => selection.session_id)) {
+      const messageIDs = [...new Set([...group.map(item => item.message_id), ...requested.keys()])]
+      batches.set(sessionID, await MessageStore.byIDs({ sessionID, messageIDs, partIDs }))
+    }
+  }
+  type Report = {
+    source: EvidenceSource
+    session_id: string
+    message_id: string
+    role: "assistant"
+    author: Message.Assistant["author"]
+    finish: Message.Assistant["finish"] | null
+    time_completed: number | null
+  }
+  const messages: Array<Report & {
+    text: string[]
+    tool_facts_complete: boolean
+    tool_facts: ReturnType<typeof toolFact>[]
+  }> = []
+  const digests: Array<Report & {
+    text_part_ids: string[]
+    text_digest: ReturnType<typeof compactDigestText>
+    tool_summary: ReturnType<typeof summarizeTools>
+  }> = []
   type CausalPartMessage = {
     source: EvidenceSource
     session_id: string
@@ -488,78 +509,81 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
   const causalPartMessageInventory: CausalPartMessage[] = []
   const causalPartReferences: CausalPartReference[] = []
   const inventoryNextBefore: Array<{ source: EvidenceSource; before_message_id: string; before_part_id: string }> = []
-  const causalPartSessions = new Map<string, string>()
-  const toolSummaryBySource = new Map<
-    string,
-    {
-      total_calls: number
-      completed_calls: number
-      error_calls: number
-      tools_used: string[]
-      failed_tools: Array<{ message_id: string; part_id: string; tool_name: string }>
-    }
-  >()
+  const readable = new Map<z.infer<typeof EvidenceRead>, Message.ToolPart | Message.TextPart>()
   for (const selection of selections) {
-    const history = await Session.messages({ sessionID: selection.session_id })
-    // Session.messages already follows the database's (time_created, id) order.
-    // Dispatch origins use the exact tool step boundary instead of a report.
-    const last = selection.origin ? history.length - 1 : history.findIndex(item => item.info.id === selection.message_id)
-    if (last < 0) throw new TaskEvidenceSourceError(`Message ${selection.message_id} is missing from its Session history`)
+    const { source, session_id, message_id, origin } = selection
+    const history = mode === "reads_only"
+      ? batches.get(session_id)!
+      : await Session.messages({ sessionID: session_id })
+    // The batch contains the anchor even when none of its Parts were requested.
+    const anchor = history.findIndex(item => item.info.id === message_id)
+    const message = history[anchor]
+    if (!message) throw new TaskEvidenceSourceError(`Message ${message_id} is missing from its Session history`)
+    const info = message.info
+    if (info.role !== "assistant") throw new TaskEvidenceSourceError(`Message ${message_id} is not an assistant message`)
+    const last = origin ? history.length - 1 : anchor
     const occurrenceMessages = history
       .filter(
         (candidate, index) =>
           index <= last &&
           candidate.info.role === "assistant" &&
-          (selection.origin || candidate.info.parentID === selection.message.info.parentID),
+          (origin || candidate.info.parentID === info.parentID),
       )
       .map((candidate) => ({
         ...candidate,
         parts: candidate.parts.filter((part): part is Message.ToolPart | Message.TextPart =>
-          selection.origin
-            ? part.type === "tool" && selection.origin.partIDs.has(part.id)
-            : part.type === "tool" || (part.type === "text" && candidate.info.agent === selection.message.info.agent),
+          origin
+            ? part.type === "tool" && origin.partIDs.has(part.id)
+            : part.type === "tool" || (part.type === "text" && candidate.info.agent === info.agent),
         ),
       }))
-    const toolsUsed = new Set<string>()
-    const failedTools: Array<{ message_id: string; part_id: string; tool_name: string }> = []
-    let totalCalls = 0
-    let completedCalls = 0
-    let errorCalls = 0
     for (const candidate of occurrenceMessages) {
-      for (const part of candidate.parts) {
-        causalPartSessions.set(`${candidate.info.id}\0${part.id}`, selection.session_id)
-        if (part.type === "tool") {
-          totalCalls += 1
-          toolsUsed.add(part.tool)
-          if (part.state.status === "completed") completedCalls += 1
-          else if (part.state.status === "error") {
-            errorCalls += 1
-            if (failedTools.length < 8) {
-              failedTools.push({ message_id: candidate.info.id, part_id: part.id, tool_name: part.tool })
-            }
-          }
-        }
-        if (mode === "full") {
-          causalPartReferences.push(causalPartReference(selection.source, candidate.info.id, causalPartFact(part)))
-        }
+      for (const read of requested.get(candidate.info.id) ?? []) {
+        const part = candidate.parts.find(part => part.id === read.part_id)
+        if (part) readable.set(read, part)
       }
     }
-    toolSummaryBySource.set(sourceKey(selection.source), {
-      total_calls: totalCalls,
-      completed_calls: completedCalls,
-      error_calls: errorCalls,
-      tools_used: [...toolsUsed].slice(0, 20),
-      failed_tools: failedTools,
-    })
+    if (mode === "reads_only") continue
+    if (!origin) {
+      const report: Report = {
+        source, session_id, message_id,
+        role: info.role,
+        author: info.author,
+        finish: info.finish ?? null,
+        time_completed: info.time.completed ?? null,
+      }
+      const text = message.parts.filter(part => part.type === "text")
+      if (mode === "digest") {
+        digests.push({
+          ...report,
+          text_part_ids: text.map(part => part.id),
+          text_digest: compactDigestText(text.map(part => part.text).join("\n\n")),
+          tool_summary: summarizeTools(occurrenceMessages),
+        })
+      } else {
+        const tools = message.parts.filter(part => part.type === "tool")
+        messages.push({
+          ...report,
+          text: text.map(part => part.text),
+          tool_facts_complete: tools.length <= CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE,
+          tool_facts: tools.slice(0, CAUSAL_PART_INVENTORY_LIMIT_PER_SOURCE).map(toolFact),
+        })
+      }
+    }
     if (mode === "full") {
+      for (const candidate of occurrenceMessages) {
+        for (const part of candidate.parts) {
+          causalPartReferences.push(causalPartReference(source, candidate.info.id, causalPartFact(part)))
+        }
+      }
       const entries = occurrenceMessages.flatMap((candidate) =>
-        candidate.parts.map((part) => ({ message_id: candidate.info.id, part_id: part.id })),
+        candidate.parts.map((part) => ({ message_id: candidate.info.id, part_id: part.id, part })),
       )
       const inventoryPage = causalInventoryPage(entries, cursorBySource.get(sourceKey(selection.source)))
-      const visibleParts = new Set(inventoryPage.page.map((entry) => `${entry.message_id}\0${entry.part_id}`))
+      const visibleParts = new Set(inventoryPage.page.map((entry) => entry.part))
       if (inventoryPage.next_before) inventoryNextBefore.push({ source: selection.source, ...inventoryPage.next_before })
       for (const candidate of occurrenceMessages) {
-        const visibleCausalParts = candidate.parts.filter((part) => visibleParts.has(`${candidate.info.id}\0${part.id}`))
+        const visibleCausalParts = candidate.parts.filter((part) => visibleParts.has(part))
         if (visibleCausalParts.length === 0) continue
         const projected: CausalPartMessage = {
           source: selection.source,
@@ -574,16 +598,14 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     }
   }
   const evidenceReads = await Promise.all(
-    (evidence_reads ?? []).map(async (read) => {
-      const sessionID = causalPartSessions.get(`${read.message_id}\0${read.part_id}`)
-      if (!sessionID) {
+    evidence_reads.map(async (read) => {
+      const part = readable.get(read)
+      if (!part) {
         throw new TaskEvidenceSourceError(
           `Evidence Part ${read.part_id} of Message ${read.message_id} is not causal to the selected sources`,
         )
       }
-      const message = await MessageStore.get({ sessionID, messageID: read.message_id })
-      const part = message.parts.find((candidate) => candidate.id === read.part_id)
-      if (part?.type === "text") {
+      if (part.type === "text") {
         if (read.field !== "text") throw new Error(`Evidence text Part ${read.part_id} has no ${read.field} field`)
         return {
           message_id: read.message_id,
@@ -593,9 +615,6 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
           source: "message-part-text" as const,
           ...evidenceOutputChunk(part.text, read.offset, read.limit),
         }
-      }
-      if (!part || part.type !== "tool") {
-        throw new Error(`Evidence Part ${read.part_id} is not a readable Part of Message ${read.message_id}`)
       }
       let source: "message-part-input" | "message-part-output" | "truncation-file" | "message-part-failure"
       let output: string
@@ -645,29 +664,6 @@ export async function projectAgentMessageEvidence(taskID: string, rawInput: unkn
     return { mode, origins, evidence_reads: evidenceReads }
   }
   if (mode === "digest") {
-    const digests = selections
-      .filter((selection) => !selection.origin)
-      .map(({ source, session_id, message_id, message }) => {
-        const joinedText = message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n")
-        return {
-          source,
-          session_id,
-          message_id,
-          role: message.info.role,
-          author: message.info.author,
-          finish: message.info.finish ?? null,
-          time_completed: message.info.time.completed ?? null,
-          text_part_ids: message.parts.flatMap((part) => (part.type === "text" ? [part.id] : [])),
-          text_digest: compactDigestText(joinedText),
-          tool_summary: toolSummaryBySource.get(sourceKey(source)) ?? {
-            total_calls: 0,
-            completed_calls: 0,
-            error_calls: 0,
-            tools_used: [],
-            failed_tools: [],
-          },
-        }
-      })
     return { mode, digests, origins, evidence_reads: evidenceReads }
   }
   return {
@@ -690,7 +686,7 @@ export function createReadAgentMessageTool(input: { taskID: string }) {
       const parsed = ReadAgentMessageInputSchema.safeParse(value)
       if (!parsed.success) return { success: false, error: parsed.error }
       try {
-        for (const source of parsed.data.sources) validateSource(input.taskID, source)
+        for (const source of parsed.data.sources) validateSource(input.taskID, source, [])
         for (const cursor of parsed.data.inventory_before ?? []) {
           if (!parsed.data.sources.some((source) => sourceKey(source) === sourceKey(cursor.source))) {
             throw new TaskEvidenceSourceError(
