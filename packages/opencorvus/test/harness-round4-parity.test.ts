@@ -1051,7 +1051,12 @@ process.stdin.on("data", (chunk) => {
           { ...context, executionAuthority },
         )
         expect(capped.metadata.truncated).toBe(true)
-        expect(capped.output).toContain("Output truncated at 65536 bytes")
+        const [header, head, notice, tail] = capped.output.split("\n\n")
+        expect(header).toBe("LSP server: huge\nAction: document_symbols (1-based coordinates)")
+        expect(head).toContain('"name": "sym_0_')
+        expect(notice).toMatch(/^\.\.\.truncated \(\d+ bytes \/ 2805 lines omitted from \d+ bytes \/ 4805 lines;/)
+        expect(tail).toContain('"name": "sym_1199_')
+        expect(Buffer.byteLength(`${header}\n\n${head}${tail}`)).toBeLessThanOrEqual(64 * 1024)
       },
     })
 

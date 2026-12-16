@@ -122,7 +122,7 @@ export function normalizeCodeIntelResult(raw: unknown, workspaceRoot: string): u
 const CodeIntelParams = z.object({
   action: z
     .enum(["definition", "references", "hover", "document_symbols", "workspace_symbols", "diagnostics"])
-    .describe("LSP query action"),
+    .describe("Code intelligence query action"),
   filePath: z
     .string()
     .min(1)
@@ -135,7 +135,7 @@ const CodeIntelParams = z.object({
 
 export const CodeIntelTool = Tool.define("code_intel", {
   description:
-    "Query an on-demand Language Server Protocol (LSP) server for go-to-definition, references, hover types, document/workspace symbols, and diagnostics (all inputs and returned ranges are 1-based).",
+    "Query an on-demand Language Server Protocol (LSP) server for go-to-definition, references, hover types, document/workspace symbols, and diagnostics. Diagnostics also check small JavaScript files locally for lexical initialization errors. Local-only results cover just that check. All inputs and returned ranges are 1-based.",
   parameters: CodeIntelParams,
   async execute(params, ctx) {
     ctx.abort.throwIfAborted()
@@ -162,7 +162,8 @@ export const CodeIntelTool = Tool.define("code_intel", {
     })
     const normalizedResult = normalizeCodeIntelResult(response.result ?? null, Instance.worktree)
     const serialized = redactInlinePayloads(JSON.stringify(normalizedResult, null, 2))
-    const header = `LSP server: ${response.serverID}\nAction: ${params.action} (1-based coordinates)`
+    const source = response.serverID ? `LSP server: ${response.serverID}` : "Local JavaScript check only: lexical initialization"
+    const header = `${source}\nAction: ${params.action} (1-based coordinates)`
     const fullText = `${header}\n\n${serialized}`
     const truncatedResult = ctx.executionAuthority
       ? await Truncate.output(
@@ -180,10 +181,11 @@ export const CodeIntelTool = Tool.define("code_intel", {
       ? path.relative(Instance.worktree, resolvedFilePath).replaceAll("\\", "/")
       : (params.query ?? "workspace")
     return {
-      title: `LSP ${params.action} (${label})`,
+      title: `${response.serverID ? "LSP" : "JavaScript"} ${params.action} (${label})`,
       output: truncatedResult.content,
       metadata: {
-        serverID: response.serverID,
+        ...(response.serverID ? { serverID: response.serverID } : {}),
+        ...(response.localChecks ? { localChecks: response.localChecks } : {}),
         action: params.action,
         coordinateBase: 1,
         truncated: truncatedResult.truncated,

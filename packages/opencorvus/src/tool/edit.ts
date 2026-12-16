@@ -228,7 +228,7 @@ export const EditTool = Tool.define("edit", {
       title: `${path.relative(Instance.worktree, filePath)}`,
       // When a configured formatter rewrote the file, `formatting` already provides the authoritative
       // unified diff from submitted -> committed text; avoid emitting two overlapping unified patches.
-      output: ["Edit applied successfully.", checkpointWarning, formatting || diffSnippet, lspDiagnostics].filter(Boolean).join("\n\n"),
+      output: ["Edit applied successfully.", checkpointWarning, lspDiagnostics, formatting || diffSnippet].filter(Boolean).join("\n\n"),
     }
   },
 })

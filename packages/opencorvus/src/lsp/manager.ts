@@ -1,10 +1,11 @@
-import { readFile } from "node:fs/promises"
+import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { createInstanceState } from "@/project/instance-state"
 import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
 import { Log } from "@/util/log"
 import { LspClient, filePathToUri, uriToFilePath, type LspDiagnostic, type LspPosition } from "./client"
+import { javascriptBindingDiagnostics, MAX_BINDING_SOURCE_CHARS, supportsBindingDiagnostics } from "./javascript-bindings"
 
 const log = Log.create({ service: "lsp-manager" })
 
@@ -298,46 +299,61 @@ function formatCrossFileDiagnosticsFeedback(
   return `<cross_file_diagnostics files="${otherFiles.length}" errors="${totalErrors}">\n${lines.join("\n")}\n</cross_file_diagnostics>`
 }
 
-/**
- * Notify an active/available LSP server after a file edit and return formatted
- * Error-level diagnostics (both on the edited file and any cross-file errors
- * already pushed by the warm language server) within the bounded budget.
- * Auto-starts installed built-in or user-configured language servers unless
- * `config === false` or `config.enabled === false`. Always fails soft ("").
- */
-async function postEditDiagnostics(input: {
+type DiagnosticDocument = {
   workspaceRoot: string
   filePath: string
   content: string
   config?: LspConfigInput | false
-}): Promise<string> {
-  if (input.config === false || (input.config && input.config.enabled === false)) return ""
-  const spec = findServerForFile(input.filePath, input.config)
-  if (!spec) return ""
+}
 
-  try {
-    const client = await getOrStartClient({
-      workspaceRoot: input.workspaceRoot,
-      filePath: input.filePath,
-      config: input.config,
-      resolvedSpec: spec,
-    })
-    if (!client) return ""
+async function documentDiagnostics(
+  input: DiagnosticDocument,
+  spec: LspServerSpec | undefined,
+  mode: "edit" | "query",
+  signal?: AbortSignal,
+) {
+  async function fromServer() {
+    if (!spec) return
+    const client = await getOrStartClient({ ...input, resolvedSpec: spec })
+    signal?.throwIfAborted()
+    if (!client) return
     const uri = await client.syncDocument(input.filePath, input.content)
-    const timeoutMs =
-      input.config && typeof input.config === "object" && input.config.diagnostics_timeout_ms
-        ? input.config.diagnostics_timeout_ms
-        : DEFAULT_DIAGNOSTICS_TIMEOUT_MS
-    const diagnostics = await client.waitForDiagnostics(uri, timeoutMs)
-    const primary = formatDiagnosticsFeedback(input.filePath, diagnostics, input.workspaceRoot)
-    const crossFile = formatCrossFileDiagnosticsFeedback(
-      client.getOtherFileErrorDiagnostics(uri, 5, 3),
-      input.workspaceRoot,
-    )
-    return [primary, crossFile].filter(Boolean).join("\n")
-  } catch {
-    return ""
+    const timeout = (input.config && input.config.diagnostics_timeout_ms) || (mode === "edit" ? DEFAULT_DIAGNOSTICS_TIMEOUT_MS : 800)
+    const diagnostics = await client.waitForDiagnostics(uri, timeout, signal)
+    return { client, uri, diagnostics }
   }
+  const [local, server] = await Promise.all([
+    javascriptBindingDiagnostics(path.extname(input.filePath).toLowerCase(), input.content).catch(() => undefined),
+    mode === "edit" ? fromServer().catch(() => undefined) : fromServer(),
+  ])
+  signal?.throwIfAborted()
+  if (mode === "query" && !server && (spec || !local)) throw unavailableServer(input.filePath)
+  const diagnostics = [...(server?.diagnostics ?? [])]
+  if (local?.length) {
+    const position = (d: LspDiagnostic) => `${d.range.start.line}:${d.range.start.character}`
+    const reported = new Set(diagnostics.filter(d => d.severity === undefined || d.severity === 1).map(position))
+    diagnostics.push(...local.filter(d => !reported.has(position(d))))
+  }
+  return { diagnostics, server, bindingsChecked: local !== undefined }
+}
+
+/** Report the committed text before the tool's diff. Diagnostics never
+ * turn an already committed write into a failed tool call. */
+async function postEditDiagnostics(input: DiagnosticDocument): Promise<string> {
+  if (input.config === false || input.config?.enabled === false) return ""
+  const { diagnostics, server } = await documentDiagnostics(input, findServerForFile(input.filePath, input.config), "edit")
+  const primary = formatDiagnosticsFeedback(input.filePath, diagnostics, input.workspaceRoot)
+  const crossFile = server && formatCrossFileDiagnosticsFeedback(
+    server.client.getOtherFileErrorDiagnostics(server.uri, 5, 3),
+    input.workspaceRoot,
+  )
+  return [primary, crossFile].filter(Boolean).join("\n")
+}
+
+function unavailableServer(filePath: string) {
+  return new Error(
+    `No Language Server available for ${path.basename(filePath)}. Install the language server (e.g. typescript-language-server, basedpyright-langserver, rust-analyzer, gopls) or configure config.lsp.servers.`,
+  )
 }
 
 async function queryCodeIntelligence(input: {
@@ -349,7 +365,7 @@ async function queryCodeIntelligence(input: {
   query?: string
   config?: LspConfigInput | false
   signal?: AbortSignal
-}): Promise<{ serverID: string; result: unknown }> {
+}): Promise<{ serverID?: string; localChecks?: string[]; result: unknown }> {
   input.signal?.throwIfAborted()
   if (input.action === "workspace_symbols") {
     const prefix = `${canonicalWorkspaceKey(input.workspaceRoot)}\0`
@@ -381,17 +397,40 @@ async function queryCodeIntelligence(input: {
   const absPath = path.isAbsolute(input.filePath)
     ? path.resolve(input.filePath)
     : path.resolve(input.workspaceRoot, input.filePath)
+  if (input.action === "diagnostics") {
+    if (input.config === false || input.config?.enabled === false) throw unavailableServer(absPath)
+    const spec = findServerForFile(absPath, input.config)
+    if (!spec) {
+      // UTF-8 uses at most three bytes per UTF-16 code unit. Avoid loading
+      // an arbitrarily large bundle for a bounded single-file check.
+      if (!supportsBindingDiagnostics(path.extname(absPath).toLowerCase())) throw unavailableServer(absPath)
+      const file = await stat(absPath)
+      if (!file.isFile() || file.size > 3 * MAX_BINDING_SOURCE_CHARS) throw unavailableServer(absPath)
+    }
+    const content = await readFile(absPath, { encoding: "utf8", signal: input.signal })
+    input.signal?.throwIfAborted()
+    const { diagnostics, server, bindingsChecked } = await documentDiagnostics(
+      { ...input, filePath: absPath, content }, spec, "query", input.signal,
+    )
+    const checks = bindingsChecked ? { localChecks: ["javascript-lexical-initialization"] } : {}
+    return {
+      serverID: server?.client.id,
+      ...checks,
+      result: {
+        uri: server?.uri ?? filePathToUri(absPath),
+        file: absPath,
+        ...checks,
+        diagnostics,
+      },
+    }
+  }
   const client = await getOrStartClient({
     workspaceRoot: input.workspaceRoot,
     filePath: absPath,
     config: input.config,
   })
   input.signal?.throwIfAborted()
-  if (!client) {
-    throw new Error(
-      `No Language Server available for ${path.basename(absPath)}. Install the language server (e.g. typescript-language-server, basedpyright-langserver, rust-analyzer, gopls) or configure config.lsp.servers.`,
-    )
-  }
+  if (!client) throw unavailableServer(absPath)
   const text = await readFile(absPath, { encoding: "utf8", signal: input.signal })
   input.signal?.throwIfAborted()
   const pos: LspPosition = {
@@ -408,22 +447,6 @@ async function queryCodeIntelligence(input: {
       return { serverID: client.id, result: await client.hover(absPath, text, pos, input.signal) }
     case "document_symbols":
       return { serverID: client.id, result: await client.documentSymbols(absPath, text, input.signal) }
-    case "diagnostics": {
-      const uri = await client.syncDocument(absPath, text)
-      const timeoutMs =
-        input.config && typeof input.config === "object" && input.config.diagnostics_timeout_ms
-          ? input.config.diagnostics_timeout_ms
-          : 800
-      const diagnostics = await client.waitForDiagnostics(uri, timeoutMs, input.signal)
-      return {
-        serverID: client.id,
-        result: {
-          uri,
-          file: uriToFilePath(uri),
-          diagnostics,
-        },
-      }
-    }
   }
 }
 

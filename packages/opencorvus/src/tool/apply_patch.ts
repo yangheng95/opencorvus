@@ -342,7 +342,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     return {
       title: header,
       metadata,
-      output: [checkpointWarning, header, diffSnippet, ...formatting, ...lspFeedback].filter(Boolean).join("\n\n"),
+      output: [checkpointWarning, header, ...lspFeedback, diffSnippet, ...formatting].filter(Boolean).join("\n\n"),
     }
   },
 })

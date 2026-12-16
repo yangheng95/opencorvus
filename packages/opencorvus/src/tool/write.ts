@@ -211,8 +211,8 @@ export const WriteTool = Tool.define("write", {
       output: [
         written.attachment ? "Wrote attachment file successfully." : "Wrote file successfully.",
         written.checkpointWarning,
-        written.formatting,
         lspDiagnostics,
+        written.formatting,
       ]
         .filter(Boolean)
         .join("\n\n"),

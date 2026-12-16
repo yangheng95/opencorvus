@@ -9,6 +9,8 @@ import { Identifier } from "../src/id/id"
 import { AttachmentStore } from "../src/storage/attachment-store"
 import { WriteTool } from "../src/tool/write"
 import { EditTool } from "../src/tool/edit"
+import { ApplyPatchTool } from "../src/tool/apply_patch"
+import { CodeIntelTool } from "../src/tool/code-intel"
 import { Tool } from "../src/tool/tool"
 import { File } from "../src/file"
 import { Server } from "../src/server/server"
@@ -31,7 +33,7 @@ function committedFromFeedback(output: string, submitted: string, committed: str
   return reported
 }
 
-async function projectWithFormatter<T>(fn: (directory: string, ctx: Tool.Context) => Promise<T>) {
+async function projectWithFormatter<T>(fn: (directory: string, ctx: Tool.Context) => Promise<T>, localChecksOnly = false) {
   await using project = await memoryProject()
   const node = Bun.which("node")
   if (!node) throw new Error("The real formatter contract requires the installed Node.js runtime")
@@ -41,6 +43,9 @@ async function projectWithFormatter<T>(fn: (directory: string, ctx: Tool.Context
     path.join(project.path, ".opencorvus/opencorvus.jsonc"),
     JSON.stringify({
       formatter: { prettier: { command: [node, prettier, "--write", "$FILE"], extensions: [".js"], timeout: 10000 } },
+      ...(localChecksOnly ? {
+        lsp: { servers: { typescript: { disabled: true, command: ["typescript-language-server"], extensions: [".js", ".mjs", ".cjs"] } } },
+      } : {}),
     }),
   )
   await fs.writeFile(path.join(project.path, ".prettierrc.json"), JSON.stringify({ semi: false }))
@@ -57,7 +62,7 @@ async function projectWithFormatter<T>(fn: (directory: string, ctx: Tool.Context
         abort: new AbortController().signal,
         messages: [],
         metadata() {},
-        executionSurface: Tool.executionSurface(["write", "edit"], []),
+        executionSurface: Tool.executionSurface(["write", "edit", "apply_patch", "code_intel"], []),
         executionAuthority: {
           kind: "conversation",
           sessionID: session.id,
@@ -68,6 +73,83 @@ async function projectWithFormatter<T>(fn: (directory: string, ctx: Tool.Context
     },
   })
 }
+
+test("multi-file patches report binding errors at committed positions before the first diff", async () => {
+  await projectWithFormatter(async (directory, ctx) => {
+    const patchText = [
+      "*** Begin Patch",
+      "*** Add File: notes.txt",
+      "+" + "a long unrelated first file ".repeat(50),
+      "*** Add File: compute.js",
+      "+const value=7;function compute(){const result=value;const value=8;return result}",
+      "*** End Patch",
+    ].join("\n")
+    const result = await (await ApplyPatchTool.init()).execute({ patchText }, ctx)
+    expect(await fs.readFile(path.join(directory, "compute.js"), "utf8")).toBe(
+      "const value = 7\nfunction compute() {\n  const result = value\n  const value = 8\n  return result\n}\n",
+    )
+    expect(result.output.split("\n\n")[1]).toBe(
+      '<lsp-diagnostics file="compute.js" errors="1">\n' +
+      "  - compute.js:3:18: JavaScript: Cannot access 'value' before initialization (declared at 4:9). [lexical-initialization]\n" +
+      "</lsp-diagnostics>",
+    )
+  }, true)
+})
+
+test("write and edit locate immediate lexical accesses among named exports and deferred closures", async () => {
+  await projectWithFormatter(async (directory, ctx) => {
+    const filePath = path.join(directory, "values.mjs")
+    const content = [
+      "export { later }",
+      "const deferred = () => later",
+      "const later = 1",
+      "let current = current + 1",
+      "",
+    ].join("\n")
+    const write = await (await WriteTool.init()).execute({ filePath, content }, ctx)
+    expect(write.output.split("\n\n")[1]).toBe(
+      '<lsp-diagnostics file="values.mjs" errors="1">\n' +
+      "  - values.mjs:4:15: JavaScript: Cannot access 'current' before initialization (declared at 4:5). [lexical-initialization]\n" +
+      "</lsp-diagnostics>",
+    )
+    const edit = await (await EditTool.init()).execute({
+      filePath, oldString: "let current = current + 1", newString: "let current = next\nconst next = deferred()",
+    }, ctx)
+    expect(edit.output.split("\n\n")[1]).toBe(
+      '<lsp-diagnostics file="values.mjs" errors="1">\n' +
+      "  - values.mjs:4:15: JavaScript: Cannot access 'next' before initialization (declared at 5:7). [lexical-initialization]\n" +
+      "</lsp-diagnostics>",
+    )
+  }, true)
+})
+
+test("explicit JavaScript diagnostics recheck the saved binding and identify the local scope of the result", async () => {
+  await projectWithFormatter(async (directory, ctx) => {
+    const filePath = path.join(directory, "compute.cjs")
+    const content = "const n = 4\nfunction compute() {\n  const result = n\n  let n = 1\n  return result + n\n}\n"
+    const written = await (await WriteTool.init()).execute({ filePath, content }, ctx)
+    expect(written.output).toContain("compute.cjs:3:18: JavaScript: Cannot access 'n' before initialization")
+    const intel = await CodeIntelTool.init()
+    const readDiagnostics = async () => {
+      const result = await intel.execute({ action: "diagnostics", filePath }, ctx)
+      const [header, payload] = result.output.split("\n\n")
+      expect(header).toBe("Local JavaScript check only: lexical initialization\nAction: diagnostics (1-based coordinates)")
+      expect(result.metadata).toMatchObject({ coordinateBase: 1, localChecks: ["javascript-lexical-initialization"] })
+      return JSON.parse(payload!)
+    }
+    expect(await readDiagnostics()).toMatchObject({
+      file: "compute.cjs",
+      diagnostics: [{
+        code: "lexical-initialization", severityLabel: "error",
+        range: { start: { line: 3, character: 18 }, end: { line: 3, character: 19 } },
+      }],
+    })
+    await (await EditTool.init()).execute({ filePath, oldString: "let n = 1", newString: "let delta = 1" }, ctx)
+    expect(await readDiagnostics()).toMatchObject({
+      file: "compute.cjs", localChecks: ["javascript-lexical-initialization"], diagnostics: [],
+    })
+  }, true)
+})
 
 test("text write reports the actual bytes after its configured native formatter finishes", async () => {
   await projectWithFormatter(async (directory, ctx) => {
