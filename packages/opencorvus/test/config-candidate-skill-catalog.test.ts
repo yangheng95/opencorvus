@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
 import { Instance } from "@/project/instance"
 import { Skill } from "@/skill/skill"
+import { SkillManager } from "@/skill/manager"
 import { ConversationCapability } from "@/conversation/capability"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -73,6 +76,46 @@ test("first Skill discovery preserves warm configuration and scans newly created
   expect((await readNeighbor()) === other).toBe(true)
 })
 
+test.each(["project", "global", "file"])("warmed Skill and role catalogs follow a committed %s source change", async scope => {
+  await using project = await memoryProject()
+  const name = "source-switch"
+  const original = await skill(path.join(project.path, "original"), name)
+  const replacement = await skill(path.join(project.path, "replacement"), name)
+  const initial = { skills: { paths: [original] } }
+  if (scope === "global") await fs.writeFile(globalFile, JSON.stringify({ ...baseline, ...initial }))
+  await projectSource(project.path, {
+    ...(scope === "global" ? {} : initial),
+    primary_assistant_capabilities: assignment(name),
+  })
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const read = async () => {
+      const config = await Config.get()
+      const native = await PrimaryAssistantRegistry.get("chat", { config })
+      const surface = await ConversationCapability.resolveSkillSurface({
+        agentID: "chat", runtime: sessionRuntimeFromNativeAgent(native), config, scope: "project",
+      })
+      return {
+        configured: config.skills?.paths,
+        role: surface.skills.find(entry => entry.name === name)?.location,
+        installed: (await SkillManager.installed()).find(entry => entry.name === name)?.location,
+        runtime: (await Skill.get(name))?.location,
+      }
+    }
+    const expected = (directory: string) => {
+      const file = path.join(directory, "SKILL.md")
+      return { configured: [directory], role: file, installed: file, runtime: file }
+    }
+    expect(await read()).toEqual(expected(original))
+    const patch = { skills: { paths: [replacement] } }
+    const target = scope === "global" ? globalFile : Config.projectConfigFile()
+    if (scope === "project") await Config.updateProjectPatch(patch)
+    else if (scope === "global") await Config.updateGlobalPatch(patch)
+    else await fs.writeFile(target, JSON.stringify({ ...patch, primary_assistant_capabilities: assignment(name) }))
+    expect(JSON.parse(await fs.readFile(target, "utf8"))).toMatchObject(patch)
+    expect(await read()).toEqual(expected(replacement))
+  } })
+})
+
 test("a global username save retains each project's own configured Skill assignment", async () => {
   await using first = await memoryProject()
   await using second = await memoryProject()
@@ -83,7 +126,11 @@ test("a global username save retains each project's own configured Skill assignm
     await skill(project.path, name)
     await projectSource(project.path, { skills: { paths: [name] }, primary_assistant_capabilities: assignment(name) })
   }
+  const loaded = () => Instance.provideProjectIdentity({ directory: first.path, fn: () => Skill.get("candidate-first") })
+  const original = await loaded()
+  expect(original).toMatchObject({ location: path.join(first.path, "candidate-first", "SKILL.md") })
   const saved = await Config.updateGlobalPatch({ username: "project-sources-retained" })
+  expect((await loaded()) === original).toBe(true)
   const selected = await Promise.all(
     [first, second].map((project) =>
       Instance.provideProjectIdentity({

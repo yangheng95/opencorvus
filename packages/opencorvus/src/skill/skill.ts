@@ -2,6 +2,7 @@ import z from "zod"
 import path from "path"
 import os from "os"
 import { createHash } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import { rm } from "node:fs/promises"
 import { Config } from "../config/config"
 import { Instance } from "../project/instance"
@@ -449,7 +450,7 @@ export namespace Skill {
     worktree: string
   }
 
-  async function loadCatalogState(config: Config.Info, projectScope?: CatalogProjectScope) {
+  async function loadCatalogState(config: Pick<Config.Info, "skills">, projectScope?: CatalogProjectScope) {
     const skills: Record<string, Info> = {}
     const dirs = new Set<string>()
     const warnings: Warning[] = []
@@ -825,15 +826,19 @@ export namespace Skill {
     return SkillManager.withCatalogProjection(project)
   }
 
+  async function catalogSources() {
+    const { config, discovery } = await SkillReadDiagnostics.phase("skill.config", () => Config.state())
+    return { skills: config.skills, discovery, external: !Flag.OPENCORVUS_DISABLE_EXTERNAL_SKILLS }
+  }
+
   export const state = createInstanceState(
     () =>
       SkillReadDiagnostics.initialize("skill", async () => {
         const revision = await publicationRevision()
+        const sources = await catalogSources()
         return {
-          ...(await loadCatalogState(await SkillReadDiagnostics.phase("skill.config", () => Config.get()), {
-            directory: Instance.directory,
-            worktree: Instance.worktree,
-          })),
+          ...(await loadCatalogState(sources, { directory: Instance.directory, worktree: Instance.worktree })),
+          sources,
           publicationRevision: revision,
         }
       }),
@@ -841,21 +846,25 @@ export namespace Skill {
     "skill",
   )
 
-  async function catalogState() {
+  export async function withCatalogState<T>(read: (catalog: Awaited<ReturnType<typeof state>>) => T) {
     return withPublicationProjection(async (revision) => {
-      const current = await SkillReadDiagnostics.readState("skill", state)
-      if (current.publicationRevision === revision) return current
-      await state.reset()
-      return SkillReadDiagnostics.readState("skill", state)
+      const current = await state.peek(Instance.directory)
+      if (
+        current &&
+        (current.publicationRevision !== revision || !isDeepStrictEqual(current.sources, await catalogSources()))
+      ) {
+        await state.reset()
+      }
+      return read(await SkillReadDiagnostics.readState("skill", state))
     })
   }
 
   export async function get(name: string) {
-    return catalogState().then((x) => x.skills[name])
+    return withCatalogState((x) => x.skills[name])
   }
 
   export async function all() {
-    return catalogState().then((x) => Object.values(x.skills))
+    return withCatalogState((x) => Object.values(x.skills))
   }
 
   /** Resolve a candidate with the same discovery rules, without publishing it
@@ -886,10 +895,10 @@ export namespace Skill {
   }
 
   export async function dirs() {
-    return catalogState().then((x) => x.dirs)
+    return withCatalogState((x) => x.dirs)
   }
 
   export async function warnings() {
-    return catalogState().then((x) => x.warnings)
+    return withCatalogState((x) => x.warnings)
   }
 }

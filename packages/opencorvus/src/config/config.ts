@@ -3110,11 +3110,7 @@ export namespace Config {
     await SkillReadDiagnostics.phase("config.global.persist", persist)
     global.reset()
     if (globalObservedRevision) globalObservedRevision = (await currentGlobalState()).revision
-    await SkillReadDiagnostics.phase("config.global.reset", async () => {
-      await resetAllProjectStates()
-      const { Skill } = await import("@/skill/skill")
-      await Skill.state.resetAll()
-    })
+    await SkillReadDiagnostics.phase("config.global.reset", resetAllProjectStates)
     return transitions
   }
 

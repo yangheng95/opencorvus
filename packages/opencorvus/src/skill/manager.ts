@@ -330,10 +330,10 @@ export namespace SkillManager {
         const root = managedRoot()
         const cache = Discovery.dir()
 
-        const skills = await SkillReadDiagnostics.phase("inventory.skills", () => Skill.all())
-        return await SkillReadDiagnostics.phase("inventory.projection", () =>
+        const catalog = await SkillReadDiagnostics.phase("inventory.skills", () => Skill.state())
+        const entries = await SkillReadDiagnostics.phase("inventory.projection", () =>
           Promise.all(
-            skills.map(async (skill) => {
+            Object.values(catalog.skills).map(async (skill) => {
               const dir = skill.builtin ? undefined : path.dirname(skill.location)
               const remoteSource = dir
                 ? await SkillReadDiagnostics.aggregate("inventory.provenance", () =>
@@ -393,11 +393,11 @@ export namespace SkillManager {
             }),
           ),
         )
+        return { catalog, sources: global.skills, entries }
       }),
     undefined,
     "installed-skill-inventory",
   )
-  let installedPublicationRevision: string | undefined
 
   async function resetInstalledDiscoveryState() {
     await Skill.state.resetAll()
@@ -406,15 +406,16 @@ export namespace SkillManager {
     await CapabilityCatalogCache.invalidate("skill-manager")
   }
 
-  async function installedAtPublication(publicationRevision: string) {
-    if (installedPublicationRevision !== publicationRevision) {
-      await SkillReadDiagnostics.phase("catalog.inventory-reset", () => installedInventoryState.resetAll())
-      installedPublicationRevision = publicationRevision
-    }
+  async function installedForCatalog(catalog: Awaited<ReturnType<typeof Skill.state>>) {
     const global = await Config.getGlobal()
+    const current = await installedInventoryState.peek(Instance.directory)
+    if (current && (current.catalog !== catalog || !isDeepStrictEqual(current.sources, global.skills))) {
+      await SkillReadDiagnostics.phase("catalog.inventory-reset", () => installedInventoryState.reset())
+    }
     const rules = CapabilityRules.fromConfig({ skill: global.skill_policy ?? {} })
+    const { entries } = await SkillReadDiagnostics.readState("inventory", installedInventoryState)
     return Installed.array().parse(
-      (await SkillReadDiagnostics.readState("inventory", installedInventoryState)).map((skill) => ({
+      entries.map((skill) => ({
         ...skill,
         policy: CapabilityRules.evaluate("skill", skill.name, rules).action,
       })),
@@ -425,10 +426,10 @@ export namespace SkillManager {
     revision: string
     skills: readonly Installed[]
   }> {
-    return withCatalogProjection(async (revision) =>
+    return Skill.withCatalogState(async (catalog) =>
       Object.freeze({
-        revision,
-        skills: Object.freeze(await installedAtPublication(revision)),
+        revision: catalog.publicationRevision,
+        skills: Object.freeze(await installedForCatalog(catalog)),
       }),
     )
   }
