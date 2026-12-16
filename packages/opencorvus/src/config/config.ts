@@ -580,7 +580,6 @@ export namespace Config {
       config: result,
       projectSource,
       discovery,
-      directories,
       deps,
       sourceRevisions: [...sourceRevisions.values()],
     }
@@ -3224,6 +3223,8 @@ export namespace Config {
   }
 
   export async function directories() {
-    return state().then((x) => x.directories)
+    const { discovery } = await state()
+    const { directory, worktree } = ProjectInstanceContext.use()
+    return ConfigPaths.directories(directory, worktree, discovery)
   }
 }

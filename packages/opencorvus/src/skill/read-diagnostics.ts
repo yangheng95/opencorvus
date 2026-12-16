@@ -25,7 +25,6 @@ type Phase =
   | "catalog.reentrant"
   | "catalog.recovery"
   | "catalog.revision"
-  | "catalog.config-reset"
   | "catalog.inventory-reset"
   | "skill.builtins"
   | "skill.external-global"

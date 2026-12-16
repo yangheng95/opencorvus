@@ -49,6 +49,30 @@ async function projectSource(directory: string, source: Record<string, unknown>)
   await Instance.provideProjectIdentity({ directory, fn: () => undefined })
 }
 
+test("first Skill discovery preserves warm configuration and scans newly created resource directories", async () => {
+  await using neighbor = await memoryProject("catalog-neighbor")
+  await using project = await memoryProject("catalog-reader")
+  const readNeighbor = () => Instance.provideProjectIdentity({ directory: neighbor.path, fn: () => Config.get() })
+  const other = await readNeighbor()
+  const global = await Config.getGlobal()
+  await Instance.provideProjectIdentity({ directory: project.path, fn: async () => {
+    const current = await Config.get()
+    const root = path.join(project.path, ".opencorvus", "skill")
+    const source = await skill(root, "late-skill")
+    const runtime = await Skill.get("late-skill")
+    const candidate = await Skill.snapshotForConfig(current)
+    const file = path.join(source, "SKILL.md")
+    expect([runtime?.location, candidate.skills["late-skill"]?.location]).toEqual([file, file])
+    expect({
+      project: (await Config.get()) === current,
+      global: (await Config.getGlobal()) === global,
+    }).toEqual({ project: true, global: true })
+    await fs.writeFile(Config.projectConfigFile(), JSON.stringify({ username: "changed-after-discovery" }))
+    expect((await Config.get()).username).toBe("changed-after-discovery")
+  } })
+  expect((await readNeighbor()) === other).toBe(true)
+})
+
 test("a global username save retains each project's own configured Skill assignment", async () => {
   await using first = await memoryProject()
   await using second = await memoryProject()

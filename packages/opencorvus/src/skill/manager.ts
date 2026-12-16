@@ -398,7 +398,6 @@ export namespace SkillManager {
     "installed-skill-inventory",
   )
   let installedPublicationRevision: string | undefined
-  let observedCatalogPublicationRevision: string | undefined
 
   async function resetInstalledDiscoveryState() {
     await Skill.state.resetAll()
@@ -460,24 +459,13 @@ export namespace SkillManager {
     return replacementContext.tryUse()?.isCurrent() === true
   }
 
-  async function observeCatalogPublicationRevision(revision: string) {
-    if (observedCatalogPublicationRevision !== revision) {
-      Config.global.reset()
-      await SkillReadDiagnostics.phase("catalog.config-reset", () => Config.state.resetAll())
-      observedCatalogPublicationRevision = revision
-    }
-    return revision
-  }
-
   /** Converge the one cross-process Skill catalog publication and keep its
    * owner through the reader's complete filesystem/config projection. */
   export async function withCatalogProjection<T>(project: (revision: string) => Promise<T>): Promise<T> {
     return withCatalogCallback(async (reentrant) => {
       const read = async () => {
         if (!reentrant) await SkillReadDiagnostics.phase("catalog.recovery", recoverOpenSkillReplacement)
-        const revision = await observeCatalogPublicationRevision(
-          await SkillReadDiagnostics.phase("catalog.revision", () => SkillReplacementPublication.revision()),
-        )
+        const revision = await SkillReadDiagnostics.phase("catalog.revision", () => SkillReplacementPublication.revision())
         return project(revision)
       }
       return reentrant ? SkillReadDiagnostics.phase("catalog.reentrant", read) : read()
