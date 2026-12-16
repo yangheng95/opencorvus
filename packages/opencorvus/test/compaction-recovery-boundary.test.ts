@@ -1,17 +1,70 @@
 import { afterEach, expect, test } from "bun:test"
 import { Config } from "@/config/config"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionControl } from "@/session/control"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionLoop } from "@/session/loop"
 import { Database } from "@/storage/db"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
+import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test.each(["manual_summarize", "compaction_request"] as const)("a failed preparation preserves its error across retry (%s)", async kind => {
+  await using project = await memoryProject()
+  const model = { providerID: "local-fold-retry", modelID: "session-prompt-owner-model" }
+  const provider = startControlledStreamingProvider({ autoRelease: true })
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ compaction: { tail_turns: 0 } })
+      const session = await Session.create({ kind: "assistant", title: "Preparation retry" })
+      const history = await CompactionPolicyCase.history({ target: model, project: project.path })
+      const source = await history.user(session.id, "Summarize the inventory.")
+      await history.assistant(session.id, source.id, "Reviewed invoice totals. ".repeat(500))
+      const failure = new Error("Inventory evidence unavailable during preparation")
+      let attempts = 0
+      await (await Plugin.extensionHost()).register({
+        id: "test:fold-retry",
+        kind: "js-plugin",
+        register(ctx) {
+          ctx.registerHook("experimental.session.compacting", () => {
+            if (++attempts === 1) throw failure
+          })
+        },
+      })
+      const compact = () => SessionHarnessDriver.open(session.id).submit({
+        type: "compact", auto: kind === "compaction_request", wait: true, model,
+      })
+      await expect(compact()).rejects.toThrow(failure.message)
+      const control = SessionControl.list(session.id).find(c => c.kind === kind)
+      expect(control).toMatchObject({
+        status: "failed", payload: { source_user_message_id: source.id, error: failure.toString() },
+      })
+      const failed = (await Session.messages({ sessionID: session.id })).at(-1)!
+      expect(failed.info).toMatchObject({
+        role: "assistant", author: "compaction", parentID: source.id, summary: false,
+        finish: "error", error: { name: "UnknownError", data: { message: failure.toString() } },
+        time: { completed: expect.any(Number) },
+      })
+      const retry = await compact()
+      expect(retry.detail).toMatchObject({ validSummary: true, summaryMessageID: expect.any(String) })
+      expect(JSON.stringify(provider.promptRequests().at(-1)!.body)).toContain(failure.message)
+      Database.close()
+      expect((await MessageStore.get({ sessionID: session.id, messageID: failed.info.id })).info).toEqual(failed.info)
+      expect(SessionControl.list(session.id).map(c => c.status)).toEqual(["failed", "consumed"])
+      expect(attempts).toBe(2)
+    } })
+  } finally {
+    await provider.server.stop(true)
+  }
+}, 120_000)
 
 for (const overflow of [false, true]) {
   for (const repeated of [false, true]) {

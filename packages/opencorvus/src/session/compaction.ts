@@ -1432,125 +1432,125 @@ export namespace SessionCompaction {
       },
     })
 
-    const compacting = await Plugin.trigger(
-      "experimental.session.compacting",
-      { sessionID: input.sessionID },
-      { context: [] as string[] },
-    )
-    const runtime = await runtimeContext({
-      sessionID: input.sessionID,
-      sessionMemory: await SessionMemory.fromMessages(newestFirst),
-      config,
-      selectedHead: selected.head,
-      focus: input.focus ?? compactionPart?.focus,
-    })
-    const checkpoint = {
-      // Budget the entire contribution together, including many short hook results.
-      context: compacting.context.filter(item => typeof item === "string" && item.length > 0).join("\n\n"),
-      hasUploads: selected.head.some(({ info, parts }) =>
-        info.role === "user" && parts.some(part => attachmentIndexText(part) !== undefined)),
-      runtime: runtime(),
-      retainedBoundary: retainedBoundary(history, selected.tail_start_id),
-      coveredRequest: coveredRequest(replaceableHistory, parent, selected),
-    }
-    const staticPromptText = buildPrompt({ ...checkpoint, dispatchAnchor })
-
-    await assertToolOutputFiles(selected.head)
-    // Media and tool projections are model-specific. Reuse the exact projection
-    // priced above when both roles resolved the same catalog entry.
-    const projectedHead = model === continuationModel ? source : await Message.toModelProjection(selected.head, model)
-
-    const usableBudget = ContextBudget.usable({ config, model })
-    const inputBudget = compactionBudget(usableBudget, COMPACTION_BUDGET_SAFETY_FACTOR)
-    const samePrefixBudget = samePrefixCompactionBudget(usableBudget)
-    const isOverflow = input.overflow === true || compactionPart?.overflow === true
-
-    // Reuse the live prefix only when its full request fits the summary budget.
     let request: Pick<LLM.StreamInput, "system" | "tools" | "messages" | "toolChoice"> | undefined
-    let samePrefixCandidateTokensEst: number | undefined
-    const prefixContext = input.prefixContext
-    if (
-      !isOverflow &&
-      prefixContext &&
-      prefixContext.providerID === model.providerID &&
-      prefixContext.modelID === model.id &&
-      prefixContext.system0.trim().length > 0 &&
-      selected.head.length > 0 &&
-      prefixToolsAllowed(prefixContext, runtimeAgent, userMessage, session)
-    ) {
-      const anchorMessages =
-        dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
-          ? await Message.toModelMessages([dispatchAnchorMessage], model)
-          : []
-      if ((anchorMessages[0] ?? projectedHead.messages[0])?.role === "user") {
-        const samePrefixStaticPrompt = dispatchAnchorMessage ? buildPrompt(checkpoint) : staticPromptText
-        const samePrefixPrompt = [
-          ...(agent.prompt ? [agent.prompt.trim(), ""] : []),
-          samePrefixStaticPrompt,
-          "",
-          "Respond directly with the structured plain-text continuation checkpoint only. Do not call any tools.",
-        ].join("\n")
-        const candidateMessages: ModelMessage[] = [
-          ...anchorMessages,
-          ...projectedHead.messages,
-          { role: "user", content: [{ type: "text", text: samePrefixPrompt }] },
-        ]
-        const candidate = {
-          system: [prefixContext.system0],
-          tools: prefixContext.tools,
-          messages: candidateMessages,
-        }
-        samePrefixCandidateTokensEst = RequestBudget.estimate(candidate).totalTokensEst
-        if (samePrefixCandidateTokensEst <= samePrefixBudget) {
-          request = candidate
-          if (Object.keys(candidate.tools).length) request.toolChoice = "none"
-        }
-      }
-    }
-
-    let compactionMode: "same-prefix" | "xml-single-pass" | "xml-chunked-map-reduce" = "same-prefix"
-    let chunkCount = 1
-    if (!request) {
-      compactionMode = "xml-single-pass"
-      const prunedToolText = new Map<string, string>()
-      for (const [id, { part, result }] of projectedHead.toolResults) {
-        if (part.contextPruning) prunedToolText.set(id, ToolContextPruning.textBlocks(result.output).join("\n\n"))
-      }
-      const { system: systemPrompt } = await LLM.prepareSystem({
-        agentID: agent.name,
-        agent: runtimeAgent,
-        model,
-        user: userMessage,
+    // Preparation owns this assistant until the final stream takes over.
+    try {
+      const compacting = await Plugin.trigger(
+        "experimental.session.compacting",
+        { sessionID: input.sessionID },
+        { context: [] as string[] },
+      )
+      const runtime = await runtimeContext({
         sessionID: input.sessionID,
-        system: [],
+        sessionMemory: await SessionMemory.fromMessages(newestFirst),
+        config,
+        selectedHead: selected.head,
+        focus: input.focus ?? compactionPart?.focus,
       })
-      const transcript = createCompactionTranscript(selected.head, prunedToolText)
-      const singlePass = transcript.render({
-        system: systemPrompt,
-        promptText: staticPromptText,
-        maxTokens: inputBudget,
-      })
+      const checkpoint = {
+        // Budget the entire contribution together, including many short hook results.
+        context: compacting.context.filter(item => typeof item === "string" && item.length > 0).join("\n\n"),
+        hasUploads: selected.head.some(({ info, parts }) =>
+          info.role === "user" && parts.some(part => attachmentIndexText(part) !== undefined)),
+        runtime: runtime(),
+        retainedBoundary: retainedBoundary(history, selected.tail_start_id),
+        coveredRequest: coveredRequest(replaceableHistory, parent, selected),
+      }
+      const staticPromptText = buildPrompt({ ...checkpoint, dispatchAnchor })
 
-      let finalMessages = singlePass.messages
-      if (!singlePass.fits) {
-        compactionMode = "xml-chunked-map-reduce"
-        const chunkFoldPrompt = [
-          "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items.",
-          ...(checkpoint.hasUploads ? [uploadProvenance] : []),
-        ].join("\n")
-        const renderPrompt = (maxChars: number) =>
-          buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars), excerptChars: maxChars })
-        const chunks = transcript.partition({
-          checkpointPrompt: renderPrompt(128),
+      await assertToolOutputFiles(selected.head)
+      // Media and tool projections are model-specific. Reuse the exact projection
+      // priced above when both roles resolved the same catalog entry.
+      const projectedHead = model === continuationModel ? source : await Message.toModelProjection(selected.head, model)
+
+      const usableBudget = ContextBudget.usable({ config, model })
+      const inputBudget = compactionBudget(usableBudget, COMPACTION_BUDGET_SAFETY_FACTOR)
+      const samePrefixBudget = samePrefixCompactionBudget(usableBudget)
+      const isOverflow = input.overflow === true || compactionPart?.overflow === true
+
+      // Reuse the live prefix only when its full request fits the summary budget.
+      let samePrefixCandidateTokensEst: number | undefined
+      const prefixContext = input.prefixContext
+      if (
+        !isOverflow &&
+        prefixContext &&
+        prefixContext.providerID === model.providerID &&
+        prefixContext.modelID === model.id &&
+        prefixContext.system0.trim().length > 0 &&
+        selected.head.length > 0 &&
+        prefixToolsAllowed(prefixContext, runtimeAgent, userMessage, session)
+      ) {
+        const anchorMessages =
+          dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
+            ? await Message.toModelMessages([dispatchAnchorMessage], model)
+            : []
+        if ((anchorMessages[0] ?? projectedHead.messages[0])?.role === "user") {
+          const samePrefixStaticPrompt = dispatchAnchorMessage ? buildPrompt(checkpoint) : staticPromptText
+          const samePrefixPrompt = [
+            ...(agent.prompt ? [agent.prompt.trim(), ""] : []),
+            samePrefixStaticPrompt,
+            "",
+            "Respond directly with the structured plain-text continuation checkpoint only. Do not call any tools.",
+          ].join("\n")
+          const candidateMessages: ModelMessage[] = [
+            ...anchorMessages,
+            ...projectedHead.messages,
+            { role: "user", content: [{ type: "text", text: samePrefixPrompt }] },
+          ]
+          const candidate = {
+            system: [prefixContext.system0],
+            tools: prefixContext.tools,
+            messages: candidateMessages,
+          }
+          samePrefixCandidateTokensEst = RequestBudget.estimate(candidate).totalTokensEst
+          if (samePrefixCandidateTokensEst <= samePrefixBudget) {
+            request = candidate
+            if (Object.keys(candidate.tools).length) request.toolChoice = "none"
+          }
+        }
+      }
+
+      let compactionMode: "same-prefix" | "xml-single-pass" | "xml-chunked-map-reduce" = "same-prefix"
+      let chunkCount = 1
+      if (!request) {
+        compactionMode = "xml-single-pass"
+        const prunedToolText = new Map<string, string>()
+        for (const [id, { part, result }] of projectedHead.toolResults) {
+          if (part.contextPruning) prunedToolText.set(id, ToolContextPruning.textBlocks(result.output).join("\n\n"))
+        }
+        const { system: systemPrompt } = await LLM.prepareSystem({
+          agentID: agent.name,
+          agent: runtimeAgent,
+          model,
+          user: userMessage,
+          sessionID: input.sessionID,
+          system: [],
+        })
+        const transcript = createCompactionTranscript(selected.head, prunedToolText)
+        const singlePass = transcript.render({
           system: systemPrompt,
-          promptText: chunkFoldPrompt,
+          promptText: staticPromptText,
           maxTokens: inputBudget,
         })
-        chunkCount = chunks.length
 
-        let runningDigest: FoldedDigest | undefined
-        try {
-          runningDigest = await foldCompactionChunksBounded({
+        let finalMessages = singlePass.messages
+        if (!singlePass.fits) {
+          compactionMode = "xml-chunked-map-reduce"
+          const chunkFoldPrompt = [
+            "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items.",
+            ...(checkpoint.hasUploads ? [uploadProvenance] : []),
+          ].join("\n")
+          const renderPrompt = (maxChars: number) =>
+            buildPrompt({ ...checkpoint, dispatchAnchor, runtime: runtime(maxChars), excerptChars: maxChars })
+          const chunks = transcript.partition({
+            checkpointPrompt: renderPrompt(128),
+            system: systemPrompt,
+            promptText: chunkFoldPrompt,
+            maxTokens: inputBudget,
+          })
+          chunkCount = chunks.length
+
+          const runningDigest = await foldCompactionChunksBounded({
             assistantMessageID: msg.id,
             chunks: chunks.slice(0, -1),
             system: systemPrompt,
@@ -1563,42 +1563,40 @@ export namespace SessionCompaction {
             sessionID: input.sessionID,
             model,
           })
-        } catch (error) {
-          const failedError = Message.fromError(error, { providerID: model.providerID })
-          await Session.updateMessage({
-            ...msg,
-            summary: false,
-            finish: "error",
-            error: failedError,
-            time: { ...msg.time, completed: Date.now() },
+
+          const finalRendered = renderTranscript(chunks.at(-1)!, {
+            system: systemPrompt,
+            promptText: staticPromptText,
+            maxTokens: inputBudget,
+            priorDigest: runningDigest,
           })
-          return { status: "failed", error: processFailureError(error) } satisfies ProcessFailure
+          finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget, {
+            priorDigest: runningDigest,
+            prompt: renderPrompt,
+          })
         }
-
-        const finalRendered = renderTranscript(chunks.at(-1)!, {
-          system: systemPrompt,
-          promptText: staticPromptText,
-          maxTokens: inputBudget,
-          priorDigest: runningDigest,
-        })
-        finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget, {
-          priorDigest: runningDigest,
-          prompt: renderPrompt,
-        })
+        request = { system: systemPrompt, messages: finalMessages, tools: {} }
       }
-      request = { system: systemPrompt, messages: finalMessages, tools: {} }
-    }
 
-    log.info("compaction-mode-selected", {
-      sessionID: input.sessionID,
-      mode: compactionMode,
-      overflow: isOverflow,
-      usableBudget,
-      samePrefixBudget,
-      inputBudget,
-      ...(samePrefixCandidateTokensEst !== undefined ? { samePrefixCandidateTokensEst } : {}),
-      chunkCount,
-    })
+      log.info("compaction-mode-selected", {
+        sessionID: input.sessionID,
+        mode: compactionMode,
+        overflow: isOverflow,
+        usableBudget,
+        samePrefixBudget,
+        inputBudget,
+        ...(samePrefixCandidateTokensEst !== undefined ? { samePrefixCandidateTokensEst } : {}),
+        chunkCount,
+      })
+    } catch (error) {
+      await Session.updateMessage({
+        ...msg,
+        finish: "error",
+        error: Message.fromError(error, { providerID: model.providerID }),
+        time: { ...msg.time, completed: Date.now() },
+      })
+      return { status: "failed", error: processFailureError(error) } satisfies ProcessFailure
+    }
 
     const result = await processor.process({
       user: userMessage,
