@@ -1,5 +1,9 @@
 # 2026-12 Records
 
+- [基于 OpenCorvus（`builtin/game-development` + `openai/gpt-6.3-astra`）研发原创餐厅经营养成游戏《星火食肆：万味烟火录》调研、产品需求文档（PRD）与全链路除错方案](2026-12-17-ember-bistro-restaurant-sim-prd-and-opencorvus-plan.md)
+
+- [基于 OpenCorvus（`builtin/game-development` + `openai/gpt-6.3-astra`）全自动复刻经典日式角色扮演游戏《吞食天地：诸葛孔明传》全八章工程方案](2026-12-17-tenchi-wo-kurau-jrpg-full-remake.md)
+
 - [模型服务商设置页（`ProvidersPanel`）视觉层级与美感重构方案](2026-12-17-providers-panel-aesthetic-refinement.md)
 
 - [原生内建四大高热度社区插件核心能力方案（`vision_inspect` + `archify` + `open-design` + `nuwa`）](2026-12-16-builtin-flagship-community-capabilities.md)
