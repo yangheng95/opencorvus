@@ -241,11 +241,49 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
-  test.each(["transcript", "prefix", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
+  test("compaction represents exact duplicate tool fields once and preserves divergent receipts", () => {
+    const command = "inspect --source " + "输入".repeat(100)
+    const output = "原始结果".repeat(70)
+    const files = [{ diff: "one".repeat(84) }, { diff: "二".repeat(106) }]
+    const diff = files.map(file => file.diff + "\n").join("")
+    const metadata = { command, output, files, diff }
+    const info: Message.Assistant = {
+      id: "msg_reply", sessionID: "ses_attachments", role: "assistant", author: "chat", agent: "chat",
+      parentID: "msg_user", ...target, time: { created: 1, completed: 4 }, path: { cwd: ".", root: "." },
+      cost: 0, tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }
+    const render = (state: typeof metadata, pruned?: string) => {
+      const transcript = SessionCompaction.TestHooks.createCompactionTranscript([{ info, parts: [{
+        id: "prt_call", messageID: info.id, sessionID: info.sessionID, type: "tool", tool: "run_script", callID: "call",
+        state: { status: "completed", input: { command }, output, title: "inspect", metadata: state, time: { start: 2, end: 3 } },
+      }] }], pruned === undefined ? new Map() : new Map([["prt_call", pruned]]))
+      const body = transcript.render({ system: [], promptText: "continue", maxTokens: 5000 }).messages[0]!.content
+      const text = (body[0] as { text: string }).text
+      const element = (name: string) => text.split("<" + name + ">")[1]!.split("</" + name + ">")[0]!.replaceAll("&quot;", '"')
+      return { command: JSON.parse(element("input")).command, output: element("output"), state: JSON.parse(element("metadata")).state }
+    }
+    const reference = (location: string) => ({ kind: "compaction_repeated_tool_field", location })
+    expect(render(metadata)).toEqual({ command, output, state: {
+      files, command: reference("input.command"), output: reference("output"),
+      diff: reference("metadata.state.files[*].diff + LF per file"),
+    } })
+    const changed = { command: command + "!", output: output + "!", files, diff: diff.slice(0, -1) }
+    expect(render(changed).state).toEqual(changed)
+    expect(render(metadata, "kept page").state.output).toBe(output)
+    expect(metadata).toEqual({ command, output, files, diff })
+  })
+
+  test.each(["transcript", "prefix", "fork", "fork-text", "fork-large", "fork-restricted", "switch", "permission"] as const)("accepted high-usage compaction preserves corrections and verifies the selected media once (%s)", async mode => {
     const requests: any[] = []
     const withPrefix = mode !== "transcript"
+    const reusePrefix = mode === "prefix" || mode === "fork"
+    const fork = mode === "fork" || mode === "fork-text" || mode === "fork-large" || mode === "fork-restricted"
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
-    const firstReply = "Detailed staging log. ".repeat(1_500)
+    // Rendering markup-heavy logs in an escaped transcript can cost more
+    // than the original messages with a compact inherited system and tools.
+    const firstReply = fork && mode !== "fork-text"
+      ? '<service name="audit" status="ready"/>\n'.repeat(900)
+      : "Detailed staging log. ".repeat(1_500)
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -297,7 +335,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           })
 
           await registerAuditPolicy()
-          const session = await Session.create({ kind: "assistant", title: "Single-step streaming compaction" })
+          let session = await Session.create({ kind: "assistant", title: "Single-step streaming compaction" })
           const model = await Provider.getModel(target.providerID, target.modelID)
           const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
           if (withPrefix) {
@@ -307,7 +345,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               agentID: "chat",
               agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
               model,
-              system: ["Keep audit evidence."],
+              system: [mode === "fork-large" ? "Keep audit evidence. ".repeat(2500) : "Keep audit evidence."],
               messages: await Message.toModelMessages([{ info: anchor.info, parts: [anchor.part] }], model),
               tools: {
                 read: tool({ description: "Read audit evidence.", inputSchema: z.object({ filePath: z.string() }) }),
@@ -320,7 +358,13 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(requests[0].tools.map((item: any) => item.function.name)).toEqual(["read"])
             expect(Object.keys(SystemPrompt.activePrefix(session.id)!.tools)).toEqual(["read"])
           }
-          await persistAssistant(session.id, anchor.info.id, project.path, firstReply)
+          const reply = await persistAssistant(session.id, anchor.info.id, project.path, firstReply)
+          let anchorID = anchor.info.id
+          if (fork) {
+            session = await Session.fork({ sessionID: session.id, throughMessageID: reply.id })
+            anchorID = (await Session.messages({ sessionID: session.id }))[0]!.info.id
+            expect(SystemPrompt.activePrefix(session.id)?.system0).toBe(requests[0].messages[0].content)
+          }
           const correctionText = "User correction: switch target to eu-west and keep permissions strictly read-only."
           const correction = await persistUser(session.id, correctionText)
           const uploads: Message.Part[] = []
@@ -340,7 +384,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           if (mode === "switch") {
             expect((await Session.messages({ sessionID: session.id })).at(-1)?.info).toMatchObject({ tools: { read: false } })
           }
-          if (mode === "permission") {
+          if (mode === "permission" || mode === "fork-restricted") {
             const permission = [{ permission: "read", pattern: "*", action: "deny" as const }]
             await Session.setPermission({ sessionID: session.id, permission })
             expect((await Session.get(session.id)).permission).toEqual(permission)
@@ -378,15 +422,15 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const uploadIndexes = urls.map((url, index) =>
             `[Attached file index ${index + 1}: receipt.png — image/png — read/write: attachment:${uploads[index]!.id}/file/0 — link: ${url}]`)
           expect(JSON.stringify(summary.messages).match(/\[Attached file index [^\]]+\]/g)?.slice()).toEqual(uploadIndexes)
-          const revision = mode === "switch" || mode === "permission" ? 2 : 1
+          const revision = withPrefix && !reusePrefix ? 2 : 1
           expect({
             revisions: summary.messages[0].content.match(/Audit policy revision \d+\./g),
             tools: summary.tools?.map((item: any) => item.function.name) ?? [],
           }).toEqual({
             revisions: [`Audit policy revision ${revision}.`],
-            tools: mode === "prefix" ? ["read"] : [],
+            tools: reusePrefix ? ["read"] : [],
           })
-          if (mode === "prefix") {
+          if (reusePrefix) {
             expect(summary.tools).toEqual(requests[0].tools)
             expect(summary.tool_choice).toBe("none")
             const messages = summary.messages
@@ -416,7 +460,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
 
           const projected = await Message.filterCompacted(MessageStore.stream(session.id))
           expect(projected.map((m) => ({ id: m.info.id, role: m.info.role }))).toEqual([
-            { id: anchor.info.id, role: "user" },
+            { id: anchorID, role: "user" },
             { id: correction.info.id, role: "user" },
             { id: latest.info.id, role: "user" },
             { id: summaryID, role: "assistant" },

@@ -19,13 +19,12 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { Provider } from "@/provider/provider"
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { lastRequestTokenUsage } from "@/runtime/turn-budget"
-import { Database, and, asc, eq, inArray, sql } from "@/storage/db"
+import { Database, and, asc, inArray, sql } from "@/storage/db"
 import { Token } from "@/util/token"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionHandoff } from "./compaction-handoff"
 import { ContextBudget } from "./context-budget"
-import { SESSION_FORKED_CONTROL_KIND, sessionForkLineage } from "./fork-lineage"
 import { Session } from "./index"
 import { SessionEventLog } from "./event-log"
 import { Message } from "./message"
@@ -34,7 +33,7 @@ import { SessionObservationMicroCompactor } from "./observation-micro-compaction
 import { RequestBudget } from "./request-budget"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { SessionRuntimeContext } from "./runtime-context"
-import { MessageTable, PartTable, SessionTable } from "./session.sql"
+import { MessageTable, PartTable } from "./session.sql"
 import { SystemPrompt } from "./system"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { toolFailureModelText } from "./tool-failure-cause"
@@ -1526,42 +1525,6 @@ interface ChildSessionUsageSummary {
   hasAssistantError: boolean
 }
 
-function resolveActivePrefixWithForkFallback(
-  session: Session.Info | undefined,
-  sessionID: string,
-): SystemPrompt.ActivePrefixSnapshot | undefined {
-  const direct = SystemPrompt.activePrefix(sessionID)
-  if (direct) return direct
-  if (!session) return undefined
-
-  const visited = new Set<string>([sessionID])
-  let current: Session.Info | undefined = session
-  while (current) {
-    const forkSource =
-      sessionForkLineage(current.metadata)?.sourceSessionID ??
-      sideChatIdentity(current.metadata)?.sourceSessionID ??
-      (() => {
-        const [forkEvent] = SessionEventLog.list(current.id, {
-          kinds: ["session_control"],
-          controlKind: SESSION_FORKED_CONTROL_KIND,
-          newestFirst: true,
-          limit: 1,
-        })
-        const rawSource = forkEvent?.payload.source_session_id
-        return typeof rawSource === "string" && rawSource.trim() ? rawSource.trim() : undefined
-      })()
-    if (!forkSource || visited.has(forkSource)) break
-    visited.add(forkSource)
-    const inherited = SystemPrompt.activePrefix(forkSource)
-    if (inherited) return inherited
-    const parentRow = Database.use((db) =>
-      db.select().from(SessionTable).where(eq(SessionTable.id, forkSource)).get(),
-    )
-    current = parentRow ? Session.fromRow(parentRow) : undefined
-  }
-  return undefined
-}
-
 function loadSkillBaselineForSession(
   sessionID: string,
 ): { stableSection?: string; mountedCount: number } | undefined {
@@ -2019,7 +1982,7 @@ export async function inspect(sessionID: string): Promise<SessionContextDiagnost
   )
 
   const session = await Session.get(sessionID).catch(() => undefined)
-  const activePrefix = resolveActivePrefixWithForkFallback(session, sessionID)
+  const activePrefix = SystemPrompt.activePrefix(sessionID)
   const skillBaseline = loadSkillBaselineForSession(sessionID)
   const { seeds: subagents, toolTargets: subagentToolTargets } = session
     ? resolveSubagentsForSession(session)

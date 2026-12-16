@@ -991,8 +991,13 @@ describe("SessionContextDiagnostics active context composition & per-subagent br
           sessionID: parent.id,
           purpose: "fork",
         })
+        SystemPrompt.recordActivePrefix(parent.id, {
+          providerID: "local-ctx", modelID: "gpt-ctx", system0: "Later parent turn.", tools: {},
+        })
         const forkReport = await SessionContextDiagnostics.inspect(freshFork.id)
         expect(forkReport.composition.hasActivePrefix).toBe(true)
+        expect(forkReport.composition.skillDetail.mountedSkills).toBe(2)
+        expect(forkReport.composition.toolDetail.schemaTokens).toBeGreaterThan(0)
         expect(forkReport.composition.categories.find((c) => c.key === "system")!.tokens).toBeGreaterThan(0)
       },
     })

@@ -52,6 +52,8 @@ export namespace SystemPrompt {
     readonly providerID: string
     readonly modelID: string
     readonly system0: string
+    /** The fork has historical evidence, but has not sent this prefix itself. */
+    readonly inherited?: boolean
     /** Wire-only tool definitions (without `.execute` closures) matching the live turn Byte-0 prefix. */
     readonly tools: Record<string, AITool>
     readonly projectMemoryRange?: {
@@ -179,7 +181,8 @@ export namespace SystemPrompt {
     // A peer can replace the prefix or publish a checkpoint between two steps.
     Database.immediateTransaction((db) => {
       const previous = latestPrefixPayload(sessionID)
-      if (previous?.digest === digest && JSON.stringify(previous.project_memory_range) === JSON.stringify(range)) return
+      if (previous?.digest === digest && !previous.inherited_from_session_id &&
+        JSON.stringify(previous.project_memory_range) === JSON.stringify(range)) return
       SessionEventLog.appendInTransaction(db, {
         sessionID,
         kind: "session_control",
@@ -206,6 +209,7 @@ export namespace SystemPrompt {
       providerID: payload.provider_id,
       modelID: payload.model_id,
       system0: payload.system0,
+      ...(payload.inherited_from_session_id ? { inherited: true } : {}),
       tools: deserializeWireTools(payload.tools),
       ...(range ? { projectMemoryRange: { start: range.start, length: range.length } } : {}),
     }

@@ -25,6 +25,7 @@ import { SessionObservationMicroCompactor } from "../../src/session/observation-
 import { SessionRewind } from "../../src/session/rewind"
 import { SessionSummary } from "../../src/session/summary"
 import { SessionRuntimeContext } from "../../src/session/runtime-context"
+import { SystemPrompt } from "../../src/session/system"
 import { SessionTable } from "../../src/session/session.sql"
 import { TodoStore } from "../../src/session/todo-store"
 import { ToolContextPruning } from "../../src/session/tool-context-pruning"
@@ -732,6 +733,45 @@ describe("SOTA Session Fork contracts", () => {
     }
   }, 60_000)
 
+  test("a bounded fork carries only the admitted prefix changes of its completed conversation turns", async () => {
+    await using project = await memoryProject("fork-prefix-boundaries")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const source = await Session.create({ kind: "assistant" })
+        const admit = (system0: string) => SystemPrompt.recordActivePrefix(source.id, {
+          providerID: "openai", modelID: "gpt-5.4", system0, tools: {},
+        })
+        const turn = async (label: string, created: number) => {
+          const user = makeUserMessage(source.id, label, created)
+          await Session.persistMessage(user)
+          admit(label)
+          const reply = makeAssistantMessage(source.id, user.info.id, label, { created: created + 1 })
+          await Session.persistMessage(reply)
+          return reply.info.id
+        }
+        const first = await turn("initial", 100)
+        await turn("updated", 200)
+        const earlier = await Session.fork({ sessionID: source.id, throughMessageID: first })
+        const full = await Session.fork({ sessionID: source.id })
+        const copiedFirst = (await Session.messages({ sessionID: full.id }))[1]!
+        const nested = await Session.fork({ sessionID: full.id, throughMessageID: copiedFirst.info.id })
+        admit("next request")
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        expect([source, earlier, full, nested].map(({ id }) => SystemPrompt.activePrefix(id)?.system0))
+          .toEqual(["next request", "initial", "updated", "initial"])
+        const inherited = SystemPrompt.activePrefix(earlier.id)!
+        expect(inherited.inherited).toBe(true)
+        SystemPrompt.recordActivePrefix(earlier.id, inherited)
+        SystemPrompt.recordActivePrefix(earlier.id, inherited)
+        expect(SessionEventLog.list(earlier.id, {
+          kinds: ["session_control"], controlKind: SystemPrompt.ACTIVE_PREFIX_CONTROL_KIND,
+        }).map(event => event.payload.inherited_from_session_id ?? earlier.id)).toEqual([source.id, earlier.id])
+      },
+    })
+  }, 60_000)
+
   test("imported baselines use the first valid entry in every copied checkpoint window", async () => {
     await using project = await memoryProject("fork-context-windows")
     await Instance.provide({
@@ -740,6 +780,10 @@ describe("SOTA Session Fork contracts", () => {
         const source = await Session.create({ kind: "assistant", title: "Windows" })
         const user = makeUserMessage(source.id, "First request")
         await Session.persistMessage(user)
+        const admit = (system0: string) => SystemPrompt.recordActivePrefix(source.id, {
+          providerID: "openai", modelID: "gpt-5.4", system0, tools: {},
+        })
+        admit("before checkpoint")
         await Session.persistMessage(makeAssistantMessage(source.id, user.info.id, "First answer"))
         recordBaselines(source.id, "initial")
         const summary = makeAssistantMessage(source.id, user.info.id, "Summary", {
@@ -752,6 +796,7 @@ describe("SOTA Session Fork contracts", () => {
         })
         const next = makeUserMessage(source.id, "Continue")
         await Session.persistMessage(next)
+        admit("after checkpoint")
         await Session.persistMessage(makeAssistantMessage(source.id, next.info.id, "Second answer"))
         recordBaselines(source.id, "after")
         const imported = await Session.create({ kind: "assistant", title: "Imported" })
@@ -764,6 +809,8 @@ describe("SOTA Session Fork contracts", () => {
         }
         const direct = await Session.fork({ sessionID: imported.id, messageID: await checkpoint(imported.id) })
         const nested = await Session.fork({ sessionID: full.id, messageID: await checkpoint(full.id) })
+        expect([full, direct, nested].map(({ id }) => SystemPrompt.activePrefix(id)?.system0))
+          .toEqual(["after checkpoint", "before checkpoint", "before checkpoint"])
         await Database.awaitEffectIdle(10_000)
         Database.close()
         for (const [session, expected] of [[imported, "after"], [full, "after"], [direct, "initial"], [nested, "initial"]] as const) {

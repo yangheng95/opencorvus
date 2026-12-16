@@ -44,6 +44,7 @@ import { shellTermination, type ShellTermination } from "@opencorvus-ai/util/she
 import { ToolContextPruning } from "./tool-context-pruning"
 import { sliceUtf16 } from "@/util/utf8"
 import { LruCache } from "@/util/lru-cache"
+import { lazy } from "@/util/lazy"
 import { canonicalWireSha256 } from "@/util/canonical-digest"
 import { toolFailureModelText } from "./tool-failure-cause"
 import { readInputPaths } from "./tool-input-norm"
@@ -335,6 +336,34 @@ export namespace SessionCompaction {
     return weight <= 0 ? full : { full, compact, delta, weight, priority }
   }
 
+  function transcriptMetadata(state: Record<string, unknown>, input: unknown, output: string | undefined) {
+    const result = { ...state }
+    const reference = (key: string, location: string) => {
+      const marker = { kind: "compaction_repeated_tool_field", location }
+      const value = state[key]
+      if (typeof value === "string" && value.length > jsonForTranscript(marker).length) result[key] = marker
+    }
+    if (typeof state.command === "string" && input && typeof input === "object" &&
+      "command" in input && input.command === state.command) {
+      reference("command", "input.command")
+    }
+    if (output !== undefined && output === state.output) reference("output", "output")
+
+    // A patch's aggregate diff is each per-file diff followed by a newline.
+    // Check the entire sequence without materializing a second aggregate.
+    const { files, diff } = state
+    if (typeof diff === "string" && Array.isArray(files) && files.length) {
+      let offset = 0
+      for (const file of files) {
+        if (typeof file?.diff !== "string" || !diff.startsWith(file.diff, offset)) return result
+        offset += file.diff.length
+        if (diff[offset++] !== "\n") return result
+      }
+      if (offset === diff.length) reference("diff", "metadata.state.files[*].diff + LF per file")
+    }
+    return result
+  }
+
   function renderTranscriptPart(
     part: Message.Part,
     role: Message.Info["role"],
@@ -376,6 +405,9 @@ export namespace SessionCompaction {
         return [`<patch>${escapeTranscriptText(Snapshot.formatPatchEvidence(part))}</patch>`]
       case "tool": {
         const input = Message.ToolInput.parse(part.state.input)
+        const outputPath = part.state.status === "completed"
+          ? materializedToolOutputPath({ id: part.id, state: part.state })
+          : undefined
         const lines: TranscriptSegment[] = [
           `<tool part_id="${escapeTranscriptText(part.id)}" call_id="${escapeTranscriptText(part.callID)}" name="${escapeTranscriptText(part.tool)}" status="${part.state.status}">\n<input>`,
           field(jsonForTranscript(input), projectToolInputForCompaction(input), 3),
@@ -384,7 +416,12 @@ export namespace SessionCompaction {
         if (part.metadata || ("metadata" in part.state && part.state.metadata)) {
           const metadata = {
             part: part.metadata ?? {},
-            state: "metadata" in part.state ? (part.state.metadata ?? {}) : {},
+            state: transcriptMetadata(
+              "metadata" in part.state ? (part.state.metadata ?? {}) : {},
+              input,
+              part.state.status === "completed" && !outputPath && prunedToolText === undefined
+                ? part.state.output : undefined,
+            ),
           }
           lines.push("<metadata>", field(jsonForTranscript(metadata), compactJsonProjection(metadata), 3), "</metadata>\n")
         }
@@ -393,7 +430,6 @@ export namespace SessionCompaction {
           : jsonForTranscript({ kind: "tool_context_pruned", text: prunedToolText })
         if (part.state.status === "completed") {
           // A page with more results may be the only copy of the returned text.
-          const outputPath = materializedToolOutputPath({ id: part.id, state: part.state })
           const output = part.state.output
           lines.push(
             "<output>",
@@ -1465,9 +1501,17 @@ export namespace SessionCompaction {
       const inputBudget = compactionBudget(usableBudget, COMPACTION_BUDGET_SAFETY_FACTOR)
       const samePrefixBudget = samePrefixCompactionBudget(usableBudget)
       const isOverflow = input.overflow === true || compactionPart?.overflow === true
+      const transcriptForHead = lazy(() => {
+        const prunedToolText = new Map<string, string>()
+        for (const [id, { part, result }] of projectedHead.toolResults) {
+          if (part.contextPruning) prunedToolText.set(id, ToolContextPruning.textBlocks(result.output).join("\n\n"))
+        }
+        return createCompactionTranscript(selected.head, prunedToolText)
+      })
 
       // Reuse the live prefix only when its full request fits the summary budget.
       let samePrefixCandidateTokensEst: number | undefined
+      let coldTranscript: ReturnType<typeof renderTranscript> | undefined
       const prefixContext = input.prefixContext
       if (
         !isOverflow &&
@@ -1501,7 +1545,15 @@ export namespace SessionCompaction {
             messages: candidateMessages,
           }
           samePrefixCandidateTokensEst = RequestBudget.estimate(candidate).totalTokensEst
-          if (samePrefixCandidateTokensEst <= samePrefixBudget) {
+          // A copied prefix can be cold. Only carry its tools and media when
+          // the request already competes with the transcript on input size.
+          if (prefixContext.inherited && samePrefixCandidateTokensEst <= samePrefixBudget) {
+            coldTranscript = transcriptForHead().render({
+              system: [], promptText: staticPromptText, maxTokens: inputBudget,
+            })
+          }
+          if (samePrefixCandidateTokensEst <= samePrefixBudget &&
+            (!coldTranscript?.fits || samePrefixCandidateTokensEst <= coldTranscript.totalTokens)) {
             request = candidate
             if (Object.keys(candidate.tools).length) request.toolChoice = "none"
           }
@@ -1512,10 +1564,6 @@ export namespace SessionCompaction {
       let chunkCount = 1
       if (!request) {
         compactionMode = "xml-single-pass"
-        const prunedToolText = new Map<string, string>()
-        for (const [id, { part, result }] of projectedHead.toolResults) {
-          if (part.contextPruning) prunedToolText.set(id, ToolContextPruning.textBlocks(result.output).join("\n\n"))
-        }
         const { system: systemPrompt } = await LLM.prepareSystem({
           agentID: agent.name,
           agent: runtimeAgent,
@@ -1524,12 +1572,11 @@ export namespace SessionCompaction {
           sessionID: input.sessionID,
           system: [],
         })
-        const transcript = createCompactionTranscript(selected.head, prunedToolText)
-        const singlePass = transcript.render({
-          system: systemPrompt,
-          promptText: staticPromptText,
-          maxTokens: inputBudget,
-        })
+        const transcript = transcriptForHead()
+        const singlePass = coldTranscript?.fits &&
+          coldTranscript.totalTokens + RequestBudget.estimateSystemPayload(systemPrompt).tokensEst <= inputBudget
+          ? coldTranscript
+          : transcript.render({ system: systemPrompt, promptText: staticPromptText, maxTokens: inputBudget })
 
         let finalMessages = singlePass.messages
         if (!singlePass.fits) {
@@ -1584,6 +1631,7 @@ export namespace SessionCompaction {
         samePrefixBudget,
         inputBudget,
         ...(samePrefixCandidateTokensEst !== undefined ? { samePrefixCandidateTokensEst } : {}),
+        ...(coldTranscript ? { inheritedTranscriptBodyTokensEst: coldTranscript.totalTokens } : {}),
         chunkCount,
       })
     } catch (error) {
