@@ -599,6 +599,97 @@ test("read results describe actual text and directory windows, including empty a
   } })
 }, 30_000)
 
+test("batch reads give spare text capacity to a long source in either order with a missing path, image and directory", async () => {
+  await using project = await memoryProject("read-shared-capacity")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), ctx = await context()
+    const code = Array.from({ length: 1300 }, (_, i) => `const tick${i} = ${i}`)
+    await fs.writeFile(path.join(project.path, "chart.js"), code.join("\n"))
+    await fs.mkdir(path.join(project.path, "design"))
+    await fs.copyFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"), path.join(project.path, "design/chart.png"))
+    await fs.writeFile(path.join(project.path, "values.csv"), "key,value\na,1\nb,2")
+    const batch = ["chart.js", "missing.md", "design/chart.png", "design", "values.csv"]
+    for (const files of [batch, batch.toReversed()]) {
+      const result = await reader.execute({ files }, ctx)
+      const sections = decodeReadOutput(result.output, result.metadata)!.sections
+      expect(result.metadata).toMatchObject({
+        lines: 1304, totalLines: 1304, truncated: false, missingIndexes: [files.indexOf("missing.md")],
+        snapshots: [{ index: 2, source: { filename: "chart.png" } }],
+      })
+      expect(sections[files.indexOf("chart.js")]).toMatchObject({
+        kind: "file", body: code.map((line, i) => `${i + 1}: ${line}`).join("\n"),
+      })
+      expect(sections[2]).toMatchObject({ kind: "binary", body: "Read item 3 -> Tool attachment 1\nImage read successfully" })
+      expect(sections[files.indexOf("design")]).toMatchObject({ kind: "directory", body: "chart.png" })
+      expect(result.sources!.map((s) => s.type === "source-file" && path.basename(s.path)))
+        .toEqual(files[0] === "chart.js" ? ["chart.js", "chart.png", "values.csv"] : ["values.csv", "chart.png", "chart.js"])
+    }
+  } })
+}, 30_000)
+
+test("batch reads divide the remaining rows fairly after explicit windows and resume each cited range", async () => {
+  await using project = await memoryProject("read-shared-lines")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), ctx = await context()
+    await fs.writeFile(path.join(project.path, "ticks.txt"), Array.from({ length: 3000 }, (_, i) => String(i + 1)).join("\n"))
+    const result = await reader.execute({ files: [
+      "ticks.txt", { filePath: "ticks.txt", offset: 1501 }, { filePath: "ticks.txt", offset: 2999, limit: 2 },
+    ] }, ctx)
+    expect(result.metadata).toMatchObject({ lines: 2000, totalLines: 9000, truncated: true })
+    expect(result.sources).toMatchObject([
+      { range: { startLine: 1, endLine: 999 } },
+      { range: { startLine: 1501, endLine: 2499 } },
+      { range: { startLine: 2999, endLine: 3000 } },
+    ])
+    expect(result.output).toContain("999: 999\n\n(Showing lines 1-999 of 3000. Use offset=1000 to continue.)")
+    expect(result.output).toContain("2499: 2499\n\n(Showing lines 1501-2499 of 3000. Use offset=2500 to continue.)")
+  } })
+}, 30_000)
+
+test("batch reads redistribute spare bytes to complete lines and keep an offset page contiguous", async () => {
+  await using project = await memoryProject("read-shared-bytes")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), ctx = await context()
+    const rows = Array.from({ length: 99 }, (_, i) => String(i + 1).padStart(3, "0") + "字".repeat(332))
+    await fs.writeFile(path.join(project.path, "rows.txt"), rows.join("\n"))
+    await fs.writeFile(path.join(project.path, "key.txt"), "a".repeat(100) + "\n" + "b".repeat(100))
+    const result = await reader.execute({ files: ["rows.txt", { filePath: "rows.txt", offset: 60 }, "key.txt"] }, ctx)
+    // 25,999 + 24,999 + 201 = 51,199 bytes including the within-page separators.
+    expect(result.metadata).toMatchObject({ lines: 53, totalLines: 200, truncated: true })
+    expect(result.sources).toMatchObject([
+      { range: { startLine: 1, endLine: 26 } },
+      { range: { startLine: 60, endLine: 84 } },
+      { type: "source-file" },
+    ])
+    expect(result.output).toContain("Showing lines 60-84. Use offset=85 to continue.")
+    const tail = await reader.execute({ filePath: "rows.txt", offset: 85 }, ctx)
+    expect(tail.output).toContain(`85: ${rows[84]}`)
+    expect(tail.metadata).toMatchObject({ offset: 85, lines: 15, totalLines: 99, truncated: false })
+  } })
+}, 30_000)
+
+test("batch reads preserve complete Unicode characters when the first rows together exceed the byte budget", async () => {
+  await using project = await memoryProject("read-shared-columns")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), ctx = await context()
+    const filePath = "图例.txt"
+    const row = "蓝".repeat(1066) + "🙂" + "红".repeat(900)
+    await fs.writeFile(path.join(project.path, filePath), "前" + row + "\n结束")
+    const result = await reader.execute({ files: Array.from({ length: 16 }, () => ({ filePath, column: 2 })) }, ctx)
+    const sections = decodeReadOutput(result.output, result.metadata)!.sections
+    expect(result.metadata).toMatchObject({ lines: 16, totalLines: 32, truncated: true })
+    expect(sections).toHaveLength(16)
+    for (const section of sections) {
+      expect(section).toMatchObject({
+        body: "1: " + "蓝".repeat(1066),
+        note: "(Showing text through line 1, column 1067 of 2 lines. Use offset=1, column=1068 to continue.)",
+      })
+    }
+    const tail = await reader.execute({ filePath, column: 1068 }, ctx)
+    expect(tail.output).toContain("1: 🙂" + "红".repeat(900))
+  } })
+}, 30_000)
+
 test("read preserves embedded delimiters, instructions and the order of all returned sections", async () => {
   await using project = await memoryProject("read-section-boundaries")
   await Instance.provide({ directory: project.path, fn: async () => {

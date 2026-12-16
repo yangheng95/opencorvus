@@ -20,6 +20,7 @@ import { AsyncLruCache } from "../util/lru-cache"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
   MAX_TEXT_FILE_PAGE_BYTES,
+  limitTextFilePage,
   readTextFilePage,
   readTextFilePageContent,
   renderTextFilePage,
@@ -35,7 +36,6 @@ function renderReadTextBlock(filepath: string, page: TextFilePage): string {
 
 async function readDirectoryPage(
   files: ReturnType<typeof executionFiles>, filepath: string, offset: number, limit: number,
-  maxBytes = MAX_TEXT_FILE_PAGE_BYTES,
 ) {
   const dirents = await files.readdir(filepath, { withFileTypes: true })
   const entries: string[] = []
@@ -58,11 +58,19 @@ async function readDirectoryPage(
   let bytes = 0
   while (last < total && last < start + limit) {
     bytes += Buffer.byteLength(entries[last], "utf8") + (last === start ? 0 : 1)
-    if (bytes > maxBytes) break
+    if (bytes > MAX_TEXT_FILE_PAGE_BYTES) break
     last++
   }
-  if (last < total && last === start) throw new Error(`Byte limit ${maxBytes} cannot fit directory entry ${offset}`)
-  const sliced = entries.slice(start, last)
+  if (last < total && last === start) throw new Error(`Byte limit ${MAX_TEXT_FILE_PAGE_BYTES} cannot fit directory entry ${offset}`)
+  return { filepath, offset, total, sliced: entries.slice(start, last) }
+}
+
+type DirectoryPage = Awaited<ReturnType<typeof readDirectoryPage>>
+
+function renderDirectoryPage(page: DirectoryPage, limit = page.sliced.length) {
+  const { filepath, offset, total } = page
+  const sliced = limit === page.sliced.length ? page.sliced : page.sliced.slice(0, limit)
+  const last = offset - 1 + sliced.length
   const truncated = last < total
   const range = sliced.length === 0 ? "0 entries" : sliced.length === 1 ? `entry ${offset}` : `entries ${offset}-${last}`
   const next = truncated ? ` Use offset=${last + 1} to continue.` : ""
@@ -71,6 +79,53 @@ async function readDirectoryPage(
     `\n(Showing ${range} of ${total}.${next})`, "</entries>",
   ].join("\n")
   return { output, sliced, total, truncated }
+}
+
+// Allocate only after every bounded page has been observed. A later short
+// file, missing path or image must not strand space that earlier code needs.
+function batchReadWindows(pages: string[][]) {
+  const windows = pages.map(rows => ({ rows, lines: 0, bytes: 0, byteLimited: false, next: 0 }))
+  let bytes = MAX_TEXT_FILE_PAGE_BYTES
+  let lines = DEFAULT_TEXT_FILE_LIMIT
+  const active = windows.filter(w => w.rows.length)
+
+  // Every cursor must advance. Split a first line only when even the first
+  // lines together exceed the budget. Small entries donate their unused share.
+  const first = active.map(w => ({ w, size: Buffer.byteLength(w.rows[0]!) })).sort((a, b) => a.size - b.size)
+  for (const [i, { w, size }] of first.entries()) {
+    w.bytes = Math.min(size, Math.floor(bytes / (first.length - i)))
+    w.lines = 1
+    w.byteLimited = w.bytes < size
+    bytes -= w.bytes
+    lines--
+  }
+
+  // Give the next whole row to the least-served page across both budgets.
+  // Scan at most 16 windows per row and count each UTF-8 row only once.
+  while (lines > 0) {
+    let chosen: typeof active[number] | undefined
+    let lowest = Infinity
+    for (const w of active) {
+      if (w.lines === w.rows.length || w.byteLimited) continue
+      if (!w.next) w.next = 1 + Buffer.byteLength(w.rows[w.lines]!)
+      if (w.next > bytes) {
+        w.byteLimited = true
+        continue
+      }
+      const used = Math.max(w.lines / DEFAULT_TEXT_FILE_LIMIT, w.bytes / MAX_TEXT_FILE_PAGE_BYTES)
+      if (used < lowest) {
+        chosen = w
+        lowest = used
+      }
+    }
+    if (!chosen) break
+    chosen.bytes += chosen.next
+    bytes -= chosen.next
+    chosen.next = 0
+    chosen.lines++
+    lines--
+  }
+  return windows
 }
 
 async function readObservedTextPage(input: {
@@ -82,7 +137,6 @@ async function readObservedTextPage(input: {
   offset?: number
   column?: number
   limit: number
-  maxBytes?: number
 }): Promise<{ page: TextFilePage; key: string; revision: string }> {
   const { ctx, files, filepath, streamText, original, ...window } = input
   const verifier = original && AttachmentStore.createContentVerifier(original)
@@ -408,50 +462,34 @@ export const ReadTool = Tool.define("read", {
         typeof entry === "string" ? { filePath: entry } : entry,
       )
       entries.forEach(checkImageRegion)
-      const sections: string[] = []
+      const items: (
+        | { kind: "fixed"; block: string; preview: string; source?: ReturnType<typeof fileSource> }
+        | { kind: "directory"; title: string; page: DirectoryPage }
+        | { kind: "text"; title: string; filepath: string; attachment: boolean; page: TextFilePage }
+      )[] = []
       const observations: { key: string; revision: string }[] = []
       const missing: { index: number; path: string }[] = []
-      const previewParts: string[] = []
-      const sources: ReturnType<typeof fileSource>[] = []
       const snapshots: Array<{ index: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let firstTitle = ""
-      let remainingBytes = MAX_TEXT_FILE_PAGE_BYTES
-      let remainingLines = DEFAULT_TEXT_FILE_LIMIT
-      let totalReadLines = 0
-      let totalSourceLines = 0
-      let anyTruncated = false
 
       for await (const { idx, entry, target } of batchReadTargets(ctx, entries)) {
         const { filepath, files: entryFiles, stat, original, title: entryTitle, streamText, attachmentLocator } = target
         if (!stat) {
           missing.push({ index: idx, path: filepath })
           const block = `<path>${filepath}</path>\n<type>missing</type>\nRead item ${idx + 1}: File not found.`
-          sections.push(block)
-          remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
-          previewParts.push(`${path.relative(Instance.worktree, filepath)} (not found)`)
+          items.push({ kind: "fixed", block, preview: `${path.relative(Instance.worktree, filepath)} (not found)` })
           continue
         }
 
-        const remainingCount = entries.length - idx
-        const entryMaxBytes = Math.max(1024, Math.floor(remainingBytes / remainingCount))
-        const entryLineBudget = Math.max(20, Math.floor(remainingLines / remainingCount))
-        const effectiveLimit = entry.limit !== undefined ? Math.min(entry.limit, entryLineBudget) : entryLineBudget
+        const limit = Math.min(entry.limit ?? DEFAULT_TEXT_FILE_LIMIT, DEFAULT_TEXT_FILE_LIMIT)
         if (idx === 0) firstTitle = entryTitle
 
         if (stat.isDirectory()) {
           if (entry.imageRegion) throw new Error("imageRegion requires a raster image file.")
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
-          const { output: block, sliced, total, truncated } = await readDirectoryPage(
-            entryFiles, filepath, entry.offset ?? 1, effectiveLimit, entryMaxBytes,
-          )
-          if (truncated) anyTruncated = true
-          totalReadLines += sliced.length
-          totalSourceLines += total
-          remainingLines = Math.max(20, remainingLines - sliced.length)
-          remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
-          sections.push(block)
-          previewParts.push(`${entryTitle}/ (${sliced.length}/${total})`)
+          const page = await readDirectoryPage(entryFiles, filepath, entry.offset ?? 1, limit)
+          items.push({ kind: "directory", title: entryTitle, page })
           continue
         }
 
@@ -468,14 +506,15 @@ export const ReadTool = Tool.define("read", {
             const ordinal = attachments.push(snapshot.attachment)
             lines.push(`Read item ${idx + 1} -> Tool attachment ${ordinal}`)
           }
-          const block = [...lines, snapshot.output].join("\n")
-          sections.push(block)
-          remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
-          previewParts.push(`${entryTitle} (${snapshot.source.mime})`)
-          sources.push(fileSource({
-            path: filepath, title: entryTitle, provider: "opencorvus-read",
-            ...(original ? { origin: "attachment" as const } : {}),
-          }))
+          items.push({
+            kind: "fixed",
+            block: [...lines, snapshot.output].join("\n"),
+            preview: `${entryTitle} (${snapshot.source.mime})`,
+            source: fileSource({
+              path: filepath, title: entryTitle, provider: "opencorvus-read",
+              ...(original ? { origin: "attachment" as const } : {}),
+            }),
+          })
           continue
         }
         const { page, key, revision } = await readObservedTextPage({
@@ -484,33 +523,12 @@ export const ReadTool = Tool.define("read", {
           filepath,
           offset: entry.offset,
           column: entry.column,
-          limit: effectiveLimit,
-          maxBytes: entryMaxBytes,
+          limit,
           original,
           streamText,
         })
-        if (page.truncated || (entry.limit !== undefined && effectiveLimit < entry.limit && page.lastReadLine < page.totalLines)) {
-          anyTruncated = true
-        }
-        totalReadLines += page.lines
-        totalSourceLines += page.totalLines
-        remainingLines = Math.max(20, remainingLines - page.lines)
-        const block = renderReadTextBlock(filepath, page)
-        remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
-        sections.push(block)
-        const snippet = redactInlinePayloads(page.raw.slice(0, 5).join("\n"))
-        previewParts.push(`${entryTitle} (${page.lines}/${page.totalLines} lines)`)
+        items.push({ kind: "text", title: entryTitle, filepath, attachment: !!original, page })
         observations.push({ key, revision })
-        sources.push(
-          fileSource({
-            path: filepath,
-            title: entryTitle,
-            provider: "opencorvus-read",
-            ...(original ? { origin: "attachment" as const } : {}),
-            ...(citedReadRange(page) ?? {}),
-            snippet,
-          }),
-        )
       }
 
       ctx.abort.throwIfAborted()
@@ -520,6 +538,48 @@ export const ReadTool = Tool.define("read", {
           path: missing[0]!.path,
           message: missing.map((item) => `File not found: ${item.path}`).join("\n"),
         })
+      }
+      const sections: string[] = []
+      const previewParts: string[] = []
+      const sources: ReturnType<typeof fileSource>[] = []
+      let totalReadLines = 0
+      let totalSourceLines = 0
+      let anyTruncated = false
+      const windows = batchReadWindows(items.map(item =>
+        item.kind === "directory" ? item.page.sliced : item.kind === "text" ? item.page.raw : [],
+      ))
+      for (const [idx, item] of items.entries()) {
+        if (item.kind === "fixed") {
+          sections.push(item.block)
+          previewParts.push(item.preview)
+          if (item.source) sources.push(item.source)
+          continue
+        }
+        const window = windows[idx]!
+        if (item.kind === "directory") {
+          if (window.lines === 1 && Buffer.byteLength(item.page.sliced[0]!) > window.bytes) {
+            throw new Error(`Byte limit ${window.bytes} cannot fit directory entry ${item.page.offset}`)
+          }
+          const page = renderDirectoryPage(item.page, window.lines)
+          anyTruncated ||= page.truncated
+          totalReadLines += page.sliced.length
+          totalSourceLines += page.total
+          sections.push(page.output)
+          previewParts.push(`${item.title}/ (${page.sliced.length}/${page.total})`)
+          continue
+        }
+        const page = limitTextFilePage(item.page, window)
+        anyTruncated ||= page.truncated
+        totalReadLines += page.lines
+        totalSourceLines += page.totalLines
+        sections.push(renderReadTextBlock(item.filepath, page))
+        previewParts.push(`${item.title} (${page.lines}/${page.totalLines} lines)`)
+        sources.push(fileSource({
+          path: item.filepath, title: item.title, provider: "opencorvus-read",
+          ...(item.attachment ? { origin: "attachment" as const } : {}),
+          ...(citedReadRange(page) ?? {}),
+          snippet: redactInlinePayloads(page.raw.slice(0, 5).join("\n")),
+        }))
       }
       const title = missing.length ? `${available}/${entries.length} read, ${missing.length} not found`
         : entries.length === 1 ? firstTitle : `${entries.length} files (${firstTitle}, ...)`
@@ -584,7 +644,9 @@ export const ReadTool = Tool.define("read", {
       if (params.imageRegion) throw new Error("imageRegion requires a raster image file.")
       if (params.column !== undefined) throw new Error("Column is only available for text files")
       const offset = params.offset ?? 1
-      const { output, sliced, total, truncated } = await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_TEXT_FILE_LIMIT)
+      const { output, sliced, total, truncated } = renderDirectoryPage(
+        await readDirectoryPage(files, filepath, offset, params.limit ?? DEFAULT_TEXT_FILE_LIMIT),
+      )
 
       return {
         title,

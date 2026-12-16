@@ -14,7 +14,6 @@ function formatByteCapLabel(byteCap: number): string {
 
 export type TextFilePage = {
   raw: string[]
-  numbered: string[]
   offset: number
   column: number
   lines: number
@@ -153,6 +152,42 @@ export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: 
   }
 }
 
+function textPage(
+  raw: string[],
+  offset: number,
+  column: number,
+  totalLines: number,
+  lineContinues: boolean,
+  truncatedByBytes: boolean,
+  maxBytes: number,
+): TextFilePage {
+  const lastReadLine = offset + raw.length - 1
+  const lastReadColumn = (raw.at(-1)?.length ?? 0) + (raw.length === 1 ? column - 1 : 0)
+  return {
+    raw,
+    offset,
+    column,
+    lines: raw.length,
+    totalLines,
+    lastReadLine,
+    lastReadColumn,
+    nextOffset: lineContinues ? lastReadLine : lastReadLine + 1,
+    nextColumn: lineContinues ? lastReadColumn + 1 : 1,
+    lineContinues,
+    truncated: lineContinues || lastReadLine < totalLines,
+    truncatedByBytes,
+    maxBytes,
+  }
+}
+
+/** Reduce a single observed page without reading a newer file revision. */
+export function limitTextFilePage(page: TextFilePage, window: { lines: number; bytes: number; byteLimited: boolean }) {
+  const partial = window.lines === 1 && Buffer.byteLength(page.raw[0]!) > window.bytes
+  if (!partial && window.lines === page.lines) return page
+  const raw = partial ? [decodeUtf8Prefix(Buffer.from(page.raw[0]!), window.bytes)] : page.raw.slice(0, window.lines)
+  return textPage(raw, page.offset, page.column, page.totalLines, partial, partial || window.byteLimited, window.bytes)
+}
+
 function textFilePageCollector(input: TextFilePageInput) {
   const limit = input.limit ?? DEFAULT_TEXT_FILE_LIMIT
   const offset = input.offset ?? 1
@@ -164,7 +199,6 @@ function textFilePageCollector(input: TextFilePageInput) {
   let bytes = 0
   let lines = 0
   let truncatedByBytes = false
-  let lastReadColumn = 0
   let lineContinues = false
   return {
     needsNextLine() {
@@ -200,31 +234,14 @@ function textFilePageCollector(input: TextFilePageInput) {
       } else bytes += size
 
       raw.push(line)
-      lastReadColumn = begin + line.length
-      lineContinues = lastReadColumn < text.length
+      lineContinues = begin + line.length < text.length
     },
     finish(): TextFilePage {
       if (lines < offset && !(lines === 0 && offset === 1)) {
         throw new Error(`Offset ${offset} is out of range for this file (${lines} lines)`)
       }
       if (lines === 0 && column > 1) throw new Error(`Column ${column} is out of range for an empty file`)
-      const lastReadLine = offset + raw.length - 1
-      return {
-        raw,
-        numbered: raw.map((line, index) => `${index + offset}: ${line}`),
-        offset,
-        column,
-        lines: raw.length,
-        totalLines: lines,
-        lastReadLine,
-        lastReadColumn,
-        nextOffset: lineContinues ? lastReadLine : lastReadLine + 1,
-        nextColumn: lineContinues ? lastReadColumn + 1 : 1,
-        lineContinues,
-        truncated: lineContinues || lastReadLine < lines,
-        truncatedByBytes,
-        maxBytes,
-      }
+      return textPage(raw, offset, column, lines, lineContinues, truncatedByBytes, maxBytes)
     },
   }
 }
@@ -343,7 +360,7 @@ export function readTextFilePageContent(
 }
 
 export function renderTextFilePage(page: TextFilePage) {
-  let output = page.numbered.join("\n")
+  let output = page.raw.map((line, index) => `${index + page.offset}: ${line}`).join("\n")
   if (page.lineContinues) {
     output += `\n\n(Showing text through line ${page.lastReadLine}, column ${page.lastReadColumn} of ${page.totalLines} lines. Use offset=${page.nextOffset}, column=${page.nextColumn} to continue.)`
   } else if (page.column > 1) {
