@@ -611,6 +611,7 @@ export async function withLLMActivity<T>(
   // tool/sub-agent and no LLM inactivity has occurred; those periods do not
   // consume totalMs. Retry backoff is not a pause and remains counted.
   const totalCtrl = new AbortController()
+  const lifetime = AbortSignal.any([external, totalCtrl.signal])
   const armTotalTimer = () => {
     if (totalTimer) clearTimeout(totalTimer)
     totalTimer = undefined
@@ -694,7 +695,7 @@ export async function withLLMActivity<T>(
       let lastHeartbeat: { kind: HeartbeatKind; ts: number } | undefined
       const executionHolds = new Map<symbol, { deadlineAt: number; release?: Disposable }>()
 
-      const composed = AbortSignal.any([external, totalCtrl.signal, firstByteCtrl.signal, idleCtrl.signal])
+      const composed = AbortSignal.any([lifetime, firstByteCtrl.signal, idleCtrl.signal])
 
       const startIdleMonitor = () => {
         if (idleHolder.monitor) return
@@ -870,7 +871,7 @@ export async function withLLMActivity<T>(
 
         sink(retryEvent)
 
-        await sleepAbortable(wait, external, totalCtrl.signal)
+        await sleepAbortable(wait, lifetime)
 
         if (external.aborted) {
           emitTerminal("aborted", "external_abort", external.reason)

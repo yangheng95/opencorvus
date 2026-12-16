@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { and, Database, eq } from "@/storage/db"
 import { Log } from "@/util/log"
+import { sleepAbortable } from "@/util/abort"
 import { RuntimeExecutionCapacityLeaseTable } from "./execution-capacity.sql"
 
 const log = Log.create({ service: "durable-execution-capacity" })
@@ -82,28 +83,6 @@ function tryAcquire(input: {
   })
 }
 
-function waitForRetry(signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted()
-  return new Promise<void>((resolve, reject) => {
-    let settled = false
-    const timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      signal.removeEventListener("abort", onAbort)
-      resolve()
-    }, SATURATED_RETRY_MS)
-    timer.unref?.()
-    const onAbort = () => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    signal.addEventListener("abort", onAbort, { once: true })
-    if (signal.aborted) onAbort()
-  })
-}
-
 export namespace DurableExecutionCapacity {
   export async function acquire(input: {
     resourceKey: string
@@ -112,12 +91,11 @@ export namespace DurableExecutionCapacity {
   }): Promise<DurableExecutionCapacityLease> {
     assertResourceKey(input.resourceKey)
     assertLimit(input.limit)
-    const externalSignal = input.signal ?? new AbortController().signal
     const leaseID = randomUUID()
     const ownerID = `runtime:${process.pid}:${randomUUID()}`
     let row: AcquiredRow | undefined
     while (!row) {
-      externalSignal.throwIfAborted()
+      input.signal?.throwIfAborted()
       row = tryAcquire({
         resourceKey: input.resourceKey,
         limit: input.limit,
@@ -125,7 +103,7 @@ export namespace DurableExecutionCapacity {
         ownerID,
         now: Date.now(),
       })
-      if (!row) await waitForRetry(externalSignal)
+      if (!row) await sleepAbortable(SATURATED_RETRY_MS, input.signal, { ref: false })
     }
 
     const controller = new AbortController()

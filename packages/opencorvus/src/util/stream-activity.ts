@@ -160,23 +160,18 @@ export function settlementTrackedReadableStream<T>(
   const reader = options.source.getReader()
   let controller: ReadableStreamDefaultController<T> | undefined
   let settlementStarted = false
-  let settlementFinished = false
-  let cancelPromise: Promise<void> | undefined
 
-  const cancelUnderlying = (reason: unknown) => {
-    cancelPromise ??= reader.cancel(reason)
-    return cancelPromise
-  }
   const beginSettlement = () => {
     if (settlementStarted) return false
     settlementStarted = true
     signal?.removeEventListener("abort", onAbort)
     return true
   }
-  const finishSettlement = (settlement: ReadableStreamActivitySettlement, error?: ReadableStreamErrorFacts) => {
-    if (settlementFinished) return
-    settlementFinished = true
-    options.onSettlement(settlement, error)
+  // Report the original failure immediately to the consumer, but keep the
+  // physical lease until the source has settled its cancellation.
+  const cancelAndSettle = (reason: unknown, error?: ReadableStreamErrorFacts) => {
+    const settled = () => error ? options.onSettlement("error", error) : options.onSettlement("aborted")
+    void reader.cancel(reason).then(settled, settled)
   }
   const onAbort = () => {
     if (!signal || !beginSettlement()) return
@@ -186,10 +181,7 @@ export function settlementTrackedReadableStream<T>(
     } catch {
       // The consumer may already have closed its side of the stream.
     }
-    void cancelUnderlying(reason).then(
-      () => finishSettlement("aborted"),
-      () => finishSettlement("aborted"),
-    )
+    cancelAndSettle(reason)
   }
 
   return new ReadableStream<T>({
@@ -205,7 +197,7 @@ export function settlementTrackedReadableStream<T>(
         if (settlementStarted) return
         if (result.done) {
           if (!beginSettlement()) return
-          finishSettlement("eof")
+          options.onSettlement("eof")
           try {
             streamController.close()
           } catch {
@@ -219,10 +211,9 @@ export function settlementTrackedReadableStream<T>(
         streamController.enqueue(result.value)
       } catch (error) {
         if (!beginSettlement()) return
-        if (origin !== "read") {
-          void cancelUnderlying(error).catch(() => undefined)
-        }
-        finishSettlement("error", { origin, ...transportErrorFacts(error) })
+        const facts = { origin, ...transportErrorFacts(error) }
+        if (origin === "read") options.onSettlement("error", facts)
+        else cancelAndSettle(error, facts)
         try {
           streamController.error(error)
         } catch {
@@ -233,9 +224,9 @@ export function settlementTrackedReadableStream<T>(
     async cancel(reason) {
       if (!beginSettlement()) return
       try {
-        await cancelUnderlying(reason)
+        await reader.cancel(reason)
       } finally {
-        finishSettlement("cancelled")
+        options.onSettlement("cancelled")
       }
     },
   })
