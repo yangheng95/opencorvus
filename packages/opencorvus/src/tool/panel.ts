@@ -722,8 +722,7 @@ function assertPanelCreationMetadata(
 }
 
 function frozenPanelTargetModel(session: Session.Info) {
-  const metadata = session.metadata && typeof session.metadata === "object" ? session.metadata : {}
-  const overlay = Config.Overlay.parse((metadata as Record<string, unknown>).configOverlay ?? {})
+  const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
   if (!overlay.model) {
     throw new Error(`Panel-created Session ${session.id} has no frozen model in its accepted config overlay`)
   }

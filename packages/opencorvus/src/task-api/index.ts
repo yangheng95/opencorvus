@@ -4170,36 +4170,16 @@ export namespace EngineService {
       label: attachmentLabel,
       projectID: Instance.project.id,
     })
-    const storedOverlay =
-      rootSession.metadata &&
-      typeof rootSession.metadata === "object" &&
-      !Array.isArray(rootSession.metadata) &&
-      rootSession.metadata.configOverlay &&
-      typeof rootSession.metadata.configOverlay === "object" &&
-      !Array.isArray(rootSession.metadata.configOverlay)
-        ? (rootSession.metadata.configOverlay as Record<string, unknown>)
-        : {}
-    const previousModelOverlay = typeof storedOverlay.model === "string" ? storedOverlay.model : null
-    const storedAgentOverlay =
-      storedOverlay.agent && typeof storedOverlay.agent === "object" && !Array.isArray(storedOverlay.agent)
-        ? (storedOverlay.agent as Record<string, unknown>)
-        : {}
-    const previousAgentModelOverlay = Object.fromEntries(
-      Object.entries(storedAgentOverlay).flatMap(([agentID, value]) => {
-        if (!value || typeof value !== "object" || Array.isArray(value)) return []
-        const model = (value as Record<string, unknown>).model
-        return typeof model === "string" ? [[agentID, model] as const] : []
-      }),
-    )
     const explicitModel = input.model ? parseModelReference(input.model) : undefined
     let preparedOverlay: Awaited<ReturnType<typeof Session.prepareConfigOverlayMergeInProject>> | undefined
     if (input.model) {
-      const agentModelClearPatch = Object.fromEntries(
-        Object.keys(previousAgentModelOverlay).map((agentID) => [agentID, { model: null }]),
+      const stored = Config.parseStoredOverlay(rootSession.metadata?.configOverlay)
+      const clear = Object.entries(stored.agent ?? {}).flatMap(([id, agent]) =>
+        agent?.model ? [[id, { model: null }] as const] : [],
       )
       const modelPatch = {
         model: input.model,
-        ...(Object.keys(agentModelClearPatch).length > 0 ? { agent: agentModelClearPatch } : {}),
+        ...(clear.length ? { agent: Object.fromEntries(clear) } : {}),
       }
       const previousConfig = await EffectiveConfig.effective({ sessionID: rootSession.id })
       const modelPreviewConfig = Config.mergeOverlay(previousConfig, modelPatch)

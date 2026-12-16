@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { Hono } from "hono"
 import { Config } from "../../src/config/config"
+import { EffectiveConfig } from "../../src/config/effective"
 import { ensureMissionSession } from "../../src/mission/session"
 import { Instance } from "../../src/project/instance"
+import { serverErrorResponse } from "../../src/server/error-handler"
+import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
+import { SessionTable } from "../../src/session/session.sql"
+import { Database, eq } from "../../src/storage/db"
 import { Identifier } from "../../src/id/id"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -14,6 +20,39 @@ afterEach(async () => {
 const MODEL = "mission-overlay-provider/mission-overlay-model"
 
 describe("Mission Session creation commits its model overlay", () => {
+  test("initial deletions preserve project settings through configuration, fork and side chat", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ agent: { coding: { temperature: 0.4, top_p: 0.9 } } })
+      const source = await Session.create({
+        kind: "assistant",
+        metadata: { configOverlay: { agent: { coding: { temperature: null, top_p: 0.7 } } } },
+      })
+      const app = new Hono().onError(serverErrorResponse).route("/session", SessionRoutes())
+      const read = (id: string) => app.request("/session/" + id + "/config")
+      const actual = await EffectiveConfig.effective({ sessionID: source.id })
+      const response = await read(source.id)
+      expect({
+        status: response.status, temperature: actual.agent?.coding?.temperature, stored: source.metadata?.configOverlay,
+      }).toEqual({ status: 200, temperature: 0.4, stored: { agent: { coding: { top_p: 0.7 } } } })
+      const independent = await Session.fork({ sessionID: source.id })
+      const side = await Session.fork({ sessionID: source.id, purpose: "side-chat" })
+      const inherited = { agent: { coding: { temperature: 0.4, top_p: 0.7 } } }
+      for (const session of [source, independent, side]) {
+        expect(await (await read(session.id)).json()).toMatchObject({
+          config: inherited, origin: { agent: { coding: { temperature: "project", top_p: "session" } } },
+        })
+      }
+      const updated = await app.request("/session/" + source.id + "/config", {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agent: { coding: { top_p: null } } }),
+      })
+      expect(await updated.json()).toMatchObject({ config: { agent: { coding: { temperature: 0.4, top_p: 0.9 } } } })
+      expect((await Session.get(source.id)).metadata?.configOverlay).toEqual({ agent: { coding: {} } })
+      expect(await EffectiveConfig.effective({ sessionID: side.id })).toMatchObject(inherited)
+    } })
+  }, 120_000)
+
   test("a Mission Session is published already carrying its title and model overlay", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -33,18 +72,38 @@ describe("Mission Session creation commits its model overlay", () => {
         // both; there is no post-create patch window to lose.
         expect({
           title: session.title,
-          model: ((session.metadata as any)?.configOverlay ?? {}).model,
+          overlay: session.metadata?.configOverlay,
         }).toEqual({
           title: "Mission with an exact model",
-          model: MODEL,
+          overlay: { model: MODEL },
         })
 
         // The durable row is the same fact.
         const stored = await Session.get(session.id)
-        expect(((stored.metadata as any)?.configOverlay ?? {}).model).toBe(MODEL)
+        expect(stored.metadata?.configOverlay).toEqual({ model: MODEL })
+        expect((await EffectiveConfig.effective({ sessionID: stored.id })).prompt_profile).toEqual((await Config.get()).prompt_profile)
       },
     })
   }, 60_000)
+
+  test("a stored deletion marker reports its exact path across execution, editing and copying", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant" })
+      const changed = await Session.mergeMetadata({
+        sessionID, patch: { configOverlay: { agent: { coding: { temperature: null, top_p: 0.7 } } } },
+      })
+      expect(changed.metadata?.configOverlay).toEqual({ agent: { coding: { top_p: 0.7 } } })
+      Database.immediateTransaction(db => db.update(SessionTable)
+        .set({ metadata: { configOverlay: { agent: { coding: { temperature: null } } } } })
+        .where(eq(SessionTable.id, sessionID)).run())
+      const message = "Stored session overlay contains a null at configOverlay.agent.coding.temperature"
+      await expect(EffectiveConfig.effective({ sessionID })).rejects.toThrow(message)
+      await expect(Session.mergeConfigOverlay({ sessionID, patch: { model: MODEL } })).rejects.toThrow(message)
+      await expect(Session.fork({ sessionID })).rejects.toThrow(message)
+      await expect(Session.fork({ sessionID, purpose: "side-chat" })).rejects.toThrow(message)
+    } })
+  }, 90_000)
 
   test("re-ensuring an existing Mission Session keeps its committed identity", async () => {
     await using project = await memoryProject()

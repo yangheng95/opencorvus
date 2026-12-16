@@ -173,7 +173,7 @@ async function validateNewMissionWakeModel(
   patch: z.input<typeof Config.Overlay>,
 ) {
   try {
-    const storedOverlay = Config.Overlay.parse(session?.metadata?.configOverlay ?? {})
+    const storedOverlay = Config.parseStoredOverlay(session?.metadata?.configOverlay)
     const preview = Config.previewOverlayUpdate(await Config.get(), storedOverlay, patch)
     await validateConfigModelReferences(preview.effective, "mission.configOverlay")
   } catch (error) {

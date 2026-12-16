@@ -129,6 +129,6 @@ export namespace EffectiveConfig {
   }
 
   function parseOverlay(raw: unknown): Config.Overlay | undefined {
-    return raw ? Config.Overlay.parse(raw) : undefined
+    return raw === undefined ? undefined : Config.parseStoredOverlay(raw)
   }
 }

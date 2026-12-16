@@ -367,8 +367,7 @@ async function resolvedCatalog(query: z.output<typeof CatalogQuery>) {
 }
 
 function sessionPromptProfileOverride(session: Session.Info): string | null {
-  const stored = session.metadata?.configOverlay ?? {}
-  const overlay = Config.Overlay.parse(stored)
+  const overlay = Config.parseStoredOverlay(session.metadata?.configOverlay)
   const active = overlay.prompt_profile?.active
   return typeof active === "string" ? active : null
 }

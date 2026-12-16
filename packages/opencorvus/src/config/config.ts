@@ -2869,9 +2869,26 @@ export namespace Config {
     return structuredClone(mergeWithNullDelete(base, patch)) as Info
   }
 
+  /** Null belongs to an incoming merge patch. It cannot be a stored object member. */
+  export function parseStoredOverlay(raw: unknown = {}): Overlay {
+    function check(value: unknown, path: string): void {
+      if (value === null) throw new Error(`Stored session overlay contains a null at ${path}`)
+      if (isRecord(value)) {
+        for (const [key, child] of Object.entries(value)) check(child, `${path}.${key}`)
+      }
+    }
+    const overlay = Overlay.parse(raw)
+    check(overlay, "configOverlay")
+    return overlay
+  }
+
+  export function applyOverlayPatch(current: Overlay, patch: Overlay): Overlay {
+    return parseStoredOverlay(structuredClone(mergeWithNullDelete(current, patch)))
+  }
+
   export function previewOverlayUpdate(base: Info, current: Overlay, patch: Overlay) {
-    const nextOverlay = Overlay.parse(structuredClone(mergeWithNullDelete(current, patch)))
-    const effective = Info.parse(structuredClone(mergeWithNullDelete(base, nextOverlay)))
+    const nextOverlay = applyOverlayPatch(current, patch)
+    const effective = Info.parse(mergeOverlay(base, nextOverlay))
     return { nextOverlay, effective }
   }
 

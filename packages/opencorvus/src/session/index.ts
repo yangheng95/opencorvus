@@ -307,20 +307,6 @@ export namespace Session {
   export const forkLineage = sessionForkLineage
   export const cacheAffinityKey = resolveSessionCacheAffinityKey
 
-  function stripNullValues(value: unknown): unknown {
-    if (value === null || value === undefined) return undefined
-    if (Array.isArray(value)) return value.map(stripNullValues)
-    if (typeof value === "object") {
-      const out: Record<string, unknown> = {}
-      for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-        const cleaned = stripNullValues(item)
-        if (cleaned !== undefined) out[key] = cleaned
-      }
-      return out
-    }
-    return value
-  }
-
   function closeSettledHelperDependencies(
     msgs: readonly Message.WithParts[],
     selectedIDs: Set<string>,
@@ -664,8 +650,7 @@ export namespace Session {
           }
         }
 
-        const rawOverlay = !subagent ? await EffectiveConfig.overlay({ sessionID: original.id }) : undefined
-        const normalizedOverlay = !side && rawOverlay ? Config.Overlay.parse(stripNullValues(rawOverlay) ?? {}) : undefined
+        const overlay = !subagent ? await EffectiveConfig.overlay({ sessionID: original.id }) : undefined
         const sourceExperience = rightSidebarConversationExperience(original)
         const sourceSelectedTaskID = rightSidebarConversationSelectedTaskID(original)
         const inheritedConversation =
@@ -694,7 +679,7 @@ export namespace Session {
           kind: side ? "assistant" : original.kind,
           title: initialTitle,
           metadata: side
-            ? { configOverlay: rawOverlay ?? {} }
+            ? { configOverlay: overlay ?? {} }
             : subagent
               ? {
                   ...input.metadata,
@@ -702,9 +687,7 @@ export namespace Session {
                 }
               : {
                   ...inheritedConversation,
-                  ...(normalizedOverlay && Object.keys(normalizedOverlay).length > 0
-                    ? { configOverlay: normalizedOverlay }
-                    : {}),
+                  ...(overlay && Object.keys(overlay).length > 0 ? { configOverlay: overlay } : {}),
                   ...input.metadata,
                 },
         })
@@ -1075,6 +1058,11 @@ export namespace Session {
     metadata?: Record<string, unknown>
   }
 
+  function normalizeMetadataOverlay(metadata: Info["metadata"]) {
+    if (metadata?.configOverlay === undefined) return metadata
+    return { ...metadata, configOverlay: Config.applyOverlayPatch({}, Config.Overlay.parse(metadata.configOverlay)) }
+  }
+
   function preparedNextInfo(input: PrepareNextInput): Info {
     return {
       id: Identifier.descending("session", input.id),
@@ -1085,7 +1073,7 @@ export namespace Session {
       parentID: input.parentID,
       title: input.title ?? createDefaultTitle(!!input.parentID),
       kind: input.kind,
-      metadata: input.metadata,
+      metadata: normalizeMetadataOverlay(input.metadata),
       permission: input.permission,
       time: {
         created: Date.now(),
@@ -1244,20 +1232,6 @@ export namespace Session {
     }
   }
 
-  function assertNoStoredConfigOverlayNull(value: unknown, path = "configOverlay"): void {
-    if (value === null) {
-      throw new Error(
-        `Stored session overlay contains a null at ${path}; ` +
-          `configOverlay must be normalized before it is persisted.`,
-      )
-    }
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-        assertNoStoredConfigOverlayNull(child, `${path}.${key}`)
-      }
-    }
-  }
-
   /**
    * Merge `patch` into `session.metadata`, preserving keys not listed in patch.
    * Atomic at row-level (single UPDATE under transaction). Caller-side merges
@@ -1275,7 +1249,7 @@ export namespace Session {
     const row = db.select().from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get()
     if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
     const current = (row.metadata ?? {}) as Record<string, unknown>
-    const next = { ...current, ...input.patch }
+    const next = { ...current, ...normalizeMetadataOverlay(input.patch) }
     const updated = db
       .update(SessionTable)
       .set({ metadata: next })
@@ -1323,9 +1297,7 @@ export namespace Session {
         if (!initialRow) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
         const initialSession = fromRow(initialRow)
         assertConfigurableRoot(initialSession)
-        const stored = (initialRow.metadata as Record<string, unknown> | null | undefined)?.configOverlay ?? {}
-        assertNoStoredConfigOverlayNull(stored)
-        const current = Config.Overlay.parse(stored)
+        const current = Config.parseStoredOverlay(initialSession.metadata?.configOverlay)
         const owningProject = Project.get(input.projectID)
         if (!owningProject) throw new NotFoundError({ message: `Project not found: ${input.projectID}` })
         const capabilityProjectDirectory = owningProject.worktree
@@ -1336,7 +1308,6 @@ export namespace Session {
         const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, input.patch)
         const currentProfileID = Config.mergeOverlay(baseConfig, current).prompt_profile.active
         const nextProfileID = effective.prompt_profile.active
-        assertNoStoredConfigOverlayNull(nextOverlay)
         const engineSql = await import("@/engine/engine.sql")
         const initialTask = Database.use((db) =>
           db
@@ -1378,10 +1349,10 @@ export namespace Session {
             .where(and(eq(SessionTable.id, input.sessionID), eq(SessionTable.project_id, input.projectID)))
             .get()
           if (!row) throw new NotFoundError({ message: `Session not found: ${input.sessionID}` })
-          assertConfigurableRoot(fromRow(row))
-          const transactionStored = (row.metadata as Record<string, unknown> | null | undefined)?.configOverlay ?? {}
-          assertNoStoredConfigOverlayNull(transactionStored)
-          if (JSON.stringify(Config.Overlay.parse(transactionStored)) !== JSON.stringify(current)) {
+          const session = fromRow(row)
+          assertConfigurableRoot(session)
+          const transactionStored = Config.parseStoredOverlay(session.metadata?.configOverlay)
+          if (JSON.stringify(transactionStored) !== JSON.stringify(current)) {
             throw new Error(`Session config overlay changed while validating ${input.sessionID}.`)
           }
           const task = db
