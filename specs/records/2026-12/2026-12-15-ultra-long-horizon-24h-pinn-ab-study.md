@@ -551,6 +551,18 @@
 | **科研工程实质进展** | **第 4 组 `reaction-adam-s345-lr1e-03`（`41,000` 步）完训落盘并完成并行审验**（累计 **`4 / 28` 组完成**，`track_a_npz_count = 10`、`published_snapshots_count = 41`、`published_snapshot_npz_count = 18`）；**第 5 组纯二阶 `reaction-lbfgs-s345-lrnone` 已推进至 `1,871 / 41,000` 步**！ | 前 `7` 组 `41,000` 步完训审验；**第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone` 30 分钟推进 `6,039` 步至 `17,668 / 41,000` 步（`43.1%`）**（`track_a_npz_count = 17`） |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1020m-arm-a.png` 秒开加载（复验异步 Markdown 渲染占位在 `< 3.5 s` 内全部归零 `RENDERING_COUNT = 0`） | `snap-t1020m-arm-b.png` 清晰呈现 `10:23:36` 进度核验与 `306 turns 822 steps · openai/gpt-6.2-sol · Cache hit 99.6% · ~202K` 状态栏 |
 
+#### T+1050m（17.5 小时 · Arm B 自主续轮突破 300 轮且累计 KV Cache 创 98.91% 新高）巡检（2026-12-16 10:56 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与水合耗时** | `127.0.0.1:15124`（`PID 24072`）RSS `3,309.31 MB`；SQLite `319.97 MB`（WAL 连续 **16.0 小时恒定 `33.59 MB`**）；GPU **`92%`** / 显存 `5,251 MiB`（余 `26,940 MiB`） / `45°C` / `151.90 W`；**`42` 个已提交快照（`2.27 MB`）`/conversation` 在线水合 `1,889.9 ms`** | 同左（双臂合计词元突破 **`274.49M`**，合计完成 **`2,392` 次工具调用**，连续 10+ 小时零新增错误） |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`；审验专家 `ses_h0nSRx01jWfymJNwaX7t` 发布第 `42` 个不可变快照） | `active`（**`turnsAccepted = 307`，单会话持续目标自动续轮正式突破 300 轮大关**！活跃窗口 `~216K`） |
+| **会话与轮次数** | `11` 个会话 / `861` 助手轮 / `1,115` 成功工具调用（零新增失败） | `7` 个会话 / `1,255` 条消息 / `934` 助手轮 / `1,277` 成功工具调用（零新增失败） |
+| **17.5 小时词元与 KV Cache** | `160.08M` 总词元，跨越 `6` 次压缩保持 **`95.45%` KV Cache 命中率** | `114.41M` 总词元，跨越 `2` 次压缩后 **17.5 小时累计 KV Cache 命中率再创全周期历史新高达 `98.91%`**（单轮活跃窗口命中率 **`99.6%`**）！ |
+| **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验（`published_snapshots_count = 42`、`published_snapshot_npz_count = 18`）；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 30 分钟推进 `4,018` 步至 `5,889 / 41,000` 步（`14.4%`，`total_loss = 1.441e-6`）** | 前 `7` 组 `41,000` 步完训审验；**第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone` 正式跨过半程，30 分钟推进 `6,575` 步至 `24,243 / 41,000` 步（`59.1%`，`total_loss = 2.692e-3`）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | 单轮 10 秒完成双臂切换抓拍；`snap-t1050m-arm-a.png` 零异步占位清晰呈现 `Work · Mission · openai/gpt-6.2-sol` 运行态 | `snap-t1050m-arm-b.png` 清晰呈现 `10:54:20` 最新步数汇报与 `315 turns 840 steps · openai/gpt-6.2-sol · Cache hit 99.6% · ~216K` 状态栏 |
+
+
 
 
 
