@@ -17,6 +17,7 @@ import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
 import { SessionControl } from "@/session/control"
 import { SessionEventLog } from "@/session/event-log"
+import { EngineService } from "@/task-api"
 import { SessionInbox } from "@/session/inbox"
 import { SessionLoop } from "@/session/loop"
 import { MessageStore } from "@/session/message-store"
@@ -324,6 +325,38 @@ test("a model can correct conflicting wait targets in the same turn and collect 
       const observed = await port.submit({ type: "subagent", action: "wait", sessionIDs: [` ${session_id} `, session_id] })
       expect(observed.detail).toMatchObject({
         allSettled: true, snapshots: [{ sessionID: session_id, finalMessageID: child.final_message_id, handoff: "Ticket checked." }],
+      })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
+
+test.each(["physically_deleted", "tombstoned"])("a parent lists the current sibling after another local review is %s", async status => {
+  await using project = await memoryDirectory()
+  const stream = startControlledStreamingServer(() => ({ text: "Receipt reviewed." }))
+  try {
+    await writeProviderConfig(project.path, await stream.listen())
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant" })
+      const model = await Provider.getModel("local-p1", "coder")
+      const delegate = await DelegateAgentTool.init()
+      const context = () => makeDelegateCtx(parentID, project.path, model, Identifier.ascending("call"))
+      const launch = async (instruction: string) =>
+        JSON.parse((await delegate.execute({ instruction }, context())).output).session_id as string
+      const first = await launch("Review the first receipt.")
+      const sibling = await launch("Review the second receipt.")
+      await Session.setTitle({ sessionID: sibling, title: "Current review" })
+      if (status === "tombstoned") await Session.fork({ sessionID: first, purpose: "side-chat" })
+      const deleted = await EngineService.deleteSession(first, { projectID: Instance.project.id })
+      expect(deleted).toMatchObject({ sessionID: first, status })
+      const listed = JSON.parse((await delegate.execute({ action: "list" }, context())).output)
+      expect(listed).toMatchObject({
+        count: 1, subagents: [{ sessionID: sibling, title: "Current review", status: "completed" }],
+      })
+      const waited = await SessionHarnessDriver.open(parentID).submit({ type: "subagent", action: "wait", sessionID: sibling })
+      expect(waited.detail).toMatchObject({
+        allSettled: true, snapshots: [{ sessionID: sibling, title: "Current review", handoff: "Receipt reviewed." }],
       })
     } })
   } finally {
@@ -902,7 +935,7 @@ test("older live and settled children keep their exact status beyond the recent 
   using review = controlledReview()
   const { provider, request } = review
   await writeProviderConfig(directory, provider.server.port!)
-  const { parentID, running, cancelled } = await Instance.provide({ directory, fn: async () => {
+  const { parentID, running, cancelled, liveTitles } = await Instance.provide({ directory, fn: async () => {
     const { id: parentID } = await Session.create({ kind: "assistant", title: "Audit owner" })
     const model = await Provider.getModel("local-p1", "coder")
     const target = { providerID: model.providerID, modelID: model.id }
@@ -928,6 +961,8 @@ test("older live and settled children keep their exact status beyond the recent 
     const activeRequest = await request(0)
     const cancelled: string = (await record({ instruction: "Review the hotel bill.", background: true })).session_id
     await request(1)
+    await Session.setTitle({ sessionID: running, title: "Rail review" })
+    await Session.setTitle({ sessionID: cancelled, title: "Hotel review" })
     const listed = await record({ action: "list" })
     const pending = await record({ action: "wait", session_ids: [running, cancelled], wait_ms: 0 })
     expect([listed.kind, pending.kind]).toEqual(["subagent_list", "wait_pending"])
@@ -964,19 +999,33 @@ test("older live and settled children keep their exact status beyond the recent 
     const notice = latest.parts.find((p) => p.type === "text" && SessionRuntimeContext.readEphemeralHandlesSnapshot(p.metadata))
     if (notice?.type !== "text") throw new Error("Expected the interrupted review receipt")
     const waiting = SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running], waitMs: 30_000 })
+    await Session.setTitle({ sessionID: running, title: "Final rail review" })
     activeRequest.release()
-    expect((await waiting).snapshots[0]).toMatchObject({ status: "completed", handoff: "Receipt reviewed." })
+    const completed = (await waiting).snapshots[0]!
+    expect(completed).toMatchObject({ status: "completed", handoff: "Receipt reviewed." })
     expect({
       running: active.map((run) => run.sessionID),
       interrupted: JSON.parse(SessionRuntimeContext.readEphemeralHandlesSnapshot(notice.metadata)!).lostSubagents,
     }).toEqual({ running: [running], interrupted: [cancelled] })
     expect(JSON.stringify(sent.body)).toContain(JSON.stringify(notice.text).slice(1, -1))
-    return { parentID, running, cancelled }
+    const titles = (receipt: { subagents: { sessionID: string; title: string }[] }) =>
+      [running, cancelled].map(id => receipt.subagents.find(run => run.sessionID === id)?.title)
+    const liveTitles = {
+      listed: titles(listed), pending: titles(pending), outsideWindow: active[0]?.title,
+      completed: completed.title, cancelled: stopped.title,
+      stored: (await Session.get(running)).title,
+    }
+    return { parentID, running, cancelled, liveTitles }
   } })
   await Instance.disposeAll()
   await Instance.provide({ directory, fn: async () => {
     const observed = await SubagentRuntime.waitManagedRuns({ parentSessionID: parentID, sessionIDs: [running, cancelled] })
     expect(observed.snapshots.map((run) => run.status)).toEqual(["completed", "aborted"])
+    expect({ ...liveTitles, restored: observed.snapshots.map(run => run.title) }).toEqual({
+      listed: ["Rail review", "Hotel review"], pending: ["Rail review", "Hotel review"], outsideWindow: "Rail review",
+      completed: "Final rail review", cancelled: "Hotel review", stored: "Final rail review",
+      restored: ["Final rail review", "Hotel review"],
+    })
     const history = await Session.messages({ sessionID: parentID })
     const lostFrom = (action: "spawn" | "list" | "wait") => {
       const turn = history[1]!

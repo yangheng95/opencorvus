@@ -21,7 +21,7 @@ import { sessionNotDeletedSql } from "@/session/retention-read"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
 import { SessionWakeHub } from "@/session/wake-hub"
-import { Database, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
+import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { abortAfterAny, awaitWithAbort } from "@/util/abort"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
@@ -183,7 +183,6 @@ export interface RegisterManagedSubagentRunInput {
 interface ManagedSubagentEntry {
   readonly sessionID: string
   readonly parentSessionID: string
-  title: string
   agent: string
   model: { readonly providerID: string; readonly modelID: string }
   readOnly: boolean
@@ -583,11 +582,11 @@ export namespace SubagentRuntime {
     unsubscribeDeleted?: () => void
   }
 
-  function toManagedSnapshot(entry: ManagedSubagentEntry): ManagedSubagentRunSnapshot {
+  function toManagedSnapshot(entry: ManagedSubagentEntry, title: string): ManagedSubagentRunSnapshot {
     return {
       sessionID: entry.sessionID,
       parentSessionID: entry.parentSessionID,
-      title: entry.title,
+      title,
       agent: entry.agent,
       model: entry.model,
       readOnly: entry.readOnly,
@@ -699,7 +698,9 @@ export namespace SubagentRuntime {
     if (!notify || entry.status === "aborted" || entry.consumedByParent) return release()
     queueMicrotask(async () => {
       try {
-        if (!entry.consumedByParent) await notify(toManagedSnapshot(entry), () => entry.consumedByParent)
+        if (entry.consumedByParent) return
+        const [snapshot] = snapshotsOf([entry], "omit")
+        if (snapshot) await notify(snapshot, () => entry.consumedByParent)
       } catch (error) {
         log.warn("subagent settlement notification failed", { sessionID: entry.sessionID, error })
       } finally {
@@ -723,7 +724,6 @@ export namespace SubagentRuntime {
     const entry: ManagedSubagentEntry = {
       sessionID,
       parentSessionID: input.parentSessionID,
-      title: input.handle.session.title,
       agent: input.agent,
       model: input.model,
       readOnly: input.readOnly === true,
@@ -739,7 +739,6 @@ export namespace SubagentRuntime {
     void input.handle.completion.then(
       (outcome) => {
         if (entry.status !== "running") return
-        entry.title = outcome.session.title
         entry.endedAt = entry.handle.time.completed
         entry.finalMessageID = outcome.finalMessageID
         entry.handoff = outcome.handoff
@@ -769,7 +768,7 @@ export namespace SubagentRuntime {
     store.byParentID.set(input.parentSessionID, children)
     children.add(sessionID)
     pruneSettledManagedRuns(store, input.parentSessionID)
-    return toManagedSnapshot(entry)
+    return toManagedSnapshot(entry, input.handle.session.title)
   }
 
   function parseDelegationModel(raw: unknown): { providerID: string; modelID: string } | undefined {
@@ -993,13 +992,34 @@ export namespace SubagentRuntime {
     return runs
   }
 
-  function snapshotOf(run: ManagedSubagentEntry | ManagedSubagentRunSnapshot) {
-    return "handle" in run ? toManagedSnapshot(run) : run
+  // Handles own execution state. Titles belong to the Session and may change
+  // even while a caller is waiting for a reply. Read all local titles together.
+  function snapshotsOf(
+    runs: readonly (ManagedSubagentEntry | ManagedSubagentRunSnapshot)[],
+    missing: "omit" | "error" = "error",
+  ): ManagedSubagentRunSnapshot[] {
+    const ids = runs.flatMap(run => "handle" in run ? [run.sessionID] : [])
+    const titles = new Map(ids.length ? Database.use(db => db
+      .select({ id: SessionTable.id, title: SessionTable.title })
+      .from(SessionTable)
+      .where(and(
+        inArray(SessionTable.id, ids),
+        sql`likely(${eq(SessionTable.project_id, ProjectInstanceContext.use().project.id)})`,
+        sessionNotDeletedSql(SessionTable.id),
+      ))
+      .all().map(row => [row.id, row.title] as const)) : [])
+    return runs.flatMap(run => {
+      if (!("handle" in run)) return [run]
+      const title = titles.get(run.sessionID)
+      if (title !== undefined) return [toManagedSnapshot(run, title)]
+      if (missing === "omit") return []
+      throw new NotFoundError({ message: `Session not found: ${run.sessionID}` })
+    })
   }
 
   export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {
     const run = resolveManagedRuns(managedSubagentStore(), parentSessionID, new Set([sessionID])).get(sessionID)
-    return run && snapshotOf(run)
+    return run && snapshotsOf([run], "omit")[0]
   }
 
   /** Keep every live handle. For context reconciliation, resolve only the
@@ -1009,7 +1029,7 @@ export namespace SubagentRuntime {
     referenced?: ReadonlySet<string>,
   ): ManagedSubagentRunSnapshot[] {
     const runs = resolveManagedRuns(managedSubagentStore(), parentSessionID, referenced, { includeRunning: true })
-    const ordered = Array.from(runs.values(), snapshotOf).sort(compareManagedRuns)
+    const ordered = snapshotsOf([...runs.values()], "omit").sort(compareManagedRuns)
     if (referenced || ordered.length <= MAX_MANAGED_RUNS_PER_PARENT) return ordered
     return ordered.filter((run, index) => index < MAX_MANAGED_RUNS_PER_PARENT || run.status === "running")
   }
@@ -1088,7 +1108,7 @@ export namespace SubagentRuntime {
       }
     }
     input.signal?.throwIfAborted()
-    const snapshots = resolved.map((item) => (item.kind === "live" ? toManagedSnapshot(item.entry) : item.snapshot))
+    const snapshots = snapshotsOf(resolved.map(item => item.kind === "live" ? item.entry : item.snapshot))
     if (collect) await collect(snapshots)
     // A running child may have finished during collection of a sibling.
     for (const [index, item] of resolved.entries()) {
@@ -1132,7 +1152,7 @@ export namespace SubagentRuntime {
         }
       }
     }
-    return toManagedSnapshot(entry)
+    return snapshotsOf([entry])[0]!
   }
 
   export async function cancelManagedRunsForParent(parentSessionID: string, reason?: string): Promise<number> {
