@@ -119,7 +119,7 @@ export function WorkspaceHtmlPreview(props: {
             !source || source.path !== target.path || source.directory !== target.directory) return
         const preview = (path: string, src: string) => {
           const filename = path.split("/").at(-1)!
-          openImagePreview({ src, alt: filename, filename, returnFocusTarget: () => current() ? frame ?? null : null })
+          openImagePreview({ src, alt: path, filename, returnFocusTarget: () => current() ? frame ?? null : null })
         }
         if (Number.isSafeInteger(data?.link)) {
           const link = displayed?.links?.[data.link]
