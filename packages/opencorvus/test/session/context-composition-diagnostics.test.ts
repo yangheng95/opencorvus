@@ -1,0 +1,1000 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { jsonSchema, type Tool as AITool } from "ai"
+import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { SessionContextDiagnostics } from "@/session/context-diagnostics"
+import type { Message } from "@/session/message"
+import { SessionRuntimeContext } from "@/session/runtime-context"
+import { SystemPrompt } from "@/session/system"
+import { Database } from "@/storage/db"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+function wireTool(description: string, properties: Record<string, unknown>): AITool {
+  return {
+    description,
+    inputSchema: jsonSchema({
+      type: "object",
+      properties,
+    } as never),
+  } as AITool
+}
+
+describe("SessionContextDiagnostics active context composition & per-subagent breakdown", () => {
+  test("partitions system, user, assistant, skill, tool, and subagent tokens cleanly with exact Hamilton sum invariant", () => {
+    const skillSection = [
+      "## Skill Policy",
+      "",
+      "Inspect `<available_skills>` before planning.",
+      "<available_skills>",
+      "- work-artifacts: Author polished Office documents, spreadsheets, and decks.",
+      "- design-taste-frontend: Build refined interactive web frontends.",
+      "- browser-use: Control live browser pages via ARIA snapshots.",
+      "</available_skills>",
+    ].join("\n")
+    const memorySection = "<project_memory>\nUse strict TypeScript and single-source CSS tokens.\n</project_memory>"
+    const coreBefore = "You are OpenCorvus coding assistant.\n\n"
+    const coreAfter = "\n\n## Response Language\nReply in the user's language."
+    const system0 = `${coreBefore}${skillSection}\n\n${memorySection}${coreAfter}`
+    const memoryStart = system0.indexOf(memorySection)
+
+    const tools: Record<string, AITool> = {
+      read: wireTool("Read project files with line numbers.", { filePath: { type: "string" } }),
+      bash: wireTool("Execute shell commands in the workspace.", { command: { type: "string" } }),
+      skill: wireTool("Load a mounted skill or supporting file.", {
+        name: { type: "string" },
+        file: { type: "string" },
+      }),
+      delegate_agent: wireTool("Spawn, resume, or wait on session-local child subagents.", {
+        action: { type: "string" },
+        instruction: { type: "string" },
+        session_id: { type: "string" },
+      }),
+    }
+
+    const messages: Message.WithParts[] = [
+      {
+        info: {
+          id: "msg_u1",
+          sessionID: "ses_parent",
+          role: "user",
+          author: "user",
+          agent: "coding",
+          model: { providerID: "openai", modelID: "gpt-6.2" },
+          time: { created: 1_000 },
+        },
+        parts: [
+          {
+            id: "prt_u1_text",
+            sessionID: "ses_parent",
+            messageID: "msg_u1",
+            type: "text",
+            text: "帮我分析架构并生成交付报告，附带架构截图参考。",
+          },
+          {
+            id: "prt_u1_img",
+            sessionID: "ses_parent",
+            messageID: "msg_u1",
+            type: "file",
+            mime: "image/png",
+            filename: "arch.png",
+            url: "attachment://sha256-demo",
+          },
+          {
+            id: "prt_u1_cal",
+            sessionID: "ses_parent",
+            messageID: "msg_u1",
+            type: "text",
+            kind: "context",
+            source: "system",
+            text: "<current_time_reminder>\nToday's date: Wed Dec 16 2026\n</current_time_reminder>",
+            metadata: {
+              [RUNTIME_CONTEXT_METADATA_KEY]: {
+                version: 1,
+                kind: "calendar",
+                snapshot: "2026-12-16",
+              },
+            },
+          },
+          {
+            id: "prt_u1_skill_cat",
+            sessionID: "ses_parent",
+            messageID: "msg_u1",
+            type: "text",
+            kind: "context",
+            source: "system",
+            text: "<skills_catalog_update>\nAdded skill: grill-me\n</skills_catalog_update>",
+            metadata: {
+              [RUNTIME_CONTEXT_METADATA_KEY]: {
+                version: 1,
+                kind: "skills_catalog",
+                snapshot: "{\"tool_id\":\"skill\",\"entries\":[]}",
+              },
+            },
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_a1",
+          sessionID: "ses_parent",
+          role: "assistant",
+          author: "coding",
+          parentID: "msg_u1",
+          agent: "coding",
+          modelID: "gpt-6.2",
+          providerID: "openai",
+          mode: "coding",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.02,
+          tokens: {
+            input: 2_000,
+            output: 900,
+            reasoning: 300,
+            cache: { read: 6_000, write: 0 },
+          },
+          finish: "tool-calls",
+          time: { created: 2_000, completed: 2_500 },
+        },
+        parts: [
+          {
+            id: "prt_a1_start",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "step-start",
+          },
+          {
+            id: "prt_a1_reason",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "reasoning",
+            text: "First load work-artifacts skill, inspect package.json, and spawn two focused subagents.",
+            time: { start: 2_010, end: 2_100 },
+          },
+          {
+            id: "prt_a1_skill1",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "tool",
+            callID: "call_skill_1",
+            tool: "skill",
+            state: {
+              status: "completed",
+              input: { name: "work-artifacts" },
+              output: "<skill_content name=\"work-artifacts\">" + "Office craft guide. ".repeat(40) + "</skill_content>",
+              title: "Loaded skill: work-artifacts",
+              metadata: { name: "work-artifacts" },
+              time: { start: 2_100, end: 2_200 },
+            },
+          },
+          {
+            id: "prt_a1_skill2",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "tool",
+            callID: "call_skill_2",
+            tool: "skill",
+            state: {
+              status: "completed",
+              input: { name: "work-artifacts", file: "references/office-document.md" },
+              output: "<skill_file name=\"work-artifacts\">" + "Document typography rules. ".repeat(20) + "</skill_file>",
+              title: "Loaded skill file: references/office-document.md",
+              metadata: { name: "work-artifacts", file: "references/office-document.md" },
+              time: { start: 2_200, end: 2_250 },
+            },
+          },
+          {
+            id: "prt_a1_read",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "tool",
+            callID: "call_read_1",
+            tool: "read",
+            state: {
+              status: "completed",
+              input: { filePath: "package.json" },
+              output: "{\"name\":\"opencorvus\"}\n".repeat(60),
+              title: "Read package.json",
+              metadata: {},
+              time: { start: 2_250, end: 2_300 },
+            },
+          },
+          {
+            id: "prt_a1_sub1",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "tool",
+            callID: "call_sub_1",
+            tool: "delegate_agent",
+            state: {
+              status: "completed",
+              input: { action: "spawn", instruction: "Audit backend routes", read_only: true },
+              output: JSON.stringify({
+                kind: "terminal_success",
+                session_id: "ses_child_routes",
+                final_message_id: "msg_c1",
+                handoff: "Audited 24 routes; session.context exposes ReportSchema cleanly. ".repeat(12),
+              }),
+              title: "Delegated: Audit backend routes",
+              metadata: { childSessionID: "ses_child_routes", parentSessionID: "ses_parent", agent: "coding" },
+              time: { start: 2_300, end: 2_450 },
+            },
+          },
+          {
+            id: "prt_a1_fin",
+            sessionID: "ses_parent",
+            messageID: "msg_a1",
+            type: "step-finish",
+            reason: "tool-calls",
+            cost: 0.02,
+            tokens: {
+              input: 2_000,
+              output: 900,
+              reasoning: 300,
+              cache: { read: 6_000, write: 0 },
+            },
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_wake_sub2",
+          sessionID: "ses_parent",
+          role: "user",
+          author: "subagent",
+          agent: "coding",
+          model: { providerID: "openai", modelID: "gpt-6.2" },
+          time: { created: 3_000 },
+          extra: {
+            backgroundWakeup: {
+              kind: "subagent",
+              childSessionID: "ses_child_ui",
+              status: "completed",
+            },
+          },
+        },
+        parts: [
+          {
+            id: "prt_wake_sub2",
+            sessionID: "ses_parent",
+            messageID: "msg_wake_sub2",
+            type: "text",
+            text: "<background_subagent_settled session_id=\"ses_child_ui\" status=\"completed\">\nHandoff summary: Checked HUD CSS tokens across dark & light themes.\n</background_subagent_settled>",
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_wake_proc",
+          sessionID: "ses_parent",
+          role: "user",
+          author: "process",
+          agent: "coding",
+          model: { providerID: "openai", modelID: "gpt-6.2" },
+          time: { created: 3_100 },
+          extra: {
+            backgroundWakeup: {
+              kind: "process",
+              processID: "proc_1",
+              exitCode: 0,
+            },
+          },
+        },
+        parts: [
+          {
+            id: "prt_wake_proc",
+            sessionID: "ses_parent",
+            messageID: "msg_wake_proc",
+            type: "text",
+            text: "<background_process_settled process_id=\"proc_1\" exit_code=\"0\">\nBuild succeeded.\n</background_process_settled>",
+          },
+        ],
+      },
+      {
+        info: {
+          id: "msg_a2",
+          sessionID: "ses_parent",
+          role: "assistant",
+          author: "coding",
+          parentID: "msg_wake_proc",
+          agent: "coding",
+          modelID: "gpt-6.2",
+          providerID: "openai",
+          mode: "coding",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.03,
+          tokens: {
+            input: 3_200,
+            output: 420,
+            reasoning: 120,
+            cache: { read: 9_800, write: 0 },
+          },
+          finish: "stop",
+          time: { created: 4_000, completed: 4_400 },
+        },
+        parts: [
+          {
+            id: "prt_a2_start",
+            sessionID: "ses_parent",
+            messageID: "msg_a2",
+            type: "step-start",
+          },
+          {
+            id: "prt_a2_text",
+            sessionID: "ses_parent",
+            messageID: "msg_a2",
+            type: "text",
+            text: "已完成全量架构分析与双子代理汇总结论，报告如下。",
+          },
+          {
+            id: "prt_a2_fin",
+            sessionID: "ses_parent",
+            messageID: "msg_a2",
+            type: "step-finish",
+            reason: "stop",
+            cost: 0.03,
+            tokens: {
+              input: 3_200,
+              output: 420,
+              reasoning: 120,
+              cache: { read: 9_800, write: 0 },
+            },
+          },
+        ],
+      },
+    ]
+
+    const report = SessionContextDiagnostics.analyzeMessages("ses_parent", messages, {
+      activePrefix: {
+        providerID: "openai",
+        modelID: "gpt-6.2",
+        system0,
+        tools,
+        projectMemoryRange: { start: memoryStart, length: memorySection.length },
+      },
+      skillBaseline: {
+        stableSection: skillSection,
+        mountedCount: 3,
+      },
+      modelLimits: {
+        contextLimitTokens: 400_000,
+        usableLimitTokens: 368_000,
+      },
+      subagents: [
+        {
+          sessionID: "ses_child_routes",
+          agentID: "coding (read-only)",
+          kind: "assistant",
+          title: "Delegated: Audit backend routes",
+          status: "completed",
+          model: "openai/gpt-6.2",
+          steps: 4,
+          ownContextTokens: 28_400,
+          totalPromptTokens: 82_000,
+          outputTokens: 3_100,
+          totalTokens: 85_100,
+          cacheReadTokens: 64_000,
+          cacheHitRatePct: 78,
+        },
+        {
+          sessionID: "ses_child_ui",
+          agentID: "coding",
+          kind: "assistant",
+          title: "Delegated (fork): Inspect HUD theme tokens",
+          status: "running",
+          model: "openai/gpt-6.2",
+          steps: 2,
+          ownContextTokens: 19_200,
+          totalPromptTokens: 34_000,
+          outputTokens: 1_200,
+          totalTokens: 35_200,
+          cacheReadTokens: 28_000,
+          cacheHitRatePct: 82.4,
+        },
+      ],
+    })
+
+    const parsed = SessionContextDiagnostics.ReportSchema.parse(report)
+    const comp = parsed.composition
+
+    expect(comp.calibrated).toBe(true)
+    expect(comp.hasActivePrefix).toBe(true)
+    expect(comp.contextLimitTokens).toBe(400_000)
+    expect(comp.usableLimitTokens).toBe(368_000)
+
+    // Pre-anchor calibrated to msg_a2's 13,000 prompt tokens + msg_a2's post-anchor text delta.
+    expect(comp.totalTokens).toBeGreaterThan(13_000)
+    expect(comp.totalTokens).toBeLessThan(13_200)
+
+    // Partition Invariant: categories sum to exact totalTokens with zero drift.
+    const categorySum = comp.categories.reduce((sum, item) => sum + item.tokens, 0)
+    expect(categorySum).toBe(comp.totalTokens)
+
+    const byKey = new Map(comp.categories.map((cat) => [cat.key, cat]))
+    expect(byKey.get("system")!.tokens).toBe(
+      comp.systemDetail.coreTokens + comp.systemDetail.memoryTokens + comp.systemDetail.runtimeTokens,
+    )
+    expect(comp.systemDetail.coreTokens).toBeGreaterThan(0)
+    expect(comp.systemDetail.memoryTokens).toBeGreaterThan(0)
+    expect(comp.systemDetail.runtimeTokens).toBeGreaterThan(0)
+
+    // Only msg_u1 is counted as actual human user message (wakeups routed to subagent & tool).
+    expect(comp.userDetail.activeMessages).toBe(1)
+    expect(comp.userDetail.mediaParts).toBe(1)
+    expect(comp.userDetail.mediaTokens).toBeGreaterThan(0)
+    expect(byKey.get("user")!.tokens).toBe(comp.userDetail.textTokens + comp.userDetail.mediaTokens)
+
+    expect(comp.assistantDetail.activeSteps).toBe(2)
+    expect(comp.assistantDetail.textTokens).toBeGreaterThan(0)
+    expect(comp.assistantDetail.reasoningTokens).toBeGreaterThan(0)
+    expect(byKey.get("assistant")!.tokens).toBe(
+      comp.assistantDetail.textTokens + comp.assistantDetail.reasoningTokens,
+    )
+
+    // Skill accounting: 3 mounted, 1 loaded ("work-artifacts", 2 calls, 1 supporting file).
+    expect(comp.skillDetail.mountedSkills).toBe(3)
+    expect(comp.skillDetail.loadedSkillsCount).toBe(1)
+    expect(comp.skillDetail.catalogTokens).toBeGreaterThan(0)
+    expect(comp.skillDetail.schemaTokens).toBeGreaterThan(0)
+    expect(comp.skillDetail.loadedTokens).toBeGreaterThan(0)
+    expect(byKey.get("skill")!.tokens).toBe(
+      comp.skillDetail.catalogTokens + comp.skillDetail.schemaTokens + comp.skillDetail.loadedTokens,
+    )
+    expect(comp.skillDetail.skills).toHaveLength(1)
+    expect(comp.skillDetail.skills[0]!.name).toBe("work-artifacts")
+    expect(comp.skillDetail.skills[0]!.calls).toBe(2)
+    expect(comp.skillDetail.skills[0]!.filesLoaded).toBe(1)
+    expect(comp.skillDetail.skills[0]!.tokens).toBe(comp.skillDetail.loadedTokens)
+
+    // Regular tools: 2 exposed schemas (`read`, `bash`), 2 active calls (`read` + `process` wakeup).
+    expect(comp.toolDetail.exposedTools).toBe(2)
+    expect(comp.toolDetail.activeToolCalls).toBe(2)
+    expect(byKey.get("tool")!.tokens).toBe(comp.toolDetail.schemaTokens + comp.toolDetail.callTokens)
+    expect(comp.toolDetail.tools.map((t) => t.tool).sort()).toEqual(["process", "read"])
+
+    // Per-subagent breakdown: both subagents retain their own isolated context AND exact parent handoff tokens.
+    expect(comp.subagentDetail.totalSubagents).toBe(2)
+    expect(comp.subagentDetail.runningSubagents).toBe(1)
+    expect(comp.subagentDetail.ownContextPeakTokens).toBe(28_400)
+    expect(comp.subagentDetail.ownTotalTokens).toBe(120_300)
+    expect(byKey.get("subagent")!.tokens).toBe(
+      comp.subagentDetail.schemaTokens + comp.subagentDetail.handoffTokens,
+    )
+    const [saRoutes, saUi] = comp.subagentDetail.subagents
+    expect(saRoutes!.title).toBe("Audit backend routes")
+    expect(saRoutes!.parentContextTokens).toBeGreaterThan(0)
+    expect(saRoutes!.ownContextTokens).toBe(28_400)
+    expect(saUi!.title).toBe("Inspect HUD theme tokens")
+    expect(saUi!.status).toBe("running")
+    expect(saUi!.parentContextTokens).toBeGreaterThan(0)
+    expect(saUi!.ownContextTokens).toBe(19_200)
+    expect(saRoutes!.parentContextTokens + saUi!.parentContextTokens).toBe(comp.subagentDetail.handoffTokens)
+  })
+
+  test("uses single-request last step-finish tokens on multi-step messages and drops pre-compaction peak immediately after compaction", () => {
+    // 1. Multi-step assistant message: cumulative info.tokens sums 3 steps (36,000), while last step-finish is 14,000.
+    const multiStepMessages: Message.WithParts[] = [
+      {
+        info: {
+          id: "msg_u",
+          sessionID: "ses_multi",
+          role: "user",
+          author: "user",
+          agent: "coding",
+          model: { providerID: "openai", modelID: "gpt-6.2" },
+          time: { created: 100 },
+        },
+        parts: [{ id: "p_u", sessionID: "ses_multi", messageID: "msg_u", type: "text", text: "Run multi-step audit" }],
+      },
+      {
+        info: {
+          id: "msg_a_multi",
+          sessionID: "ses_multi",
+          role: "assistant",
+          author: "coding",
+          parentID: "msg_u",
+          agent: "coding",
+          modelID: "gpt-6.2",
+          providerID: "openai",
+          mode: "coding",
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.05,
+          tokens: {
+            input: 6_000,
+            output: 1_200,
+            reasoning: 0,
+            cache: { read: 30_000, write: 0 },
+          },
+          finish: "stop",
+          time: { created: 200, completed: 500 },
+        },
+        parts: [
+          { id: "p_s1", sessionID: "ses_multi", messageID: "msg_a_multi", type: "step-start" },
+          {
+            id: "p_t1",
+            sessionID: "ses_multi",
+            messageID: "msg_a_multi",
+            type: "tool",
+            callID: "c1",
+            tool: "read",
+            state: {
+              status: "completed",
+              input: { filePath: "a.ts" },
+              output: "const a = 1\n".repeat(40),
+              title: "Read a.ts",
+              metadata: {},
+              time: { start: 210, end: 250 },
+            },
+          },
+          {
+            id: "p_f1",
+            sessionID: "ses_multi",
+            messageID: "msg_a_multi",
+            type: "step-finish",
+            reason: "tool-calls",
+            cost: 0.015,
+            tokens: { input: 2_000, output: 300, reasoning: 0, cache: { read: 8_000, write: 0 } },
+          },
+          { id: "p_s2", sessionID: "ses_multi", messageID: "msg_a_multi", type: "step-start" },
+          {
+            id: "p_f2",
+            sessionID: "ses_multi",
+            messageID: "msg_a_multi",
+            type: "step-finish",
+            reason: "tool-calls",
+            cost: 0.015,
+            tokens: { input: 2_000, output: 400, reasoning: 0, cache: { read: 10_000, write: 0 } },
+          },
+          { id: "p_s3", sessionID: "ses_multi", messageID: "msg_a_multi", type: "step-start" },
+          {
+            id: "p_txt3",
+            sessionID: "ses_multi",
+            messageID: "msg_a_multi",
+            type: "text",
+            text: "Audit finished cleanly.",
+          },
+          {
+            id: "p_f3",
+            sessionID: "ses_multi",
+            messageID: "msg_a_multi",
+            type: "step-finish",
+            reason: "stop",
+            cost: 0.02,
+            tokens: { input: 2_000, output: 500, reasoning: 0, cache: { read: 12_000, write: 0 } },
+          },
+        ],
+      },
+    ]
+
+    const multiReport = SessionContextDiagnostics.analyzeMessages("ses_multi", multiStepMessages, {
+      activePrefix: {
+        providerID: "openai",
+        modelID: "gpt-6.2",
+        system0: "Core system prompt ".repeat(120),
+        tools: { read: wireTool("Read file", { filePath: { type: "string" } }) },
+      },
+    })
+
+    // Latest step single-request prompt is 14,000 (2,000 + 12,000), NOT the 36,000 3-step cumulative sum.
+    expect(multiReport.latestStep?.totalPromptTokens).toBe(14_000)
+    expect(multiReport.composition.totalTokens).toBeGreaterThanOrEqual(14_000)
+    expect(multiReport.composition.totalTokens).toBeLessThan(14_200)
+
+    // 2. Post-compaction window: summary message has 180,000 compactor prompt tokens, active window only has summary + user anchor.
+    const postCompactionActive: Message.WithParts[] = [
+      multiStepMessages[0]!,
+      {
+        info: {
+          id: "msg_summary",
+          sessionID: "ses_multi",
+          role: "assistant",
+          author: "compaction",
+          parentID: "msg_u",
+          agent: "compaction",
+          modelID: "gpt-6.2",
+          providerID: "openai",
+          mode: "compaction",
+          summary: true,
+          path: { cwd: "/repo", root: "/repo" },
+          cost: 0.08,
+          tokens: {
+            input: 30_000,
+            output: 800,
+            reasoning: 0,
+            cache: { read: 150_000, write: 0 },
+          },
+          finish: "stop",
+          time: { created: 600, completed: 700 },
+        },
+        parts: [
+          { id: "p_sum_start", sessionID: "ses_multi", messageID: "msg_summary", type: "step-start" },
+          {
+            id: "p_sum_text",
+            sessionID: "ses_multi",
+            messageID: "msg_summary",
+            type: "text",
+            text: "## Compaction Summary\nCompleted initial repository scan and verified entrypoints. ".repeat(10),
+          },
+        ],
+      },
+    ]
+
+    const compactedReport = SessionContextDiagnostics.analyzeMessages(
+      "ses_multi",
+      [...multiStepMessages, postCompactionActive[1]!],
+      {
+        activeMessages: postCompactionActive,
+        activePrefix: {
+          providerID: "openai",
+          modelID: "gpt-6.2",
+          system0: "Core system prompt ".repeat(40),
+          tools: { read: wireTool("Read file", { filePath: { type: "string" } }) },
+        },
+      },
+    )
+
+    expect(compactedReport.composition.calibrated).toBe(false)
+    expect(compactedReport.composition.totalTokens).toBeLessThan(2_000)
+    const compactionCat = compactedReport.composition.categories.find((cat) => cat.key === "compaction")
+    expect(compactionCat).toBeDefined()
+    expect(compactionCat!.tokens).toBeGreaterThan(100)
+  })
+
+  test("inspect() aggregates child subagent SQL metrics per subagent, excludes standalone forks, and inherits prefix on forked sessions", async () => {
+    await using project = await memoryProject("context-composition-inspect")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({
+          model: "local-ctx/gpt-ctx",
+          enabled_providers: ["local-ctx"],
+          provider: {
+            "local-ctx": {
+              name: "Local Context Provider",
+              npm: "@ai-sdk/openai-compatible",
+              api: "http://127.0.0.1:9/v1",
+              models: {
+                "gpt-ctx": {
+                  name: "GPT Context 200K",
+                  tool_call: true,
+                  modalities: { input: ["text"], output: ["text"] },
+                  limit: { context: 200_000, output: 16_000 },
+                },
+              },
+            },
+          },
+        })
+
+        const parent = await Session.create({ kind: "assistant", title: "Main HUD Session" })
+        const skillSection = [
+          "## Skill Policy",
+          "",
+          "<available_skills>",
+          "- work-artifacts: Office creation skill",
+          "- grill-me: Design alignment interview skill",
+          "</available_skills>",
+        ].join("\n")
+
+        Database.transaction((db) => {
+          SessionRuntimeContext.commitSkillSurfaceBaseline(db, {
+            sessionID: parent.id,
+            agent: "coding",
+            toolID: "skill",
+            stableSection: skillSection,
+            baselineEntries: [
+              { name: "work-artifacts", description: "Office creation skill" },
+              { name: "grill-me", description: "Design alignment interview skill" },
+            ],
+          })
+        })
+
+        SystemPrompt.recordActivePrefix(parent.id, {
+          providerID: "local-ctx",
+          modelID: "gpt-ctx",
+          system0: `Core instructions.\n\n${skillSection}\n\nEnvironment footer.`,
+          tools: {
+            read: wireTool("Read file", { filePath: { type: "string" } }),
+            skill: wireTool("Load skill", { name: { type: "string" } }),
+            delegate_agent: wireTool("Delegate child agent", { instruction: { type: "string" } }),
+          },
+        })
+
+        // Create two real child subagent sessions under `parent.id`.
+        const childA = await Session.create({
+          kind: "assistant",
+          parentID: parent.id,
+          title: "Delegated: Audit session diagnostics",
+          metadata: {
+            delegation: {
+              kind: "session-local",
+              profileID: "delegated-read-only",
+              parentAgent: "coding",
+              readOnly: true,
+            },
+          },
+        })
+        const childB = await Session.create({
+          kind: "assistant",
+          parentID: parent.id,
+          title: "Delegated: Implement HUD styles",
+          metadata: {
+            delegation: {
+              kind: "session-local",
+              profileID: "delegated-default",
+              parentAgent: "coding",
+            },
+          },
+        })
+
+        const persistChildTurn = async (childSessionID: string, promptRead: number, promptUncached: number, outTok: number) => {
+          const uID = Identifier.ascending("message")
+          await Session.persistMessage({
+            info: {
+              id: uID,
+              sessionID: childSessionID,
+              role: "user",
+              author: "coding",
+              agent: "coding",
+              model: { providerID: "local-ctx", modelID: "gpt-ctx" },
+              time: { created: Date.now() },
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: childSessionID,
+                messageID: uID,
+                type: "text",
+                text: "Execute bounded subagent task.",
+              },
+            ],
+          })
+          const aID = Identifier.ascending("message")
+          await Session.persistMessage({
+            info: {
+              id: aID,
+              sessionID: childSessionID,
+              role: "assistant",
+              author: "coding",
+              parentID: uID,
+              agent: "coding",
+              providerID: "local-ctx",
+              modelID: "gpt-ctx",
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: {
+                total: promptRead + promptUncached + outTok,
+                input: promptUncached,
+                output: outTok,
+                reasoning: 0,
+                cache: { read: promptRead, write: 0 },
+              },
+              finish: "stop",
+              time: { created: Date.now(), completed: Date.now() + 10 },
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: childSessionID,
+                messageID: aID,
+                type: "step-start",
+              },
+              {
+                id: Identifier.ascending("part"),
+                sessionID: childSessionID,
+                messageID: aID,
+                type: "text",
+                text: "Subagent verification report complete.",
+                time: { start: Date.now(), end: Date.now() + 5 },
+              },
+              {
+                id: Identifier.ascending("part"),
+                sessionID: childSessionID,
+                messageID: aID,
+                type: "step-finish",
+                reason: "stop",
+                cost: 0,
+                tokens: {
+                  total: promptRead + promptUncached + outTok,
+                  input: promptUncached,
+                  output: outTok,
+                  reasoning: 0,
+                  cache: { read: promptRead, write: 0 },
+                },
+              },
+            ],
+          })
+        }
+
+        await persistChildTurn(childA.id, 14_000, 2_000, 600)
+        await persistChildTurn(childB.id, 22_000, 3_000, 900)
+
+        // Persist parent user + completed assistant step calling skill + delegate_agent for both children.
+        const pUserID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: pUserID,
+            sessionID: parent.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: { providerID: "local-ctx", modelID: "gpt-ctx" },
+            time: { created: Date.now() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pUserID,
+              type: "text",
+              text: "Design and build the HUD context composition panel.",
+            },
+          ],
+        })
+
+        const pAsstID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: pAsstID,
+            sessionID: parent.id,
+            role: "assistant",
+            author: "coding",
+            parentID: pUserID,
+            agent: "coding",
+            providerID: "local-ctx",
+            modelID: "gpt-ctx",
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: {
+              total: 9_800,
+              input: 1_400,
+              output: 400,
+              reasoning: 0,
+              cache: { read: 8_000, write: 0 },
+            },
+            finish: "stop",
+            time: { created: Date.now(), completed: Date.now() + 20 },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pAsstID,
+              type: "step-start",
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pAsstID,
+              type: "tool",
+              callID: "call_sk_1",
+              tool: "skill",
+              state: {
+                status: "completed",
+                input: { name: "grill-me" },
+                output: "<skill_content name=\"grill-me\">Align on design decisions.</skill_content>",
+                title: "Loaded skill: grill-me",
+                metadata: { name: "grill-me" },
+                time: { start: 10, end: 20 },
+              },
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pAsstID,
+              type: "tool",
+              callID: "call_del_a",
+              tool: "delegate_agent",
+              state: {
+                status: "completed",
+                input: { action: "spawn", instruction: "Audit session diagnostics", read_only: true },
+                output: JSON.stringify({
+                  kind: "terminal_success",
+                  session_id: childA.id,
+                  final_message_id: "m1",
+                  handoff: "Diagnostics schema verified.",
+                }),
+                title: childA.title,
+                metadata: { childSessionID: childA.id, parentSessionID: parent.id, agent: "coding" },
+                time: { start: 20, end: 30 },
+              },
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pAsstID,
+              type: "tool",
+              callID: "call_del_b",
+              tool: "delegate_agent",
+              state: {
+                status: "completed",
+                input: { action: "spawn", instruction: "Implement HUD styles" },
+                output: JSON.stringify({
+                  kind: "terminal_success",
+                  session_id: childB.id,
+                  final_message_id: "m2",
+                  handoff: "CSS tokens verified cleanly.",
+                }),
+                title: childB.title,
+                metadata: { childSessionID: childB.id, parentSessionID: parent.id, agent: "coding" },
+                time: { start: 30, end: 40 },
+              },
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pAsstID,
+              type: "text",
+              text: "All subagents finished and verified.",
+              time: { start: 40, end: 50 },
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: parent.id,
+              messageID: pAsstID,
+              type: "step-finish",
+              reason: "stop",
+              cost: 0,
+              tokens: {
+                total: 9_800,
+                input: 1_400,
+                output: 400,
+                reasoning: 0,
+                cache: { read: 8_000, write: 0 },
+              },
+            },
+          ],
+        })
+
+        // Create an independent user fork (`purpose: "fork"`) — must NOT appear as a child subagent of `parent`,
+        // AND must inherit `parent`'s activePrefix before its first new turn.
+        const userFork = await Session.fork({
+          sessionID: parent.id,
+          purpose: "fork",
+        })
+        await persistChildTurn(userFork.id, 9_000, 1_000, 200)
+
+        const parentReport = await SessionContextDiagnostics.inspect(parent.id)
+        expect(parentReport.composition.contextLimitTokens).toBe(200_000)
+        expect(parentReport.composition.usableLimitTokens).toBe(184_000)
+        expect(parentReport.composition.skillDetail.mountedSkills).toBe(2)
+        expect(parentReport.composition.skillDetail.skills.map((s) => s.name)).toEqual(["grill-me"])
+
+        // Exactly childA and childB are reported (userFork is an independent conversation).
+        expect(parentReport.composition.subagentDetail.totalSubagents).toBe(2)
+        const subIDs = parentReport.composition.subagentDetail.subagents.map((s) => s.sessionID)
+        expect(subIDs).toEqual([childA.id, childB.id])
+
+        const [repA, repB] = parentReport.composition.subagentDetail.subagents
+        expect(repA!.agentID).toBe("coding (read-only)")
+        expect(repA!.title).toBe("Audit session diagnostics")
+        expect(repA!.steps).toBe(1)
+        expect(repA!.ownContextTokens).toBe(16_600)
+        expect(repA!.totalTokens).toBe(16_600)
+        expect(repA!.cacheHitRatePct).toBe(87.5)
+
+        expect(repB!.agentID).toBe("coding")
+        expect(repB!.title).toBe("Implement HUD styles")
+        expect(repB!.steps).toBe(1)
+        expect(repB!.ownContextTokens).toBe(25_900)
+        expect(repB!.totalTokens).toBe(25_900)
+        expect(repB!.cacheHitRatePct).toBe(88)
+
+        // Verify forked session inherits activePrefix from source session.
+        const freshFork = await Session.fork({
+          sessionID: parent.id,
+          purpose: "fork",
+        })
+        const forkReport = await SessionContextDiagnostics.inspect(freshFork.id)
+        expect(forkReport.composition.hasActivePrefix).toBe(true)
+        expect(forkReport.composition.categories.find((c) => c.key === "system")!.tokens).toBeGreaterThan(0)
+      },
+    })
+  })
+})

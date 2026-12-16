@@ -107159,7 +107159,7 @@
     },
     "/session/{sessionID}/context": {
       "get": {
-        "description": "Return token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.",
+        "description": "Return active context window composition (system, user, assistant, compaction, skill, tool, and per-subagent breakdown), token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.",
         "operationId": "session.context",
         "parameters": [
           {
@@ -107231,6 +107231,491 @@
                       "maximum": 9007199254740991,
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "composition": {
+                      "properties": {
+                        "assistantDetail": {
+                          "properties": {
+                            "activeSteps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "reasoningTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "textTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "activeSteps",
+                            "textTokens",
+                            "reasoningTokens"
+                          ],
+                          "type": "object"
+                        },
+                        "calibrated": {
+                          "type": "boolean"
+                        },
+                        "categories": {
+                          "items": {
+                            "properties": {
+                              "chars": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "itemCount": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "key": {
+                                "enum": [
+                                  "system",
+                                  "user",
+                                  "assistant",
+                                  "compaction",
+                                  "skill",
+                                  "tool",
+                                  "subagent"
+                                ],
+                                "type": "string"
+                              },
+                              "sharePct": {
+                                "type": "number"
+                              },
+                              "tokens": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "tokens",
+                              "chars",
+                              "sharePct",
+                              "itemCount"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "contextLimitTokens": {
+                          "anyOf": [
+                            {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "hasActivePrefix": {
+                          "type": "boolean"
+                        },
+                        "rawEstimatedTokens": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "skillDetail": {
+                          "properties": {
+                            "catalogTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "loadedSkillsCount": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "loadedTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "mountedSkills": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "schemaTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "skills": {
+                              "items": {
+                                "properties": {
+                                  "calls": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "chars": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "filesLoaded": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "sharePct": {
+                                    "type": "number"
+                                  },
+                                  "tokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "calls",
+                                  "filesLoaded",
+                                  "tokens",
+                                  "chars",
+                                  "sharePct"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "mountedSkills",
+                            "loadedSkillsCount",
+                            "catalogTokens",
+                            "schemaTokens",
+                            "loadedTokens",
+                            "skills"
+                          ],
+                          "type": "object"
+                        },
+                        "subagentDetail": {
+                          "properties": {
+                            "handoffTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "ownContextPeakTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "ownTotalTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "runningSubagents": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "schemaTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "subagents": {
+                              "items": {
+                                "properties": {
+                                  "agentID": {
+                                    "type": "string"
+                                  },
+                                  "cacheHitRatePct": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cacheReadTokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "kind": {
+                                    "type": "string"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "outputTokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "ownContextTokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "parentContextChars": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "parentContextTokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "sessionID": {
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "running",
+                                      "completed",
+                                      "error",
+                                      "idle"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "totalPromptTokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "totalTokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "sessionID",
+                                  "agentID",
+                                  "kind",
+                                  "title",
+                                  "status",
+                                  "model",
+                                  "steps",
+                                  "parentContextTokens",
+                                  "parentContextChars",
+                                  "ownContextTokens",
+                                  "totalPromptTokens",
+                                  "outputTokens",
+                                  "totalTokens",
+                                  "cacheReadTokens",
+                                  "cacheHitRatePct"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "totalSubagents": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "totalSubagents",
+                            "runningSubagents",
+                            "schemaTokens",
+                            "handoffTokens",
+                            "ownContextPeakTokens",
+                            "ownTotalTokens",
+                            "subagents"
+                          ],
+                          "type": "object"
+                        },
+                        "systemDetail": {
+                          "properties": {
+                            "coreTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "memoryTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "runtimeTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "coreTokens",
+                            "memoryTokens",
+                            "runtimeTokens"
+                          ],
+                          "type": "object"
+                        },
+                        "toolDetail": {
+                          "properties": {
+                            "activeToolCalls": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "callTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "exposedTools": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "failedToolCalls": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "schemaTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "tools": {
+                              "items": {
+                                "properties": {
+                                  "calls": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "chars": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "errors": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "sharePct": {
+                                    "type": "number"
+                                  },
+                                  "tokens": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "tool": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "tool",
+                                  "calls",
+                                  "errors",
+                                  "tokens",
+                                  "chars",
+                                  "sharePct"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "exposedTools",
+                            "activeToolCalls",
+                            "failedToolCalls",
+                            "schemaTokens",
+                            "callTokens",
+                            "tools"
+                          ],
+                          "type": "object"
+                        },
+                        "totalTokens": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "usableLimitTokens": {
+                          "anyOf": [
+                            {
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991,
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "userDetail": {
+                          "properties": {
+                            "activeMessages": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "mediaParts": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "mediaTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "textTokens": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "activeMessages",
+                            "textTokens",
+                            "mediaTokens",
+                            "mediaParts"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "totalTokens",
+                        "rawEstimatedTokens",
+                        "calibrated",
+                        "hasActivePrefix",
+                        "contextLimitTokens",
+                        "usableLimitTokens",
+                        "categories",
+                        "systemDetail",
+                        "userDetail",
+                        "assistantDetail",
+                        "skillDetail",
+                        "toolDetail",
+                        "subagentDetail"
+                      ],
+                      "type": "object"
                     },
                     "latestStep": {
                       "properties": {
@@ -107423,7 +107908,8 @@
                     "tokens",
                     "payloadChars",
                     "cacheHealth",
-                    "topToolsByOutputChars"
+                    "topToolsByOutputChars",
+                    "composition"
                   ],
                   "type": "object"
                 }

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [HUD 上下文组成（Context Composition）诊断组件与全链路精确归因方案](2026-12-16-hud-context-composition.md)
+
 - [第二轮核心新特性与 Web UI 深度压测除错及 `meridian-quant` 全链路续跑方案](2026-12-16-round2-feature-ui-stress-and-meridian-redo.md)
 
 - [Harness 文件观察与结果交付](2026-12-15-harness-read-delivery.md)

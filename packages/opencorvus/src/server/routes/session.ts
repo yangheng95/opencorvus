@@ -2599,7 +2599,7 @@ export const SessionRoutes = lazy(() =>
       describeRoute({
         summary: "Inspect session context diagnostics",
         description:
-          "Return token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.",
+          "Return active context window composition (system, user, assistant, compaction, skill, tool, and per-subagent breakdown), token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.",
         operationId: "session.context",
         responses: {
           200: {

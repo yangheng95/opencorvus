@@ -1,10 +1,18 @@
 // ── Composer & Global Telemetry Kernel (aligned with DeepSeek Harness `dsh`) ──
 //
 // Pure calculations for the Key-Value (KV) prefix cache hit rate, session
-// activity counts, and context-window occupancy meter. Independent of SolidJS
-// and the Document Object Model (DOM) for deterministic unit testing.
+// activity counts, context-window occupancy meter, and active context
+// composition breakdown. Independent of SolidJS and the Document Object Model
+// (DOM) for deterministic unit testing.
 
-import { promptTokenCount, type PromptUsage, type UsageAggregate } from "./format-usage"
+import type {
+  ContextCategoryBreakdown,
+  ContextCategoryKey,
+  SessionContextComposition,
+  SubagentContextBreakdown,
+} from "../services/session-context"
+import { distinctIdentitySuffix } from "./identity-suffix"
+import { latestPromptUsage, promptTokenCount, type PromptUsage, type UsageAggregate } from "./format-usage"
 
 export type TelemetryScope = "session" | "global"
 export type ContextPressureTone = "normal" | "warn" | "bad"
@@ -18,10 +26,17 @@ export interface TokenBucketSnapshot {
   cacheWriteTokens: number
 }
 
-export interface ContextBreakdownSegment {
-  key: "cacheRead" | "uncachedInput" | "cacheWrite"
+export interface ContextCompositionBarSegment {
+  key: ContextCategoryKey
   tokens: number
+  sharePct: number
   widthPct: number
+}
+
+export interface DisambiguatedSubagentContextRow extends SubagentContextBreakdown {
+  displayLabel: string
+  roleBadge: string | null
+  suffix: string
 }
 
 export interface KvCacheMetrics {
@@ -41,10 +56,14 @@ export interface KvCacheMetrics {
 export interface ContextWindowMetrics {
   usedTokens: number
   limitTokens: number | null
+  usableLimitTokens: number | null
   /** Whole-number occupancy percentage (0–100) when model context limit is known, or null. */
   occupancyPct: number | null
   tone: ContextPressureTone
-  segments: ContextBreakdownSegment[]
+  barSegments: ContextCompositionBarSegment[]
+  categories: ContextCategoryBreakdown[]
+  subagents: DisambiguatedSubagentContextRow[]
+  hasComposition: boolean
 }
 
 export interface GlobalTodayTotalsLike {
@@ -71,6 +90,12 @@ export interface FloatingTelemetryInput {
   preferredScope: TelemetryScope | "auto"
   hasSelectedConversation: boolean
   sessionUsage: UsageAggregate
+  /** Target conversation session's own latest prompt (excludes child subagent cards so subagents never pollute parent context occupancy). */
+  targetSessionPrompt?: PromptUsage
+  /** Whether a concrete target conversation sessionID has been resolved (when true, missing targetSessionPrompt means 0 rather than child-card fallback). */
+  hasTargetSession?: boolean
+  /** Authoritative active context composition from `GET /session/:id/context` when available. */
+  sessionComposition?: SessionContextComposition | null
   globalToday?: GlobalTodayTotalsLike | null
   composerModel: string
   providerCatalog?: ProviderCatalogLike | null
@@ -99,6 +124,26 @@ export interface FloatingTelemetrySnapshot {
 
 export const CONTEXT_WARN_THRESHOLD_PCT = 75
 export const CONTEXT_CRITICAL_THRESHOLD_PCT = 90
+
+const BAR_CATEGORY_ORDER: readonly ContextCategoryKey[] = [
+  "system",
+  "skill",
+  "tool",
+  "compaction",
+  "user",
+  "assistant",
+  "subagent",
+]
+
+const CANONICAL_ROW_ORDER: readonly ContextCategoryKey[] = [
+  "system",
+  "user",
+  "assistant",
+  "compaction",
+  "skill",
+  "tool",
+  "subagent",
+]
 
 function finiteNonNegative(value: unknown): number {
   const numeric = Number(value)
@@ -239,6 +284,52 @@ export function resolveModelContextLimit(
   return null
 }
 
+/**
+ * Extract the latest single-session PromptUsage strictly from cards owned by
+ * `targetSessionID` so child subagent turns never overwrite the parent window's
+ * context occupancy reading before backend diagnostics settle.
+ */
+export function latestPromptForSessionCards(
+  cards: Record<string, { sessionID?: string; usage?: { latestPrompt?: PromptUsage } } | undefined>,
+  targetSessionID: string,
+): PromptUsage | undefined {
+  const target = targetSessionID.trim()
+  if (!target) return undefined
+  let latest: PromptUsage | undefined
+  for (const card of Object.values(cards)) {
+    if (!card || card.sessionID !== target) continue
+    latest = latestPromptUsage(latest, card.usage?.latestPrompt)
+  }
+  return latest
+}
+
+export function disambiguateSubagentCompositionRows(
+  subagents: readonly SubagentContextBreakdown[],
+): DisambiguatedSubagentContextRow[] {
+  return subagents.map((entry) => {
+    const cleanTitle = String(entry.title || "").trim()
+    const cleanAgent = String(entry.agentID || "").trim() || entry.kind || "subagent"
+    const hasDistinctTitle = Boolean(cleanTitle) && cleanTitle.toLowerCase() !== cleanAgent.toLowerCase()
+    const baseLabel = hasDistinctTitle ? cleanTitle : cleanAgent
+    const peerIDs = subagents
+      .filter((peer) => {
+        const peerTitle = String(peer.title || "").trim()
+        const peerAgent = String(peer.agentID || "").trim() || peer.kind || "subagent"
+        const peerHasDistinct = Boolean(peerTitle) && peerTitle.toLowerCase() !== peerAgent.toLowerCase()
+        const peerBase = peerHasDistinct ? peerTitle : peerAgent
+        return peerBase === baseLabel
+      })
+      .map((peer) => peer.sessionID)
+    const suffix = peerIDs.length > 1 ? distinctIdentitySuffix(entry.sessionID, peerIDs) : ""
+    return {
+      ...entry,
+      displayLabel: suffix ? `${baseLabel} · ${suffix}` : baseLabel,
+      roleBadge: hasDistinctTitle ? cleanAgent : null,
+      suffix,
+    }
+  })
+}
+
 export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetrics {
   const uncachedInputTokens = finiteNonNegative(buckets.inputTokens)
   const outputTokens = finiteNonNegative(buckets.outputTokens)
@@ -261,12 +352,31 @@ export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetr
 }
 
 export function computeContextWindowMetrics(input: {
+  composition?: SessionContextComposition | null
   prompt?: PromptUsage
   limitTokens: number | null
 }): ContextWindowMetrics {
-  const usedTokens = input.prompt ? promptTokenCount(input.prompt) : 0
+  const comp = input.composition ?? null
+  const hasComposition = Boolean(
+    comp &&
+      (comp.totalTokens > 0 ||
+        comp.hasActivePrefix ||
+        comp.subagentDetail.totalSubagents > 0 ||
+        comp.categories.some((c) => c.tokens > 0 || c.itemCount > 0)),
+  )
+
+  const usedTokens = hasComposition && comp
+    ? finiteNonNegative(comp.totalTokens)
+    : input.prompt
+      ? promptTokenCount(input.prompt)
+      : 0
+
+  const resolvedLimit = comp?.contextLimitTokens ?? input.limitTokens
   const limitTokens =
-    input.limitTokens !== null && Number.isFinite(input.limitTokens) && input.limitTokens > 0 ? input.limitTokens : null
+    resolvedLimit !== null && Number.isFinite(resolvedLimit) && resolvedLimit > 0 ? resolvedLimit : null
+  const usableRaw = comp?.usableLimitTokens ?? null
+  const usableLimitTokens =
+    usableRaw !== null && Number.isFinite(usableRaw) && usableRaw > 0 ? usableRaw : null
 
   const occupancyPct =
     usedTokens > 0 && limitTokens ? Math.min(100, Math.round((usedTokens / limitTokens) * 100)) : null
@@ -278,23 +388,57 @@ export function computeContextWindowMetrics(input: {
         ? "warn"
         : "normal"
 
-  // Proportion the 4px bar's colored parts within the overall occupied bar length
-  // (when capacity is known, parts sum to occupancyPct; when capacity is unknown, parts sum to 100%).
-  const totalBarSpan = occupancyPct ?? (usedTokens > 0 ? 100 : 0)
-  const rawParts: Array<{ key: ContextBreakdownSegment["key"]; tokens: number }> = [
-    { key: "cacheRead", tokens: input.prompt?.cacheReadTokens ?? 0 },
-    { key: "uncachedInput", tokens: input.prompt?.inputTokens ?? 0 },
-    { key: "cacheWrite", tokens: input.prompt?.cacheWriteTokens ?? 0 },
-  ]
-  const segments = rawParts.filter((part) => part.tokens > 0).map((part) => ({
-    ...part,
-    widthPct: totalBarSpan * part.tokens / usedTokens,
-  }))
+  const byCategory = new Map<ContextCategoryKey, ContextCategoryBreakdown>()
+  for (const cat of comp?.categories ?? []) {
+    byCategory.set(cat.key, cat)
+  }
 
-  return { usedTokens, limitTokens, occupancyPct, tone, segments }
+  const categories: ContextCategoryBreakdown[] = []
+  for (const key of CANONICAL_ROW_ORDER) {
+    const existing = byCategory.get(key)
+    if (existing) {
+      categories.push(existing)
+    } else if (key !== "compaction") {
+      categories.push({ key, tokens: 0, chars: 0, sharePct: 0, itemCount: 0 })
+    }
+  }
+
+  const positiveSum = BAR_CATEGORY_ORDER.reduce(
+    (sum, key) => sum + finiteNonNegative(byCategory.get(key)?.tokens),
+    0,
+  )
+  const barSegments: ContextCompositionBarSegment[] =
+    positiveSum > 0
+      ? BAR_CATEGORY_ORDER.flatMap((key) => {
+          const cat = byCategory.get(key)
+          const tokens = finiteNonNegative(cat?.tokens)
+          if (tokens <= 0) return []
+          return [
+            {
+              key,
+              tokens,
+              sharePct: cat?.sharePct ?? Math.round((tokens / positiveSum) * 1000) / 10,
+              widthPct: (tokens / positiveSum) * 100,
+            },
+          ]
+        })
+      : []
+
+  const subagents = comp ? disambiguateSubagentCompositionRows(comp.subagentDetail.subagents) : []
+
+  return {
+    usedTokens,
+    limitTokens,
+    usableLimitTokens,
+    occupancyPct,
+    tone,
+    barSegments,
+    categories,
+    subagents,
+    hasComposition,
+  }
 }
 
-/** Combine active session telemetry and global daily usage into one UI view model. */
 export interface ConversationContextSessionTargetInput {
   selectedSource: { kind: "task" | "session"; id: string; directory?: string } | null
   board?: {
@@ -366,21 +510,30 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     input.sessionUsage.latestModel ||
     ""
   const modelCompact = formatCompactModelName(modelFull)
-  const prompt = canInspectSession ? input.sessionUsage.latestPrompt : undefined
+  const prompt = canInspectSession
+    ? input.hasTargetSession
+      ? input.targetSessionPrompt
+      : (input.targetSessionPrompt ?? input.sessionUsage.latestPrompt)
+    : undefined
   const context = computeContextWindowMetrics({
+    composition: canInspectSession ? input.sessionComposition : null,
     prompt,
     limitTokens: resolveModelContextLimit(input.providerCatalog, prompt?.model ?? modelFull),
   })
   const daily = effectiveScope === "global"
   const today = input.globalToday?.tokens
-  const kv = computeKvCacheMetrics(daily ? {
-    totalTokens: today?.total ?? 0,
-    inputTokens: today?.input ?? 0,
-    outputTokens: today?.output ?? 0,
-    reasoningTokens: today?.reasoning ?? 0,
-    cacheReadTokens: today?.cacheRead ?? 0,
-    cacheWriteTokens: today?.cacheWrite ?? 0,
-  } : { ...input.sessionUsage, totalTokens: input.sessionUsage.tokens })
+  const kv = computeKvCacheMetrics(
+    daily
+      ? {
+          totalTokens: today?.total ?? 0,
+          inputTokens: today?.input ?? 0,
+          outputTokens: today?.output ?? 0,
+          reasoningTokens: today?.reasoning ?? 0,
+          cacheReadTokens: today?.cacheRead ?? 0,
+          cacheWriteTokens: today?.cacheWrite ?? 0,
+        }
+      : { ...input.sessionUsage, totalTokens: input.sessionUsage.tokens },
+  )
 
   return {
     effectiveScope,

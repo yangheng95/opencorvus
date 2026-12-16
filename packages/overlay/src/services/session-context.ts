@@ -9,6 +9,112 @@ export interface SessionToolOutputBreakdown {
   sharePct: number
 }
 
+export type ContextCategoryKey =
+  | "system"
+  | "user"
+  | "assistant"
+  | "compaction"
+  | "skill"
+  | "tool"
+  | "subagent"
+
+export interface ContextCategoryBreakdown {
+  key: ContextCategoryKey
+  tokens: number
+  chars: number
+  sharePct: number
+  itemCount: number
+}
+
+export interface LoadedSkillContextBreakdown {
+  name: string
+  calls: number
+  filesLoaded: number
+  tokens: number
+  chars: number
+  sharePct: number
+}
+
+export interface ActiveToolContextBreakdown {
+  tool: string
+  calls: number
+  errors: number
+  tokens: number
+  chars: number
+  sharePct: number
+}
+
+export type SubagentContextStatus = "running" | "completed" | "error" | "idle"
+
+export interface SubagentContextBreakdown {
+  sessionID: string
+  agentID: string
+  kind: string
+  title: string
+  status: SubagentContextStatus
+  model: string
+  steps: number
+  parentContextTokens: number
+  parentContextChars: number
+  ownContextTokens: number
+  totalPromptTokens: number
+  outputTokens: number
+  totalTokens: number
+  cacheReadTokens: number
+  cacheHitRatePct: number | null
+}
+
+export interface SessionContextComposition {
+  totalTokens: number
+  rawEstimatedTokens: number
+  calibrated: boolean
+  hasActivePrefix: boolean
+  contextLimitTokens: number | null
+  usableLimitTokens: number | null
+  categories: ContextCategoryBreakdown[]
+  systemDetail: {
+    coreTokens: number
+    memoryTokens: number
+    runtimeTokens: number
+  }
+  userDetail: {
+    activeMessages: number
+    textTokens: number
+    mediaTokens: number
+    mediaParts: number
+  }
+  assistantDetail: {
+    activeSteps: number
+    textTokens: number
+    reasoningTokens: number
+  }
+  skillDetail: {
+    mountedSkills: number
+    loadedSkillsCount: number
+    catalogTokens: number
+    schemaTokens: number
+    loadedTokens: number
+    skills: LoadedSkillContextBreakdown[]
+  }
+  toolDetail: {
+    exposedTools: number
+    activeToolCalls: number
+    failedToolCalls: number
+    schemaTokens: number
+    callTokens: number
+    tools: ActiveToolContextBreakdown[]
+  }
+  subagentDetail: {
+    totalSubagents: number
+    runningSubagents: number
+    schemaTokens: number
+    handoffTokens: number
+    ownContextPeakTokens: number
+    ownTotalTokens: number
+    subagents: SubagentContextBreakdown[]
+  }
+}
+
 export interface SessionContextDiagnosticsReport {
   sessionID: string
   messageCount: number
@@ -48,6 +154,7 @@ export interface SessionContextDiagnosticsReport {
     uncachedInputTokens: number
   }
   topToolsByOutputChars: SessionToolOutputBreakdown[]
+  composition: SessionContextComposition
 }
 
 export async function loadSessionContextDiagnostics(input: {

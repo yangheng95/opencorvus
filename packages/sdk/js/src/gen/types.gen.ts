@@ -30915,6 +30915,92 @@ export type SessionContextResponses = {
       uncachedInputTokens: number
     }
     compactionCount: number
+    composition: {
+      assistantDetail: {
+        activeSteps: number
+        reasoningTokens: number
+        textTokens: number
+      }
+      calibrated: boolean
+      categories: Array<{
+        chars: number
+        itemCount: number
+        key: "system" | "user" | "assistant" | "compaction" | "skill" | "tool" | "subagent"
+        sharePct: number
+        tokens: number
+      }>
+      contextLimitTokens: number | null
+      hasActivePrefix: boolean
+      rawEstimatedTokens: number
+      skillDetail: {
+        catalogTokens: number
+        loadedSkillsCount: number
+        loadedTokens: number
+        mountedSkills: number
+        schemaTokens: number
+        skills: Array<{
+          calls: number
+          chars: number
+          filesLoaded: number
+          name: string
+          sharePct: number
+          tokens: number
+        }>
+      }
+      subagentDetail: {
+        handoffTokens: number
+        ownContextPeakTokens: number
+        ownTotalTokens: number
+        runningSubagents: number
+        schemaTokens: number
+        subagents: Array<{
+          agentID: string
+          cacheHitRatePct: number | null
+          cacheReadTokens: number
+          kind: string
+          model: string
+          outputTokens: number
+          ownContextTokens: number
+          parentContextChars: number
+          parentContextTokens: number
+          sessionID: string
+          status: "running" | "completed" | "error" | "idle"
+          steps: number
+          title: string
+          totalPromptTokens: number
+          totalTokens: number
+        }>
+        totalSubagents: number
+      }
+      systemDetail: {
+        coreTokens: number
+        memoryTokens: number
+        runtimeTokens: number
+      }
+      toolDetail: {
+        activeToolCalls: number
+        callTokens: number
+        exposedTools: number
+        failedToolCalls: number
+        schemaTokens: number
+        tools: Array<{
+          calls: number
+          chars: number
+          errors: number
+          sharePct: number
+          tokens: number
+          tool: string
+        }>
+      }
+      totalTokens: number
+      usableLimitTokens: number | null
+      userDetail: {
+        activeMessages: number
+        mediaParts: number
+        mediaTokens: number
+        textTokens: number
+      }
+    }
     latestStep?: {
       cacheHitRatePct: number
       cacheRead: number

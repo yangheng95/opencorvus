@@ -54,6 +54,10 @@ export namespace SystemPrompt {
     readonly system0: string
     /** Wire-only tool definitions (without `.execute` closures) matching the live turn Byte-0 prefix. */
     readonly tools: Record<string, AITool>
+    readonly projectMemoryRange?: {
+      readonly start: number
+      readonly length: number
+    }
   }
 
   export const ACTIVE_PREFIX_CONTROL_KIND = "active_prefix_snapshot" as const
@@ -197,11 +201,13 @@ export namespace SystemPrompt {
     const payload = latestPrefixPayload(sessionID)
     if (!payload || typeof payload.provider_id !== "string" || typeof payload.model_id !== "string" ||
         typeof payload.system0 !== "string") return undefined
+    const range = memoryRange.safeParse(payload.project_memory_range).data
     return {
       providerID: payload.provider_id,
       modelID: payload.model_id,
       system0: payload.system0,
       tools: deserializeWireTools(payload.tools),
+      ...(range ? { projectMemoryRange: { start: range.start, length: range.length } } : {}),
     }
   }
 

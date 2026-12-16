@@ -13345,7 +13345,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Inspect session context diagnostics
    *
-   * Return token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.
+   * Return active context window composition (system, user, assistant, compaction, skill, tool, and per-subagent breakdown), token budget totals, KV prefix cache hit rate and cache health diagnostics, and per-tool output volume breakdown for a session.
    */
   public context<ThrowOnError extends boolean = false>(
     parameters: {
