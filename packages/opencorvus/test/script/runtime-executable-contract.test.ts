@@ -47,6 +47,43 @@ test("both standalone launchers embed the script and executable lookup workers",
   })
 })
 
+test.skipIf(process.platform !== "win32")("the standalone Windows lookup worker resolves a system executable", async () => {
+  const root = path.resolve(import.meta.dir, "../..")
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-worker-"))
+  const outfile = path.join(directory, "lookup.exe")
+  try {
+    await Bun.build({
+      entrypoints: artifactEntrypoints("cli").map(entry => path.resolve(root, entry)),
+      compile: { outfile, autoloadBunfig: false, autoloadDotenv: false },
+      tsconfig: path.join(root, "tsconfig.json"),
+      define: artifactCompileDefines({ version: "1.0.0", channel: "test", libc: "", embeddedEnv: "undefined" }),
+      plugins: [{
+        name: "lookup-probe",
+        setup(build) {
+          build.onLoad({ filter: /[\\/]src[\\/]launcher\.ts$/ }, () => ({
+            loader: "ts",
+            contents: 'import { whichAsync } from "./util/which"; console.log(await whichAsync("cmd.exe"))',
+          }))
+        },
+      }],
+    })
+    const system = path.join(process.env.SystemRoot!, "System32")
+    const probe = Bun.spawn([outfile], {
+      cwd: directory,
+      env: { ...process.env, PATH: system },
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const [code, stdout, stderr] = await Promise.all([
+      probe.exited, new Response(probe.stdout).text(), new Response(probe.stderr).text(),
+    ])
+    expect(code, stderr).toBe(0)
+    expect(stdout.trim().toLowerCase()).toBe(path.join(system, "cmd.exe").toLowerCase())
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true })
+  }
+}, 120_000)
+
 test("runtime executable discovery reads native binaries below a namespaced long path", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-runtime-contract-"))
   const deepDirectory = path.join(root, ...Array.from({ length: 12 }, (_, index) => `payload-segment-${index}-abcdef`))

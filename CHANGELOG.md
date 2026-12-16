@@ -4,9 +4,53 @@
 
 ## 未发布
 
+## 0.2.2beta - 2026-12-16
+
+### zh-CN
+
+#### 升级前请读
+
+- **从 0.2.0beta 或更早版本升级后，历史会话不会自动导入。** 请先单独备份数据目录，保留旧版以便查阅。首次打开旧库时，应用在数据库旁的 `legacy-backups/` 保存快照，随后按第二代数据库格式（OCV2）创建空库。已有 OCV2 数据库按版本迁移。
+
+#### 新增
+
+- 本版包含未公开候选 [0.2.1beta](https://github.com/yangheng95/opencorvus/tree/v0.2.1-beta) 的改动。可从会话分叉、查看项目历史引用和子智能体的上下文用量，在浏览器实时视图中跟进操作，在工作台侧栏阅读原件、比较图片、浏览幻灯片和核对表格公式。
+
+#### 调整
+
+- 新的持续目标按当前会话配置选用模型和推理强度。恢复已接纳的请求时保留原选择。长会话压缩减少重复的工具记录，并限制从分支继承的前缀占用。
+
+#### 修复
+
+- 修复 Windows 桌面端和命令行在创建工作会话时无法加载内置命令查找线程的问题。
+- 修正系统时钟回拨时的工具完成时间和事件顺序。会话关闭时收尾仍在进行的工具调用，排队的控制请求等待当前压缩交接。
+
+### en-US
+
+#### Before you upgrade
+
+- **Upgrades from 0.2.0beta or earlier do not import past conversations.** Back up your data directory separately and keep the previous app to consult your history. When first opening an older database, the app saves a snapshot in `legacy-backups/` alongside it, then creates an empty database in the second-generation format (OCV2). Existing OCV2 databases migrate in place.
+
+#### Added
+
+- This release includes the changes from the unpublished [0.2.1beta candidate](https://github.com/yangheng95/opencorvus/tree/v0.2.1-beta). Fork a conversation, open project history citations, inspect each subagent’s context usage, and follow browser actions live. The workbench reader lets you inspect originals, compare images, browse slides and check spreadsheet formulas.
+
+#### Changed
+
+- New continuous goals use the current session’s model and reasoning settings. Previously accepted requests retain their selection on recovery. Long conversations compact duplicate tool records and limit the space used by inherited history.
+
+#### Fixed
+
+- Fixed a Windows startup failure that prevented the desktop app and command line from loading the embedded executable lookup worker when creating a Work session.
+- Tool completion times and event order stay consistent when the system clock moves backward. Open tool calls settle during session shutdown, and queued controls wait for the active compaction handoff.
+
 ## 0.2.1beta - 2026-12-16
 
 ### zh-CN
+
+#### 发布状态
+
+- [此候选](https://github.com/yangheng95/opencorvus/tree/v0.2.1-beta) 的 Windows 首次会话检查失败，安装包未公开。改动由 0.2.2beta 延续。
 
 #### 升级前请读
 
@@ -33,6 +77,10 @@
 - 修复原生程序启动时因 Markdown 解析依赖访问浏览器文档对象而退出的问题。
 
 ### en-US
+
+#### Release status
+
+- [This candidate](https://github.com/yangheng95/opencorvus/tree/v0.2.1-beta) failed the first-session check on Windows. Its installers were not published. The changes carry forward to 0.2.2beta.
 
 #### Before you upgrade
 
