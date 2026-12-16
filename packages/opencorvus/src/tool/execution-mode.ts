@@ -8,6 +8,19 @@ export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionMode
 
 export const TOOL_SELF_COMMITTED_METADATA_KEY = "_tool_self_committed" as const
 
+/** Owned by one invocation, including when its execution starts before stream completion. */
+export class ToolResultDelivery {
+  #pending: Array<() => void> = []
+
+  onDelivered(publish: () => void) {
+    this.#pending.push(publish)
+  }
+
+  delivered() {
+    for (const publish of this.#pending.splice(0)) publish()
+  }
+}
+
 interface ToolCoordinationMeta {
   executionMode?: ToolExecutionModeDeclaration
   decision?: ToolDecisionDeclaration

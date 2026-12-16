@@ -32,6 +32,12 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import { createToolExecutionDeadline } from "@/tool/execution-deadline"
 import { bindToolExecutionMode } from "@/tool/execution-mode"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { FileTime } from "@/file/time"
+import { FileWriteConflictError } from "@/file/content-revision"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { Tool } from "@/tool/tool"
+import { WriteTool } from "@/tool/write"
 
 // These producer-boundary substitutes expose a local stream through both public
 // request entry points; their partial SDK results are local lifecycle contracts.
@@ -449,7 +455,7 @@ async function processorFixture(
       prepareStep?: Parameters<ReturnType<typeof SessionProcessor.create>["process"]>[0]["prepareStep"],
     ) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>
   }) => Promise<void>,
-  options: { bindTask?: boolean; toolIdleMs?: number } = {},
+  options: { bindTask?: boolean; toolIdleMs?: number; userContent?: string } = {},
 ) {
   await using project = await memoryProject()
   await Instance.provide({
@@ -495,6 +501,12 @@ async function processorFixture(
         time: { created: Date.now() },
         model: ref,
       })
+      if (options.userContent) {
+        await Session.updatePart({
+          id: Identifier.ascending("part"), sessionID: session.id, messageID: user.id,
+          type: "text", kind: "user_content", text: options.userContent,
+        })
+      }
       const assistant = await Session.updateMessage({
         id: Identifier.ascending("message"),
         sessionID: session.id,
@@ -532,7 +544,7 @@ async function processorFixture(
             abort: controller.signal,
             sessionID: session.id,
             system: [],
-            messages: [{ role: "user", content: "Commit the requested operation." }],
+            messages: [{ role: "user", content: options.userContent ?? "Commit the requested operation." }],
             tools,
             model,
             stream,
@@ -1075,6 +1087,77 @@ test("cancelling paused step preparation settles its activity only after the pro
       provider.mockRestore()
     }
   })
+}, 30_000)
+
+test("a speculative batch publishes only the read delivered after stream retry", async () => {
+  await processorFixture(async ({ directory, sessionID, processor, process }) => {
+    const target = path.join(directory, "panel.txt")
+    const neighbor = path.join(directory, "caption.txt")
+    const previous = FileTime.read(sessionID, target, Buffer.from("previously delivered"))
+    await fs.writeFile(target, "external change")
+    await fs.writeFile(neighbor, "not yet delivered")
+    const config = await Config.get()
+    const { tools } = await resolveTestCapabilityTools({
+      config, session: await Session.get(sessionID), assistant: processor.message, processor,
+      model: await Provider.getModel(processor.message.providerID, processor.message.modelID),
+      agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config })),
+      agentID: "coding", messages: await Session.messages({ sessionID }),
+    })
+    const firstRead = Promise.withResolvers<unknown>()
+    const execute = tools.read!.execute!
+    tools.read!.execute = async (args, opts) => {
+      try {
+        const value = await execute(args, opts)
+        if (opts.toolCallId === "preview") firstRead.resolve(value)
+        return value
+      } catch (error) {
+        if (opts.toolCallId === "preview") firstRead.reject(error)
+        throw error
+      }
+    }
+    let attempt = 0
+    const observations: (string | undefined)[] = []
+    using backoff = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
+    using stream = mockPreparedStream(async () => ({
+      stream: (async function* () {
+        attempt++
+        yield { type: "start" }
+        if (attempt === 1) {
+          yield { type: "tool-call", toolCallId: "preview", toolName: "read", input: { files: ["panel.txt", "caption.txt"] } }
+          await firstRead.promise
+          observations.push(FileTime.get(sessionID, target))
+          throw Object.assign(new Error("ECONNRESET: The socket connection was closed unexpectedly."), { code: "ECONNRESET" })
+        }
+        observations.push(FileTime.get(sessionID, target))
+        yield { type: "tool-call", toolCallId: "delivered", toolName: "read", input: { filePath: "caption.txt" } }
+        yield { type: "finish-step", finishReason: "tool-calls", usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 } }
+        yield { type: "finish", finishReason: "tool-calls", totalUsage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 } }
+      })(),
+    }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
+    await process(tools)
+    const parts = await MessageStore.parts(processor.message.id)
+    const delivered = parts.find(part => part.type === "tool" && part.callID === "delivered")
+    expect(delivered).toMatchObject({
+      state: {
+        status: "completed", output: expect.stringContaining("1: not yet delivered"),
+        metadata: { revisions: [FileTime.get(sessionID, neighbor)] },
+      },
+    })
+    expect(await firstRead.promise).toMatchObject({ output: expect.stringContaining("1: external change") })
+    const writer = await WriteTool.init()
+    const ctx: Tool.Context = {
+      sessionID, messageID: processor.message.id, agent: "coding", abort: new AbortController().signal,
+      executionAuthority: await resolveSessionExecutionAuthority({
+        sessionID, projectID: Instance.project.id, expected: { kind: "conversation" },
+      }),
+      executionSurface: Tool.executionSurface(["write"], []), messages: [], metadata() {},
+    }
+    await expect(writer.execute({ filePath: target, content: "overwrite" }, ctx)).rejects.toBeInstanceOf(FileWriteConflictError)
+    expect(await fs.readFile(target, "utf8")).toBe("external change")
+    expect(observations).toEqual([previous, previous])
+    await writer.execute({ filePath: neighbor, content: "edited after delivery" }, ctx)
+    expect(await fs.readFile(neighbor, "utf8")).toBe("edited after delivery")
+  }, { userContent: "Review panel.txt and caption.txt." })
 }, 30_000)
 
 test("Phase-1 ECONNRESET after handled local and speculative tool-call chunks retries cleanly and settles Attempt 2 tools", async () => {

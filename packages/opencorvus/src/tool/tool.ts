@@ -13,7 +13,7 @@ import { createToolExecutionSurface, type ToolExecutionSurface } from "./executi
 import { materializeToolResultInlineAttachments } from "./result-attachment-materialization"
 import { Instance } from "@/project/instance"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
-import type { ToolExecutionModeDeclaration, ToolRepeatCallPolicyResolver } from "./execution-mode"
+import type { ToolExecutionModeDeclaration, ToolRepeatCallPolicyResolver, ToolResultDelivery } from "./execution-mode"
 
 export namespace Tool {
   export function executionSurface(
@@ -41,6 +41,7 @@ export namespace Tool {
     agent: string
     abort: AbortSignal
     callID?: string
+    delivery?: Pick<ToolResultDelivery, "onDelivered">
     extra?: { [key: string]: any }
     messages: Message.WithParts[]
     executionAuthority?: SessionExecutionAuthority
@@ -182,13 +183,17 @@ export namespace Tool {
             const { observedFiles, ...page } = result
             result = { ...page, output: delivered.output, metadata: { ...page.metadata, ...delivered.metadata } }
           }
-          // A failed rule import must leave the previous write baseline intact.
-          // Inner reads are consumed by the script before its next write.
           if (id === "read" && result.observedRevisions) {
             const { observedRevisions, ...page } = result
-            const revisions = observedRevisions.map(({ key, revision }) =>
-              FileTime.recordRevision(ctx.sessionID, key, revision, ctx.messageID),
-            )
+            const { sessionID, messageID } = ctx
+            const publish = () => {
+              for (const { key, revision } of observedRevisions) FileTime.recordRevision(sessionID, key, revision, messageID)
+            }
+            // A script consumes the page here, before its next nested write.
+            // A streamed read is still tentative until its result is accepted.
+            if (ctx.delivery && !script) ctx.delivery.onDelivered(publish)
+            else publish()
+            const revisions = observedRevisions.map(({ revision }) => revision)
             return { ...page, metadata: { ...page.metadata, revisions } }
           }
           return result

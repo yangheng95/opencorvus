@@ -121,6 +121,7 @@ import {
   bindToolRepeatCallPolicy,
   bindToolSelfCommittedCompletion,
   copyToolCoordinationBindings,
+  ToolResultDelivery,
   ToolTurnExecutionCoordinator,
   toolDecisionDeclarationOf,
   toolExecutionModeOf,
@@ -729,6 +730,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       abort: options.abortSignal!,
       messageID: input.processor.message.id,
       callID: options.toolCallId,
+      delivery: options.context instanceof ToolResultDelivery ? options.context : undefined,
       extra: {
         ...toolExecutionExtra({ messageExtra: input.extra, model: input.model }),
         toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline) => {

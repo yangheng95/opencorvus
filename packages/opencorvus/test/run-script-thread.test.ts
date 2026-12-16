@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { CapabilityRules } from "@/capability/rules"
 import { FileTime } from "@/file/time"
+import { ToolResultDelivery } from "@/tool/execution-mode"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -92,6 +93,7 @@ test("a script can overwrite an observed file and the outer result preserves the
   await inProject(project.path, async (ctx) => {
     const target = path.join(project.path, "note.txt")
     await fs.writeFile(target, "before")
+    const delivery = new ToolResultDelivery()
     const result = await (await RunScriptTool.init()).execute({
       allow_mutations: true,
       code: `const page = await tools.read({filePath:"note.txt"})
@@ -99,8 +101,10 @@ test("a script can overwrite an observed file and the outer result preserves the
         return "done"`,
     }, {
       ...ctx,
+      delivery,
       executionSurface: Tool.executionSurface(["read", "write", "run_script"], CapabilityRules.fromConfig({ "*": "allow" })),
     })
+    delivery.delivered()
     expect(result.metadata.files).toMatchObject([{ filePath: target, before: "before", after: "before and after" }])
     const bytes = await fs.readFile(target)
     expect(bytes.toString()).toBe("before and after")

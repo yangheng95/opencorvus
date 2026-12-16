@@ -1,5 +1,5 @@
 import type { ModelMessage, Tool, ToolSet } from "ai"
-import { copyToolCoordinationBindings, requiresSettledSiblings, toolExecutionModeOf } from "@/tool/execution-mode"
+import { copyToolCoordinationBindings, requiresSettledSiblings, toolExecutionModeOf, ToolResultDelivery } from "@/tool/execution-mode"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 
@@ -135,6 +135,7 @@ export async function resolveToolExecutionOutput(
 }
 
 export type SpeculativeToolExecution = {
+  readonly delivery: ToolResultDelivery
   readonly promise: Promise<{ ok: true; value: unknown } | { ok: false; error: unknown }>
   readonly abort: (reason?: unknown) => void
 }
@@ -153,6 +154,7 @@ export function startSpeculativeToolExecution(input: {
 }): SpeculativeToolExecution {
   const controller = new AbortController()
   const signal = AbortSignal.any([input.externalAbort, controller.signal])
+  const delivery = new ToolResultDelivery()
   const promise: SpeculativeToolExecution["promise"] = (async () => {
     try {
       signal.throwIfAborted()
@@ -160,7 +162,7 @@ export function startSpeculativeToolExecution(input: {
         toolCallId: input.call.toolCallId,
         messages: input.messages,
         abortSignal: signal,
-        context: undefined,
+        context: delivery,
       })
       const value = await resolveToolExecutionOutput(raw, signal)
       return { ok: true as const, value }
@@ -169,6 +171,7 @@ export function startSpeculativeToolExecution(input: {
     }
   })()
   return {
+    delivery,
     promise,
     abort(reason = new Error("Speculative read-only tool execution cancelled")) {
       controller.abort(reason)
@@ -373,6 +376,7 @@ export async function executeCollectedToolCalls(input: {
               await speculative?.promise
             } else monitor?.addEventListener("abort", cancelRead, { once: true })
             input.monitor.signal.throwIfAborted()
+            const delivery = speculative?.delivery ?? new ToolResultDelivery()
             let output: unknown
             if (speculative) {
               const boxed = await speculative.promise
@@ -383,11 +387,14 @@ export async function executeCollectedToolCalls(input: {
                 toolCallId: call.toolCallId,
                 messages: input.messages,
                 abortSignal: input.monitor.signal,
-                context: undefined,
+                context: delivery,
               })
               output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
             }
             const persisted = await input.onCompleted(call, output)
+            // A discarded prefetch or a failed receipt never reaches this point.
+            // Publish before the following serialized wave starts.
+            delivery.delivered()
             outcomes[index] = {
               status: "completed",
               toolCallId: call.toolCallId,

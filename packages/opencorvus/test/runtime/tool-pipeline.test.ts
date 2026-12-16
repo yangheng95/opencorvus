@@ -3,7 +3,7 @@ import { setImmediate } from "node:timers/promises"
 import { tool } from "ai"
 import z from "zod"
 import { createToolExecutionBatchMonitor, executeCollectedToolCalls, startSpeculativeToolExecution } from "@/runtime/tool-pipeline"
-import { bindToolExecutionMode } from "@/tool/execution-mode"
+import { bindToolExecutionMode, ToolResultDelivery } from "@/tool/execution-mode"
 
 function batch(ids: string[], execute: (id: string) => Promise<string>) {
   const controller = new AbortController()
@@ -50,6 +50,44 @@ test.each(["stream", "batch"] as const)("a speculative read receives its %s owne
   await result
   expect(settled).toEqual({ ok: false, error: reason })
   if (!settled.ok) expect(settled.error).toBe(reason)
+})
+
+test("only accepted reads publish observations before the next serialized wave", async () => {
+  using run = batch(["accepted", "rejected", "later", "write"], async id => id)
+  const published: string[] = []
+  const read = tool({
+    inputSchema: z.object({ id: z.string() }),
+    execute: async ({ id }, { context }) => {
+      if (!(context instanceof ToolResultDelivery)) throw new Error("Missing call delivery")
+      context.onDelivered(() => published.push(id))
+      return id
+    },
+  })
+  const write = bindToolExecutionMode(tool({
+    inputSchema: z.object({ id: z.string() }),
+    execute: async () => [...published].sort(),
+  }), "serialized")
+  const [first] = run.input.calls
+  const early = startSpeculativeToolExecution({
+    call: first!, execute: read.execute!, messages: [], externalAbort: run.controller.signal,
+  })
+  expect(await early.promise).toEqual({ ok: true, value: "accepted" })
+  const failure = new Error("receipt rejected")
+  const result = await executeCollectedToolCalls({
+    ...run.input,
+    calls: run.input.calls.map(call => call.toolCallId === "write" ? { ...call, toolName: "write" } : call),
+    tools: { read_record: read, write },
+    speculativeExecutions: new Map([["accepted", early]]),
+    onCompleted(call) {
+      if (call.toolCallId === "rejected") throw failure
+    },
+  })
+  expect(result.outcomes).toMatchObject([
+    { status: "completed", output: "accepted" },
+    { status: "error", error: failure },
+    { status: "completed", output: "later" },
+    { status: "completed", output: ["accepted", "later"] },
+  ])
 })
 
 test("receipt-dependent calls see sibling commits and preceding revisions while results retain request order", async () => {
