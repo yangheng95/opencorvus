@@ -1272,7 +1272,10 @@ export namespace Session {
 
   const configOverlayLocks = new Map<string, Promise<unknown>>()
 
-  type PreparedConfigOverlayMerge = { commitInTransaction(db: Database.TxOrDb): Info }
+  type PreparedConfigOverlayMerge = {
+    readonly effective: Config.Info
+    commitInTransaction(db: Database.TxOrDb): Info
+  }
 
   /**
    * Validate an overlay merge and hand back its synchronous commit, so a
@@ -1285,7 +1288,7 @@ export namespace Session {
   export async function prepareConfigOverlayMergeInProject(input: {
     sessionID: string
     projectID: string
-    patch: z.output<typeof MergeConfigOverlayInput>["patch"]
+    patch: Config.Overlay | ((current: Readonly<Config.Overlay>) => Config.Overlay)
   }): Promise<PreparedConfigOverlayMerge> {
         const initialRow = Database.use((db) =>
           db
@@ -1305,7 +1308,8 @@ export namespace Session {
           directory: capabilityProjectDirectory,
           fn: () => Config.get(),
         })
-        const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, input.patch)
+        const patch = typeof input.patch === "function" ? input.patch(current) : input.patch
+        const { nextOverlay, effective } = Config.previewOverlayUpdate(baseConfig, current, patch)
         const currentProfileID = Config.mergeOverlay(baseConfig, current).prompt_profile.active
         const nextProfileID = effective.prompt_profile.active
         const engineSql = await import("@/engine/engine.sql")
@@ -1332,7 +1336,7 @@ export namespace Session {
           })
         }
         if (initialTask) assertPinnedTaskProfile(initialTask.id)
-        if (input.patch.skill_mounts !== undefined || currentProfileID !== nextProfileID) {
+        if (patch.skill_mounts !== undefined || currentProfileID !== nextProfileID) {
           const { PromptProfileResolver } = await import("@/expert-squad/prompt-profile-resolver")
           await PromptProfileResolver.assertSkillMountConfig({
             projectDirectory: capabilityProjectDirectory,
@@ -1341,6 +1345,7 @@ export namespace Session {
           })
         }
         return {
+          effective,
           commitInTransaction(db: Database.TxOrDb): Info {
           assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
           const row = db

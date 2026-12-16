@@ -4170,25 +4170,21 @@ export namespace EngineService {
       label: attachmentLabel,
       projectID: Instance.project.id,
     })
-    const explicitModel = input.model ? parseModelReference(input.model) : undefined
+    const model = input.model
+    const explicitModel = model ? parseModelReference(model) : undefined
     let preparedOverlay: Awaited<ReturnType<typeof Session.prepareConfigOverlayMergeInProject>> | undefined
-    if (input.model) {
-      const stored = Config.parseStoredOverlay(rootSession.metadata?.configOverlay)
-      const clear = Object.entries(stored.agent ?? {}).flatMap(([id, agent]) =>
-        agent?.model ? [[id, { model: null }] as const] : [],
-      )
-      const modelPatch = {
-        model: input.model,
-        ...(clear.length ? { agent: Object.fromEntries(clear) } : {}),
-      }
-      const previousConfig = await EffectiveConfig.effective({ sessionID: rootSession.id })
-      const modelPreviewConfig = Config.mergeOverlay(previousConfig, modelPatch)
-      await validateConfigModelReferences(modelPreviewConfig, "taskMessage.configOverlay")
+    if (model) {
       preparedOverlay = await Session.prepareConfigOverlayMergeInProject({
         sessionID: rootSession.id,
         projectID: Instance.project.id,
-        patch: Config.Overlay.parse(modelPatch),
+        patch: (current) => {
+          const clear = Object.entries(current.agent ?? {}).flatMap(([id, agent]) =>
+            agent?.model ? [[id, { model: null }] as const] : [],
+          )
+          return Config.Overlay.parse({ model, ...(clear.length ? { agent: Object.fromEntries(clear) } : {}) })
+        },
       })
+      await validateConfigModelReferences(preparedOverlay.effective, "taskMessage.configOverlay")
     }
     // The operator Message, overlay, attachment references and
     // exact ingress either commit together or the original receipt wins.

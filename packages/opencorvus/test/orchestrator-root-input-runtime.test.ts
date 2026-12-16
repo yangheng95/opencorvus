@@ -131,9 +131,8 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
         const perAgentModel = await Session.prepareConfigOverlayMergeInProject({
           sessionID: task.sessionID!,
           projectID: Instance.project.id,
-          patch: { agent: { orchestrator: { model: "input-runtime/fixture" } } },
+          patch: { agent: { orchestrator: { model: "input-runtime/fixture", temperature: 0.3 } } },
         })
-        Database.immediateTransaction((db) => perAgentModel.commitInTransaction(db))
         const entered = Promise.withResolvers<void>(),
           release = Promise.withResolvers<void>()
         const original = Projection.resolvePinnedTaskSchedulerTurnProjection
@@ -182,12 +181,15 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           expect(SessionRuntimeContractStore.get(activeSessionID)).toBe(active)
           expect(SessionRuntimeContractStore.hasPendingWake(activeSessionID)).toBe(true)
           expect(active.resources.mcp.catalogSnapshot()).toMatchObject({ owner_id: active.resources.mcp.id })
-          next = await EngineService.handleTaskMessage(taskID, {
+          const switching = EngineService.handleTaskMessage(taskID, {
             text: "Use the revised delivery date.",
             source: "api",
             requestID: "next-root-input-model",
             model: "input-runtime/next-fixture",
           })
+          // A role edit lands after the initial lineage read, before the switch is prepared.
+          Database.immediateTransaction((db) => perAgentModel.commitInTransaction(db))
+          next = await switching
           expect(next.user_message.info).toMatchObject({
             role: "user",
             model: { providerID: "input-runtime", modelID: "next-fixture" },
@@ -224,13 +226,20 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
                 text: parts.flatMap((part) => part.type === "text" ? [part.text] : []).join("") }]
             : [],
         )
+        const stored = await Session.get(task.sessionID!)
+        expect({
+          requests: modelRequests,
+          role: stored.metadata?.configOverlay?.agent?.orchestrator,
+        }).toEqual({
+          requests: [
+            { input: "budget", model: "fixture", stream: true },
+            { input: "date", model: "next-fixture", stream: true },
+          ],
+          role: { temperature: 0.3 },
+        })
         expect(replies).toEqual([
           { parentID: current.messageID, agent: "orchestrator", model: "fixture", completedTextSteps: 1, text: "Local input delivered." },
           { parentID: successor.messageID, agent: "orchestrator", model: "next-fixture", completedTextSteps: 1, text: "Local input delivered." },
-        ])
-        expect(modelRequests).toEqual([
-          { input: "budget", model: "fixture", stream: true },
-          { input: "date", model: "next-fixture", stream: true },
         ])
         let closeAttempts = 0
         const mcp = MCP.createScopedConnectionOwner(`task-cleanup:${taskID}`, {
@@ -250,6 +259,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
         try {
           await heldScope.promise
           expect(closeAttempts).toBe(2)
+          expect(modelRequests.at(-1)).toEqual({ input: "scope", model: "next-fixture", stream: true })
           const scopeEdit = await Session.prepareConfigOverlayMergeInProject({
             sessionID: task.sessionID!,
             projectID: Instance.project.id,
