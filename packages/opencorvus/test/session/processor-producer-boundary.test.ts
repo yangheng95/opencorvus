@@ -212,7 +212,7 @@ test("a silent managed Tool finishes beyond the parent pause observation window"
               settlementMs: 100,
               signal: options.abortSignal!,
             })
-            using hold = processor.holdToolExecutionDeadline(options.toolCallId, deadline)
+            processor.holdToolExecutionDeadline(options.toolCallId, deadline)
             await waitOwned(toolIdleMs + 250, deadline.signal)
             await fs.writeFile(file, "managed execution completed\n")
             return { title: "Managed", output: "managed execution completed", metadata: {} }
@@ -284,7 +284,7 @@ test("parallel SDK calls retain their own finite execution owners", async () => 
               settlementMs: 100,
               signal: options.abortSignal!,
             })
-            using hold = processor.holdToolExecutionDeadline(options.toolCallId, deadline)
+            processor.holdToolExecutionDeadline(options.toolCallId, deadline)
             await waitOwned(toolIdleMs + 250 + index * 100, deadline.signal)
             await fs.writeFile(path.join(directory, `${name}.txt`), name)
             return { title: name, output: name, metadata: {} }

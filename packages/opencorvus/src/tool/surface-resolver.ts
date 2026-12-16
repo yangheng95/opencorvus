@@ -54,7 +54,7 @@ import {
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { cloneToolInputForPersistence, redactToolDiagnosticValue, toolResultFileParts } from "@/tool/result-attachment-materialization"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
-import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
+import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import type { Config } from "@/config/config"
 import { normalizeToolInput } from "@/session/tool-input-norm"
 import {
@@ -693,6 +693,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       persistedInput: unknown
     },
   ): Tool.Context => {
+    let execution: ToolExecutionDeadline | undefined
     const metadataSink = new ToolLiveMetadataSink<{ title?: string; metadata?: Record<string, any> }>(async (value) => {
       const match = input.processor.partFromToolCall(options.toolCallId)
       if (!match || match.state.status !== "running") return
@@ -701,7 +702,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         messageID: match.messageID,
         partID: match.id,
         title: value.title,
-        metadata: value.metadata,
+        metadata: execution ? {
+          ...value.metadata,
+          execution_deadline: {
+            deadline_at: execution.deadlineAt,
+            settlement_deadline_at: execution.settlementDeadlineAt,
+          },
+        } : value.metadata,
       })
       if (progress.persisted) SessionStatus.observeActivity(input.session.id)
     })
@@ -713,34 +720,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       extra: {
         ...toolExecutionExtra({ messageExtra: input.extra, model: input.model }),
         liveMetadataSink: metadataSink,
-        toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline): Promise<AsyncDisposable> => {
-          assertToolExecutionDeadline(deadline)
+        toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline) => {
           const match = input.processor.partFromToolCall(options.toolCallId)
           if (!match || match.state.status !== "running")
             throw new Error("Execution deadline requires a running Tool Part")
-          const hold = input.processor.holdToolExecutionDeadline(options.toolCallId, deadline)
-          try {
-            await Session.appendToolProgress({
-              sessionID: input.session.id,
-              messageID: match.messageID,
-              partID: match.id,
-              metadata: {
-                ...match.state.metadata,
-                execution_deadline: {
-                  deadline_at: deadline.deadlineAt,
-                  settlement_deadline_at: deadline.settlementDeadlineAt,
-                },
-              },
-            })
-          } catch (error) {
-            hold[Symbol.dispose]()
-            throw error
-          }
-          return {
-            async [Symbol.asyncDispose]() {
-              hold[Symbol.dispose]()
-            },
-          }
+          input.processor.holdToolExecutionDeadline(options.toolCallId, deadline)
+          execution = deadline
+          metadataSink.update({ title: match.state.title, metadata: match.state.metadata })
+          await metadataSink.flush()
         },
         ...(invocation
           ? {

@@ -50,8 +50,8 @@ test("the real SessionLoop and Bash executor commit a finite deadline and settle
         assistant: { activity: { session_llm_idle_ms: 1000, session_tool_idle_ms: 1000 } },
       })
       const session = await Session.create({ kind: "assistant", title: "Owned managed Bash" })
-      // Slow the real write past the idle window. The executor must own its
-      // finite deadline while publishing it, before the process starts.
+      // Both the initial publication and final progress flush take longer
+      // than the generic idle window. The batch owns the call through both.
       const append = Session.appendToolProgress
       using publication = spyOn(Session, "appendToolProgress").mockImplementation(async input => {
         if (input.metadata?.execution_deadline) await Bun.sleep(1250)
@@ -100,7 +100,6 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
         const session = await Session.create({ kind: "assistant", title: `Owned Bash ${boundary}` })
         const controller = new AbortController()
         let observed: ToolExecutionDeadline | undefined
-        let settledAt = 0
         const ctx: Tool.Context = {
           sessionID: session.id,
           messageID: "msg_owned_deadline",
@@ -118,11 +117,6 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
           extra: {
             toolExecutionDeadlineObserver: async (deadline: ToolExecutionDeadline) => {
               observed = deadline
-              return {
-                async [Symbol.asyncDispose]() {
-                  settledAt = Date.now()
-                },
-              }
             },
             bashOutputObserver: ({ output }: { output: string }) => {
               if (boundary === "caller-abort" && output.includes("OWNED_CHILD_READY")) {
@@ -141,6 +135,7 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
           },
           ctx,
         )
+        const settledAt = Date.now()
         expect(result.metadata).toMatchObject({
           exit: expect.any(Number), background: false, termination: boundary === "timeout" ? "timeout" : "cancelled",
         })
@@ -150,7 +145,6 @@ for (const boundary of ["timeout", "caller-abort"] as const) {
             : "User aborted the command",
         )
         expect(observed?.signal.reason).toMatchObject({ name: boundary === "timeout" ? "TimeoutError" : "AbortError" })
-        expect(settledAt).toBeGreaterThan(0)
         expect(settledAt).toBeLessThanOrEqual(observed!.settlementDeadlineAt)
       },
     })

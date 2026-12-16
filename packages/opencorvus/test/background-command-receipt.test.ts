@@ -15,7 +15,7 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { Message, Session } from "@/session"
 import { ToolPartProgressTable } from "@/session/session.sql"
-import { Database } from "@/storage/db"
+import { Database, asc, eq } from "@/storage/db"
 import { SessionProcessor } from "@/session/processor"
 import { detectPersistentShellFlavor, PersistentShellRegistry } from "@/shell/persistent-shell"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -421,7 +421,6 @@ test.each([false, true])("a slow startup preserves the live background lease (tt
       }, { ...ctx, extra: {
         async toolExecutionDeadlineObserver() {
           await Bun.sleep(2_400)
-          return { async [Symbol.asyncDispose]() {} }
         },
       } })
       expect(result.metadata).toMatchObject({ background: true, exit: null, tty })
@@ -751,7 +750,8 @@ test.each(["output", "input", "script"] as const)("process %s waits through a qu
           await fs.writeFile(path.join(directory, "source.txt"), "Current reading")
           calls.push({ id: "observe", name: "run_script", arguments: {
             timeout_ms: 15_000,
-            code: `await new Promise(resolve => setTimeout(resolve, 2000))
+            code: `console.log("Waiting for the report")
+              await new Promise(resolve => setTimeout(resolve, 2000))
               const source = await tools.read({ filePath: "source.txt" })
               const page = await tools.process(${JSON.stringify(page)})
               return [source.output, page.output]`,
@@ -768,14 +768,16 @@ test.each(["output", "input", "script"] as const)("process %s waits through a qu
         if (part?.type === "tool" && part.state.status === "error") throw new Error(part.state.failure.message)
         if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a process result")
         expect(part.state.output).toContain("DELAYED_REPORT")
-        const progress = Database.use(db => db.select().from(ToolPartProgressTable).all())
-          .find(row => row.request_part_id === part.id && row.metadata?.execution_deadline)
-        expect(progress?.metadata?.execution_deadline).toMatchObject({
-          deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
-        })
+        const progress = Database.use(db => db.select().from(ToolPartProgressTable)
+          .where(eq(ToolPartProgressTable.request_part_id, part.id))
+          .orderBy(asc(ToolPartProgressTable.time_created), asc(ToolPartProgressTable.id)).all())
+        const deadlines = progress.map(row => row.metadata?.execution_deadline)
+        expect(deadlines).toEqual(progress.map(() => deadlines[0]))
+        expect(deadlines[0]).toEqual({ deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number) })
         const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
         expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(part.state.output)
         if (action === "script") {
+          expect(progress.at(-1)?.metadata?.output).toContain("Waiting for the report")
           expect(part.state.output).toContain("Current reading")
           expect(part.state.metadata).toMatchObject({ rpcCalls: 2, hasResult: true })
         } else {

@@ -57,7 +57,7 @@ export interface ToolExecutionBatchMonitor {
   readonly signal: AbortSignal
   readonly monitor: StreamActivityMonitor
   beginCall(toolCallId: string): () => void
-  holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline): Disposable
+  holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline): void
   observe(): void
   timedOut(): boolean
   dispose(): void
@@ -69,13 +69,14 @@ export function createToolExecutionBatchMonitor(input: {
   label?: string
   publishActivityMonitor?: (monitor: StreamActivityMonitor) => () => void
 }): ToolExecutionBatchMonitor {
-  const activeCalls = new Set<string>()
+  // A call owns its finite hold through progress flush and terminal persistence.
+  const activeCalls = new Map<string, Disposable | undefined>()
   const monitor = withStreamActivity({
     idleMs: input.idleMs,
     maxPauseMs: input.idleMs,
     signal: input.signal,
     label: input.label ?? "session-tool",
-    describePause: () => [...activeCalls].map((id) => `tool-call:${id}`).join(", "),
+    describePause: () => [...activeCalls.keys()].map((id) => `tool-call:${id}`).join(", "),
   })
   const retract = input.publishActivityMonitor?.(monitor)
 
@@ -83,22 +84,24 @@ export function createToolExecutionBatchMonitor(input: {
     signal: monitor.signal,
     monitor,
     beginCall(toolCallId: string) {
-      activeCalls.add(toolCallId)
+      activeCalls.set(toolCallId, undefined)
       monitor.pause()
       let settled = false
       return () => {
         if (settled) return
         settled = true
+        activeCalls.get(toolCallId)?.[Symbol.dispose]()
         activeCalls.delete(toolCallId)
         monitor.resume()
       }
     },
-    holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline): Disposable {
+    holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline) {
       assertToolExecutionDeadline(deadline)
       if (!activeCalls.has(toolCallId)) {
         throw new Error("Execution deadline requires the exact active SDK Tool call")
       }
-      return monitor.holdPauseUntil(deadline.settlementDeadlineAt)
+      if (activeCalls.get(toolCallId)) throw new Error("Tool call already owns an execution deadline")
+      activeCalls.set(toolCallId, monitor.holdPauseUntil(deadline.settlementDeadlineAt))
     },
     observe() {
       monitor.observe()

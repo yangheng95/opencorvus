@@ -423,7 +423,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     if (action === "wait") {
       const waitMs = Math.min(input.wait_ms ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS)
       using deadline = createToolWaitDeadline(waitMs, ctx.abort)
-      await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
+      await observeToolExecutionDeadline(ctx.extra, deadline)
       const waited = await waitManagedSubagents({
         parentSessionID: parent.id,
         sessionIDs: input.session_ids ?? [input.session_id!],

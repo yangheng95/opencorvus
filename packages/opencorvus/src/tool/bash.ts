@@ -306,7 +306,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
             signal: ctx.abort,
           })
-      await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
+      await observeToolExecutionDeadline(ctx.extra, deadline)
       deadline.signal.throwIfAborted()
 
       const scope = await writeScope(ctx)

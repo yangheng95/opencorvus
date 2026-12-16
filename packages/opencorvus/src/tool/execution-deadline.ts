@@ -85,14 +85,14 @@ export function createToolWaitDeadline(waitMs: number, signal: AbortSignal, star
   })
 }
 
-type ToolExecutionDeadlineObserver = (deadline: ToolExecutionDeadline) => Promise<AsyncDisposable>
+type ToolExecutionDeadlineObserver = (deadline: ToolExecutionDeadline) => Promise<void>
 
 /** Direct non-Session callers still use the same armed deadline without a parent observer. */
 export async function observeToolExecutionDeadline(
   extra: Record<string, unknown> | undefined,
   deadline: ToolExecutionDeadline,
-): Promise<AsyncDisposable> {
+): Promise<void> {
   assertToolExecutionDeadline(deadline)
   const observer = extra?.toolExecutionDeadlineObserver as ToolExecutionDeadlineObserver | undefined
-  return observer ? observer(deadline) : { async [Symbol.asyncDispose]() {} }
+  await observer?.(deadline)
 }

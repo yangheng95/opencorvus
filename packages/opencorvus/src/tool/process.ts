@@ -174,7 +174,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     if (params.action === "output" || params.action === "input") {
       const waitMs = params.wait_ms ?? (params.action === "input" ? 1_000 : 0)
       using deadline = waitMs > 0 ? createToolWaitDeadline(waitMs, ctx.abort) : undefined
-      await using _hold = deadline && await observeToolExecutionDeadline(ctx.extra, deadline)
+      if (deadline) await observeToolExecutionDeadline(ctx.extra, deadline)
       const abort = deadline?.signal ?? ctx.abort
       abort.throwIfAborted()
       const options = { sessionID: ctx.sessionID, maxChars: params.max_chars, waitMs, abort }

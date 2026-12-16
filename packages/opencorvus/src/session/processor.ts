@@ -29,7 +29,7 @@ import {
   type LLMActivityPolicy,
   type LLMActivityRun,
 } from "@/llm/activity"
-import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
+import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { isSelfCommittedCompletionTool, isSelfCommittedToolMetadata } from "@/tool/execution-mode"
 import {
   ToolPersistenceConvergenceFailure,
@@ -1035,12 +1035,11 @@ export namespace SessionProcessor {
       partFromToolCall(toolCallID: string) {
         return activeToolParts.get(toolCallID)
       },
-      holdToolExecutionDeadline(toolCallID: string, deadline: ToolExecutionDeadline): Disposable {
-        assertToolExecutionDeadline(deadline)
+      holdToolExecutionDeadline(toolCallID: string, deadline: ToolExecutionDeadline) {
         if (!activeBatchMonitor) {
           throw new Error("Execution deadline requires the exact active SDK Tool call")
         }
-        return activeBatchMonitor.holdDeadline(toolCallID, deadline)
+        activeBatchMonitor.holdDeadline(toolCallID, deadline)
       },
       registerMcpAppToolLifecycle(toolName: string, lifecycle: McpAppToolLifecycleController) {
         return registerMcpAppToolLifecycleController(mcpAppToolLifecycles, toolName, lifecycle)

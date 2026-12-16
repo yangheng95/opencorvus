@@ -300,7 +300,7 @@ export const RunScriptTool = Tool.define("run_script", {
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     using deadline = createToolExecutionDeadline({ timeoutMs, settlementMs: PROCESS_SETTLEMENT_TIMEOUT_MS, signal: ctx.abort })
-    await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
+    await observeToolExecutionDeadline(ctx.extra, deadline)
     const interruption = () => deadline.signal.reason === deadline.timeoutReason ? "timeout" : "aborted"
     let rpcCount = 0
     const failureText = (kind: "timeout" | "aborted") => kind === "timeout"
@@ -325,8 +325,12 @@ export const RunScriptTool = Tool.define("run_script", {
     const commitProgress = () => restoreCallerContext(() => ctx.metadata(
       lastPreview ? { ...nestedProgress, metadata: { ...nestedProgress.metadata, output: lastPreview } } : nestedProgress,
     ))
+    // The observer owns the script's Tool Part. Nested calls inherit its
+    // cancellation signal, while their own timers stay local to those calls.
+    const { toolExecutionDeadlineObserver: _parentObserver, ...extra } = ctx.extra ?? {}
     const rpcCtx: Tool.Context = {
       ...ctx,
+      extra,
       abort: rpcAbortSignal,
       metadata(value) {
         nestedProgress = value

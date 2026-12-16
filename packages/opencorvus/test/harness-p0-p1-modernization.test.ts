@@ -194,11 +194,18 @@ describe("Harness P0+P1 Modernization Contracts", () => {
     })
     try {
       const finish = monitor.beginCall("call_held")
-      using deadline = createToolExecutionDeadline({ timeoutMs: 500, settlementMs: 100, signal: monitor.signal })
-      using hold = monitor.holdDeadline("call_held", deadline)
+      using deadline = createToolExecutionDeadline({ timeoutMs: 30_000, settlementMs: 100, signal: monitor.signal })
+      monitor.holdDeadline("call_held", deadline)
       await Bun.sleep(90)
-      expect(monitor.timedOut()).toBe(false)
+      monitor.signal.throwIfAborted()
+      expect(monitor.monitor.diagnostics().pauseOwners).toEqual(["tool-call:call_held"])
+      const finishSibling = monitor.beginCall("call_unmanaged")
       finish()
+      await Bun.sleep(90)
+      expect(monitor.signal.reason).toMatchObject({
+        message: "stream paused > 40ms without resume (session-tool; owners: tool-call:call_unmanaged)",
+      })
+      finishSibling()
     } finally {
       monitor.dispose()
     }

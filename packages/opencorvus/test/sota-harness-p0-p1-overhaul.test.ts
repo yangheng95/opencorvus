@@ -811,7 +811,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
           message: { id: Identifier.ascending("message") },
           ensureToolPart: async () => ({ id: "p1", messageID: "m1", state: { status: "running", metadata: {} } }),
           partFromToolCall: () => undefined,
-          holdToolExecutionDeadline: () => ({ [Symbol.dispose]() {} }),
+          holdToolExecutionDeadline: () => undefined,
           registerMcpAppToolLifecycle: () => undefined,
         } as any
 
