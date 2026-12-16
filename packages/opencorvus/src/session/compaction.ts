@@ -946,7 +946,7 @@ export namespace SessionCompaction {
 
         if (part.tool === "read" && state.status === "completed") {
           const { redirectedReadPaths, missingIndexes: missing } = state.metadata
-          const paths = Array.isArray(redirectedReadPaths) ? redirectedReadPaths : readInputPaths(toolInput)
+          const paths = readInputPaths(toolInput, redirectedReadPaths)
           for (const [index, file] of paths.entries()) {
             if (Array.isArray(missing) && missing.includes(index)) continue
             if (typeof file !== "string" || !file) continue

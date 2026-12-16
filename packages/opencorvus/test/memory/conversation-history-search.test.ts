@@ -91,6 +91,9 @@ async function persistAssistantTurn(input: {
   summary?: boolean
   author?: string
   toolNames?: string[]
+  cwd?: string
+  toolInput?: Record<string, unknown>
+  toolSources?: Message.SourcePayload[]
   toolMetadata?: Record<string, unknown>
   toolFiles?: Array<Pick<Message.FilePart, "filename" | "mime" | "url">>
   attachments?: string[]
@@ -126,7 +129,7 @@ async function persistAssistantTurn(input: {
       tool: toolName,
       state: {
         status: "completed" as const,
-        input: {},
+        input: input.toolInput ?? {},
         output: "ok",
         attachments: input.toolFiles?.map((file) => ({
           ...file, type: "file" as const, id: Identifier.ascending("part"), messageID, sessionID: input.sessionID,
@@ -135,6 +138,9 @@ async function persistAssistantTurn(input: {
         metadata: input.toolMetadata ?? {},
         time: { start: input.created, end: input.completed ?? input.created + 1 },
       },
+    })),
+    ...(input.toolSources ?? []).map(source => ({
+      ...source, id: Identifier.ascending("part"), sessionID: input.sessionID, messageID,
     })),
   ]
   const persisted = await Session.persistMessage({
@@ -149,7 +155,7 @@ async function persistAssistantTurn(input: {
       finish: "stop",
       modelID: "mock",
       providerID: "test",
-      path: { cwd: Instance.directory, root: Instance.worktree },
+      path: { cwd: input.cwd ?? Instance.directory, root: Instance.worktree },
       cost: 0,
       tokens: { input: 10, output: 10, reasoning: 0, total: 20, cache: { read: 0, write: 0 } },
       time: { created: input.created, completed: input.completed ?? input.created + 1 },
@@ -605,6 +611,74 @@ test("history associates a crop with its original and preserves the input index 
     expect(reread.attachments!.map(item => item.url)).toEqual([detailUrl, url, url])
     expect(() => ConversationHistory.resolveAttachmentLocator(`attachment:${crop!.partID}/original/1`, projectID))
       .toThrow("Historical attachment unavailable in this project")
+  } })
+}, 30_000)
+
+test("history labels same-name originals and crops by the executed workspace paths after replacement", async () => {
+  await using project = await memoryProject("history-read-paths")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const session = await Session.create({ kind: "assistant", title: "Archive" })
+    const user = await persistUserTurn({ sessionID: session.id, text: "Compare", created: 500 })
+    const ctx: Tool.Context = {
+      ...toolContext(session.id, projectID),
+      executionAuthority: { kind: "conversation", sessionID: session.id, projectID, directory: project.path },
+      executionSurface: Tool.executionSurface(["read"], []),
+    }
+    const a = "南/版 #1.png"
+    const b = "北/版 #1.png"
+    const original = await fs.readFile(path.resolve(import.meta.dir, "../../../overlay/src-tauri/icons/128x128.png"))
+    for (const label of [a, b]) {
+      await fs.mkdir(path.dirname(path.join(project.path, label)))
+      await fs.writeFile(path.join(project.path, label), original)
+    }
+    const read = await ReadTool.init()
+    const files = [b, "missing.txt", {
+      filePath: path.join(project.path, a), imageRegion: { x1: 0, y1: 0, x2: 500, y2: 500 },
+    }]
+    const batch = await read.execute({ files }, ctx)
+    const single = await read.execute({ filePath: a }, ctx)
+    const messageID = await persistAssistantTurn({
+      sessionID: session.id, parentID: user.messageID, text: "", created: 501,
+      toolNames: ["read"], toolInput: { files }, toolSources: batch.sources,
+      toolMetadata: batch.metadata, toolFiles: batch.attachments,
+    })
+    const redirected = await persistAssistantTurn({
+      sessionID: session.id, parentID: user.messageID, text: "", created: 502,
+      toolNames: ["read"], toolInput: { filePath: b }, toolSources: single.sources,
+      toolMetadata: { ...single.metadata, redirectedReadPaths: [a] }, toolFiles: single.attachments,
+    })
+    await fs.writeFile(path.join(project.path, a), "replaced")
+    const memory = await MemoryTool.init()
+    const reply = await memory.execute({ action: "history_context", messageID, before: 0, after: 1 }, toolContext(session.id, projectID))
+    const page = JSON.parse(reply.output) as ConversationHistory.ContextResponse
+    const url = single.attachments![0]!.url
+    const detail = batch.attachments![1]!.url
+    const refs = page.messages.map(m => m.attachmentRefs!)
+    expect(refs).toMatchObject([
+      [{ role: "original", fileIndex: 0, filePath: b, url }, { role: "region", fileIndex: 2, filePath: a, url: detail },
+        { role: "original", fileIndex: 2, filePath: a, url }],
+      [{ fileIndex: 0, filePath: a, url }],
+    ])
+    const sole = refs[1]![0]!
+    expect(sole.locator).toBe(`attachment:${sole.partID}/result/0`)
+    const replay = await read.execute({ files: [sole.locator!, refs[0]![1]!.locator!, refs[0]![2]!.locator!] }, ctx)
+    expect(replay.attachments!.map(file => file.url)).toEqual([url, detail, url])
+    expect((await AttachmentStore.readVerifiedReference({ projectID, url: replay.attachments![0]!.url })).bytes).toEqual(original)
+    const next = ConversationHistory.readContext({ projectId: projectID, messageID, before: 0, after: 0, attachmentOffset: 2 })!
+    expect(next.messages[0]!.attachmentRefs).toEqual([refs[0]![2]!])
+    expect(page.messages[1]!.messageID).toBe(redirected)
+    for (const [index, cwd] of ["/data/work bench", "D:\\work bench"].entries()) {
+      const sourcePath = (index === 0 ? path.posix : path.win32).join(cwd, a)
+      const archived = await persistAssistantTurn({
+        sessionID: session.id, parentID: user.messageID, text: "", created: 503 + index, cwd,
+        toolNames: ["read"], toolInput: { filePath: "./draft/../" + a },
+        toolSources: [{ type: "source-file", path: sourcePath, title: a, sourceId: "original" }],
+        toolMetadata: single.metadata, toolFiles: single.attachments,
+      })
+      const record = ConversationHistory.readContext({ projectId: projectID, messageID: archived, before: 0, after: 0 })!
+      expect(record.messages[0]!.attachmentRefs).toMatchObject([{ fileIndex: 0, filePath: a, url }])
+    }
   } })
 }, 30_000)
 

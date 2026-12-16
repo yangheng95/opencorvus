@@ -22,7 +22,11 @@ function isPlainObject(value: unknown): value is NormalizedInput {
 }
 
 /** Preserve positions for partial batches, including repeated paths and window objects. */
-export function readInputPaths(input: unknown) {
+export function readInputPaths(input: unknown, redirectedReadPaths?: unknown) {
+  // A completed read may have run with a different set of paths after a hook.
+  if (Array.isArray(redirectedReadPaths)) {
+    return redirectedReadPaths.map(entry => typeof entry === "string" ? entry : undefined)
+  }
   if (!isPlainObject(input)) return []
   const entries: unknown[] = Array.isArray(input.files) ? input.files : [input.filePath]
   return entries.map(entry => {

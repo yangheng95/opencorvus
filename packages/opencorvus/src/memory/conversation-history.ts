@@ -2,6 +2,7 @@ import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import path from "node:path"
 import { attachmentNameFromUrl, conversationAttachmentWriteChange, recordedAttachmentEndpoint } from "@opencorvus-ai/transport-protocol"
 import { attachmentLocator, attachmentLocatorPattern } from "@/session/attachment-index"
+import { readInputPaths } from "@/session/tool-input-norm"
 import {
   MessageTable,
   PartTable,
@@ -134,6 +135,7 @@ export namespace ConversationHistory {
   type MessageDataLike = {
     role?: unknown
     author?: unknown
+    path?: { cwd: string }
     copySources?: unknown
     summary?: unknown
   }
@@ -331,9 +333,11 @@ export namespace ConversationHistory {
       END END`
   }
 
-  function historicalDestination(directory: string, filepath: string) {
+  function historicalProjectPath(directory: string, filepath: string, readSources?: ReadonlySet<string>) {
     const paths = directory.startsWith("/") && !directory.startsWith("//") ? path.posix : path.win32
-    const relative = paths.relative(directory, filepath)
+    const absolute = readSources ? paths.resolve(directory, filepath) : filepath
+    if (readSources && !readSources.has(absolute)) return
+    const relative = paths.relative(directory, absolute)
     if (!relative || paths.isAbsolute(relative) || relative === ".." || relative.startsWith(".." + paths.sep)) return
     return truncateUtf16Safe(sanitizeMemoryText(relative.split(paths.sep).join("/")), MAX_METADATA_PREVIEW_CHARS).text
   }
@@ -370,6 +374,7 @@ export namespace ConversationHistory {
     const textSegments: string[] = []
     const attachments: string[] = []
     const refs: AttachmentRef[] = []
+    const readSources = new Set<string>()
     function reference(file: PartDataLike, partID: string, tool?: string, observation?: Observation, position = 0) {
       if (!scope) return
       // Positions belong to the source Part, never to a filtered or paged
@@ -392,6 +397,10 @@ export namespace ConversationHistory {
     }
     for (const part of parts) {
       const data = part.data as PartDataLike
+      if (scope && part.data.type === "source-file" && part.data.origin !== "attachment") {
+        // Citations are deduplicated within a message, even across Tool calls.
+        readSources.add(part.data.path)
+      }
       if (data.type === "text" && typeof data.text === "string") {
         if (role === "user" && !isUserTextPart(data)) continue
         const trimmed = data.text.trim()
@@ -418,6 +427,12 @@ export namespace ConversationHistory {
             ? sql<string | null>`json_extract(${ToolPartOutcomeTable.data}, '$.attachments')`
             : sql<null>`null`,
           recorded: scope ? recordedFiles() : sql<null>`null`,
+          read: scope && !scope.toolPartID ? sql<string | null>`CASE
+            WHEN json_extract(${ToolPartRequestTable.data}, '$.tool') = 'read'
+              AND json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'
+            THEN json_object('input', json_extract(${ToolPartRequestTable.data}, '$.input'),
+              'redirected', json_extract(${ToolPartOutcomeTable.data}, '$.metadata.redirectedReadPaths'))
+            END` : sql<null>`null`,
         })
         .from(ToolPartRequestTable)
         .leftJoin(ToolPartOutcomeTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
@@ -428,6 +443,11 @@ export namespace ConversationHistory {
         if (!scope) continue
         const files: PartDataLike[] = request.files ? JSON.parse(request.files) : []
         const rows = request.recorded ? JSON.parse(request.recorded) : undefined
+        const read = request.read ? JSON.parse(request.read) : undefined
+        const cwd = row.data.path?.cwd
+        const paths = read ? readInputPaths(read.input, read.redirected).map(file =>
+          file && cwd ? historicalProjectPath(cwd, file, readSources) : undefined,
+        ) : []
         const matched = new Map<number, Observation>()
         const extra: { file: PartDataLike; observation: Observation }[] = []
         if (Array.isArray(rows)) for (const [index, row] of rows.entries()) {
@@ -441,12 +461,13 @@ export namespace ConversationHistory {
             // The same original can be requested full-size and cropped, or
             // twice under two names. Consume each result position only once.
             const at = files.findIndex((file, i) => !matched.has(i) && file.url === returned.url)
-            if (at >= 0) matched.set(at, { role: detail ? "region" : "original", fileIndex, bytes: returned.bytes })
-            if (detail || at < 0) extra.push({ file: source, observation: { role: "original", fileIndex, bytes: source.bytes } })
+            const filePath = paths[fileIndex]
+            if (at >= 0) matched.set(at, { role: detail ? "region" : "original", fileIndex, filePath, bytes: returned.bytes })
+            if (detail || at < 0) extra.push({ file: source, observation: { role: "original", fileIndex, filePath, bytes: source.bytes } })
           } else {
             const change = conversationAttachmentWriteChange(row)
             if (!change) continue
-            const filePath = historicalDestination(scope.directory, change.filePath)
+            const filePath = historicalProjectPath(scope.directory, change.filePath)
             for (const role of ["before", "after"] as const) {
               const file = recordedAttachmentEndpoint(role === "before" ? row.previousSource : row.source)
               if (file?.projectID === scope.projectID) {
@@ -454,6 +475,10 @@ export namespace ConversationHistory {
               }
             }
           }
+        }
+        // A single full image or PDF carries its original as result/0 without a snapshot row.
+        if (!rows && files.length === 1 && paths.length === 1 && paths[0]) {
+          matched.set(0, { fileIndex: 0, filePath: paths[0] })
         }
         files.forEach((file, i) => reference(file, request.id, request.tool, matched.get(i), i))
         for (const { file, observation } of extra) reference(file, request.id, request.tool, observation)

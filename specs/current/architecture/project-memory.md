@@ -837,8 +837,15 @@ snapshot or Office read can identify its original without a returned media Part.
 Attachment writes use the same verified receipt shape as Review. Creations
 contribute the `after` reference. Replacements contribute `before` then `after`.
 Script writes retain their original comparison index, including intervening text
-edits. The optional `filePath` is a bounded, redacted destination label relative
-to the source session directory. Pair versions by Part and index, never by name.
+edits. The optional `filePath` is a bounded, redacted project-relative label.
+Writes identify the destination relative to the source session directory.
+Reads use the recorded working directory and the executed input position,
+including paths changed by a hook. The path must match a recorded workspace
+file source in that message. Sources can be shared by repeated reads.
+An original and its region share that label. A single full image or PDF
+can carry the input index and label while retaining its `result/0` locator.
+Use the locator to recover the historical bytes, since the path may now hold
+a different version. Pair versions by Part and index, never by name.
 The result comes from the recorded observation, independent of the current file,
 script output and conversation text. A reference
 identifies the historical resource. The normal attachment reader resolves its
