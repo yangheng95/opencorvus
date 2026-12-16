@@ -831,9 +831,13 @@ export namespace SubagentRuntime {
     const selected = targetSessionIDs && [...new Set([...targetSessionIDs, ...active])]
     if (selected?.length === 0) return []
     const running = active.size ? inArray(SessionTable.id, [...active]) : undefined
+    // A queued follow-up is not a new run. An owner or waiter can already
+    // identify its exact input before the assistant commits acceptance.
+    const delivered = sql`json_extract(m.data, '$.pendingDelivery') IS NOT 1`
     const matchInput = inputs.size
-      ? sql`AND (NOT (${inArray(SessionTable.id, [...inputs.keys()])}) OR ${inArray(sql`m.id`, [...inputs.values()])})`
-      : sql``
+      ? sql`CASE WHEN ${inArray(SessionTable.id, [...inputs.keys()])}
+          THEN ${inArray(sql`m.id`, [...inputs.values()])} ELSE ${delivered} END`
+      : delivered
     return Database.transaction((db) => {
       // Steering can own the final step. Order the run by the last independent
       // input in that reply's accepted batch, before applying the history limit.
@@ -874,7 +878,7 @@ export namespace SubagentRuntime {
           SELECT m.id FROM message AS m
           WHERE m.session_id = ${SessionTable.id} AND json_extract(m.data, '$.role') = 'user'
             AND json_type(m.data, '$.copySources') IS NULL
-            ${matchInput}
+            AND ${matchInput}
           ORDER BY m.time_created DESC, m.id DESC LIMIT 1
         )`))
         .leftJoin(delegatedReply, eq(delegatedReply.id, sql`(

@@ -440,6 +440,54 @@ test("an oversized handoff keeps its child and final message through direct deli
   }
 }, 180_000)
 
+test("a queued child input keeps the preceding handoff available until the next run starts", async () => {
+  await using project = await memoryDirectory()
+  const directory = project.path
+  const model = { providerID: "local-p1", modelID: "coder" }
+  const stream = startControlledStreamingServer((_, step) => ({ text: `Reviewed item ${step}.` }))
+  try {
+    await writeProviderConfig(directory, await stream.listen())
+    const { parentID, completed, queued } = await Instance.provide({ directory, fn: async () => {
+      const { id: parentID } = await Session.create({ kind: "assistant", title: "Review queue" })
+      const delegate = await DelegateAgentTool.init()
+      const provider = await Provider.getModel(model.providerID, model.modelID)
+      const receipt = await delegate.execute({ instruction: "Review the first item." },
+        makeDelegateCtx(parentID, directory, provider, Identifier.ascending("call")))
+      const { session_id: sessionID, final_message_id: finalMessageID } = JSON.parse(receipt.output)
+      await SessionPromptState.release(sessionID, directory)
+      const owner = SessionPromptState.start(sessionID, directory)
+      if (!owner) throw new Error("Expected a fresh child prompt owner")
+      try {
+        const pending = await SessionPrompt.prompt({
+          sessionID, model, agent: "coding", author: "user", noReply: true,
+          parts: [{ type: "text", text: "Review the second item." }],
+        })
+        expect(pending.info).toMatchObject({ role: "user", pendingDelivery: true })
+        const completed = { sessionID, finalMessageID, status: "completed", handoff: "Reviewed item 1." }
+        return { parentID, completed, queued: pending.info.id }
+      } finally {
+        await SessionPromptState.release(sessionID, directory)
+      }
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory, fn: async () => {
+      const { sessionID } = completed
+      const input = await MessageStore.get({ sessionID, messageID: queued })
+      expect(input.info).toMatchObject({ id: queued, pendingDelivery: true })
+      expect(SubagentRuntime.listManagedRuns(parentID)).toMatchObject([completed])
+      const collected = await SessionHarnessDriver.open(parentID).submit({ type: "subagent", action: "wait", sessionID })
+      expect(collected.detail).toMatchObject({ allSettled: true, snapshots: [completed] })
+      const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: queued })
+      expect(reply.info).toMatchObject({ parentID: queued, finish: "stop" })
+      expect(SubagentRuntime.getManagedRun(parentID, sessionID)).toMatchObject({
+        sessionID, status: "completed", finalMessageID: reply.info.id, handoff: "Reviewed item 2.",
+      })
+    } })
+  } finally {
+    await stream.close()
+  }
+}, 120_000)
+
 test("an oversized child list keeps status and a readable original through restart and archive", async () => {
   await using project = await memoryDirectory()
   const directory = project.path
