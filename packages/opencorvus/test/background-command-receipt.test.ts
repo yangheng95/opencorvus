@@ -711,7 +711,7 @@ test("live persistent output keeps complete characters in both streams and the p
   })
 }, 90_000)
 
-test.each(["output", "input"] as const)("process %s waits through a quiet interval for the requested result", async action => {
+test.each(["output", "input", "script"] as const)("process %s waits through a quiet interval for the requested result", async action => {
   await using project = await memoryDirectory()
   await withProcessProvider(project.path, async (provider, calls) => {
     const directory = project.path
@@ -739,20 +739,33 @@ test.each(["output", "input"] as const)("process %s waits through a quiet interv
       let release: Promise<void> | undefined
       const unsubscribe = Bus.subscribe(Message.Event.PartUpdated, event => {
         const part = event.properties.part
-        if (action === "output" && part.type === "tool" && part.callID === "observe" && part.state.status === "running")
-          release ??= Bun.sleep(2_000).then(() => fs.writeFile(path.join(directory, "release.flag"), "go"))
+        if (action !== "input" && part.type === "tool" && part.callID === "observe" && part.state.status === "running")
+          release ??= Bun.sleep(action === "script" ? 4_000 : 2_000)
+            .then(() => fs.writeFile(path.join(directory, "release.flag"), "go"))
       })
       try {
         const ready = await (await ProcessTool.init()).execute({ action: "output", process_id, wait_ms: 15_000 }, ctx)
         expect(ready.output).toContain("MONITOR_READY")
-        calls.push({ id: "observe", name: "process", arguments: {
-          action, process_id, wait_ms: 15_000, ...(action === "output" ? { cursor: ready.metadata.nextCursor } : { input: "report\n" }),
-        } })
+        const page = { action: "output", process_id, wait_ms: 15_000, cursor: ready.metadata.nextCursor }
+        if (action === "script") {
+          await fs.writeFile(path.join(directory, "source.txt"), "Current reading")
+          calls.push({ id: "observe", name: "run_script", arguments: {
+            timeout_ms: 15_000,
+            code: `await new Promise(resolve => setTimeout(resolve, 2000))
+              const source = await tools.read({ filePath: "source.txt" })
+              const page = await tools.process(${JSON.stringify(page)})
+              return [source.output, page.output]`,
+          } })
+        } else {
+          calls.push({ id: "observe", name: "process", arguments: action === "output"
+            ? page : { action, process_id, wait_ms: 15_000, input: "report\n" } })
+        }
         await SessionHarnessDriver.open(sessionID).submit({
           type: "user_turn", text: "Wait for the next report.", agent: "coding", model: processModel, wait: true,
         })
         const part = (await Session.messages({ sessionID })).flatMap(m => m.parts)
           .find(p => p.type === "tool" && p.callID === "observe")
+        if (part?.type === "tool" && part.state.status === "error") throw new Error(part.state.failure.message)
         if (part?.type !== "tool" || part.state.status !== "completed") throw new Error("Expected a process result")
         expect(part.state.output).toContain("DELAYED_REPORT")
         const progress = Database.use(db => db.select().from(ToolPartProgressTable).all())
@@ -760,10 +773,15 @@ test.each(["output", "input"] as const)("process %s waits through a quiet interv
         expect(progress?.metadata?.execution_deadline).toMatchObject({
           deadline_at: expect.any(Number), settlement_deadline_at: expect.any(Number),
         })
-        expect(part.state.metadata.nextCursor).toBeGreaterThan(ready.metadata.nextCursor!)
         const next = provider.promptRequests()[1]!.body as { messages: { role: string; content: string }[] }
         expect(next.messages.findLast(message => message.role === "tool")?.content).toBe(part.state.output)
-        expect(part.state.metadata.snapshot).toMatchObject({ id: process_id, status: "running" })
+        if (action === "script") {
+          expect(part.state.output).toContain("Current reading")
+          expect(part.state.metadata).toMatchObject({ rpcCalls: 2, hasResult: true })
+        } else {
+          expect(part.state.metadata.nextCursor).toBeGreaterThan(ready.metadata.nextCursor!)
+          expect(part.state.metadata.snapshot).toMatchObject({ id: process_id, status: "running" })
+        }
       } finally {
         unsubscribe()
         await release

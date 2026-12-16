@@ -12,8 +12,10 @@ import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { PROCESS_SETTLEMENT_TIMEOUT_MS } from "@opencorvus-ai/util/process"
 import { conversationAttachmentWriteChange } from "@opencorvus-ai/transport-protocol"
 import { dispatchPostToolFailureHook } from "./dispatcher"
+import { createToolExecutionDeadline, observeToolExecutionDeadline } from "./execution-deadline"
 import { surfaceToolsOf, type SurfaceBridgedTool } from "./execution-surface"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
@@ -297,6 +299,14 @@ export const RunScriptTool = Tool.define("run_script", {
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
+    using deadline = createToolExecutionDeadline({ timeoutMs, settlementMs: PROCESS_SETTLEMENT_TIMEOUT_MS, signal: ctx.abort })
+    await using _hold = await observeToolExecutionDeadline(ctx.extra, deadline)
+    const interruption = () => deadline.signal.reason === deadline.timeoutReason ? "timeout" : "aborted"
+    let rpcCount = 0
+    const failureText = (kind: "timeout" | "aborted") => kind === "timeout"
+      ? `PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`
+      : "PTC script aborted"
+    if (deadline.signal.aborted) throw new Error(failureText(interruption()))
     const allowMutations = params.allow_mutations === true
     const { bindings, availableTools } = await scriptBindings(ctx, allowMutations)
     const logs = createBoundedLogBuffer()
@@ -307,7 +317,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const edits: unknown[][] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     const scriptAbortController = new AbortController()
-    const rpcAbortSignal = AbortSignal.any([ctx.abort, scriptAbortController.signal])
+    const rpcAbortSignal = AbortSignal.any([deadline.signal, scriptAbortController.signal])
     // The durable reader selects the latest whole progress record. A nested
     // edit can publish a diff between log updates on this same tool part.
     let nestedProgress: Parameters<Tool.Context["metadata"]>[0] = {}
@@ -323,7 +333,6 @@ export const RunScriptTool = Tool.define("run_script", {
         commitProgress()
       },
     }
-    let rpcCount = 0
     let outcome: SandboxOutcome | undefined
     let workerError: Error | undefined
     let exited = false
@@ -346,10 +355,11 @@ export const RunScriptTool = Tool.define("run_script", {
       if (wait <= 0) publishProgress()
       else pendingProgress = setTimeout(publishProgress, wait)
     }
+    if (deadline.signal.aborted) throw new Error(failureText(interruption()))
     const worker = new Worker(workerURL("script"), {
       workerData: {
         code: params.code,
-        deadlineAt: Date.now() + timeoutMs,
+        deadlineAt: deadline.deadlineAt,
         availableTools,
       } satisfies ScriptInput,
     })
@@ -361,20 +371,13 @@ export const RunScriptTool = Tool.define("run_script", {
         scriptAbortController.abort(new Error(reason))
       }
     }
-    const terminate = (terminal: SandboxOutcome) => {
+    const onAbort = () => {
       if (outcome || exited) return
-      outcome = terminal
-      abortScriptRpcs(
-        terminal.kind === "timeout"
-          ? `PTC run_script timed out after ${timeoutMs}ms`
-          : `PTC run_script terminated (${terminal.kind})`,
-      )
+      outcome = { kind: interruption() }
       void worker.terminate().catch((error) => {
         workerError = error
       })
     }
-    const onAbort = () => terminate({ kind: "aborted" })
-    const masterTimer = setTimeout(() => terminate({ kind: "timeout" }), timeoutMs)
     const exitCode = await new Promise<number>((resolve) => {
       worker.on("error", (error) => {
         workerError = error
@@ -462,12 +465,11 @@ export const RunScriptTool = Tool.define("run_script", {
         }).finally(() => pendingHostRpcs.delete(task))
         pendingHostRpcs.add(task)
       })
-      ctx.abort.addEventListener("abort", onAbort, { once: true })
-      if (ctx.abort.aborted) onAbort()
+      deadline.signal.addEventListener("abort", onAbort, { once: true })
+      if (deadline.signal.aborted) onAbort()
     })
-    clearTimeout(masterTimer)
     clearTimeout(pendingProgress)
-    ctx.abort.removeEventListener("abort", onAbort)
+    deadline.signal.removeEventListener("abort", onAbort)
     await Promise.allSettled([...pendingHostRpcs])
     const files = edits.flat()
     if (files.length && (workerError || exitCode !== 0 || (outcome?.kind !== "json" && outcome?.kind !== "empty"))) {
@@ -490,11 +492,8 @@ export const RunScriptTool = Tool.define("run_script", {
       })
     }
 
-    if (outcome.kind === "aborted") {
-      throw new Error(diagnostic("PTC script aborted"))
-    }
-    if (outcome.kind === "timeout") {
-      throw new Error(diagnostic(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`))
+    if (outcome.kind === "aborted" || outcome.kind === "timeout") {
+      throw new Error(diagnostic(failureText(outcome.kind)))
     }
     if (outcome.kind === "unserializable") {
       throw new RunScriptWorkerError({
