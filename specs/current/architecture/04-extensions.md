@@ -777,10 +777,12 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
 - Prism manifest 只给 `mirror-design-page-designer` 的 typed Skill `capability_refs` 显式授予
   `design-taste-frontend`；其他 Prism Agent 与其他 Expert Squad 不继承该试点授权，也不存在按
   `base_role` 或 runtime template 自动推断的前端 Skill；
-- native Chat 与 Work 都不继承 `advanced` 的生产投影。各自的
-  `primary_assistant_capabilities.<chat|work>.skill_refs` 是唯一持久默认授权；Work harness
-  默认分配 `work-artifacts`，Chat 默认为空，二者通过同一个参数化 capability 实现读写但绝不
-  互相覆盖。默认项进入对应 conversation turn 并可由模型自动发现；Chat Composer 的 `@skill` 菜单则读取
+- 原生 Chat 与 Work 各自按[会话能力配置](05-config.md)解析
+  `primary_assistant_capabilities.<chat|work>.skills`，独立于专家团的生产投影。
+  `auto` 默认纳入符合条件的已安装技能，`explicit` 只纳入符合条件且显式启用的技能。
+  两种策略均尊重显式禁用，切换策略保留当前助手的启用和禁用列表。
+  能力更新按本次写入的有效配置返回结果，单次设置查询用同一份已安装技能清单校验和展示授权。
+  这些授权进入对应执行轮次。Chat Composer 的 `@skill` 菜单则读取
   当前项目完整 installed Skill catalog。用户可见文本中的精确 `@skill("<name>")` 由 Overlay 与
   server 共用同一 directive parser，server 只把点名且已安装的 Skill 增挂到该次 Chat turn 的同一个
   `skill` surface。显式点名不会写回项目配置、session overlay 或其他 shadow state；下一 turn 未再次

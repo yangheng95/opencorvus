@@ -1091,3 +1091,14 @@
 
 - ksOAYu 三个用例均复现。配置正文取两次，项目文件的 max_executor_groups 依次为 3、4 而第一次返回 4，挂载两次写入分别为 true、false 但第一次返回 false。修后同请求各自保留 3、4 与 true、false，默认值一次读取。首次类型复查发现 writeMcpConfigEntry 独立命令行注册仍给项目写入器传旧位置参数，已改用 literalField 选项并复核全部 writeProjectPatch 调用。技能投影只在既有写入权限下进行，读取配置、技能与角色解析，未新增连接启动、锁或磁盘写入。
 - 28 项 84 断言通过。限定 config-project-event 5 项、config-peer-convergence 与 config-read-write-ownership 的重试、原子读写与注册 6 项、config-candidate-skill-catalog 3 项、server/config-candidate-status 和 server/expert-squad-selection-eligibility 共 6 项、config-layer-inheritance 4 项、config-skill-recovery-lock-order 真实进程中断接回及 expert-squad 的 advanced-package 与 discovery-diagnostic 挂载 4 项。7 文件类型、路由、文档、架构索引与范围差异通过。生产净减 26 行。第 89、90 轮已推送至 2780ba4c4。后续复查 ConversationCapability.update 相同读回时序和设置内重复读取技能。
+
+## 第九十三轮 Recall 与原生对话助手的能力修改（2026-12-16）
+
+- 接上轮项目写入 92675f260。查全仓 ConversationCapability.update、settings、harnessGrants、resolveSkillSurface、assertConfig、declared、buildDomainItemPatch、updateProjectPatchAtomic、withSkillCatalogReferenceRead、SkillManager.installed、MCP.observedCatalogSnapshot、primary_assistant_capabilities、skill_refs 和配置迁移。复读 04-extensions、05-config、12 月 13 日 predictability-and-consistency 与 capability-and-live-skills。04 仍把旧数组和固定默认清单当作唯一事实，代码和 05 用域策略与启用、禁用列表，旧数组只在文件迁移时处理。Chat 与 Work 路由共用一个更新器，写入后脱离目录和项目所有者，再通过 settings 重读最新配置。显式技能引用存在时，验证和返回列表还分别进入一次 installed。策略切换又重写原有显式列表，文件层已有逐字段合并语义。
+- 不触碰技能和工具授权策略、权限、用户点名技能、提示或旧数据。实测两次角色设置、交错返回、有效清单、真实原子源层与运行时授权。沿既有项目写入锁顺序用同一候选派生设置，项目和全局稀疏源层返回契约不变。读取设置在同一请求内只获取一份真实技能目录；共用已持有的目录读写权限，保留无配置错误的先后顺序、已有连接状态观察和已启动并行读取的收尾。移除策略写入对原显式清单的冗余复制并对照文件层。以 05 的当前定义替换 04 的过期数组说明。任务与使命专家团的授权不经过原生对话助手设置。普通会话、子会话、重开与重试仍由实际配置和已发布技能版本读取，终态不会重放写入。无新缓存、调度或发布。
+
+- mpnm7H 首跑 Chat 一次设置读取两次技能清单。Work 文件先 explicit 再 auto，首次响应错误返回六项 auto 授权，预期仅 research-report。复核 MCP.observedCatalogSnapshot 等待已有连接状态，而 stateSource 初始化会读取 Config.get 和 getProject，故不在配置写锁内等待连接状态。修改私有写入结果的传递方式，原子更新直接返回已有的 source 与 effective，唯一消费源层的 removeConfigured 显式返回 source，配置读写测试同步核对，公开响应保持原义。ConversationCapability.update 在写入完成后传递同一次 effective 给 settings，读取可变安装状态仍使用现有目录引用锁。跨进程、跨项目、重启和后写不会重放早期设置。相同配置下验证与显示的技能用请求内 lazy 共享，避免在模型或连接声明先行出错时多做工作；等待并行收尾复用 joinAll。
+
+- 初次运行 G3f1hJ 四个能力用例通过，另一文件中新增 await 的回调缺 async 已修正，四项原子读写和本地停用连接的源层验收通过。类型核对发现同一能力文件旧测试服务有一个从未消费的 model 字段，强转为未引入的 Provider.Model。全文件仅两个私有调用点，均只使用服务端口与收到的请求，项目配置才定义实际请求模型。删除该对象和返回字段，复核两项本地流式执行及所有新旧能力用例。
+
+- 最终 bun run test 定向 conversation/capability-and-live-skills 6 项 54 断言，含两项真实流式请求及持久工具结果；config-read-write-ownership 中全局与项目原子访问、停用本地连接的原始配置及迁移 4 项 8 断言。10 项 62 断言通过。8 文件类型、路由、文档、架构索引和范围差异通过。生产净减 8 行。复审确认配置承诺与当前技能、连接观测区分，未在写锁下等待新连接状态。下一轮核实工具已有终态时，执行期限写入返回的持久事实与执行行为。

@@ -3027,7 +3027,7 @@ export namespace MCP {
         mcp: Object.fromEntries([...committedDefinitions].map((name) => [name, null])),
       }
     })
-    return updated
+    return updated.source
   }
 
   function authIdentity(entry: McpEntry | undefined) {

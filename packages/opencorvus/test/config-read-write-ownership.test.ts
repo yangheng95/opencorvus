@@ -4,6 +4,7 @@ import path from "node:path"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
 import { Global } from "@/global"
+import { MCP } from "@/mcp"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { Process } from "@/util/process"
@@ -220,14 +221,17 @@ for (const scope of ["project", "global"] as const) {
     const observed: string[] = []
     const saved = await Instance.provideProjectIdentity({
       directory: project.path,
-      fn: () => {
+      fn: async () => {
         const patch = async () => {
           const read = await Config.get()
           const global = await Config.global()
           observed.push(read.permission_mode, global.permission_mode)
           return { username: `${scope}-accepted` }
         }
-        return scope === "project" ? Config.updateProjectPatchAtomic(patch) : Config.updateGlobalPatchAtomic(patch)
+        if (scope === "global") return Config.updateGlobalPatchAtomic(patch)
+        const { source, effective } = await Config.updateProjectPatchAtomic(patch)
+        expect(effective).toMatchObject({ username: "project-accepted", permission_mode: "full_access" })
+        return source
       },
     })
     const target = scope === "project" ? projectFile : globalFile
@@ -296,6 +300,20 @@ test("project and global peer owners converge cleanly", async () => {
     { username: "global-accepted", mode: "full_access", schema },
   ])
 }, 60000)
+
+test("removing a disabled local server returns the sparse committed project source", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    await Config.updateProjectPatch({
+      username: "local-owner",
+      mcp: { example: { type: "local", command: ["echo", "ready"], enabled: false } },
+    })
+    const saved = await MCP.removeConfigured({ names: ["example"] })
+    const stored = parse(await fs.readFile(Config.projectConfigFile(), "utf8"))
+    expect(saved).toEqual(stored)
+    expect(stored).toMatchObject({ username: "local-owner", mcp: {} })
+  } })
+}, 60_000)
 
 test("MCP owner commits the current metadata and preserves migrated authored fields", async () => {
   await using project = await memoryProject()

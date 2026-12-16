@@ -2707,7 +2707,7 @@ export namespace Config {
     resolve: (currentProject: Source) => ProjectMergePatch | Promise<ProjectMergePatch>,
     options?: { literalField: "mcp" },
   ) {
-    return (await writeProjectPatch(resolve, options)).source
+    return writeProjectPatch(resolve, options)
   }
 
   export async function update(config: Info) {

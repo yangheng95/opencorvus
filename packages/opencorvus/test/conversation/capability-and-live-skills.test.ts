@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Hono } from "hono"
+import { ConversationCapabilityRoutes } from "@/server/routes/conversation-capability"
 import { RUNTIME_CONTEXT_METADATA_KEY, RuntimeContextMetadataSchema } from "@opencorvus-ai/transport-protocol"
 import { Config } from "@/config/config"
 import { ConfigPaths } from "@/config/paths"
@@ -99,36 +101,7 @@ function createLocalStreamingProviderServer(
     },
   })
 
-  const model = {
-    id: "live-skills-model",
-    providerID: "local-live-skills",
-    name: "Local Live Skills Model",
-    api: {
-      id: "live-skills-model",
-      url: `http://127.0.0.1:${server.port}/v1`,
-      npm: "@ai-sdk/openai-compatible",
-    },
-    limit: { context: 128_000, input: 120_000, output: 4_096 },
-    capabilities: {
-      toolcall: true,
-      attachment: false,
-      reasoning: false,
-      temperature: true,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
-      output: { text: true, image: false, audio: false, video: false, pdf: false },
-    },
-    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-    options: { apiKey: "test-local-key" },
-    headers: {},
-    status: "active",
-    release_date: "2026-12-01",
-  } as unknown as Provider.Model
-
-  return {
-    server,
-    model,
-    requests,
-  }
+  return { server, requests }
 }
 
 afterEach(async () => {
@@ -138,6 +111,62 @@ afterEach(async () => {
 })
 
 describe("Phase 2: independent capability configuration & live replacement skill catalog", () => {
+  test("native settings use one installed catalog to validate and project explicit references", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({
+        primary_assistant_capabilities: { chat: { skills: { enabled: ["research-report"] } } },
+      })
+      using inventory = spyOn(SkillManager, "installed")
+      const result = await ConversationCapability.settings("chat")
+      expect(result.skills.items.find((item) => item.ref === "research-report")).toMatchObject({
+        override: "enabled", effective: true, source: "explicit_enabled",
+      })
+      expect(inventory.mock.calls).toEqual([[]])
+    } })
+  }, 60_000)
+
+  test("overlapping capability requests return their own policy and retain both explicit skill lists", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const assignments = { enabled: ["research-report"], disabled: ["design-taste-frontend"] }
+      await Config.updateProjectPatch({
+        primary_assistant_capabilities: { work: { skills: assignments }, chat: { skills: { policy: "explicit" } } },
+      })
+      const app = new Hono().route("/work", ConversationCapabilityRoutes("work"))
+      const write = (policy: "explicit" | "auto") => app.request("/work/capability", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "policy", domain: "skills", policy }),
+      })
+      const update = Config.updateProjectPatchAtomic
+      const saved: unknown[] = []
+      let second!: Response
+      using overlap = spyOn(Config, "updateProjectPatchAtomic").mockImplementation(update).mockImplementationOnce(async (...args) => {
+        const first = await update(...args)
+        saved.push((await Config.getProject()).primary_assistant_capabilities?.work?.skills)
+        second = await write("auto")
+        saved.push((await Config.getProject()).primary_assistant_capabilities?.work?.skills)
+        return first
+      })
+      const first = await write("explicit")
+      expect([first.status, second.status]).toEqual([200, 200])
+      expect(saved).toEqual([{ ...assignments, policy: "explicit" }, { ...assignments, policy: "auto" }])
+      expect((await Config.getProject()).primary_assistant_capabilities?.chat).toEqual({ skills: { policy: "explicit" } })
+      const latest = ConversationCapability.Settings.parse(await second.json())
+      expect(latest.skills.policy).toBe("auto")
+      const { grants } = await ConversationCapability.harnessGrants("work")
+      expect(latest.skills.effective_refs).toEqual(
+        grants.filter(({ ref }) => ref.kind === "skill").map(({ ref }) => ref.local_ref).sort(),
+      )
+      const earlier = ConversationCapability.Settings.parse(await first.json())
+      expect({ policy: earlier.skills.policy, refs: earlier.skills.effective_refs }).toEqual({
+        policy: "explicit",
+        refs: ["research-report"],
+      })
+    } })
+  }, 90_000)
+
   test("toggling a single skill under default auto policy modifies only that skill, keeps all other skills and MCP servers intact, and matches settings 1:1 with runtime grants", async () => {
     await using project = await memoryProject("p0-3-single-skill-isolation")
     await Instance.provide({

@@ -13,6 +13,8 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { createHarnessGrantSet, harnessLeafAccess } from "@/capability/harness-projection"
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
+import { lazy } from "@/util/lazy"
+import { joinAll } from "@/util/queue"
 
 const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
 export type ConversationAgentID = (typeof CONVERSATION_AGENT_IDS)[number]
@@ -438,11 +440,12 @@ export namespace ConversationCapability {
   export async function settings(agentID: ConversationAgentID, inputConfig?: Config.Info): Promise<Settings> {
     return withSkillCatalogReferenceRead(async () => {
       const config = inputConfig ?? (await Config.get())
-      await assertConfig(config, () => SkillManager.installed())
+      const inventory = lazy(() => SkillManager.installed())
+      await assertConfig(config, inventory)
       const agent = await PrimaryAssistantRegistry.get(agentID, { config })
       const allowedToolIDs = AgentToolPool.visibleToolIDs(agent.tools)
-      const [installed, effectiveMcp] = await Promise.all([
-        SkillManager.installed(),
+      const [installed, effectiveMcp] = await joinAll([
+        inventory(),
         resolveEffectiveMcpServers({ config, agentID }),
       ])
       const effectiveSkills = resolveEffectiveSkills({
@@ -571,21 +574,10 @@ export namespace ConversationCapability {
 
   export async function update(agentID: ConversationAgentID, raw: z.input<typeof Update>) {
     const mutation = Update.parse(raw)
-    await Config.updateProjectPatchAtomic((currentProject) => {
+    const { effective } = await Config.updateProjectPatchAtomic((currentProject) => {
       const existingAgent = currentProject.primary_assistant_capabilities?.[agentID]
       if (mutation.kind === "policy") {
-        const existingDomain = existingAgent?.[mutation.domain]
-        const nextDomain: Record<string, unknown> = { policy: mutation.policy }
-        // Keep existing explicit lists untouched when toggling domain policy.
-        if (existingDomain?.enabled) nextDomain.enabled = existingDomain.enabled
-        if (existingDomain?.disabled) nextDomain.disabled = existingDomain.disabled
-        return {
-          primary_assistant_capabilities: {
-            [agentID]: {
-              [mutation.domain]: nextDomain,
-            },
-          },
-        }
+        return { primary_assistant_capabilities: { [agentID]: { [mutation.domain]: { policy: mutation.policy } } } }
       }
       const targetDomain = mutation.kind === "skill" ? "skills" : "mcp_servers"
       const otherDomain = mutation.kind === "skill" ? "mcp_servers" : "skills"
@@ -605,6 +597,6 @@ export namespace ConversationCapability {
         },
       }
     })
-    return settings(agentID)
+    return settings(agentID, effective)
   }
 }
