@@ -310,6 +310,7 @@ async function deliverConversation(
       author: "goal-controller",
       agent: user?.agent ?? (owner.kind === "mission" ? "mission" : "chat"),
       model: user?.model,
+      variant: user?.variant,
       signal,
       prompt: goalPrompt(goal, request),
       reason: { source: "continuous_goal", goalID: goal.id, revision: request.revision, requestID: request.id },

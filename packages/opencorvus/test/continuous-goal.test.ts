@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { randomUUID } from "node:crypto"
 import { Instance } from "@/project/instance"
+import { Config } from "@/config/config"
 import { Session } from "@/session"
 import { operatorInputStop } from "@/session/completed-reply"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -10,7 +11,7 @@ import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionWake } from "@/session/wake"
-import { configurePermissionProject, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
+import { configurePermissionProject, controlledProviderDefinition, startControlledStreamingProvider } from "./fixture/controlled-streaming-provider"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database, eq } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
@@ -259,6 +260,59 @@ describe("durable continuous goal contracts", () => {
       },
     })
   })
+
+  test.each(["chat", "mission"] as const)("%s goal carries the selected reasoning effort into the next streamed turn", async kind => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "goal-variant", modelID: "session-prompt-owner-model" }
+    const provider = startControlledStreamingProvider({ autoRelease: true })
+    const variant = kind === "chat" ? "review" : "brief"
+    const effort = kind === "chat" ? "high" : "low"
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      const sessionID = await Instance.provide({ directory, fn: async () => {
+        const config = controlledProviderDefinition(model.modelID, provider.apiURL)
+        Object.assign(config.models![model.modelID]!, {
+          reasoning: true, variants: { review: { reasoningEffort: "high" }, brief: { reasoningEffort: "low" } },
+        })
+        await Config.updateProjectPatch({ provider: { [model.providerID]: config } })
+        const session = kind === "mission" ? (await missionOwner()).session : await Session.create({ kind: "assistant", title: "Review" })
+        await SessionHarnessDriver.open(session.id).submit({
+          type: "user_turn", text: "Review the changes.", agent: kind, model, variant, wait: true,
+        })
+        await SessionPromptState.release(session.id, directory)
+        return session.id
+      } })
+      await Instance.disposeAll()
+      Database.close()
+      await Instance.provide({ directory, fn: async () => {
+        const owner = resolveGoalOwner({ kind, id: sessionID })
+        createContinuousGoal(owner, {
+          requestID: "review", objective: "Finish the review.", turnBudget: 1,
+        }, "user")
+        try {
+          expect(await reconcileContinuousGoal(owner)).toBe("accepted")
+          const state = readGoalExecutionState(owner)!
+          const { messageID } = goalContinuationIdentity(state.previous!)
+          const reply = await SessionPrompt.loop({ sessionID, reply_to_message_id: messageID })
+          expect(reply.info).toMatchObject({ parentID: messageID, finish: "stop" })
+          expect(state.goal).toMatchObject({ status: "budget_limited", turnsAccepted: 1 })
+          const history = await Session.messages({ sessionID })
+          expect({
+            selection: history.map(({ info }) => [info.role, info.variant]),
+            requests: provider.promptRequests().map(({ body }) => (body as { reasoning_effort?: string }).reasoning_effort),
+          }).toEqual({
+            selection: [["user", variant], ["assistant", variant], ["user", variant], ["assistant", variant]],
+            requests: [effort, effort],
+          })
+        } finally {
+          await SessionPromptState.release(sessionID, directory)
+        }
+      } })
+    } finally {
+      await provider.server.stop(true)
+    }
+  }, 120_000)
 
   test("resuming an operator-stopped goal starts a fresh budgeted turn after reopening", async () => {
     await using project = await memoryProject()
