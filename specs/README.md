@@ -4,6 +4,8 @@
 
 - [OpenCorvus 0.2.1beta 发布](records/2026-12/2026-12-16-release-0.2.1beta.md)
 
+- [超长程（>24 小时）原创游戏开发双臂对照实证研究：`Mission + Continuous Goal` vs `Chat + Continuous Goal`（`openai/gpt-6.3-astra`）](records/2026-12/2026-12-16-ultra-long-horizon-24h-game-ab-study.md)
+
 - [HUD 上下文组成（Context Composition）诊断组件与全链路精确归因方案](records/2026-12/2026-12-16-hud-context-composition.md)
 
 - [第二轮核心新特性与 Web UI 深度压测除错及 `meridian-quant` 全链路续跑方案](records/2026-12/2026-12-16-round2-feature-ui-stress-and-meridian-redo.md)

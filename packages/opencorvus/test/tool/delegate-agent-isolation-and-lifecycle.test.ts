@@ -1883,4 +1883,105 @@ describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel
       await stream.close()
     }
   }, 240_000)
+
+  test("live parent turn calling delegate_agent(fork_context=true) forks before its own in-flight assistant step with clean completed child turns", async () => {
+    await using project = await memoryDirectory()
+    const secretFile = path.join(project.path, "spec-fact.txt")
+    await writeFile(secretFile, "SPECTRUM_FACT_7419\n")
+
+    const stream = startControlledStreamingServer((body) => {
+      const serialized = JSON.stringify(body)
+      const isChild = serialized.includes("session-local child of the")
+      if (isChild) {
+        const inheritedFact = serialized.includes("SPECTRUM_FACT_7419") ? "INHERITED_OK" : "MISSING_FACT"
+        return { text: `Child verified ${inheritedFact}` }
+      }
+      if (!serialized.includes("SPECTRUM_FACT_7419")) {
+        return {
+          toolCalls: [
+            {
+              id: "call_parent_read_1",
+              name: "read",
+              args: { filePath: secretFile },
+            },
+          ],
+        }
+      }
+      if (!serialized.includes("Child verified INHERITED_OK")) {
+        return {
+          toolCalls: [
+            {
+              id: "call_parent_fork_2",
+              name: "delegate_agent",
+              args: {
+                action: "spawn",
+                fork_context: true,
+                read_only: true,
+                instruction: "Confirm the inherited spectrum fact from parent history.",
+              },
+            },
+          ],
+        }
+      }
+      return { text: "Parent done after clean fork." }
+    })
+
+    try {
+      await writeProviderConfig(project.path, await stream.listen())
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const parent = await Session.create({
+            kind: "assistant",
+            title: "Live fork parent",
+            permission: [{ permission: "*", pattern: "*", action: "allow" }],
+          })
+          const finalReply = await SessionPrompt.prompt({
+            sessionID: parent.id,
+            agent: "coding",
+            author: "user",
+            model: { providerID: "local-p1", modelID: "coder" },
+            parts: [{ type: "text", text: "Read spec-fact.txt then delegate a forked verifier." }],
+          })
+          expect(SubagentRuntime.extractTextHandoff(finalReply)).toBe("Parent done after clean fork.")
+
+          const runs = SubagentRuntime.listManagedRuns(parent.id)
+          expect(runs).toHaveLength(1)
+          const childID = runs[0]!.sessionID
+          expect(runs[0]).toMatchObject({
+            sessionID: childID,
+            status: "completed",
+            forked: true,
+            handoff: "Child verified INHERITED_OK",
+          })
+
+          const parentMsgs = await Session.messages({ sessionID: parent.id })
+          const delegatingParentAssistant = parentMsgs.find((m) =>
+            m.parts.some((p) => p.type === "tool" && p.tool === "delegate_agent"),
+          )!
+          expect(delegatingParentAssistant.info.role).toBe("assistant")
+
+          const childMsgs = await Session.messages({ sessionID: childID })
+          const childAssistants = childMsgs.filter((m) => m.info.role === "assistant")
+          expect(childAssistants.map((m) => ({ finish: m.info.finish, error: m.info.error }))).toEqual([
+            { finish: "tool-calls", error: undefined },
+            { finish: "stop", error: undefined },
+          ])
+
+          const forkEvents = SessionEventLog.list(childID, { kind: "session_control" }).filter(
+            (ev) => ev.payload.control_kind === "session_forked",
+          )
+          expect(forkEvents).toHaveLength(1)
+          expect(forkEvents[0]!.payload).toMatchObject({
+            purpose: "subagent",
+            source_session_id: parent.id,
+            boundary_mode: "before_message",
+            fork_point_message_id: delegatingParentAssistant.info.id,
+          })
+        },
+      })
+    } finally {
+      await stream.close()
+    }
+  }, 90_000)
 })

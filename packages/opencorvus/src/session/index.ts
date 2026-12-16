@@ -632,6 +632,23 @@ export namespace Session {
         msgs = msgs.slice(0, cutoff)
         boundaryMode = "before_message"
         forkPointMessageID = input.messageID
+      } else if (subagent && input.settledOnly !== true) {
+        // When `delegate_agent(fork_context: true)` or `SubagentRuntime.fork`
+        // executes inside an active parent turn, the parent's current assistant
+        // step (`time.completed === undefined`) is still in flight in the parent
+        // loop. Exclude that incomplete assistant frontier so the child inherits
+        // every completed parent tool step cleanly without triggering a spurious
+        // `ProcessExecutionInterruptedError` on its own first turn.
+        const incompleteIndex = msgs.findIndex(
+          (msg) =>
+            msg.info.role === "assistant" &&
+            (msg.info.finish === "unknown" || msg.info.time.completed === undefined),
+        )
+        if (incompleteIndex >= 0) {
+          forkPointMessageID = msgs[incompleteIndex]!.info.id
+          msgs = msgs.slice(0, incompleteIndex)
+          boundaryMode = "before_message"
+        }
       }
 
       let createdWorktree: { name: string; branch: string; directory: string } | undefined

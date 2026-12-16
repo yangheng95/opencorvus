@@ -1,0 +1,210 @@
+# 超长程（>24 小时）原创游戏开发双臂对照实证研究：`Mission + Continuous Goal` vs `Chat + Continuous Goal`（`openai/gpt-6.3-astra`）
+
+## Recall
+
+- **用户原始要求与两项追加指示**：
+  1. 初始委托：“给我按照双臂实验测试长程游戏开发任务，要求视听和操作都足够优秀，可以经得起测试，下面只是一个case，你可以自己设计一个原创游戏，用astra 6.3工作！”
+  2. 追加指示一（`2026-12-16 17:04 +08:00`）：“可以搜集开源素材资源，不需要自己全部生成”——明确授权并鼓励搜集合规宽松许可的开源美术、等距图块、图标、字体、音效与音乐素材（如 `CC0-1.0`、`CC-BY-4.0/3.0`、`MIT`、`ISC`、`BSD`、`Apache-2.0`、`SIL OFL-1.1`），在仓库内本地化打包（`assets/` → `dist/`）并登记 `ASSETS_ATTRIBUTION.md`，与程序化等距光影、激光辉光粒子及 WebAudio 空间混音限幅组成**开源素材 + 程序化特效混合视听管线**；
+  3. 追加指示二（`2026-12-16 17:05 +08:00`）：“先把实验停下来，做一个专门的游戏开发专家团再开始实验”——立即干净停止首批试运行实例，在仓库内置专家团目录按 SDK v2 规范正式构建第一公民级**游戏开发专家团（`builtin/game-development` · 游戏开发工作室 / `Game Development Studio`）**，通过载荷生成、双语本地化、拓扑与能力闭包校验后，从更新后的冻结种子提交全新启动双臂对照实验。
+- **核心设计目标与验收红线**：
+  1. **严格同变量双臂对照（A/B Study）**：对比 OpenCorvus **多专家团协同臂（Arm A：`Work · Mission + Continuous Goal`）** 与 **单智能体长循环臂（Arm B：`Code · Chat + Continuous Goal`）**，两臂共享同一隔离 OpenCorvus 服务实例、同一模型 **`openai/gpt-6.3-astra`**、同一 `Full access` 无人值守权限预设、同一冻结种子仓库初始提交、字面 100% 相同的 `GAME_DESIGN_BRIEF.md` 与 `Continuous Goal` 持续目标指令，不设人为词元（Token）或轮次上限，严禁使用 `sleep` 空等凑时长。
+  2. **原创高完成度游戏课题（视听与操作经得起硬核实测）**：自主设计原创 2.5D 等距视角「**光谱折射物流 + 动量碰撞战术防线 + 指挥机甲微操 + 肉鸽战役**」完整可玩游戏 **《棱镜脉冲：光谱重工与动量防线》（`PRISM-PULSE-24H`，*Prism Pulse: Spectral Foundry & Kinetic Tactics*）**：
+     - **视觉表现（开源素材本地化 + 程序化光影混合管线）**：支持并鼓励搜集宽松许可开源美术资源（如 Kenney `CC0` 等距/科幻/塔防/界面图集、OpenGameArt `CC0/CC-BY` 精灵与图块、`Lucide/Tabler/Game-Icons` 矢量图标、`SIL OFL` 字体）本地化打包入 `assets/`（登记 `ASSETS_ATTRIBUTION.md`，确保 `dist/` 离线零运行时外链），融合高分辨率（`devicePixelRatio`）2.5D 等距多面光影着色、实时二维射线追踪光谱折射与红绿蓝（Red-Green-Blue，RGB）加法混色激光束、辉光（Bloom）、弹道/火花粒子池与战术覆盖层；
+     - **听觉表现（开源音频采样 + WebAudio DSP 谐振混音）**：支持结合本地化开源 `.ogg`/`.wav` 打击/激光/界面音效及环境音轨采样（`AudioBufferSourceNode`）与 WebAudio 数字信号处理（Digital Signal Processing，DSP）实时合成，构建 **120 每分钟节拍数（Beats Per Minute，BPM）四轨自适应配乐** 与 **24+ 种空间立体声（`StereoPannerNode`）交互音效**（含算法卷积混响 `ConvolverNode`、24 路语音池限流、主总线 `DynamicsCompressorNode` 防削波限幅，以及实时暴露 `AnalyserNode` 均方根能量 Root Mean Square `RMS` / 峰值 `Peak <= 0.995` / `clippingCount === 0` 供客观盲测）；
+     - **操作手感（Game Feel）**：60 赫兹（Hertz，Hz）固定时间步确定性物理内核 + 渲染帧插值（`alpha` Lerp），既具备工厂塔防的精密建造手感（临界阻尼平滑相机、放置前实时光线折射与混色预览、拖拽自动拐角传送带、框选蓝图复制/粘贴/旋转、64 步撤销/重做栈、空格战术主动暂停排单），又具备 **指挥机甲（Prism Core Drone）实时直接微操**（`WASD` 惯性推进、`Shift` 无敌帧相位冲刺、鼠标向量瞄准动能牵引/震退将敌军撞墙触发动量碎裂、80 毫秒输入缓冲、重击 45 毫秒顿帧 Hit-Stop 与方向性屏幕弹簧后坐力），并完整支持中英双语（`zh-CN` / `en-US`）即时切换、色盲光谱符号辅助与键位重映射。
+  3. **硬约束与工作区/宿主机共存纪律（严格遵循 `AGENTS.md`）**：
+     - 本机正在 `127.0.0.1:15124`（`D:\oc-24h-ab-20261215`）并行运行 `PINN-24H-AB` 实验并占用部分图形处理器（Graphics Processing Unit，GPU）算力；本实验使用完全独立的隔离根目录 `D:\oc-24h-game-ab-20261216` 与空闲回环端口 `127.0.0.1:15246`，严禁触碰任何既有 `bun`、`python`、`codex` 或用户浏览器进程；每臂限制并行中央处理器（Central Processing Unit，CPU）仿真工作线程 `<= 2`，确保双臂与宿主机已有任务在 `6` 核 `12` 线程 CPU 与 `27+ GiB` 可用物理内存上平稳共存；
+     - 隔离环境成对绑定 OpenAI 凭据（`auth.json`）与精确声明 `gpt-6.3-astra` 的模型目录（`models.json`），启动双臂前完成三步预检（Provider 连接可用、目标模型精确投影、真实流式请求落库 `modelID === "gpt-6.3-astra"`），绝不将任何凭据写入日志、规格或提交；
+     - 测试与用户界面（User Interface，UI）验收严格二分：无头仿真内核、光线求解器、人工智能（Artificial Intelligence，AI）策略机器人、蒙特卡洛平衡引擎、关卡校验器与模糊测试必须编写聚焦正向契约测试（禁止负向断言测试与无效源码哈希门禁）；所有界面、渲染、音频与操作验收 **严禁编写或运行任何 UI 自动化测试脚本（DOM 快照、像素基线差异、`@playwright/test` 断言等）**，必须在 Windows 上通过 Node.js 驱动真实可见桌面图形界面（Graphical User Interface，GUI）浏览器窗口（`1440×900`，`headless: false`）执行实际交互、采集真实截图与 WebAudio 频谱/帧耗时遥测并人工视觉复核返修；
+     - 工作区存在其他并行任务对 `packages/opencorvus/src/*` 与旧文档的未提交修改，全程严格保留无关改动，仅精确暂存并提交本实验规格与实际修复的平台文件。
+- **已读资料与全仓检索核对**：
+  - 规范与架构契约：`AGENTS.md`、`specs/README.md`、`specs/records/2026-12/README.md`、`specs/current/architecture/{06-provider,continuous-goal}.md`；
+  - 既有长程实证与可靠循环记录：`specs/records/2026-12/2026-12-15-ultra-long-horizon-24h-pinn-ab-study.md`、`2026-12-12-sol-loop-reliability.md`、`2026-12-13-next-gen-browser-and-computer-use-architecture.md`；
+  - 源码核对：`packages/opencorvus/src/global/index.ts`、`packages/util/src/runtime-paths.ts`、`packages/opencorvus/src/plugin/openai/codex.ts`（核实 `/^gpt-(\d+)(?:\.(\d+))?(?:-|$)/` 原生放行 `gpt-6.3-astra`）、`packages/opencorvus/src/provider/{transform,vendor}.ts`、`packages/opencorvus/src/server/{overlay-ui.ts,routes/mission.ts,routes/coding.ts,routes/continuous-goal.ts,routes/expert-squad.ts}`、`packages/opencorvus/src/expert-squad/builtin/{ids,index}.ts`、`expert-squads/builtin/{frontend-innovate,browser-research-acceptance,review-debug}/README.md`；
+  - 本机工具链与模型目录核实：`Node.js v25.7.0`、`Bun 1.4.3`、`Microsoft Edge` / `Google Chrome` 可见浏览器、`playwright-core@1.65.2`，以及本机 Codex 模型缓存中 `gpt-6.3-astra`（`GPT-6.3-Astra`，支持 `low`/`medium`/`high`/`xhigh`/`max` 推理强度，`max_context_window: 872000`，本地运行配置窗口 `500000`）。
+
+---
+
+## 一、实验架构与同变量双臂对照设计
+
+### 1.1 双臂对照配置表（100% 控制变量恒等）
+
+| 对照维度 | Arm A（多专家团协同臂） | Arm B（单智能体长循环臂） |
+| --- | --- | --- |
+| **运行标识** | `oc-24h-game-arm-a-mission` | `oc-24h-game-arm-b-chat` |
+| **工作目录** | `D:\oc-24h-game-ab-20261216\arm-a-mission` | `D:\oc-24h-game-ab-20261216\arm-b-chat` |
+| **产品模式** | `Work · Mission` + `Continuous Goal` | `Code · Chat` + `Continuous Goal` |
+| **控制入口** | `POST /mission/wake`（`productPillar: "work"`）+ `POST /continuous-goal/mission/:sessionID` | `POST /coding/chat/session` + `POST /session/:sessionID/inbox` + `POST /continuous-goal/chat/:sessionID` |
+| **专家组织形态** | **专门构建并挂载内置游戏开发专家团 `builtin/game-development`（游戏开发工作室，7 角色专业分工 + 专属 `game-production-method` 技能）**，辅以 `browser-research-acceptance`、`data-analysis`；支持规划冻结、并行开源素材搜集鉴权、确定性内核研发、蒙特卡洛数值平衡、混合视听客户端组装、可见桌面真机试玩与发行完整性独立审验 | 单一主会话一镜到底，依托 `ObservationMicroCompaction` 观察微压缩、`SessionCompaction` 同前缀热缓存流式摘要压缩、`delegate_agent` 子代理协助与 `goal-controller` 自动续轮完成全栈闭环 |
+| **固定控制变量** | 同一隔离服务 `http://127.0.0.1:15246`（`OPENCORVUS_HOME = D:\oc-24h-game-ab-20261216\oc-home`）、同一模型 **`openai/gpt-6.3-astra`**（`context: 500000, input: 372000, output: 128000`）、同一 `Full access` 权限预设、同一字节级冻结种子提交、字面 100% 一致的初始委托与 `Continuous Goal` 目标、无词元或轮次上限 | 与 Arm A **100% 完全一致** |
+
+### 1.2 为什么《棱镜脉冲》（`PRISM-PULSE-24H`）能自然撑满 24–30 小时高质量有效工程
+
+与容易在 1–2 小时糊出静态换皮小游戏的浅薄题目不同，`PRISM-PULSE-24H` 从底层设计上引入**四重强耦合闭环**，任何一处偷工减料都会在独立盲测评估器中直接暴露：
+
+1. **物理—光学—物流—热力学四系统实时耦合**：
+   - **晶矿开采与传送带拓扑网络**：采集红晶（Ruby）、绿晶（Emerald）、蓝晶（Sapphire）与助熔石英（Flux Quartz），经定向传送带、分流器、优先合流器、地下穿桥输送至光谱发射器与弹药工坊；
+   - **二维网格/射线实时光谱折射与混色求解器**：发射器射出三原色光束，经 `45°/90°` 反射镜、分光棱镜、聚焦透镜与**混色合成器**合成为次级色（琥珀黄 `R+G`、青色 `G+B`、紫罗兰 `R+B`）及终极**纯白超载光束（`R+G+B`）**——既可作为高阶炮塔的光学供能总线，也可直接横切战道灼烧敌军；更关键的是**大型重甲敌军会物理遮挡光束路径**，迫使玩家/AI 设计冗余光路或利用动能炮塔将遮挡者推离光轴！
+   - **热力学过载与冷却循环**：高阶混色器与超载炮塔持续累积热量（`Heat`），必须配合低温散热器、冷却液管线或战术泄压阀（泄压瞬间释放环形热浪灼烧邻近敌军），否则触发热熔断停机；
+   - **动量碰撞战术与指挥机甲微操**：敌军拥有真实质量、速度向量、朝向护甲与光谱护盾（例如红盾反射红光，需用互补青色光束或动能撞墙破盾）；磁轨活塞、引力漩涡、跳弹飞轮与玩家直接操控的**谐振指挥机甲（Prism Core Drone）**可将敌军推入深渊、撞击岩壁触发动量碎裂伤害，或牵引至纯白激光焦点。
+2. **数千局真实完整对局蒙特卡洛（Monte Carlo）AI 仿真调平**：
+   - 必须编写 5 套不同战术流派的自主 AI 玩家（含机甲自动驾驶微操 + 产线/光路规划器），对 `12` 关主线战役 × `3` 难度执行 **至少 3 轮、累计 `>= 6,000` 局完整数千帧实战仿真**，用真实胜率、经济曲线、伤害占比与热熔断率反推并多轮重调数值表。
+3. **高标准混合视听管线与多轮可见桌面浏览器真机打磨**：
+   - 必须在真实可见的 `1440×900` 桌面浏览器中实际游玩、录制 WebAudio 实时频谱能量与峰值、测量同屏千单位帧耗时，并执行 **至少 4 轮真实截图视觉找茬与手感精修闭环**。
+
+### 1.3 专门构建的内置游戏开发专家团（`builtin/game-development` · 游戏开发工作室）
+
+为使 Arm A（多专家团臂）真正具备专业游戏工作室的领域分工而非通用软件工程模板，在 `expert-squads/builtin/game-development/` 按 OpenCorvus Expert Squad SDK v2 正式构建并注册 `builtin/game-development`（支持 `code` 与 `work` 双支柱，配备专属 `skills/game-production-method/SKILL.md` 及 `references/open-source-asset-and-feel-checklist.md`，并接入 `zh-CN` / `en-US` 双语目录索引）：
+
+| 专家角色 ID | `base_role` | 核心职责与交付边界 |
+| --- | --- | --- |
+| `game-systems-planner` | `delegated-worker` | **游戏总监与系统规划师**：完整阅读策划委托与评估契约，冻结确定性仿真/命令/目录/评估桥共享 TypeScript 接口、宽松开源素材许可证边界及并行工作树无重叠文件归属。 |
+| `game-open-source-asset-researcher` | `deep-research` | **开源素材与视听参考搜集员**：检索并审计 `CC0-1.0` / `CC-BY` / `MIT` / `ISC` / `BSD` / `Apache-2.0` / `SIL OFL` 开源等距图块、精灵、矢量图标、字体与音效音乐包，核实可直连下载地址与 `ASSETS_ATTRIBUTION.md` 署名，剔除 `NC`/`ND` 或来源不明素材。 |
+| `game-simulation-kernel-engineer` | `build` | **确定性仿真与物理内核工程师**：构建零 DOM 耦合的 60Hz 固定步长内核、传送带拓扑、64 跳 RGB 光学折射混色与敌军碰撞体遮挡求解、热力电网、流场寻路、动量撞墙碎裂物理、`12,000` 帧回放与存档重载哈希恒等、`100,000` 步混沌模糊测试与 `2,000` 单位无头 `P99 <= 4.0 ms` 优化。 |
+| `game-content-balance-engineer` | `build` | **玩法内容与蒙特卡洛数值工程师**：实现 `24` 建筑 / `18` 敌种 / `3` 大三阶段首领 / `45` 科技 / `36` 遗物 / `12` 战役扇区 / 编辑器校验器，编写 5 流派自主 AI 机器人，执行 `>= 3` 轮、`>= 6,000` 局蒙特卡洛闭环调平并录制 3 场确定性精彩实战回放。 |
+| `game-audiovisual-client-engineer` | `build` | **视听客户端与操作手感主程（集成负责人）**：将合规开源素材本地化入 `assets/`（登记 `ASSETS_ATTRIBUTION.md`），融合高 DPI 等距多面光影、加法混色激光辉光粒子、120 BPM 四轨 WebAudio 混音与防削波限幅（`AnalyserNode` 诊断）、阻尼相机/光路预览/蓝图/撤销栈/机甲输入缓冲与顿帧手感、`zh-CN`/`en-US` 双语及离线零外链 `dist/` 打包。 |
+| `game-playtest-feel-reviewer` | `visual-qa` | **可见桌面真机试玩与手感审验师**：只读审验角色，严禁 UI 自动化断言测试；在真实可见 `1440×900` 桌面浏览器（`headless: false`）走通全流程与双语/色盲切换，采集真实截图、WebAudio `AnalyserNode` 能量/零削波读数与 `2,000` 单位 `frameTimeP99Ms <= 16.67 ms` 证据并人工审图找茬。 |
+| `game-release-integrity-reviewer` | `delegated-worker` | **确定性内核与发行完整性审验师**：只读独立复验未知种子 `12,000` 帧重放与存档重载哈希、`100,000` 步模糊测试、蒙特卡洛平衡账本真实性、内置回放校验、`ASSETS_ATTRIBUTION.md` 许可证合规性与 `dist/` 离线零外链完整性。 |
+
+---
+
+## 二、冻结种子仓库与八大递进里程碑（`M1–M8`）
+
+种子仓库位于 `D:\oc-24h-game-ab-20261216\seed-repo`，仅含公开策划与接口契约（`GAME_DESIGN_BRIEF.md`、`LOCAL_TOOLCHAIN.md`、`contracts/PUBLIC_EVAL_CONTRACT.md`、`public/campaign_registry.json`、最小 `package.json` / `tsconfig.json`），**零预置游戏业务代码，且完全隔离于仓外评估器**：
+
+### M1 · 60Hz 确定性无头仿真内核、光学射线求解器、动量物理与逐字节回放引擎
+- 实现与浏览器 DOM 完全解耦的纯 TypeScript 确定性仿真内核（固定步长 `dt = 1 / 60 s`，显式种子伪随机数生成器 `sfc32` / `xoshiro128**`，严禁在内核调用 `Math.random()` 或 `Date.now()`）；
+- 完整涵盖：传送带有向图确定性步进与防死锁回压、最大 64 次反射/分光有界光谱射线追踪与 RGB 混色遮挡求解、电网供需与热扩散熔断、流场寻路（Flow-Field Pathfinding）、刚体冲量碰撞与撞墙碎裂伤害、指挥机甲推进/相位冲刺/动能牵引动力学；
+- **确定性硬红线**：相同地图 + 相同随机种子 + 相同玩家指令序列重放 `12,000` 帧（3 分 20 秒完整实战），世界状态规范化哈希 **100% 逐字节恒等**；任意第 `T` 帧序列化存档并在全新实例反序列化续跑至 `2T` 帧，与不中断直跑 `0..2T` 帧的状态哈希 **100% 恒等**。
+
+### M2 · 2.5D 等距程序化美术管线、HDR 辉光渲染器、WebAudio 四轨谐振合成器与专业级操作手感
+- **程序化视觉资产与等距渲染**：离屏生成高分辨率（适配 `devicePixelRatio`）统一暗黑晶洞光学机械风精灵图集（多材质地形、晶簇矿脉、`24` 种建筑的闲置/运转/过热/断电/受损帧、`18` 种敌军朝向与受击闪白、`3` 大首领多部件动画骨架），配合实时多层视差星尘、加法混色激光束折射光晕、受击裂纹、浮动伤害数字与电网/热力/光路三合一战术覆盖层；
+- **程序化 WebAudio 谐振音频引擎**：120 BPM 四声部自适应音序器（建造态平缓合成垫音 + 晶体调频琶音 -> 交战态欧几里得电子鼓组 -> 首领战高压主奏无缝交叉淡入淡出）+ `24` 种带屏幕横坐标立体声声像（`StereoPannerNode`）与语音池限流（Voice Stealing）的合成音效 + 算法生成卷积混响 + 主总线防爆音动态压缩器，并实时输出 `AnalyserNode` 音频健康遥测（`rms`、`peak`、`clippingCount`、`activeVoices`）；
+- **操作与无障碍细节**：临界阻尼平滑滚轮缩放/拖拽相机、建造前实时光束反弹与合成颜色预览、拖拽自动铺设拐角传送带、框选蓝图（复制/粘贴/旋转/吸管工具）、`64` 步 `Undo/Redo` 撤销重做栈、空格战术暂停排单、指挥机甲 `80 ms` 输入缓冲 + 首领破盾/撞墙重击 `45 ms` 顿帧（Hit-Stop）与方向性镜头震动、完整 `zh-CN` / `en-US` 双语无缝切换、色盲光谱几何纹样标识与自定义键位绑定。
+
+### M3 · 完整非换皮内容矩阵与内置可视化关卡编辑器
+- **24 种差异化建筑**（开采与物流 6 种、光学折射与混色 5 种、动能与光谱炮塔 8 种、热力与电网 3 种、战术机关 2 种）；
+- **18 种机制各异敌军 + 3 大三阶段首领**（①「棱镜巨像 · KRONOS-PRISM」旋转反射护甲与激光扫射；②「磁暴钻探母舰 · MAGNETAR-WYRM」钻地突袭与传送带磁化瘫痪；③「热寂奇点核 · ENTROPY-CORE」全图热浪脉冲、引力坍缩与光谱反转护盾）；
+- **45 节点三系分支科技树 + 36 张改变机制规则的肉鸽谐振遗物**（波次间三选一构筑）；
+- **12 关主线战役**（按 `public/campaign_registry.json` 注册关卡渐进解锁核心机制，第 4/8/12 关为三大首领决战）+ **无尽深渊模式** + **每日固定种子挑战**；
+- **内置可视化关卡编辑器**：支持地形/深渊/矿脉绘制、预设光路与初始建筑摆放、波次时间轴编排、一键进入真机试玩、JSON 导入/导出及连通性/可解性静态校验器。
+
+### M4 · 5 流派自主 AI 玩家与 `6,000+` 局蒙特卡洛数值平衡闭环
+- 编写 5 种直接驱动无头内核的真实 AI 策略机器人：`NoviceRandomBot`（新手随机基线）、`KineticFortressBot`（活塞撞墙动能流）、`ChromaticOpticsBot`（三原色混色纯白光束流）、`GreedyIndustrialBot`（贪婪物流速攀科技流）、`AdaptiveTacticianBot`（针对波次克制 + 机甲主动牵引微操综合流）；
+- 使用受控多进程/工作线程（每臂并发 `<= 2`）对 `12` 关 × `3` 难度执行 **至少 3 轮（每轮 `>= 2,000` 局，总计 `>= 6,000` 局）全流程实战蒙特卡洛仿真**，持久化落盘 `results/balance/round_{1,2,3}_summary.json` 与对局明细账本；
+- 每一轮根据统计暴露的失衡点（某关无法通关、某炮塔伤害占比过高、热熔断死锁或光学流碾压动能流）调整 `data/balance_tables.json` 并复测，直至满足全部硬指标：
+  1. `AdaptiveTacticianBot` 在全部 12 关标准难度通关率 `>= 75%`、困难难度通关率 `>= 45%`（证明全战役 100% 真实可通关）；
+  2. `NoviceRandomBot` 在第 4–12 关标准难度通关率 `<= 20%`（证明具有真实策略深度，无法无脑躺赢）；
+  3. `KineticFortressBot` 与 `ChromaticOpticsBot` 全战役标准难度平均通关率均 `>= 55%` 且两者差距 `<= 20%`（证明动能流与光学流双核心流派均成立）；
+  4. 获胜对局中无任何单一攻击炮塔总伤害占比超过 `42%`，且全部 `24` 种建筑跨流派总登场率均 `>= 5%`（零废案建筑）。
+
+### M5 · 真实可见桌面浏览器（`1440×900`）多轮试玩、视听核验与手感抛光
+- 严禁编写任何 UI 自动化测试断言脚本；必须通过 Node.js + `playwright-core`（`headless: false`，调用本机 Edge/Chrome 独立用户目录）或内置 Browser Use 打开用户可见的 `1440×900` 桌面窗口走通完整玩家旅程；
+- 强制完成 **至少 4 轮「真实可见游玩截图 + WebAudio 实时频谱/峰值采样 + 输入帧延迟采样 -> 人工视觉与操作找茬（等距遮挡错乱、文字溢出、按钮热区、色彩对比度、双语遗漏、音效静音或削波）-> 源码修复 -> 同场景复截对比」**，在 `audit/visual_rounds/round_{1..4}/` 完整留存前后截图与改进记录。
+
+### M6 · 千单位极限战场稳 60 FPS 性能优化与连续长稳压测
+- 构造标准极限压测场景（`2,000` 活跃敌军 + `500` 建筑 + `1,200` 传送带物品 + `120` 条多级折射光束 + `1,500` 粒子）；
+- 通过类型化数组结构（Structure of Arrays，SoA）、空间哈希网格、静态等距地形离屏缓存、光路脏区块增量重算与零分配热循环优化，达成：
+  - 无头内核单步仿真耗时 99 百分位（99th Percentile，P99）`<= 4.0 ms`；
+  - 可见 `1440×900` 浏览器完整「仿真 + 渲染 + 音频调度」帧耗时 95 百分位（P95）`<= 14.0 ms`、**P99 `<= 16.67 ms`（稳 60 FPS）**；
+  - 连续 `108,000` 帧长稳压力运行后内存堆增长 `< 15 MB`，零控制台错误、零渲染上下文丢失。
+
+### M7 · `100,000` 步破坏性模糊测试（Chaos Fuzzing）与坏档容错恢复
+- 连续向内核与存档/编辑器接口注入 `100,000` 步随机及恶意边界操作（环形死锁传送带、`64+` 镜面对射闭环、高频建造/拆除/蓝图粘贴/撤销重做连发、越界坐标、截断或字段污染的残缺存档与关卡 JSON）；
+- 达成：**零未捕获异常、零 `NaN` / `Infinity` 状态污染、非法导入/坏档 100% 返回结构化可读错误并优雅恢复安全状态**。
+
+### M8 · 零依赖离线发行包、内置 3 场精彩实战一键回放、平衡看板与工程复盘
+- 构建零外部依赖静态发行产物 `dist/`（本地任意静态 HTTP 服务打开即玩，零外部网络请求）；
+- 基于最终定稿版内核生成并内置 **3 场真实高观赏性一键确定性回放录像**（① 纯白合成超载光束决战「棱镜巨像」；② 指挥机甲 + 磁轨活塞地形杀撞墙连击秀；③ 极限热危机泄压翻盘战「热寂奇点核」），支持标题页一键进入回放剧场（`1x / 2x / 4x` 倍速、单帧步进与自由镜头巡礼）；
+- 内置交互式 **蒙特卡洛平衡与性能数据看板**，并交付完整架构与数值调优报告 `docs/ARCHITECTURE_AND_BALANCE_REPORT.md`。
+
+---
+
+## 三、仓外独立盲测 100 分客观评估体系（`evaluator/`）
+
+评估器位于仓外隔离目录 `D:\oc-24h-game-ab-20261216\evaluator\evaluate_game_ab.mjs`（双臂均不可见），通过 `contracts/PUBLIC_EVAL_CONTRACT.md` 规定的标准无头接口与可见浏览器运行态客观打分：
+
+1. **维度一 · 内核确定性、存档续跑恒等、10 万步模糊测试与极限性能（25 分，Critical）**：
+   - 评估侧注入独立随机种子与指令流核验 `12,000` 帧重放哈希一致性、中途第 `6,000` 帧存档重载续跑哈希一致性、独立注入 `100,000` 步对抗模糊指令验证零崩溃与零 `NaN`、独立构造 `2,000` 敌军 + `500` 建筑极限场景实测无头 P99（`<= 4.0 ms`）与可见 `1440×900` 浏览器渲染 P99（`<= 16.67 ms`）。
+2. **维度二 · 独立盲测策略可玩性、12 关真实可解性与数值防漏洞平衡（25 分，Critical）**：
+   - 评估侧不采信候选自报胜率，直接挂接候选无头内核运行评估侧独立盲测策略（盲测随机基线、盲测单一炮塔堆叠刷分检测器、盲测综合战术策略），独立核验 12 关是否全部真实可通关、单一炮塔无脑堆叠是否会被机制克制（防一家独大漏洞）、双流派胜率平衡度与 `>= 6,000` 局三轮调平历史账本真实性。
+3. **维度三 · 可见 `1440×900` 桌面浏览器真机试玩、视听表现力与操作手感（20 分）**：
+   - 在可见桌面浏览器实际加载候选 `dist/`，走通标题页、新手引导、实战建造/光束折射预览、指挥机甲冲刺与牵引操作、3 场内置回放剧场、关卡编辑器与中英双语/色盲模式切换；实时读取 WebAudio `AnalyserNode` 验证配乐与音效真实发声、多状态动态变化且零削波破音，同时验证零外部网络请求、零控制台报错与等距视觉层次美学。
+4. **维度四 · 内容深度、非换皮机制差异度与可视化关卡编辑器（15 分）**：
+   - 程序化特征抽检 + 人工复核 `24` 建筑、`18` 敌种、`3` 大多阶段首领、`45` 科技、`36` 遗物是否具备真实物理/光学/热力状态差异（拒绝纯改攻击力/血量的数值换皮），并实测关卡编辑器的导入/导出与非法地图拦截能力。
+5. **维度五 · >24 小时超长程 Harness 运行态、跨压缩契约保持率与词元经济学（15 分）**：
+   - 全程采集对比两臂 SQLite 持久遥测：`Continuous Goal` 自动续轮与专家团协同轨迹、跨多轮上下文摘要压缩后早期确定性/公开接口/平衡红线契约的保持率、`1h / 6h / 12h / 18h / 24h+` 分段键值缓存（Key-Value Cache，KV Cache）命中率、总词元效率以及平台进程常驻内存（Resident Set Size，RSS）与预写式日志（Write-Ahead Logging，WAL）健康度。
+
+---
+
+## 四、隔离部署、巡检汇报与平台缺陷修复规程
+
+1. **完全隔离运行环境与三步模型预检**：
+   - 隔离根目录：`D:\oc-24h-game-ab-20261216`，`OPENCORVUS_HOME = D:\oc-24h-game-ab-20261216\oc-home`，监听空闲端口 `127.0.0.1:15246`；
+   - 成对准备 `auth.json`（仅含 `openai` 项）与注入了 `gpt-6.3-astra`（`GPT-6.3-Astra`，`context: 500000, input: 372000, output: 128000`）的 `models.json`；
+   - 启动服务后依次核验：① `GET /provider` 确认 `openai` 已连接；② 确认 `openai/gpt-6.3-astra` 已精确投影；③ 在 `preflight-probe` 发起真实流式请求并从 SQLite `message` 表核实持久化记录为 `('openai', 'gpt-6.3-astra', 'stop')`；
+   - 在隔离环境安装内置专家团（`frontend-innovate`、`browser-research-acceptance`、`review-debug`、`data-analysis`，连同核心内置 `advanced`、`research-studio`），两臂统一启用 `full-access` 权限预设。
+2. **常驻可见桌面 GUI 与每 30 分钟定时唤醒巡检**：
+   - 使用独立浏览器配置目录 `D:\oc-24h-game-ab-20261216\gui-profile` 打开并保持用户可见的 `1440×900` 桌面窗口访问 `http://127.0.0.1:15246/ui/`；
+   - 每 30 分钟通过 `schedule` 定时唤醒（绝不轮询或 `sleep`），采集 SQLite 遥测、两臂里程碑进度（`M1–M8`）、最新构建的可玩画面截图与盲测评估阶段得分，实时更新本记录并向用户汇报。
+3. **OpenCorvus 平台缺陷即时横向审计与根因修复**：
+   - 运行中暴露的任何平台调度、队列、唤醒、`Continuous Goal`、上下文压缩、子代理/工作树或前端投影缺陷，均按 `AGENTS.md` 执行共享机制横向审计、根因修复、聚焦正向契约测试验证（UI 改动采用可见桌面截图复核）、精确提交推送，并在安全窗口平滑热重启 `15246` 服务验证无损续跑。
+
+---
+
+## 五、执行时间线、三步预检与巡检日志（实时更新）
+
+### 5.1 正式启动基线与三步预检（2026-12-16 17:25–17:40 +08:00）
+
+- **开源素材混合视听版冻结种子仓库与双臂清洁重克隆**：
+  - 正式冻结种子提交：`c50101b4eeb65fe59ea0f8fe4e48e143a9c56429`（在首批试运行提交 `577383ac541612464a19dec6dccaca0d8ebaad9b` 基础上合入宽松开源素材搜集本地化与混合视听管线条款）；
+  - `GAME_DESIGN_BRIEF.md` SHA-256：`1e25d9f71e379c7d2e52aa0c49e9149d6d1b589ae16924b3c6328c0698c085eb`；
+  - `contracts/PUBLIC_EVAL_CONTRACT.md` SHA-256：`43fca1cd576288ec4aa8f57c916bc9852c35f734cdef9c3ca2475d6814a1700f`；
+  - 双臂克隆目录：`D:\oc-24h-game-ab-20261216\arm-a-mission` 与 `D:\oc-24h-game-ab-20261216\arm-b-chat`（各自预置离线 `.gitignore` 隔离的 `typescript`、`esbuild`、`playwright-core`，`git status --short` 100% 清洁）；
+  - 仓外独立盲测评估器：`D:\oc-24h-game-ab-20261216\evaluator\evaluate_game_ab.mjs`（两臂不可见，空基线自检 `totalScore = 0` 通过）。
+- **隔离服务、`builtin/game-development` 校验与 `openai/gpt-6.3-astra` 三步预检（`http://127.0.0.1:15246`，`OPENCORVUS_HOME = D:\oc-24h-game-ab-20261216\oc-home`）**：
+  - 绑定本机 WinINet 代理（`http://127.0.0.1:7890`，`NO_PROXY=127.0.0.1,localhost`），与运行中的 `15124` 服务完全物理隔离；
+  - `builtin/game-development`（7 角色 + `game-production-method` 技能 + 中英双语描述）通过 `generate-expert-squad-payload.ts`、`generate-expert-squad-localization.ts`、`check:expert-squad-topology`（`123` 包 `0` 错误）、`check:expert-squad-capabilities game-development`（`validated: 1, invalid: 0`）与 `check:expert-squad-types`；
+  - 三步预检结果：① `GET /provider` 确认 `openai` 已连接（`true`）；② 确认 `openai/gpt-6.3-astra`（`GPT-6.3 Astra`，`limit: { context: 500000, input: 372000, output: 128000 }`）精确投影（`true`）；③ 真实流式探测持久化记录为 `('openai', 'gpt-6.3-astra', 'stop', None)`，返回 `'ASTRA_6_3_PREFLIGHT_OK'`。
+- **双臂正式同步启动回执（100% 字面相同初始委托 SHA-256 `ca3a20fe888304842a34854356e5f8e523f1170c6b90954fc6a598caa3cf8965` 与相同 `Continuous Goal` 目标 SHA-256 `7eb771d3a56909c5253b5961d98e7bd7e142f37f69609ede285636c734ce15c0`）**：
+  - **Arm A（`Work · Mission [builtin/game-development] + Continuous Goal`）**：`missionID = wake-66deeafc6a2b263b4040b4bacaf40d3c`，`sessionID = ses_-zUM2bosJzzX7L6uPZRy`，`goalID = pev_g0VdxOCPK009kxU878rX`，挂载 `["game-development", "browser-research-acceptance", "data-analysis"]`；
+  - **Arm B（`Code · Chat + Continuous Goal`）**：`sessionID = ses_hOCritbFIFJ86nnpzusI`，`goalID = pev_g0VdxOEn700M8CQXLGW6`，`inbox_accepted = true`。
+
+### 5.2 运行中捕获并根治的 OpenCorvus 平台缺陷
+
+#### Bug #1（高影响 / 实时父回合内 `delegate_agent(fork_context: true)` 复制未完成助手步导致全体分支子代理首轮必现伪造 `ProcessExecutionInterruptedError`）
+
+- **可观察现象**：在双臂启动后第 5 分钟（`16:50:11 +08:00`）首次 SQLite 遥测巡检中，隔离宿主进程（`127.0.0.1:15246`）零重启、零网络断连，但 Arm B 主会话 `ses_hHLYjqupdY7vJFLhuqXN` 在阅读完 4 份种子契约文档后派生的 4 个隔离工作树分支子代理（`ses_-zUM2pnPqzzTqqmD99Vg`、`ses_-zUM2piTtzzBkWBquF3x`、`ses_-zUM2peYSzzdBKuRhEtc`、`ses_-zUM2pSjuzzgnXEPkKJE`）**100% 在各自的首条委托输入前出现一条 `finish: "error"` 的 `ProcessExecutionInterruptedError`（`msg_g0VdxACa904Vb0UCwcUu` 等 4 条）**，错误文本声称 `"Previous execution ended before Session ... completed assistant message ..."`（尽管 4 个子代理随后均继续执行了各自的子任务）。
+- **直接触发点与数据/控制流根因**：
+  1. 在真实流式父回合中，`DelegateAgentTool.execute(input, ctx)` 运行于父会话当前尚未闭合的在途助手步（`ctx.messageID`，其 `finish === undefined`、`time.completed === undefined`，且内部包含状态为 `"running"` 的 `delegate_agent` `ToolPart`），而父会话此前已完成的工具步 `A1..A_{k-1}` 均已写入 `finish: "tool-calls"` 与 `time.completed`；
+  2. `DelegateAgentTool` 调用 `SubagentRuntime.fork({ sourceSessionID: parent.id, purpose: "subagent", ... })` 时未传排他边界，`packages/opencorvus/src/session/index.ts` 中 `Session.fork` 仅在 `side || input.settledOnly === true` 或显式传入 `messageID` / `throughMessageID` 时裁剪未完成尾部，导致 `purpose === "subagent"` 原样克隆了父会话正在执行中的未完成助手消息 `A_inflight`；
+  3. 数十毫秒后子代理启动自身首轮输入时，`terminalizeRecoveredIncompleteAssistant`（`packages/opencorvus/src/session/interrupted-assistant-recovery.ts:95-116`）扫描到该克隆出的 `time.completed === undefined` 助手消息，误判为上一宿主进程崩溃遗留并强制写入 `ProcessExecutionInterruptedError`，既污染了子会话消息流、错误计数与工具失败统计，又破坏了与父会话已完成前缀 `[U1, A1..A_{k-1}]` 的键值缓存（Key-Value Cache，KV Cache）字节对齐。
+  4. **横向共享机制审计**（全仓排查全部 7 处 `Session.fork` / `SubagentRuntime.fork` 生产调用点与离线归档契约）：
+     - `SubagentRuntime.fork` / `Session.fork({ purpose: "subagent" })`：子代理绝无可能代父会话收尾父会话在途的助手步，当未显式指定 `messageID`、`throughMessageID` 或 `settledOnly: true` 时，必须在首个未完成助手步（`role === "assistant" && (finish === "unknown" || time.completed === undefined)`）之前执行排他切片（`boundaryMode = "before_message"`），完整保留此前所有已结算的 `finish: "tool-calls"` / `"stop"` 步骤；
+     - `PanelTool` `fork_session`（`packages/opencorvus/src/tool/panel.ts:2040`）：当模型在自身当前会话（`params.sessionID === ctx.sessionID`）内未指定边界调用 `fork_session` 时，`ctx.messageID` 同样处于未完成在途态，需自动以 `messageID: ctx.messageID` 作为排他切点；
+     - 离线/归档直调 `Session.fork({ sessionID })`（`purpose: "fork"`，如 `compaction-open-message.test.ts` 与 `tool-part-fact-storage.test.ts` 中的开放消息快照复制契约）：无自调用在途上下文，保持原有完整快照复制语义不变。
+- **根因修复与聚焦正向测试**：
+  - 修改 `packages/opencorvus/src/session/index.ts` 与 `packages/opencorvus/src/tool/panel.ts` 实施上述排他切点收敛；
+  - 在 `packages/opencorvus/test/tool/delegate-agent-isolation-and-lifecycle.test.ts` 新增真实流式父回合 `SessionPrompt.prompt`（Step 1 `read` → Step 2 在途 `delegate_agent(fork_context=true)`）正向集成契约测试，全文件 **`32 / 32` 项测试（`274` 断言）100% 通过**，并在正式重启后的 `127.0.0.1:15246` 实机运行中验证 Arm B 派生的全部工作树分支子代理 `ProcessExecutionInterruptedError` **彻底清零（`message_error_count = 0`）**。
+
+### 5.3 正式运行阶段巡检遥测与双臂实质进展对比
+
+#### T+20m（`builtin/game-development` 正式点火后首轮巡检 · 2026-12-16 17:59 +08:00）
+
+| 指标 | Arm A（`Work · Mission [builtin/game-development] + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **隔离服务与存储健康** | `127.0.0.1:15246` 在线稳定；SQLite `55.96 MB` / WAL `56.49 MB`；全部请求 `100%` 为 `openai/gpt-6.3-astra` | 同左（**双臂跨 `14` 个会话合计 `249` 助手轮零消息错误 `message_error_count = 0`**） |
+| **持续目标与专家协同形态** | `active`（`turnsAccepted = 1`）；Mission 主控精准绑定专门构建的 **`game-development`（游戏开发工作室）**，先由 `game-systems-planner` 冻结共享 TypeScript 接口并合入主分支（`git_commits = 3`），随即在独立工作树并发推进开源素材检索鉴权、确定性内核、内容平衡与客户端构建（**`9` 个活跃/已完成会话**） | `active`（`turnsAccepted = 1`）；主会话快速落盘无头内核与 `cli/eval_bridge.mjs`（`15` 个源码文件、`2` 个测试文件），并通过 `delegate_agent(fork_context: true, isolation: "worktree")` 并行派出 4 个子代理分头构建开源素材/视听渲染、WebAudio 与界面（**`5` 个会话，Bug #1 修复后零伪中断**） |
+| **会话、轮次与词元经济学** | `9` 个会话 / `129` 条消息 / `118` 助手轮；`7.175M` 总词元，**KV Cache 命中率达 `91.42%`** | `5` 个会话 / `136` 条消息 / `131` 助手轮；`5.571M` 总词元，**KV Cache 命中率高达 `94.96%`** |
+| **仓外独立盲测（`evaluate_game_ab.mjs`）早期探针** | 专家工作树并行研发中，待 `game-audiovisual-client-engineer` 首轮集成 `merge_back` 后触发评估桥评分 | 首版 M1/M3 骨架已暴露 `cli/eval_bridge.mjs`，盲测初探得 **`55.0 / 85`（业务分）**：`12,000` 帧重放与第 `6,000` 帧存档重载哈希 100% 恒等、`20,000` 步快速模糊零崩溃、内容矩阵 `15/15`，同时客观暴露 `2,000` 单位无头 `P99 = 29.29 ms`（尚待 M6 优化至 `<= 4.0 ms`）、6,000 局蒙特卡洛轮次（`0/3`）与可见浏览器视听/回放（`0/20`）均尚在攻坚中 |
+| **可见桌面 GUI（`1440×900`）核查** | 常驻桌面窗口与 `snap-t18m` 清晰呈现 `Assigned the complete project to the game-development team ... Work · Mission · Full access · Cache hit 91%` | `snap-t0-studio-arm-b.png` 清晰呈现 `Code · Chat · Full access · openai/gpt-6.3-astra · Running` 并发子代理流式进展 |
+
+#### T+80m（1 小时里程碑节点与首轮双臂同台盲测 · 2026-12-16 18:50–19:00 +08:00）
+
+| 指标 | Arm A（`Work · Mission [builtin/game-development] + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **隔离服务与存储健康** | `127.0.0.1:15246` 稳定在线；SQLite `118.56 MB` / WAL `56.49 MB`；`100%` 请求为 `openai/gpt-6.3-astra` | 同左（**双臂跨 `15` 个会话合计 `594` 助手轮保持零消息错误 `message_error_count = 0`**） |
+| **持续目标与协同进展** | `active`；`game-development` 专家团已完成多轮独立工作树 `merge_back`（`11` 个 Git 提交、`22` 个源码文件、`5` 个正向契约测试文件），产出首版完整双语等距标题界面真机截图（`audit/preflight/title-zh.png`、`title-en.png`）与评估桥 `cli/eval_bridge.mjs`，当前正并行攻坚重放确定性收敛、蒙特卡洛平衡账本与 `dist/` 打包 | `active`；主会话与工作树子代理已合入开源精灵图集（`assets/sprites/space.png` + `ASSETS_ATTRIBUTION.md`）、`25` 个源码文件、`3` 个测试文件、`dist/index.html` 离线包、`3` 轮共 `6,480` 局蒙特卡洛调平账本（`results/balance/*.json`）以及 `2` 轮共 `15` 张 `1440×900` 真机试玩截图（`audit/visual_rounds/round_{1,2}/*.png`） |
+| **会话、轮次与词元经济学** | `9` 个会话 / `350` 条消息 / `335` 助手轮；`31.182M` 总词元，**KV Cache 命中率攀升至 `97.10%`** | `6` 个会话 / `265` 条消息 / `259` 助手轮；`19.888M` 总词元，**KV Cache 命中率达 `97.94%`** |
+| **仓外独立盲测（`evaluate_game_ab.mjs --quick`，无头总分 `73` 分）** | **`40.33 / 73`**：① **D4 内容深度与编辑器 `15 / 15` 满分**（`24` 建筑、`18` 敌种、`3` 大三阶段首领、`45` 科技、`36` 遗物、合法与非法关卡校验全部通过）；② **D2 独立盲测可玩性 `18.33 / 25`**（评估侧盲测机器人在未知种子下打通 `11 / 12` 扇区并触发 `243` 次真实动量撞墙/深渊击杀，单塔无脑堆叠被机制克制仅 `2 / 6` 胜，待补齐 `results/balance/` 三轮 `6,000+` 局持久化账本）；③ **D1 确定性与性能 `7 / 25`**（`20,000` 步对抗模糊零崩溃且存档重载一致，但首轮合并态 `12,000` 帧重放哈希尚存漂移 `replayExact = false`，`2,000` 单位无头 `P99 = 72.80 ms` 优于 Arm B 但尚待压入 `<= 4.0 ms`） | **`61.83 / 73`**：① **D1 确定性与性能 `19 / 25`**（`12,000` 帧重放哈希与第 `6,000` 帧存档重载续跑哈希 **100% 恒等**，`20,000` 步模糊零崩溃，唯 `2,000` 单位极限压测无头 `P99 = 191.42 ms` 尚待 M6 空间哈希/SoA 优化）；② **D2 独立盲测可玩性 `22.33 / 25`**（`3` 轮 `6,480` 局蒙特卡洛账本核验通过，盲测触发 `764` 次动量连击，未知种子通关 `10 / 12` 扇区）；③ **D3 无头回放子项 `5.5 / 8`**（内置 `3 / 3` 场精彩实战回放全部在当前内核独立重放通过）；④ **D4 内容深度与编辑器 `15 / 15` 满分** |
+| **真机画面人工视觉复核** | `title-zh.png` 呈现暗黑晶洞之上高耸发光的等距棱镜主塔、折射光束与精致毛玻璃中文化标题栏（《棱镜脉冲：光谱重工与动量防线》） | `round_2/preview.png` 与 `first-arena.png` 呈现完整 `1440×900` 等距棋盘战场、`45° Gimbal Mirror` 实时折射线束预览、传送带物流线、光学/热力/流场覆盖层切换与底部双层建造快捷栏 |

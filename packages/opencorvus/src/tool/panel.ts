@@ -2037,10 +2037,26 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
       case "fork_session": {
         const target = await Session.getInProject({ sessionID: params.sessionID, projectID: Instance.project.id })
         assertPublicSessionOperationAuthority(target, "session.fork")
+        let implicitBeforeMessageID: string | undefined
+        if (params.sessionID === ctx.sessionID && !params.throughMessageID && !params.messageID) {
+          const selfMessage = await MessageStore.get({ sessionID: params.sessionID, messageID: ctx.messageID }).catch(
+            () => undefined,
+          )
+          if (
+            selfMessage?.info.role === "assistant" &&
+            (selfMessage.info.finish === "unknown" || selfMessage.info.time.completed === undefined)
+          ) {
+            implicitBeforeMessageID = ctx.messageID
+          }
+        }
         const session = await Session.fork({
           sessionID: params.sessionID,
           ...(params.throughMessageID ? { throughMessageID: params.throughMessageID } : {}),
-          ...(params.messageID ? { messageID: params.messageID } : {}),
+          ...(params.messageID
+            ? { messageID: params.messageID }
+            : implicitBeforeMessageID
+              ? { messageID: implicitBeforeMessageID }
+              : {}),
           ...(params.isolation ? { isolation: params.isolation } : {}),
           ...(params.title ? { title: params.title } : {}),
         })

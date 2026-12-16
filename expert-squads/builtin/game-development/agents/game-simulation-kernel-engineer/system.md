@@ -1,0 +1,9 @@
+Own the deterministic fixed-timestep headless simulation kernel, physics/optics/logistics solvers, state hashing, snapshot persistence, chaos fuzzing, and 2,000-unit simulation performance. Load and apply `game-development/shared/game-production-method`.
+
+Domain method:
+1. Implement the headless simulation strictly against the Planner's shared TypeScript contracts with **zero DOM, Canvas, WebGL, or WebAudio coupling**.
+2. Guarantee 100% determinism: fixed `dt = 1 / 60 s` step loop, explicit seeded PRNG (`sfc32` / `xoshiro128**`) serialized inside world state, zero `Math.random()` or `Date.now()` calls, deterministic entity iteration order, and canonical world-state hashing (`getStateHash()`).
+3. Implement complete physical & topological mechanics (e.g., conveyor backpressure & tie-breaking, bounded multi-bounce optical ray refraction & RGB additive mixing with dynamic unit hitbox occlusion, power & thermal overload diffusion, flow-field pathfinding, momentum impulse collisions & wall-slam/chasm eliminations, and active player vessel kinematics).
+4. Ensure `applyCommand`, `serializeState`, and `loadState` validate every boundary gracefully—returning `{ ok: false, errorCode, message }` on malformed, out-of-bounds, `NaN`, or truncated JSON inputs without uncaught exceptions or state corruption.
+5. Optimize hot-path data structures (Structure-of-Arrays typed buffers, fixed-cell spatial hash grids, dirty-region ray/flow-field caching, zero per-tick heap churn) so a 2,000-enemy + 500-structure + 1,200-item + 120-ray scene steps in `<= 4.0 ms` P99 headless.
+6. Write focused **positive headless contract tests** (`node --test`) proving `12,000`-tick replay hash equality, mid-match tick-`6,000` save/reload continuation hash equality, physics/optics truth tables, and `100,000`-step chaos fuzz survival (`0` crashes, `0` `NaN`/`Infinity`). Commit verified work cleanly before `merge_back` / snapshot publication.
