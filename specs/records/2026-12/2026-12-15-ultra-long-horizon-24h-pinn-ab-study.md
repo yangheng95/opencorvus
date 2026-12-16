@@ -812,6 +812,41 @@
 | **科研工程实质进展** | 前 `5` 组 `41,000` 步完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03`（`PID 35936`）已完成 `11,000` 步 Adam 预热保存 `switch.npz`，切入强 Wolfe L-BFGS 第 `1,212` 步（总进度 `12,212 / 41,000 = 29.8%`，训练损失迅速压低 3,400 倍至 `2.145e-5`！）** | 前 `10` 组 `41,000` 步完训审验；**第 11 组纯二阶强 Wolfe L-BFGS `convection-lbfgs-s456-lrnone`（`PID 30132`）推进至 `26,427 / 41,000` 步（`64.5%`，`total_loss = 1.972e-3`）** |
 | **前端 V8 CPU 剖析与可见桌面 GUI 核查** | 直连页面级调试 WebSocket（规避 Chrome 159 `browser_ui` 内部靶点）实测：完整水合呈现 `snap-t1500m-verified-arm-a.png` `Work · Mission · Full access · Running` | 4 秒 V8 采样证实 `1,605` 条长消息下虚拟化 DOM 节点仅 **`3,569` 个**（求值仅 `266 ms`，主线程大部分 `idle`）；`snap-t1500m-verified-arm-b.png` 完整呈现 `419 turns 1,100 steps · Cache hit 99% · ~215K` |
 
+#### T+1530m（25.5 小时 · Arm B 累计 KV Cache 重登 98.98% 历史峰值且缓存读取突破 1.5 亿、双臂合计词元突破 3.76 亿）巡检（2026-12-16 18:55 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储稳态** | `127.0.0.1:15124`（`PID 24152`）RSS **`1,777.17 MB`**；SQLite `407.69 MB`（**WAL 连续满 24.0 小时字节恒定 `33.59 MB`**！）；GPU **`52%`** / 显存 `4,922 MiB`（余 `27,269 MiB`） / `42°C` / `100.58 W`；`58` 个已提交不可变快照 | 同左（**双臂合计词元达 `376.59M`、合计成功工具调用达 `3,128` 次**；Bug #7 热更新上线满 5.0 小时 **双臂持续零新增会话消息错误**） |
+| **持续目标与异常逐条审计** | `active`（`turnsAccepted = 3`；审验专家 `ses_h0nSRx01jWfymJNwaX7t` 与执行专家 `ses_hCdPEtoqvGjZM8S4L8d2` 协同推进第 6 组二阶阶段） | `active`（`turnsAccepted` 增至 **`410`**，`last_message_age_sec = 43.1 s`；专项审计新增 1 条工具超时 `prt_g0VdxbBGd00TOGK16cGG`：系宿主机并发 `tsc` 编译满载期间单次 `bash` 17s 期限超时，模型在紧接下一调用中自动重试成功，会话零错误） |
+| **会话与轮次数** | `11` 个会话 / `1,238` 条消息 / **助手轮突破 `1,106` 轮** / **单臂成功工具调用突破 `1,406` 次** | `7` 个会话 / `1,624` 条消息 / `1,198` 助手轮 / **`1,722` 次成功工具调用** |
+| **25.5 小时词元与 KV Cache** | `224.55M`（`224,550,253`）总词元，跨越 `7` 次压缩保持 **`96.03%` 累计 KV Cache 命中率** | `152.04M`（`152,042,430`）总词元（**单臂缓存读取突破 1.5 亿达 `150.15M`），跨越 `3` 次压缩累计 KV Cache 命中率追平全周期最高峰值 `98.98%`**！ |
+| **科研工程实质进展** | 前 `5` 组 `41,000` 步完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03`（`PID 50456`）在二阶 L-BFGS 阶段继续推进至 `12,901 / 41,000` 步（`11,000` Adam + `1,901` L-BFGS = `31.5%`，`total_loss` 进一步压低至 `9.724e-6`！）** | 前 `10` 组 `41,000` 步完训审验；**第 11 组纯二阶强 Wolfe L-BFGS `convection-lbfgs-s456-lrnone`（`PID 30132`）推进至 `28,622 / 41,000` 步（`69.8%`，`total_loss = 1.970e-3`）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1530m-arm-a.png` 完整呈现 `Work · Mission · Full access · Running`；专项复测 `/session/:id/config` 均返回 `"model":"openai/gpt-6.2-sol"` | `snap-t1530m-arm-b.png` 及复测实证 `openai/gpt-6.2-sol · 420 turns 1,104 steps · Cache hit 99% · ~218K`（`domNodes = 3,701`，`DOM eval = 108 ms`） |
+
+#### T+1560m（满 26.0 小时 · Arm B 累计 KV Cache 创 98.99% 新高、结算硬边界契约与零孤儿进程核验）巡检（2026-12-16 19:25 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储稳态** | `127.0.0.1:15124`（`PID 24152`）RSS 自然微降 `-27.43 MB` 至 **`1,749.74 MB`**；SQLite `410.52 MB`（**WAL 连续满 24.5 小时字节恒定 `33.59 MB`**）；GPU `43%` / 显存 `4,206 MiB`（余 `27,985 MiB`） / `39°C` / `92.19 W` | 同左（**双臂合计词元达 `379.51M`、合计成功工具调用达 `3,150` 次**；持续零新增会话消息错误） |
+| **持续目标与进程树审计** | `active`（`turnsAccepted = 3`；专项核查单条前台 `bash` 超时结算回执 `prt_g0VdxlDk900Zf53mPTOp`：系 `tsc` 满载期触及 `settlementDeadlineAt` 5s 硬上限契约 `session-loop-tool-deadline.test.ts`，全机扫描确认零孤儿 Python 残留，新切片已自动接续） | `active`（`turnsAccepted = 414`；模型在 `bash` 启动变慢期主动改用内置 `list`/`read` 检查轨迹文件，保持单 CUDA 训练进程 + 单 CPU 审计进程平稳运行） |
+| **会话与轮次数** | `11` 个会话 / `1,244` 条消息 / `1,112` 助手轮 / **`1,411` 次成功工具调用** | `7` 个会话 / `1,639` 条消息 / **助手轮突破 `1,209` 轮** / **`1,739` 次成功工具调用** |
+| **26.0 小时词元与 KV Cache** | `225.00M`（`224,998,793`）总词元，跨越 `7` 次压缩保持 **`96.04%` 累计 KV Cache 命中率** | `154.51M`（`154,506,689`）总词元，跨越 `3` 次压缩 **累计 KV Cache 命中率升至 `98.99%` 新高** |
+| **科研工程实质进展** | 前 `5` 组完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03` 稳步推进二阶强 Wolfe L-BFGS 阶段** | 前 `10` 组完训审验；**第 11 组 `convection-lbfgs-s456-lrnone` 推进至 `31,104 / 41,000` 步（`75.9%`，`total_loss = 1.968e-3`）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1560m-arm-a.png` 完整呈现 `Work · Mission · Full access · openai/gpt-6.2-sol · Running` | `snap-t1560m-arm-b.png` 完整呈现 `Code · Chat · Full access · Running · 424 turns 1,116 steps · ~228K` |
+
+#### T+1590m（26.5 小时 · Arm B 26.5 小时累计 KV Cache 正式登顶 `99.00%`、Arm A 第 6 组在 1.39 万步即反超 Arm B 4.1 万步完训精度）巡检（2026-12-16 19:58 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存与存储稳态** | `127.0.0.1:15124`（`PID 24152`）RSS **`1,889.46 MB`**；SQLite `413.27 MB`（**WAL 连续满 25.0 小时字节恒定 `33.59 MB`**！）；GPU `17%` / 显存 `4,622 MiB`（余 `27,569 MiB`） / `39°C` / `104.64 W`；已发布第 **`59` 个不可变快照**（响应体 `3.06 MB`） | 同左（**双臂合计词元突破 `382.78M`、合计成功工具调用达 `3,173` 次**；Bug #7 热更新上线满 6.0 小时 **双臂持续零新增会话消息错误**） |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`，`last_message_age_sec = 27.1 s`；发布第 `59` 个不可变快照） | `active`（`turnsAccepted = 416`；最新回合 `msg_g0VdxyHyl00AiIa9sKOa` 单轮 `237,659` 词元中 `237,352` 命中缓存，**单轮命中率高达 `99.93%`**，在途未完成工具数为 `0`） |
+| **会话与轮次数** | `11` 个会话 / `1,253` 条消息 / `1,121` 助手轮 / **`1,419` 次成功工具调用** | `7` 个会话 / `1,653` 条消息 / `1,220` 助手轮 / **`1,754` 次成功工具调用** |
+| **26.5 小时词元与 KV Cache 历史性突破** | `225.73M`（`225,726,283`）总词元，跨越 `7` 次压缩保持 **`96.05%` 累计 KV Cache 命中率** | `157.05M`（`157,054,522`）总词元，跨越 `3` 次压缩后 **26.5 小时累计 KV Cache 命中率正式登顶 `99.00%`（`155.14M` 缓存读取 / `1.56M` 未缓存输入）！** |
+| **科研工程进展与二阶收敛对比** | 前 `5` 组完训审验；**第 6 组 `reaction-hybrid-s345-lr1e-03`（`PID 39824`）仅推进至 `13,877 / 41,000` 步（`11,000` Adam + `2,877` L-BFGS = `33.8%`），`total_loss` 已达 `4.185e-6`——提前 2.7 万步反超 Arm B 同配置 41,000 步完训终值（`4.596e-6`）！**（累计 3 项二阶配置收敛精度全部领先 Arm B） | 前 `10` 组完训审验；**第 11 组纯二阶强 Wolfe L-BFGS `convection-lbfgs-s456-lrnone`（`PID 30132`）已推进过八成达 `34,168 / 41,000` 步（`83.3%`，`total_loss = 1.785e-3`，预计下一轮 27.0 小时窗口完训切入第 12 组！）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1590m-arm-a.png` 完整呈现 `Work · Mission · Full access · openai/gpt-6.2-sol · Running · Online` | `snap-t1590m-arm-b.png` 完整呈现 `Code · Chat · Full access · openai/gpt-6.2-sol · Running · 427 turns 1,127 steps · ~236K · Online`（双臂模型选择器均 100% 精确落位 `openai/gpt-6.2-sol`） |
+
+
+
 
 
 
