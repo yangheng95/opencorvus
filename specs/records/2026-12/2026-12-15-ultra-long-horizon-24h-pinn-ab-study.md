@@ -214,6 +214,25 @@
   2. `packages/opencorvus/src/task-artifact/store.ts`：重构 `listCommittedSnapshotRecordsUnlocked` 与 `listReservedPublicationSequences`——在单次目录枚举入口与出口执行 `validateScope()`，对共享的 `snapshotsRoot` 执行一次祖先链 `assertManagedDirectoryPath` 与 `fs.realpath(scope.projectDirectory)`，随后并行校验各快照子目录真实路径归属、单次 `readRegularFile` 读取并校验 `manifest.json`（保留 `nlink === 1n`、`sameFileIdentity` 前后核对、规范 JSON 字节全等、SHA-256 摘要、`project_id`/`task_id`/`snapshot_id` 身份及 `assertSnapshotRootEntries` 目录项完整性校验），彻底消除对同一 `manifest.json` 的第二次磁盘重读、重复祖先 `lstat` 与 $4N$ 次冗余 `requireTask` 查询；
   3. **基准复测、聚焦正向契约与在线生产实证**：在 Arm A 真实数据库快照与 `.opencorvus` 目录上重跑同一 16 步计时探针，第 13 步 `projectMissionTurnArtifacts` 耗时从 **`19,420.7 ms` 骤降至 `958.4 ms`（离线探针提速 `20.3` 倍）**；`conversation-turn-declared-outputs.test.ts`（`6/6` 通过，`31` 项断言，验证同子任务多轮 `task.settled` 仅触发 `1` 次 `readArtifactCatalog` 且 `task.stop.settled` 精确投影空交付原因）与 `conversation-artifact-read.test.ts`（`12/12` 通过，`200` 项断言）、`typecheck`、`docs:check`、`check:architecture-index` 全部通过（已提交 `0bd068417` 并合入 `origin/main`）。在 T+465m 热重启 `127.0.0.1:15124` 后在线实测 Arm A `GET /session/ses_h0pGtk9W5JlpEHroP1L0/conversation`（响应体 `1.29 MB`，`21` 个已提交快照，`3` 轮结算产物），热态耗时从修复前的 **`249,103 ms` 骤降至 `957–1,083.4 ms`（在线实测提速 `229.9` 倍）**，可见桌面 `1440×900` 界面秒级完整渲染全部 Mission 进展卡片与模型状态栏。
 
+#### Bug #7（致命级长程流式重试与持续目标中断缺陷）：`SessionProcessor` Phase 1 流式收集阶段过早向不可删除表 `tool_part_request` 写入本地工具请求事实，导致 `tool-call` 分块后遭遇 `ECONNRESET` / 空闲超时重试回滚时崩溃抛出 `HostProcessingFaultError: Tool request Part ... is immutable`
+
+- **可观察现象**：在 T+1170m（19.5 小时），Arm B（`ses_hk8561Ghcv5RbyHWSr3h`）刚完成第 `8` 组最重配置 `wave-lbfgs-s345-lrnone`（`41,000` 步）、启动第 `9` 组 `wave-hybrid-s345-lr1e-03` 并平稳完成第 `3` 次上下文摘要压缩（`compactions = 3`，活跃窗口由 `~252K` 压降至 `~31.7K`，`Cache hit 99%`）后，上游 OpenAI `Responses` 流在已发出 `tool-call` 分块但尚未发出 `finish` 分块时连续两次遭遇瞬态连接重置（`ECONNRESET`）：
+  1. `msg_g0VdwDIPZ00cpHwxBgNa`（发出非投机本地工具 `process(action="output")` 请求 `prt_g0VdwDyDO00nJvAZ9VtR` 后流中断）；
+  2. `msg_g0VdwFX2w00GYqlp01Ne`（发出投机只读本地工具 `search_code` `prt_g0VdwFeLE00NyEzTlAL4` 与 `glob` `prt_g0VdwFeLV00jWK05ZYDq` 后流中断）。
+  原本应由 `withLLMActivity` 透明重试自愈的普通网络闪断，在重试清理钩子 `cleanupAttemptBeforeRetry` 中直接崩溃转化为不可重试的 `UnknownError`（`HostProcessingFaultError: Tool request Part prt_g0VdwFeLV00jWK05ZYDq is immutable`），可见桌面截图 `snap-t1170m-arm-b.png` 弹出红色 `Response failed` 错误卡片，且因 `UnknownError` 非 `isRetryable: true` 的 `APIError`，直接令主会话停留在 `idle` 态（幸而后台独立 Python CUDA 进程 `PID 15132` 仍在 `RTX 5090` 上 `95%` 满载持续训练 `wave-hybrid`）。
+- **横向共享机制审计、控制流根因与旧测试未覆盖原因（覆盖 `Chat`/`Work`/`Subagent` 普通会话、`Task-root` 因果消息、普通本地工具、Phase-1 投机只读预取工具、Provider 托管工具与 SDK 输入校验拒绝分支）**：
+  1. **存储层写前不可变契约（`packages/opencorvus/src/storage/ddl.ts:4208–4216` 与 `src/session/index.ts:2663`）**：`tool_part_request` 表受 SQLite 触发器 `tool_part_request_no_update` 与 `tool_part_request_no_delete` 严格保护——一旦写入即代表“写前不可变执行事实”，只要所属消息存在即永不可删除，`Session.removePart` 遇到该表记录必抛 `ImmutableContentError`（继承自 `HostProcessingFaultError`）；
+  2. **Phase-1 / Phase-2 边界违约根因（`packages/opencorvus/src/session/processor.ts:1355–1371, 1783–1893` 与 `src/tool/surface-resolver.ts:759`）**：`Stream-then-Execute` 架构虽已通过 `projectWireToolsForStream` 剥离本地 `.execute` 并故意不对本地工具调用 `markToolExecutionStarted(run.attempt)`（以保持 Phase 1 可安全重放重试），却在两处过早写入了 `tool_part_request`：
+     - ① `case "tool-call"`（原第 `1805` 行）在 Phase 1 流尚未闭合时即对本地批处理工具（`hasLocalExecutor && !isInvalidToolCall`）调用 `Session.updatePartWithSignal(..., { state: { status: "running" } })` 写入 `tool_part_request` 并登记 `trackCreatedPart(run.attempt, id)`；
+     - ② Phase 1 投机只读预取 `startSpeculativeToolExecution`（原第 `1885` 行，`read`/`glob`/`search_code` 等）调用 `registryTool.execute -> prepareInvocation -> processor.ensureToolPart`，同样在 Phase 1 流闭合前写入了 `tool_part_request`；
+     - ③ 当 `hasLocalExecutor === true && isInvalidToolCall === true`（SDK 输入模式拒绝）时，虽在 Phase 1 写入了 `tool_part_request`，却因 `if (!hasLocalExecutor)` 条件遗漏了 `markToolExecutionStarted(run.attempt)`。
+     一旦上述写入发生后流在 `finish` 前中断，`withLLMActivity` 判定可重试并执行 `cleanupAttemptBeforeRetry`：普通会话分支对 `createdPartIDs` 调用 `Session.removePart` 直接触发 `ImmutableContentError` 炸毁整个回合；而 `Task-root` 因果消息分支（`isTaskRootCausalMessage === true`）虽不删除部件，却会把旧尝试未执行的 `"running"` `tool_part_request` 遗留到新尝试结束，触发 `ProcessorLostPartsError`！
+  3. **旧测试未覆盖原因（`processor-producer-boundary.test.ts:593`）**：既有测试在 `stream.onChunk` 钩子内执行 `await Bun.sleep(250)` 模拟流空闲超时，而 `onChunk` 位于 `processor.ts:1620`（在 `switch (value.type)` 进入 `case "tool-call"` 写库之前！），因此超时中止发生在 `tool_part_request` 写入前，未能覆盖真实生产中“已处理完第 1 个 `tool-call` 分块后再发生 `ECONNRESET`/超时”的路径。
+- **根因修复方案**：
+  1. `packages/opencorvus/src/session/processor.ts`：严格对齐两阶段契约——对于 Phase-2 本地批处理工具（`hasLocalExecutor && !isInvalidToolCall`），在 Phase 1 `case "tool-call"` 中仅在内存 `stagedPhase1ToolParts` 中暂存已校验请求（复用 `tool-input-start` 分配的 `part.id` 与起始时间，并通过 `reconcileToolRequestFact` 兼容 OpenAI 迟到的 `metadata.openai.itemId` 重发分块、精确拦截真实字段冲突，同时将已校验调用移出 `activeToolParts` 防止污染 `AgentTrace` 的未完成 `pendingToolInputs` 统计）；Phase 1 期间投机只读预取调用 `processor.ensureToolPart` 直接复用该内存暂存部件而不落库；直至 `withLLMActivity` 完整流式结束进入 Phase 2 时，在 `executeCollectedToolCalls` 启动前按原始请求顺序一次性写前提交 `tool_part_request`；若 Phase 1 发生重试或终止，则中止投机读取并清理暂存草稿，数据库零残留；
+  2. 同时对所有确实在 Phase 1 落库 `tool_part_request` 的路径（无本地执行器的 Provider 托管工具、Phase-1 SDK 模式拒绝 `isInvalidToolCall`、或外部在 Phase 1 直接调用非暂存 `ensureToolPart`）统一同步标记 `markToolExecutionStarted(run.attempt)`，从结构上杜绝任何路径对 `tool_part_request` 调用 `Session.removePart`；
+  3. 在 `packages/opencorvus/test/session/processor-producer-boundary.test.ts` 新增聚焦正向测试：在真实处理完含投机只读 `read`（触发 `ensureToolPart`）与串行写操作 `commit` 的两个 `tool-call` 分块后抛出 `ECONNRESET`，验证 `SessionProcessor.process` 无错回滚第 1 次尝试、透明重试第 2 次尝试并精确落盘 `attempt-2` 的文本与两项已完成工具结果。
+
 ### 5.3 周期巡检遥测与阶段对比记录
 
 #### T+30m 巡检（2026-12-15 17:54 +08:00）
@@ -594,6 +613,29 @@
 | **19 小时词元与 KV Cache** | `169.17M` 总词元，跨越 `6` 次压缩后 **累计 KV Cache 命中率再创新高达 `95.59%`** | `126.33M` 总词元，跨越 `2` 次压缩后 **19 小时累计 KV Cache 命中率逼近 `99%` 关口达 `98.98%`（再创全周期历史新高，活跃窗口命中率 `99.7%`）**！ |
 | **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验（`published_snapshots_count = 45`、`published_snapshot_npz_count = 18`）；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 推进 `3,300` 步至 `15,146 / 41,000` 步（`36.9%`，`total_loss = 1.096e-6`）** | 前 `7` 组 `41,000` 步完训审验；**第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone` 已达 `38,408 / 41,000` 步（`93.7%`，`total_loss = 2.150e-3`，仅剩最后 `2,592` 步！）** |
 | **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1140m-arm-a.png` 完整投影呈现 `Work · Mission · Full access · openai/gpt-6.2-sol` | `snap-t1140m-arm-b.png` 完整投影呈现 `12:25:05` 最新 `93.7%` 汇报与 `341 turns 893 steps · openai/gpt-6.2-sol · Cache hit 99.7% · ~252K` 状态栏 |
+
+#### T+1170m（19.5 小时 · Arm B 攻克最重 `wave-lbfgs` 并完成第 3 次压缩、现场抓获并根治平台 Bug #7）巡检（2026-12-16 12:57 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与水合耗时** | `127.0.0.1:15124`（`PID 24072`）RSS `2,639.42 MB`；SQLite `340.46 MB`（WAL 连续 **18.0 小时恒定 `33.59 MB`**）；GPU **`95%`** / 显存 `5,635 MiB`（余 `26,556 MiB`） / `46°C` / `152.75 W`；**`46` 个已提交快照（`2.41 MB`）`/conversation` 水合仅 `649.5 ms`** | 同左（双臂合计词元达 **`299.81M`（逼近 3 亿大关）**，合计完成 **`2,554` 次工具调用**） |
+| **持续目标、压缩与平台缺陷抓获** | `active`（`turnsAccepted = 3`；发布第 `46` 个不可变产物快照，零新增错误） | **平稳完成第 `3` 次上下文摘要压缩（`compactions = 3`，活跃窗口压降至 `~31.7K` 且保持 `99%` 缓存命中）**；压缩后遭遇两次上游 `ECONNRESET` 流中断，**现场暴露新平台缺陷 Bug #7（`HostProcessingFaultError: Tool request Part ... is immutable`）**，首次由子智能体回传自动唤醒，第二次（`msg_g0VdwFX2w00GYqlp01Ne`）停留在 `idle`（后台 CUDA 训练进程 `PID 15132` 仍持续满载推进）；已完成根因修复单测验证，将在安全检查点窗口热重启上线 |
+| **会话与轮次数** | `11` 个会话 / `1,021` 条消息 / `910` 助手轮 / `1,176` 成功工具调用（零新增失败） | `7` 个会话 / `1,356` 条消息 / **助手轮突破 `1,004` 轮** / `1,378` 成功工具调用（`8` 失败，新增 1 条系 Bug #7 流回滚波及） |
+| **19.5 小时词元与 KV Cache** | `171.92M` 总词元，跨越 `6` 次压缩后 **累计 KV Cache 命中率再创新高达 `95.62%`** | `127.88M` 总词元，**跨越第 `3` 次摘要压缩后累计 KV Cache 命中率稳守 `98.96%`（单轮压缩后窗口仍达 `99%`）**！ |
+| **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验（`published_snapshots_count = 46`、`published_snapshot_npz_count = 18`）；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 推进至 `17,551 / 41,000` 步（`42.8%`，`total_loss = 1.094e-6`）** | **第 8 组最重二阶时空导数强 Wolfe L-BFGS `wave-lbfgs-s345-lrnone`（`41,000` 步，`total_loss = 2.108e-3`）正式完训落盘并通过纯 NumPy 独立审计（累计 `8 / 28` 组完成，`track_a_npz_count = 20`）**！**第 9 组 `wave-hybrid-s345-lr1e-03` 已精确在第 `11,001` 步完成 Adam→L-BFGS 切换并推进至 `12,324 / 41,000` 步（`30.1%`）**！ |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1170m-arm-a.png` 清晰呈现 `Work · Mission · Full access · openai/gpt-6.2-sol` 运行态 | `snap-t1170m-arm-b.png` 真实捕捉到 `HostProcessingFaultError` 红色错误卡片及紧随其后的 `12:57:04` `8 of 28 runs completed` 汇报与压缩后 `~31.7K · Cache hit 99%` 状态栏 |
+
+#### T+1200m（满 20.0 小时 · 双臂合计词元正式突破 3 亿大关 `301.03M`）巡检（2026-12-16 13:25 +08:00）
+
+| 指标 | Arm A（`Work · Mission + Continuous Goal`） | Arm B（`Code · Chat + Continuous Goal`） |
+| --- | --- | --- |
+| **服务内存、存储与水合耗时** | `127.0.0.1:15124`（`PID 24072`）RSS `2,634.24 MB`；SQLite `342.01 MB`（WAL 连续 **18.5 小时恒定 `33.59 MB`**）；GPU **`85%`** / 显存 `5,143 MiB`（余 `27,048 MiB`） / `45°C` / `150.78 W`；**`46` 个已提交快照（`2.41 MB`）`/conversation` 水合 `1,025.0 ms`** | 同左（**双臂合计词元正式突破 3 亿大关达 `301.03M`**，合计完成 **`2,561` 次工具调用**） |
+| **持续目标与运行态** | `active`（`turnsAccepted = 3`，`last_message_age_sec = 51.8 s`，零新增错误） | `active`（`turnsAccepted = 338`；受 `13:00` 第二次 Bug #7 `prt_g0VdwFeLV00jWK05ZYDq` 影响会话暂驻 `idle`，而后台 CUDA 进程 `PID 15132` 持续全速推进；待 Bug #7 单测提交推送后立即热重启恢复主会话监督） |
+| **会话与轮次数** | `11` 个会话 / `1,027` 条消息 / `916` 助手轮 / `1,182` 成功工具调用（零新增失败） | `7` 个会话 / `1,359` 条消息 / `1,006` 助手轮 / `1,379` 成功工具调用（`11` 失败，新增 3 条均系 `13:00` 第二次 Bug #7 流回滚波及的同批未执行请求） |
+| **20 小时词元与 KV Cache** | `173.08M` 总词元，跨越 `6` 次压缩后 **20 小时累计 KV Cache 命中率再创 Arm A 新高达 `95.64%`** | `127.95M` 总词元，跨越 `3` 次压缩保持 **`98.96%` 累计 KV Cache 命中率**（活跃窗口仅 `~31.7K`，`Cache hit 99%`） |
+| **科研工程实质进展** | 前 `4` 组 `41,000` 步完训审验；**第 5 组纯二阶强 Wolfe L-BFGS `reaction-lbfgs-s345-lrnone` 正式跨过半程达 `20,534 / 41,000` 步（`50.1%`，`total_loss = 1.092e-6`）** | 前 `8` 组 `41,000` 步完训审验；**第 9 组 `wave-hybrid-s345-lr1e-03` 30 分钟推进 `6,302` 步至 `18,626 / 41,000` 步（`45.4%`，`total_loss = 3.303e-3`）** |
+| **可见桌面 GUI（`1440×900`）双臂核查** | `snap-t1200m-arm-a.png` 清晰呈现 `Work · Mission · Full access · openai/gpt-6.2-sol` 运行态 | `snap-t1200m-arm-b.png` 完整记录 `13:00` 第二次 `prt_g0VdwFeLV00jWK05ZYDq` Bug #7 现场证据及 `347 turns 912 steps · Cache hit 99% · ~31.7K` 状态栏 |
+
 
 
 

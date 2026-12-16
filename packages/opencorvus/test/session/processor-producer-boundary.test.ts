@@ -1076,3 +1076,125 @@ test("cancelling paused step preparation settles its activity only after the pro
     }
   })
 }, 30_000)
+
+test("Phase-1 ECONNRESET after handled local and speculative tool-call chunks retries cleanly and settles Attempt 2 tools", async () => {
+  await processorFixture(async ({ directory, processor, process, controller }) => {
+    const targetFile = path.join(directory, "retry-effect.txt")
+    await fs.writeFile(path.join(directory, "seed.txt"), "seed-payload\n")
+    let streamCalls = 0
+    let commitExecutions = 0
+    let speculativeReadStartedOnAttempt1 = false
+    const specStarted = Promise.withResolvers<void>()
+    const backoff = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
+    const stream = mockPreparedStream(async () => {
+      streamCalls += 1
+      const attempt = streamCalls
+      return {
+        stream: (async function* () {
+          yield { type: "start" }
+          yield { type: "text-start", id: `txt-${attempt}` }
+          yield { type: "text-delta", id: `txt-${attempt}`, text: `attempt-${attempt}-note` }
+          yield { type: "text-end", id: `txt-${attempt}` }
+          yield { type: "tool-input-start", id: `read-${attempt}`, toolName: "read" }
+          yield { type: "tool-input-delta", id: `read-${attempt}`, delta: '{"filePath":"seed.txt"}' }
+          yield {
+            type: "tool-call",
+            toolCallId: `read-${attempt}`,
+            toolName: "read",
+            input: { filePath: "seed.txt" },
+            providerMetadata: { openai: { itemId: `fc_read_${attempt}` } },
+          }
+          if (attempt === 1) {
+            await specStarted.promise
+          }
+          yield {
+            type: "tool-call",
+            toolCallId: `commit-${attempt}`,
+            toolName: "commit",
+            input: { tag: `run-${attempt}` },
+            providerMetadata: { openai: { itemId: `fc_commit_${attempt}` } },
+          }
+          if (attempt === 1) {
+            throw Object.assign(
+              new Error("Cannot connect to API: ECONNRESET: The socket connection was closed unexpectedly."),
+              { code: "ECONNRESET" },
+            )
+          }
+          yield {
+            type: "finish-step",
+            finishReason: "tool-calls",
+            usage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 },
+          }
+          yield {
+            type: "finish",
+            finishReason: "tool-calls",
+            totalUsage: { inputTokens: 10, outputTokens: 4, totalTokens: 14 },
+          }
+        })(),
+      } as unknown as Awaited<ReturnType<typeof LLM.stream>>
+    })
+
+    try {
+      const outcome = await process({
+        read: bindToolExecutionMode(
+          tool({
+            inputSchema: z.object({ filePath: z.string() }),
+            execute: async ({ filePath }, opts) => {
+              await processor.ensureToolPart(opts.toolCallId, "read", { filePath })
+              if (streamCalls === 1) {
+                speculativeReadStartedOnAttempt1 = true
+                specStarted.resolve()
+              }
+              const text = await fs.readFile(path.join(directory, filePath), "utf8")
+              return { title: "Read seed", output: text.trim(), metadata: {} }
+            },
+          }),
+          "ordinary",
+        ),
+        commit: bindToolExecutionMode(
+          tool({
+            inputSchema: z.object({ tag: z.string() }),
+            execute: async ({ tag }, opts) => {
+              await processor.ensureToolPart(opts.toolCallId, "commit", { tag })
+              commitExecutions += 1
+              await fs.appendFile(targetFile, `${tag}\n`)
+              return { title: "Committed", output: `saved:${tag}`, metadata: {} }
+            },
+          }),
+          "serialized",
+        ),
+      })
+
+      const parts = await MessageStore.parts(processor.message.id)
+      const textParts = parts.filter((part) => part.type === "text")
+      const toolParts = parts.filter((part) => part.type === "tool")
+
+      expect(outcome).toBe("continue")
+      expect(streamCalls).toBe(2)
+      expect(speculativeReadStartedOnAttempt1).toBe(true)
+      expect(commitExecutions).toBe(1)
+      expect(await fs.readFile(targetFile, "utf8")).toBe("run-2\n")
+      expect(processor.message.finish).toBe("tool-calls")
+      expect(textParts.map((part) => part.text)).toEqual(["attempt-2-note"])
+      expect(toolParts).toMatchObject([
+        {
+          callID: "read-2",
+          tool: "read",
+          metadata: { openai: { itemId: "fc_read_2" } },
+          state: { status: "completed", input: { filePath: "seed.txt" }, output: "seed-payload" },
+        },
+        {
+          callID: "commit-2",
+          tool: "commit",
+          metadata: { openai: { itemId: "fc_commit_2" } },
+          state: { status: "completed", input: { tag: "run-2" }, output: "saved:run-2" },
+        },
+      ])
+    } finally {
+      specStarted.resolve()
+      controller.abort(new DOMException("Release Phase-1 retry fixture", "AbortError"))
+      stream.mockRestore()
+      backoff.mockRestore()
+    }
+  })
+}, 30_000)

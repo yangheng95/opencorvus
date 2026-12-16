@@ -63,6 +63,7 @@ import { Instance } from "@/project/instance"
 import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
 import { normalizeToolResult, SESSION_TOOL_NOTICE, visibleToolResult } from "./tool-result-normalization"
+import { reconcileToolRequestFact, toolRequestData } from "./tool-part-facts"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
 import { canonicalDigestSource, canonicalJSONValue, canonicalWireSha256, sha256Text } from "@/util/canonical-digest"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
@@ -690,6 +691,16 @@ export namespace SessionProcessor {
     const toolPartLocks = new Map<string, Promise<void>>()
     const toolPauseOwner = (toolCallID: string) => `tool-call:${toolCallID}`
     let activeBatchMonitor: ToolExecutionBatchMonitor | undefined
+    let activePhase1ToolAdmission:
+      | {
+          resolveStagedPart: (
+            toolCallID: string,
+            toolName: string,
+            toolInput: Message.ToolInput,
+          ) => Message.ToolPart | undefined
+          onDurableToolRequestPersisted: () => void
+        }
+      | undefined
 
     const withToolPartLock = async <T>(toolCallID: string, fn: () => Promise<T>): Promise<T> => {
       const previous = toolPartLocks.get(toolCallID)
@@ -1056,6 +1067,8 @@ export namespace SessionProcessor {
       },
       async ensureToolPart(toolCallID: string, toolName: string, toolInput: Message.ToolInput) {
         return withToolPartLock(toolCallID, async () => {
+          const staged = activePhase1ToolAdmission?.resolveStagedPart(toolCallID, toolName, toolInput)
+          if (staged) return staged
           const existing = priorToolPart(toolCallID)
           const committed = preserveSelfCommittedToolPart(existing, toolName, toolInput)
           if (committed) {
@@ -1072,6 +1085,7 @@ export namespace SessionProcessor {
             return existing
           }
           const start = existing ? toolStartTime(existing) : Date.now()
+          activePhase1ToolAdmission?.onDurableToolRequestPersisted()
           await retireToolInputDraft(existing)
           const part = await Session.updatePart({
             ...(existing ?? {
@@ -1248,6 +1262,55 @@ export namespace SessionProcessor {
               }
             | undefined
           const speculativeStepExecutions = new Map<string, SpeculativeToolExecution>()
+          const stagedPhase1ToolParts = new Map<string, Message.ToolPart>()
+          const stagedPhase1DraftsToRetire = new Map<string, Message.ToolPart>()
+          const retireStagedPhase1Calls = async (reason: string) => {
+            const drafts = [...stagedPhase1DraftsToRetire.values()]
+            stagedPhase1DraftsToRetire.clear()
+            stagedPhase1ToolParts.clear()
+            for (const draft of drafts) {
+              await discardToolInputDraft(draft, reason)
+            }
+          }
+          const commitStagedPhase1ToolParts = async (signal?: AbortSignal) => {
+            const entries = [...stagedPhase1ToolParts.entries()]
+            for (const [toolCallId, staged] of entries) {
+              await withToolPartLock(toolCallId, async () => {
+                if (stagedPhase1ToolParts.get(toolCallId) !== staged) return
+                stagedPhase1ToolParts.delete(toolCallId)
+                const stagedDraft = stagedPhase1DraftsToRetire.get(toolCallId)
+                stagedPhase1DraftsToRetire.delete(toolCallId)
+                const existing = priorToolPart(toolCallId)
+                if (existing && (existing.state.status === "running" || existing.state.status === "completed")) {
+                  activeToolParts.set(toolCallId, existing)
+                  return
+                }
+                await retireToolInputDraft(stagedDraft ?? existing, signal)
+                const metadata = staged.metadata
+                const nextPart: Message.ToolPart = {
+                  id: staged.id,
+                  messageID: input.assistantMessage.id,
+                  sessionID: input.assistantMessage.sessionID,
+                  type: "tool",
+                  callID: toolCallId,
+                  tool: staged.tool,
+                  state: {
+                    status: "running",
+                    input: cloneToolInputForPersistence(staged.state.input),
+                    time: { start: toolStartTime(staged) },
+                  },
+                  ...(metadata ? { metadata: metadata as Record<string, any> } : {}),
+                }
+                const part = signal
+                  ? await Session.updatePartWithSignal(signal, nextPart)
+                  : await Session.updatePart(nextPart)
+                if (part.type === "tool" && part.state.status === "running") {
+                  activeToolParts.set(toolCallId, part)
+                }
+              })
+            }
+            await retireStagedPhase1Calls("Phase-1 staged tool calls materialized")
+          }
           try {
             const attemptScopes = new Map<number, AttemptWriteScope>()
             const cloneTokens = (): Message.Assistant["tokens"] => ({
@@ -1314,6 +1377,8 @@ export namespace SessionProcessor {
               await reasoningPublisher.settle()
               await settleStreamedPartFlush()
               await discardPendingToolInputDrafts("Provider activity retried before validated Tool input")
+              await retireStagedPhase1Calls("Provider activity retried before Phase-2 Tool execution")
+              pendingBatchToolCalls.clear()
               const createdPartIDs = [...scope.createdPartIDs]
               if (scope.toolExecutionStarted) {
                 if (input.allowMidStreamToolContinuation === true && !input.abort.aborted) {
@@ -1479,7 +1544,8 @@ export namespace SessionProcessor {
             // Single authoritative provider step (multi-step continuation is owned exclusively
             // by AgentLoop via persisted SQLite messages and Message.toModelMessages).
             // Phase 1: Pure LLM streaming (wire tools omit `.execute`, so zero local side effects start mid-stream).
-            await withLLMActivity(
+            try {
+              await withLLMActivity(
                 {
                   sessionID: input.sessionID,
                   provider: input.model.providerID,
@@ -1489,10 +1555,37 @@ export namespace SessionProcessor {
                 input.abort,
                 async (run) => {
                   await abortSpeculativeExecutions(speculativeStepExecutions)
+                  stagedPhase1ToolParts.clear()
+                  stagedPhase1DraftsToRetire.clear()
                   pendingBatchToolCalls.clear()
                   deferredStepFinish = undefined
                   lastStepKey = undefined
                   lastAttemptNumber = run.attempt
+                  activePhase1ToolAdmission = {
+                    resolveStagedPart(toolCallID, toolName, toolInput) {
+                      const staged = stagedPhase1ToolParts.get(toolCallID)
+                      if (!staged) return undefined
+                      const incoming: Message.ToolPart = {
+                        ...staged,
+                        tool: toolName,
+                        state: {
+                          ...staged.state,
+                          input: cloneToolInputForPersistence(toolInput),
+                        },
+                      }
+                      const reconciled = reconcileToolRequestFact(toolRequestData(staged), toolRequestData(incoming))
+                      if (reconciled.kind === "conflict") {
+                        throw new Session.ImmutableContentError(
+                          `Tool request Part ${staged.id} conflicts with its immutable request fact — ${reconciled.description}`,
+                          "immutable_tool_request",
+                        )
+                      }
+                      return staged
+                    },
+                    onDurableToolRequestPersisted() {
+                      markToolExecutionStarted(run.attempt)
+                    },
+                  }
                   let stepSawNonSpeculativeCall = false
                   const speculativeStepCounts = new Map<string, number>()
                   const speculativeBeforeHookCache = new Map<string, boolean>()
@@ -1715,8 +1808,8 @@ export namespace SessionProcessor {
                             break
                           }
                           semanticChunkAccepted = await withToolPartLock(toolCallID, async () => {
-                            // A repeated start cannot replace an existing prefix or reopen a durable call.
-                            if (priorToolPart(toolCallID)) {
+                            // A repeated start cannot replace an existing prefix or reopen a durable/staged call.
+                            if (priorToolPart(toolCallID) || stagedPhase1ToolParts.has(toolCallID)) {
                               observation.reject("duplicate_start")
                               return false
                             }
@@ -1763,7 +1856,7 @@ export namespace SessionProcessor {
                             }
                             semanticChunkAccepted = true
                           } else {
-                            observation.reject(match ? "not_pending" : "unknown_tool")
+                            observation.reject(match || stagedPhase1ToolParts.has(toolCallID) ? "not_pending" : "unknown_tool")
                           }
                           break
                         }
@@ -1781,11 +1874,14 @@ export namespace SessionProcessor {
                           const isInvalidToolCall = Boolean(value.dynamic && value.invalid === true)
                           if (isInvalidToolCall) invalidToolCalls.add(value.toolCallId)
                           const hasLocalExecutor = typeof streamInput.tools[value.toolName]?.execute === "function"
-                          // Provider-executed tools (no local `.execute`) may still run during the stream.
-                          // Local tools never execute during Phase 1, so Phase 1 stays replay-safe and unpaused.
-                          if (!hasLocalExecutor) {
+                          const deferToPhase2Batch = hasLocalExecutor && !isInvalidToolCall
+                          // Provider-executed tools (no local `.execute`) and Phase-1 SDK-rejected
+                          // calls persist immutable `tool_part_request` facts during the stream.
+                          // Validated local tools defer `tool_part_request` persistence until Phase 2
+                          // after `withLLMActivity` completes, keeping Phase 1 100% replay-safe.
+                          if (!deferToPhase2Batch) {
                             markToolExecutionStarted(run.attempt)
-                            if (!isInvalidToolCall) {
+                            if (!hasLocalExecutor && !isInvalidToolCall) {
                               run.pause(toolPauseOwner(value.toolCallId))
                             }
                           }
@@ -1799,6 +1895,62 @@ export namespace SessionProcessor {
                               streamInput.tools[value.toolName] as object | undefined,
                             )
                             if (committed) return false
+                            if (deferToPhase2Batch && (!match || match.state.status === "pending")) {
+                              const existingStaged = stagedPhase1ToolParts.get(value.toolCallId)
+                              const candidate: Message.ToolPart = {
+                                id: existingStaged?.id ?? match?.id ?? Identifier.ascending("part"),
+                                messageID: input.assistantMessage.id,
+                                sessionID: input.assistantMessage.sessionID,
+                                type: "tool",
+                                callID: value.toolCallId,
+                                tool: value.toolName,
+                                state: {
+                                  status: "running",
+                                  input: persistedToolInput,
+                                  time: {
+                                    start: existingStaged
+                                      ? toolStartTime(existingStaged)
+                                      : match
+                                        ? toolStartTime(match)
+                                        : Date.now(),
+                                  },
+                                },
+                                ...(value.providerMetadata
+                                  ? { metadata: value.providerMetadata }
+                                  : existingStaged?.metadata
+                                    ? { metadata: existingStaged.metadata }
+                                    : {}),
+                              }
+                              if (existingStaged) {
+                                const reconciled = reconcileToolRequestFact(
+                                  toolRequestData(existingStaged),
+                                  toolRequestData(candidate),
+                                )
+                                if (reconciled.kind === "conflict") {
+                                  throw new Session.ImmutableContentError(
+                                    `Tool request Part ${existingStaged.id} conflicts with its immutable request fact — ${reconciled.description}`,
+                                    "immutable_tool_request",
+                                  )
+                                }
+                                if (existingStaged.metadata === undefined && value.providerMetadata !== undefined) {
+                                  stagedPhase1ToolParts.set(value.toolCallId, candidate)
+                                  const pendingCall = pendingBatchToolCalls.get(value.toolCallId)
+                                  if (pendingCall) {
+                                    pendingCall.providerMetadata = value.providerMetadata as Record<string, unknown>
+                                  }
+                                }
+                                return true
+                              }
+                              trackToolCall(run.attempt, value.toolCallId)
+                              if (match?.state.status === "pending") {
+                                dirtyDrafts.delete(match)
+                                activeToolParts.delete(value.toolCallId)
+                                stagedPhase1DraftsToRetire.set(value.toolCallId, match)
+                              }
+                              stagedPhase1ToolParts.set(value.toolCallId, candidate)
+                              return true
+                            }
+                            markToolExecutionStarted(run.attempt)
                             if (match?.state.status === "pending") trackCreatedPart(run.attempt, match.id)
                             trackToolCall(run.attempt, value.toolCallId)
                             await retireToolInputDraft(match, run.signal)
@@ -2185,12 +2337,17 @@ export namespace SessionProcessor {
                   publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
                 },
               )
+            } finally {
+              activePhase1ToolAdmission = undefined
+            }
 
               // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
               const batchCalls = requestDeferred ? [] : [...pendingBatchToolCalls.values()]
               if (batchCalls.length === 0) {
+                await retireStagedPhase1Calls("Phase-1 stream deferred or produced zero local batch calls")
                 await abortSpeculativeExecutions(speculativeStepExecutions)
               } else {
+                await commitStagedPhase1ToolParts(input.abort)
 
               const batchMonitor = createToolExecutionBatchMonitor({
                 idleMs: activity.session_tool_idle_ms,
@@ -2384,6 +2541,13 @@ export namespace SessionProcessor {
             // A terminal preparation error still needs a real assistant and
             // its accepted inputs before publishing the failure.
             await admit()
+            if (stagedPhase1ToolParts.size > 0) {
+              try {
+                await commitStagedPhase1ToolParts()
+              } catch {
+                await retireStagedPhase1Calls("Provider stream terminated before Phase-2 Tool execution").catch(() => {})
+              }
+            }
             // withLLMActivity rethrows LLMActivityError only after exhausting
             // its retry budget or hitting a non-retryable class (or as
             // LLMActivityAbortedError on external_abort). The processor sees
