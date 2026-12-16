@@ -1224,6 +1224,7 @@ export namespace PermissionAuthority {
       expectedProjectID: input.projectID,
     })
     const descriptor = await permissionDescriptor(input, currentConfig)
+    signal?.throwIfAborted()
     if (!descriptor) {
       if (currentConfig.permission_rules?.deny?.length) {
         const deniedCheck = await PermissionPolicyRules.evaluatePermissionRules(
@@ -1237,6 +1238,7 @@ export namespace PermissionAuthority {
             workspaceRoot: Instance.directory,
           },
         )
+        signal?.throwIfAborted()
         if (deniedCheck.decision === "deny") {
           throw new RejectedError(input.toolCallID, deniedCheck.reason, "automatic")
         }
@@ -1288,6 +1290,7 @@ export namespace PermissionAuthority {
     })
     const expectedRequestID = exactContinuation.getStore()
     if (expectedRequestID && expectedRequestID !== request.id) {
+      signal?.throwIfAborted()
       const expected = pendingOrRequestedRequest(expectedRequestID)
       if (expected && !staleFor(expectedRequestID)) {
         appendEvent(expected, "stale", {
@@ -1327,6 +1330,9 @@ export namespace PermissionAuthority {
     ) {
       let publication: Bus.Publication | undefined
       const fastOutcome = Database.immediateTransaction((db) => {
+        // Match durable admission. Preparation is asynchronous and an inline
+        // retirement permanently consumes this invocation even before run().
+        signal?.throwIfAborted()
         const existing = db
           .select({ id: PermissionLedgerTable.id })
           .from(PermissionLedgerTable)

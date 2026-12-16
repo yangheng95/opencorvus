@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Bus } from "../src/bus"
@@ -6,6 +6,7 @@ import { Config } from "../src/config/config"
 import { resolveSessionExecutionAuthority } from "../src/engine/task-session-lineage"
 import { readPermissionRequestFacts, validateCurrentPermissionLedger } from "../src/permission/ledger-facts"
 import { PermissionAuthority } from "../src/permission/authority"
+import { PermissionPolicyRules } from "../src/permission/policy-rules"
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "../src/permission/permission.sql"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
@@ -79,6 +80,47 @@ describe("permission fast/slow dual execution path", () => {
       })
     } })
   }, 90_000)
+
+  test.each(["configuration", "rule decision"] as const)("cancelling automatic admission during %s leaves the exact write available after reopen", async phase => {
+    await using project = await memoryDirectory()
+    const filePath = path.join(project.path, "receipt.txt")
+    const write = async () => {
+      await fs.appendFile(filePath, "recorded\n")
+      return fs.readFile(filePath, "utf8")
+    }
+    const input = await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Cancelled before decision" })
+      const call = { ...invocation(session.id, "prepare", { filePath, content: "recorded\n" }), toolName: "write" }
+      const owner = new AbortController()
+      const stop = new DOMException("Stop while resolving the current policy", "AbortError")
+      if (phase === "rule decision") {
+        await Config.updateProjectPatch({ permission_rules: { allow: ["Write"] } })
+        const evaluate = PermissionPolicyRules.evaluatePermissionRules
+        using decision = spyOn(PermissionPolicyRules, "evaluatePermissionRules").mockImplementation(async (...args) => {
+          const result = await evaluate(...args)
+          owner.abort(stop)
+          return result
+        })
+        await expect(PermissionAuthority.authorizeAndExecute(call, write, owner.signal)).rejects.toBe(stop)
+      } else {
+        const pending = PermissionAuthority.authorizeAndExecute(call, write, owner.signal)
+        owner.abort(stop)
+        await expect(pending).rejects.toBe(stop)
+      }
+      return call
+    } })
+    await Instance.disposeAll()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      expect(await PermissionAuthority.authorizeAndExecute(input, write)).toBe("recorded\n")
+      const history = await PermissionAuthority.history()
+      expect(history.map(row => row.event_type)).toEqual(["stale", "allowed_once", "requested"])
+      await expect(PermissionAuthority.authorizeAndExecute(input, write)).rejects.toMatchObject({
+        name: "StaleContinuationError", requestID: history[0]!.request_id,
+      })
+      expect(await fs.readFile(filePath, "utf8")).toBe("recorded\n")
+      Database.use(validateCurrentPermissionLedger)
+    } })
+  })
 
   test("a workspace write that fails after persisting remains retired for its exact invocation", async () => {
     await using project = await memoryDirectory()
