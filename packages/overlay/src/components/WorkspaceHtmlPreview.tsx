@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { isApiAuthorityCurrent, type ApiAuthority } from "../services/api"
-import { openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
+import { currentFileDocumentEntry, openFileReference, selectedFileTarget, type FileContent, type FileEditorTarget } from "../services/file-workbench"
 import { openImagePreview } from "../services/image-preview"
 import type { createDocumentReads } from "../services/shared-resource-read"
 import {
@@ -24,6 +24,7 @@ export function WorkspaceHtmlPreview(props: {
   target: FileEditorTarget
   resourceID?: string
   authority: ApiAuthority
+  claimReturnFocus: (frame: HTMLIFrameElement) => boolean
   refresh: number
   dependencies: ReturnType<typeof createDocumentReads<FileContent>>
   read: (target: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal) => Promise<FileContent | null>
@@ -39,6 +40,7 @@ export function WorkspaceHtmlPreview(props: {
   let displayed: ProjectMarkup | undefined
   let revision = 0
   let channel: MessagePort | undefined
+  let returnEntry: FileEditorTarget | undefined
   let requestImage: ((index: ScriptImageKey) => void) | undefined
   let reportMissing: (() => void) | undefined
   const requested = new Map<ScriptImageKey, { value?: string; error?: ProjectAssetError }>()
@@ -65,6 +67,7 @@ export function WorkspaceHtmlPreview(props: {
   }
 
   function replaceDocument(page?: ProjectMarkup) {
+    returnEntry = undefined
     channel?.close()
     channel = undefined
     requested.clear()
@@ -109,6 +112,7 @@ export function WorkspaceHtmlPreview(props: {
       if (data === "retired") {
         port.close()
         channel = undefined
+        returnEntry = undefined
         for (const index of requested.keys()) releaseImage(index)
       } else if (Number.isSafeInteger(data?.link) || requested.has(data?.preview)) {
         const source = selectedFileTarget()
@@ -127,6 +131,11 @@ export function WorkspaceHtmlPreview(props: {
           if (link.download) void props.download(link.path, current)
           else if (link.original) preview(link.path, link.original)
           else void openFileReference(link.path, { directory: target.directory, authority }, undefined, { target: source })
+            .then(opened => {
+              if (!opened || channel !== port) return
+              const entry = currentFileDocumentEntry(source)
+              if (entry !== source) returnEntry = entry
+            })
             .catch(cause => { if (current()) setFailure({ names: [link.path], cause }) })
         } else {
           const image = requested.get(data.preview)
@@ -205,6 +214,15 @@ export function WorkspaceHtmlPreview(props: {
       if (!current()) return
       present(result.markup)
       setReady(true)
+      if (returnEntry === target) {
+        returnEntry = undefined
+        // Only this visit may reclaim focus. The retained document owns
+        // the actual link, including when several links open the same file.
+        if (frame && channel && props.claimReturnFocus(frame)) {
+          frame.focus({ preventScroll: true })
+          if (frame.ownerDocument.activeElement === frame) channel.postMessage("returnToLink")
+        }
+      }
       reportMissing = () => {
         const missing = new Map(result.missing)
         for (const image of requested.values()) {

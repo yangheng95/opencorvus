@@ -128,6 +128,7 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
       }
       const bindings = new WeakMap()
       const images = new Map()
+      let returnLink
       // The parent owns paths and actions. Keep the real href for page
       // scripts and select only an unchanged link or a loaded original.
       document.addEventListener("click", event => {
@@ -148,7 +149,10 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
             return
           }
         }
-        if (declared) port1.postMessage({ link: index })
+        if (declared) {
+          returnLink = { link, href }
+          port1.postMessage({ link: index })
+        }
       })
       let observer
       if (files.length || templates.length) {
@@ -256,6 +260,16 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
         })
       }
       port1.onmessage = ({ data }) => {
+        if (data === "returnToLink" && returnLink) {
+          const { link, href } = returnLink
+          returnLink = undefined
+          if (document.hasFocus() && document.activeElement === document.body &&
+              link.isConnected && link.ownerDocument === document &&
+              (link.getAttribute("href") ?? link.getAttribute("xlink:href")) === href) {
+            link.focus({ preventScroll: true, focusVisible: true })
+          }
+          return
+        }
         if (!Array.isArray(data)) return
         const slots = resourceSlots()
         for (const [index, previous, value] of data) {

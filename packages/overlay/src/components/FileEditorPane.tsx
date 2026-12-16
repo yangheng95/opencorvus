@@ -1468,6 +1468,7 @@ export function FileEditorPane(props: {
                 target={page().target}
                 resourceID={page().resourceID}
                 authority={page().authority}
+                claimReturnFocus={(frame) => ownsRenderedPreview(frame) && claimPreviewFocus(frame, fileEditorRevealRevision())}
                 refresh={previewRevision()}
                 dependencies={htmlDependencies}
                 read={readFileContent}

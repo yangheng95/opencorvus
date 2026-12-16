@@ -2118,7 +2118,13 @@ or following its links through other files. The selected target and its
 document return chain identify that visit, including the predecessor when
 a path occurs more than once. Hide the frame and cancel its project reads
 while away. Recheck the current draft and dependencies before revealing it.
-An unchanged page retains its own selection and scroll position. Opening
+An unchanged page retains its own selection and scroll position. When a
+file link opens another document, the retained page remembers the actual
+link element. On returning to that visit, the editor can give focus back
+to the frame once the page is ready and the user has not focused another
+control. Its private channel then restores focus without scrolling to the
+same connected link if its destination is unchanged. Two links to the same
+file remain distinct. Opening
 another page, leaving that history, closing the file or changing authority
 retires the old frame. This does not persist script state across reloads.
 The parent resolves the index and owns the project path. Standalone attachments, absolute
