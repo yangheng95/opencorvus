@@ -12,10 +12,11 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
 import { controlTextSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
-import { publishSettledSessionTerminalStatus } from "@/session/status-publication"
+import { publishSessionStatus, publishSettledSessionTerminalStatus } from "@/session/status-publication"
 import { SessionStatus } from "@/session/status"
 import { withHandoffDrainToolResultControl } from "@/session/tool-result-control"
 import {
@@ -25,19 +26,20 @@ import {
 } from "@/tool/read-agent-message"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
-import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { copyFixtureGit } from "./fixture/fixture"
+import { memoryDirectory, resetMemoryDatabase } from "./fixture/memory"
 
-afterEach(async () => {
-  await Instance.disposeAll()
-  await resetMemoryDatabase()
-})
+afterEach(resetMemoryDatabase)
 
 // Real backend data primitives; no Provider, SDK model, native worker or UI qualification.
 for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "no_final"] as const) {
   const reason = mode === "pending" || mode === "no_final" ? "completed" : mode
   test(`qualifies actual ${mode} worker occurrence evidence`, async () => {
-    await using project = await memoryProject()
-    await using foreignProject = mode === "coordinated" ? await memoryProject() : null
+    await using project = await memoryDirectory()
+    await using foreignProject = mode === "coordinated" ? await memoryDirectory() : null
+    // Native Task binding reads the actual Git tree. Identity belongs to each directory.
+    await copyFixtureGit(project.path, "committed")
+    if (foreignProject) await copyFixtureGit(foreignProject.path, "committed")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -83,6 +85,7 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
           parentID: root.id,
           title: cap.identity.agentID,
         })
+        expect(worker.projectID).toBe(Project.directoryProjectID(project.path))
         const input = await Session.updateMessage({
           id: Identifier.ascending("message"),
           sessionID: worker.id,
@@ -299,7 +302,7 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
         const status =
           mode === "pending"
             ? await (async () => {
-                await SessionStatus.set(worker.id, { type: "streaming" }, { taskID, inputMessageID: input.id })
+                await publishSessionStatus(worker, { type: "streaming" }, { taskID, inputMessageID: input.id })
                 return SessionStatus.getExecution(worker.id, input.id)
               })()
             : await publishSettledSessionTerminalStatus({
@@ -313,19 +316,23 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
                   ...(reason === "error" ? { error: "Fixture worker operation failed after its visible report" } : {}),
                 },
               })
-        const settlement = coordinationRequestID
-          ? recordDispatchSettlement({
-              taskID,
-              dispatchID,
-              outcome: DispatchOutcome.coordination({
-                sessionID: worker.id,
-                requestID: coordinationRequestID,
-                dispatchLineageID: lineage.artifactID,
-              }),
-            })
-          : { qualification: "Physical terminal data contract; dispatch post-Turn settlement not exercised" }
+        if (coordinationRequestID) {
+          const settlement = recordDispatchSettlement({
+            taskID,
+            dispatchID,
+            outcome: DispatchOutcome.coordination({
+              sessionID: worker.id,
+              requestID: coordinationRequestID,
+              dispatchLineageID: lineage.artifactID,
+            }),
+          })
+          expect(settlement.payload).toMatchObject({
+            task_id: taskID, dispatch_id: dispatchID, session_id: worker.id, dispatch_lineage_id: lineage.artifactID,
+          })
+        }
         const full = await MessageStore.get({ sessionID: worker.id, messageID: final.id })
         const event = ProtocolStore.latestSessionOccurrenceEvent(worker.id, "agent.execution.lifecycle", input.id)
+        expect(event).toMatchObject({ taskID, sessionID: worker.id, payload: { inputMessageID: input.id, status } })
         const capture = async (run: () => Promise<unknown>) => {
           try {
             return { kind: "read", value: await run() }
@@ -345,25 +352,6 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
           projectSelectedDispatchReportQuotes(taskID, [
             { source: "session_message", session_id: worker.id, message_id: final.id },
           ]),
-        )
-        console.log(
-          JSON.stringify({
-            case: `${mode}-final-116`,
-            taskID,
-            projectID: worker.projectID,
-            inputID: input.id,
-            finalID: final.id,
-            textID: text.id,
-            toolFacts,
-            descriptor,
-            lineage,
-            status,
-            event,
-            settlement,
-            full,
-            read,
-            quotes,
-          }),
         )
         if (mode === "pending" || mode === "no_final") {
           expect(read).toMatchObject({
@@ -604,16 +592,8 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
               code: "TASK_EVIDENCE_SOURCE_INVALID",
               message: `Evidence Part ${nextText.id} of Message ${nextFinal.id} is not causal to the selected sources`,
             })
-          console.log(
-            JSON.stringify({
-              case: "same-session-continuation-116",
-              response,
-              nextLineage,
-              nextDescriptor,
-              nextStatus,
-              both,
-            }),
-          )
+          expect(nextLineage.dispatchID).toBe(nextDispatchID)
+          expect(nextStatus).toMatchObject({ type: "terminal", reason: "completed", final_message_id: nextFinal.id })
           expect(both.messages).toMatchObject([
             { message_id: final.id, text: [body], tool_facts: toolFacts },
             { message_id: nextFinal.id, text: [nextBody] },
@@ -632,7 +612,6 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
               { message_id: nextFinal.id, text: { content: nextBody } },
             ],
           })
-          console.log(JSON.stringify({ case: "same-session-quotes-116", bothQuotes }))
           expect(nextDescriptor).toMatchObject({
             sessionID: worker.id,
             payload: {
@@ -656,7 +635,8 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
                 metadata: { taskConfigSnapshot: config },
               })
               const foreignNow = Date.now()
-              const foreignTask = persistEstablishedTask({
+              expect(foreignRoot.projectID).toBe(Project.directoryProjectID(foreignProject.path))
+              persistEstablishedTask({
                 taskID: foreignTaskID,
                 rootSession: foreignRoot,
                 now: foreignNow,
@@ -678,16 +658,6 @@ for (const mode of ["coordinated", "completed", "error", "aborted", "pending", "
               })
               const foreignRead = await capture(() =>
                 readAgentMessages(foreignTaskID, { sources: [{ kind: "dispatch_result", message_id: final.id }] }),
-              )
-              console.log(
-                JSON.stringify({
-                  case: "foreign-project-task-116",
-                  foreignTask,
-                  foreignProjectID: Instance.project.id,
-                  sourceTaskID: taskID,
-                  sourceProjectID: worker.projectID,
-                  foreignRead,
-                }),
               )
               expect(foreignRead).toMatchObject({
                 kind: "error",
