@@ -1,4 +1,25 @@
 import type { Ripgrep } from "../file/ripgrep"
+import { redactInlinePayloads } from "../util/inline-base64"
+
+const MATCH_CONTEXT_BEFORE = 40
+
+export function clampLinePreview(rawLine: string, matchOffset = 0, maxLength = 2000): string {
+  let effectiveOffset = matchOffset
+  const lineText = redactInlinePayloads(rawLine, (start, end, replacement) => {
+    if (effectiveOffset >= end) effectiveOffset += replacement.length - (end - start)
+    else if (effectiveOffset >= start) effectiveOffset = start
+  })
+  let start = lineText.length > maxLength ? Math.max(0, effectiveOffset - MATCH_CONTEXT_BEFORE) : 0
+  const first = lineText.charCodeAt(start)
+  const previous = lineText.charCodeAt(start - 1)
+  if (first >= 0xdc00 && first <= 0xdfff && previous >= 0xd800 && previous <= 0xdbff) start--
+  let end = Math.min(lineText.length, start + maxLength)
+  const last = lineText.charCodeAt(end - 1)
+  const next = lineText.charCodeAt(end)
+  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
+  const cropped = (start > 0 ? "..." : "") + lineText.slice(start, end) + (end < lineText.length ? "..." : "")
+  return start > 0 || end < lineText.length ? redactInlinePayloads(cropped) : cropped
+}
 
 export interface SearchCodeLine {
   lineNum: number

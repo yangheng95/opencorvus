@@ -3,8 +3,8 @@ import fs from "node:fs/promises"
 import type { Readable } from "node:stream"
 import { buffer as readStreamBuffer } from "node:stream/consumers"
 import { lazy } from "../util/lazy"
-import type { Process } from "../util/process"
 import { Filesystem } from "../util/filesystem"
+import { PhysicalOperationScope } from "../util/physical-operation-scope"
 import { resolveRipgrepRuntime } from "@/runtime/ripgrep"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
@@ -183,12 +183,6 @@ export namespace Ripgrep {
     return `ripgrep ${action} failed with code ${code}` + (detail ? `: ${detail}` : "")
   }
 
-  export function searchText({ code, stdout, stderr }: Process.Result) {
-    if (code === 0) return stdout.toString()
-    if (code === 1 && !stderr.toString().trim()) return ""
-    throw new Error(ripgrepFailure("search", code, stderr))
-  }
-
   export async function filepath(owner: "host" | "task" = "host") {
     const taskPath = owner === "task" ? (await activeExecutionCapsuleRuntimeFact())?.ripgrepPath : undefined
     return taskPath ?? (await state()).filepath
@@ -260,18 +254,42 @@ export namespace Ripgrep {
   }
 
   async function* frames(input: FilesRequest, args: string[], action: "files" | "search") {
-    const signal = input.signal && AbortSignal.any([input.signal])
-    signal?.throwIfAborted()
+    input.signal?.throwIfAborted()
     const executable = await filepath(input.owner)
     await Filesystem.assertExistingDirectory(input.cwd)
+    const bounded = action === "search" && input.owner === "task"
+    const deadlineAt = bounded ? Date.now() + SEARCH_CODE_TIMEOUT_MS : undefined
+    const budget = bounded ? new AbortController() : undefined
+    const physical = PhysicalOperationScope.current()
+    const signals = input.signal ? [input.signal] : []
+    if (physical) signals.push(physical.signal)
+    if (budget) signals.push(budget.signal, AbortSignal.timeout(SEARCH_CODE_TIMEOUT_MS))
+    const signal = signals.length ? AbortSignal.any(signals) : undefined
     signal?.throwIfAborted()
     const separator = action === "files" ? "\0" : "\n"
-    const options = { executable, args, owner: `ripgrep-${action}`, signal }
+    const owner = bounded ? "codebase-search" : `ripgrep-${action}`
+    const options = { executable, args, owner, signal, deadlineAt }
     const proc = input.owner === "task"
       ? await ProcessSupervisor.spawnTaskCommand({ taskID: input.taskID, cwd: input.cwd }, options)
       : await ProcessSupervisor.spawnHostCommand({ ...options, cwd: input.cwd })
+    physical?.own(proc.settled, () => proc.terminate())
     const abort = () => void proc.terminate().catch(() => undefined)
     signal?.addEventListener("abort", abort, { once: true })
+
+    // Charge both pipes against the same raw byte limit, before decoding.
+    let remaining = SEARCH_CODE_MAX_OUTPUT_BYTES
+    async function* chunks(stream: NodeJS.ReadableStream) {
+      for await (const chunk of (stream as Readable).iterator({ destroyOnReturn: false })) {
+        const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk
+        if (budget && (remaining -= bytes.byteLength) < 0) {
+          budget.abort(new Error(`Process output exceeded ${SEARCH_CODE_MAX_OUTPUT_BYTES} bytes`))
+          stream.resume()
+          return
+        }
+        if (bytes.byteLength) physical?.activity()
+        yield bytes
+      }
+    }
 
     let stderr: Promise<Buffer> | undefined
     let buffer = ""
@@ -283,15 +301,13 @@ export namespace Ripgrep {
       if (!proc.stdout || !proc.stderr) {
         throw new Error("Process output not available")
       }
-      stderr = readStreamBuffer(proc.stderr)
+      stderr = readStreamBuffer(chunks(proc.stderr))
       void stderr.catch(() => undefined)
       // The supervisor owns the pipe. A bounded reader can return early
       // without destroying stdout and manufacturing a stream failure.
-      const stream = proc.stdout as Readable
-      for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
+      for await (const chunk of chunks(proc.stdout)) {
         signal?.throwIfAborted()
-
-        buffer += decoder.decode(typeof chunk === "string" ? new TextEncoder().encode(chunk) : chunk, { stream: true })
+        buffer += decoder.decode(chunk, { stream: true })
         const lines = buffer.split(separator)
         buffer = lines.pop() || ""
 
@@ -304,6 +320,7 @@ export namespace Ripgrep {
         }
       }
 
+      signal?.throwIfAborted()
       buffer += decoder.decode()
       if (buffer) {
         if (action === "files") throw new Error("ripgrep file list ended without a NUL terminator")
@@ -332,6 +349,19 @@ export namespace Ripgrep {
     }
   }
 
+  async function* search(input: FilesRequest, args: string[]) {
+    for await (const line of frames(input, ["--json", "--line-number", ...args], "search")) {
+      const record = parseSearchRecord(line)
+      if (record) yield record
+    }
+  }
+
+  export function searchForTask(input: { taskID: string; cwd: string; target: string; pattern: string; signal?: AbortSignal }) {
+    return search({ ...input, owner: "task" }, [
+      "--sort=path", "--glob=!node_modules", "--glob=!.git", "--", input.pattern, input.target,
+    ])
+  }
+
   export async function searchHost(input: {
     cwd: string
     pattern: string
@@ -343,7 +373,7 @@ export namespace Ripgrep {
     if (input.limit !== undefined && (!Number.isInteger(input.limit) || input.limit <= 0)) {
       throw new RangeError(`Ripgrep limit must be a positive integer, got ${input.limit}`)
     }
-    const args = ["--json", "--line-number", "--hidden", "--glob=!.git/*"]
+    const args = ["--hidden", "--glob=!.git/*"]
     if (input.follow) args.push("--follow")
     for (const glob of input.glob ?? []) args.push(`--glob=${glob}`)
     if (input.limit !== undefined) args.push("--sort=path")
@@ -351,9 +381,7 @@ export namespace Ripgrep {
 
     // --max-count applies to each file. Stop the producer at the global limit.
     const matches: Match["data"][] = []
-    for await (const line of frames({ ...input, owner: "host" }, args, "search")) {
-      const record = parseSearchRecord(line)
-      if (!record) continue
+    for await (const record of search({ ...input, owner: "host" }, args)) {
       matches.push(record.data)
       if (matches.length === input.limit) break
     }

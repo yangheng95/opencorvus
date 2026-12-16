@@ -21,6 +21,8 @@ import { createAgentContextToolFactory } from "../../src/agent/context-tools"
 import { createIntegrityAcceptanceToolFactory } from "../../src/integrity/acceptance-tools"
 import { Bus } from "../../src/bus"
 import { File } from "../../src/file"
+import { SEARCH_CODE_MAX_OUTPUT_BYTES } from "../../src/file/ripgrep"
+import { PhysicalOperationScope } from "../../src/util/physical-operation-scope"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 
@@ -144,6 +146,67 @@ test("Task codebase glob respects a withdrawn invocation and a fresh call enumer
       ...options, toolCallId: "withdrawn", abortSignal: AbortSignal.abort(reason),
     })).rejects.toBe(reason)
     expect(await glob.execute!(input, { ...options, toolCallId: "fresh" })).toBe(input.pattern)
+  })
+}, 60_000)
+
+test("Task code search reads a single global page across many matching files", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const search = createAgentContextToolFactory(directory).materializeExact("search_code")!
+    const folder = path.join(directory, "sources")
+    await fs.mkdir(folder)
+    const line = "page-entry " + "x".repeat(160) + "  "
+    const limit = 48
+    const content = (line + "\n").repeat(limit)
+    const count = Math.ceil(SEARCH_CODE_MAX_OUTPUT_BYTES / Buffer.byteLength(content)) + 1
+    for (let i = 0; i < count; i += 16) {
+      await Promise.all(Array.from({ length: Math.min(count - i, 16) }, (_, j) =>
+        fs.writeFile(path.join(folder, String(i + j).padStart(4, "0") + ".txt"), content)))
+    }
+    const page = await search.execute!(
+      { pattern: "page-entry", path: "sources", max_results: limit },
+      { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId: "many" },
+    )
+    const first = path.join(folder, "0000.txt")
+    expect(page).toBe(Array.from({ length: limit }, (_, i) => `${first}:${i + 1}:${line}\n`).join("") + "(limited to 48 results)")
+  })
+}, 60_000)
+
+test("Task code search retains the match in a long line, exact whitespace and the raw output ceiling", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const search = createIntegrityAcceptanceToolFactory().materializeExact("search_code")!
+    const file = "记录.txt"
+    const target = path.join(directory, file)
+    const run = (toolCallId: string) => search.execute!(
+      { pattern: "needle", path: file, max_results: 2 },
+      { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId },
+    )
+    await fs.writeFile(target, "z".repeat(300) + "needle\r\nneedle \t \n")
+    expect(await run("exact")).toBe(`${target}:1:...${"z".repeat(40)}needle\n${target}:2:needle \t `)
+    await fs.writeFile(target, "needle" + "a".repeat(SEARCH_CODE_MAX_OUTPUT_BYTES))
+    expect(await run("overflow")).toContain(`Process output exceeded ${SEARCH_CODE_MAX_OUTPUT_BYTES} bytes`)
+    await fs.writeFile(target, "retry needle")
+    expect(await run("retry")).toBe(`${target}:1:retry needle`)
+  })
+}, 60_000)
+
+test("Task code search reports real output to its enclosing operation and settles before retry", async () => {
+  await scope(async (directory, ctx) => {
+    await nativeTask(ctx, directory)
+    const file = "read-progress.txt"
+    const target = path.join(directory, file)
+    await fs.writeFile(target, "first entry\n".repeat(10_000))
+    const search = createCodebaseToolFactory(directory).materializeExact("search_code")!
+    const run = (toolCallId: string) => search.execute!(
+      { pattern: "entry", path: file, max_results: 1 },
+      { messages: [], context: {}, opencorvus: { sessionID: ctx.sessionID }, toolCallId },
+    )
+    const reason = new Error("Stop on observed process output")
+    const operation = new PhysicalOperationScope(() => operation.revoke(reason))
+    await expect(operation.run(() => run("stop"))).rejects.toBe(reason)
+    await operation.join()
+    expect(await run("restart")).toBe(`${target}:1:first entry\n(limited to 1 results)`)
   })
 }, 60_000)
 

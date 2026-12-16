@@ -6,7 +6,7 @@ import { Ripgrep, SEARCH_CODE_MAX_OUTPUT_BYTES, SEARCH_CODE_TIMEOUT_MS } from ".
 import { FileIgnore } from "../file/ignore"
 import { Process } from "../util/process"
 import { fileSource } from "./source"
-import { searchCodeLineOffsets, searchCodeLines, type SearchCodeLine } from "./search-code-lines"
+import { clampLinePreview, searchCodeLineOffsets, searchCodeLines, type SearchCodeLine } from "./search-code-lines"
 
 import DESCRIPTION from "./grep.txt"
 import { Instance } from "../project/instance"
@@ -15,8 +15,6 @@ import fs from "node:fs/promises"
 import { assertExternalDirectory } from "./external-directory"
 import { redactInlinePayloads } from "../util/inline-base64"
 
-const MAX_LINE_LENGTH = 2000
-const MATCH_CONTEXT_BEFORE = 40
 const MAX_BATCH_ARGUMENT_CHARACTERS = 12_000
 const DEFAULT_SEARCH_LIMIT = 100
 const MAX_SEARCH_LIMIT = 500
@@ -68,24 +66,6 @@ function noFiles(pattern: string) {
     metadata: { matches: 0, truncated: false },
     output: "No files found",
   }
-}
-
-function clampLinePreview(rawLine: string, matchOffset = 0): string {
-  let effectiveOffset = matchOffset
-  const lineText = redactInlinePayloads(rawLine, (start, end, replacement) => {
-    if (effectiveOffset >= end) effectiveOffset += replacement.length - (end - start)
-    else if (effectiveOffset >= start) effectiveOffset = start
-  })
-  let start = lineText.length > MAX_LINE_LENGTH ? Math.max(0, effectiveOffset - MATCH_CONTEXT_BEFORE) : 0
-  const first = lineText.charCodeAt(start)
-  const previous = lineText.charCodeAt(start - 1)
-  if (first >= 0xdc00 && first <= 0xdfff && previous >= 0xd800 && previous <= 0xdbff) start--
-  let end = Math.min(lineText.length, start + MAX_LINE_LENGTH)
-  const last = lineText.charCodeAt(end - 1)
-  const next = lineText.charCodeAt(end)
-  if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
-  const cropped = (start > 0 ? "..." : "") + lineText.slice(start, end) + (end < lineText.length ? "..." : "")
-  return start > 0 || end < lineText.length ? redactInlinePayloads(cropped) : cropped
 }
 
 export const SearchCodeTool = Tool.define("search_code", {
