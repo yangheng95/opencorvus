@@ -306,6 +306,7 @@ describe("SubagentRuntime unified seam", () => {
 
         // Case 1: Transient wake abort (non-task-wide reason) cancels ONLY root, preserving detached child
         const transientController = new AbortController()
+        transientController.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
         const transientCancelled: Array<{ sessionID: string; cascaded: boolean; source: string }> = []
         const transientOrigin = SubagentRuntime.createCancellationOriginResolver({
           signal: transientController.signal,
@@ -328,13 +329,14 @@ describe("SubagentRuntime unified seam", () => {
           },
         })
         transientController.abort(new Error("wake preemption"))
-        await Bun.sleep(20)
         expect(transientCancelled).toEqual([
           { sessionID: root.id, cascaded: false, source: "orchestrator.abort_cascade" },
         ])
 
         // Case 2: Task-wide cancellation (`task.cancel`) cascades bottom-up (child first, then root)
         const taskWideController = new AbortController()
+        taskWideController.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+        const rootCancelled = Promise.withResolvers<void>()
         const cascadeCancelled: Array<{ sessionID: string; cascaded: boolean; source: string }> = []
         const taskWideOrigin = SubagentRuntime.createCancellationOriginResolver({
           signal: taskWideController.signal,
@@ -354,6 +356,7 @@ describe("SubagentRuntime unified seam", () => {
           resolveOrigin: taskWideOrigin,
           cancelSession: ({ session, origin, cascaded }) => {
             cascadeCancelled.push({ sessionID: session.id, cascaded, source: origin.source })
+            if (session.id === root.id) rootCancelled.resolve()
           },
         })
         taskWideController.abort(
@@ -370,7 +373,7 @@ describe("SubagentRuntime unified seam", () => {
             }),
           }),
         )
-        await Bun.sleep(40)
+        await rootCancelled.promise
         expect(cascadeCancelled).toEqual([
           { sessionID: child.id, cascaded: true, source: "task.cancel" },
           { sessionID: root.id, cascaded: true, source: "task.cancel" },

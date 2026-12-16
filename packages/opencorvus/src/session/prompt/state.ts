@@ -1054,7 +1054,9 @@ export namespace SessionPromptState {
     surface: string
     signal?: AbortSignal
   }) {
-    const { reservation, sessionID, directory, signal } = input
+    const { reservation, sessionID, directory } = input
+    // The caller may have other listeners that consume its abort event.
+    const signal = input.signal && AbortSignal.any([input.signal])
     let owner: AbortSignal | undefined
     function origin(reason: unknown, source: "process.shutdown" | "runtime.prompt_owner") {
       return createExecutionCancellationOrigin({

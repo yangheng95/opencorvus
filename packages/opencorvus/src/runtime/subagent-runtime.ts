@@ -363,13 +363,13 @@ export namespace SubagentRuntime {
     cancelSession?: SubagentCancelSessionFn
   }): SubagentAbortBridge {
     const cascadePolicy = input.cascadePolicy ?? "never"
-    let installed = false
+    const signal = input.signal && AbortSignal.any([input.signal])
     const trigger = async () => {
       const shouldCascade =
         cascadePolicy === "always"
           ? true
           : cascadePolicy === "task-wide-only"
-            ? isTaskWideCancellationReason(input.signal?.reason)
+            ? isTaskWideCancellationReason(signal?.reason)
             : false
       await cancel({
         session: input.session,
@@ -382,15 +382,8 @@ export namespace SubagentRuntime {
     const listener = () => {
       void trigger()
     }
-    if (input.signal) {
-      input.signal.addEventListener("abort", listener, { once: true })
-      installed = true
-    }
-    const dispose = () => {
-      if (!installed) return
-      input.signal?.removeEventListener("abort", listener)
-      installed = false
-    }
+    signal?.addEventListener("abort", listener, { once: true })
+    const dispose = () => signal?.removeEventListener("abort", listener)
     return {
       dispose,
       trigger,

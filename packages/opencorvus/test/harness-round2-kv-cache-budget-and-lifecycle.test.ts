@@ -440,6 +440,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         const { id: sessionID } = await Session.create({ kind: "assistant", title: "Synchronous cancellation" })
         const port = SessionHarnessDriver.open(sessionID)
         const controller = new AbortController()
+        controller.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
         const messageID = Identifier.ascending("message")
         const submitted = port.submit({
           type: "user_turn", messageID, model, text: "Review the first version.", wait: true,
@@ -449,7 +450,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         try {
           controller.abort(reason)
           await expect(withTimeout(submitted, 5_000, "cancel synchronous turn")).rejects.toBe(reason)
-          await request.responded
+          await withTimeout(request.responded, 5_000, "release cancelled stream")
         } finally {
           controls.autoRelease = true
           request.release()
@@ -510,6 +511,9 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           const session = await Session.create({ kind: "assistant", title: "Cancellation while streaming" })
           const port = SessionHarnessDriver.open(session.id)
           const controller = new AbortController()
+          if (source === "caller") {
+            controller.signal.addEventListener("abort", event => event.stopImmediatePropagation(), { once: true })
+          }
           const receipt = await port.submit({
             type: "user_turn", text: "Start long-running async turn", model, wait: false,
           }, { signal: controller.signal })
