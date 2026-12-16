@@ -150,7 +150,7 @@ import { bumpWorkspaceEpoch, loadSettings, settingsStore, setSettingsStore, save
 import type { StartupLifecycle } from "./services/startup-copy"
 import {
   initPaneResizers,
-  cancelPaneResize,
+  bindPaneResize,
   renderPaneLayout,
   PANEL_PANE_CONFIG,
   type PaneConfig,
@@ -3872,9 +3872,6 @@ disposers.push(() => clipboardApiKeyPrompt.dispose())
 // The right dock is resized by dragging `#rightDockResizer`. Width persists to
 // `settingsStore.rightDockWidth` and renders through `renderRightDockWidth`.
 
-let rightDockResizeActive = false
-let pendingRightDockResizeClientX: number | null = null
-
 function rightDockResizeBounds(): { min: number; max: number } {
   const workspace = document.getElementById("workspaceMain")
   const min = layoutTokenPx("--ui-workbench-panel-min-width")
@@ -3890,44 +3887,6 @@ function rightDockResizeBounds(): { min: number; max: number } {
 function clampRightDockWidth(raw: number): number {
   const { min, max } = rightDockResizeBounds()
   return Math.max(min, Math.min(max, raw))
-}
-
-function applyPendingRightDockResize(): void {
-  const clientX = pendingRightDockResizeClientX
-  pendingRightDockResizeClientX = null
-  if (!rightDockResizeActive || clientX == null) return
-  const dock = document.getElementById("rightDock")
-  if (!dock) return
-  const width = clampRightDockWidth(dock.getBoundingClientRect().right - clientX)
-  setSettingsStore("rightDockWidth", width)
-  renderRightDockWidth()
-}
-
-const applyRightDockResizeOnFrame = createAnimationFrameScheduler(applyPendingRightDockResize)
-disposers.push(() => {
-  applyRightDockResizeOnFrame.cancel()
-  pendingRightDockResizeClientX = null
-})
-
-function startRightDockResize(event: PointerEvent): void {
-  rightDockResizeActive = true
-  document.body.dataset.rightDockResizing = "true"
-  event.preventDefault()
-}
-
-function updateRightDockResize(event: PointerEvent): void {
-  if (!rightDockResizeActive) return
-  pendingRightDockResizeClientX = event.clientX
-  applyRightDockResizeOnFrame.schedule()
-}
-
-function stopRightDockResize(): void {
-  if (!rightDockResizeActive) return
-  applyRightDockResizeOnFrame.cancel()
-  applyPendingRightDockResize()
-  rightDockResizeActive = false
-  delete document.body.dataset.rightDockResizing
-  persistMainSettings("settings.persist-right-dock-resize", "rightDockWidth")
 }
 
 function resizeRightDockByKeyboard(event: KeyboardEvent): void {
@@ -3961,27 +3920,21 @@ function resizeRightDockByKeyboard(event: KeyboardEvent): void {
   disposers.push(() => observer.disconnect())
   const resizer = document.getElementById("rightDockResizer")
   if (resizer) {
-    resizer.addEventListener(
-      "pointerdown",
-      (event) => {
-        if (event.button != null && event.button !== 0) return
-        startRightDockResize(event)
-      },
-      listenerOpts,
-    )
+    disposers.push(bindPaneResize(resizer, () => {
+      const dock = document.getElementById("rightDock")
+      if (!dock || dock.dataset.open !== "true") return
+      const startWidth = dock.getBoundingClientRect().width
+      return {
+        move(delta) {
+          setSettingsStore("rightDockWidth", clampRightDockWidth(startWidth - delta))
+          renderRightDockWidth()
+        },
+        finish: () => persistMainSettings("settings.persist-right-dock-resize", "rightDockWidth"),
+      }
+    }))
     resizer.addEventListener("keydown", resizeRightDockByKeyboard, listenerOpts)
   }
 }
-window.addEventListener(
-  "pointermove",
-  (event) => {
-    updateRightDockResize(event)
-  },
-  listenerOpts,
-)
-window.addEventListener("pointerup", stopRightDockResize, listenerOpts)
-window.addEventListener("pointercancel", stopRightDockResize, listenerOpts)
-
 // ── Global event listeners (
 
 window.addEventListener("keydown", handleZoomHotkey, listenerOpts)
@@ -4013,14 +3966,6 @@ disposers.push(() => applyWindowResizeOnFrame.cancel())
 window.addEventListener("resize", applyWindowResizeOnFrame.schedule, listenerOpts)
 if (window.visualViewport)
   window.visualViewport.addEventListener("resize", applyWindowResizeOnFrame.schedule, listenerOpts)
-window.addEventListener(
-  "blur",
-  () => {
-    runMainAsync("pane.cancel-resize", () => cancelPaneResize(paneCallbacks))
-    stopRightDockResize()
-  },
-  listenerOpts,
-)
 function confirmUnsavedPageExit(event: BeforeUnloadEvent): void {
   event.preventDefault()
   event.returnValue = ""

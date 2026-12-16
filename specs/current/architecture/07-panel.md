@@ -3952,6 +3952,11 @@ pointer resize captures the actual outer sidebar width and initial pointer
 position once, then applies pointer displacement within current pane bounds.
 The fixed rail and pointer grab offset do not enter the saved sidebar width.
 The same pane owner retains keyboard resize and final width persistence.
+Both desktop separators capture the initiating pointer. A drag over a nested
+preview continues to use displacement from the measured starting width.
+Release applies the last pointer position even before the next paint.
+Cancellation, capture loss, window blur and disposal retire the drag and
+its listeners together.
 Sidebar collapse leaves the rail available. Project groups initially expose five rows
 with a disclosure for the rest. Recents derives eight updated items from the
 same loaded ledger, preserving exact row actions and owning directories.

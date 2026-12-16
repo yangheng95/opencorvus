@@ -12,10 +12,7 @@
 // - defaultRailWidth (layout helper)
 // - resolvedPaneWidths (layout helper)
 // - renderPaneLayout (applies CSS custom properties)
-// - resizePane (drag handler)
-// - onPaneResizeMove (pointermove listener)
-// - stopPaneResize (pointerup / pointercancel listener)
-// - startPaneResize (pointerdown handler)
+// - bindPaneResize (pointer drag for the sidebar and the right dock)
 // - initPaneResizers (attaches listeners to DOM handles)
 // - applyPaneWidths (imperatively set widths without dragging)
 // The service reads and writes the left sidebar width via the callbacks
@@ -23,7 +20,7 @@
 // controls where those values are stored (Solid store, plain state, etc.)
 // and which DOM handles / CSS variables back them via the PaneConfig.
 
-import { createAnimationFrameScheduler, type AnimationFrameScheduler } from "../utils/animation-frame"
+import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { createLayoutTokenResolver, currentUIScale, type LayoutTokenResolver } from "../utils/layout-tokens"
 
 // ── Types ──
@@ -79,19 +76,6 @@ export interface PaneCallbacks {
    */
   onWidthsChanged: (sidebarWidth: number | null) => void | Promise<void>
 }
-
-// ── Module-level drag state ──
-
-interface PaneDrag {
-  config: PaneConfig
-  callbacks: PaneCallbacks
-  startClientX: number
-  startSidebarWidth: number
-  pendingClientX: number | null
-  resizeOnFrame: AnimationFrameScheduler
-}
-
-let paneDrag: PaneDrag | null = null
 
 interface PaneResizeBounds {
   min: number
@@ -302,100 +286,74 @@ export function applyPaneWidths(sidebarWidth: number | null, callbacks: PaneCall
   observePanePersistence("applyPaneWidths", Promise.resolve(callbacks.onWidthsChanged(next.sidebarWidth)))
 }
 
-// ── Drag logic ──
+// Capture keeps pointer movement and release on the separator when the
+// pointer crosses an embedded document. Both panes use the same final
+// displacement even when pointerup arrives before the next animation frame.
+export function bindPaneResize(
+  handle: HTMLElement,
+  begin: () => { move: (delta: number) => void; finish: () => void } | undefined,
+): () => void {
+  let stop: (() => void) | undefined
 
-/**
- * Compute sidebarWidth from the rendered starting width and pointer displacement.
- * Mutates the PaneState values returned by callbacks.getState() by calling
- * renderPaneLayout with a derived state — state is NOT mutated; the caller is
- * responsible for updating their store in onWidthsChanged.
- */
-function resizePane(clientX: number, drag: PaneDrag): void {
-  const { callbacks, config } = drag
-  const state = callbacks.getState()
-  const bounds = paneResizeBounds(state, config)
-  if (!bounds) return
+  function start(event: PointerEvent) {
+    if (event.button !== 0 || !event.isPrimary || document.body.dataset.resizing) return
+    const drag = begin()
+    if (!drag) return
+    const { pointerId, clientX: startX } = event
+    handle.setPointerCapture(pointerId)
+    event.preventDefault()
+    handle.dataset.active = "true"
+    document.body.dataset.resizing = "true"
 
-  const newSidebarWidth = Math.round(
-    clampNumber(drag.startSidebarWidth + clientX - drag.startClientX, bounds.min, bounds.max),
-  )
-  renderPaneLayout({ ...state, sidebarWidth: newSidebarWidth }, config)
-}
+    const listeners = new AbortController()
+    const options = { signal: listeners.signal }
+    let applied = startX
+    let latest = startX
+    const apply = () => {
+      if (applied === latest) return
+      applied = latest
+      drag.move(latest - startX)
+    }
+    const frame = createAnimationFrameScheduler(apply)
+    const end = () => {
+      if (listeners.signal.aborted) return
+      listeners.abort()
+      stop = undefined
+      frame.cancel()
+      delete handle.dataset.active
+      delete document.body.dataset.resizing
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
+      apply()
+      drag.finish()
+    }
+    stop = end
+    const finishPointer = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return
+      if (ev.type === "pointerup") latest = ev.clientX
+      end()
+    }
+    handle.addEventListener("pointermove", ev => {
+      if (ev.pointerId !== pointerId) return
+      latest = ev.clientX
+      frame.schedule()
+    }, options)
+    handle.addEventListener("pointerup", finishPointer, options)
+    handle.addEventListener("pointercancel", finishPointer, options)
+    handle.addEventListener("lostpointercapture", finishPointer, options)
+    window.addEventListener("blur", end, options)
+  }
 
-function flushPendingPaneResize(): void {
-  if (!paneDrag) return
-  const clientX = paneDrag.pendingClientX
-  if (clientX === null) return
-  paneDrag.pendingClientX = null
-  resizePane(clientX, paneDrag)
-}
-
-function onPaneResizeMove(event: PointerEvent): void {
-  if (!paneDrag) return
-  paneDrag.pendingClientX = event.clientX
-  paneDrag.resizeOnFrame.schedule()
+  handle.addEventListener("pointerdown", start)
+  return () => {
+    handle.removeEventListener("pointerdown", start)
+    stop?.()
+  }
 }
 
 async function persistRenderedPaneWidths(callbacks: PaneCallbacks, config: PaneConfig): Promise<void> {
   const sidebarPx = readPaneWidthProperty(config.sidebarVar)
   const sidebarWidth = Number.isFinite(sidebarPx) ? Math.round(sidebarPx) : null
-
   await callbacks.onWidthsChanged(sidebarWidth)
-}
-
-async function stopPaneResize(): Promise<void> {
-  if (!paneDrag) return
-  paneDrag.resizeOnFrame.cancel()
-  flushPendingPaneResize()
-  const config = paneDrag.config
-  const handle = paneHandleElement(config)
-  if (handle) delete (handle as HTMLElement).dataset.active
-  const callbacks = paneDrag.callbacks
-  paneDrag = null
-  delete document.body.dataset.resizing
-  await persistRenderedPaneWidths(callbacks, config)
-}
-
-function startPaneResize(event: PointerEvent, callbacks: PaneCallbacks, config: PaneConfig): void {
-  if (event.button != null && event.button !== 0) return
-  const state = callbacks.getState()
-  if (state.sidebarCollapsed) return
-  const handle = paneHandleElement(config)
-  if (!handle) return
-  const bounds = paneResizeBounds(state, config)
-  if (!bounds || bounds.handleWidth <= 0) return
-  const startSidebarWidth = renderedControlWidth(config.leftPaneId)
-  paneDrag = {
-    config,
-    callbacks,
-    startClientX: event.clientX,
-    startSidebarWidth,
-    pendingClientX: null,
-    resizeOnFrame: createAnimationFrameScheduler(flushPendingPaneResize),
-  }
-  handle.dataset.active = "true"
-  document.body.dataset.resizing = "true"
-
-  // Capture listeners with callbacks in closure
-  function onMove(ev: PointerEvent) {
-    onPaneResizeMove(ev)
-  }
-  async function onUp() {
-    window.removeEventListener("pointermove", onMove)
-    window.removeEventListener("pointerup", onUp)
-    window.removeEventListener("pointercancel", onUp)
-    try {
-      await stopPaneResize()
-    } catch (error) {
-      console.error("[pane] pointer resize stop failed", error)
-    }
-  }
-  window.addEventListener("pointermove", onMove)
-  window.addEventListener("pointerup", onUp)
-  window.addEventListener("pointercancel", onUp)
-
-  onPaneResizeMove(event)
-  event.preventDefault()
 }
 
 function resizePaneByKeyboard(event: KeyboardEvent, callbacks: PaneCallbacks, config: PaneConfig): void {
@@ -438,31 +396,33 @@ function resizePaneByKeyboard(event: KeyboardEvent, callbacks: PaneCallbacks, co
 export function initPaneResizers(callbacks: PaneCallbacks, config: PaneConfig): () => void {
   const leftHandle = paneHandleElement(config)
 
-  function onLeftDown(ev: Event) {
-    startPaneResize(ev as PointerEvent, callbacks, config)
-  }
+  const disposeDrag = leftHandle && bindPaneResize(leftHandle, () => {
+    const state = callbacks.getState()
+    const bounds = !state.sidebarCollapsed && paneResizeBounds(state, config)
+    if (!bounds || bounds.handleWidth <= 0) return
+    const startWidth = renderedControlWidth(config.leftPaneId)
+    return {
+      move(delta) {
+        const state = callbacks.getState()
+        const bounds = paneResizeBounds(state, config)
+        if (!bounds) return
+        const sidebarWidth = Math.round(clampNumber(startWidth + delta, bounds.min, bounds.max))
+        renderPaneLayout({ ...state, sidebarWidth }, config)
+      },
+      finish: () => observePanePersistence("pointer resize", persistRenderedPaneWidths(callbacks, config)),
+    }
+  })
   function onLeftKeyDown(ev: Event) {
     resizePaneByKeyboard(ev as KeyboardEvent, callbacks, config)
   }
 
-  leftHandle?.addEventListener("pointerdown", onLeftDown)
   leftHandle?.addEventListener("keydown", onLeftKeyDown)
 
   // Render layout immediately so the initial widths are applied
   renderPaneLayout(callbacks.getState(), config)
 
   return () => {
-    leftHandle?.removeEventListener("pointerdown", onLeftDown)
+    disposeDrag?.()
     leftHandle?.removeEventListener("keydown", onLeftKeyDown)
   }
-}
-
-/**
- * Stop any in-progress pane resize.
- * Call on window blur (
- */
-export async function cancelPaneResize(callbacks: PaneCallbacks): Promise<void> {
-  void callbacks
-  if (!paneDrag) return
-  await stopPaneResize()
 }
