@@ -11,6 +11,7 @@ import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import { CompactionHandoff } from "@/session/compaction-handoff"
 import { CompactionCoverage } from "@/session/compaction-coverage"
+import { AssistantDiagnostics } from "@/session/assistant-diagnostics"
 import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
 import { prepareProviderTool } from "@/tool/provider-tool"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
@@ -382,7 +383,11 @@ export function compactionSourceEnd(messages: readonly Message.WithParts[], sour
   return messages.length
 }
 
-export function compactionMaterial(messages: Message.WithParts[], summary: Message.WithParts): "new" | "retained" | "covered" {
+export function compactionMaterial(
+  messages: Message.WithParts[],
+  summary: Message.WithParts,
+  rejectedAssistantID?: string,
+): "new" | "retained" | "covered" {
   const marker = summary.parts.find((part) => part.type === "compaction")
   if (!marker || summary.info.role !== "assistant") throw new Error("Expected a compaction checkpoint")
   const end = compactionSourceEnd(messages, summary.info.parentID)
@@ -395,11 +400,13 @@ export function compactionMaterial(messages: Message.WithParts[], summary: Messa
     if (message.info.id === marker.tail_start_id) inTail = true
     if (message.info.role !== "assistant" || CompactionHandoff.isValidSummaryMessage(message.info)) continue
     const entry = coverage.get(message.info.id)
-    if (entry && CompactionCoverage.diagnosticsDigest(message.info) !== entry.diagnostics_sha256) return "new"
     const newer = entry !== undefined || compareTimelineOrderKeys(timelineMessageOrderKey(message), order) > 0
     if (!newer && (!inTail || retained)) continue
+    const diagnostics = message.info.id !== rejectedAssistantID && (entry
+      ? CompactionCoverage.diagnosticsDigest(message.info) !== entry.diagnostics_sha256
+      : AssistantDiagnostics.facts(message.info))
     const matched = entry ? CompactionCoverage.matchingPartIDs(entry, message) : undefined
-    if (!hasUncoveredCompactionMaterial(message, matched)) continue
+    if (!diagnostics && !hasUncoveredCompactionMaterial(message, matched)) continue
     if (newer) return "new"
     retained = true
   }

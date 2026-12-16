@@ -134,33 +134,30 @@ test("a failed Message remains a valid attributed record after atomic history co
 
 test("single-step streamed compaction receives inline Message diagnostics across repeated checkpoints and copied history", async () => {
   const target = { providerID: "diagnostic-stream-local", modelID: "diagnostics" }
-  const observed: Array<{ round: number; hasDiagnostics: boolean; hasTrace: boolean; requests: number }> = []
-  let round = 0
-  let requests = 0
+  const observed: string[] = []
+  const trace = "trace=TRACE-MIDDLE-731; source cursor=81371"
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const body = (await request.json()) as any
-      requests++
       expect(body).toMatchObject({ model: target.modelID, stream: true })
       expect(body.tools ?? []).toEqual([])
       const text = body.messages
         .map((m: any) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
         .join("\n")
-      const hasDiagnostics = text.includes("<assistant-diagnostics>")
-      const hasTrace = text.includes("TRACE-MIDDLE-731")
-      observed.push({ round, hasDiagnostics, hasTrace, requests })
+      const index = observed.push(text)
       const chunk = (delta: unknown, finish: string | null) =>
         `data: ${JSON.stringify({
-          id: `diagnostics-${round}-${requests}`,
+          id: `diagnostics-${index}`,
           object: "chat.completion.chunk",
           created: 1,
           model: target.modelID,
           choices: [{ index: 0, delta, finish_reason: finish }],
         })}\n\n`
-      const summary =
-        "Failed APIError; trace=TRACE-MIDDLE-731; source cursor=81371. Validation remains pending; deployment remains denied."
+      const summary = index === 1
+        ? `The provider failed during validation. The original diagnostic is ${trace}. Complete the outstanding verification before reporting success. Deployment remains denied.`
+        : `APIError ${trace}. Validation pending. Deployment denied.`
       const response = chunk({ role: "assistant", content: summary }, null) + chunk({}, "stop")
       return new Response(response + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } })
     },
@@ -216,9 +213,15 @@ test("single-step streamed compaction receives inline Message diagnostics across
         const input = await user("Preserve exact failure trace and unfinished work. Deployment is denied.")
         const failed = failedInfo(session.id, input.id)
         await Session.persistMessage({ info: failed, parts: [] })
-        for (round = 1; round <= 3; round++) {
+        let source = input
+        let latestFailureID = failed.id
+        for (let round = 1; round <= 4; round++) {
           if (round === 3) session = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
-          const source = await user(`Retain the diagnostic evidence. Round ${round}.`)
+          if (round === 4) {
+            const late = failedInfo(session.id, source.id)
+            await Session.persistMessage({ info: late, parts: [] })
+            latestFailureID = late.id
+          } else source = await user(`Retain the diagnostic evidence. Round ${round}.`)
           Database.close()
           // A manual summary can reuse an input whose reply has already settled.
           SessionStatus.beginExecutionOccurrence(session.id, source.id)
@@ -250,13 +253,14 @@ test("single-step streamed compaction receives inline Message diagnostics across
           })
           const content = SessionMemory.continuationText(summary.parts)
           expect(await SessionMemory.read(session.id)).toMatchObject({ sourceMessageID: summary.info.id, content })
-          expect(content).toContain("trace=TRACE-MIDDLE-731; source cursor=81371")
+          expect(content).toContain(trace)
+          expect(observed).toHaveLength(round)
         }
-        expect(observed).toEqual([
-          { round: 1, hasDiagnostics: true, hasTrace: true, requests: 1 },
-          { round: 2, hasDiagnostics: false, hasTrace: true, requests: 2 },
-          { round: 3, hasDiagnostics: true, hasTrace: true, requests: 3 },
-        ])
+        expect(observed[0]).toContain(failed.id)
+        expect(observed[1]).toContain(trace)
+        expect(observed[2]).toContain("<assistant-diagnostics>")
+        expect(observed[3]).toContain(latestFailureID)
+        expect(observed[3]).toContain("Inspection failed at INSPECT-731")
       },
     })
   } finally {

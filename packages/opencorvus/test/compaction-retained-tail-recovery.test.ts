@@ -205,6 +205,13 @@ test("renewed controls converge to the checkpoint that covers the complete retai
       })
       expect((await history(seed)).map((m) => m.info.id)).toEqual([seed.source.id, complete.id])
       expect(await Promise.all(controls.map((c) => disposition(seed, c)))).toEqual(["reuse", "reuse"])
+      const rejected = await pressure({ ...seed, summary: complete }, "provider-overflow")
+      const last = (await history(seed)).at(-1)!
+      expect(last.info).toMatchObject({ parentID: seed.source.id, error: { name: "ContextOverflowError" } })
+      expect(rejected).toMatchObject({
+        outcome: "stop",
+        errors: [{ assistantMessageID: last.info.id, errorMessage: expect.stringContaining(seed.source.id) }],
+      })
       const original = (await Session.messages({ sessionID: seed.session.id })).find((m) => m.info.id === seed.tail.id)!
       expect(original.parts.find((p) => p.type === "tool")).toMatchObject({
         state: { status: "completed", output: "stock-row🙂 ".repeat(7_000) },
@@ -227,8 +234,9 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
       }
     },
     async beforeTurn() {
+      const assistantMessageID = Identifier.ascending("message")
       return {
-        assistantMessageID: "msg_budget_projection",
+        assistantMessageID,
         tools: {
           read: tool({ description: "Read original evidence.", inputSchema: z.object({ filePath: z.string() }) }),
         },
@@ -240,13 +248,16 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
           }
         },
         async executeProviderStep() {
-          return {
-            disposition: "compact",
-            assistantError:
-              mode === "provider-overflow"
-                ? new Message.ContextOverflowError({ message: "Provider context capacity reached" }).toObject()
-                : undefined,
-          }
+          if (mode !== "provider-overflow") return { disposition: "compact" }
+          const error = new Message.ContextOverflowError({ message: "Provider context capacity reached" }).toObject()
+          await Session.persistMessage({
+            info: {
+              ...seed.summary, id: assistantMessageID, orderKey: undefined, parentID: source.id, agent: "chat", author: "chat",
+              summary: false, finish: "error", error, time: { created: Date.now(), completed: Date.now() },
+            },
+            parts: [],
+          })
+          return { disposition: "compact", assistantError: error }
         },
         readPostStepMessages: () => history(seed),
         async onTermination(event) {

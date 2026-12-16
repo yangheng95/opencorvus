@@ -324,9 +324,9 @@ export interface TurnCycleAdapter<TResult = void> {
   }): Promise<AfterTurnStepDecision<TResult> | void>
 }
 
-function fullyCompacted(messages: Message.WithParts[], sourceID: string) {
+function fullyCompacted(messages: Message.WithParts[], sourceID: string, rejectedAssistantID?: string) {
   const summary = completedCompactionForSource(messages, sourceID)
-  return summary !== undefined && compactionMaterial(messages, summary) === "covered"
+  return summary !== undefined && compactionMaterial(messages, summary, rejectedAssistantID) === "covered"
 }
 
 export namespace AgentLoop {
@@ -593,7 +593,9 @@ export namespace AgentLoop {
         const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)
         const currentMessages = await prepared.readPostStepMessages()
         const { budget, contextBudget } = requestState.final
-        if (fullyCompacted(currentMessages, input.lastUser.id)) {
+        // The rejection itself was not part of the request that exceeded capacity.
+        const rejectedAssistantID = confirmedOverflow ? prepared.assistantMessageID : undefined
+        if (fullyCompacted(currentMessages, input.lastUser.id, rejectedAssistantID)) {
           const decision = alreadyCompactedPromptBudgetError({
             sourceUserID: input.lastUser.id,
             reason: confirmedOverflow
