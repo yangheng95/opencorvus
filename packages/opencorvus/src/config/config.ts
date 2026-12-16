@@ -610,7 +610,6 @@ export namespace Config {
 
   async function resetAllProjectStates(): Promise<void> {
     await using _owner = await Lock.write("config-peer-state-lifecycle")
-    for (const entry of stateSource.inspectAll()) loadedProjectConfigs.add(Filesystem.resolve(entry.key))
     await stateSource.resetAll()
   }
 
@@ -2186,7 +2185,8 @@ export namespace Config {
   const queuedPeerTargets = new Map<string, Info>()
   const pendingPeerSettlements = new Map<string, Promise<void | { error: unknown }>>()
   const writerRetryDirectories = new Set<string>()
-  const loadedProjectConfigs = new Set<string>()
+  // Observation survives config resets and ends with the Project instance.
+  const observeProject = createInstanceState(() => true, undefined, "config-peer-reader")
   let peerConvergenceMonitor: ReturnType<typeof setInterval> | undefined
   let peerConvergenceRunning = false
 
@@ -2400,36 +2400,25 @@ export namespace Config {
     pendingPeerSettlements.set(directory, settlement)
   }
 
-  async function currentProjectStateUnderGenerationOwner(): Promise<LoadedState> {
-    await using _lifecycleOwner = await Lock.read("config-peer-state-lifecycle")
-    const directory = ProjectInstanceContext.use().directory
-    await TestHooks.afterProjectConfigAdmission?.({ directory })
-    const cached = await SkillReadDiagnostics.readState("config", stateSource)
-    ensurePeerConvergenceMonitor()
-    if (await projectSourcesAreCurrent(cached)) {
-      loadedProjectConfigs.add(Filesystem.resolve(directory))
-      queueCurrentConfigAfterPending(directory, cached.config)
+  async function readCurrentProjectState(directory: string): Promise<LoadedState> {
+    function reuse(loaded: LoadedState) {
+      queueCurrentConfigAfterPending(directory, loaded.config)
       schedulePendingPeerTransition(directory)
-      return cached
+      return loaded
     }
+    const cached = await SkillReadDiagnostics.readState("config", stateSource)
+    if (await projectSourcesAreCurrent(cached)) return reuse(cached)
     await using _owner = await Lock.write(`config-source-cache:${Filesystem.normalizePath(directory)}`)
     const owned = await SkillReadDiagnostics.readState("config", stateSource)
-    if (await projectSourcesAreCurrent(owned)) {
-      loadedProjectConfigs.add(Filesystem.resolve(directory))
-      queueCurrentConfigAfterPending(directory, owned.config)
-      schedulePendingPeerTransition(directory)
-      return owned
-    }
+    if (await projectSourcesAreCurrent(owned)) return reuse(owned)
     const before = structuredClone(owned.config) as Info
     await stateSource.reset()
     const next = await SkillReadDiagnostics.readState("config", stateSource)
-    ensurePeerConvergenceMonitor()
     const transition: RuntimeTransition = {
       directory,
       before,
       after: structuredClone(next.config) as Info,
     }
-    loadedProjectConfigs.add(Filesystem.resolve(directory))
     if (!runtimeConfigsEqual(transition.before, transition.after)) {
       if (pendingPeerTransitions.has(directory)) queueCurrentConfigAfterPending(directory, transition.after)
       else pendingPeerTransitions.set(directory, transition)
@@ -2439,7 +2428,15 @@ export namespace Config {
   }
 
   async function currentProjectState(): Promise<LoadedState> {
-    return withConfigGenerationRead(() => currentProjectStateUnderGenerationOwner())
+    return withConfigGenerationRead(async () => {
+      await using _lifecycleOwner = await Lock.read("config-peer-state-lifecycle")
+      const directory = ProjectInstanceContext.use().directory
+      await TestHooks.afterProjectConfigAdmission?.({ directory })
+      const loaded = await readCurrentProjectState(directory)
+      observeProject()
+      ensurePeerConvergenceMonitor()
+      return loaded
+    })
   }
 
   /** Join the current Project's runtime transition outside configuration and catalog owners. */
@@ -2461,13 +2458,11 @@ export namespace Config {
     try {
       await observeGlobalPeerState()
       const { Instance } = await import("@/project/instance")
-      const activeDirectories = new Set<string>()
       const scan = await Instance.forEachActive({
         ifProcessClosing: "decline",
         fn: async () => {
           const directory = Filesystem.resolve(ProjectInstanceContext.use().directory)
-          activeDirectories.add(directory)
-          if (!loadedProjectConfigs.has(directory)) return
+          if (!observeProject.peek(directory)) return
           try {
             await currentProjectState()
           } catch (error) {
@@ -2478,11 +2473,8 @@ export namespace Config {
           }
         },
       })
-      // A partial scan cannot retire directories or publish convergence.
+      // A partial scan cannot publish convergence.
       if (scan === "declined") return
-      for (const directory of [...loadedProjectConfigs]) {
-        if (!activeDirectories.has(directory)) loadedProjectConfigs.delete(directory)
-      }
       for (const directory of writerRetryDirectories) schedulePendingPeerTransition(directory)
       await Promise.all([...pendingPeerSettlements.values()])
       if (
@@ -2503,8 +2495,8 @@ export namespace Config {
     if (peerConvergenceMonitor) return
     peerConvergenceMonitor = setInterval(() => {
       if (
-        loadedProjectConfigs.size === 0 &&
         !globalObservedRevision &&
+        observeProject.inspectAll().length === 0 &&
         !pendingGlobalSettlementEvent &&
         pendingPeerTransitions.size === 0 &&
         queuedPeerTargets.size === 0 &&

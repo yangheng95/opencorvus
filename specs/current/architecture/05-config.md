@@ -324,8 +324,9 @@ SkillManager 直接使用该引用，不维护另一份 owner 寿命、锁或状
 进程内 generation read/write fence 排除对应 Config 读写并发，state-lifecycle owner 又不跨进程，
 因此不存在一条伪造的统一读写锁序契约。
 
-进程内 convergence monitor 只轮询“已经成功加载且其 Project Instance 仍活跃”的 Project state；显式
-reset 只失效 cache，不丢失仍活跃 reader 的观察资格，Instance 释放才移除资格。monitor 的 interval 使用
+进程内 convergence monitor 只轮询已经成功加载且仍活跃的项目。读取成功后先在当前实例登记观察资格，
+再启动监听。显式重置只使配置缓存失效，观察资格随实例释放。扫描期间新打开或重开的项目由后续扫描
+继续观察，早先的实例快照没有清退权限。monitor 的 interval 使用
 `unref()`，它可以在已有 backend 生命周期中推进收敛，但不能成为短命 CLI/worker 的进程 owner。只加载过
 global config、尚无 Project state 的 backend 也会比较 global revision，并在 peer commit 后发布原有
 `global.disposed`。首次订阅和本进程提交建立观察基准。后续前台读取只刷新缓存，监视器与上次

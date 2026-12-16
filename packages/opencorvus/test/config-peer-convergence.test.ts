@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { GlobalBus } from "@/bus/global"
 import { Config } from "@/config/config"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
@@ -17,6 +17,53 @@ async function within<T>(label: string, operation: Promise<T>, timeoutMs = 20_00
 }
 
 describe.serial("cross-process Config convergence", () => {
+  test.each(["first loaded", "reopened"])("a Project %s during a peer scan observes its next file change", async phase => {
+    await using first = await memoryProject("scan-owner")
+    await using later = await memoryProject("opened-during-scan")
+    await Instance.provide({ directory: first.path, fn: () => Config.get() })
+    if (phase === "reopened") await Instance.provide({ directory: later.path, fn: () => Config.get() })
+    const scanning = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const changed = Promise.withResolvers<string>()
+    Config.TestHooks.afterProjectConfigAdmission = async ({ directory }) => {
+      if (directory !== first.path) return
+      scanning.resolve()
+      await resume.promise
+    }
+    const listener = (event: { directory?: string; payload: { type?: string; properties?: Config.Info } }) => {
+      if (event.directory === later.path && event.payload.type === Config.Event.ProjectChanged.type) {
+        const name = event.payload.properties?.username
+        if (name === "peer-after-open") changed.resolve(name)
+      }
+    }
+    GlobalBus.on("event", listener)
+    try {
+      await within("monitor entry on the first Project", scanning.promise)
+      if (phase === "reopened") await Instance.provide({ directory: later.path, fn: () => Instance.dispose() })
+      const target = await Instance.provide({
+        directory: later.path,
+        fn: async () => {
+          await Config.get()
+          return Config.projectConfigFile()
+        },
+      })
+      await mkdir(path.dirname(target), { recursive: true })
+      await writeFile(target, JSON.stringify({ username: "peer-after-open" }), "utf8")
+      expect(JSON.parse(await readFile(target, "utf8"))).toEqual({ username: "peer-after-open" })
+      resume.resolve()
+      // Only the background reader can publish this change before a foreground refresh.
+      const event = await within("new Project configuration event", changed.promise)
+      const loaded = await Config.state.inspectAll().find(entry => entry.key === later.path)?.state
+      expect({ event, cached: loaded?.config.username }).toEqual({
+        event: "peer-after-open", cached: "peer-after-open",
+      })
+    } finally {
+      resume.resolve()
+      Config.TestHooks.afterProjectConfigAdmission = undefined
+      GlobalBus.off("event", listener)
+    }
+  }, 90_000)
+
   for (const failFinalOnce of [false, true])
     test(`a writer joins its pending target through ${failFinalOnce ? "event retry" : "successful settlement"} and then returns to an earlier value`, async () => {
       await using project = await memoryProject()
