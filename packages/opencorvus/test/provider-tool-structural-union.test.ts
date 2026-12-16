@@ -128,20 +128,39 @@ test("strict workspace reads retain ordered media paths, an image region and a p
   const prepared = asSchema(ProviderSchema.input(model, parameters))
   const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
   const imageRegion = { x1: 100, y1: 250, x2: 900, y2: 800, zoom: 2 }
-  const value = {
-    filePath: null, asAttachment: null, offset: null, column: null, limit: null, imageRegion: null,
+  const batch = {
     files: [
       "汇总.xlsx", "封面.png",
       { filePath: "明细.jpg", imageRegion, offset: null, column: null, limit: null },
       { filePath: "账本.csv", imageRegion: null, offset: 2, column: null, limit: 4 },
     ],
   }
-  expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
-  expect(await prepared.validate!(value)).toEqual({
-    success: true,
-    value: {
-      files: ["汇总.xlsx", "封面.png", { filePath: "明细.jpg", imageRegion }, { filePath: "账本.csv", offset: 2, limit: 4 }],
-    },
+  const result = {
+    files: ["汇总.xlsx", "封面.png", { filePath: "明细.jpg", imageRegion }, { filePath: "账本.csv", offset: 2, limit: 4 }],
+  }
+  const single = { filePath: "清单.txt", imageRegion: null, offset: 3, column: null, limit: 140, asAttachment: null }
+  for (const [operation, value] of [[batch, result], [single, { filePath: "清单.txt", offset: 3, limit: 140 }]] as const) {
+    expect(validate({ operation }), JSON.stringify(validate.errors)).toBe(true)
+    expect(await prepared.validate!({ operation })).toEqual({ success: true, value })
+    expect(ProviderSchema.materializeInput(model, parameters, { operation })).toEqual(value)
+  }
+  validate({ operation: { ...batch, limit: 140 } })
+  expect(validate.errors).toContainEqual(expect.objectContaining({
+    keyword: "additionalProperties", instancePath: "/operation", params: { additionalProperty: "limit" },
+  }))
+})
+
+test("flat workspace reads accept both shapes and report the batch window correction", async () => {
+  const model = { id: "other", providerID: "other", api: { id: "other", npm: "@ai-sdk/openai-compatible" } } as Provider.Model
+  const { parameters } = await ReadTool.init()
+  const prepared = asSchema(ProviderSchema.input(model, parameters))
+  const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+  for (const value of [{ filePath: "notes.md", limit: 140 }, { files: ["a.jpg", { filePath: "b.csv", limit: 4 }] }]) {
+    expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
+    expect(await prepared.validate!(value)).toEqual({ success: true, value })
+  }
+  expect(await prepared.validate!({ files: ["a.jpg", "b.csv"], limit: 140 })).toMatchObject({
+    error: { issues: [{ code: "unrecognized_keys", keys: ["limit"], message: expect.stringContaining("per entry in files") }] },
   })
 })
 

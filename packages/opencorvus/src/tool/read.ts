@@ -146,7 +146,7 @@ const imageRegion = z.object({
   x1: imageEdge, y1: imageEdge, x2: imageEdge, y2: imageEdge,
   zoom: z.number().int().positive().max(MAX_MODEL_IMAGE_INPUT_DIMENSION).optional(),
 }).describe("Detail of oriented original image, 0..1000 per axis, top-left to bottom-right. Optional integer zoom.").optional()
-const BatchReadFileEntry = z.object({
+const ReadFileEntry = z.strictObject({
   filePath: z.string().describe("File or dir path"),
   imageRegion,
   offset: z.coerce.number().int().min(1).describe("1-based start line/entry").optional(),
@@ -160,25 +160,17 @@ const BatchReadFileEntry = z.object({
   limit: z.coerce.number().int().min(1).describe("Max lines/entries").optional(),
 })
 
-const ReadToolParameters = z.object({
-  filePath: z.string().describe("Single path (use `filePath` or `files`)").optional(),
-  imageRegion,
-  files: z
-    .array(z.union([z.string().min(1), BatchReadFileEntry]))
-    .min(1)
-    .max(16)
-    .describe("Batch 1..16 paths (use `filePath` or `files`)")
-    .optional(),
-  asAttachment: z.boolean().describe("Save as project attachment (`filePath` only)").optional(),
-  offset: z.coerce.number().int().min(1).describe("1-based start line/entry (`filePath` only)").optional(),
-  column: z.coerce
-    .number()
-    .int()
-    .positive()
-    .max(Number.MAX_SAFE_INTEGER)
-    .describe("1-based UTF-16 column (`filePath` only)")
-    .optional(),
-  limit: z.coerce.number().int().min(1).describe("Max lines/entries, default 2000 (`filePath` only)").optional(),
+const ReadToolParameters = z.union([
+  ReadFileEntry.extend({
+    asAttachment: z.boolean().describe("Save as project attachment").optional(),
+  }),
+  z.strictObject({
+    files: z.array(z.union([z.string().min(1), ReadFileEntry])).min(1).max(16).describe("Workspace paths in order"),
+  }, {
+    error: "Set offset, column, limit or imageRegion per entry in files. Only a single filePath accepts asAttachment.",
+  }),
+], {
+  error: "Use filePath for one target or files for a batch of 1–16 targets.",
 })
 
 type ReadBatch = {
@@ -226,7 +218,7 @@ async function resolveReadTarget(
   return { filepath, files, stat, original, title, streamText, attachmentLocator }
 }
 
-async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof BatchReadFileEntry>[]) {
+async function* batchReadTargets(ctx: Tool.Context, entries: z.infer<typeof ReadFileEntry>[]) {
   ctx.abort.throwIfAborted()
   const adapter = executionFiles(ctx)
   const native = Tool.requireExecutionAuthority(ctx).kind !== "task"
@@ -411,23 +403,8 @@ export const ReadTool = Tool.define("read", {
     },
   }),
   async execute(params, ctx) {
-    const hasSingle = typeof params.filePath === "string"
-    const hasBatch = Array.isArray(params.files) && params.files.length > 0
-    if (hasSingle && hasBatch) {
-      throw new Error("Provide either `filePath` or `files`, not both.")
-    }
-    if (!hasSingle && !hasBatch) {
-      throw new Error("Either `filePath` or `files` (non-empty array) is required.")
-    }
-    if (hasBatch) {
-      if (params.imageRegion) throw new Error("Specify imageRegion per entry in files.")
-      if (params.asAttachment) {
-        throw new Error("`asAttachment` is only supported with single `filePath`, not batch `files`.")
-      }
-      if (params.offset !== undefined || params.column !== undefined || params.limit !== undefined) {
-        throw new Error("Top-level `offset`, `column`, and `limit` apply only to single `filePath`; specify them per entry in `files`.")
-      }
-      const entries = params.files!.map((entry): z.infer<typeof BatchReadFileEntry> =>
+    if ("files" in params) {
+      const entries = params.files.map((entry): z.infer<typeof ReadFileEntry> =>
         typeof entry === "string" ? { filePath: entry } : entry,
       )
       entries.forEach(checkImageRegion)
@@ -570,7 +547,7 @@ export const ReadTool = Tool.define("read", {
 
     checkImageRegion(params)
     const { filepath, files, stat, original, title, streamText } =
-      await resolveReadTarget(ctx, params.filePath!, executionFiles(ctx))
+      await resolveReadTarget(ctx, params.filePath, executionFiles(ctx))
     if (!stat) {
       const dir = path.dirname(filepath)
       const base = path.basename(filepath)

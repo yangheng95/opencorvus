@@ -93,6 +93,23 @@ async function resolveSupportingFile(dir: string, relativePath: string) {
   return { candidate }
 }
 
+const skillName = z.string().min(1).describe("Exact Skill name")
+const SkillParameters = z.union([
+  z.strictObject({ name: skillName }),
+  z.strictObject({
+    file: z.string().trim().min(1).describe("Relative supporting-file path"),
+    name: skillName,
+    offset: z.coerce.number().int().min(1).optional().describe("1-based start line"),
+    column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional().describe("1-based UTF-16 column"),
+    limit: z.coerce.number().int().min(1).max(DEFAULT_TEXT_FILE_LIMIT).optional().describe("Max text lines"),
+  }),
+  z.strictObject({
+    query: z.string().optional().describe("Fuzzy search terms. Omit to list available Skills."),
+  }),
+], {
+  error: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit. Search with query alone.",
+})
+
 function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSurfaceFamily; label: string }) {
   return Tool.define(input.id, async (ctx) => {
     const surface = ctx?.skillSurface
@@ -104,45 +121,11 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
 
     const description = `Load an exact ${input.label} for missing or changed instructions or an explicit directive. Skip search when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Set name and file for a bundled file. Only supporting text files accept offset, column or limit. Search with query (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list with {}. Current agent: ${surface.agent}.`
 
-    const parameters = z
-      .object({
-        name: z.string().optional().describe("Exact Skill name. Set alone to load all instructions."),
-        query: z.string().optional().describe("Fuzzy search terms when Skill name is unknown"),
-        file: z.string().trim().min(1).optional().describe("Relative supporting-file path (requires name)"),
-        offset: z.coerce.number().int().min(1).optional().describe("1-based start line (requires file)"),
-        column: z.coerce
-          .number()
-          .int()
-          .positive()
-          .max(Number.MAX_SAFE_INTEGER)
-          .optional()
-          .describe("1-based UTF-16 column on offset line (requires file)"),
-        limit: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .max(DEFAULT_TEXT_FILE_LIMIT)
-          .optional()
-          .describe(`Max text lines (max ${DEFAULT_TEXT_FILE_LIMIT}, requires file)`),
-      })
-      .superRefine((value, refinement) => {
-        if (value.file && !value.name) {
-          refinement.addIssue({ code: "custom", path: ["name"], message: "name is required when file is provided" })
-        }
-        if ((value.offset !== undefined || value.limit !== undefined || value.column !== undefined) && !value.file) {
-          refinement.addIssue({
-            code: "custom",
-            path: ["file"],
-            message: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit.",
-          })
-        }
-      })
-
     return {
       description,
-      parameters,
-      async execute(params: z.infer<typeof parameters>, ctx) {
-        if (!params.name) {
+      parameters: SkillParameters,
+      async execute(params: z.infer<typeof SkillParameters>, ctx) {
+        if (!("name" in params)) {
           const matches = searchSkills(compatible, params.query).slice(0, DEFAULT_SKILL_SEARCH_RESULT_LIMIT)
           const query = params.query?.trim()
           return {
@@ -171,7 +154,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
         const location =
           surface.family === "mission" ? await MissionSkillCatalog.materialize(skill) : await Skill.materialize(skill)
         const dir = filesystemSkillDirectory(location)
-        if (params.file) {
+        if ("file" in params) {
           if (!dir) {
             throw new Error(`${input.label} "${skill.name}" does not expose a supporting-file directory.`)
           }

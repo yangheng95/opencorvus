@@ -1,4 +1,6 @@
 import { afterAll, expect, test } from "bun:test"
+import Ajv from "ajv"
+import { asSchema } from "ai"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../src/project/instance"
@@ -339,10 +341,9 @@ test.each(["production", "mission"] as const)(
           metadata() {},
         }
         const rootPage = tool.parameters.safeParse({ name: skill.name, limit: 15 })
-        expect(rootPage.error?.issues).toEqual([{
-          code: "custom",
-          path: ["file"],
-          message: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit.",
+        expect(rootPage.error?.issues).toMatchObject([{
+          code: "invalid_union",
+          message: expect.stringContaining("Load the full SKILL.md with name alone"),
         }])
         const provider = prepareProviderTool({
           name: id,
@@ -354,8 +355,21 @@ test.each(["production", "mission"] as const)(
             execute: (args) => tool.execute(tool.parameters.parse(args), context),
           },
         })
-        const rootInput = { name: skill.name, query: null, file: null, offset: null, column: null, limit: null }
+        const validate = new Ajv({ allErrors: true, strict: false }).compile(asSchema(provider.inputSchema).jsonSchema)
+        const rootInput = { operation: { name: skill.name } }
+        expect(validate(rootInput), JSON.stringify(validate.errors)).toBe(true)
+        validate({ operation: { name: skill.name, limit: 130 } })
+        expect(validate.errors).toContainEqual(expect.objectContaining({
+          keyword: "additionalProperties", instancePath: "/operation", params: { additionalProperty: "limit" },
+        }))
         const call = { toolCallId: "load-root", messages: [], abortSignal: context.abort }
+        for (const query of [null, "page"]) {
+          const search = { operation: { query } }
+          expect(validate(search), JSON.stringify(validate.errors)).toBe(true)
+          expect(await provider.execute!(search, { ...call, toolCallId: query ?? "list" })).toMatchObject({
+            metadata: { query: query ?? "", count: 1, names: [skill.name] },
+          })
+        }
         const root = await provider.execute!(rootInput, call)
         expect(root).toMatchObject({
           metadata: { name: skill.name, count: 1 },
@@ -374,10 +388,9 @@ test.each(["production", "mission"] as const)(
         expect(updated.output).toContain("<file>support.txt</file>")
         const first = await tool.execute({ name: skill.name, file: "support.txt" }, context)
         expect(first.metadata).toMatchObject({ file: "support.txt", lines: 25, totalLines: 301, truncated: true })
-        const tail = await provider.execute!(
-          { ...rootInput, file: "support.txt", offset: 301, limit: 1 },
-          { ...call, toolCallId: "page-support" },
-        )
+        const page = { operation: { name: skill.name, file: "support.txt", offset: 301, column: null, limit: 1 } }
+        expect(validate(page), JSON.stringify(validate.errors)).toBe(true)
+        const tail = await provider.execute!(page, { ...call, toolCallId: "page-support" })
         expect(tail).toMatchObject({
           metadata: { file: "support.txt", offset: 301, lines: 1, totalLines: 301, truncated: false },
           output: expect.stringContaining("301: END-OF-SUPPORT\n\n(End of file - total 301 lines)"),

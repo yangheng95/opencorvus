@@ -307,7 +307,10 @@ test("image regions require ordered bounds on an image and a dedicated read wind
       .rejects.toThrow("imageRegion requires an image read without asAttachment or text pagination.")
     await expect(reader.execute({ files: [{ filePath, imageRegion, offset: 1 }] }, ctx))
       .rejects.toThrow("imageRegion requires an image read without asAttachment or text pagination.")
-    await expect(reader.execute({ files: [filePath], imageRegion }, ctx)).rejects.toThrow("Specify imageRegion per entry in files.")
+    const mixed = reader.parameters.safeParse({ files: [filePath], imageRegion })
+    expect(mixed.error?.issues).toMatchObject([{
+      code: "unrecognized_keys", keys: ["imageRegion"], message: expect.stringContaining("imageRegion per entry in files"),
+    }])
   } })
 }, 30_000)
 
@@ -624,8 +627,12 @@ test("read rejects non-integer or non-positive windows with the parameter error 
       ["offset", 0, "too_small"], ["offset", 1.5, "invalid_type"],
       ["limit", 0, "too_small"], ["limit", 1.5, "invalid_type"],
     ] as const) {
+      const issue = { code, path: [field] }
+      const detail = code === "invalid_type"
+        ? { code: "invalid_union", errors: expect.arrayContaining([[expect.objectContaining(issue)]]) }
+        : issue
       await expect(reader.execute({ filePath: "file.md", [field]: value }, ctx)).rejects.toMatchObject({
-        cause: { name: "ZodError", issues: [{ code, path: [field] }] },
+        cause: { name: "ZodError", issues: [detail] },
       })
     }
     expect(reader.parameters.parse({ filePath: "file.md", offset: "1", limit: "2" })).toEqual({

@@ -147,7 +147,7 @@ test("a failed script leaves scoped instructions available for a same-message re
   })
 }, 30_000)
 
-test("script snapshots keep original source order across Office, text and mixed batch reads", async () => {
+test("script snapshots keep original source order across Office, text and strict paged batch reads", async () => {
   await inProject(async (tool, ctx) => {
     const workbook = await fs.readFile(path.join(import.meta.dir, "fixture/work-artifact/source-dates-1904.xlsx"))
     const files = ["原始.xlsx", "note.txt", "汇总.xlsx", "rows.txt"]
@@ -157,16 +157,20 @@ test("script snapshots keep original source order across Office, text and mixed 
     const result = await tool.execute({
       code: `const [office, note, batch] = await Promise.all([
         tools.read({filePath: "原始.xlsx"}),
-        tools.call("read", {filePath: "note.txt", asAttachment: true}),
-        tools.read({files: ["汇总.xlsx", "rows.txt"]})
+        tools.call("read", {operation: {filePath: "note.txt", asAttachment: true, imageRegion: null, offset: null, column: null, limit: null}}),
+        tools.read({operation: {files: ["汇总.xlsx", {filePath: "rows.txt", imageRegion: null, offset: 2, column: null, limit: 1}]}})
       ])
       const originals = [office.metadata.source, note.metadata.source, batch.metadata.snapshots[0].source]
-      return originals.map(({filename, size}) => [filename, size])`,
-    }, ctx)
+      return {files: originals.map(({filename, size}) => [filename, size]), page: batch.output}`,
+    }, {
+      ...ctx,
+      extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
+    })
     expect(result.metadata.rpcCalls).toBe(3)
-    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
-      ["原始.xlsx", workbook.length], ["note.txt", 6], ["汇总.xlsx", workbook.length],
-    ])
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual({
+      files: [["原始.xlsx", workbook.length], ["note.txt", 6], ["汇总.xlsx", workbook.length]],
+      page: expect.stringContaining("<content>\n2: B\n\n(Showing lines 2-2 of 3. Use offset=3 to continue.)"),
+    })
     expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)
   })
 }, 30_000)
