@@ -4,6 +4,7 @@ import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Database, and, asc, desc, eq, ne, sql, type SQL } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
@@ -647,6 +648,7 @@ export namespace SessionInbox {
           const liveEntry =
             current.nextTurn.find((entry) => entry.id === id) ??
             current.nextStep.find((entry) => entry.id === id) ??
+            current.activeClaim?.items.find((entry) => entry.id === id) ??
             itemRowToEntry(existing, initialLane)
           const pos =
             liveEntry.lane === "next_step"
@@ -667,6 +669,7 @@ export namespace SessionInbox {
       // Exact replays above acknowledge the original receipt. Only a new
       // append needs approval from the current execution occurrence.
       options?.admitNew?.(db, queue)
+      if (options?.wakeup !== false) RuntimeExecutionSettlement.assertAdmissionOpen("session_wake_loop")
       db.insert(SessionInboxItemTable)
         .values({ id: itemID, ...content, time_created: now })
         .run()

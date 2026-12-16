@@ -111,10 +111,12 @@ export namespace SessionHarnessDriver {
               ...(op.type === "user_turn" && op.variant ? { variant: op.variant } : {}),
               parts: (op.parts?.length ? op.parts : [{ type: "text", text: op.text! }]) as SessionPrompt.PromptInput["parts"],
             }
+            // A caller-provided key must select the same durable receipt across idle and restart.
             if (
               op.type === "steer" ||
               (op.wait === false && !op.noReply && !op.messageID && !op.tools && op.includeMcpTools === undefined &&
-                !op.format && !op.byteMaterializationProjectID && (busy() || SessionStatus.isActive(sessionID)))
+                !op.format && !op.byteMaterializationProjectID &&
+                (op.submissionID !== undefined || busy() || SessionStatus.isActive(sessionID)))
             ) {
               const withdraw = new AbortController()
               using preparation = SessionInboxRunner.preparing(session, reason => withdraw.abort(reason))
@@ -153,7 +155,7 @@ export namespace SessionHarnessDriver {
                 latestSeq: SessionEventLog.latestSeq(sessionID),
                 detail: {
                   itemID: item.id, lane: item.lane, revision: view.revision, position, deduplicated,
-                  ...(op.type === "steer" ? { item, view } : { queuedInInbox: true, pending: true }),
+                  ...(op.type === "steer" ? { item, view } : { queuedInInbox: true, pending: position >= 0 }),
                 },
               }
             }

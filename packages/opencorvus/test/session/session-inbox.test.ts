@@ -89,6 +89,9 @@ describe("SessionInbox durable reducer and operations", () => {
           using owner = holdPromptOwner(sessionID)
           const batch = SessionInbox.claim({ sessionID, target: "next_step", ownerGeneration: owner.generation })
           expect(batch?.claim.items[0]?.parts).toEqual(parts)
+          expect(SessionInbox.enqueue(input)).toMatchObject({
+            deduplicated: true, position: -1, item: { id: item.id, parts, timeUpdated: saved.item.timeUpdated },
+          })
           expect(() => SessionInbox.edit(draft)).toThrow(SessionInbox.ItemNotPendingError)
         }
         expect(SessionInbox.recoverDeadOwnerClaim(sessionID)).toBe(true)

@@ -102,8 +102,12 @@ const admissionReopenedListeners = new Map<RuntimeExecutionKind, Set<() => void>
 let activeGate: symbol | undefined
 
 export namespace RuntimeExecutionSettlement {
-  export function reserve(kind: RuntimeExecutionKind, label: string): RuntimeExecutionReservation {
+  export function assertAdmissionOpen(kind: RuntimeExecutionKind): void {
     if (closedAdmission.has(kind)) throw new RuntimeExecutionAdmissionClosedError(kind)
+  }
+
+  export function reserve(kind: RuntimeExecutionKind, label: string): RuntimeExecutionReservation {
+    assertAdmissionOpen(kind)
     const controller = new AbortController()
     const cancellationCallbacks = new Set<(reason: unknown) => void>()
     const { promise: settled, resolve: finish } = Promise.withResolvers<void>()

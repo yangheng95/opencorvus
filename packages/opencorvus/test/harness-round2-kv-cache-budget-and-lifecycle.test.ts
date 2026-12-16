@@ -501,6 +501,48 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     }
   }, 120_000)
 
+  test("concurrent keyed turns get a single receipt and removed drafts keep their original identity", async () => {
+    await using project = await memoryDirectory()
+    const directory = project.path
+    const model = { providerID: "local-receipts", modelID: "session-prompt-owner-model" }
+    const controls = { autoRelease: false }
+    const provider = startControlledStreamingProvider(controls)
+    try {
+      await configurePermissionProject(directory, model, provider.apiURL)
+      await Instance.provide({ directory, fn: async () => {
+        const { id } = await Session.create({ kind: "assistant", title: "Replay submitted request" })
+        const port = SessionHarnessDriver.open(id)
+        const turn = { type: "user_turn", text: "Read the draft.", model, wait: false, submissionID: "first" } as const
+        const replies = await Promise.all([port.submit(turn), SessionHarnessDriver.open(id).submit(turn)])
+        await waitFor(() => provider.promptRequests()[0], 30_000)
+        const draft = { ...turn, text: "Check the revision.", submissionID: "removed" }
+        const accepted = await port.submit(draft)
+        const itemID = SessionInbox.view(id).nextTurn[0]!.id
+        SessionInbox.remove({ sessionID: id, itemID })
+        controls.autoRelease = true
+        for (const request of provider.requests) request.release()
+        await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(60_000) }))
+        const first = replies.find(row => row.detail?.deduplicated === false)
+        expect(first?.detail).toMatchObject({ position: 0, pending: true })
+        const firstID = first?.detail?.itemID
+        expect(typeof firstID).toBe("string")
+        expect(replies.find(row => row.detail?.deduplicated)?.detail?.itemID).toBe(firstID)
+        expect(accepted.detail?.itemID).toBe(itemID)
+        const replay = await port.submit(draft)
+        expect(replay.detail).toMatchObject({ itemID, position: -1, pending: false, deduplicated: true })
+        await expect(port.submit({ ...draft, text: "Different input" })).rejects.toBeInstanceOf(SessionInbox.RequestConflictError)
+        const history = await Session.messages({ sessionID: id })
+        expect(history[0]!.info).toMatchObject({ extra: { sessionInboxItemID: firstID, sessionInboxRequestID: "first" } })
+        expect(history.map(row => row.parts.find(part => part.type === "text")?.text))
+          .toEqual(["Read the draft.", "provider reply 1"])
+      } })
+    } finally {
+      controls.autoRelease = true
+      for (const request of provider.requests) request.release()
+      await provider.server.stop(true)
+    }
+  }, 120_000)
+
   test("queued variants survive edits and replay for explicit and default models", async () => {
     await using project = await memoryDirectory()
     const directory = project.path
@@ -509,7 +551,7 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     const provider = startControlledStreamingProvider(controls)
     try {
       await configurePermissionProject(directory, model, provider.apiURL)
-      const sessionID = await Instance.provide({ directory, fn: async () => {
+      const { sessionID, queued, itemID } = await Instance.provide({ directory, fn: async () => {
         const config = controlledProviderDefinition(model.modelID, provider.apiURL)
         Object.assign(config.models![model.modelID]!, {
           reasoning: true, variants: { review: { reasoningEffort: "high" }, brief: { reasoningEffort: "low" } },
@@ -537,10 +579,15 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         expect(edited.item).toMatchObject({ id: itemID, model, variant: "review", textPreview: "Review the revision." })
         expect(replay.detail).toMatchObject({ deduplicated: true, itemID })
         expect(conflict).toBeInstanceOf(SessionInbox.RequestConflictError)
-        return sessionID
+        return { sessionID, queued, itemID }
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory, fn: async () => {
+        const port = SessionHarnessDriver.open(sessionID)
+        const replay = await port.submit(queued)
+        await Array.fromAsync(port.events({ follow: true, stopWhenIdle: true, signal: AbortSignal.timeout(60_000) }))
+        expect(replay.detail).toMatchObject({ itemID, position: -1, pending: false, deduplicated: true })
+        expect(provider.promptRequests()).toHaveLength(3)
         const history = await Session.messages({ sessionID })
         expect(history.map(({ info }) => [info.role, info.variant])).toEqual([
           ["user", "review"], ["assistant", "review"], ["user", "review"], ["assistant", "review"],
@@ -654,6 +701,17 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
           await expect(port.submit({ type: "user_turn", model, text: "Start a review.", wait }))
             .rejects.toMatchObject({ name: "RuntimeExecutionAdmissionClosedError", kind: "session_wake_loop" })
         }
+        const keyed = { type: "user_turn", model, text: "Start a review.", wait: false, submissionID: "closed" } as const
+        const steer = { type: "steer", model, text: "Review the revision.", wakeup: true, submissionID: "steering" } as const
+        for (const input of [keyed, steer, keyed, steer]) {
+          await expect(port.submit(input)).rejects.toMatchObject({
+            name: "RuntimeExecutionAdmissionClosedError", kind: "session_wake_loop",
+          })
+        }
+        const parked = await port.submit({ ...steer, wakeup: false, lane: "next_turn" })
+        expect(parked.detail).toMatchObject({ position: 0, revision: 1, view: { parked: true } })
+        const replay = await port.submit({ ...steer, lane: "next_turn" })
+        expect(replay.detail).toMatchObject({ itemID: parked.detail?.itemID, deduplicated: true, revision: 1 })
         const saved = await port.submit({ type: "user_turn", model, text: "Record the note.", noReply: true })
         const history = await Session.messages({ sessionID: id })
         expect(history.map(m => [m.info.role, m.info.id])).toEqual([["user", saved.detail?.messageID]])
