@@ -6,6 +6,7 @@
 import { DispatchOutcomeSchema } from "@/agent/dispatch-outcome"
 import { isAgentCoordinationDecision } from "./agent-coordination-decision"
 import { DispatchCollectionMemberResultSchema } from "@/engine/dispatch-collection-contract"
+import { toolResultControl } from "@/session/tool-result-control"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 
 export const ORCHESTRATOR_DECISION_TOOL_NAMES = [
@@ -22,7 +23,7 @@ export type OrchestratorDecisionToolName = (typeof ORCHESTRATOR_DECISION_TOOL_NA
 export type OrchestratorDecisionToolCompletionEffect =
   | "satisfies_current_epoch"
   | "requires_followup_decision"
-  | "inspect_dispatch_outcome"
+  | "inspect_tool_outcome"
 
 const ORCHESTRATOR_DECISION_TOOL_NAME_SET = new Set<string>(ORCHESTRATOR_DECISION_TOOL_NAMES)
 
@@ -47,9 +48,16 @@ export function orchestratorDecisionToolCompletionEffect(input: {
   tool: OrchestratorDecisionToolName
   stateInput: unknown
   stateOutput?: string
+  stateMetadata?: unknown
 }): OrchestratorDecisionToolCompletionEffect {
+  if (input.tool === "wait") {
+    if (input.stateOutput === undefined) return "inspect_tool_outcome"
+    return toolResultControl(input.stateMetadata)?.kind === "immediate_park"
+      ? "satisfies_current_epoch"
+      : "requires_followup_decision"
+  }
   if (input.tool === "dispatch_agent" || input.tool === "dispatch_agents") {
-    if (input.stateOutput === undefined) return "inspect_dispatch_outcome"
+    if (input.stateOutput === undefined) return "inspect_tool_outcome"
     const output = JSON.parse(input.stateOutput)
     const committed =
       input.tool === "dispatch_agent"
@@ -59,19 +67,15 @@ export function orchestratorDecisionToolCompletionEffect(input: {
             .some((member) => member.status === "completed" && member.outcome.kind !== "infrastructure_failure")
     return committed ? "satisfies_current_epoch" : "requires_followup_decision"
   }
-  if (input.tool === "question") return "requires_followup_decision"
-  if (input.tool === "manage_task") return "requires_followup_decision"
-  if (input.tool === "respond_agent_coordination") {
-    if (!input.stateInput || typeof input.stateInput !== "object" || Array.isArray(input.stateInput)) {
-      throw new Error("respond_agent_coordination input is not an object")
-    }
-    const decision = (input.stateInput as { decision?: unknown }).decision
-    if (!isAgentCoordinationDecision(decision)) {
-      throw new Error("respond_agent_coordination input has no recognized decision")
-    }
-    return decision === "cancel_worker" ? "satisfies_current_epoch" : "requires_followup_decision"
+  if (input.tool === "question" || input.tool === "manage_task") return "requires_followup_decision"
+  if (!input.stateInput || typeof input.stateInput !== "object" || Array.isArray(input.stateInput)) {
+    throw new Error("respond_agent_coordination input is not an object")
   }
-  return "satisfies_current_epoch"
+  const decision = (input.stateInput as { decision?: unknown }).decision
+  if (!isAgentCoordinationDecision(decision)) {
+    throw new Error("respond_agent_coordination input has no recognized decision")
+  }
+  return decision === "cancel_worker" ? "satisfies_current_epoch" : "requires_followup_decision"
 }
 
 export function orchestratorDecisionToolResultCommits(
@@ -79,11 +83,13 @@ export function orchestratorDecisionToolResultCommits(
   args: unknown,
   result: unknown,
 ): boolean {
+  const { output, metadata } = normalizeToolResult(result)
   return (
     orchestratorDecisionToolCompletionEffect({
       tool,
       stateInput: args,
-      stateOutput: normalizeToolResult(result).output,
+      stateOutput: output,
+      stateMetadata: metadata,
     }) === "satisfies_current_epoch"
   )
 }
@@ -93,23 +99,31 @@ export function orchestratorDecisionToolResultCommits(
  * if any. Durable ingress settlement uses the same output contracts as live
  * execution, without importing the Orchestrator tool factory.
  */
-export function orchestratorCommittedDecisionInParts(
-  parts: ReadonlyArray<{ type: string; tool?: string; state?: { status?: string; input?: unknown; output?: string } }>,
-): OrchestratorDecisionToolName | undefined {
-  for (const part of parts) {
-    if (part.type !== "tool" || part.state?.status !== "completed") continue
-    const tool = part.tool
-    if (typeof tool !== "string" || !isOrchestratorDecisionToolName(tool)) continue
-    if ((tool === "dispatch_agent" || tool === "dispatch_agents") && part.state.output === undefined) {
-      throw new Error(`Completed ${tool} receipt is missing its durable output`)
-    }
-    const effect = orchestratorDecisionToolCompletionEffect({
-      tool,
-      stateInput: part.state.input,
-      stateOutput: part.state.output,
-    })
-    if (effect !== "satisfies_current_epoch") continue
-    return tool
+type DecisionPart = {
+  type: string
+  tool?: string
+  state?: { status?: string; input?: unknown; output?: string; metadata?: unknown }
+}
+
+export function orchestratorCommittedDecisionInPart(part: DecisionPart): OrchestratorDecisionToolName | undefined {
+  if (part.type !== "tool" || part.state?.status !== "completed") return
+  const tool = part.tool
+  if (typeof tool !== "string" || !isOrchestratorDecisionToolName(tool)) return
+  if ((tool === "dispatch_agent" || tool === "dispatch_agents") && part.state.output === undefined) {
+    throw new Error(`Completed ${tool} receipt is missing its durable output`)
   }
-  return undefined
+  const effect = orchestratorDecisionToolCompletionEffect({
+    tool,
+    stateInput: part.state.input,
+    stateOutput: part.state.output,
+    stateMetadata: part.state.metadata,
+  })
+  if (effect === "satisfies_current_epoch") return tool
+}
+
+export function orchestratorCommittedDecisionInParts(parts: readonly DecisionPart[]): OrchestratorDecisionToolName | undefined {
+  for (const part of parts) {
+    const command = orchestratorCommittedDecisionInPart(part)
+    if (command) return command
+  }
 }

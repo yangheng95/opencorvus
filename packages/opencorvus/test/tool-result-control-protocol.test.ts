@@ -72,6 +72,7 @@ import {
   InvalidToolResultControlError,
   TOOL_RESULT_CONTROL_METADATA_KEY,
   toolResultControl,
+  toolResultDisposition,
   withHandoffDrainToolResultControl,
   withImmediateParkToolResultControl,
 } from "../src/session/tool-result-control"
@@ -275,7 +276,8 @@ async function projectedSchedulerSurface(input: {
       text: "Exercise the projected scheduler Tool-result control surface.",
     })
   }
-  const assistant = {
+  if (user.role !== "user") throw new Error("Expected the scheduler input")
+  const assistant: Message.Assistant = {
     id: Identifier.ascending("message"),
     parentID: user.id,
     acceptedInputMessageIDs: [user.id],
@@ -290,7 +292,7 @@ async function projectedSchedulerSurface(input: {
     providerID: model.providerID,
     time: { created: now },
     ...(activationID ? { activationID } : {}),
-  } as const
+  }
   const owner = MCP.createScopedConnectionOwner(
     `orchestrator:${taskID}:${session.id}`,
   )
@@ -643,7 +645,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
   const executeWorkerTool = async (name: string, args: unknown, callID: string) => {
     const selected = tools[name] as { execute?: (args: unknown, options: unknown) => Promise<unknown> } | undefined
     if (!selected?.execute) throw new Error(`Projected worker Tool ${name} is unavailable`)
-    return selected.execute(args, { toolCallId: callID, messages: [], abortSignal: abort })
+    return selected.execute(args, { toolCallId: callID, messages: [], context: {}, abortSignal: abort })
   }
   return {
     taskID,
@@ -1044,7 +1046,7 @@ describe("single Tool-result turn-control protocol", () => {
         expect({
           scheduledControl: toolResultControl(scheduled.metadata),
           scheduledMetadata: scheduled.metadata,
-          abortedControl: toolResultControl(aborted.metadata),
+          abortedDisposition: toolResultDisposition(toolResultControl(aborted.metadata)),
           abortedMetadata: aborted.metadata,
         }).toMatchObject({
           scheduledControl: { kind: "immediate_park" },
@@ -1053,12 +1055,8 @@ describe("single Tool-result turn-control protocol", () => {
             jobID: expect.any(String),
             mode: "session",
           },
-          abortedControl: undefined,
-          abortedMetadata: {
-            aborted: true,
-            jobID: undefined,
-            mode: undefined,
-          },
+          abortedDisposition: "continue",
+          abortedMetadata: { aborted: true, requestedMs: abortedInput.duration_ms, nonblocking: true },
         })
         await SessionRuntimeContractStore.dispose(fixture.session.id)
       },
@@ -1083,7 +1081,7 @@ describe("single Tool-result turn-control protocol", () => {
         if (!wait?.execute) throw new Error("Projected scheduler orchestrator wait is unavailable")
         const result = await wait.execute(
           { duration_ms: 1_000, reason: "verify the orchestrator wait producer" },
-          { toolCallId: "call_orchestrator_wait", messages: [], abortSignal: fixture.abort },
+          { toolCallId: "call_orchestrator_wait", messages: [], context: {}, abortSignal: fixture.abort },
         )
         const automations = Database.use((db) =>
           db.select().from(EngineTaskWaitRegistrationTable)
@@ -2382,7 +2380,7 @@ describe("single Tool-result turn-control protocol", () => {
       exclusiveStarted = true
       return prepared.execute!(
         {},
-        { toolCallId: "call_projected_terminal", messages: [], abortSignal: new AbortController().signal },
+        { toolCallId: "call_projected_terminal", messages: [], context: {}, abortSignal: new AbortController().signal },
       )
     })
     await Promise.resolve()
@@ -2466,16 +2464,16 @@ describe("single Tool-result turn-control protocol", () => {
 
         const ordinary = readContext.execute(
           { scope: "decisions" },
-          { toolCallId: "call_projected_read", messages: [], abortSignal: fixture.abort },
+          { toolCallId: "call_projected_read", messages: [], context: {}, abortSignal: fixture.abort },
         )
         await ordinaryStarted
         const exclusive = wait.execute(
           { duration_ms: 1_000, reason: "verify the projected scheduler execution coordinator" },
-          { toolCallId: "call_projected_wait", messages: [], abortSignal: fixture.abort },
+          { toolCallId: "call_projected_wait", messages: [], context: {}, abortSignal: fixture.abort },
         )
         const rejectedSibling = readContext.execute(
           { scope: "decisions" },
-          { toolCallId: "call_projected_read_rejected", messages: [], abortSignal: fixture.abort },
+          { toolCallId: "call_projected_read_rejected", messages: [], context: {}, abortSignal: fixture.abort },
         )
         await expect(rejectedSibling).rejects.toBeInstanceOf(ToolTurnExecutionConflictError)
         expect({ order, ordinaryEffects, waitEffects }).toEqual({
@@ -2488,7 +2486,7 @@ describe("single Tool-result turn-control protocol", () => {
         await expect(
           readContext.execute(
             { scope: "decisions" },
-            { toolCallId: "call_projected_read_after_park", messages: [], abortSignal: fixture.abort },
+            { toolCallId: "call_projected_read_after_park", messages: [], context: {}, abortSignal: fixture.abort },
           ),
         ).rejects.toBeInstanceOf(ToolTurnExecutionConflictError)
         const automations = Database.use((db) =>
@@ -2503,7 +2501,7 @@ describe("single Tool-result turn-control protocol", () => {
           control: toolResultControl((waitResult as any).metadata),
           automations,
           parts: persisted.parts
-            .filter((part) => part.type === "tool" && part.tool !== "capability_search")
+            .filter((part): part is Message.ToolPart => part.type === "tool" && part.tool !== "capability_search")
             .map((part) => ({ callID: part.callID, status: part.state.status })),
         }).toMatchObject({
           order: ["ordinary:start", "ordinary:end", "exclusive:start"],
@@ -2734,7 +2732,7 @@ describe("single Tool-result turn-control protocol", () => {
           const wait = tools.wait
           if (!wait?.execute) throw new Error("Wait Tool was not projected")
           return (reason: string, callID: string, signal: AbortSignal = abort) =>
-            wait.execute!({ duration_ms: 1_000, reason }, { toolCallId: callID, messages: [], abortSignal: signal })
+            wait.execute!({ duration_ms: 1_000, reason }, { toolCallId: callID, messages: [], context: {}, abortSignal: signal })
         }
 
         const removeSurface = await executionSurface()

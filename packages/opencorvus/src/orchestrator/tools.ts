@@ -108,7 +108,6 @@ import {
 } from "@/session/runtime-contract"
 import { validateSessionRuntimeContractForContinuation } from "@/session/runtime-contract-validation"
 import { sessionLifecycleOrderKey, SessionStatus } from "@/session/status"
-import { withImmediateParkToolResultControl } from "@/session/tool-result-control"
 import { bindToolDecisionDeclaration, bindToolExecutionMode } from "@/tool/execution-mode"
 import { and, Database, eq, NotFoundError } from "@/storage/db"
 import { MessageTable, PartTable, ToolPartRequestTable } from "@/session/session.sql"
@@ -1994,10 +1993,11 @@ export function createOrchestratorTools(input: {
         inputSchema: WaitToolParameters,
         execute: async ({ duration_ms, reason }, executionInput) => {
           const execution = requireOrchestratorToolExecutionContext(executionInput, "wait")
-          const result = await executeWait({
+          const signal = executionInput.abortSignal
+          return executeWait({
             duration_ms,
             reason,
-            signal: input.signal,
+            signal: signal && input.signal ? AbortSignal.any([signal, input.signal]) : signal ?? input.signal,
             sessionID: input.agentSessionID,
             taskID: input.taskID,
             logPhase: "orchestrator",
@@ -2008,27 +2008,6 @@ export function createOrchestratorTools(input: {
               toolCallID: execution.toolCallID,
             },
           })
-          return {
-            title: result.aborted ? "Wait Not Scheduled" : "Wait Scheduled",
-            output: `${result.output} This is a scheduled park decision; do not poll with another wait.`,
-            metadata: result.aborted
-              ? {
-                  requestedMs: result.requestedMs,
-                  aborted: result.aborted,
-                  jobID: result.jobID,
-                  nextRun: result.nextRun,
-                  mode: result.mode,
-                  nonblocking: true,
-                }
-              : withImmediateParkToolResultControl({
-                  requestedMs: result.requestedMs,
-                  aborted: result.aborted,
-                  jobID: result.jobID,
-                  nextRun: result.nextRun,
-                  mode: result.mode,
-                  nonblocking: true,
-                }),
-          }
         },
       }),
       "turn_control_exclusive",

@@ -6,6 +6,7 @@ import {
   orchestratorDecisionToolCompletionEffect,
   orchestratorDecisionToolResultCommits,
 } from "@/engine/decision-tool-names"
+import { completedWaitToolResult } from "@/tool/wait-result"
 import { SessionLoop } from "@/session/loop"
 import {
   bindToolExecutionMode,
@@ -160,7 +161,10 @@ describe("assistant-turn decision coordination", () => {
   const completedToolPart = (tool: string, input: unknown = {}) => ({
     type: "tool",
     tool,
-    state: { status: "completed", input, output: JSON.stringify(tool === "dispatch_agents"
+    state: tool === "wait" ? {
+      status: "completed", input,
+      ...completedWaitToolResult({ requestedMs: 1_000, nextRun: 2_000, jobID: "wait", mode: "task", reason: "build" }),
+    } : { status: "completed", input, output: JSON.stringify(tool === "dispatch_agents"
       ? { members: [{ member_index: 0, name: "worker", target: "worker", status: "completed", outcome: { kind: "accepted", session_id: "ses_worker", dispatch_lineage_id: "art_lineage" } }] }
       : { kind: "accepted", session_id: "ses_worker", dispatch_lineage_id: "art_lineage" }) },
   })
@@ -248,7 +252,7 @@ describe("assistant-turn decision coordination", () => {
       persistedModify: "requires_followup_decision",
       cancelWorker: "satisfies_current_epoch",
       redispatchWorker: "requires_followup_decision",
-      wait: "satisfies_current_epoch",
+      wait: "inspect_tool_outcome",
     })
   })
 
@@ -328,6 +332,7 @@ describe("assistant-turn decision coordination", () => {
       order.push("query:end")
       return prepared.execute!(queryInput, {
         toolCallId: "call_action_query",
+        context: {},
         messages: [],
         abortSignal: new AbortController().signal,
       })
@@ -337,6 +342,7 @@ describe("assistant-turn decision coordination", () => {
       order.push("mutation:start")
       const result = await prepared.execute!(mutationInput, {
         toolCallId: "call_action_mutation",
+        context: {},
         messages: [],
         abortSignal: new AbortController().signal,
       })

@@ -37,7 +37,7 @@ function recoveryOccurrence(part: Message.ToolPart, toolName: ScheduledToolOccur
 }
 
 async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult | undefined> {
-  const { completedWaitToolResult } = await import("@/tool/wait-result")
+  const { completedWaitToolResult, sessionWaitPrompt } = await import("@/tool/wait-result")
   const input = WaitToolParameters.parse(objectInput(part))
   const facts = Database.use((db) => {
     const task = db
@@ -73,12 +73,7 @@ async function recoverWait(part: Message.ToolPart): Promise<RecoveredToolResult 
     if (facts.session.kind !== "delay" || facts.session.due_at === null) {
       throw scheduledToolOccurrenceConflict(recoveryOccurrence(part, "wait"), "owns a non-delay Automation")
     }
-    const prompt = [
-      "Scheduled wait completed.",
-      `Requested delay: ${input.duration_ms}ms.`,
-      `Reason: ${input.reason}`,
-      "Continue from the current visible conversation state.",
-    ].join("\n")
+    const prompt = sessionWaitPrompt(input.duration_ms, input.reason)
     const expectedDigest = scheduledToolInputDigest("wait", {
       sessionID: part.sessionID,
       durationMs: input.duration_ms,

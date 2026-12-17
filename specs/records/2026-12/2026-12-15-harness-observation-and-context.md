@@ -1611,3 +1611,18 @@
 
 - 正式 task-wait-fire-identity 18 项 63 断言，含四例精确调度冲突、已结算重放和不同项目身份。task-wait-current-prompt 1 项 11 断言、scheduler-tool-recovery 的 Session 等待 1 项 4 断言。两文件类型、架构、文档、路由和差异通过，生产净减 13 行。复核首次成功登记由写事务内最后一次校验决定，原接收事务仍负责后续覆盖。
 - task-wait-cross-process-race 在 5wdVFl 达到 120 秒。只读该次临时库，两个项目均已登记，项目 A 已精确接收并结算，激活 4 次授予，仍处于测试刻意阻塞的阶段，尚未写入操作员消息及项目 B 的到期接收。两个任务创建和首次到期接收之间已耗时 56.9 秒。单独重跑相同检查，实际观察同一父进程下阻塞者、操作员和独立项目的后端并发，杀掉测试所有者后重启，1 项 3 断言、99.31 秒通过。合计 21 项 81 断言。未放宽超时。主机变慢时并发进程启动和租约续期余量仍有限，超时样本不足以确定两者的影响，后续继续追踪。
+
+## 第 131 轮　取消的等待不能交付暂停决定
+
+### Recall
+
+- 用户要求从用户、模型真实体验推进修复和减法。读 task-control-plane 的等待、决定、恢复和终态，tool/wait、wait-result、wait-contract、orchestrator/tools、tool-execution-context、tool-result-control、tool-result-normalization、tool/execution-mode、task-root-turn-adapter、task-root-ingress-delivery、decision-tool-names、scheduler/tool-recovery、delayed-wake-schedule、interrupted-assistant-recovery 及现有控制、恢复、竞态测试。全仓搜 executeWait、completedWaitToolResult、Scheduled wait completed、Wait Not Scheduled、orchestratorDecisionToolCompletionEffect、orchestratorCommittedDecisionInParts、inspect_dispatch_outcome、withImmediateParkToolResultControl 和调用链。无委托。
+- 编排器只读建工具时的信号，忽略实际调用的 abortSignal，已取消的调用可能落库。建工具时已取消则虽然返回 Wait Not Scheduled，仍追加已决定暂停的指令。运行中和恢复时的成功回执也不一致。普通工具和编排器各自重做输出及元数据，Session 延迟文本在写入与恢复时各拼一次。更深一层，实时协调、下一步读取以及任务接收证据投影只看工具名和完成状态，取消结果可能把本轮误判为已有有效调度决定。
+- 横查任务原生工具、编排器、Mission 子任务、独立 Session 自动化、控制声明、同轮串并行决定、用户终止、重放、丢失响应、重启恢复和跨项目竞态。保留等待是排他工具的调用语义，完成后仅按现有工具回执的 immediate_park 认定已停等。保留已接收副作用的历史结果，取消只影响在登记前已生效的信号。无需新增状态、流程门、消息、数据库变更或展示层修改。
+- 用实际编排器工具和持久化请求复现建工具时取消、单次调用取消和接受等待。核对向模型提供的内容、回执、工具恢复、下一步调度及持久证据。让两个入口直接返回同一份等待结果，共用现有结构化控制，收拢结束判断和独立会话恢复所需的原始提示。聚焦检查等待、决定、投递、恢复、重放和类型。
+
+- MU8UYm 首次给未停等的助手也写入完成的 tool-calls，违反 completed-reply 和 loop 的普通步骤继续约束。修正为成功暂停时 tool-calls、普通答复完成时 stop，重新验收 vioSUu 三例均失败。所有者取消后仍由 prt_g0Ve4fLP500Cx7Oh5Bxr 抢走 msg_g0Ve4fLOk00hnpcrej81 的决定，单次调用取消后仍写入真实的暂停决定 prt_g0Ve4fMjp008UnDbJdHx，正常登记 atm_hnZxkCujn0c7qs7CiOac 的实时和恢复正文与截断字段不一致。将执行前待检查结果与完成后已有决定区分，读回时复用同一单项判定。
+
+- 四项原生等待和工具恢复、16 项决定、独立 Session 恢复通过。FmoegQ 在普通入口的中止用例仍要求两个值为 undefined 的调度字段，真实序列化会丢弃它们。改为直接断言 continue、取消与请求时长。编排器投影、与普通读取协调两项通过。复核受影响测试调用时发现工具协调文件两处、工具控制文件多处缺少新版调用 context，公共助手只读数组和未区分的部件类型导致类型失败。先修本轮直接覆盖的等待、公共调用和控制断言，工具控制其余已知的类型问题按第 110 轮记录另轮收敛。
+
+- 复验普通和投影工具及同轮协调 3 项 13 断言，工具决定 16 项 32 断言，编排器和原生执行恢复 4 项 11 断言，独立 Session 恢复 1 项 4 断言，共 24 项 60 断言。操作员和单次信号中止时实际持久的最终决定均为助手消息编号，成功时为工具请求编号，恢复与实时回执一致。生产净减 58 行。六个生产文件和两个等待及决定文件类型为零，工具控制测试 37 处旧诊断降至 26 处，均在其余工作流、成员交接及恢复等用例，未计为类型通过。前一轮推送检查中的并行 protocol/delivery.ts 已核对现工作区类型为零，0fce3707e 已在上游。

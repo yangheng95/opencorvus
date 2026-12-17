@@ -4,7 +4,8 @@ import { createDecisionLog } from "@/decision-log"
 import { createDelayedSessionWake } from "@/scheduler/delayed-wake-schedule"
 import { Instance } from "@/project/instance"
 import { WaitToolDescription, WaitToolParameters } from "./wait-contract"
-import { completedWaitToolResult } from "./wait-result"
+import { completedWaitToolResult, sessionWaitPrompt } from "./wait-result"
+import { scheduledToolOccurrenceFromContext } from "@/scheduler/tool-occurrence"
 import { createTaskWait, type TaskWaitToolOccurrence } from "@/engine/task-wait"
 export { WAIT_MAX_MS, WAIT_MIN_MS, WaitToolDescription, WaitToolParameters } from "./wait-contract"
 
@@ -19,44 +20,35 @@ export async function executeWait(input: {
   logPhase?: string
   surface?: string
   occurrence: TaskWaitToolOccurrence
-}): Promise<{
-  requestedMs: number
-  aborted: boolean
-  jobID?: string
-  nextRun?: number
-  mode?: "task" | "session"
-  output: string
-}> {
+}) {
   if (input.signal?.aborted) {
-    const output = `wait was not scheduled because the current execution was already aborted. Reason: ${input.reason}`
-    return { requestedMs: input.duration_ms, aborted: true, output }
+    return {
+      title: "Wait Not Scheduled",
+      output: `wait was not scheduled because the current execution was already aborted. Reason: ${input.reason}`,
+      metadata: { requestedMs: input.duration_ms, aborted: true, nonblocking: true, truncated: false },
+    }
   }
 
-  let scheduled: { id: string; name: string; nextRun: number }
+  let scheduled: { id: string; nextRun: number }
   if (input.taskID) {
     const wait = createTaskWait({
-        projectID: Instance.project.id,
-        taskID: input.taskID,
-        durationMs: input.duration_ms,
-        reason: input.reason,
-        occurrence: input.occurrence,
-      })
-    scheduled = { id: wait.id, name: "task wait", nextRun: wait.dueAt }
+      projectID: Instance.project.id,
+      taskID: input.taskID,
+      durationMs: input.duration_ms,
+      reason: input.reason,
+      occurrence: input.occurrence,
+    })
+    scheduled = { id: wait.id, nextRun: wait.dueAt }
   } else {
     scheduled = await createDelayedSessionWake({
-        name: "session wait",
-        projectId: Instance.project.id,
-        sessionId: input.sessionID,
-        durationMs: input.duration_ms,
-        surface: input.surface,
-        occurrence: input.occurrence,
-        prompt: [
-          "Scheduled wait completed.",
-          `Requested delay: ${input.duration_ms}ms.`,
-          `Reason: ${input.reason}`,
-          "Continue from the current visible conversation state.",
-        ].join("\n"),
-      })
+      name: "session wait",
+      projectId: Instance.project.id,
+      sessionId: input.sessionID,
+      durationMs: input.duration_ms,
+      surface: input.surface,
+      occurrence: input.occurrence,
+      prompt: sessionWaitPrompt(input.duration_ms, input.reason),
+    })
   }
   const mode = input.taskID ? "task" : "session"
   if (input.taskID) {
@@ -75,21 +67,13 @@ export async function executeWait(input: {
     nextRun: scheduled.nextRun,
     mode,
   })
-  const output = completedWaitToolResult({
+  return completedWaitToolResult({
     requestedMs: input.duration_ms,
     reason: input.reason,
     jobID: scheduled.id,
     nextRun: scheduled.nextRun,
     mode,
-  }).output
-  return {
-    requestedMs: input.duration_ms,
-    aborted: false,
-    jobID: scheduled.id,
-    nextRun: scheduled.nextRun,
-    mode,
-    output,
-  }
+  })
 }
 
 export const WaitTool = Tool.define("wait", {
@@ -99,10 +83,7 @@ export const WaitTool = Tool.define("wait", {
   async execute(params, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
     const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
-    const toolPartID = typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : ""
-    const toolCallID = ctx.callID ?? ""
-    if (!toolPartID || !toolCallID) throw new Error("wait requires an exact persisted Tool request occurrence")
-    const result = await executeWait({
+    return executeWait({
       duration_ms: params.duration_ms,
       reason: params.reason,
       signal: ctx.abort,
@@ -110,33 +91,7 @@ export const WaitTool = Tool.define("wait", {
       taskID,
       logPhase: taskID ? "agent" : undefined,
       surface: typeof ctx.extra?.surface === "string" ? ctx.extra.surface : undefined,
-      occurrence: {
-        sessionID: ctx.sessionID,
-        messageID: ctx.messageID,
-        toolPartID,
-        toolCallID,
-      },
+      occurrence: scheduledToolOccurrenceFromContext(ctx, "wait"),
     })
-    if (!result.aborted && result.jobID && result.nextRun && result.mode) {
-      return completedWaitToolResult({
-        requestedMs: params.duration_ms,
-        reason: params.reason,
-        jobID: result.jobID,
-        nextRun: result.nextRun,
-        mode: result.mode,
-      })
-    }
-    return {
-      title: "Wait Not Scheduled",
-      output: result.output,
-      metadata: {
-        requestedMs: params.duration_ms,
-        aborted: result.aborted,
-        jobID: result.jobID,
-        nextRun: result.nextRun,
-        mode: result.mode,
-        nonblocking: true,
-      },
-    }
   },
 })

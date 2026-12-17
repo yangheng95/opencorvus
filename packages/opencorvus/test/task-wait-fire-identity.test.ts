@@ -16,6 +16,7 @@ import {
   dispatchTaskLoop,
   reconcileTaskControlPlane,
   taskControlDriverSnapshot,
+  taskRootIngressDebugProjection,
   TestHooks as TaskControlTestHooks,
   waitForIngressDeliveryHooksForTest,
 } from "../src/engine/task-root-ingress-delivery"
@@ -56,6 +57,11 @@ import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { Tool } from "../src/tool/tool"
 import { WaitTool } from "../src/tool/wait"
+import { createExactOrchestratorTool } from "../src/orchestrator/tools"
+import { sendSchedulerMessage } from "../src/protocol/scheduler-message"
+import { orchestratorDecisionToolResultCommits } from "../src/engine/decision-tool-names"
+import { normalizeToolResult } from "../src/session/tool-result-normalization"
+import { toolResultControl, toolResultDisposition } from "../src/session/tool-result-control"
 import { restartTaskControlProjectFrontier } from "../src/engine/task-root-ingress-disposition"
 
 afterAll(async () => {
@@ -653,6 +659,66 @@ describe("native Task wait occurrence", () => {
       },
     })
   })
+
+  for (const mode of ["owner cancelled", "call cancelled", "scheduled"] as const) {
+    test(`orchestrator wait carries one result through execution and Task admission: ${mode}`, async () => {
+      await using project = await memoryProject()
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const task = await establishedTask("Orchestrator wait")
+          const input = { duration_ms: 60_000, reason: "waiting for the build" }
+          const occurrence = await persistedTaskWaitOccurrence({
+            taskID: task.taskID, sessionID: task.scheduler.id, toolInput: input,
+          })
+          const owner = new AbortController()
+          const call = new AbortController()
+          const wait = createExactOrchestratorTool({
+            toolID: "wait", taskID: task.taskID, agentSessionID: task.scheduler.id,
+            signal: owner.signal, dispatchAgents: [], sendSchedulerMessage,
+          })
+          if (!wait.execute) throw new Error("Expected the native orchestrator wait executor")
+          const message = await MessageStore.get({ sessionID: task.scheduler.id, messageID: occurrence.messageID })
+          const part = message.parts.find(p => p.id === occurrence.toolPartID)
+          if (message.info.role !== "assistant" || part?.type !== "tool" || part.state.status !== "running") {
+            throw new Error("Expected the live wait request")
+          }
+          if (mode === "owner cancelled") owner.abort()
+          if (mode === "call cancelled") call.abort()
+          const options = {
+            toolCallId: occurrence.toolCallID, messages: [], context: {}, abortSignal: call.signal, opencorvus: occurrence,
+          }
+          const { title, output, metadata } = normalizeToolResult(await wait.execute(input, options))
+          const live = { title, output, metadata }
+          const end = Date.now()
+          await Session.updatePart({
+            ...part,
+            state: { status: "completed", input, ...live, time: { start: part.state.time.start, end } },
+          })
+          await Session.updateMessage({
+            ...message.info,
+            finish: toolResultDisposition(toolResultControl(metadata)) === "park" ? "tool-calls" : "stop",
+            time: { ...message.info.time, completed: end },
+          })
+          const projection = taskRootIngressDebugProjection(task.taskID, end)[0]!.projection
+          const disposition = toolResultDisposition(toolResultControl(metadata))
+          const commits = orchestratorDecisionToolResultCommits("wait", input, live)
+          if (mode === "scheduled") {
+            expect({ disposition, commits, projection }).toEqual({
+              disposition: "park", commits: true, projection: { state: "resolved", decisionIDs: [part.id] },
+            })
+            expect(await recoverScheduledToolPart(part)).toEqual(live)
+          } else {
+            expect({ title, disposition, commits, projection }).toMatchObject({
+              title: "Wait Not Scheduled", disposition: "continue", commits: false,
+              projection: { state: "resolved", decisionIDs: [message.info.id] },
+            })
+            expect(output).toBe(`wait was not scheduled because the current execution was already aborted. Reason: ${input.reason}`)
+          }
+        },
+      })
+    }, 45_000)
+  }
 
   test("the real Wait Tool and outer recovery replay one exact native Task wait result", async () => {
     await using project = await memoryProject()

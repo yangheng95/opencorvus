@@ -18,10 +18,7 @@ import { createHash } from "node:crypto"
 import { ZodError } from "zod"
 import { Identifier } from "@/id/id"
 import { OrchestratorEventSchema, type OrchestratorEvent } from "./orchestrator-event"
-import {
-  isOrchestratorDecisionToolName,
-  orchestratorDecisionToolCompletionEffect,
-} from "./decision-tool-names"
+import { orchestratorCommittedDecisionInPart } from "./decision-tool-names"
 import { Instance, reenterActiveInstance, runOutsideInstanceContext } from "@/project/instance"
 import { Project } from "@/project/project"
 import { projectControlReentry, runWithInitializedIndependentProject } from "@/project/independent-project-owner"
@@ -736,15 +733,8 @@ export function readTaskRootIngressEvidence(
           outcome: outcome.data.outcome === "completed" ? "completed" : "failed",
         })
       }
-      if (part.state.status !== "completed" || !isOrchestratorDecisionToolName(part.tool)) continue
-      const effect = orchestratorDecisionToolCompletionEffect({
-        tool: part.tool,
-        stateInput: part.state.input,
-        stateOutput: part.state.output,
-      })
-      if (effect === "satisfies_current_epoch") {
-        decisions.push({ id: part.id, assistantMessageID: assistant.id, command: part.tool })
-      }
+      const command = orchestratorCommittedDecisionInPart(part)
+      if (command) decisions.push({ id: part.id, assistantMessageID: assistant.id, command })
     }
     const predecessorID = control.predecessor_id
     if (continuations.has(predecessorID)) {
