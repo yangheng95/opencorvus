@@ -13,6 +13,7 @@ import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/
 import { MemoryInjection } from "../../src/memory/injection"
 import { GlobalUserMemoryNoteTable, GlobalUserMemoryTable, MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
 import { ProjectMemory } from "../../src/memory/project-memory"
+import { ProjectMemoryOrganizer } from "../../src/memory/project-memory-organizer"
 import {
   STAGE_ONE_SYSTEM_PROMPT,
   SessionRolloutMemory,
@@ -778,6 +779,92 @@ describe("Codex V2 progressive cross-session memory", () => {
     },
     90_000,
   )
+
+  test.each(["remaining handoff", "pending user input", "empty project"])(
+    "retiring an in-flight project source preserves the %s across restart",
+    async state => {
+      await using project = await memoryProject()
+      const reply = Promise.withResolvers<string>()
+      let replacement: string | undefined
+      const provider = startControlledStreamingProvider({ memoryReply: () => replacement ?? reply.promise })
+      try {
+        await configurePermissionProject(project.path, { providerID: "project-retirement", modelID: "session-prompt-owner-model" }, provider.apiURL)
+        await Instance.provide({
+          directory: project.path,
+          fn: async () => {
+            const projectID = Instance.project.id
+            const retired = await Session.create({ kind: "assistant", title: "Withdrawn handoff" })
+            persistReview(retired, 10)
+            const kept = await Session.create({ kind: "assistant", title: "Remaining session" })
+            if (state === "remaining handoff") persistReview(kept, 3)
+            if (state === "pending user input") await Session.persistMessage(makeUserMessage(kept.id, "Keep this preference", Date.now()))
+            const ids = () => ProjectMemory.pending(projectID).map(entry => entry.occurrenceID)
+            const coveredOccurrenceIDs = ids()
+            if (state === "pending user input") expect(coveredOccurrenceIDs).toHaveLength(1)
+            const run = () => CrossSessionMemoryCoordinator.syncProject({ projectID })
+            const response = (markdown: string) => JSON.stringify({ baseRevision: 0, coveredOccurrenceIDs, disposition: "organized", markdown })
+            const inFlight = run()
+            try {
+              await waitFor(() => provider.requests.length === 1, "Expected a project organizer request", 30_000)
+              expect(JSON.stringify(provider.requests[0]!.body)).toContain(`rollout:${retired.id}`)
+              expect(SessionRolloutMemory.remove(projectID, retired.id)?.sessionID).toBe(retired.id)
+            } finally {
+              reply.resolve(response(`# Outdated\n\nrollout:${retired.id}`))
+            }
+            const receipt = await inFlight
+            await Database.awaitEffectIdle(10_000)
+            Database.close()
+            const status = state === "empty project" ? "idle" : "retry_wait"
+            expect({ receipt: receipt.projectMemory, persisted: ProjectMemory.read(projectID), pending: ids() }).toMatchObject({
+              receipt: { revision: 0, status }, persisted: { revision: 0, status, content: "" }, pending: coveredOccurrenceIDs,
+            })
+            if (state === "empty project") persistReview(kept, 1)
+            replacement = response("# Current evidence")
+            expect((await run()).projectMemory).toEqual({ status: "idle", revision: 1 })
+            expect(ProjectMemory.read(projectID)).toMatchObject({ content: "# Current evidence\n", pendingCount: 0 })
+          },
+        })
+      } finally {
+        reply.resolve("{}")
+        await provider.server.stop(true)
+      }
+    },
+    90_000,
+  )
+
+  test("a new handoff during organization gets its own automatic consolidation after the current revision", async () => {
+    await using project = await memoryProject()
+    const first = Promise.withResolvers<string>()
+    let attempt = 0
+    const provider = startControlledStreamingProvider({
+      memoryReply: () => ++attempt === 1 ? first.promise
+        : JSON.stringify({ baseRevision: 1, coveredOccurrenceIDs: [], disposition: "unchanged" }),
+    })
+    try {
+      await configurePermissionProject(project.path, { providerID: "project-wake", modelID: "session-prompt-owner-model" }, provider.apiURL)
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const projectID = Instance.project.id
+          const initial = await Session.create({ kind: "assistant", title: "First review" })
+          const later = await Session.create({ kind: "assistant", title: "New review" })
+          persistReview(initial, 1)
+          ProjectMemoryOrganizer.init()
+          await waitFor(() => provider.requests.length === 1, "Expected startup organization", 30_000)
+          persistReview(later, 2)
+          first.resolve(JSON.stringify({ baseRevision: 0, coveredOccurrenceIDs: [], disposition: "organized", markdown: "# Initial review" }))
+          await waitFor(() => ProjectMemory.read(projectID).revision === 2, "Expected automatic follow-up", 30_000)
+          const snapshot = ProjectMemory.readForOrganization(projectID).snapshot
+          expect(snapshot.consolidatedRollouts.map(item => item.sessionID)).toEqual([later.id, initial.id])
+          expect(snapshot.markdown).toBe("# Initial review\n")
+          expect(JSON.stringify(provider.requests[1]!.body)).toContain(`rollout:${later.id}`)
+        },
+      })
+    } finally {
+      first.resolve("{}")
+      await provider.server.stop(true)
+    }
+  }, 90_000)
 
   test("global notes retain every pending source and show the latest hundred in stable order", () => {
     const entries = Array.from({ length: 104 }, (_, i) => ({

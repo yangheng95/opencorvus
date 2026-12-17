@@ -504,10 +504,11 @@ export namespace ProjectMemoryOrganizer {
     // owner, including when only the configured limit or retention changed.
     const memory = (await Config.get()).experimental?.memory
     checkpoint()
-    const { snapshot, pending, activeRollouts, rolloutDiff } = ProjectMemory.readForOrganization(projectID, {
+    const selection = {
       maxRollouts: memory?.max_rollouts_for_consolidation,
       maxUnusedDays: memory?.max_unused_days,
-    })
+    }
+    const { snapshot, pending, activeRollouts, rolloutDiff } = ProjectMemory.readForOrganization(projectID, selection)
     if (pending.length === 0 && !rolloutDiff.hasChanges) {
       return { status: snapshot.status, revision: snapshot.revision }
     }
@@ -616,18 +617,12 @@ export namespace ProjectMemoryOrganizer {
         rolloutDiff.removed.length > 0 &&
         !snapshot.markdown.trim()
       ) {
-        const committed = Database.immediateTransaction((db) =>
+        return Database.immediateTransaction(db =>
           ProjectMemory.commitOrganizationInTransaction(db, {
-            projectID,
-            leaseID,
-            baseRevision: snapshot.revision,
-            coveredOccurrenceIDs: [],
-            markdown: null,
-            consolidatedRollouts: [],
-            allowEmptyMarkdown: true,
+            projectID, leaseID, baseRevision: snapshot.revision, coveredOccurrenceIDs: [], markdown: null,
+            rollouts: { refs: [], selection }, allowEmptyMarkdown: true,
           }),
         )
-        return { status: "idle" as const, ...committed }
       }
 
       const documentTokenLimit = memoryConfig?.document_token_limit ?? ProjectMemory.documentTokenLimit
@@ -746,18 +741,18 @@ export namespace ProjectMemoryOrganizer {
           baseRevision: candidate.baseRevision,
           coveredOccurrenceIDs: candidate.coveredOccurrenceIDs,
           markdown,
-          consolidatedRollouts,
+          rollouts: consolidatedRollouts && { refs: consolidatedRollouts, selection },
           allowEmptyMarkdown,
           documentTokenLimit,
         }),
       )
-      log.info("Project MEMORY.MD organized", {
+      log.info("Project MEMORY.MD organization settled", {
         projectID,
         disposition: candidate.disposition,
         rolloutCount: consolidatedRollouts?.length,
         ...committed,
       })
-      return { status: "idle" as const, ...committed }
+      return committed
     } catch (error) {
       releaseLease()
       throw error

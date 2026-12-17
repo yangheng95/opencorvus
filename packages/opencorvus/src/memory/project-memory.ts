@@ -785,10 +785,9 @@ export namespace ProjectMemory {
     return Database.transaction((db) => pendingEntries(db, projectID))
   }
 
-  export function readForOrganization(
-    projectID: string,
-    options?: { maxRollouts?: number; maxUnusedDays?: number },
-  ) {
+  type RolloutSelection = { maxRollouts?: number; maxUnusedDays?: number }
+
+  export function readForOrganization(projectID: string, options?: RolloutSelection) {
     return withDocument(projectID, (db, snapshot) => {
       const pending = pendingEntries(db, projectID)
       const activeRollouts = SessionRolloutMemory.selectForConsolidationInTransaction(db, {
@@ -1097,7 +1096,7 @@ export namespace ProjectMemory {
       coveredOccurrenceIDs: string[]
       /** A null decision retains the committed document, including its initial empty state. */
       markdown: string | null
-      consolidatedRollouts?: ConsolidatedRolloutRef[]
+      rollouts?: { refs: ConsolidatedRolloutRef[]; selection: RolloutSelection }
       allowEmptyMarkdown?: boolean
       documentTokenLimit?: number
       timeUpdated?: number
@@ -1117,6 +1116,7 @@ export namespace ProjectMemory {
       )
     if (envelope.revision === input.baseRevision + 1 && replayedCoverage && envelope.markdown === normalizedMarkdown) {
       return {
+        status: envelope.status,
         revision: envelope.revision,
         tokenCount: envelope.tokenCount,
         coveredOccurrenceIDs: input.coveredOccurrenceIDs,
@@ -1145,12 +1145,31 @@ export namespace ProjectMemory {
         fileID: documentFileID(input.projectID),
       })
     }
-    if (expected.length === 0 && input.consolidatedRollouts === undefined) {
+    if (expected.length === 0 && !input.rollouts) {
       throw new ProjectMemoryInvariantError({
         message: "Project MEMORY.MD organization must cover a nonempty pending prefix",
         occurrenceID: "<empty-prefix>",
         fileID: documentFileID(input.projectID),
       })
+    }
+    // The document lease protects the writer, not the handoffs used by
+    // the model. Retire stale evidence before consuming any pending input.
+    let addedDuringRun = false
+    if (input.rollouts) {
+      const projectID = input.projectID
+      const current = SessionRolloutMemory.selectForConsolidationInTransaction(db, { ...input.rollouts.selection, projectID })
+      const drift = computeRolloutDiff(input.rollouts.refs, current)
+      const baseline = new Set(envelope.consolidatedRollouts.map(ref => ref.sessionID))
+      if (drift.removed.length || drift.updated.length || drift.added.some(item => baseline.has(item.sessionID))) {
+        const retry = pending.length > 0 || computeRolloutDiff(envelope.consolidatedRollouts, current).hasChanges
+        const status = retry ? "retry_wait" : "idle"
+        writeEnvelope(db, projectID, {
+          ...envelope, status, organizerLease: undefined, timeUpdated: input.timeUpdated ?? Date.now(),
+        })
+        if (retry) Bus.publishOwnedInTransaction(OrganizationRequested, { projectID })
+        return { status, revision: envelope.revision, tokenCount: envelope.tokenCount, coveredOccurrenceIDs: [] } as const
+      }
+      addedDuringRun = drift.added.length > 0
     }
     const markdown = normalizedMarkdown
     const tokenCount = markdown ? Token.estimate(markdown) : 0
@@ -1174,7 +1193,7 @@ export namespace ProjectMemory {
       recentCoveredOccurrenceIDs: [...envelope.recentCoveredOccurrenceIDs, ...input.coveredOccurrenceIDs].slice(
         -RECENT_COVERAGE_LIMIT,
       ),
-      consolidatedRollouts: input.consolidatedRollouts ?? envelope.consolidatedRollouts,
+      consolidatedRollouts: input.rollouts?.refs ?? envelope.consolidatedRollouts,
       notice: undefined,
       timeUpdated,
     })
@@ -1198,11 +1217,11 @@ export namespace ProjectMemory {
     // Startup and coalesced requests can represent more than one model window.
     // Commit the next wake with the consumed prefix, including for unchanged documents
     // or when rollout diff consolidation was deferred behind a full user-input window.
-    if (expected.length < pending.length) {
+    if (expected.length < pending.length || addedDuringRun) {
       Bus.publishOwnedInTransaction(OrganizationRequested, { projectID: input.projectID })
-    } else if (input.consolidatedRollouts === undefined) {
+    } else if (!input.rollouts) {
       requestOrganizationInTransaction(db, { projectID: input.projectID })
     }
-    return { revision: next.revision, tokenCount, coveredOccurrenceIDs: input.coveredOccurrenceIDs }
+    return { status: next.status, revision: next.revision, tokenCount, coveredOccurrenceIDs: input.coveredOccurrenceIDs }
   }
 }
