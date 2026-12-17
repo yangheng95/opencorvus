@@ -24,13 +24,35 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
     now: number
   },
 ) {
-  const delays = currentSessionDelayDefinitionsForSessionsInTransaction(db, [input.sessionID])
-  if (!delays.length) return
+  const current = currentSessionDelayDefinitionsForSessionsInTransaction(db, [input.sessionID])
+  if (!current.length) return
   const acceptedInputMessageIDs = input.acceptedInputs.map(user => user.id)
   const accepted = input.acceptedInputs.map(user => {
     const wake = SessionWakeReason.safeParse(user.extra?.wake_reason)
     return wake.success ? wake.data : undefined
   })
+  // A due wake can already own its input batch while its run is still
+  // finishing. Only a replay of that wake must match the original batch.
+  const admitted = new Map(db
+    .select()
+    .from(AutomationDelaySettlementTable)
+    .where(inArray(AutomationDelaySettlementTable.definition_id, current.map(delay => delay.definition_id)))
+    .all()
+    .map(row => [row.definition_id, row]))
+  for (const wake of accepted) {
+    if (wake?.source !== "scheduler.automation") continue
+    const prior = admitted.get(wake.jobID)
+    if (!prior) continue
+    if (
+      prior.disposition !== "due_accepted" ||
+      prior.fire_id !== wake.fireID ||
+      JSON.stringify(prior.accepted_input_message_ids) !== JSON.stringify(acceptedInputMessageIDs)
+    ) {
+      throw new Error(`Session delay ${wake.jobID} already has a conflicting assistant admission`)
+    }
+  }
+  const delays = current.filter(delay => !admitted.has(delay.definition_id))
+  if (!delays.length) return
   const hasOrdinaryInput = accepted.some(wake => !wake?.source.startsWith("scheduler."))
   const definitionIDs = delays.map((delay) => delay.definition_id)
   const revisionIDs = delays.map((delay) => delay.id)
@@ -72,23 +94,6 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
       delayRuns.some(run => run.fire_id === candidate.fireID),
     )
     if (wake?.source === "scheduler.automation") {
-      const admitted = db
-        .select()
-        .from(AutomationDelaySettlementTable)
-        .where(eq(AutomationDelaySettlementTable.definition_id, delay.definition_id))
-        .get()
-      if (admitted) {
-        if (
-          admitted.disposition !== "due_accepted" ||
-          admitted.fire_id !== wake.fireID ||
-          JSON.stringify(admitted.accepted_input_message_ids) !== JSON.stringify(acceptedInputMessageIDs)
-        ) {
-          throw new Error(`Session delay ${delay.definition_id} already has a conflicting assistant admission`)
-        }
-        // The immutable settlement owns input admission, not every assistant
-        // Tool step. Continuing/recovering this exact batch retains its first owner.
-        continue
-      }
       if (!lease || lease.expires_at <= input.now) {
         throw new Error(
           `Session delay ${delay.definition_id} due wake lost its Automation owner before assistant ${input.assistantMessageID} acceptance`,
@@ -103,22 +108,7 @@ export function settleSessionDelaysAtAssistantAcceptanceInTransaction(
           fire_id: wake.fireID,
           time_created: input.now,
         })
-        .onConflictDoNothing()
         .run()
-      const settlement = db
-        .select()
-        .from(AutomationDelaySettlementTable)
-        .where(eq(AutomationDelaySettlementTable.definition_id, delay.definition_id))
-        .get()
-      if (
-        !settlement ||
-        settlement.disposition !== "due_accepted" ||
-        settlement.assistant_message_id !== input.assistantMessageID ||
-        settlement.fire_id !== wake.fireID ||
-        JSON.stringify(settlement.accepted_input_message_ids) !== JSON.stringify(acceptedInputMessageIDs)
-      ) {
-        throw new Error(`Session delay ${delay.definition_id} already has a conflicting assistant admission`)
-      }
       continue
     }
     if (!hasOrdinaryInput) continue

@@ -1158,12 +1158,20 @@ describe("Session one-shot delay admission", () => {
           pendingDelivery: true,
           time: { created: claimedAt + 1 },
         })
-        await expect(
-          beginAssistantWithDelayAdmission(assistantAccepting(session.id, ordinary.id, claimedAt + 2)),
-        ).rejects.toThrow("owns a live due occurrence")
-        await beginAssistantWithDelayAdmission(assistantAccepting(session.id, wakeMessageID, claimedAt + 3))
-        releaseWake()
-        await execution
+        const wakeReply = assistantAccepting(session.id, wakeMessageID, claimedAt + 3)
+        const followUp = assistantAccepting(session.id, ordinary.id, claimedAt + 4)
+        try {
+          await expect(
+            beginAssistantWithDelayAdmission(assistantAccepting(session.id, ordinary.id, claimedAt + 2)),
+          ).rejects.toThrow("owns a live due occurrence")
+          await beginAssistantWithDelayAdmission(wakeReply)
+          expect((await MessageStore.get({ sessionID: session.id, messageID: ordinary.id })).info)
+            .toMatchObject({ id: ordinary.id, pendingDelivery: true })
+          await beginAssistantWithDelayAdmission(followUp)
+        } finally {
+          releaseWake()
+          await execution
+        }
 
         const facts = Database.use((db) => {
           const settlement = db
@@ -1194,16 +1202,15 @@ describe("Session one-shot delay admission", () => {
         expect(facts).toMatchObject({
           settlement: {
             disposition: "due_accepted",
-            assistant_message_id: expect.any(String),
+            assistant_message_id: wakeReply.id,
             accepted_input_message_ids: [wakeMessageID],
           },
           run: { automation_revision_id: definition.id },
           receipt: { outcome: "succeeded" },
           tombstone: { definition_id: delay.id, revision: 2 },
         })
-        expect((await MessageStore.get({ sessionID: session.id, messageID: ordinary.id })).info).toMatchObject({
-          id: ordinary.id,
-          pendingDelivery: true,
+        expect((await MessageStore.get({ sessionID: session.id, messageID: followUp.id })).info).toMatchObject({
+          id: followUp.id, parentID: ordinary.id, acceptedInputMessageIDs: [ordinary.id],
         })
       },
     })
@@ -1494,6 +1501,12 @@ describe("Session one-shot delay admission", () => {
         await expect(beginAssistantWithDelayAdmission(conflicting)).rejects.toThrow(
           `Session delay ${delay.id} already has a conflicting assistant admission`,
         )
+        Database.close()
+        const followUp = assistantAccepting(session.id, other.id, now + 60_004)
+        await beginAssistantWithDelayAdmission(followUp)
+        expect((await MessageStore.get({ sessionID: session.id, messageID: followUp.id })).info).toMatchObject({
+          id: followUp.id, parentID: other.id, acceptedInputMessageIDs: [other.id],
+        })
         expect(
           Database.use((db) =>
             db
