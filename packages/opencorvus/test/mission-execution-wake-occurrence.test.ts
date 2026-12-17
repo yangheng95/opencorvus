@@ -339,17 +339,36 @@ describe("Mission operator wake occurrence", () => {
         })
         const stale = restore(closedWake)
         const valid = restore(current)
+        const [whileReopened, accepted] = await Promise.allSettled([stale.activation, valid.activation])
         try {
-          const detail = `Mission ${mission.missionID} wake occurrence changed before durable admission`
-          await Promise.allSettled([stale.activation, valid.activation])
           expect(SessionPromptState.attachedReplyTargets(mission.id, project.path)).toEqual([reopened.messageID])
-          await expect(stale.activation).rejects.toThrow(detail)
-          expect(await stale.completion).toEqual({ ok: false, error: detail })
-          expect(await valid.activation).toEqual({ owner })
+          expect(accepted).toEqual({ status: "fulfilled", value: { owner } })
         } finally {
           await SessionPromptState.release(mission.id, project.path)
           await Promise.all([stale.completion, valid.completion])
         }
+        const later = await closeMissionExecutionOperation({
+          missionID: mission.missionID,
+          sessionID: mission.id,
+          source: "mission.abort",
+          requestID: "close-second-operator-occurrence",
+          provenance: { kind: "request", surface: "api", reason: "Stop the second operator occurrence" },
+          signal: AbortSignal.timeout(20_000),
+        })
+        const retries = [restore(closedWake), restore(current)]
+        const attempts = [whileReopened, ...(await Promise.allSettled(retries.map(wake => wake.activation)))]
+        const completions = await Promise.all([stale, ...retries].map(wake => wake.completion))
+        const failures = attempts.map(attempt => {
+          if (attempt.status !== "rejected" || !(attempt.reason instanceof MissionExecutionWakeClosedError)) {
+            throw new Error("Expected a typed Mission closure receipt")
+          }
+          return attempt.reason
+        })
+        expect(failures.map(error => error.data)).toMatchObject([closed, closed, later].map(terminal => ({
+          missionID: mission.missionID, sessionID: mission.id, state: "closed",
+          operationID: terminal.operationID, closureEventID: terminal.eventID,
+        })))
+        expect(completions).toEqual(failures.map(error => ({ ok: false, error: error.message })))
       },
     })
   }, 60_000)

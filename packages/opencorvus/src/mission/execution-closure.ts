@@ -203,16 +203,9 @@ function assertMissionRetentionAdmissionInTransaction(
   const deleted = sessionDeletedInTransaction(db, input.sessionID)
   const deleteGate = currentMissionDeleteRetentionIntentInTransaction(db, input.sessionID)
   if (session?.archivedAt === null && !deleted && !deleteGate) return
-  throw new MissionExecutionWakeClosedError({
-    message: deleted || deleteGate
-      ? `Mission ${input.missionID} was deleted under closure event ${input.closure.eventID}.`
-      : `Mission ${input.missionID} is archived under closure event ${input.closure.eventID}.`,
-    missionID: input.missionID,
-    sessionID: input.sessionID,
-    state: "closed",
-    operationID: input.closure.operationID,
-    closureEventID: input.closure.eventID,
-  })
+  throw closedWakeError(input.closure, deleted || deleteGate
+    ? `Mission ${input.missionID} was deleted under closure event ${input.closure.eventID}.`
+    : `Mission ${input.missionID} is archived under closure event ${input.closure.eventID}.`)
 }
 
 function commitMissionRetentionGateInTransaction(
@@ -436,30 +429,52 @@ let beforeOperatorWakeBundleCommitForTest:
     }) => void | Promise<void>)
   | undefined
 
+function closedWakeError(terminal: Extract<MissionExecutionClosure, { state: "closing" | "closed" }>, message: string) {
+  const { missionID, sessionID, state, operationID, eventID: closureEventID } = terminal
+  return new MissionExecutionWakeClosedError({ message, missionID, sessionID, state, operationID, closureEventID })
+}
+
+// A later open or close on the same Session cannot identify the end of this wake.
+function missionWakeOccurrence(db: Database.TxOrDb, sessionID: string, openedEventID: string) {
+  const event = ProtocolStore.requireEvent(openedEventID)
+  const opened = closureFromEvent(event)
+  if (opened?.state !== "opened" || opened.sessionID !== sessionID) {
+    throw new Error(`Mission wake event ${openedEventID} is not an opening of Session ${sessionID}`)
+  }
+  const table = ProtocolEventTable
+  const following = and(eq(table.aggregate_type, "session"), eq(table.aggregate_id, sessionID), gt(table.seq, event.sequence))
+  const next = db.select({ seq: table.seq }).from(table)
+    .where(and(following, eq(table.type, MISSION_EXECUTION_CLOSURE_EVENT_TYPES.opened)))
+    .orderBy(asc(table.seq)).limit(1).get()
+  const row = db.select({ id: table.id }).from(table)
+    .where(and(
+      following,
+      sql`${table.type} IN (${MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closing}, ${MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closed})`,
+      next && lt(table.seq, next.seq),
+    ))
+    .orderBy(desc(table.seq)).limit(1).get()
+  const terminal = row && requireMissionExecutionClosureEvent(row.id)
+  if (terminal && (terminal.state === "opened" || terminal.missionID !== opened.missionID)) {
+    throw new Error(`Mission closure ${terminal.eventID} conflicts with opening ${openedEventID}`)
+  }
+  return { opened, terminal }
+}
+
 function assertMissionExecutionWakeAdmissionInTransaction(
   db: Database.TxOrDb,
   input: { sessionID: string; missionID: string; closureEventID: string; operationID: string },
 ): void {
   Database.requireActiveTransaction("assertMissionExecutionWakeAdmissionInTransaction")
   const current = currentMissionExecutionClosureInTransaction(db, input.sessionID)
-  if (
-    current?.state !== "opened" ||
-    current.missionID !== input.missionID ||
-    current.eventID !== input.closureEventID ||
-    current.operationID !== input.operationID
-  ) {
-    if (current?.state === "closing" || current?.state === "closed") {
-      throw new MissionExecutionWakeClosedError({
-        message: `Mission ${input.missionID} ${current.state} occurrence rejects wake persistence or Prompt ownership.`,
-        missionID: input.missionID,
-        sessionID: input.sessionID,
-        state: current.state,
-        operationID: current.operationID,
-        closureEventID: current.eventID,
-      })
-    }
+  if (current?.state === "opened" && current.missionID === input.missionID &&
+    current.eventID === input.closureEventID && current.operationID === input.operationID) return
+
+  const { opened, terminal } = missionWakeOccurrence(db, input.sessionID, input.closureEventID)
+  if (opened.missionID !== input.missionID || opened.operationID !== input.operationID || !terminal) {
     throw new Error(`Mission ${input.missionID} wake occurrence changed before durable admission`)
   }
+  throw closedWakeError(terminal,
+    `Mission ${input.missionID} ${terminal.state} occurrence rejects wake persistence or Prompt ownership.`)
 }
 
 function assertOperatorWakeMessageBundle(input: {
@@ -637,7 +652,7 @@ function exactOperatorRequestClosure(input: {
       messageReason = reason
     }
     const openedRows = db
-      .select({ id: ProtocolEventTable.id, seq: ProtocolEventTable.seq })
+      .select({ id: ProtocolEventTable.id })
       .from(ProtocolEventTable)
       .where(
         and(
@@ -662,41 +677,7 @@ function exactOperatorRequestClosure(input: {
     }
     const openedRow = openedRows[0]
     if (!openedRow) return undefined
-    const opened = closureFromEvent(ProtocolStore.requireEvent(openedRow.id))
-    if (!opened || opened.state !== "opened") {
-      throw new Error(`Mission operator request event ${openedRow.id} is not an opened occurrence`)
-    }
-    const nextOpened = db
-      .select({ id: ProtocolEventTable.id, seq: ProtocolEventTable.seq })
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.aggregate_type, "session"),
-          eq(ProtocolEventTable.aggregate_id, input.sessionID),
-          eq(ProtocolEventTable.type, MISSION_EXECUTION_CLOSURE_EVENT_TYPES.opened),
-          gt(ProtocolEventTable.seq, openedRow.seq),
-        ),
-      )
-      .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
-      .limit(1)
-      .get()
-    const terminalRow = db
-      .select({ id: ProtocolEventTable.id })
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.aggregate_type, "session"),
-          eq(ProtocolEventTable.aggregate_id, input.sessionID),
-          sql`${ProtocolEventTable.type} IN (${MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closing}, ${MISSION_EXECUTION_CLOSURE_EVENT_TYPES.closed})`,
-          gt(ProtocolEventTable.seq, openedRow.seq),
-          ...(nextOpened ? [lt(ProtocolEventTable.seq, nextOpened.seq)] : []),
-        ),
-      )
-      .orderBy(desc(ProtocolEventTable.seq), desc(ProtocolEventTable.id))
-      .limit(1)
-      .get()
-    const terminal = terminalRow ? closureFromEvent(ProtocolStore.requireEvent(terminalRow.id)) : undefined
-    if (terminal?.state === "opened") throw new Error(`Mission closure frontier query returned opened event`)
+    const { opened, terminal } = missionWakeOccurrence(db, input.sessionID, openedRow.id)
     return { opened, requestFingerprint: messageReason?.requestFingerprint ?? opened.requestFingerprint, terminal }
   })
 }
@@ -739,14 +720,8 @@ function assertExactOperatorRequestOpen(
     return current
   }
   if (exactRequest.terminal) {
-    throw new MissionExecutionWakeClosedError({
-      message: `Mission ${input.missionID} operator request ${input.requestID} already belongs to ${exactRequest.terminal.state} occurrence ${exactRequest.terminal.operationID}.`,
-      missionID: input.missionID,
-      sessionID: input.sessionID,
-      state: exactRequest.terminal.state,
-      operationID: exactRequest.terminal.operationID,
-      closureEventID: exactRequest.terminal.eventID,
-    })
+    throw closedWakeError(exactRequest.terminal,
+      `Mission ${input.missionID} operator request ${input.requestID} already belongs to ${exactRequest.terminal.state} occurrence ${exactRequest.terminal.operationID}.`)
   }
   throw new Error(`Mission operator request ${input.requestID} was superseded without its terminal closure fact`)
 }
@@ -855,14 +830,8 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
             })
           }
           if (before?.state === "closing" || before?.state === "closed") {
-            throw new MissionExecutionWakeClosedError({
-              message: `Mission ${input.missionID} closure changed before operator wake commit.`,
-              missionID: input.missionID,
-              sessionID: input.sessionID,
-              state: before.state,
-              operationID: before.operationID,
-              closureEventID: before.eventID,
-            })
+            throw closedWakeError(before,
+              `Mission ${input.missionID} closure changed before operator wake commit.`)
           }
           throw new Error(`Mission ${input.missionID} execution occurrence changed before operator wake commit`)
         }
@@ -989,14 +958,8 @@ export async function admitMissionExecutionWake<Receipt extends { activation: Pr
     throw new Error(`Mission execution closure for Session ${input.sessionID} belongs to Mission ${current.missionID}`)
   }
   if (current.state === "closing" || current.state === "closed") {
-    throw new MissionExecutionWakeClosedError({
-      message: `Mission ${input.missionID} ${current.state} occurrence rejects non-operator wake activation under closure event ${current.eventID}.`,
-      missionID: input.missionID,
-      sessionID: input.sessionID,
-      state: current.state,
-      operationID: current.operationID,
-      closureEventID: current.eventID,
-    })
+    throw closedWakeError(current,
+      `Mission ${input.missionID} ${current.state} occurrence rejects non-operator wake activation under closure event ${current.eventID}.`)
   }
   const receipt = await input.wake(missionExecutionWakeAdmission(current))
   await receipt.activation
