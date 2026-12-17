@@ -1745,3 +1745,12 @@
 - 用真实工具步骤、执行中纠正与最终回复重开，记录实际返回的分片归属及交接内容。若复现，改为按精确回复编号取文本，删除空占位和逐行筛选，按原顺序组合。复查成功、空白、终态错误、重试、多子会话等待、完整归档，保证每一份交接仍保留原始缩进和换行。无消息格式、权限、租约或界面变更。
 - 修前隔离项目实际子代理执行读取、接收纠正并完成。重开后交接为 provider reply 2，一条实际文本，定位同一回复的分片归属却被解码 3 次。修复在数据库内按所选编号和实际文本类型过滤，宿主不再接收步骤占位。
 - 修后重开获取指定回复只解码 1 条归属，交接保留原文，内容过滤仍返回终态错误。进程监督器下 `bun test --timeout 180000 ./test/runtime/subagent-runtime.test.ts ./test/tool/delegate-agent-isolation-and-lifecycle.test.ts -t "a tool-step correction|cancellation during|an oversized handoff|a reopened parent can list|a queued child input|a model can correct conflicting|a delegate wait that expired|spawn, resume, and fork"` 10 项 138 断言通过，覆盖多轮纠正、取消、重试、排队、首次与分叉、模型通过列表与批量等待领取、长交接与归档。两文件类型、文档、路由、架构、租约与范围通过。以一条编号关系代替占位筛选，生产净增 1 行。第 162 轮普通推送成功，最新上游 662e1d8d4 已含第 163–164 轮。
+
+## 第一百六十六轮 Recall 与方案，子代理差异预览的字符和截断位置
+
+- 延续用户的模型可见交付及减法要求，未委托。已读 03-control 697–700、165 轮、文件路径与差异分批、内联数据脱敏、UTF-8 字节前缀与 UTF-16 字符边界、隔离目录复查、批量等待与工作树验收。全仓检索 inspectSubagentWorktree、readUntrackedFilePreviews、diff_preview、两个窗口与新文件预算、截断提示和 sliceUtf16。模型及会话侧等待、完成、取消、应用、归档与丢弃共用这份结果，提交和实际文件不经预览。
+- 新文件在 2000 码元、原差异在 128000 码元、脱敏后预览在 16000 码元分别直接 slice。跨边界字符可能被拆成孤立的代理码元，序列化与传输会改变原意。原窗口截去内容但脱敏后正文未到 16000 时，仍宣称在预览 16000 处截断。现有验收只涉及内联数据、二进制与普通截断。保留三个上限、先限制原窗口再脱敏的顺序及路径清单。
+- 在测试管理的临时 Git 仓库中写真实未跟踪和暂存文件，经正式 inspectSubagentWorktree 读回三处跨界字符及内联数据压缩结果。若复现，共用现有安全切片，原窗口与返回预览分别报告实际触发的限制。只测试隔离目录，不创建额外开发分支或工作树，不改用户文件、权限、调度、持久格式或界面。
+- 首次在临时项目初始化实例会新增 .gitattributes、.gitignore，影响文件清单。改用明确的临时仓库路径直接调用正式检查器，实际读取未跟踪文件与暂存差异。修前 1 项 7 断言，三个跨界位置均出现孤立代理码元；含 120000 字符内联数据的原差异截断被错误报告为预览超限。
+- 修后三个边界与长交接、列表和批量领取 3 项 44 断言通过。聚焦类型检查另发现原 createOwners 夹具向 Session.create 传入不被接受的 directory，校验会丢弃该字段并把子会话建在当前实例目录。已查 Session.create、createNext、SubagentRuntime.spawn 和盘点、应用、取消入口。使用与生产一致的 createNext 并检查子会话目录，避免错误目录通过旧验收。第 165 轮推送钩子报并行附件投影代码缺少 typedImageLocator 导出，复查该函数已经由并行修改提供，重跑原检查与普通推送。
+- 修后进程监督器下 `bun test --timeout 180000 ./test/session/subagent-worktree.test.ts ./test/tool/delegate-agent-isolation-and-lifecycle.test.ts -t "delegated previews preserve whole characters|a reopened parent can list|an oversized handoff keeps its child"` 3 项 44 断言。夹具修正后 `bun test --timeout 180000 ./test/session/subagent-worktree.test.ts -t "delegated previews preserve whole characters|committed renames keep both literal paths"` 2 项 22 断言，重叠的预览不累加。实际持久子目录、中文重命名、保留应用与再次修改通过。原件和预览跨界均保留完整字符，120000 字符内联数据仍脱敏，原件截断说明指向 128000 上限。两文件类型零诊断，原 api:routes-check 已复跑通过，文档、架构、租约、差异通过。生产净减 1 行。复查发现两次 trim 还会剥离差异最后一行的真实空白。

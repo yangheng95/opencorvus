@@ -26,7 +26,7 @@ import { gitPathBatches, hostGit } from "@/util/git"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { joinAll, mapBounded } from "@/util/queue"
-import { decodeUtf8Prefix } from "@/util/utf8"
+import { decodeUtf8Prefix, sliceUtf16 } from "@/util/utf8"
 
 const log = Log.create({ service: "session.subagent-worktree" })
 
@@ -522,7 +522,7 @@ async function readUntrackedFilePreviews(
       const truncatedByBytes = stat.size > bytesRead
       const clipped =
         text.length > MAX_UNTRACKED_FILE_PREVIEW_CHARS
-          ? `${text.slice(0, MAX_UNTRACKED_FILE_PREVIEW_CHARS)}\n...[untracked file truncated at ${MAX_UNTRACKED_FILE_PREVIEW_CHARS} chars]`
+          ? `${sliceUtf16(text, 0, MAX_UNTRACKED_FILE_PREVIEW_CHARS)}\n...[untracked file truncated at ${MAX_UNTRACKED_FILE_PREVIEW_CHARS} chars]`
           : truncatedByBytes
             ? `${text}\n...[untracked file truncated at ${MAX_UNTRACKED_PREVIEW_READ_BYTES} bytes of ${stat.size}]`
             : text
@@ -646,15 +646,14 @@ export async function inspectSubagentWorktree(
   ])
   const diffChunks = [trackedDiff, untrackedDiff].filter(Boolean)
   const rawDiff = diffChunks.join("\n\n").trim()
-  const boundedWindow =
-    rawDiff.length > MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS
-      ? rawDiff.slice(0, MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS)
-      : rawDiff
-  const redactedDiff = redactInlinePayloads(boundedWindow)
-  const diffPreview =
-    redactedDiff.length > MAX_WORKTREE_DIFF_PREVIEW_CHARS || rawDiff.length > MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS
-      ? `${redactedDiff.slice(0, MAX_WORKTREE_DIFF_PREVIEW_CHARS)}\n...[diff preview truncated at ${MAX_WORKTREE_DIFF_PREVIEW_CHARS} chars]`
-      : redactedDiff
+  const source = sliceUtf16(rawDiff, 0, MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS)
+  const redacted = redactInlinePayloads(source)
+  const preview = sliceUtf16(redacted, 0, MAX_WORKTREE_DIFF_PREVIEW_CHARS)
+  const diffPreview = preview.length < redacted.length
+    ? `${preview}\n...[diff preview truncated at ${MAX_WORKTREE_DIFF_PREVIEW_CHARS} chars]`
+    : source.length < rawDiff.length
+      ? `${preview}\n...[diff source truncated at ${MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS} chars]`
+      : preview
 
   const hasChanges =
     commits.length > 0 ||

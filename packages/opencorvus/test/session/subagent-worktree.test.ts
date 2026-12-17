@@ -30,7 +30,7 @@ async function git(cwd: string, ...args: string[]) {
 
 async function createOwners(wt: Awaited<ReturnType<typeof createSubagentWorktree>>) {
   const parent = await Session.create({ kind: "assistant", title: "Owner" })
-  const child = await Session.create({
+  const child = await Session.createNext({
     kind: "assistant", parentID: parent.id, directory: wt.worktreeDir, title: "Editor",
     metadata: { delegation: {
       kind: "session-local", worktreeIsolation: true, worktreeState: "active",
@@ -38,8 +38,45 @@ async function createOwners(wt: Awaited<ReturnType<typeof createSubagentWorktree
       worktreeBaselineDigests: wt.baselineDigests, worktreeParentBaselineDigests: wt.parentBaselineDigests,
     } },
   })
+  expect((await Session.get(child.id)).directory).toBe(wt.worktreeDir)
   return { parentSessionID: parent.id, sessionID: child.id, signal: new AbortController().signal }
 }
+
+test("delegated previews preserve whole characters at file, display and redaction limits", async () => {
+  await using project = await memoryProject()
+  const directory = project.path
+  const name = "review.txt"
+  const file = path.join(directory, name)
+  const inspect = async () => {
+    const summary = await inspectSubagentWorktree({
+      kind: "session-local", worktreeIsolation: true, worktreeDirectory: directory, baseWorktree: directory,
+    })
+    expect(summary?.changed_files).toEqual([name])
+    return summary!.diff_preview
+  }
+  const draft = "行".repeat(1999)
+  await fs.writeFile(file, draft + "🧾end")
+  const untracked = await inspect()
+
+  // Use the actual diff header length from this repository.
+  await git(directory, "add", name)
+  const offset = (await inspect()).indexOf("行")
+  expect(offset).toBeGreaterThan(0)
+  const stage = async (limit: number, prefix = "") => {
+    await fs.writeFile(file, prefix + "行".repeat(limit - offset - prefix.length - 1) + "🧾end")
+    await git(directory, "add", name)
+    return inspect()
+  }
+  const visible = await stage(16_000)
+  const redacted = await stage(128_000, "data:text/plain;base64," + "A".repeat(120_000) + " ")
+  expect(redacted).toContain("payload_chars=120000)")
+  const tail = (text: string) => text.slice(text.lastIndexOf("行"))
+  expect([tail(untracked), tail(visible), tail(redacted)]).toEqual([
+    "行\n+...[untracked file truncated at 2000 chars]",
+    "行\n...[diff preview truncated at 16000 chars]",
+    "行\n...[diff source truncated at 128000 chars]",
+  ])
+}, 60_000)
 
 test("isolated spawn reports an unreadable parent index and retries with the actual parent edits", async () => {
   await using project = await memoryProject("index recovery")
