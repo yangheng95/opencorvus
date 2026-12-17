@@ -121,7 +121,8 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
       [
         "---",
         "description: Safe branch surgery workflow",
-        "argument-hint: <target-branch>",
+        "argument-hint: <target_branch> ~/.cache/**/*.patch",
+        "when_to_use: Check git_status and git_diff",
         "allowed-tools: Bash(git:*), Read, Edit, Grep, mcp__linear__create_issue",
         "---",
         "# Git Surgeon",
@@ -166,7 +167,8 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
           external_ecosystem: "claude",
           required_tools: ["bash", "read", "edit", "search_code"],
           metadata: {
-            argument_hint: "<target-branch>",
+            argument_hint: "<target_branch> ~/.cache/**/*.patch",
+            when_to_use: "Check git_status and git_diff",
           },
         })
         expect(claudeLoaded?.compatibility).toContain("mcp__linear__create_issue")
@@ -313,6 +315,7 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
     const conflicts: string[] = []
     for (const [name, variant] of [
       ["tool-identity", source("tool-identity", "write")],
+      ["literal-identity", source("literal-identity").replace("Compare sources", "Compare source_s")],
       ["body-identity", source("body-identity", "read", "    ")],
     ] as const) {
       await writeSkillFile(first, name, source(name))

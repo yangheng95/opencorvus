@@ -297,12 +297,7 @@ function parseExternalMarkdown(rawText: string, filePath: string): { data: Recor
 }
 
 function cleanSingleLineSummary(raw: string, maxChars = MAX_EXTERNAL_SKILL_DESCRIPTION_CHARS): string {
-  const collapsed = raw
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/[*_~]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
+  const collapsed = raw.replace(/\s+/g, " ").trim()
   if (collapsed.length <= maxChars) return collapsed
   return `${sliceUtf16(collapsed, 0, maxChars - 1).trimEnd()}…`
 }

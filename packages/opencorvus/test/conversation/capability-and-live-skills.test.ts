@@ -255,6 +255,12 @@ describe("Phase 2: independent capability configuration & live replacement skill
     const customSkillDir = path.join(project.path, ".opencorvus", "skills", "custom-audit")
     await fs.mkdir(customSkillDir, { recursive: true })
     const customSkillFile = path.join(customSkillDir, "SKILL.md")
+    const externalDir = path.join(project.path, ".codex", "skills", "worker-audit")
+    const externalDescription = "Use `read_agent_message` on ~/.reports/**/check_*.json and [worker_ids](refs/worker_ids.md)"
+    await fs.mkdir(externalDir, { recursive: true })
+    await fs.writeFile(path.join(externalDir, "SKILL.md"), [
+      "---", "name: worker-audit", "description: " + JSON.stringify(externalDescription), "---", "Review worker reports.",
+    ].join("\n"))
     await fs.writeFile(
       customSkillFile,
       "---\nname: custom-audit\ndescription: Custom audit version one.\n---\n\nAudit instructions v1.\n",
@@ -317,6 +323,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
           const turn1System = providerServer.requests[0]!.system
           expect(turn1System).toContain("- research-report:")
           expect(turn1System).toContain("- custom-audit: Custom audit version one.")
+          expect(turn1System).toContain(`- worker-audit: ${externalDescription}`)
 
           // Disable research-report before Turn 2
           await ConversationCapability.update("work", {
@@ -352,6 +359,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
               turn2UpdatePart.type === "text" ? turn2UpdatePart.metadata?.[RUNTIME_CONTEXT_METADATA_KEY] : undefined,
             ).snapshot,
           )
+          expect(turn2Snap?.entries.find(entry => entry.name === "worker-audit")?.description).toBe(externalDescription)
           expect(turn2Snap?.entries.map((entry) => entry.name)).toEqual(
             initialEffectiveSkills.filter((name) => name !== "research-report").sort(),
           )

@@ -1634,3 +1634,11 @@
 - 在真实局部历史的 SessionLoop 上观察历史投影结束至最终回复之间实际投影的分片身份及结果，覆盖普通与维护摘要。若复现，使用现有一条分页快照替代再次整页流，删除仅用于重复遍历的类型与转接。复核精确与排队交付、取消、恢复和维护错误。
 - 修前控制测试首先误将写入时的相同创建时间当作持久值，实查 Session.nextMessageCreatedInTransaction 使普通入库单调递增，仅复制历史保留原时间，按实际最新 msg_window_b 调整后重复测量。普通末条返回正确，摘要末条也报告内部检查点错误，但两种无目标收尾都在模型历史已读之后二次装配 msg_window_a、msg_window_b 与 msg_window_z 全部三件。复用现有一条分页，保留最新用户、无消息、取消与摘要判定。删除仅两层重复迭代所需的结果类型和别名，摘要错误格式函数直接导入。
 - 修后普通末条和摘要错误仍为实际期望值，收尾二次装配各从三件降至一件。聚焦 2 项 4 断言。进程监督器下 `bun test --timeout 180000 ./test/session/session-loop-execution-occurrence.test.ts ./test/session/failed-history-replay.test.ts ./test/session/compaction-standby-wake.test.ts ./test/conversation-history-window.test.ts` 四文件 39 项 204 断言通过，包括两个项目的真实本机流式失败回放、摘要保留原证据、助手/使命/编排器维护控制恢复、同毫秒历史、等待和取消。三文件零诊断，路由、文档、架构、租约与差异通过。生产净减 31 行。远端 33b134e19 已含 148、149 轮。复核外部指令启动开关，交叉条件是 12 月 17 日外部资产方案第 4 项的既定规则，未按名称猜测改动。
+
+## 第一百五十三轮 Recall 与方案，外部技能技术标识
+
+- 按用户要求对照 Codex、DeepSeek Harness 实际技能来源与模型上下文，未委托。已读 04-extensions、12 月 17 日外部资产发现、129/130 轮、全局指令开关、外部 Markdown 解析、技能发现与冲突、运行时目录和真实会话请求测试。全仓检索 cleanSingleLineSummary、inferDescriptionFromBody、MAX_EXTERNAL_SKILL_DESCRIPTION_CHARS、formatSkillCatalogSummary、normalizeSkillCatalogEntries、externalSkillCandidate、sameExternalSkillOrigin、argument_hint、when_to_use。外部声明、Codex 的 agents/openai.yaml、正文摘要与参数提示共用清理函数。内置与原生技能不走该函数。
+- 清理用正则移除链接地址、反引号、星号、下划线与波浪号，技术标识、相对主目录路径与文件模式也被改写。错误会进入安装信息、同名冲突、首次模型请求、后续目录更新和会话持久基线。两份声明仅相差有效标识时可能当成同源镜像合并。现有外部摘要、触发说明与参数长度分别为 240、360、200 个 UTF-16 码元，按码点边界裁切；本轮保留这些预算、正文段落选择、来源顺序、工具授权与已有持久格式，历史消息原样保留。
+- 在隔离 Codex 与 DeepSeek 来源和项目目录写真实定义，核对发现、同名冲突和本机流式工作会话请求、持久更新。若复现删除有损标点剥离，只做既有空白和长度处理；以逐字标识、目录变化与实际请求为证，不凭摘要哈希判断。独立检查运行时与外部预算差异，不为清理标点改写已交付会话。
+- 修前两个文件三项均失败。实际本地流式系统目录收到 “Use readagentmessage on /.reports//check.json and workerids”，工具名、主目录、递归和通配、链接与文件名全变。安装元数据的参数及触发条件也不匹配，另一份仅描述中标识多下划线的同名定义被合并，预期冲突路径少一项。原始匹配、模板和技能文件均为隔离项目人工定义。
+- 删除三处有损标记替换，保留空白归一、原长度边界和工具权限。修后工具、路径、链接及触发条件在发现、首轮请求与后续持久 skills_catalog 更新中按原文字面出现，两个等内容而描述不同的同名定义返回准确冲突位置。进程监督器下聚焦 3 项 35 断言通过，`bun test --timeout 180000 ./test/skill/external-skill-discovery.test.ts ./test/conversation/capability-and-live-skills.test.ts ./test/capability/skill-reveal.test.ts` 三文件 11 项 110 断言通过，含本机受控流式请求和回执重建。三文件零诊断、路由、文档、架构、租约与范围通过。生产净减 5 行。后续分开核对两种来源长度单位与重复规范化。
