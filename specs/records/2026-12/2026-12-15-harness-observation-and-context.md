@@ -1683,3 +1683,15 @@
 - KDWLVx 在真实领取和接收之后，阻塞执行者尚未返回，普通输入 msg_g0Ve4qTlS0179E3cIFfU 仍被已接收的 atm_hzCoujuGVfR2OhCmLwud 要求重试。另一项在重开后按租约到期后的时刻接受独立消息，于 session-delay-admission 原 176 行再次插入相同 definition_id，实际抛出 SQLITE_CONSTRAINT_PRIMARYKEY。两者均因先检查运行状态、只对当批包含该到期通知的输入读取首个结算。
 
 - 正式 Session one-shot delay admission 8 项 28 断言，数据库关联与索引 3 项 15 断言，实际流式工具 1 项 4 断言及工具恢复 1 项 7 断言，合计 13 项 54 断言通过。保留通知接收前的活租约重试和改变原批次的明确错误；接收后的普通助手、原始到期助手、运行成功和唯一的第二版墓碑均核对通过。两个文件零类型诊断，文档、架构、路由及差异通过，生产净减 10 行。复审发现无登记时恢复仍先套入当前 wait 参数校验，另需核对恢复出真实控制回执后助手的终态。
+
+## 第 136 轮　未提交的等待不应阻塞中断恢复
+
+### Recall
+
+- 用户要求以模型与用户真实执行体验持续修复。复阅 [DeepSeek Harness 工具流水线](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/tool-execution-pipeline.zh.md) 的调用、取消和结果登记及 [Codex 主循环](https://openai.com/index/unrolling-the-codex-agent-loop/) 的工具执行与下一步，区分工具请求、已提交结果和下一步模型处理。以 OpenCorvus 持久事实为准。已读 task-control-plane、02-data、主循环、processor、interrupted-assistant-recovery、tool-result-recovery、scheduler/tool-recovery、wait-contract、消息错误与测试。全仓搜 terminalizeRecoveredIncompleteAssistant、recoverScheduledToolPart、WaitToolParameters、objectInput、ensureToolPart、process-execution-interrupted 的定义和调用。无委托。
+- 在工具请求已落盘、宿主停止且尚无调度结果时，schedule 先查事实，为空即交回通用中断收口。wait 却先按当前工具参数解析，即使尚无任何副作用，缺字段也可能抛出校验异常，阻断该工具和助手的完成。另一方向，已登记等待出现无效输入必须给出与其他归属问题一致的调用冲突。生产中此类请求数量未知。
+- 横查独立 Session、Mission 进程恢复、Task 接收和工作会话、同一助手多个工具的串行收口、后续重试与项目隔离。保留真实成功回执优先，工具调用身份必须与持久请求一致；只有已登记的等待需要恢复业务输入。计划对未提交且未填完整的请求运行真实助手恢复、重开库核对工具错误和助手中断，并与已提交输入不一致的明确冲突及正常恢复对照。无界面、数据库结构、权限或外部模型变更。后续单独检查控制已提交时的助手结果。
+
+- e87X8f 真实请求保留空参数对象，在没有登记的库中断开后重启，外层恢复直接抛出 duration_ms、reason 两项原始 ZodError。另一次先执行了真实 wait 再传入失配参数，也同样抛出解析器错误。重排为先验证请求并找唯一已提交事实，再验证业务输入；无事实交还原恢复机制，有事实但输入无效返回 ScheduledToolOccurrenceConflictError。
+
+- 修复后正式调度恢复 4 项 15 断言，编排器和原生任务等待 4 项 12 断言，已有回执及进程终止 2 项 14 断言，共 10 项 41 断言。断开两次后实际读到 process-execution-interrupted 的工具结果和带原完成时间的 ProcessExecutionInterruptedError 助手。两个文件零类型诊断，文档、架构、路由和差异通过，生产净减 13 行。成功等待的工具结果已核对，外层助手是否误报中断接续检查。

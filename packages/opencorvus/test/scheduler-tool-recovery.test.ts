@@ -9,6 +9,7 @@ import {
 } from "../src/scheduler/tool-occurrence"
 import { recoverScheduledToolPart } from "../src/scheduler/tool-recovery"
 import { Session } from "../src/session"
+import { Database } from "../src/storage/db"
 import { SessionLoop } from "../src/session/loop"
 import { MessageStore } from "../src/session/message-store"
 import type { Message } from "../src/session/message"
@@ -190,6 +191,32 @@ describe("schedule Tool exact lost-response recovery", () => {
     })
   }, 30_000)
 
+  test("an interrupted wait with incomplete input and no registration settles on restart", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "root", title: "Interrupted wait admission" })
+        const { part } = await persistedToolInput(session.id, "wait", {})
+        const completedAt = Date.now() + 1
+        const identity = { sessionID: session.id, messageID: part.messageID }
+        Database.close()
+        expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(session.id, undefined, [
+          { messageID: part.messageID, completedAt },
+        ])).toBe(true)
+        Database.close()
+        const result = await MessageStore.get(identity)
+        expect(result.info).toMatchObject({
+          id: part.messageID, finish: "error", error: { name: "ProcessExecutionInterruptedError" }, time: { completed: completedAt },
+        })
+        expect(result.parts.find(p => p.id === part.id)).toMatchObject({
+          id: part.id, type: "tool", callID: part.callID,
+          state: { status: "error", input: {}, failure: { kind: "process-execution-interrupted" } },
+        })
+      },
+    })
+  }, 30_000)
+
   test("the real Session Wait Tool and outer recovery replay one exact result", async () => {
     await using project = await memoryProject("primary wait owner")
     await using peer = await memoryProject("independent wait owner")
@@ -228,6 +255,8 @@ describe("schedule Tool exact lost-response recovery", () => {
           },
         })
         await expect(recoverScheduledToolPart({ ...request.part, messageID: Identifier.ascending("message") }))
+          .rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
+        await expect(recoverScheduledToolPart({ ...request.part, state: { ...request.part.state, input: {} } }))
           .rejects.toBeInstanceOf(ScheduledToolOccurrenceConflictError)
         expect(await recoverScheduledToolPart(request.part)).toEqual(live)
         const completedAt = Date.now() + 1
