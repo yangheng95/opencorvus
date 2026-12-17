@@ -1668,3 +1668,11 @@
 - 修前真实写入后两种情况都能从 Message.filterCompacted 读回用户原文和 12 月 18 日提醒；数据库日历却回到 12 月 17 日，给后续的 Next step 输入多写一条 18 日系统上下文。2 项 4 断言失败。允许标记与来源缺失的局部历史保留，不能将它们当成已覆盖原文的检查点。
 - 两个缺失场景与原有正常尾部、工具排序共 4 项 13 断言通过。类型检查发现原排队跨日用例传 PermissionAuthority.reply 缺少 autoReply；查 Reply 定义、replyUser 及同类权限恢复用例，运行时默认 false，类型却按解析完成值推断。该用例显式写入人工批准语义，生产权限流程保持。后续核对是否为共享函数包装类型问题。
 - 修后只用有标记且能匹配更早同会话用户来源的摘要作为候选，标记与消息同查，保留原有效摘要和尾部判断。重开后查询日期与原可见日期一致，下一条输入只有请求正文。进程监督器下 `bun test --timeout 180000 ./test/session/runtime-context-persistence.test.ts ./test/compaction-user-chronology.test.ts` 41 项 251 断言通过，含检查点前后补充输入、恢复中断、停止转交、跨项目和同毫秒顺序。显式批准参数后单独复跑排队跨日 1 项 19 断言。两文件类型、路由、文档、架构、租约、差异通过，生产净减 15 行。上游 54920c842 已含第 155 轮。
+
+## 第一百五十七轮 Recall 与方案，校验函数调用契约
+
+- 衔接 156 轮权限用例，按用户共性根因和减法要求，未委托。已读 02-data、03-control、06-provider 的请求接纳与压缩约束、权限回复解析和落库、校验函数、压缩创建、提示启动、工具期限和会话上下文检查。全仓查 util/fn、同形 schema.parse、z.input、z.infer、force、Parameters、PermissionAuthority.reply 与 SessionCompaction.create。12 个生产文件直接引入 fn，覆盖权限、消息与会话、项目、工作树、工作区、提供方授权、压缩和汇总；三份测试直接复用，另有多处调用方提取参数类型。提示入口还接收额外运行钩子，签名不同不迁移。
+- 运行时先解析再回调，类型却将原始入参和回调都标为解析结果。默认值和转换输入受到错误限制，权限测试运行正常却被要求传入 autoReply。压缩创建为此形态另写了同样的解析、schema 和 force 组合，已有共享函数导入。fn.force 只接收已经解析过的数据，不能放宽为原始入参。改动将影响下游静态推断，要查直接和间接调用，包括会话丢失恢复及权限重放。
+- 用原排队场景在真实权限批准中省略两个默认字段，检查发布事件，同时以带默认值和转换的结构核对调用、回调、预解析直调和明确错误。先取运行与类型证据。复现后按 Zod 本地类型契约区分输入和输出，删除压缩的手写重复路径。执行聚焦测试、相关类型以及包全量类型检查，保留库内配置、权限约束、同步解析及持久结构。
+- 修前正式权限队列及转换测试 2 项 24 断言通过，权限事件使用 local-operator 与 autoReply=false。相同四文件类型诊断 3 处，权限调用缺两项已有默认值，字符串入参被要求为数字。保留运行时 schema.parse 与回调入口；仅约束普通调用为输入、回调及 force 为输出。回归中第 156 轮临时显式手填默认值改回实际省略，并断言正式事件。
+- 修后原四文件类型零诊断，packages/opencorvus 下 bun run typecheck 通过。进程监督器下 `bun test --timeout 180000 ./test/util/fn.test.ts ./test/session/runtime-context-persistence.test.ts ./test/compaction-retained-tail-recovery.test.ts ./test/session/session-loop-tool-deadline.test.ts -t "validated calls parse|a queued prompt leaves the current tool step|canonical event order distinguishes|reopening the actual database|two projects retain independent control|real SessionLoop and Bash executor"` 6 项 37 断言通过，含真实批准回执、跨日排队与分叉、双项目压缩重开、同毫秒重试及实际工具期限。路由、文档、架构、租约与范围差异通过。生产净减 9 行，未引入权限和压缩各自的解析规则。

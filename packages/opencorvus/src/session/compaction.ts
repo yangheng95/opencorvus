@@ -1822,13 +1822,7 @@ export namespace SessionCompaction {
     })
   }
 
-  export const create = Object.assign(
-    (input: z.input<typeof CreateInput>) => createCompaction(CreateInput.parse(input)),
-    {
-      schema: CreateInput,
-      force: createCompaction,
-    },
-  )
+  export const create = fn(CreateInput, createCompaction)
 
   export const TestHooks = {
     selectCompactionInput,

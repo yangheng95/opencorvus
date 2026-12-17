@@ -712,9 +712,13 @@ describe("Persisted append-only runtime context", () => {
             } },
           } },
         })
+        const decisions: { actorID: string; autoReply: boolean }[] = []
+        const observe = Bus.subscribe(PermissionAuthority.Event.Replied, ({ properties }) => {
+          if (properties.sessionID === sessionID) decisions.push({ actorID: properties.actorID, autoReply: properties.autoReply })
+        })
         const stop = Bus.subscribe(PermissionAuthority.Event.Asked, async ({ properties }) => {
           if (properties.sessionID === sessionID && properties.toolCallID === callID) {
-            await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once", actorID: "notice-test", autoReply: false })
+            await PermissionAuthority.reply({ requestID: properties.id, decision: "allow_once" })
           }
         })
         const stopQueue = Bus.subscribe(Message.Event.Created, ({ properties }) => {
@@ -727,7 +731,9 @@ describe("Persisted append-only runtime context", () => {
         } finally {
           stopQueue()
           stop()
+          observe()
         }
+        expect(decisions).toEqual([{ actorID: "local-operator", autoReply: false }])
         expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
         expect(requests.map(r => JSON.stringify(r.messages).match(/<current_time_reminder>/g)?.length ?? 0))
           .toEqual([0, 1, 1])
