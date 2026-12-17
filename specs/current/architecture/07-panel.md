@@ -2126,6 +2126,10 @@ continue to do so. Changing the resource or leaving its history ends this
 protection. The workbench does not copy application state between documents
 or grant same-origin access.
 The resource channel belongs to one preview document and is retired on replacement.
+When the browser suspends the page for its back/forward cache, the preview
+retains its resource observer, channel and edit protection with the document.
+Each restoration resumes the same links and input handling. A final
+non-persisted page exit still retires the channel.
 
 Relative file links with an extension, including pages, data and source files, are indexed by the accepted
 preview. Only its focused sandbox can request one of these entries through

@@ -303,11 +303,14 @@ export function previewDocument(page: ProjectMarkup, revision: number) {
           }
         }
       }
-      addEventListener("pagehide", () => {
+      // Back/forward cache restores this same document without rerunning
+      // the bridge. Keep listening through each suspension until final exit.
+      addEventListener("pagehide", event => {
+        if (event.persisted) return
         observer?.disconnect()
         port1.postMessage("retired")
         port1.close()
-      }, { once: true })
+      })
       parent.postMessage({ type: "${PROJECT_RESOURCE_PORT}", revision: ${revision} },
         ${JSON.stringify(location.origin)}, [port2])
     })()
