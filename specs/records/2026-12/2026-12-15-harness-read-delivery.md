@@ -1611,3 +1611,12 @@
 - W80UBg 两个不同文件共用 prt_g0Ve6TBFj00dWs1pfAku，Session.updatePartRow 确认第二次改写不可变文件并返回 500，事务失败。保留存储校验，首个文件使用输入编号，其余交给既有分配器。复查 FilePartSourceBase、ResourceSource、PromptInput、服务端与驱动用例，来源选区为必填，原始部件已经携带该数据。删除使用资源地址合成选区的重复代码，保留输入中的实际来源并以重放复验。
 
 - 经监督器在 packages/opencorvus 运行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts -t "identified resource|official SDK user resource|withdrawn user input|an SDK resource with no content"，7 项 68 断言。删除来源重建并用与地址不同的选区值后，-t "an identified resource|ordered mixed text|a withdrawn user input" 3 项 37 断言通过。实际使用官方资源服务、项目原件、公开输入、受控流式请求与同号重放，两个文件独立，来源、字节和顺序可回读，撤回原因为原对象。两文件类型、文档、架构、路由、租约及差异通过，生产净减 22 行。下一轮检查显式提交重复编号时的存储和重放。
+
+## 第一百五十五轮 Recall 与计划，2026-12-18 一次输入中的重复部件编号
+
+- 续原要求与 b6a9840e6。核查 02-data、03-control、2c74630e8、用户部件顺序、PromptInput、SessionCommand、SessionInbox、公开路由、SessionHarnessDriver、runPrompt、受理、回执、消息分片和事件重放。全仓查 PromptInput.shape.parts、PartInput、EnqueueInput、生成或传入标识、重复编号校验、writeMessageContent、updatePartRow 和相同语义的导入校验。未委托。
+- 一个用户提交中的两段真实文字若共用同一编号，写入路径允许更新可流式的同编号文本，可能在入库时覆盖前一段。此前时间排序修复仅对独立身份有效。文件复用同号还可能触发不可变错误。普通消息与命令共享部件数组，收件箱入队与公开路由各自重新构造数组，单独限制了非空。以真实接口和持久行确定行为。明确区分同一请求内复用分片身份与稳定消息编号的幂等重放，支持多段同文与未传编号。
+- 若复现，统一在提交部件数组校验同一输入中出现多次的显式编号，返回具体下标、字段及 400 错误。命令复用同一数组，入队与路由复用现有提交结构，保留各自的非空约束。历史回读不更改，无新入队、重试或调度策略。核对普通消息、命令、用户与使命收件箱、任务及会话所有者、串并行和重启的相同事实入口。分片级流式更新、存量数据、模型路由与发布不变，不引入数据库迁移或界面变更。
+
+- vF1u3e 的收件箱保存了同一编号的 West 41 与 East 42；hMh4Xx 在普通消息、命令与队列均收到 200，普通消息回读仅有 East 42。复审普通及命令提交共享数组规则，内部入队沿用该规则附加非空约束，公开入队引用内部结构。原始读取和既有回复重放路径不变。
+- 在 packages/opencorvus 经监督器执行 bun test --timeout 90000 test/server/session-prompt-attachments.test.ts test/session/session-inbox.test.ts -t "duplicate submitted part|public Session replay|identified resource|public command keeps|text edits keep ordered originals|enforces requestID idempotency|file-only messages accept"，7 项 82 断言通过。补充相同消息编号改正第二个部件再提交，-t "duplicate submitted part" 1 项 12 断言通过。三条错误都指向 parts[1].id，改正后流式完成并按序存储两段。四文件类型、文档、架构、路由、租约及差异通过。下一轮核对输入校验后消息扩展可能重新带来的重复。

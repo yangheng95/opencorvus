@@ -2717,7 +2717,7 @@ export const SessionRoutes = lazy(() =>
             wakeup: z.boolean().optional().default(true),
             agent: z.string().optional(),
             model: SessionInbox.ModelSelection.optional(),
-            parts: z.array(SessionInbox.PartInput).min(1),
+            parts: SessionInbox.EnqueueInput.shape.parts,
           })
           .strict(),
       ),

@@ -235,6 +235,8 @@ test("project commands follow configuration edits and reject a prompt read acros
   }
 }, 30_000)
 
+type SendOptions = { sessionID?: string; operation?: "message" | "command" | "inbox" }
+
 async function scope(
   run: (input: {
     session: Session.Info
@@ -244,7 +246,7 @@ async function scope(
     resources: ReturnType<typeof resourceServer> | undefined
     send: (
       body: Record<string, unknown>,
-      options?: { sessionID?: string; operation?: "message" | "command" },
+      options?: SendOptions,
     ) => Promise<Response>
     body: (files: FileInput[], messageID?: string) => Record<string, unknown> & { messageID: string }
   }) => Promise<void>,
@@ -314,7 +316,7 @@ async function scope(
         })
         const send = async (
           body: Record<string, unknown>,
-          options?: { sessionID?: string; operation?: "message" | "command" },
+          options?: SendOptions,
         ) =>
           app.fetch(
             new Request(
@@ -675,6 +677,30 @@ test.each([
       clearTimeout(deadline)
       await server.stop(true)
     }
+  })
+}, 60_000)
+
+test("duplicate submitted part IDs identify the second occurrence across message, command and inbox routes", async () => {
+  await scope(async ({ session, errors, provider, send }) => {
+    const id = Identifier.ascending("part")
+    const messageID = Identifier.ascending("message")
+    const parts = ["West 41", "East 42"].map((text) => ({ id, type: "text", text }))
+    for (const operation of ["message", "command", "inbox"] as const) {
+      const payload = {
+        message: { messageID, parts, model, agent: "chat" },
+        command: { messageID, parts, command: "attachment-contract", arguments: "" },
+        inbox: { parts, wakeup: false },
+      }
+      const response = await send(payload[operation], { operation })
+      expect(response.status, operation).toBe(400)
+      expect(await response.json()).toMatchObject({
+        error: [{ path: ["parts", 1, "id"], code: "custom", message: "Duplicate part ID in submitted input" }],
+      })
+    }
+    parts[1]!.id = Identifier.ascending("part")
+    const accepted = await completed(await send({ messageID, parts, model, agent: "chat" }), errors, provider)
+    expect(accepted.info.parentID).toBe(messageID)
+    expect((await MessageStore.get({ sessionID: session.id, messageID })).parts).toMatchObject(parts)
   })
 }, 60_000)
 

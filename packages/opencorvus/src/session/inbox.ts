@@ -176,7 +176,7 @@ export namespace SessionInbox {
     agent: z.string().trim().min(1).default("chat"),
     model: Entry.shape.model,
     variant: Entry.shape.variant,
-    parts: z.array(PartInput).min(1),
+    parts: PromptInput.shape.parts.min(1),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   export type EnqueueInput = z.input<typeof EnqueueInput>
