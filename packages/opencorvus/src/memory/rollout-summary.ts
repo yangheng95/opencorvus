@@ -575,61 +575,43 @@ export namespace SessionRolloutMemory {
             .join(" OR ")
         : null
     return Database.use((db) => {
-      const queryHits = (matchExpr: string, maxRows: number) =>
-        db.all<{
-          session_id: string
-          rank: number
-          highlighted_body: string
-          highlighted_title: string
-        }>(sql`
-          SELECT
-            fts.session_id AS session_id,
-            bm25(memory_rollout_fts, 1.0, 0.0, 0.0, 2.0) AS rank,
-            highlight(memory_rollout_fts, 0, ${markers.start}, ${markers.end}) AS highlighted_body,
-            highlight(memory_rollout_fts, 3, ${markers.start}, ${markers.end}) AS highlighted_title
-          FROM memory_rollout_fts AS fts
-          JOIN memory_rollout_summary AS mrs
-            ON mrs.session_id = fts.session_id AND mrs.project_id = fts.project_id
-          WHERE memory_rollout_fts MATCH ${matchExpr}
-            AND fts.project_id = ${projectID}
-            AND mrs.extraction_status = 'ready'
-            AND ${sessionNotDeletedSql(sql`mrs.session_id`)}
-          ORDER BY rank ASC, mrs.usage_count DESC, mrs.time_updated DESC
-          LIMIT ${maxRows}
-        `)
+      const summary = MemoryRolloutSummaryTable
+      const queryHits = (matchExpr: string) =>
+        db.select({
+          row: summary,
+          rank: sql<number>`bm25(memory_rollout_fts, 1.0, 0.0, 0.0, 2.0)`.as("hit_rank"),
+          highlightedBody: sql<string>`highlight(memory_rollout_fts, 0, ${markers.start}, ${markers.end})`,
+        })
+          .from(summary)
+          .innerJoin(sql`memory_rollout_fts AS fts`, sql`fts.session_id = ${summary.session_id} AND fts.project_id = ${summary.project_id}`)
+          .where(and(
+            sql`memory_rollout_fts MATCH ${matchExpr}`,
+            eq(summary.project_id, projectID),
+            eq(summary.extraction_status, "ready"),
+            sessionNotDeletedSql(summary.session_id),
+          ))
+          .orderBy(({ rank }) => [rank, desc(summary.usage_count), desc(summary.time_updated)])
+          .limit(limit)
+          .all()
 
-      const hits = queryHits(ftsQuery, limit)
+      const hits = queryHits(ftsQuery)
       if (hits.length < limit && orFtsQuery) {
-        const seen = new Set(hits.map((h) => h.session_id))
-        for (const extra of queryHits(orFtsQuery, limit)) {
-          if (seen.has(extra.session_id)) continue
-          seen.add(extra.session_id)
+        const seen = new Set(hits.map(hit => hit.row.session_id))
+        for (const extra of queryHits(orFtsQuery)) {
+          if (seen.has(extra.row.session_id)) continue
+          seen.add(extra.row.session_id)
           hits.push(extra)
           if (hits.length >= limit) break
         }
       }
-      if (hits.length === 0) return { query: sanitizedQuery, results: [] }
-
       const results: RolloutSearchHit[] = []
-      for (const hit of hits) {
-        const row = db
-          .select()
-          .from(MemoryRolloutSummaryTable)
-          .where(
-            and(
-              eq(MemoryRolloutSummaryTable.session_id, hit.session_id),
-              eq(MemoryRolloutSummaryTable.project_id, projectID),
-            ),
-          )
-          .get()
-        if (!row) continue
+      for (const { row, rank, highlightedBody } of hits) {
         const record = toRecord(row)
-        const bodySource = buildRolloutFtsBody(record)
         let excerpt = record.handoffSummary
         let matchOffset = 0
-        if (hit.highlighted_body.includes(markers.start)) {
+        if (highlightedBody.includes(markers.start)) {
           try {
-            const mapped = memorySourceExcerpt(bodySource, hit.highlighted_body, markers)
+            const mapped = memorySourceExcerpt(buildRolloutFtsBody(record), highlightedBody, markers)
             excerpt = mapped.text
             matchOffset = mapped.matchOffset
           } catch {
@@ -637,7 +619,7 @@ export namespace SessionRolloutMemory {
           }
         }
         const usageBoost = Math.min(0.15, Math.log1p(record.usageCount) * 0.04)
-        const score = Math.min(1, Number((bm25RankToScore(hit.rank) * 0.85 + usageBoost).toFixed(4)))
+        const score = Math.min(1, Number((bm25RankToScore(rank) * 0.85 + usageBoost).toFixed(4)))
         results.push({
           ...toListItem(record),
           score,

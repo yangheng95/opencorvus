@@ -81,6 +81,25 @@ function textOnlyLLMStream(...deltas: string[]) {
   } as never
 }
 
+function persistReview(session: Session.Info, usageCount = 0) {
+  const now = Date.now()
+  const review = {
+    sessionID: session.id, projectID: session.projectID, title: session.title, slug: "prior-review",
+    handoffSummary: "Review complete", rolloutSummary: "已完成交接复核",
+    keywords: ["handoff"], pointers: [`evidence/${usageCount}.ts`], status: "ready" as const,
+  }
+  Database.immediateTransaction(db => {
+    db.insert(MemoryRolloutSummaryTable).values({
+      session_id: session.id, project_id: review.projectID, directory: session.directory,
+      extraction_status: review.status, title: review.title, outcome: "completed", slug: review.slug,
+      rollout_summary: review.rolloutSummary, handoff_summary: review.handoffSummary,
+      keywords: review.keywords, pointers: review.pointers, global_preference_signals: [],
+      usage_count: usageCount, source_updated_at: now, time_created: now, time_updated: now,
+    }).run()
+    SessionRolloutMemory.syncFtsInTransaction(db, review)
+  })
+}
+
 function makeUserMessage(sessionID: string, text: string, createdAt: number): Message.WithParts {
   const id = Identifier.ascending("message")
   const info: Message.User = {
@@ -317,6 +336,35 @@ describe("Codex V2 progressive cross-session memory", () => {
     })
   })
 
+  test("reads a full page of ranked handoffs and indexed evidence in one statement", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const ids: string[] = []
+        for (let i = 0; i < 12; i++) {
+          const session = await Session.create({ kind: "assistant", title: `Verification ${i}` })
+          persistReview(session, i)
+          ids.push(session.id)
+        }
+        await Database.awaitEffectIdle(10_000)
+        Database.close()
+        const projectID = Instance.project.id
+        using prepared = spyOn(Database.Client().$client, "prepare")
+        const hits = SessionRolloutMemory.search(projectID, { query: "交接复核", limit: 12 }).results
+        expect(hits.map(hit => hit.sessionID)).toEqual(ids.toReversed())
+        expect(hits[0]).toMatchObject({
+          projectID, citation: `rollout:${ids[11]}`, keywords: ["handoff"], pointers: ["evidence/11.ts"],
+          usageCount: 11, matchOffset: "Review complete\n已完成".length, excerpt: expect.stringContaining("已完成交接复核"),
+        })
+        expect(prepared).toHaveBeenCalledTimes(1)
+        const title = SessionRolloutMemory.search(projectID, { query: "Verification missing", limit: 3 }).results
+        expect(title.map(hit => hit.excerpt)).toEqual(Array(3).fill("Review complete"))
+        expect(prepared).toHaveBeenCalledTimes(3)
+      },
+    })
+  })
+
   test.each(["next_step", "next_turn", "single"] as const)(
     "a streamed root reply retains its citation through %s delivery",
     async lane => {
@@ -332,14 +380,7 @@ describe("Codex V2 progressive cross-session memory", () => {
             const source = await Session.create({ kind: "assistant", title: "Rollout source" })
             const consumer = await Session.create({ kind: "assistant", title: "Live correction" })
             const projectID = Instance.project.id
-            const now = Date.now()
-            Database.immediateTransaction(db => db.insert(MemoryRolloutSummaryTable).values({
-              session_id: source.id, project_id: projectID, directory: project.path,
-              extraction_status: "ready", title: source.title, outcome: "completed", slug: "prior-review",
-              rollout_summary: "Reviewed the change", handoff_summary: "Review complete",
-              keywords: [], pointers: [], global_preference_signals: [], source_updated_at: now,
-              time_created: now, time_updated: now,
-            }).run())
+            persistReview(source)
             const first = `I checked rollout:${source.id}.`
             const second = "I also checked the latest correction."
             const enqueue = (target: "next_turn" | "next_step", text: string) => SessionInboxRunner.enqueueAndWake({
