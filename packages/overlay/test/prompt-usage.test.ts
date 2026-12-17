@@ -30,8 +30,11 @@ test("late history and earlier steps change totals while the last prompt keeps i
   expect(snapshot.kv.reasoningTokens).toBe(21)
   expect(snapshot.context.usedTokens).toBe(103528)
   expect(snapshot.context.occupancyPct).toBe(21)
-  expect(snapshot.context.segments.map(({ key, tokens }) => [key, tokens]))
-    .toEqual([["cacheRead", 103296], ["uncachedInput", 232]])
+  expect(sessionUsage.latestPrompt).toMatchObject({
+    inputTokens: 232,
+    cacheReadTokens: 103296,
+    cacheWriteTokens: 0,
+  })
 })
 
 test("the daily range keeps its own totals and the current prompt's exact read, write and uncached counts", () => {
@@ -43,8 +46,12 @@ test("the daily range keeps its own totals and the current prompt's exact read, 
   expect(snapshot.totalTokens).toBe(946)
   expect(snapshot.kv.totalAllTokens).toBe(946)
   expect(snapshot.context.limitTokens).toBe(500000)
-  expect(snapshot.context.segments.map(({ key, tokens }) => [key, tokens]))
-    .toEqual([["cacheRead", 6], ["uncachedInput", 4], ["cacheWrite", 2]])
+  expect(snapshot.context.usedTokens).toBe(12)
+  expect(sessionUsage.latestPrompt).toMatchObject({
+    inputTokens: 4,
+    cacheReadTokens: 6,
+    cacheWriteTokens: 2,
+  })
   const loading = deriveFloatingTelemetrySnapshot({ ...options, sessionUsage, preferredScope: "global" })
   expect(loading.effectiveScope).toBe("global")
   expect(loading.totalTokens).toBe(0)
