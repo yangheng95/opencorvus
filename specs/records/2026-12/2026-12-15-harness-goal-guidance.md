@@ -1858,3 +1858,9 @@
 - 修前实测双输入首轮均成功，Chat 未发出空清单，Work 在卸载并重开后由 capability.ts:407 抛出旧引用未安装的错误。旧 Pillar 1B 夹具与十个仅为该用例服务的导入未进入真实工具装配，构造 coding 授权表也已违背原生角色现状。将其测试目的并入真实双输入、重开后检查系统前缀和清单移除、再点名后的新增事实，删去旧夹具。
 - 本轮单次请求边界。原生助手按接纳编号收集，同一批首条点名在末条仍可用。独立目录的 Chat 和 Work 重开后，下一轮清单明确移除 turn-audit，系统前缀保持一致，Chat 重新点名后再次新增。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts -t "mentions follow the accepted batch"` 2 项 15 断言通过。两文件类型、路由、文档、架构、租约、差异通过。第 178 轮已在上游 bd6725252。
 - 复审追加工具步骤的实验中，六项中四过两失败，含原审批与目录热更新通过。首轮模型实际调用 skill 并看到技能内容后，下一输入持久清单更新却为空。循环中工具结算时重新读取的配置未带本轮显式引用，删除通知提前落在工具上。强用例及其修复转第 180 轮，不能从本轮单请求推断多步已通过。删去旧夹具的综合测试文件另暴露四处存量类型问题，分属重复调用回执、命令返回元数据和扩展服务，转第 181 轮。
+
+## 第一百八十轮 Recall 与方案，工具结算时保持同一批显式技能
+
+- 按上轮追加步骤的真实失败继续。重读第 168、169、179 轮及 04-extensions。全仓查 resolvePendingSkillCatalogUpdate、resolveMidTurnSkillCatalogUpdate、ConversationCapability.resolveSkillSurface、explicitProductionSkillNames、routineSurfaceForResolvedTools、技能快照与增量、主循环和审批重建。工具装配在配置基础上增挂当前批次引用，工具完成时却只重读实时配置。首轮实际加载后，第二次请求能读到正文，下一输入却已没有删除变更，两个角色都失败。并行工具和回滚仍由前述已提交回执约束，不改变。
+- 沿用已有 routine 的本步投影，把已解析引用随工具名一起传给结算复核，不二次扫描用户正文或固化实时配置。任务投影和 Mission 按原目录。保留当前步骤显式挂载，下一输入独立核对，原系统基线保持不变。用上轮的强用例核对实际技能正文、第二请求中的来源、重开后清单删除的落点与再点名，再复核并行、回滚和真实配置变更。无新配置、授权、数据迁移、界面或发布。另需核对点名文件在工具运行中卸载时的错误时机。
+- 回验。Chat 和 Work 首轮两输入主动加载指定技能，第二请求含正文，后续新轮才提交 removed: turn-audit；首两步和新输入的系统前缀一致。Chat 再点名出现 added，Work 重开卸载后可以正常回复。监督器下 `bun test --timeout 180000 ./test/conversation/capability-and-live-skills.test.ts ./test/server/session-reference-decoding.test.ts ./test/session/permission-message-recovery.test.ts -t "mentions follow the accepted batch|public .* hydration retains raw|an approved command after process exit|preserves byte-identical system|attaches <available_skills_update>"` 9 项 86 断言通过。包含并发与回滚、配置变化、审批恢复，三文件类型、路由、文档、架构、租约及范围差异通过。

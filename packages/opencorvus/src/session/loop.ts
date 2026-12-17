@@ -1007,7 +1007,7 @@ export namespace SessionLoop {
                 sessionID: stepInput.sessionID,
               })
 
-              const { permanentRefs, visibleToolIDs } = routineSurfaceForResolvedTools(tools)
+              const { permanentRefs, visibleToolIDs, explicitSkillNames } = routineSurfaceForResolvedTools(tools)
               const permanentToolIDs = permanentRefs.map((ref) => ref.local_ref)
               const deferredToolNames = deferredRoutineToolNames({
                 harness: occurrenceGrants,
@@ -1126,6 +1126,7 @@ export namespace SessionLoop {
                     runtime: skillRuntime,
                     scope: "session",
                     availableToolNames: midTurnToolNames,
+                    explicitSkillNames,
                   })
                   const loaderExposed = liveSurface.tool_available && skillLoaderPermitted
                   const liveEntries = loaderExposed

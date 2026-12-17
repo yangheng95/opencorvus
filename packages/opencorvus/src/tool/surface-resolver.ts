@@ -159,6 +159,7 @@ interface ResolvedToolSurfaceState {
     catalog: LiveCapabilityCatalog
     permanentRefs: readonly CapabilityRef[]
     visibleToolIDs: readonly string[]
+    explicitSkillNames: readonly string[]
   }
 }
 
@@ -1490,6 +1491,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     catalog: initialLive.catalog,
     permanentRefs: mountedPermanent,
     visibleToolIDs: visibleOccurrenceToolIDs.filter((name) => !excludedProfileTools.has(name)),
+    explicitSkillNames: explicitProductionSkillNames,
   }
 
   applyToolExecutionPolicy({

@@ -117,7 +117,10 @@ describe("Phase 2: independent capability configuration & live replacement skill
     await using project = await memoryProject("turn-skill-" + agent)
     const directory = project.path
     const model = { providerID: "mention-history", modelID: "reference" }
-    const provider = startControlledStreamingProvider({ autoRelease: true })
+    const provider = startControlledStreamingProvider({
+      autoRelease: true,
+      promptToolCalls: [{ name: "skill", arguments: { name: "turn-audit" } }],
+    })
     try {
       await writeControlledProject(directory, model, provider.apiURL)
       const root = path.join(directory, ".opencorvus", "skills", "turn-audit")
@@ -134,7 +137,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
         )
         const first = await SessionPrompt.loop({ sessionID: id, reply_to_message_id: inputs[1]!.info.id })
         expect(first.info).toMatchObject({ finish: "stop", acceptedInputMessageIDs: inputs.map(row => row.info.id) })
-        expect(provider.promptRequests()).toHaveLength(1)
+        const step = provider.promptRequests()[1]!.body as { messages: { role: string; content: unknown }[] }
+        expect(JSON.stringify(step.messages.findLast(m => m.role === "tool")?.content)).toContain("Review the submitted records.")
         await SessionPrompt.release(id, directory)
         return id
       } })
@@ -150,8 +154,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
         const systems = provider.promptRequests().map(({ body }) =>
           (body as { messages: { role: string; content: string }[] }).messages.find(m => m.role === "system")?.content)
         expect(systems[0]).toContain("Check this batch.")
-        expect(systems).toEqual([systems[0], systems[0]])
-        expect(JSON.stringify(provider.promptRequests()[1]!.body)).toContain("No enabled skills are currently mounted")
+        expect(systems).toEqual([systems[0], systems[0], systems[0]])
+        expect(JSON.stringify(provider.promptRequests()[2]!.body)).toContain("No enabled skills are currently mounted")
         const history = await Session.messages({ sessionID })
         const updates = history.flatMap(row => row.parts.filter(p =>
           p.type === "text" && SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog"))
@@ -160,7 +164,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
           await SessionPrompt.prompt({
             sessionID, agent, author: "user", model, parts: [{ type: "text", text: 'Repeat @skill("turn-audit").' }],
           })
-          expect(JSON.stringify(provider.promptRequests()[2]!.body)).toContain("added: turn-audit")
+          expect(JSON.stringify(provider.promptRequests()[3]!.body)).toContain("added: turn-audit")
         }
       } })
     } finally {
