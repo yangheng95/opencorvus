@@ -1460,6 +1460,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         authorityBundle = await (async () => {
           const materialized = await materializeUserMessage(promptArgs, {
             prepared: materializationPrepared,
+            signal: input.signal,
             executionAuthorityResolution: {
               expected: { kind: "task", taskID: input.taskID },
               ...(!existingSessionID ? { pendingSession: session } : {}),

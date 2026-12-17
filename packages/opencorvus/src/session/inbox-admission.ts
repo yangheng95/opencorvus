@@ -115,7 +115,7 @@ export async function claimAndAdmitSessionInbox(input: {
     const materialized: MaterializedUserMessage[] = []
     for (let index = 0; index < promptInputs.length; index++) {
       abort.throwIfAborted()
-      materialized.push(await materializeUserMessage(promptInputs[index]!, { prepared: prepared[index]! }))
+      materialized.push(await materializeUserMessage(promptInputs[index]!, { prepared: prepared[index]!, signal: abort }))
     }
 
     abort.throwIfAborted()

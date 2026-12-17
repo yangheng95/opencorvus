@@ -484,6 +484,19 @@ export namespace AttachmentStore {
     }, signal)
   }
 
+  async function readAttachmentBytes(source: string | fs.FileHandle, signal?: AbortSignal): Promise<Buffer> {
+    signal?.throwIfAborted()
+    try {
+      return await fs.readFile(source, { signal })
+    } catch (error) {
+      // Both path and handle reads can wrap the original cancellation. Keep
+      // independent filesystem errors even if cancellation arrived concurrently.
+      if (signal?.aborted && error instanceof Error && error.name === "AbortError" &&
+        Object.is(error.cause, signal.reason)) throw signal.reason
+      throw error
+    }
+  }
+
   /**
    * Read a local file into memory with an upfront size guard so oversized
    * binary attachments cannot OOM the host process before persistence.
@@ -491,12 +504,14 @@ export namespace AttachmentStore {
   export async function readBoundedLocalFile(
     absPath: string,
     maxBytes = MAX_LOCAL_FILE_ATTACHMENT_BYTES,
+    signal?: AbortSignal,
   ): Promise<Buffer> {
+    signal?.throwIfAborted()
     const stat = await fs.stat(absPath)
     if (stat.size > maxBytes) {
       throw new Error(`Local attachment file exceeds ${maxBytes} byte limit (${stat.size} bytes): ${absPath}`)
     }
-    const bytes = await fs.readFile(absPath)
+    const bytes = await readAttachmentBytes(absPath, signal)
     if (bytes.byteLength > maxBytes) {
       throw new Error(`Local attachment file exceeds ${maxBytes} byte limit (${bytes.byteLength} bytes): ${absPath}`)
     }
@@ -620,14 +635,7 @@ export namespace AttachmentStore {
         if (input.maxBytes !== undefined && before.size > input.maxBytes) {
           throw new Error(`attachment blob exceeds ${input.maxBytes} bytes: ${input.url}`)
         }
-        input.signal?.throwIfAborted()
-        bytes = await fs.readFile(handle, { signal: input.signal }).catch((error: unknown) => {
-          // FileHandle reads wrap the caller's reason. Preserve independent
-          // filesystem errors even if cancellation arrived concurrently.
-          if (input.signal?.aborted && error instanceof Error && error.name === "AbortError" &&
-            Object.is(error.cause, input.signal.reason)) throw input.signal.reason
-          throw error
-        })
+        bytes = await readAttachmentBytes(handle, input.signal)
         const after = await handle.stat()
         if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.ctimeMs !== before.ctimeMs) {
           throw new Error(`attachment blob changed while being read: ${input.url}`)
@@ -643,12 +651,7 @@ export namespace AttachmentStore {
     }, input.signal)
   }
 
-  export async function requireReference(input: {
-    projectID: string
-    url: string
-    mime?: string
-    maxBytes?: number
-  }): Promise<Reference> {
+  export async function requireReference(input: Parameters<typeof readVerifiedReference>[0]): Promise<Reference> {
     return (await readVerifiedReference(input)).reference
   }
 

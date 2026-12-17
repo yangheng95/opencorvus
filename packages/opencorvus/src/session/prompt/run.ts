@@ -51,13 +51,18 @@ export async function persistNoReplyUserMessageSequence(
     }
   }
 
+  // One transaction publishes the entire sequence. Withdrawal of any input
+  // also ends preparation of the other inputs in that transaction.
+  const signals = entries.flatMap(({ hooks }) => hooks?.signal ? [hooks.signal] : [])
+  const signal = signals.length ? AbortSignal.any(signals) : undefined
+  signal?.throwIfAborted()
   const prepared = [await prepareUserMessage(entries[0]!.input)]
   using runtimeClaim = claimPreparedUserMessageRuntime(prepared[0]!)
   for (const entry of entries.slice(1)) prepared.push(await prepareUserMessage(entry.input))
 
   const materialized: Awaited<ReturnType<typeof materializeUserMessage>>[] = []
   for (let index = 0; index < entries.length; index++) {
-    materialized.push(await materializeUserMessage(entries[index]!.input, { prepared: prepared[index]! }))
+    materialized.push(await materializeUserMessage(entries[index]!.input, { prepared: prepared[index]!, signal }))
   }
 
   const persisted = Database.immediateTransaction(() =>
@@ -159,7 +164,7 @@ export async function runSessionPrompt(
   runtime.signal?.throwIfAborted()
   const prepared = consumePreparedUserMessage(input, runtime.prepared ?? (await prepareUserMessage(input)))
   using runtimeClaim = claimPreparedUserMessageRuntime(prepared)
-  const materialized = await materializeUserMessage(input, { prepared })
+  const materialized = await materializeUserMessage(input, { prepared, signal: runtime.signal })
   const receipt = await persistMaterializedUserMessage(materialized, runtime)
   return await continuePersistedUserMessage(input, receipt, {
     ...runtime,

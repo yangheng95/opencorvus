@@ -1,6 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import { Database, eq } from "@/storage/db"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { acquireProcessLock } from "@/util/process-lock"
+import { withTimeout } from "@/util/await-with-timeout"
 import { ProviderUsageEventTable } from "@/usage/usage.sql"
 import { SessionInboxEventTable, SessionInboxItemTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
@@ -50,7 +53,7 @@ test("queue replay reads the pending and claimed originals and restores the late
       const replay = (() => {
         using _read = spyOn(column, "mapFromDriverValue").mockImplementation((value) => {
           const parts = decode(value)
-          decoded.push(parts[0]?.text)
+          decoded.push(SessionInbox.literalText(SessionInbox.PartInput.array().parse(parts)))
           return parts
         })
         return SessionInbox.state(sessionID)
@@ -335,7 +338,7 @@ test("an early stop preserves direct history and the next queued input owns the 
     expect((await port.submit({ type: "interrupt" })).detail).toMatchObject({ interrupted: true, aborted: true })
     expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 0 })
     expect((await Session.messages({ sessionID: session.id })).map((message) => message.info.id))
-      .toEqual([sent.detail?.messageID])
+      .toEqual([Identifier.schema("message").parse(sent.detail?.messageID)])
 
     const queued = await port.submit({ type: "steer", lane: "next_turn", text: "new input", wakeup: true, model })
     await SessionInboxRunner.waitForDrainForTest(session.id)
@@ -397,7 +400,7 @@ test("an owner change during preparation returns the original batch for the succ
       .toThrow(SessionPromptOwner.GenerationLostError)
     expect(SessionInbox.state(sessionID).nextTurn.map((item) => item.id)).toEqual(ids)
 
-    const admitted = []
+    const admitted: string[] = []
     for (const id of ids) {
       const result = await claimAndAdmitSessionInbox({
         session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
@@ -410,6 +413,52 @@ test("an owner change during preparation returns the original batch for the succ
     expect(messages.map((item) => item.info.role === "user" && item.info.extra?.sessionInboxItemID)).toEqual(ids)
   })
 })
+
+test("interrupt returns an attachment batch while its first file is locked, then the next owner delivers it in order", async () => {
+  await withInboxModel(async (model) => {
+    const session = await Session.create({ kind: "assistant", title: "Attachment transfer" })
+    const sessionID = session.id
+    const files = await Promise.all(["first", "second"].map(async text => {
+      const { mime, url, filename } = await AttachmentStore.write(session.projectID, Buffer.from(text), "text/plain", text + ".txt")
+      return { type: "file" as const, mime, url, filename }
+    }))
+    const ids = [files, files.slice(1)].map(parts =>
+      SessionInbox.enqueue({ sessionID, model, lane: "next_step", parts }).item.id)
+    const first = AttachmentStore.nameFromUrl(files[0]!.url)!
+    const unlock = await acquireProcessLock(AttachmentStore.resolveAbsolute(session.projectID, first.name)!, { realpath: false })
+    const entered = Promise.withResolvers<void>()
+    const previous = AttachmentStore.TestHooks.afterVerifiedBlobStat
+    AttachmentStore.TestHooks.afterVerifiedBlobStat = ({ projectID, name }) => {
+      if (projectID === session.projectID && name === AttachmentStore.nameFromUrl(files[1]!.url)!.name) entered.resolve()
+    }
+    const owner = SessionPromptState.start(sessionID, session.directory)!
+    const pending = claimAndAdmitSessionInbox({
+      session, ownerGeneration: SessionPromptOwner.current(sessionID)!.generation, target: "next_step", abort: owner,
+    }).catch((error: unknown) => error).finally(() => SessionPromptState.finish(sessionID, owner, session.directory))
+    try {
+      await withTimeout(entered.promise, 10_000, "parallel attachment verification")
+      const stopped = SessionHarnessDriver.open(sessionID).submit({ type: "interrupt", clearInbox: false })
+      const [cause, receipt] = await withTimeout(Promise.all([pending, stopped]), 5_000, "stop during attachment lock")
+      expect(receipt.detail).toMatchObject({ interrupted: true, aborted: true })
+      expect(cause).toBe(owner.reason)
+      expect(cause).toMatchObject({ name: "ExecutionCancellationError" })
+      expect(SessionInbox.state(sessionID).nextTurn.map(item => item.id)).toEqual(ids)
+    } finally {
+      AttachmentStore.TestHooks.afterVerifiedBlobStat = previous
+      await unlock()
+      await pending
+    }
+    using successor = holdPromptOwner(sessionID)
+    for (const id of ids) {
+      const result = await claimAndAdmitSessionInbox({
+        session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
+      })
+      expect(result?.claim.items.map(item => item.id)).toEqual([id])
+    }
+    const messages = await Session.messages({ sessionID })
+    expect(messages.map(message => message.parts)).toMatchObject([files, files.slice(1)])
+  })
+}, 30_000)
 
 test("interrupt clears the in-flight batch and preserves a new input received while stopping", async () => {
   await withInboxModel(async (model) => {
@@ -507,7 +556,7 @@ test("queue events, wakeups and cancellation handoff use the outer commit", asyn
       const stop = SessionInbox.subscribeWake(sessionID, () => wakes.push(SessionInbox.state(sessionID).revision))
       const rollback = (run: () => void) => {
         const cancel = new Error("cancel enclosing operation")
-        expect(() => Database.immediateTransaction(() => {
+        expect(() => Database.immediateTransaction<void>(() => {
           run()
           throw cancel
         })).toThrow(cancel)

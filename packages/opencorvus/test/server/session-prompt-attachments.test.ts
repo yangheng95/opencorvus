@@ -23,11 +23,13 @@ import { AppRoutes } from "../../src/server/routes/app"
 import { McpRoutes } from "../../src/server/routes/mcp"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
+import { SessionHarnessDriver } from "../../src/session/harness-driver"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { WriteTool } from "../../src/tool/write"
 import { Tool } from "../../src/tool/tool"
+import { withTimeout } from "../../src/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
 import { currentTestChildEnvironment } from "../fixture/current-test-child-environment"
@@ -40,7 +42,7 @@ type FileInput = Omit<Message.FilePart, "id" | "messageID" | "sessionID">
 afterEach(resetMemoryDatabase)
 
 function resourceServer(
-  contents: ReadResourceResult["contents"],
+  contents: ReadResourceResult["contents"] | (() => Promise<ReadResourceResult["contents"]>),
   prompt?: { description: string; render: (subject: string) => string | Promise<string> },
 ) {
   const servers = new Set<McpServer>()
@@ -54,7 +56,7 @@ function resourceServer(
       servers.add(server)
       server.registerResource("public-input", resourceURI, {}, async (uri) => {
         reads.push(uri.href)
-        return { contents }
+        return { contents: typeof contents === "function" ? await contents() : contents }
       })
       if (prompt) {
         server.registerPrompt(
@@ -83,7 +85,7 @@ function resourceServer(
   }
 }
 
-test("project MCP discovery returns shared resources and commands with execution-owned declarations", async () => {
+test("project MCP discovery returns shared commands and restores resource reads after reconnect", async () => {
   await using project = await memoryProject()
   const resources = resourceServer([{ uri: resourceURI, text: "Public report." }], {
     description: "Prepare the public input.",
@@ -94,8 +96,8 @@ test("project MCP discovery returns shared resources and commands with execution
       directory: project.path,
       fn: async () => {
         await Config.updateProjectPatch({
+          browser: { enabled: false },
           mcp: {
-            browser: { enabled: false },
             public_inputs: { type: "remote", url: resources.url, transport: "streamable-http" },
           },
           command: { local_report: { template: "Review the local report." } },
@@ -117,25 +119,24 @@ test("project MCP discovery returns shared resources and commands with execution
         const prompt = await Command.get("public_inputs:public-instructions")
         if (prompt.source !== "mcp") throw new Error("Expected a bound MCP command")
         expect(await prompt.readTemplate({ subject: "inventory" })).toBe("Read the public report about inventory.")
-        expect(await MCP.status()).toMatchObject({
-          browser: { status: "disabled", scope: "execution" },
-          computer: { status: "disconnected", scope: "execution" },
-          public_inputs: { status: "connected" },
-        })
+        expect(await MCP.status()).toMatchObject({ public_inputs: { status: "connected" } })
 
         const app = new Hono().route("/mcp", McpRoutes()).onError(serverErrorResponse)
-        for (const [name, operation] of [["computer", "connect"], ["browser", "disconnect"]]) {
+        for (const [operation, expected] of [
+          ["disconnect", { status: "disabled", reason: "manual_disconnect" }],
+          ["connect", { status: "connected" }],
+        ] as const) {
           const response = await app.request(`/mcp/${operation}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name }),
+            body: JSON.stringify({ name: "public_inputs" }),
           })
-          expect(response.status).toBe(409)
-          expect(await response.json()).toMatchObject({
-            name: "MCPExecutionConnectionRequiredError",
-            data: { mcpName: name },
-          })
+          expect(response.status).toBe(200)
+          expect(await response.json()).toBe(true)
+          expect((await MCP.status()).public_inputs).toMatchObject(expected)
         }
+        expect((await MCP.readResource("public_inputs", resourceURI)).contents)
+          .toEqual([{ uri: resourceURI, text: "Public report." }])
       },
     })
   } finally {
@@ -245,9 +246,9 @@ async function scope(
       body: Record<string, unknown>,
       options?: { sessionID?: string; operation?: "message" | "command" },
     ) => Promise<Response>
-    body: (files: FileInput[], messageID?: string) => Record<string, unknown>
+    body: (files: FileInput[], messageID?: string) => Record<string, unknown> & { messageID: string }
   }) => Promise<void>,
-  contents?: ReadResourceResult["contents"],
+  contents?: Parameters<typeof resourceServer>[0],
 ) {
   await using project = await memoryProject(`user-attachments-${Identifier.ascending("part")}`)
   const provider = startControlledStreamingProvider()
@@ -278,9 +279,9 @@ async function scope(
           },
         })
         await Config.updateProjectPatch({
+          browser: { enabled: false },
+          computer: { enabled: false },
           mcp: {
-            browser: { enabled: false },
-            computer: { enabled: false },
             ...(resources
               ? {
                   public_inputs: {
@@ -308,7 +309,7 @@ async function scope(
           errors.push(error)
           return serverErrorResponse(error, context)
         })
-        const send = (
+        const send = async (
           body: Record<string, unknown>,
           options?: { sessionID?: string; operation?: "message" | "command" },
         ) =>
@@ -676,7 +677,7 @@ test("two coexisting projects bind identical attachment bytes to their own accep
     const second = await Instance.provide({
       directory: other.path,
       fn: async () => {
-        await Config.updateProjectPatch({ mcp: { browser: { enabled: false }, computer: { enabled: false } } })
+        await Config.updateProjectPatch({ browser: { enabled: false }, computer: { enabled: false } })
         const secondSession = await Session.create({ kind: "assistant", title: "Second public attachment owner" })
         const input = body([inputFile])
         await completed(await send(input, { sessionID: secondSession.id }), errors, provider)
@@ -778,6 +779,45 @@ for (const scenario of resourceCases) {
     }, scenario.contents)
   }, 60_000)
 }
+
+test("a withdrawn user input returns its exact cause during an SDK resource read and can be submitted again", async () => {
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  await scope(async ({ session }) => {
+    const port = SessionHarnessDriver.open(session.id)
+    const input = {
+      type: "user_turn" as const, model, agent: "chat", noReply: true,
+      byteMaterializationProjectID: session.projectID,
+      parts: [{
+        type: "file", mime: "audio/wav", filename: "sample.wav", url: resourceURI,
+        source: {
+          type: "resource", clientName: "public_inputs", uri: resourceURI,
+          text: { value: resourceURI, start: 0, end: resourceURI.length },
+        },
+      }],
+    }
+    const controller = new AbortController()
+    const reason = new Error("withdraw resource input")
+    const pending = port.submit(input, { signal: controller.signal }).catch((error: unknown) => error)
+    try {
+      await withTimeout(entered.promise, 10_000, "start resource read")
+      controller.abort(reason)
+      expect(await withTimeout(pending, 5_000, "cancel resource read")).toBe(reason)
+    } finally {
+      release.resolve()
+      await pending
+    }
+    const receipt = await port.submit(input)
+    await storedFile({
+      sessionID: session.id, messageID: String(receipt.detail?.messageID),
+      projectID: session.projectID, bytes: wav, mime: "audio/wav",
+    })
+  }, async () => {
+    entered.resolve()
+    await release.promise
+    return [{ uri: resourceURI, mimeType: "audio/wav", blob: wav.toString("base64") }]
+  })
+}, 30_000)
 
 test("an SDK resource with no content reports the existing explicit empty-result error", async () => {
   await scope(async ({ errors, send, body }) => {

@@ -4356,9 +4356,11 @@ export namespace MCP {
     )
   }
 
-  export async function readResource(clientName: string, resourceUri: string) {
+  export async function readResource(clientName: string, resourceUri: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const cfg = await Config.getForProjectRuntime()
     const s = await state()
+    signal?.throwIfAborted()
     const runtime = exactConnectedRuntime(s, clientName, cfg.mcp?.[clientName])
 
     if (!runtime) {
@@ -4368,20 +4370,28 @@ export namespace MCP {
       throw mcpNotFound(clientName)
     }
 
+    // The SDK converts ordinary cancellation reasons to request timeouts,
+    // but preserves McpError identity. Only unwrap our own cancellation.
+    const request = new AbortController()
+    const cancel = () => request.abort(new McpError(ErrorCode.RequestTimeout, "Resource read cancelled"))
+    signal?.addEventListener("abort", cancel, { once: true })
     try {
       return await runtime.client.readResource(
         {
           uri: resourceUri,
         },
-        mcpRequestOptions(effectiveTimeout(runtime.mcp, cfg.experimental?.mcp_timeout)),
+        { ...mcpRequestOptions(effectiveTimeout(runtime.mcp, cfg.experimental?.mcp_timeout)), signal: request.signal },
       )
     } catch (error) {
+      if (signal?.aborted && request.signal.aborted && error === request.signal.reason) throw signal.reason
       log.error("failed to read resource from MCP server", {
         clientName: clientName,
         resourceUri: resourceUri,
         error: errorMessage(error),
       })
       throw error
+    } finally {
+      signal?.removeEventListener("abort", cancel)
     }
   }
 

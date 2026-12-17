@@ -26,6 +26,7 @@ import type { Config } from "../../config/config"
 import { CapabilityRules } from "@/capability/rules"
 import { Tool } from "@/tool/tool"
 import { iife } from "@/util/iife"
+import { joinAll } from "@/util/queue"
 import { defer } from "../../util/defer"
 import { setSessionTitleFromFirstUserMessage } from "../first-message-title"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -363,8 +364,9 @@ export function consumePreparedUserMessageRuntimeClaim(
 
 export async function materializeUserMessage(
   input: PromptInput,
-  persistence: Pick<UserMessagePersistenceHooks, "prepared" | "executionAuthorityResolution"> = {},
+  persistence: Pick<UserMessagePersistenceHooks, "prepared" | "executionAuthorityResolution" | "signal"> = {},
 ): Promise<MaterializedUserMessage> {
+  persistence.signal?.throwIfAborted()
   const prepared = persistence.prepared
     ? consumePreparedUserMessage(input, persistence.prepared)
     : await prepareUserMessage(input)
@@ -415,9 +417,14 @@ export async function materializeUserMessage(
     id: part.id ?? Identifier.ascending("part"),
   })
 
+  // The first failed part ends its siblings' lock waits. Keep the message
+  // claim until publications that already own their locks have settled.
+  const siblings = new AbortController()
+  const signal = persistence.signal ? AbortSignal.any([persistence.signal, siblings.signal]) : siblings.signal
+  signal.throwIfAborted()
   const parts = [
     ...(
-      await Promise.all(
+      await joinAll(
         input.parts.map(async (part): Promise<Draft<Message.Part>[]> => {
           if (part.type === "file") {
             // before checking the protocol we check if this is an mcp resource because it needs special handling
@@ -440,7 +447,8 @@ export async function materializeUserMessage(
                 },
               ]
 
-              const resourceContent = await MCP.readResource(clientName, uri)
+              const resourceContent = await MCP.readResource(clientName, uri, signal)
+              signal.throwIfAborted()
               if (!resourceContent) {
                 throw new Error(`Resource not found: ${clientName}/${uri}`)
               }
@@ -448,6 +456,7 @@ export async function materializeUserMessage(
               let materializedResourceContent = false
 
               for (const content of resourceContent.contents) {
+                signal.throwIfAborted()
                 if (!content || typeof content !== "object") {
                   throw new Error(`MCP resource content for ${clientName}/${uri} must be an object`)
                 }
@@ -469,6 +478,7 @@ export async function materializeUserMessage(
                     decodeMcpResourceBlob(content.blob, `MCP resource blob for ${clientName}/${uri}`),
                     mimeType,
                     part.filename,
+                    signal,
                   )
                   pieces.push({
                     messageID: info.id,
@@ -501,6 +511,7 @@ export async function materializeUserMessage(
                 projectID: requireByteMaterializationProjectID(input, `stored file part ${part.filename ?? part.mime}`),
                 url: part.url,
                 mime: part.mime,
+                signal,
               })
               return [
                 {
@@ -525,6 +536,7 @@ export async function materializeUserMessage(
                   bytes,
                   part.mime,
                   part.filename,
+                  signal,
                 )
                 const persistedPart: Draft<Message.Part> = {
                   ...part,
@@ -552,7 +564,7 @@ export async function materializeUserMessage(
                 const readContext = async (args: { filePath: string; offset?: number; limit?: number }) =>
                   (await ReadTool.init()).execute(args, {
                     ...contextOwner,
-                    abort: new AbortController().signal,
+                    abort: signal,
                     agent: input.agent!,
                     messages: [],
                     executionAuthority,
@@ -632,13 +644,15 @@ export async function materializeUserMessage(
                 // Route through AttachmentStore so the persisted url is a
                 // canonical ref and the bytes round-trip via toModelOutput's
                 // ref → base64 reader at LLM call time.
-                const bytes = await AttachmentStore.readBoundedLocalFile(filepath)
+                const bytes = await AttachmentStore.readBoundedLocalFile(filepath, undefined, signal)
                 const fileRef = await AttachmentStore.write(
                   requireByteMaterializationProjectID(input, `binary file part ${part.filename ?? filepath}`),
                   bytes,
                   part.mime,
                   part.filename!,
+                  signal,
                 )
+                signal.throwIfAborted()
                 FileTime.read(input.sessionID, filepath, bytes, info.id)
                 return [
                   ...localFileContextParts(contextOwner, "file", { filePath: filepath }),
@@ -664,11 +678,15 @@ export async function materializeUserMessage(
               sessionID: input.sessionID,
             },
           ]
-        }),
+        }).map(operation => operation.catch(error => {
+          siblings.abort(error)
+          throw error
+        })),
       )
     ).flat(),
   ].map(assign)
 
+  signal.throwIfAborted()
   await Plugin.trigger(
     "chat.message",
     {
@@ -684,6 +702,7 @@ export async function materializeUserMessage(
     },
   )
 
+  signal.throwIfAborted()
   const materialized = recursivelyFreezeSnapshot({ info, parts, inputFingerprint: prepared.inputFingerprint })
   materializedUserMessages.add(materialized)
   return materialized
