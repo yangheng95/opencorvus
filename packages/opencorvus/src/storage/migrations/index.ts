@@ -8,6 +8,7 @@ import {
   PENDING_DELIVERY_INDEX_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL,
   PROMPT_ACTIVE_INPUT_DDL,
+  TASK_WAIT_RECEIPT_DDL,
 } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
 
@@ -51,4 +52,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
         AND json_extract(i.inline_payload, '$.taskWaitWake.dueAt') = w.due_at;
     `,
   },
+  { version: 11, name: "Require committed park control for Task wait decisions", sql: TASK_WAIT_RECEIPT_DDL },
 ]

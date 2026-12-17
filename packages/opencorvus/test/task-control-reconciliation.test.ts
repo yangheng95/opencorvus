@@ -80,7 +80,7 @@ async function completeTool(
   return request.id
 }
 
-async function commitTaskWait(taskID: string, assistant: Message.Info) {
+async function commitTaskWait(taskID: string, assistant: Pick<Message.Assistant, "id" | "sessionID">, signal?: AbortSignal) {
   const input = { duration_ms: 60_000, reason: "Wait for worker progress." }
   const start = Date.now()
   const request: Message.ToolPart = {
@@ -96,6 +96,7 @@ async function commitTaskWait(taskID: string, assistant: Message.Info) {
   const result = await executeWait({
     ...input,
     taskID,
+    signal,
     sessionID: request.sessionID,
     occurrence: {
       sessionID: request.sessionID, messageID: request.messageID, toolPartID: request.id, toolCallID: request.callID,
@@ -563,7 +564,9 @@ describe("Task-control reconciliation", () => {
         const ordinary = await completeTool(fixture, "read_task_message", {})
         const question = await completeTool(fixture, "question", { questions: [{ question: "Continue?" }] })
         const mutation = await completeTool(fixture, "manage_task", { action: "add_goal", goal: { title: "More" } })
-        const decision = await completeTool(fixture, "wait", { seconds: 1, reason: "Wait for worker progress." })
+        const owner = { id: fixture.assistantID, sessionID: fixture.orchestrator.id }
+        const cancelled = await commitTaskWait(fixture.taskID, owner, AbortSignal.abort())
+        const decision = await commitTaskWait(fixture.taskID, owner)
         const malformedSingle = await completeTool(fixture, "dispatch_agent", {}, JSON.stringify({ kind: "accepted" }))
         const malformedCollection = await completeTool(fixture, "dispatch_agents", {}, JSON.stringify({ members: [{ status: "completed", outcome: { kind: "accepted" } }] }))
         const assistant = (await Session.messages({ sessionID: fixture.orchestrator.id })).find(
@@ -626,7 +629,7 @@ describe("Task-control reconciliation", () => {
               timeCreated: Date.now(),
             }),
           )
-        for (const invalidEvidence of [["missing_tool_part"], [ordinary], [question], [mutation], [malformedSingle], [malformedCollection]]) {
+        for (const invalidEvidence of [["missing_tool_part"], [ordinary], [question], [mutation], [cancelled], [malformedSingle], [malformedCollection]]) {
           expect(() => insertDisposition(invalidEvidence)).toThrow(
             "engine_artifact: Task-root ingress disposition requires exact immutable release evidence",
           )

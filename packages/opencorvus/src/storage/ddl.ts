@@ -407,7 +407,7 @@ const globalConversationCreationTargetSQL = /* sql */ `NEW.kind IN ('global_chat
       AND ${sameJsonFacts("json_extract(target_session.metadata,'$.configOverlay')", "NEW.accepted_initial_config_overlay")}
   )`
 
-const STORAGE_EXTENSION_DDL = /* sql */ `
+const STORAGE_EXTENSION_PREFIX = /* sql */ `
 CREATE TRIGGER IF NOT EXISTS expert_squad_mutation_receipt_no_update
 BEFORE UPDATE ON expert_squad_mutation_receipt FOR EACH ROW
 BEGIN SELECT RAISE(ABORT, 'expert_squad_mutation_receipt: installation commit history is immutable'); END;
@@ -1879,7 +1879,10 @@ BEGIN
   SELECT RAISE(ABORT, 'engine_artifact: dispatch delivery disposition requires exact lineage, settlement, source, epoch, and budget authority');
 END;
 
-CREATE TRIGGER IF NOT EXISTS engine_task_root_ingress_disposition_insert
+`
+
+function taskRootDispositionTrigger(waitReceipt: (request: string, outcome: string) => string) {
+  return /* sql */ `CREATE TRIGGER IF NOT EXISTS engine_task_root_ingress_disposition_insert
 BEFORE INSERT ON engine_artifact
 FOR EACH ROW
 WHEN NEW.kind = 'task_root_ingress_disposition'
@@ -2034,7 +2037,7 @@ WHEN NEW.kind = 'task_root_ingress_disposition'
                     = json_extract(NEW.payload, '$.decision_occurrence.predecessor_id')
                   AND activation.id = json_extract(NEW.payload, '$.decision_occurrence.activation_id')
                   AND (
-                    json_extract(request.data, '$.tool') = 'wait'
+                    ${waitReceipt("request", "outcome")}
                     OR (SELECT accepted FROM dispatch_receipts WHERE id = request.id)
                     OR (
                       json_extract(request.data, '$.tool') = 'respond_agent_coordination'
@@ -2069,7 +2072,7 @@ WHEN NEW.kind = 'task_root_ingress_disposition'
                 )
                 AND json_extract(candidate_outcome.data, '$.outcome') = 'completed'
                 AND (
-                  json_extract(candidate.data, '$.tool') = 'wait'
+                  ${waitReceipt("candidate", "candidate_outcome")}
                   OR (SELECT accepted FROM dispatch_receipts WHERE id = candidate.id)
                   OR (
                     json_extract(candidate.data, '$.tool') = 'respond_agent_coordination'
@@ -2193,7 +2196,10 @@ WHEN NEW.kind = 'task_root_ingress_disposition'
   )
 BEGIN
   SELECT RAISE(ABORT, 'engine_artifact: Task-root ingress disposition requires exact immutable release evidence');
-END;
+END;`
+}
+
+const STORAGE_EXTENSION_SUFFIX = /* sql */ `
 
 CREATE TRIGGER IF NOT EXISTS engine_acceptance_extension_no_update
 BEFORE UPDATE ON engine_artifact
@@ -4832,7 +4838,11 @@ const incrementalTables = new Set<AnySQLiteTable>([
   ApplicationSchema.MemoryRolloutSummaryTable,
 ])
 
-export const OCV2_BASELINE_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
+const SCHEMA_PREFIX = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_PREFIX}`
+// Keep the exact trigger text and position emitted by the shipped v1 baseline.
+export const OCV2_BASELINE_DDL = SCHEMA_PREFIX +
+  taskRootDispositionTrigger(request => `json_extract(${request}.data, '$.tool') = 'wait'`) +
+  STORAGE_EXTENSION_SUFFIX
 
 // Cross-session recovery must see every claimant, including conflicting messages.
 export const MESSAGE_ACTIVATION_INDEX_DDL = `CREATE INDEX IF NOT EXISTS message_activation_idx
@@ -4866,7 +4876,21 @@ END;`,
 export const PENDING_DELIVERY_INDEX_DDL = `CREATE INDEX IF NOT EXISTS message_pending_delivery_idx
   ON message (session_id) WHERE json_extract(data, '$.pendingDelivery') = 1;`
 
+// A cancelled wait returns a completed Tool result without committing a park.
+// Both the cited receipt and its siblings must carry the same strict control.
+const TASK_WAIT_RECEIPT_TRIGGER = taskRootDispositionTrigger((request, outcome) => `(
+  json_extract(${request}.data, '$.tool') = 'wait'
+  AND json_type(${outcome}.data, '$.metadata.opencorvusToolResultControl') IS 'object'
+  AND json_extract(${outcome}.data, '$.metadata.opencorvusToolResultControl.kind') IS 'immediate_park'
+  AND (SELECT count(*) FROM json_each(${outcome}.data, '$.metadata.opencorvusToolResultControl')) = 1
+)`)
+
+export const TASK_WAIT_RECEIPT_DDL = `DROP TRIGGER engine_task_root_ingress_disposition_insert;
+${TASK_WAIT_RECEIPT_TRIGGER}`
+
 export const SCHEMA_DDL = [
-  OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
+  SCHEMA_PREFIX + STORAGE_EXTENSION_SUFFIX,
+  MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
   PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL, PENDING_DELIVERY_INDEX_DDL,
+  TASK_WAIT_RECEIPT_TRIGGER,
 ].join("\n\n")

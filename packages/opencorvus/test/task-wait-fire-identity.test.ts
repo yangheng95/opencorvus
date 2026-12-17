@@ -71,7 +71,10 @@ import { sendSchedulerMessage } from "../src/protocol/scheduler-message"
 import { orchestratorDecisionToolResultCommits } from "../src/engine/decision-tool-names"
 import { normalizeToolResult } from "../src/session/tool-result-normalization"
 import { toolResultControl, toolResultDisposition } from "../src/session/tool-result-control"
-import { restartTaskControlProjectFrontier } from "../src/engine/task-root-ingress-disposition"
+import {
+  recordTaskRootIngressDispositionInTransaction,
+  restartTaskControlProjectFrontier,
+} from "../src/engine/task-root-ingress-disposition"
 
 afterAll(async () => {
   await waitForIngressDeliveryHooksForTest()
@@ -712,11 +715,23 @@ describe("native Task wait occurrence", () => {
           const projection = taskRootIngressDebugProjection(task.taskID, end)[0]!.projection
           const disposition = toolResultDisposition(toolResultControl(metadata))
           const commits = orchestratorDecisionToolResultCommits("wait", input, live)
+          const controlID = message.info.parentID
+          const release = (evidenceID: string) => Database.immediateTransaction(db =>
+            recordTaskRootIngressDispositionInTransaction(db, {
+              taskID: task.taskID, ingressID: occurrence.ingressID, executionEpoch: 1,
+              disposition: "resolved", evidenceIDs: [evidenceID], now: end,
+              decisionOccurrence: {
+                assistant_message_id: occurrence.messageID, control_message_id: controlID,
+                predecessor_id: occurrence.ingressID, activation_id: occurrence.activationID,
+              },
+            }),
+          )
           if (mode === "scheduled") {
             expect({ disposition, commits, projection }).toEqual({
               disposition: "park", commits: true, projection: { state: "resolved", decisionIDs: [part.id] },
             })
             expect(await recoverScheduledToolPart(part)).toEqual(live)
+            expect(release(part.id)).toMatchObject({ created: true })
             expect(() => renewTaskRootIngressLease({
               ingressID: occurrence.ingressID,
               activationID: occurrence.activationID,
@@ -730,6 +745,10 @@ describe("native Task wait occurrence", () => {
               projection: { state: "resolved", decisionIDs: [message.info.id] },
             })
             expect(output).toBe(`wait was not scheduled because the current execution was already aborted. Reason: ${input.reason}`)
+            expect(() => release(part.id)).toThrow(
+              "engine_artifact: Task-root ingress disposition requires exact immutable release evidence",
+            )
+            expect(release(message.info.id)).toMatchObject({ created: true })
           }
         },
       })
