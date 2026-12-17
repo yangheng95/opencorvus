@@ -88,24 +88,25 @@ export function normalizeToolResult(input: unknown): CanonicalToolResult {
   if (typeof input === "string") return { output: input, title: "", metadata: {} }
 
   if (input && typeof input === "object") {
-    const result = input as Record<string, unknown>
+    // Tool adapters may expose computed fields. Snapshot the result once so
+    // the persisted text, title and citations describe the same invocation.
+    const { output: body, text, title, metadata, attachments, display, sources, ...extra } = input as Record<string, unknown>
     const output = (() => {
-      if (typeof result.output === "string") return result.output
-      if (typeof result.text === "string") return result.text
-      if (result.output !== undefined) return safeJsonStringify(result.output)
-      if (result.attachments !== undefined) {
-        throw new Error("Tool returned attachments without string output/text")
-      }
-      return safeJsonStringify(result)
+      if (typeof body === "string") return body
+      if (typeof text === "string") return text
+      if (body !== undefined) return safeJsonStringify(body)
+      if (attachments !== undefined) throw new Error("Tool returned attachments without string output/text")
+      return safeJsonStringify(input)
     })()
     return {
-      ...result,
+      ...extra,
       output,
-      title: typeof result.title === "string" ? result.title : "",
-      metadata: toolMetadata(result.metadata),
-      ...(result.attachments !== undefined ? { attachments: result.attachments } : {}),
-      ...(result.display !== undefined ? { display: result.display } : {}),
-      ...(result.sources !== undefined ? { sources: result.sources } : {}),
+      title: typeof title === "string" ? title : "",
+      metadata: toolMetadata(metadata),
+      ...(text !== undefined ? { text } : {}),
+      ...(attachments !== undefined ? { attachments } : {}),
+      ...(display !== undefined ? { display } : {}),
+      ...(sources !== undefined ? { sources } : {}),
     }
   }
 

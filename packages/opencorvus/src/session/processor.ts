@@ -64,7 +64,7 @@ import { cloneToolInputForPersistence } from "@/tool/result-attachment-materiali
 import { Instance } from "@/project/instance"
 import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
-import { normalizeToolResult, SESSION_TOOL_NOTICE, visibleToolResult } from "./tool-result-normalization"
+import { type CanonicalToolResult, normalizeToolResult, SESSION_TOOL_NOTICE, visibleToolResult } from "./tool-result-normalization"
 import { reconcileToolRequestFact, toolRequestData } from "./tool-part-facts"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
 import { canonicalDigestSource, canonicalJSONValue, canonicalWireSha256, sha256Text } from "@/util/canonical-digest"
@@ -958,24 +958,13 @@ export namespace SessionProcessor {
       value: {
         toolCallId: string
         input?: unknown
-        output: {
-          output: string
-          title: string
-          metadata: Record<string, unknown>
-          attachments?: Message.FilePart[]
-          display?: unknown
-          sources?: unknown
-        }
+        output: CanonicalToolResult
       },
       onPartCreated: (partID: string) => void = () => {},
       toolDef?: object,
     ): Promise<ToolResultControl | undefined> => {
-      const metadata = value.output.metadata
+      const { metadata, attachments, display, sources } = value.output
       const control = toolResultControl(metadata)
-      const displayParts = Array.isArray(value.output.display) ? value.output.display : []
-      const sourcePayloads = Array.isArray(value.output.sources)
-        ? value.output.sources.map((source) => Message.SourcePayload.parse(source))
-        : []
       await withToolPartLock(value.toolCallId, async () => {
         const persisted = persistedToolPart(value.toolCallId)
         const persistedSelfCommitted =
@@ -983,6 +972,8 @@ export namespace SessionProcessor {
           (isSelfCommittedToolMetadata(persisted.state.metadata) || isSelfCommittedCompletionTool(toolDef))
         const match = persistedSelfCommitted ? persisted : (activeToolParts.get(value.toolCallId) ?? persisted)
         if (match && confirmSelfCommittedCompletion(match, value, toolDef)) {
+          // Replays skip the result writer that validates fresh source payloads.
+          if (Array.isArray(sources)) for (const source of sources) Message.SourcePayload.parse(source)
           activeToolParts.delete(value.toolCallId)
           return
         }
@@ -998,10 +989,10 @@ export namespace SessionProcessor {
             metadata,
             title: value.output.title,
             time: Message.completedToolTime(toolStartTime(match)),
-            attachments: value.output.attachments,
+            attachments: Array.isArray(attachments) ? attachments : undefined,
           } },
-          display: displayParts,
-          sources: sourcePayloads,
+          display: Array.isArray(display) ? display : undefined,
+          sources: Array.isArray(sources) ? sources : undefined,
         })
         activeToolParts.delete(value.toolCallId)
         for (const part of completed.parts) onPartCreated(part.id)
@@ -1166,14 +1157,7 @@ export namespace SessionProcessor {
       async completeRecoveredToolPart(input: {
         toolCallID: string
         toolInput: unknown
-        output: {
-          output: string
-          title: string
-          metadata: Record<string, unknown>
-          attachments?: Message.FilePart[]
-          display?: unknown
-          sources?: unknown
-        }
+        output: CanonicalToolResult
       }) {
         return completeToolPart({
           toolCallId: input.toolCallID,
@@ -2149,16 +2133,7 @@ export namespace SessionProcessor {
                             {
                               toolCallId: value.toolCallId,
                               input: value.input,
-                              output: {
-                                output: output.output,
-                                title: output.title,
-                                metadata: output.metadata,
-                                ...(Array.isArray(output.attachments)
-                                  ? { attachments: output.attachments as Message.FilePart[] }
-                                  : {}),
-                                ...(output.display !== undefined ? { display: output.display } : {}),
-                                ...(output.sources !== undefined ? { sources: output.sources } : {}),
-                              },
+                              output,
                             },
                             (partID) => trackCreatedPart(run.attempt, partID),
                           )
@@ -2494,11 +2469,7 @@ export namespace SessionProcessor {
                         {
                           toolCallId: call.toolCallId,
                           input: call.input,
-                          output: {
-                            ...output,
-                            metadata: persistedMetadata,
-                            attachments: Array.isArray(output.attachments) ? output.attachments : undefined,
-                          },
+                          output: { ...output, metadata: persistedMetadata },
                         },
                         (partID) => trackCreatedPart(lastAttemptNumber, partID),
                         toolDef,

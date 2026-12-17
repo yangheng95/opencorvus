@@ -7,6 +7,7 @@ import { Session } from "../../src/session"
 import { MessageStore } from "../../src/session/message-store"
 import { Message } from "../../src/session/message"
 import { SessionProcessor } from "../../src/session/processor"
+import { normalizeToolResult } from "../../src/session/tool-result-normalization"
 import { persistMessageSources } from "../../src/session/source-persistence"
 import { Database, NotFoundError } from "../../src/storage/db"
 import { HostProcessingFaultError } from "../../src/llm/host-fault"
@@ -61,6 +62,34 @@ describe("source commit identity", () => {
         .toEqual([a, b, c].map((part) => ({ type: part.type, title: part.title })))
       expect(batches.flat().map((part) => part.id)).toEqual(parts.map((part) => part.id))
       expect(parts.map((part) => part.orderKey)).toEqual(parts.map(() => expect.any(String)))
+    } })
+  })
+
+  test("a recovered tool commits one consistent result from lazy output fields", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const scope = await assistant(project.path)
+      const processor = SessionProcessor.create({
+        assistantMessage: scope.message, sessionID: scope.sessionID, model, abort: new AbortController().signal,
+      })
+      const toolInput = { url: "https://example.com/news" }
+      await processor.ensureToolPart("news", "webfetch", toolInput)
+      let content = 0, titles = 0, citations = 0
+      const output = normalizeToolResult({
+        get output() { return `Article ${++content}` },
+        get title() { return `News ${++titles}` },
+        get sources() { return [source(`article-${++citations}`)] },
+        metadata: { section: "news" },
+      })
+      await processor.completeRecoveredToolPart({ toolCallID: "news", toolInput, output })
+      const persisted = await MessageStore.parts(scope.messageID)
+      expect(persisted).toMatchObject([
+        { type: "tool", callID: "news", state: {
+          status: "completed", output: "Article 1", title: "News 1", metadata: { section: "news" },
+        } },
+        { type: "source-url", title: "article-1", toolPartID: persisted[0]!.id },
+      ])
+      expect({ content, titles, citations }).toEqual({ content: 1, titles: 1, citations: 1 })
     } })
   })
 

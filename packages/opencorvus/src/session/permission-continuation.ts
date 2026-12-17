@@ -220,20 +220,10 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       await processor.failRecoveredToolPart(request.toolCallID, recoveredFailure)
       throw error
     }
-    const output = normalizeToolResult(raw)
     await processor.completeRecoveredToolPart({
       toolCallID: request.toolCallID,
       toolInput: toolPart.state.input,
-      output: {
-        output: output.output,
-        title: output.title,
-        metadata: output.metadata as Record<string, unknown>,
-        ...(Array.isArray(output.attachments) ? { attachments: output.attachments as Message.FilePart[] } : {}),
-        ...(output.display !== undefined ? { display: output.display } : {}),
-        ...((raw as { sources?: unknown } | undefined)?.sources !== undefined
-          ? { sources: (raw as { sources: unknown }).sources }
-          : {}),
-      },
+      output: normalizeToolResult(raw),
     })
     if (assistant.structured !== undefined && assistant.time.completed === undefined) {
       await Session.updateMessage(assistant)
