@@ -266,6 +266,7 @@ describe("schedule Tool exact lost-response recovery", () => {
           ]),
         ).toBe(true)
         const persisted = await MessageStore.get({ sessionID: session.id, messageID: request.part.messageID })
+        expect(persisted.info).toMatchObject({ finish: "tool-calls", time: { completed: completedAt } })
         expect(persisted.parts.find((candidate) => candidate.id === request.part.id)).toMatchObject({
           type: "tool",
           state: { status: "completed", title: live.title, output: live.output, metadata: live.metadata },

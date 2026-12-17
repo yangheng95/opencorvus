@@ -14,14 +14,10 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { settleAbandonedProviderActivity } from "@/session/provider-activity-facts"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { recoverCompletedToolResult } from "@/session/tool-result-recovery"
 import { requireControlPlaneToolLoaders } from "@/tool/control-plane-tool-provider"
-import { Log } from "@/util/log"
-
-const log = Log.create({ service: "session.interrupted-assistant-recovery" })
 
 /**
  * Resume the exact durable coordination Tool occurrence abandoned by a dead
@@ -279,27 +275,10 @@ export async function terminalizeRecoveredIncompleteAssistant(
       })
       signal?.throwIfAborted()
     }
-    // The Provider half of the same abandonment. Without it the settlement
-    // fence refuses the completion below forever, and the Task stops
-    // accepting operator Messages entirely.
-    const abandonedProviderActivity = settleAbandonedProviderActivity({
-      assistantMessageID: candidate.info.id,
-      now,
-      reason: interruption.message,
-    })
-    if (abandonedProviderActivity.length > 0) {
-      log.warn("settled Provider activity abandoned by a previous process", {
-        sessionID,
-        messageID: candidate.info.id,
-        requestIDs: abandonedProviderActivity,
-      })
-    }
-    candidate.info.error = recoveredCoordinationPart
-      ? undefined
-      : Message.fromError(interruption, { providerID: candidate.info.providerID })
-    candidate.info.finish = recoveredCoordinationPart ? "tool-calls" : "error"
-    candidate.info.time.completed = now
-    await Session.updateMessage(candidate.info)
+    Session.completeInterruptedAssistant(
+      { sessionID, messageID: candidate.info.id },
+      { completedAt: now, interruption, recoveredCoordinationPart },
+    )
     signal?.throwIfAborted()
   }
   return true

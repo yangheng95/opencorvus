@@ -107,29 +107,72 @@ test("message settlement waits for all Tools and retains the abandoned Provider'
   })
 })
 
+async function commitControl(
+  value: Awaited<ReturnType<typeof permissionMessageResult>>,
+  disposition: "park" | "handoff",
+) {
+  const callID = `control-${Identifier.ascending("part")}`
+  await value.processor.ensureToolPart(callID, "contract-control", {})
+  await value.processor.completeRecoveredToolPart({
+    toolCallID: callID,
+    toolInput: {},
+    output: {
+      output: "Accepted control contract",
+      title: "Control contract",
+      metadata:
+        disposition === "park"
+          ? withImmediateParkToolResultControl({})
+          : withHandoffDrainToolResultControl(
+              {},
+              {
+                requestID: "contract-handoff-request",
+                dispatchLineageID: "contract-dispatch-lineage",
+              },
+            ),
+    },
+  })
+}
+
+test("a committed park retains an interrupted provider's actual failure", async () => {
+  await scope(async value => {
+    const sessionID = value.session.id
+    const messageID = value.assistant.id
+    const requestID = Identifier.ascending("part")
+    recordProviderActivityEvent(messageID, {
+      type: "started", id: requestID, ts: Date.now(), sessionID,
+      provider: value.assistant.providerID, model: value.assistant.modelID,
+    })
+    await commitControl(value, "park")
+    const completedAt = Date.now()
+    await SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID, undefined, [{ messageID, completedAt }])
+    const recovered = await MessageStore.get({ sessionID, messageID })
+    expect(recovered.info).toMatchObject({
+      id: messageID, finish: "error", error: { name: "ProcessExecutionInterruptedError" }, time: { completed: completedAt },
+    })
+    expect(Database.use(db => db.select().from(ProviderActivityOutcomeTable).all())).toMatchObject([
+      { request_id: requestID, data: { outcome: "aborted", error: { name: "ProcessExecutionInterruptedError" } } },
+    ])
+  })
+})
+
 for (const disposition of ["park", "handoff"] as const) {
+  test(`process recovery retains the committed ${disposition} after the tool result is durable`, async () => {
+    await scope(async value => {
+      await commitControl(value, disposition)
+      const sessionID = value.session.id
+      const messageID = value.assistant.id
+      const completedAt = Date.now()
+      Database.close()
+      await SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID, undefined, [{ messageID, completedAt }])
+      Database.close()
+      const recovered = await MessageStore.get({ sessionID, messageID })
+      expect(recovered.info).toMatchObject({ id: messageID, finish: "tool-calls", time: { completed: completedAt } })
+    })
+  })
+
   test(`all completed Tool controls retain the Message ${disposition} disposition`, async () => {
     await scope(async (value) => {
-      const callID = `control-${Identifier.ascending("part")}`
-      await value.processor.ensureToolPart(callID, "contract-control", {})
-      await value.processor.completeRecoveredToolPart({
-        toolCallID: callID,
-        toolInput: {},
-        output: {
-          output: "Accepted control contract",
-          title: "Control contract",
-          metadata:
-            disposition === "park"
-              ? withImmediateParkToolResultControl({})
-              : withHandoffDrainToolResultControl(
-                  {},
-                  {
-                    requestID: "contract-handoff-request",
-                    dispatchLineageID: "contract-dispatch-lineage",
-                  },
-                ),
-        },
-      })
+      await commitControl(value, disposition)
       await owned(value.session.id, async (owner) => {
         const result = Session.completeRecoveredToolMessage({
           sessionID: value.session.id,
@@ -188,10 +231,11 @@ test("a peer approved between reads is qualified at consumption in original requ
       approve: async (request) => {
         expect(peers.next().value).toMatchObject({ id: first.request.id })
         await PermissionAuthority.reply({
-          requestID: request.id, decision: "allow_once", actorID: "approval-between-reads",
+          requestID: request.id, decision: "allow_once", actorID: "approval-between-reads", autoReply: false,
         })
       },
     })
+    if (!atAdmission) throw new Error("Expected the second approved request at admission")
     expect(atAdmission).toMatchObject({ sessionID: first.session.id, messageID: first.assistant.id, toolCallID: second.callID })
     const waiting = PermissionAuthority.approvedMessageContinuations(first.request, new Set([first.request.id]))
     expect(Array.from(waiting)).toEqual([atAdmission])

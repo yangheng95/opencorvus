@@ -50,6 +50,7 @@ import { Session } from "../src/session"
 import { SessionLoop } from "../src/session/loop"
 import { Message } from "../src/session/message"
 import { MessageStore } from "../src/session/message-store"
+import { SessionEventTable } from "../src/session/session.sql"
 import { SessionWake } from "../src/session/wake"
 import { Config } from "../src/config/config"
 import { Database, asc, eq } from "../src/storage/db"
@@ -771,6 +772,12 @@ describe("native Task wait occurrence", () => {
           ]),
         ).toBe(true)
         const recovered = await MessageStore.get({ sessionID: task.scheduler.id, messageID: occurrence.messageID })
+        const completions = Database.use(db => db.select().from(SessionEventTable)
+          .where(eq(SessionEventTable.ref_id, occurrence.messageID)).all())
+          .filter(event => event.kind === "assistant_turn" && event.payload.completed_at !== undefined)
+          .map(event => ({ at: event.time_created, completed: event.payload.completed_at, finish: event.payload.finish }))
+        expect(completions).toEqual([{ at: completedAt, completed: completedAt, finish: "tool-calls" }])
+        expect(recovered.info).toMatchObject({ finish: "tool-calls", time: { completed: completedAt } })
         expect(recovered.parts.find((candidate) => candidate.id === occurrence.toolPartID)).toMatchObject({
           type: "tool",
           state: { status: "completed", title: live.title, output: live.output, metadata: live.metadata },
