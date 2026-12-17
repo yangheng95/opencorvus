@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { ssim } from "ssim.js"
@@ -6,7 +6,7 @@ import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capabili
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { AgentToolPool } from "../../src/agent/tool-pool-contract"
-import { encodeVisualDiff, evaluateVisual } from "../../src/browser-preview/visual/evaluate"
+import { encodeVisualDiff, VISUAL_COMPARISON_CONCURRENCY, withVisualComparison } from "../../src/browser-preview/visual/evaluate"
 import { Config } from "../../src/config/config"
 import { ConversationCapability } from "../../src/conversation/capability"
 import { resolveSessionExecutionAuthority } from "../../src/engine/task-session-lineage"
@@ -23,6 +23,7 @@ import { visibleExecutionToolIDs } from "../../src/tool/execution-surface"
 import { ToolRegistry } from "../../src/tool/registry"
 import { SkillTool } from "../../src/tool/skill"
 import { Tool } from "../../src/tool/tool"
+import { acquireProcessLock } from "../../src/util/process-lock"
 import { VISION_TOOLKIT_EXTENSION_ID, VisionToolkitExtension } from "../../src/vision-toolkit/extension"
 import { VISION_TOOLKIT_TOOL_IDS, VisionToolkitError } from "../../src/vision-toolkit/protocol"
 import { VisionInspectTool } from "../../src/vision-toolkit/tools"
@@ -107,6 +108,82 @@ afterEach(async () => {
 })
 
 describe("builtin:vision-toolkit and flagship built-in skills", () => {
+  test("a project with a locked image leaves comparison capacity for another project", async () => {
+    await using owner = await memoryProject("locked-comparison-source")
+    await using peer = await memoryProject("independent-comparison")
+    const bytes = await createSyntheticPng({ width: 24, height: 19, background: [25, 76, 41, 255], rects: [] })
+    const tool = await VisionInspectTool.init()
+    const prepare = (directory: string) => Instance.provide({ directory, fn: async () => {
+      const projectID = Instance.project.id
+      const source = await AttachmentStore.write(projectID, bytes, "image/png", "sample.png")
+      const ctx = await createSessionToolContext()
+      const compare = (signal: AbortSignal) => Instance.provide({ directory, fn: () => tool.execute({
+        action: "diff", filePath: source.url, comparePath: source.url,
+      }, { ...ctx, callID: Identifier.ascending("call"), abort: signal }) })
+      return { projectID, source, compare }
+    } })
+    const a = await prepare(owner.path), b = await prepare(peer.path)
+    const name = AttachmentStore.nameFromUrl(a.source.url)!.name
+    const release = await acquireProcessLock(AttachmentStore.resolveAbsolute(a.projectID, name)!, { realpath: false })
+    const waiting = Promise.withResolvers<void>()
+    let entered = 0
+    const read = AttachmentStore.readReference
+    const observer = spyOn(AttachmentStore, "readReference").mockImplementation((...args) => {
+      const result = read(...args)
+      if (args[0] === a.projectID && ++entered === VISUAL_COMPARISON_CONCURRENCY) waiting.resolve()
+      return result
+    })
+    const controller = new AbortController()
+    const blocked = Promise.allSettled(Array.from({ length: VISUAL_COMPARISON_CONCURRENCY }, () => a.compare(controller.signal)))
+    const reason = new Error("Stop the locked comparisons")
+    try {
+      await Promise.race([waiting.promise, blocked.then(() => { throw new Error("Expected a locked source") })])
+      const result = await b.compare(AbortSignal.timeout(15_000))
+      expect(result.metadata).toMatchObject({ diffRegionCount: 0, snapshots: [
+        { index: 0, source: b.source }, { index: 1, source: b.source },
+      ] })
+    } finally {
+      controller.abort(reason)
+      await blocked
+      observer.mockRestore()
+      await release()
+    }
+    for (const result of await blocked) expect(result).toMatchObject({ status: "rejected", reason })
+    expect((await a.compare(AbortSignal.timeout(15_000))).metadata).toMatchObject({ ssimScore: 1 })
+  }, 90_000)
+
+  test("queued comparisons hand released capacity to the next live caller on cancellation and failure", async () => {
+    const ready = Promise.withResolvers<void>()
+    const stop = Promise.withResolvers<void>()
+    const order: number[] = []
+    const owners = Array.from({ length: VISUAL_COMPARISON_CONCURRENCY }, (_, i) =>
+      withVisualComparison(undefined, async () => {
+        order.push(i)
+        if (order.length === VISUAL_COMPARISON_CONCURRENCY) ready.resolve()
+        await stop.promise
+        return i
+      }))
+    await ready.promise
+    const controller = new AbortController()
+    const cancelled = new Error("Cancel just the queued request")
+    const failed = new Error("Failed to prepare one pair")
+    const waiting = withVisualComparison(controller.signal, async () => "unexpected")
+    const next = withVisualComparison(undefined, async () => {
+      order.push(100)
+      throw failed
+    })
+    const last = withVisualComparison(undefined, async () => order.push(101))
+    controller.abort(cancelled)
+    try {
+      await expect(waiting).rejects.toBe(cancelled)
+    } finally {
+      stop.resolve()
+    }
+    await expect(next).rejects.toBe(failed)
+    await expect(last).resolves.toBe(owners.length + 2)
+    expect(order).toEqual([...await Promise.all(owners), 100, 101])
+  })
+
   test("cancelling one active comparison preserves the peer result and permits retry on the same samples", async () => {
     const width = 129, height = 73
     const bytes = width * height * 4
@@ -116,12 +193,18 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
     const renderedImage = { width, height, data: backing.subarray(bytes) }
     const controller = new AbortController()
     const reason = new Error("Cancel just this comparison")
-    const pending = evaluateVisual({ originalImage, renderedImage, signal: controller.signal })
-    const peer = evaluateVisual({ originalImage, renderedImage: originalImage })
+    const started = Promise.withResolvers<void>()
+    const pending = withVisualComparison(controller.signal, compare => {
+      const result = compare({ originalImage, renderedImage })
+      started.resolve()
+      return result
+    })
+    await started.promise
+    const peer = withVisualComparison(undefined, compare => compare({ originalImage, renderedImage: originalImage }))
     controller.abort(reason)
     await expect(pending).rejects.toBe(reason)
     expect(await peer).toMatchObject({ ssimScore: 1, totalPixels: width * height })
-    const retry = await evaluateVisual({ originalImage, renderedImage })
+    const retry = await withVisualComparison(undefined, compare => compare({ originalImage, renderedImage }))
     expect(retry.ssimScore).toBeCloseTo(0.00009999, 8)
     expect(retry.diffImage.data.byteLength).toBe(bytes)
   }, 30_000)
@@ -129,18 +212,20 @@ describe("builtin:vision-toolkit and flagship built-in skills", () => {
   test("the comparison API accepts complete four-channel samples and encodes a reusable heatmap", async () => {
     const originalImage = { width: 4, height: 3, data: Buffer.alloc(48, 255) }
     const renderedImage = { width: 2, height: 2, data: Buffer.alloc(16, 255) }
-    const report = await evaluateVisual({ originalImage, renderedImage })
+    const report = await withVisualComparison(undefined, compare => compare({ originalImage, renderedImage }))
     expect(report).toMatchObject({
       dimensionsMatch: false, comparisonDimensions: { width: 4, height: 3 }, totalPixels: 12, ssimScore: 1,
     })
     const encoded = await encodeVisualDiff(report.diffImage)
     expect(await getSharp()(encoded).metadata()).toMatchObject({ width: 4, height: 3, format: "png", channels: 4 })
-    await expect(evaluateVisual({ originalImage, renderedImage: { ...renderedImage, data: Buffer.alloc(12) } }))
+    await expect(withVisualComparison(undefined, compare =>
+      compare({ originalImage, renderedImage: { ...renderedImage, data: Buffer.alloc(12) } })))
       .rejects.toMatchObject({ name: "VisualEvaluateError", data: { reason: expect.stringContaining("four channels") } })
-    await expect(evaluateVisual({ originalImage, renderedImage, threshold: Number.NaN }))
+    await expect(withVisualComparison(undefined, compare => compare({ originalImage, renderedImage, threshold: Number.NaN })))
       .rejects.toMatchObject({ name: "VisualEvaluateError", data: { reason: expect.stringContaining("threshold") } })
     const reason = new Error("Stop comparison")
-    await expect(evaluateVisual({ originalImage, renderedImage, signal: AbortSignal.abort(reason) })).rejects.toBe(reason)
+    await expect(withVisualComparison(AbortSignal.abort(reason), compare => compare({ originalImage, renderedImage })))
+      .rejects.toBe(reason)
     await expect(encodeVisualDiff(report.diffImage, AbortSignal.abort(reason))).rejects.toBe(reason)
   })
 

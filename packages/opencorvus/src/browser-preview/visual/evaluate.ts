@@ -1,7 +1,9 @@
+import { availableParallelism } from "node:os"
 import { Worker } from "node:worker_threads"
 import { workerURL } from "@/runtime/compiled-binary"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import type { DecodedPNG } from "@/util/pixel-stats"
+import { FifoPermitPool, joinAll } from "@/util/queue"
 import type { ComparisonInput, ComparisonResult } from "./compare-worker"
 import { EvaluateError } from "./errors"
 
@@ -9,7 +11,6 @@ export type EvaluateInput = {
   originalImage: DecodedPNG
   renderedImage: DecodedPNG
   threshold?: number
-  signal?: AbortSignal
 }
 
 export type EvaluationReport = {
@@ -62,21 +63,19 @@ async function resizePng(src: DecodedPNG, width: number, height: number): Promis
   return { width, height, data }
 }
 
-// Keep at most one idle thread for repeated measurements. No thread owns
-// two requests at once, so cancelling a comparison cannot cancel a peer.
-let idleWorker: Worker | undefined
+// Each active comparison owns its thread. Reuse completed threads within
+// the burst, then retain only one unreferenced thread when the pool drains.
+const idleWorkers = new Set<Worker>()
 
 function acquireComparisonWorker() {
-  if (idleWorker) {
-    const worker = idleWorker
-    idleWorker = undefined
-    worker.ref()
-    return worker
+  const idle = idleWorkers.values().next().value
+  if (idle) {
+    idleWorkers.delete(idle)
+    idle.ref()
+    return idle
   }
   const worker = new Worker(workerURL("visualComparison"), { env: {} })
-  const forget = () => {
-    if (idleWorker === worker) idleWorker = undefined
-  }
+  const forget = () => { idleWorkers.delete(worker) }
   worker.on("error", forget)
   worker.once("exit", forget)
   return worker
@@ -126,18 +125,36 @@ async function compareSamples(original: DecodedPNG, rendered: DecodedPNG, thresh
       fail(error)
     }
   })
-  if (idleWorker) await worker.terminate()
-  else {
-    idleWorker = worker
-    worker.unref()
-  }
+  idleWorkers.add(worker)
+  worker.unref()
   signal?.throwIfAborted()
   return result
 }
 
+// Admit before decoding: waiting on worker creation alone retains both
+// full-size input canvases for every queued comparison.
+export const VISUAL_COMPARISON_CONCURRENCY = Math.min(4, availableParallelism())
+const slots = new FifoPermitPool(VISUAL_COMPARISON_CONCURRENCY)
+export type VisualComparison = (input: EvaluateInput) => Promise<EvaluationReport>
+
+export async function withVisualComparison<T>(signal: AbortSignal | undefined, run: (compare: VisualComparison) => Promise<T>) {
+  const release = await slots.acquire(signal)
+  try {
+    signal?.throwIfAborted()
+    return await run(input => evaluateVisual(input, signal))
+  } finally {
+    release()
+    if (slots.snapshot.active === 0 && idleWorkers.size > 1) {
+      const excess = [...idleWorkers].slice(1)
+      for (const worker of excess) idleWorkers.delete(worker)
+      await joinAll(excess.map(worker => worker.terminate()))
+    }
+  }
+}
+
 /** Compare oriented color samples at the reference size. Only the publisher encodes a heatmap. */
-export async function evaluateVisual(input: EvaluateInput): Promise<EvaluationReport> {
-  const { originalImage: original, threshold = 0.1, signal } = input
+async function evaluateVisual(input: EvaluateInput, signal?: AbortSignal): Promise<EvaluationReport> {
+  const { originalImage: original, threshold = 0.1 } = input
   let rendered = input.renderedImage
   signal?.throwIfAborted()
   checkRaster(original)

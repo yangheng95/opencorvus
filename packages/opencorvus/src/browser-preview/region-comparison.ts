@@ -7,9 +7,11 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { readTaskArtifactRef } from "@/task-artifact/store"
 import { decodePNGBuffer, pixelStatistics, type DecodedPNG } from "@/util/pixel-stats"
+import { joinAll } from "@/util/queue"
 import {
   encodeVisualDiff,
-  evaluateVisual,
+  withVisualComparison,
+  type VisualComparison,
   isEvaluationReportPassing,
   WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD,
 } from "@/browser-preview/visual/evaluate"
@@ -446,20 +448,23 @@ async function materializeRegionComparison(input: {
     implementation_crop: implementationCrop,
     side_by_side: sideBySide,
   }
-  input.signal?.throwIfAborted()
-  const [sourceCropImage, implementationCropImage] = await Promise.all([
-    decodePNGBuffer(sourceCropBytes),
-    decodePNGBuffer(implementationCropBytes),
-  ])
-  input.signal?.throwIfAborted()
-  const visualReport = await evaluateTrueSizeRegionVisual({
-    sourceCrop: sourceCropImage,
-    implementationCrop: implementationCropImage,
-    signal: input.signal,
+  const { visualReport, content, diffBytes } = await withVisualComparison(input.signal, async compare => {
+    const [sourceCrop, implementationCrop] = await joinAll([
+      decodePNGBuffer(sourceCropBytes),
+      decodePNGBuffer(implementationCropBytes),
+    ])
+    input.signal?.throwIfAborted()
+    const { diffImage, ...visualReport } = await evaluateTrueSizeRegionVisual({ sourceCrop, implementationCrop, compare })
+    const content = {
+      source: measureRegionContent(sourceCrop),
+      implementation: measureRegionContent(implementationCrop),
+    }
+    const diffBytes = input.includeDiff && diffImage ? await encodeVisualDiff(diffImage, input.signal) : undefined
+    return { visualReport, content, diffBytes }
   })
-  if (input.includeDiff && visualReport.diffImage) {
+  if (diffBytes) {
     const diff = path.join(dir, "diff.png")
-    await fs.writeFile(diff, await encodeVisualDiff(visualReport.diffImage, input.signal))
+    await fs.writeFile(diff, diffBytes)
     artifacts.diff = diff
   }
   const visual = {
@@ -481,10 +486,6 @@ async function materializeRegionComparison(input: {
     implementation_matches_source_size:
       visualReport.implementationSize.width === visualReport.sourceSize.width &&
       visualReport.implementationSize.height === visualReport.sourceSize.height,
-  }
-  const content = {
-    source: measureRegionContent(sourceCropImage),
-    implementation: measureRegionContent(implementationCropImage),
   }
   const visualPassed = isEvaluationReportPassing({ ssimScore: visualReport.ssimScore })
   const completed = coverage.implementation_matches_source_size && visualPassed
@@ -533,15 +534,14 @@ function measureRegionContent(image: DecodedPNG): RegionContentMetrics {
 async function evaluateTrueSizeRegionVisual(input: {
   sourceCrop: DecodedPNG
   implementationCrop: DecodedPNG
-  signal?: AbortSignal
+  compare: VisualComparison
 }): Promise<TrueSizeRegionVisualReport> {
   const sourceSize = { width: input.sourceCrop.width, height: input.sourceCrop.height }
   const implementationSize = { width: input.implementationCrop.width, height: input.implementationCrop.height }
   if (sourceSize.width === implementationSize.width && sourceSize.height === implementationSize.height) {
-    const report = await evaluateVisual({
+    const report = await input.compare({
       originalImage: input.sourceCrop,
       renderedImage: input.implementationCrop,
-      signal: input.signal,
     })
     return {
       overallScore: report.overallScore,

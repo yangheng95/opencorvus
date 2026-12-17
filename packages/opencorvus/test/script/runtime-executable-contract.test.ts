@@ -68,10 +68,10 @@ test.each(["cli", "overlay-server"] as const)("standalone %s resolves a system e
             loader: "ts",
             contents: `
               import { whichAsync } from "./util/which"
-              import { evaluateVisual } from "./browser-preview/visual/evaluate"
+              import { withVisualComparison } from "./browser-preview/visual/evaluate"
               const found = await whichAsync(${JSON.stringify(program)})
               const sample = { width: 2, height: 3, data: Buffer.alloc(24, 255) }
-              const report = await evaluateVisual({ originalImage: sample, renderedImage: sample })
+              const report = await withVisualComparison(undefined, compare => compare({ originalImage: sample, renderedImage: sample }))
               console.log(JSON.stringify([found.toLowerCase(), report.ssimScore, report.diffImage.data.length]))
             `,
           }))

@@ -1,7 +1,7 @@
 import * as nativeFs from "node:fs/promises"
 import path from "node:path"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
-import { encodeVisualDiff, evaluateVisual } from "@/browser-preview/visual/evaluate"
+import { encodeVisualDiff, withVisualComparison } from "@/browser-preview/visual/evaluate"
 import { File } from "@/file"
 import type { Message } from "@/session/message"
 import { Instance } from "@/project/instance"
@@ -112,19 +112,16 @@ function isMissingFileError(error: unknown): boolean {
 
 interface RasterInput {
   bytes: Buffer
-  displayName: string
+  location: RasterLocation
   signal: AbortSignal
-  projectID: string
-  mime: string
-  verifiedSha?: string
 }
 
 function preparePng(input: RasterInput) {
-  return decodeRasterImage(input.bytes, input.displayName, "png", input.signal)
+  return decodeRasterImage(input.bytes, input.location.displayName, "png", input.signal)
 }
 
 function preparePixels(input: RasterInput) {
-  return decodeRasterImage(input.bytes, input.displayName, "rgba", input.signal)
+  return decodeRasterImage(input.bytes, input.location.displayName, "rgba", input.signal)
 }
 
 async function measureImage(input: RasterInput) {
@@ -138,8 +135,9 @@ async function measureImage(input: RasterInput) {
 const inspections = new LruCache<string, Awaited<ReturnType<typeof measureImage>>>(MAX_PREPARED_IMAGES.tool)
 
 async function prepareInspection(input: RasterInput) {
-  const sha = input.verifiedSha ?? AttachmentStore.describe(input.projectID, input.bytes, input.mime).reference.sha
-  const key = JSON.stringify([input.projectID, sha])
+  const { projectID, original, declaredMime } = input.location
+  const sha = original?.sha ?? AttachmentStore.describe(projectID, input.bytes, declaredMime).reference.sha
+  const key = JSON.stringify([projectID, sha])
   const cached = inspections.get(key)
   if (cached) return structuredClone(cached)
   const report = await measureImage(input)
@@ -148,7 +146,7 @@ async function prepareInspection(input: RasterInput) {
   return report
 }
 
-async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (input: RasterInput) => Promise<T>) {
+async function locateRaster(ctx: Tool.Context, rawPath: string) {
   ctx.abort.throwIfAborted()
   const location = resolveAttachmentPath(rawPath)
   const filepath = location?.path ?? (path.isAbsolute(rawPath) ? rawPath : path.resolve(Instance.directory, rawPath))
@@ -184,24 +182,31 @@ async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (
     )
   }
 
-  const rawBytes = await files.readFile(filepath)
-  ctx.abort.throwIfAborted()
-  if (original) {
-    AttachmentStore.createContentVerifier(original).finish(rawBytes)
-  }
-
   const projectID = Tool.requireExecutionAuthority(ctx).projectID
-  const image = await prepare({
-    bytes: rawBytes, displayName, signal: ctx.abort, projectID, mime: declaredMime, verifiedSha: original?.sha,
-  })
+  return { files, filepath, rawPath, displayName, declaredMime, projectID, original, sourceProjectID: location?.projectID }
+}
+
+type RasterLocation = Awaited<ReturnType<typeof locateRaster>>
+
+async function readRaster(location: RasterLocation, signal: AbortSignal): Promise<RasterInput> {
+  signal.throwIfAborted()
+  const { files, filepath, original } = location
+  const bytes = await files.readFile(filepath)
+  signal.throwIfAborted()
+  if (original) AttachmentStore.createContentVerifier(original).finish(bytes)
+  return { bytes, location, signal }
+}
+
+async function publishRaster(input: RasterInput) {
+  const { original, filepath, displayName, rawPath, projectID, declaredMime, sourceProjectID } = input.location
+  input.signal.throwIfAborted()
   // Bind the exact input we decoded. The path may already point to the
   // next revision, and neither a grid nor a heatmap is the input image.
   const filename = original ? displayName : path.basename(filepath)
-  const source = original && location?.projectID === projectID
+  const source = original && sourceProjectID === projectID
     ? { ...original, filename }
-    : await AttachmentStore.write(projectID, rawBytes, declaredMime, filename, ctx.abort)
+    : await AttachmentStore.write(projectID, input.bytes, declaredMime, filename, input.signal)
   return {
-    ...image,
     displayName,
     snapshot: { filePath: rawPath, source },
     sourcePayload: fileSource({
@@ -211,6 +216,19 @@ async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (
       ...(original ? { origin: "attachment" as const } : {}),
     }),
   }
+}
+
+async function loadRasterImage<T>(ctx: Tool.Context, rawPath: string, prepare: (input: RasterInput) => Promise<T>) {
+  const location = await locateRaster(ctx, rawPath)
+  const input = await readRaster(location, ctx.abort)
+  const image = await prepare(input)
+  return { ...image, ...await publishRaster(input) }
+}
+
+async function prepareComparisonImage(location: RasterLocation, signal: AbortSignal) {
+  const input = await readRaster(location, signal)
+  const { bytes: data, width, height } = await preparePixels(input)
+  return { image: { data, width, height }, source: { input, width, height } }
 }
 
 function srgbChannelToLinear(channel8: number): number {
@@ -495,10 +513,9 @@ export class VisionToolkitService {
       }
     }
 
-    const primary = await loadRasterImage(ctx, params.filePath, params.action === "grid" ? preparePng : preparePixels)
-    const snapshots = [{ index: 0, ...primary.snapshot }]
     const projectID = Tool.requireExecutionAuthority(ctx).projectID
     if (params.action === "grid") {
+      const primary = await loadRasterImage(ctx, params.filePath, preparePng)
       const divisions = params.gridDivisions ?? 10
       const svg = buildCoordinateGridSvg(primary.width, primary.height, divisions)
       const griddedBuffer = await getSharp()(primary.bytes, { failOn: "error" })
@@ -512,7 +529,7 @@ export class VisionToolkitService {
       const payload = {
         action: "grid" as const,
         file: primary.displayName,
-        snapshots,
+        snapshots: [{ index: 0, ...primary.snapshot }],
         width: primary.width,
         height: primary.height,
         gridDivisions: divisions,
@@ -532,19 +549,21 @@ export class VisionToolkitService {
       }
     }
 
-    const candidate = await loadRasterImage(ctx, params.comparePath!, preparePixels)
-    snapshots.push({ index: 1, ...candidate.snapshot })
     const threshold = params.threshold ?? 0.1
-    const report = await evaluateVisual({
-      originalImage: { width: primary.width, height: primary.height, data: primary.bytes },
-      renderedImage: { width: candidate.width, height: candidate.height, data: candidate.bytes },
-      threshold,
-      signal: ctx.abort,
+    // Attachment metadata and publication can wait on a file lock. Keep
+    // those waits outside the shared comparison slots.
+    const baseline = await locateRaster(ctx, params.filePath)
+    const revision = await locateRaster(ctx, params.comparePath!)
+    const { first, second, report, regions, diffBuffer } = await withVisualComparison(ctx.abort, async compare => {
+      const { image: originalImage, source: first } = await prepareComparisonImage(baseline, ctx.abort)
+      const { image: renderedImage, source: second } = await prepareComparisonImage(revision, ctx.abort)
+      const { diffImage, ...report } = await compare({ originalImage, renderedImage, threshold })
+      const regions = summarizeDiffRegions(diffImage)
+      const diffBuffer = await encodeVisualDiff(diffImage, ctx.abort)
+      return { first, second, report, regions, diffBuffer }
     })
-    ctx.abort.throwIfAborted()
-
-    const regions = summarizeDiffRegions(report.diffImage)
-    const diffBuffer = await encodeVisualDiff(report.diffImage, ctx.abort)
+    const primary = await publishRaster(first.input)
+    const candidate = await publishRaster(second.input)
 
     const baseStem = path.parse(primary.displayName).name || "baseline"
     const candStem = path.parse(candidate.displayName).name || "candidate"
@@ -553,16 +572,16 @@ export class VisionToolkitService {
 
     const payload = {
       action: "diff" as const,
-      snapshots,
+      snapshots: [{ index: 0, ...primary.snapshot }, { index: 1, ...candidate.snapshot }],
       baseline: {
         file: primary.displayName,
-        width: primary.width,
-        height: primary.height,
+        width: first.width,
+        height: first.height,
       },
       candidate: {
         file: candidate.displayName,
-        width: candidate.width,
-        height: candidate.height,
+        width: second.width,
+        height: second.height,
       },
       dimensionsMatch: report.dimensionsMatch,
       comparisonDimensions: report.comparisonDimensions,

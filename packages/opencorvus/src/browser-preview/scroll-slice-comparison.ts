@@ -9,9 +9,10 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { readTaskArtifactRef } from "@/task-artifact/store"
 import { decodePNGBuffer } from "@/util/pixel-stats"
+import { joinAll } from "@/util/queue"
 import {
   encodeVisualDiff,
-  evaluateVisual,
+  withVisualComparison,
   isEvaluationReportPassing,
   WEBPAGE_REFERENCE_COMPARISON_SSIM_PASS_THRESHOLD,
 } from "@/browser-preview/visual/evaluate"
@@ -199,12 +200,15 @@ export async function compareBrowserPreviewScrollSlice(
 
     const implementationCropBytes = await sharp(implementation.screenshotBytes).png().toBuffer()
     await fs.writeFile(preparedImplementationCrop, implementationCropBytes)
-    input.signal?.throwIfAborted()
-    const [originalImage, renderedImage] = await Promise.all([
-      decodePNGBuffer(sourceCropBytes),
-      decodePNGBuffer(implementationCropBytes),
-    ])
-    const visual = await evaluateVisual({ originalImage, renderedImage, signal: input.signal })
+    const { visual, diffBytes } = await withVisualComparison(input.signal, async compare => {
+      const [originalImage, renderedImage] = await joinAll([
+        decodePNGBuffer(sourceCropBytes),
+        decodePNGBuffer(implementationCropBytes),
+      ])
+      const { diffImage, ...visual } = await compare({ originalImage, renderedImage })
+      const diffBytes = input.includeDiff ? await encodeVisualDiff(diffImage, input.signal) : undefined
+      return { visual, diffBytes }
+    })
     const ssimPassed = isEvaluationReportPassing({ ssimScore: visual.ssimScore })
     const lowSsimWarning = buildLowSsimLayoutWarning(visual.ssimScore)
     await makeScrollSliceSideBySide({
@@ -214,8 +218,8 @@ export async function compareBrowserPreviewScrollSlice(
       title: `${input.viewportID} scrollY=${input.scrollY} height=${input.sliceHeight}`,
       warning: lowSsimWarning ? "Low SSIM: screenshots may not match; calibrate whole page layout first." : undefined,
     })
-    if (input.includeDiff === true) {
-      await fs.writeFile(path.join(preparedDir, "diff.png"), await encodeVisualDiff(visual.diffImage, input.signal))
+    if (diffBytes) {
+      await fs.writeFile(path.join(preparedDir, "diff.png"), diffBytes)
     }
     input.signal?.throwIfAborted()
     await fs.unlink(preparedImplementationCapture)
