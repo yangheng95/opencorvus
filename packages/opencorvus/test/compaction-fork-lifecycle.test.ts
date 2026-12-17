@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import sharp from "sharp"
 import { Session } from "@/session"
 import { indexedUserParts } from "@/session/attachment-index"
 import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
@@ -21,7 +22,7 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 afterEach(resetMemoryDatabase)
 
 async function seed(
-  options: { brokenBoundary?: boolean; historicalDescriptor?: boolean; citeEvidence?: boolean; uploadURL?: string } = {},
+  options: { brokenBoundary?: boolean; historicalDescriptor?: boolean; citeEvidence?: boolean; uploadURL?: string; imageURL?: string } = {},
 ) {
   const session = await Session.create({ kind: "assistant", title: "Forked compaction evidence" })
   async function user(text: string, extra?: Message.User["extra"]) {
@@ -60,6 +61,7 @@ async function seed(
       tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: Date.now() },
     })
+    if (info.role !== "assistant") throw new Error("Expected the stored checkpoint or reply to be an assistant message")
     await Session.updatePart({
       id: Identifier.ascending("part"),
       sessionID: session.id,
@@ -141,6 +143,10 @@ async function seed(
       await Session.updatePart({
         type: "file", presentation: "attachment-index", id: Identifier.ascending("part"),
         messageID: batch.id, sessionID: session.id, filename, mime: "text/csv", url: options.uploadURL,
+      })
+      if (options.imageURL) await Session.updatePart({
+        type: "file", id: Identifier.ascending("part"), messageID: batch.id, sessionID: session.id,
+        filename: "design.png", mime: "image/png", url: options.imageURL,
       })
     }
     const reply = await assistant(batch.id, "Both positions recorded")
@@ -276,9 +282,10 @@ test.each(["fork", "side-chat"] as const)(
           originSite: "read",
           classification: "tool-execution",
         })
-        expect(copied[0]!.parts.find((p) => p.type === "text")).toMatchObject({ text: "Original durable request" })
+        const copiedText = copied[0]!.parts.find((p) => p.type === "text")!
+        expect(copiedText).toMatchObject({ text: "Original durable request" })
         expect(
-          copied[0]!.info.copySources?.flatMap((entry) => entry.sources),
+          copied[0]!.info.copySources?.find(entry => "partID" in entry && entry.partID === copiedText.id)?.sources,
         ).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ sessionID: sourceText.sessionID, messageID: sourceText.messageID, partID: sourceText.id }),
@@ -347,7 +354,9 @@ test("a reopened copy replays early uploads from its own parts after source reti
       const projectID = Instance.project.id
       const bytes = Buffer.from("id,amount\nA,72\n")
       const original = await AttachmentStore.write(projectID, bytes, "text/csv", "first.csv")
-      const { session } = await seed({ uploadURL: original.url })
+      const pixels = await sharp({ create: { width: 64, height: 24, channels: 3, background: "#2b6235" } }).png().toBuffer()
+      const image = await AttachmentStore.write(projectID, pixels, "image/png", "design.png")
+      const { session } = await seed({ uploadURL: original.url, imageURL: image.url })
       const side = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
       const copy = await Session.fork({ sessionID: side.id })
       expect(await EngineService.deleteSession(session.id, { projectID })).toMatchObject({
@@ -356,10 +365,22 @@ test("a reopened copy replays early uploads from its own parts after source reti
       await Database.awaitEffectIdle(30_000)
       Database.close()
       const history = await Session.messages({ sessionID: copy.id })
-      const files = history.flatMap(m => m.parts).filter(p => p.type === "file")
+      const all = history.flatMap(m => m.parts).filter(p => p.type === "file")
+      const files = all.filter(p => p.presentation === "attachment-index")
       expect(files.map(p => p.filename)).toEqual(["first.csv", "repeat.csv"])
       const replay = await Message.filterCompacted(MessageStore.stream(copy.id))
-      expect(replay.find(message => message.info.id === files[0]!.messageID)?.parts).toEqual(files)
+      const retained = replay.find(message => message.info.id === files[0]!.messageID)!.parts
+      expect(retained.map(p => p.id)).toEqual(all.map(p => p.id))
+      const notes = retained.filter(p => p.type === "text")
+      expect(notes.map(p => p.text)).toEqual([all[1]!, all[3]!].map(file =>
+        `[model-image-input] Image "design.png"; read/write: attachment:${file.id}/file/0 (original reference only)`))
+      for (const note of notes) {
+        expect(note).toMatchObject({ kind: "context", source: "system" })
+        const locator = `attachment:${note.id}/file/0`
+        expect(ConversationHistory.resolveAttachmentLocator(locator, projectID))
+          .toEqual({ locator, url: image.url, filename: "design.png" })
+        expect((await AttachmentStore.readVerifiedReference({ projectID, url: image.url })).bytes).toEqual(pixels)
+      }
       const uploads = replay.flatMap(m => [...indexedUserParts(m.parts)].filter(item => item.index))
       expect(uploads.map(item => item.part)).toEqual(files)
       for (const [i, { index }] of uploads.entries()) {

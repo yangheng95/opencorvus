@@ -1,5 +1,5 @@
 import type { Message } from "./message"
-import { indexedUserParts } from "./attachment-index"
+import { indexedUserParts, typedImageNote } from "./attachment-index"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
 import { sliceUtf16 } from "@/util/utf8"
@@ -31,10 +31,33 @@ export namespace CompactionRetainedUsers {
     return `${head}${OMITTED_MARKER}${tail}`
   }
 
+  type FileView = { source: Message.Part; view: Message.Part; chars: number }
+
+  // A copied checkpoint can still quote the source session's locators.
+  // Render the original Part in place, using only the current copy's identity.
+  function* fileViews(parts: Message.Part[]): Generator<FileView> {
+    for (const { part, index } of indexedUserParts(parts)) {
+      if (index !== undefined) {
+        yield { source: part, view: part, chars: index.length }
+        continue
+      }
+      if (part.type !== "file") continue
+      const note = typedImageNote(part)
+      if (!note) continue
+      const text = `${note} (original reference only)`
+      const { id, sessionID, messageID, orderKey } = part
+      yield {
+        source: part,
+        view: { id, sessionID, messageID, orderKey, type: "text", kind: "context", source: "system", text },
+        chars: text.length,
+      }
+    }
+  }
+
   type Reservation = {
     message: Message.WithParts
     retained: Map<Message.Part, Message.Part>
-    pending: { part: Message.Part; chars: number }[]
+    pending: FileView[]
     chars: number
   }
 
@@ -56,15 +79,14 @@ export namespace CompactionRetainedUsers {
     const retained = new Map<Message.Part, Message.Part>()
     const pending: Reservation["pending"] = []
     let fileChars = 0
-    for (const { part, index } of indexedUserParts(message.parts)) {
-      if (index === undefined) continue
+    for (const file of fileViews(message.parts)) {
       // Never cut a locator in half or shift a later same-name file to an earlier position.
-      if (pending.length || fileChars + index.length > fileBudget) {
-        pending.push({ part, chars: index.length })
+      if (pending.length || fileChars + file.chars > fileBudget) {
+        pending.push(file)
         continue
       }
-      retained.set(part, part)
-      fileChars += index.length
+      retained.set(file.source, file.view)
+      fileChars += file.chars
     }
     // Runtime snapshots must stay on their own Parts, even when the user's text is sliced.
     let chars = fileChars
@@ -129,9 +151,9 @@ export namespace CompactionRetainedUsers {
     // Long filenames can exceed one turn's allowance. Spend only the surplus
     // after preserving every selected correction, including older turns.
     for (const { pending, retained } of selectedNewestFirst) {
-      for (const { part, chars } of pending) {
+      for (const { source, view, chars } of pending) {
         if (chars > remainingTotal) break
-        retained.set(part, part)
+        retained.set(source, view)
         remainingTotal -= chars
       }
     }
@@ -145,11 +167,10 @@ export namespace CompactionRetainedUsers {
       const message = input.chronological[index]!
       if (message.info.role !== "user" || input.alreadyIncludedIDs.has(message.info.id)) continue
       const parts: Message.Part[] = []
-      for (const { part, index: upload } of indexedUserParts(message.parts)) {
-        if (upload === undefined) continue
-        if (upload.length > remainingTotal) break
-        parts.push(part)
-        remainingTotal -= upload.length
+      for (const { view, chars } of fileViews(message.parts)) {
+        if (chars > remainingTotal) break
+        parts.push(view)
+        remainingTotal -= chars
       }
       if (parts.length) result.push({ info: message.info, parts })
     }

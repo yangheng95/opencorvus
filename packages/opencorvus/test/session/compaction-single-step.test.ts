@@ -244,6 +244,46 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
+  test("compaction file records distinguish typed image revisions and keep manual numbering separate", () => {
+    const first = `/attachment/prj_images/${"a".repeat(64)}.png`
+    const revision = `/attachment/prj_images/${"b".repeat(64)}.png`
+    const rows = [[first], [revision, first]].map((urls, turn): Message.WithParts => {
+      const info = { id: "msg_" + turn, sessionID: "ses_images", role: "user" as const, author: "user" as const,
+        agent: "coding", model: target, time: { created: turn + 1 } }
+      const file = { type: "file" as const, messageID: info.id, sessionID: info.sessionID, mime: "image/png", filename: "design.png" }
+      return { info, parts: [
+        ...urls.map((url, index) => ({ ...file, url, id: `prt_image_${turn}_${index}` })),
+        { ...file, id: `prt_upload_${turn}`, url: first, presentation: "attachment-index" },
+      ] }
+    })
+    const options = { system: [], promptText: "Continue", maxTokens: 10_000 }
+    const one = SessionCompaction.TestHooks.createCompactionTranscript(rows.slice(0, 1)).render(options)
+    const chunks = SessionCompaction.TestHooks.createCompactionTranscript(rows)
+      .partition({ ...options, maxTokens: one.totalTokens })
+    expect(chunks.map(chunk => chunk.length)).toEqual([1, 1])
+    const records = chunks.flatMap((chunk, turn) => {
+      const body = SessionCompaction.TestHooks.renderTranscript(chunk, options).messages[0]!.content
+      const text = (body[0] as { text: string }).text
+      expect(text).toContain(`[Attached file index 1: design.png — image/png — read/write: attachment:prt_upload_${turn}/file/0 — link: ${first}]`)
+      return Array.from(text.matchAll(/<file mime="image\/png" filename="design.png">([^<]+)<\/file>/g), match => JSON.parse(match[1]!))
+    })
+    expect(records).toEqual([
+      { source: "attachment", url: first, locator: "attachment:prt_image_0_0/file/0" },
+      { source: "attachment", url: revision, locator: "attachment:prt_image_1_0/file/0" },
+      { source: "attachment", url: first, locator: "attachment:prt_image_1_1/file/0" },
+    ])
+    const second = rows[1]!
+    const select = (budget: number) => CompactionRetainedUsers.select({
+      chronological: [second], cutoffMessageID: second.info.id, alreadyIncludedIDs: new Set(), maxTotalChars: budget,
+    })[0]!.parts
+    const notes = [0, 1].map(i =>
+      `[model-image-input] Image "design.png"; read/write: attachment:prt_image_1_${i}/file/0 (original reference only)`)
+    const both = notes.join("").length
+    expect(select(both - 1)).toMatchObject([{ id: "prt_image_1_0", type: "text", text: notes[0] }])
+    expect(select(both)).toMatchObject(notes.map((text, i) => ({ id: `prt_image_1_${i}`, type: "text", text })))
+    expect(select(2000).map(p => p.id)).toEqual(second.parts.map(p => p.id))
+  })
+
   test("transcript keeps quoted JSON in text and references only exact file versions", () => {
     const info: Message.Assistant = {
       id: "msg_reply", sessionID: "ses_text", role: "assistant", author: "chat", agent: "chat",
@@ -467,7 +507,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             await Session.setPermission({ sessionID: session.id, permission })
             expect((await Session.get(session.id)).permission).toEqual(permission)
           }
-          await Session.updatePart({
+          const evidence = await Session.updatePart({
             id: Identifier.ascending("part"), messageID: latest.info.id, sessionID: session.id,
             type: "file", filename: "evidence.png", mime: "image/png", url: urls[0]!,
           })
@@ -519,6 +559,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             expect(messages.at(-2).content).toMatchObject([
               { type: "text", text: "Proceed with the remaining audit checks." },
               { type: "image_url", image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) } },
+              { type: "text", text: `[model-image-input] Image "evidence.png"; read/write: attachment:${evidence.id}/file/0` },
             ])
           } else {
             expect(JSON.stringify(summary.messages)).toContain("<compaction-projection>")

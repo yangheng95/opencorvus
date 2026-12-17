@@ -6,6 +6,7 @@ import {
   type ConversationToolFileChange,
 } from "@opencorvus-ai/transport-protocol"
 import { Identifier } from "@/id/id"
+import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { inspectedImageRead } from "@/util/image-region"
 import z from "zod"
 import type { Message } from "./message"
@@ -18,6 +19,20 @@ export const attachmentLocatorPattern = new RegExp(
 export function attachmentLocator(partID: string, url: string, role: string, position: number) {
   const locator = `attachment:${partID}/${role}/${position}`
   if (ATTACHMENT_WRITE_URL_PATTERN.test(url) && attachmentLocatorPattern.test(locator)) return locator
+}
+
+/** A typed image keeps its pixels and its own occurrence, even when the
+ * provider strips filenames or two inputs share the same original bytes. */
+export function typedImageLocator(part: Message.Part) {
+  if (part.type !== "file" || part.presentation || mediaInputModality(part.mime) !== "image") return
+  return attachmentLocator(part.id, part.url, "file", 0)
+}
+
+export function typedImageNote(part: Message.FilePart, note?: string) {
+  const locator = typedImageLocator(part)
+  if (!locator) return note
+  const label = note ?? (part.filename ? `[model-image-input] Image ${JSON.stringify(part.filename)}` : "[model-image-input] Image")
+  return `${label}; read/write: ${locator}`
 }
 
 // Keep actual, oriented pixels distinct from normalized read coordinates.

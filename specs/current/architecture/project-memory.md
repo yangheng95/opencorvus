@@ -268,6 +268,12 @@ Project memory has five explicitly scoped authorities:
    precede it. The source parent and explicit tail bound coverage; uncovered tail
    inputs and later or queued inputs remain after it. Ordinary continuation and
    repeated compaction share this ordering without mutating canonical sources.
+   For a covered intermediate typed image, the bounded user projection
+   renders its current file Part as an original-reference context note.
+   The note uses the same Part ID and position and counts in full against
+   the attachment allowance. After a fork, it identifies the copy's own
+   original even when an older summary still quotes the source locator.
+   Whole inputs keep their pixels. The stored file and summary remain intact.
    When the checkpoint covers the full turn, the compaction request identifies
    the source user message and its latest reply step, including how that step
    ended. The transcript preserves assistant-to-user parent identifiers. This

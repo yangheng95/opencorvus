@@ -809,6 +809,13 @@ note identifies the upright original dimensions and the zero-based, half-open
 source rectangle represented by the final encoded image. The mapping uses
 the actual dimensions after resizing, as it does for tool results.
 
+For a stored typed user image, the adjacent note or decode diagnostic also
+identifies the original file occurrence with its `attachment:<partID>/file/0`
+read/write locator. The locator comes from the current Part, outside the
+pixel cache. Compaction file records preserve it alongside the content URL.
+Repeated transfers of the same image retain distinct occurrences. Manual
+uploads keep their existing index numbering and presentation.
+
 For upright, unprofiled 8-bit sRGB inputs in a supported format within the
 single-image pixel budget, preparation can establish the full bounds from
 a complete decode. An opaque non-white pixel on each outer edge rules out a

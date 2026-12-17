@@ -132,6 +132,9 @@ describe("tool-result attachment provider projection", () => {
       const [direct] = await ProviderTransform.message([{ role: "user", content: parts.map(part => ({
         type: "file" as const, data: part.url, mediaType: mime, filename,
       })) }], openAIModel)
+      if (history?.role !== "user" || !Array.isArray(history.content)) throw new Error("Expected typed image replay")
+      const notes = history.content.flatMap(p => p.type === "text" ? [p.text] : [])
+      expect(notes.map(text => text.split("read/write: ").at(-1))).toEqual(parts.map(part => `attachment:${part.id}/file/0`))
       for (const message of [history, direct]) {
         expect(message?.content).toMatchObject([
           { type: "file", filename, mediaType: mime },
@@ -202,8 +205,14 @@ describe("tool-result attachment provider projection", () => {
         model: { providerID: openAIModel.providerID, modelID: openAIModel.id },
       }, parts: attachments }], openAIModel)
       if (user?.role !== "user" || !Array.isArray(user.content)) throw new Error("Expected typed user message")
-      expect(user.content.map((part) => part.type === "file" ? part.mediaType : part.type)).toEqual([
-        "image/png", "text", "text", "image/png",
+      const access = attachments.map(part => `read/write: attachment:${part.id}/file/0`)
+      expect(user.content).toMatchObject([
+        { type: "file", filename: "east.png", mediaType: "image/png" },
+        { type: "text", text: expect.stringContaining(`Image "east.png"; ${access[0]}`) },
+        { type: "text", text: expect.stringContaining(access[1]!) },
+        { type: "text", text: expect.stringContaining(access[2]!) },
+        { type: "file", filename: "map.jpg", mediaType: "image/png" },
+        { type: "text", text: expect.stringContaining(`Image "map.jpg"; ${access[3]}`) },
       ])
       const [inline] = await ProviderTransform.message([{ role: "user", content: [
         { type: "file", mediaType: "image/jpeg", data: attachments[3]!.url, filename: "map.jpg" },

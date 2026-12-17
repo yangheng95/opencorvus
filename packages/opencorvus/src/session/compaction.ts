@@ -7,6 +7,7 @@ import { Provider } from "../provider/provider"
 import { Message } from "./message"
 import {
   attachmentIndexText, explicitSnapshotRead, indexedUserParts, recordedFileChanges, recordedReadEvidence, recordedReadSnapshots,
+  typedImageLocator,
 } from "./attachment-index"
 import { MessageStore } from "./message-store"
 import z from "zod"
@@ -460,6 +461,7 @@ export namespace SessionCompaction {
           jsonForTranscript({
             source: part.source?.type ?? "attachment",
             url: part.url.startsWith("data:") ? undefined : part.url,
+            locator: role === "user" ? typedImageLocator(part) : undefined,
           }),
           "</file>",
         ]
@@ -1279,7 +1281,7 @@ export namespace SessionCompaction {
   }
 
   const uploadProvenance =
-    "For each manual upload, copy the exact read/write locator from that user message's attached file index in upload order. Even identical files have distinct occurrences. Historical tool arguments, replies and prior summaries can reference a different session's originals."
+    "Keep exact read/write locators in input order from each user message's file indexes and image annotations or file records. Identical files can have distinct locators. Tool arguments, replies and earlier summaries may refer to another session's originals."
 
   export function buildPrompt(input: {
     context: string
@@ -1569,7 +1571,7 @@ export namespace SessionCompaction {
         // Budget the entire contribution together, including many short hook results.
         context: compacting.context.filter(item => typeof item === "string" && item.length > 0).join("\n\n"),
         hasUploads: selected.head.some(({ info, parts }) =>
-          info.role === "user" && parts.some(part => attachmentIndexText(part) !== undefined)),
+          info.role === "user" && parts.some(part => attachmentIndexText(part) !== undefined || typedImageLocator(part) !== undefined)),
         runtime: runtime(),
         retainedBoundary: retainedBoundary(history, selected.tail_start_id),
         coveredRequest: coveredRequest(replaceableHistory, parent, selected),

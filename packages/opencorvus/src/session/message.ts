@@ -38,7 +38,7 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
-import { attachmentIndexText, indexedUserParts } from "./attachment-index"
+import { attachmentIndexText, indexedUserParts, typedImageNote } from "./attachment-index"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
@@ -1456,17 +1456,16 @@ export namespace Message {
                 if (!(error instanceof ModelImagePreparationError)) throw error
                 return error
               })
-              if (file instanceof ModelImagePreparationError) {
-                userMessage.parts.push({ type: "text", text: file.message })
-                continue
+              if (!(file instanceof ModelImagePreparationError)) {
+                userMessage.parts.push({
+                  type: "file",
+                  url: file.url,
+                  mediaType: file.mime,
+                  filename: part.filename,
+                })
               }
-              userMessage.parts.push({
-                type: "file",
-                url: file.url,
-                mediaType: file.mime,
-                filename: part.filename,
-              })
-              if (file.note) userMessage.parts.push({ type: "text", text: file.note })
+              const note = typedImageNote(part, file instanceof ModelImagePreparationError ? file.message : file.note)
+              if (note) userMessage.parts.push({ type: "text", text: note })
             }
           }
         }
