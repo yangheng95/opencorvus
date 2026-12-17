@@ -28,7 +28,6 @@ import {
   LLMActivityError,
   type LLMActivityEvent,
   type LLMActivityPolicy,
-  type LLMActivityRun,
 } from "@/llm/activity"
 import type { ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { isSelfCommittedCompletionTool, isSelfCommittedToolMetadata } from "@/tool/execution-mode"

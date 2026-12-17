@@ -309,7 +309,6 @@ export interface LLMActivityRun {
    *  Pair each owner with one matching resume(). */
   pause(owner: string): void
   resume(owner: string): void
-  holdPauseUntil(deadlineAt: number): Disposable
   /** 0-indexed attempt counter. */
   attempt: number
 }
@@ -688,7 +687,7 @@ export async function withLLMActivity<T>(
       let unregisterActivityMonitor: (() => void) | undefined
       const idleCtrl = new AbortController()
       let lastHeartbeat: { kind: HeartbeatKind; ts: number } | undefined
-      const executionHolds = new Map<symbol, { deadlineAt: number; release?: Disposable }>()
+      let settled = false
 
       const composed = AbortSignal.any([lifetime, firstByteCtrl.signal, idleCtrl.signal])
 
@@ -702,8 +701,8 @@ export async function withLLMActivity<T>(
         })
         idleMonitor = monitor
         for (const _owner of pauseOwners) monitor.pause()
-        for (const hold of executionHolds.values()) hold.release = monitor.holdPauseUntil(hold.deadlineAt)
         monitor.signal.addEventListener("abort", () => {
+          if (settled) return
           const cause = monitor.signal.reason
           if (!monitor.timedOut()) return monitorStop.abort(cause)
           const reason = makeAbortReason("idle", cause instanceof Error ? cause.message : String(cause))
@@ -712,23 +711,16 @@ export async function withLLMActivity<T>(
         }, { once: true })
         unregisterActivityMonitor = options.publishActivityMonitor?.(monitor)
       }
-      const disposeIdleMonitor = () => {
-        unregisterActivityMonitor?.()
-        unregisterActivityMonitor = undefined
-        idleMonitor?.dispose()
-        executionHolds.clear()
-        idleMonitor = undefined
-      }
 
       const run: LLMActivityRun = {
         id,
         signal: composed,
         attempt,
         markReplayUnsafe() {
-          if (!terminalEmitted) replayUnsafe = true
+          if (!settled) replayUnsafe = true
         },
         bump: (kind: HeartbeatKind) => {
-          if (terminalEmitted) return
+          if (settled) return
           if (kind === "first-byte" && firstByteSeen) return
           if (!firstByteSeen && HEARTBEAT_FIRST_BYTE.has(kind)) {
             firstByteSeen = true
@@ -747,36 +739,26 @@ export async function withLLMActivity<T>(
           sink({ type: "heartbeat", id, ts, kind })
         },
         pause: (owner: string) => {
-          if (terminalEmitted) return
-          if (!beginPause(owner)) return
+          if (settled || !beginPause(owner)) return
           idleMonitor?.pause()
           sink({ type: "paused", id, ts: Date.now(), reason: owner })
         },
         resume: (owner: string) => {
-          if (terminalEmitted) return
-          if (!endPause(owner)) return
+          if (settled || !endPause(owner)) return
           idleMonitor?.resume()
           sink({ type: "resumed", id, ts: Date.now(), reason: owner })
-        },
-        holdPauseUntil: (deadlineAt) => {
-          if (!Number.isSafeInteger(deadlineAt) || deadlineAt <= 0)
-            throw new Error("Execution handoff requires a finite deadline")
-          if (terminalEmitted) return { [Symbol.dispose]() {} }
-          const owner = Symbol("execution-deadline")
-          executionHolds.set(owner, { deadlineAt, release: idleMonitor?.holdPauseUntil(deadlineAt) })
-          return {
-            [Symbol.dispose]() {
-              executionHolds.get(owner)?.release?.[Symbol.dispose]()
-              executionHolds.delete(owner)
-            },
-          }
         },
       }
 
       const finishAttempt = () => {
+        // A retry keeps the activity alive, but callbacks belong to one attempt.
+        settled = true
         closePauseWindow()
         clearTimeout(firstByteTimer)
-        disposeIdleMonitor()
+        unregisterActivityMonitor?.()
+        unregisterActivityMonitor = undefined
+        idleMonitor?.dispose()
+        idleMonitor = undefined
       }
       let value: T
       try {

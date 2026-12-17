@@ -7,6 +7,7 @@ import {
   collectLLMText,
   withLLMActivity,
   type LLMActivityEvent,
+  type LLMActivityRun,
 } from "@/llm/activity"
 import { abortableIterable } from "@/util/stream-activity"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
@@ -33,6 +34,44 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
 }
 
 describe("LLM semantic activity", () => {
+  test("the retry owns the Session monitor and its pause even when the prior attempt reports late progress", async () => {
+    const sessionID = Identifier.ascending("session")
+    const events: LLMActivityEvent[] = []
+    let first!: LLMActivityRun
+    try {
+      const state = await withLLMActivity(
+        { sessionID, provider: "test", model: "retry" },
+        { ...policy, firstByteMs: 5_000, idleMs: 5_000, totalMs: 10_000, maxRetries: { default: 1 } },
+        new AbortController().signal,
+        async run => {
+          if (run.attempt === 0) {
+            first = run
+            throw new Error("The socket connection was closed unexpectedly")
+          }
+          run.bump("first-byte")
+          run.pause("live")
+          first.bump("first-byte")
+          first.resume("live")
+          const during = SessionStatus.getActivity(sessionID)
+          run.resume("live")
+          return { during, after: SessionStatus.getActivity(sessionID) }
+        },
+        event => events.push(event),
+        {
+          beforeRetry: () => first.pause("retired"),
+          publishActivityMonitor: monitor => SessionStatus.registerActivityMonitor(sessionID, monitor),
+        },
+      )
+      expect(state).toMatchObject({
+        during: { paused: true, pause_depth: 1, pause_owners: ["live"] },
+        after: { paused: false, pause_depth: 0, pause_owners: [] },
+      })
+      expect(events.map(event => event.type)).toEqual(["started", "retry", "heartbeat", "paused", "resumed", "terminal"])
+    } finally {
+      SessionStatus.release(sessionID)
+    }
+  })
+
   test.each(["publish", "active", "release"] as const)("the Session monitor reaches the current model attempt during %s", async phase => {
     const sessionID = Identifier.ascending("session")
     const stop = new Error("Stop this Session request")
