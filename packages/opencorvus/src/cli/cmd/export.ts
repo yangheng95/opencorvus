@@ -75,6 +75,6 @@ export const ExportCommand = cmd({
       }
       const messages = await Session.messages({ sessionID })
       process.stdout.write(JSON.stringify({ info, messages }, null, 2) + EOL)
-    })
+    }, "identity")
   },
 })

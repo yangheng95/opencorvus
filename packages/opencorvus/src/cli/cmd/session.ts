@@ -562,21 +562,14 @@ const SessionListCommand = cmd({
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
       const sessions = [...Session.list({ roots: true, limit: args.maxCount })]
-
-      if (sessions.length === 0) {
+      if (args.format === "json") {
+        console.log(formatSessionJSON(sessions))
         return
       }
+      if (sessions.length === 0) return
 
-      let output: string
-      if (args.format === "json") {
-        output = formatSessionJSON(sessions)
-      } else {
-        output = formatSessionTable(sessions)
-      }
-
-      const shouldPaginate = process.stdout.isTTY && !args.maxCount && args.format === "table"
-
-      if (shouldPaginate) {
+      const output = formatSessionTable(sessions)
+      if (process.stdout.isTTY && !args.maxCount) {
         const proc = await Process.spawnHost(pagerCmd(), {
           stdin: "pipe",
           stdout: "inherit",
@@ -594,7 +587,7 @@ const SessionListCommand = cmd({
       } else {
         console.log(output)
       }
-    })
+    }, "identity")
   },
 })
 
@@ -617,9 +610,8 @@ function formatSessionTable(sessions: Session.Info[]): string {
   lines.push("─".repeat(header.length))
   for (let index = 0; index < sessions.length; index++) {
     const session = sessions[index]!
-    const truncatedTitle = Locale.truncate(displayTitles[index]!, maxTitleWidth)
     const timeStr = Locale.todayTimeOrDateTime(session.time.updated)
-    const line = `${session.id.padEnd(maxIdWidth)}  ${truncatedTitle.padEnd(maxTitleWidth)}  ${timeStr}`
+    const line = `${session.id.padEnd(maxIdWidth)}  ${displayTitles[index]!.padEnd(maxTitleWidth)}  ${timeStr}`
     lines.push(line)
   }
 

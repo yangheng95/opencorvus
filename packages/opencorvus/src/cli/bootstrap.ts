@@ -2,11 +2,13 @@ import { InstanceBootstrap } from "../project/bootstrap"
 import { Instance } from "../project/instance"
 import { Server } from "../server/server"
 
-export async function bootstrap<T>(directory: string, cb: () => Promise<T>) {
+export async function bootstrap<T>(directory: string, cb: () => Promise<T>, context: "runtime" | "identity" = "runtime") {
   Server.installInProcessClient()
-  const operation = await Promise.allSettled([Instance.provide({ directory, init: InstanceBootstrap, fn: cb })]).then(
-    ([result]) => result!,
-  )
+  const [operation] = await Promise.allSettled([
+    context === "identity"
+      ? Instance.provideProjectIdentity({ directory, fn: cb })
+      : Instance.provide({ directory, init: InstanceBootstrap, fn: cb }),
+  ])
   let settlementError: unknown
   try {
     const terminated = await Server.settleCurrentProcessExecution("In-process CLI runtime completion", {

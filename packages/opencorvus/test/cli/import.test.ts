@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
-import { writeFile } from "node:fs/promises"
+import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { ConfigPaths } from "@/config/paths"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -10,17 +11,40 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-async function runSnapshot(directory: string, command: "import" | "export", target: string) {
+async function runSnapshot(directory: string, ...args: string[]) {
   const child = Bun.spawn([
     process.execPath, "run", "--no-env-file",
     `--tsconfig-override=${path.resolve(import.meta.dir, "../../tsconfig.json")}`,
-    path.resolve(import.meta.dir, "../../src/index.ts"), command, target,
+    path.resolve(import.meta.dir, "../../src/index.ts"), ...args,
   ], { cwd: directory, env: currentTestChildEnvironment(), stdin: "ignore", stdout: "pipe", stderr: "pipe" })
   const [exit, stdout, stderr] = await Promise.all([
     child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
   ])
   return { exit, stdout: stdout.trim(), stderr }
 }
+
+test("an empty session list is a complete JSON array", async () => {
+  await using project = await memoryProject("empty-list")
+  const result = await runSnapshot(project.path, "session", "list", "--format", "json")
+  expect(result.exit, result.stderr).toBe(0)
+  expect(result.stdout).toBe("[]")
+}, 60_000)
+
+test("cold history commands read the same project when the configured model is unavailable", async () => {
+  await using project = await memoryProject("cold-history")
+  const info = await Instance.provideProjectIdentity({
+    directory: project.path,
+    fn: () => Session.create({ kind: "assistant", title: "Inspection" }),
+  })
+  const config = ConfigPaths.projectFile(project.path)
+  await mkdir(path.dirname(config), { recursive: true })
+  await writeFile(config, JSON.stringify({ model: "export-unavailable/model", small_model: "export-unavailable/model" }))
+  const listed = await runSnapshot(project.path, "session", "list", "--format", "json")
+  const exported = await runSnapshot(project.path, "export", info.id)
+  expect([listed.exit, exported.exit], listed.stderr + exported.stderr).toEqual([0, 0])
+  expect(JSON.parse(listed.stdout)).toMatchObject([{ id: info.id, title: info.title, projectId: info.projectID }])
+  expect(JSON.parse(exported.stdout)).toMatchObject({ info: { id: info.id, title: info.title }, messages: [] })
+}, 120_000)
 
 test("a snapshot keeps distinct messages and diagnoses a repeated identity before import", async () => {
   await using project = await memoryProject()
