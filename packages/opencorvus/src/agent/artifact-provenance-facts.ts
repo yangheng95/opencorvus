@@ -81,8 +81,6 @@ export type ArtifactFactScope = {
   before?: { timeCreated: number; partID: string }
   turn?: { firstInputID: string; agent: string }
   throughMessage?: { timeCreated: number; messageID: string }
-  panelTaskID?: string
-  observation?: TaskArtifactObservation
 }
 
 // Corrections append to the durable batch. Its first input remains the same
@@ -405,8 +403,6 @@ export function completeArtifactReadLocatorsForSessionInTransaction(
   }
   const facts = readRowsForSession(db, sessionID, options)
     .flatMap((row) => row.atoms)
-    .filter((atom) => options?.panelTaskID === undefined || atom.taskID === options.panelTaskID)
-    .filter((atom) => !options?.observation || (atom.observation !== undefined && sameTaskArtifactObservation(atom.observation, options.observation)))
     .map((atom) => atom.fact)
   return auditArtifactReadLocatorsFromFacts(facts).completeLocators
 }
@@ -551,65 +547,6 @@ export function resolveArtifactReadReferenceBeforeSelectionInTransaction(
   return locator
 }
 
-export function completeArtifactReadsBeforePanelActionInTransaction(
-  db: Database.TxOrDb,
-  input: {
-    sessionID: string
-    assistantMessageID: string
-    toolPartID: string
-    taskID: string
-    observation?: TaskArtifactObservation
-  },
-): ArtifactReadLocator[] {
-  const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
-  return completeArtifactReadLocatorsForSessionInTransaction(db, input.sessionID, {
-    ...scope,
-    panelTaskID: input.taskID,
-    observation: input.observation,
-  })
-}
-
-function panelArtifactReadReferenceLocatorsBeforeActionInTransaction(
-  db: Database.TxOrDb,
-  input: { sessionID: string; assistantMessageID: string; toolPartID: string; taskID: string },
-): Map<string, { locator: ArtifactReadLocator; observation: TaskArtifactObservation }> {
-  const found = new Map<string, { locator: ArtifactReadLocator; observation: TaskArtifactObservation }>()
-  for (const value of completedToolOutputValuesBeforeActionInTransaction(db, {
-    sessionID: input.sessionID,
-    assistantMessageID: input.assistantMessageID,
-    toolPartID: input.toolPartID,
-    toolNames: ["panel_read_task_artifact"],
-    acceptInput: (rawInput) => {
-      if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return false
-      return artifactRequestValues(rawInput).some(
-        (value) =>
-          PanelArtifactReadReferenceInputSchema.safeParse({ action: "read_task_artifact", ...(value as object) })
-            .success,
-      )
-    },
-  })) {
-    const chunk = PanelArtifactReadReferenceFactSchema.safeParse(value)
-    if (!chunk.success || chunk.data.taskID !== input.taskID) continue
-    const candidate = {
-      locator: chunk.data.locator,
-      observation: taskArtifactObservation(chunk.data),
-    }
-    const prior = found.get(chunk.data.artifact_read_ref)
-    if (
-      prior &&
-      (artifactReadLocatorKey(prior.locator) !== artifactReadLocatorKey(candidate.locator) ||
-        !sameTaskArtifactObservation(prior.observation, candidate.observation))
-    ) {
-      throw new ArtifactReferenceAmbiguityError(
-        chunk.data.artifact_read_ref,
-        `Persisted panel Artifact read reference is ambiguous for Task ${input.taskID}`,
-      )
-    }
-    found.set(chunk.data.artifact_read_ref, candidate)
-  }
-  return found
-}
-
 export function resolvePanelArtifactReadReferencesBeforeActionInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -620,12 +557,27 @@ export function resolvePanelArtifactReadReferencesBeforeActionInTransaction(
     observation: TaskArtifactObservation
     references: readonly z.infer<typeof ArtifactReadReferenceSchema>[]
   },
-): ArtifactReadLocator[] {
-  const byReference = panelArtifactReadReferenceLocatorsBeforeActionInTransaction(db, input)
-  const complete = new Set(
-    completeArtifactReadsBeforePanelActionInTransaction(db, input).map((locator) => artifactReadLocatorKey(locator)),
-  )
+): Map<string, ArtifactReadLocator> {
   const resolved = new Map<string, ArtifactReadLocator>()
+  if (!input.references.length) return resolved
+  const scope = assistantActionFactScopeInTransaction(db, input.sessionID, input.assistantMessageID, input.toolPartID)
+  const byReference = new Map<string, { locator: ArtifactReadLocator; observation: TaskArtifactObservation }>()
+  const facts: ArtifactReadWindowFact[] = []
+  for (const row of readRowsForSession(db, input.sessionID, scope)) {
+    for (const { taskID, observation, chunk, fact } of row.atoms) {
+      if (taskID !== input.taskID || !observation) continue
+      const reference = chunk.artifact_read_ref
+      const prior = byReference.get(reference)
+      if (prior && (artifactReadLocatorKey(prior.locator) !== artifactReadLocatorKey(chunk.locator) ||
+        !sameTaskArtifactObservation(prior.observation, observation))) {
+        throw new ArtifactReferenceAmbiguityError(reference,
+          `Persisted panel Artifact read reference is ambiguous for Task ${input.taskID}`)
+      }
+      byReference.set(reference, { locator: chunk.locator, observation })
+      if (sameTaskArtifactObservation(observation, input.observation)) facts.push(fact)
+    }
+  }
+  const complete = new Set(auditArtifactReadLocatorsFromFacts(facts).completeLocators.map(artifactReadLocatorKey))
   for (const reference of input.references) {
     const resolvedReference = byReference.get(reference)
     if (
@@ -638,9 +590,9 @@ export function resolvePanelArtifactReadReferencesBeforeActionInTransaction(
         `Panel Artifact read reference is not backed by a complete persisted read for Task ${input.taskID} at the requested Task observation in the current physical Turn of Session ${input.sessionID}`,
       )
     }
-    resolved.set(artifactReadLocatorKey(resolvedReference.locator), resolvedReference.locator)
+    resolved.set(reference, resolvedReference.locator)
   }
-  return [...resolved.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([, locator]) => locator)
+  return resolved
 }
 
 export type MissionArtifactReadAcceptanceInput = {

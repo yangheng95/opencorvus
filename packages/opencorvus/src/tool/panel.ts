@@ -79,7 +79,6 @@ import {
 } from "@opencorvus-ai/plugin/artifact-catalog"
 
 import {
-  completeArtifactReadsBeforePanelAction,
   resolveMissionArtifactReadAcceptancesBeforeCompletion,
   resolvePanelArtifactLocatorReferenceBeforeRead,
   resolvePanelArtifactReadReferencesBeforeAction,
@@ -1875,21 +1874,14 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
               toolPartID: identity.toolPartID,
               taskID: params.taskID,
             })
-        const evidenceByReadReference = new Map(
-          acceptanceGapReadReferences(params.acceptance_gap).map((reference) => {
-            const resolved = resolvePanelArtifactReadReferencesBeforeAction({
-              sessionID: ctx.sessionID,
-              assistantMessageID: ctx.messageID,
-              toolPartID: identity.toolPartID,
-              taskID: params.taskID,
-              observation,
-              references: [reference],
-            })
-            const locator = resolved[0]
-            if (!locator) throw new Error(`Mission acceptance evidence reference ${reference} did not resolve.`)
-            return [reference, locator] as const
-          }),
-        )
+        const evidenceByReadReference = resolvePanelArtifactReadReferencesBeforeAction({
+          sessionID: ctx.sessionID,
+          assistantMessageID: identity.messageID,
+          toolPartID: identity.toolPartID,
+          taskID: params.taskID,
+          observation,
+          references: acceptanceGapReadReferences(params.acceptance_gap),
+        })
         const acceptanceGap = materializeMissionAcceptanceGap({
           gap: params.acceptance_gap,
           reviewedTaskObservation,

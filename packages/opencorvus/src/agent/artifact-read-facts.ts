@@ -22,9 +22,7 @@ import {
   artifactProvenanceFactHighWatermarkForSessionInTransaction,
   artifactProvenanceForAgentTurnInTransaction,
   artifactProvenanceForSessionInTransaction,
-  artifactReadReferenceLocatorsBeforeActionInTransaction,
   completeArtifactReadLocatorsForSessionInTransaction,
-  completeArtifactReadsBeforePanelActionInTransaction,
   completeArtifactReadsBeforePublicationInTransaction,
   completedToolOutputValuesBeforeActionInTransaction,
   resolveArtifactReadReferenceBeforeSelectionInTransaction,
@@ -100,14 +98,6 @@ function collectArtifactLocatorReferences(value: unknown, found: Map<string, Art
     found.set(reference, locator)
   }
   for (const item of Object.values(record)) collectArtifactLocatorReferences(item, found)
-}
-
-function artifactReadReferenceLocatorsBeforeAction(input: {
-  sessionID: string
-  assistantMessageID: string
-  toolPartID: string
-}): Map<string, ArtifactReadLocator> {
-  return Database.use((db) => artifactReadReferenceLocatorsBeforeActionInTransaction(db, input))
 }
 
 export function resolveArtifactLocatorReferenceBeforeRead(input: {
@@ -262,15 +252,6 @@ export function resolveArtifactReadReferenceBeforeSelection(input: {
   return Database.use((db) => resolveArtifactReadReferenceBeforeSelectionInTransaction(db, input))
 }
 
-export function completeArtifactReadsBeforePanelAction(input: {
-  sessionID: string
-  assistantMessageID: string
-  toolPartID: string
-  taskID: string
-}): ArtifactReadLocator[] {
-  return Database.use((db) => completeArtifactReadsBeforePanelActionInTransaction(db, input))
-}
-
 export function resolvePanelArtifactReadReferencesBeforeAction(input: {
   sessionID: string
   assistantMessageID: string
@@ -278,7 +259,7 @@ export function resolvePanelArtifactReadReferencesBeforeAction(input: {
   taskID: string
   observation: TaskArtifactObservation
   references: readonly z.infer<typeof ArtifactReadReferenceSchema>[]
-}): ArtifactReadLocator[] {
+}): Map<string, ArtifactReadLocator> {
   return Database.use((db) => resolvePanelArtifactReadReferencesBeforeActionInTransaction(db, input))
 }
 

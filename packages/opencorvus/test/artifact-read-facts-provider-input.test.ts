@@ -1,8 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { createHash } from "node:crypto"
 import {
   ArtifactReferenceResolutionError,
-  completeArtifactReadsBeforePanelAction,
   resolveMissionArtifactReadAcceptancesBeforeCompletion,
   resolvePanelArtifactLocatorReferenceBeforeRead,
   resolvePanelArtifactReadReferencesBeforeAction,
@@ -352,6 +351,7 @@ describe("Artifact read facts from provider Tool input", () => {
             },
           })
         }
+        if (readMessage.role !== "assistant") throw new Error("Expected the Mission evidence step")
         await Session.updateMessage({
           ...readMessage,
           time: { ...readMessage.time, completed: now + 3 },
@@ -387,14 +387,10 @@ describe("Artifact read facts from provider Tool input", () => {
           state: { status: "running", input: {}, time: { start: now + 4 } },
         })
 
-        expect(
-          completeArtifactReadsBeforePanelAction({
-            sessionID: session.id,
-            assistantMessageID: mutationMessage.id,
-            toolPartID: mutationPart.id,
-            taskID,
-          }),
-        ).toEqual([activeLocator, ...batchLocators, locator])
+        expect(resolvePanelArtifactReadReferencesBeforeAction({
+          sessionID: session.id, assistantMessageID: mutationMessage.id, toolPartID: mutationPart.id,
+          taskID, observation: { task_observation: { ...taskObservation, settled: false } }, references: [activeReadRef],
+        })).toEqual(new Map([[activeReadRef, activeLocator]]))
         expect(() =>
           resolveMissionArtifactReadAcceptancesBeforeCompletion({
             sessionID: session.id,
@@ -415,6 +411,21 @@ describe("Artifact read facts from provider Tool input", () => {
           code: "ARTIFACT_REFERENCE_UNRESOLVED", reference: locatorRef,
           message: `Panel Artifact locator reference is not a prior persisted catalog fact for Task ${taskID} in the current physical Turn of Session ${session.id}: ${locatorRef}`,
         })
+        {
+          const db = Database.use(db => db)
+          using queries = spyOn(db, "select")
+          const selected = resolvePanelArtifactReadReferencesBeforeAction({
+            sessionID: session.id, assistantMessageID: mutationMessage.id, toolPartID: mutationPart.id,
+            taskID, observation: { task_observation: taskObservation },
+            references: [batchReferences[1]!, deferredReadRef, readRef, batchReferences[0]!],
+          })
+          // Assistant, request, provider boundary and one joined read of all receipts.
+          expect(queries.mock.calls).toHaveLength(4)
+          expect([...selected.entries()]).toEqual([
+            [batchReferences[1], batchLocators[1]], [deferredReadRef, locator],
+            [readRef, locator], [batchReferences[0], batchLocators[0]],
+          ])
+        }
         let partialReadError: unknown
         try {
           resolvePanelArtifactReadReferencesBeforeAction({

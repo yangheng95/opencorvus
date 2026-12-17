@@ -1513,3 +1513,19 @@
 - uHvrgV 在同一助手的三个真实步骤中，数据库证实结果入库时间严格晚于第二步开始。第三步能正常解析，重读第二步却也错误接受了 al_kTqG_NE55oAQYW1J。把结果持久时间加入同一个范围查询，保留先前请求的复合顺序，晚到引用归还正式 ARTIFACT_REFERENCE_UNRESOLVED 诊断。
 
 - 材料引用 9 项 55 断言、面板读取 1 项 15 断言、使命失败派发 1 项 50 断言、需求结算 1 项 2 断言、使命目录和跨轮完成 2 项 50 断言，共 14 项 172 断言通过。两文件类型、文档、路由、架构索引及范围差异通过。后续复审发现 Mission 验收按每个引用分别重查全部步骤和回执，同一查询内还重复装配输入及权限结果，继续验证放大因素。
+
+## 第 124 轮　使命验收按批还原材料
+
+### Recall
+
+- 接上轮继续 OpenCorvus。已读 04-extensions、task-control-plane、mission/acceptance-gap、tool/panel、artifact-read-facts、artifact-provenance-facts、session/tool-outcome-facts、plugin/artifact-catalog、task-observation-schema、artifact-read-facts-provider-input 与 mission-acceptance-extension。全仓搜索 resolvePanelArtifactReadReferencesBeforeAction 及事务入口、panelArtifactReadReferenceLocatorsBeforeActionInTransaction、completeArtifactReadsBeforePanelAction、acceptanceGapReadReferences、evidenceByReadReference、completedToolOutcomeOutput(s)。无委托。
+- 使命修复与扩展把验收项的全部引用逐一送入同一个函数，每个引用都独立取回边界、加载全部结果，再查一遍回执做连续覆盖检查。旧返回按定位去重排序，丢失引用和定位的对应关系，调用方为此逐一查询并拼回映射。权限结果还会逐条查库。既有回归主要覆盖单条错误、跨轮完成和最终结果，未计量当前操作的多引用开销。
+- 用真实授权、普通读与批量读，在同一操作混合多个引用及同一定位的两个不同引用，记录实际数据库查询与回读映射。若复现，操作只提交一批请求，按当前步骤在一次读取中使用已有的请求和结果配对及授权结果联接。保留 Task 与观察版本、连续字节覆盖、同一引用的歧义、错误类别、首个失败引用和空集语义。删除旧的独立解析和逐条映射。跨轮使命完成使用原显式验收，不改终态、接口参数、界面、数据版本或权限。本轮入口为后台工具，不涉及产品页面。
+
+- 19PUvG 通过正式 PermissionAuthority 和同一 Mission 会话持久化四个有效引用，其中两个指向同一份材料。一次批量调用在真实数据库构造 9 次查询，原上层还把每个引用各传一次。保留助手、请求与步骤定位三次，复用 readRowsForSession 唯一一次含权限结果的读取，在同一批已匹配请求的分片上判定歧义及观察版本的完整覆盖。返回按引用索引的映射，让验收按原输入直接消费。
+
+- 改后首次读取 4 次、四个引用都对应原始定位，真实 Mission 修复与恢复 2 项 57 断言通过。复查发现原 completeArtifactReadsBeforePanelAction 的生产调用已消失，仅有空导入和测试按任务跨观察混查，两个关联的可选过滤参数也无消费者。删除该路径，原断言改为按进行中观察精确取回原材料，保留终态读取不完整对应的明确错误。全仓搜索另一个未导出的 artifactReadReferenceLocatorsBeforeAction 只有定义，连同空导入删除，保留仍在生产使用的事务读取函数。修正旧测试中的助手类型收窄。
+
+- 正式面板材料读取 1 项 17 断言，使命验收扩展、丢失激活后恢复及停止 2 项 57 断言，终态目录与跨轮使命完成 2 项 50 断言，共 5 项 124 断言通过。清理后重跑混合回执 1 项 17 断言，四文件类型、文档、路由、架构和范围差异通过，生产净减 75 行。上次推送的完整检查包括内容扫描全部通过，远端并发更新导致拒绝；重新获取合并确认上游 04f521bcf 已包含第 119 与 120 轮，将复核剩余提交重推。同类逐项查库还出现在通用发布和专家团反馈修订。
+
+- 首次提交被 13:55:19 的零字节索引锁阻止。等待超过 5 分钟后两次独占读取均成功，Windows 资源查询两次核实持有者为 0，创建及末写时间未变，暂存为空。只在 .git 内将原锁改名保留为 index.lock.orphan-20261217-135519，未修改索引或其他进程。
