@@ -43,6 +43,7 @@ import { GlobalConversationService } from "@/chat/global-chat-service"
 import { RightSidebarConversationSessionResponse } from "@/chat/session"
 import { GlobalChatStartInput, GlobalChatStartResponse, startGlobalChat } from "@/chat/global-chat-start"
 import { ImplicitProject } from "@/project/implicit-project"
+import { GlobalUserMemory } from "@/memory/global-user-memory"
 import { SkillManager } from "@/skill/manager"
 import { settleCanonicalProviderCatalogInvalidation, settleProviderRefreshInvalidation } from "../provider-refresh"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -214,6 +215,32 @@ const GlobalComposerReferencesResponse = z
       })
       .strict(),
     mission_skills: MissionSkillCatalog.Response,
+  })
+  .strict()
+
+const GlobalUserMemoryNoteSchema = z
+  .object({
+    id: z.string(),
+    content: z.string(),
+    sourceProjectID: z.string().nullable(),
+    sourceSessionID: z.string().nullable(),
+    timeCreated: z.number(),
+    timeUpdated: z.number(),
+  })
+  .strict()
+
+const GlobalUserMemoryDocumentSchema = z
+  .object({
+    filename: z.literal("USER_MEMORY.MD"),
+    scope: z.literal("global"),
+    content: z.string(),
+    revision: z.number().int().nonnegative(),
+    tokenCount: z.number().int().nonnegative(),
+    status: z.string(),
+    pendingChanges: z.number().int().nonnegative(),
+    notes: z.array(GlobalUserMemoryNoteSchema),
+    timeCreated: z.number(),
+    timeUpdated: z.number(),
   })
   .strict()
 
@@ -1631,6 +1658,141 @@ export const GlobalRoutes = lazy(() =>
           }
           throw error
         }
+      },
+    )
+    .get(
+      "/user-memory",
+      describeRoute({
+        summary: "Get Global USER_MEMORY.MD and explicit cross-project user preference notes",
+        operationId: "global.userMemory.get",
+        responses: {
+          200: {
+            description: "Global USER_MEMORY.MD document and explicit notes",
+            content: {
+              "application/json": {
+                schema: resolver(GlobalUserMemoryDocumentSchema),
+              },
+            },
+          },
+        },
+      }),
+      async (c) => c.json(GlobalUserMemory.read()),
+    )
+    .post(
+      "/user-memory/notes",
+      describeRoute({
+        summary: "Add an explicit cross-project user preference note to Global USER_MEMORY.MD",
+        operationId: "global.userMemory.addNote",
+        responses: {
+          200: {
+            description: "Created global preference note and updated document",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z
+                    .object({
+                      note: GlobalUserMemoryNoteSchema,
+                      organize: z.object({ status: z.string(), revision: z.number().int().nonnegative() }),
+                      document: GlobalUserMemoryDocumentSchema,
+                    })
+                    .strict(),
+                ),
+              },
+            },
+          },
+          ...errors(400),
+        },
+      }),
+      validator("json", z.object({ content: z.string().trim().min(1).max(4000) }).strict()),
+      async (c) => {
+        const { content } = c.req.valid("json")
+        let note: GlobalUserMemory.GlobalNoteRecord
+        try {
+          note = GlobalUserMemory.addNote({ content })
+        } catch (error) {
+          return c.json(badRequestBody(errorMessage(error)), 400)
+        }
+        const organize = await GlobalUserMemory.organize().catch(() => ({
+          status: "retry_wait",
+          revision: GlobalUserMemory.read().revision,
+        }))
+        return c.json({
+          note,
+          organize,
+          document: GlobalUserMemory.read(),
+        })
+      },
+    )
+    .delete(
+      "/user-memory/notes/:noteID",
+      describeRoute({
+        summary: "Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD",
+        operationId: "global.userMemory.deleteNote",
+        responses: {
+          200: {
+            description: "Deletion receipt and updated Global USER_MEMORY.MD",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z
+                    .object({
+                      deleted: z.boolean(),
+                      organize: z.object({ status: z.string(), revision: z.number().int().nonnegative() }),
+                      document: GlobalUserMemoryDocumentSchema,
+                    })
+                    .strict(),
+                ),
+              },
+            },
+          },
+        },
+      }),
+      validator("param", z.object({ noteID: z.string().trim().min(1) })),
+      async (c) => {
+        const { noteID } = c.req.valid("param")
+        const deleted = GlobalUserMemory.removeNote(noteID)
+        const organize = deleted
+          ? await GlobalUserMemory.organize().catch(() => ({
+              status: "retry_wait",
+              revision: GlobalUserMemory.read().revision,
+            }))
+          : { status: GlobalUserMemory.read().status, revision: GlobalUserMemory.read().revision }
+        return c.json({
+          deleted,
+          organize,
+          document: GlobalUserMemory.read(),
+        })
+      },
+    )
+    .post(
+      "/user-memory/organize",
+      describeRoute({
+        summary: "Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes",
+        operationId: "global.userMemory.organize",
+        responses: {
+          200: {
+            description: "Global USER_MEMORY.MD consolidation receipt",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z
+                    .object({
+                      result: z.object({ status: z.string(), revision: z.number().int().nonnegative() }),
+                      document: GlobalUserMemoryDocumentSchema,
+                    })
+                    .strict(),
+                ),
+              },
+            },
+          },
+        },
+      }),
+      async (c) => {
+        const result = await GlobalUserMemory.organize()
+        return c.json({
+          result,
+          document: GlobalUserMemory.read(),
+        })
       },
     )
     .post(

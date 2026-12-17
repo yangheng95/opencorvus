@@ -103,9 +103,13 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
       return { subsystem: "worktree-gc", WorktreeGC }
     })
     await registerStudioSubsystem("studio:memory-organizer", "memoryOrganizer", async () => {
-      const { ProjectMemoryOrganizer } = await import("@/memory/project-memory-organizer")
+      const [{ ProjectMemoryOrganizer }, { CrossSessionMemoryCoordinator }] = await Promise.all([
+        import("@/memory/project-memory-organizer"),
+        import("@/memory/cross-session-coordinator"),
+      ])
       ProjectMemoryOrganizer.init()
-      return { subsystem: "memory-organizer", ProjectMemoryOrganizer }
+      CrossSessionMemoryCoordinator.init()
+      return { subsystem: "memory-organizer", ProjectMemoryOrganizer, CrossSessionMemoryCoordinator }
     })
   }
 

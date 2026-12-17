@@ -2,7 +2,13 @@ import { setAppStore } from "../store/app"
 import { apiJson, captureApiAuthority, isApiAuthorityCurrent, assertApiAuthorityCurrent, type ApiAuthority } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
 import { settingsStore } from "../store/settings"
-import type { EventProjectMemoryNoticeChanged, ExperimentalProjectMemoryGetResponse } from "@opencorvus-ai/sdk"
+import type {
+  EventProjectMemoryNoticeChanged,
+  ExperimentalProjectMemoryGetResponse,
+  ExperimentalProjectMemoryRolloutGetResponse,
+  ExperimentalProjectMemoryRolloutListResponse,
+  GlobalUserMemoryGetResponse,
+} from "@opencorvus-ai/sdk"
 
 export interface ProjectMemoryOptions { authority?: ApiAuthority; directory?: string }
 function memoryScope(options: ProjectMemoryOptions) {
@@ -22,6 +28,10 @@ export type ProjectMemoryNotice = Omit<EventProjectMemoryNoticeChanged["properti
 export type ProjectMemoryDocument = Omit<ExperimentalProjectMemoryGetResponse, "notice"> & {
   notice?: ProjectMemoryNotice
 }
+export type GlobalUserMemoryDocument = GlobalUserMemoryGetResponse
+export type GlobalUserMemoryNote = GlobalUserMemoryGetResponse["notes"][number]
+export type ProjectRolloutListItem = ExperimentalProjectMemoryRolloutListResponse["items"][number]
+export type ProjectRolloutDetail = ExperimentalProjectMemoryRolloutGetResponse
 
 export interface ProjectMemoryProjection {
   directory: string
@@ -66,4 +76,100 @@ export async function acknowledgeProjectMemoryNotice(generation: string, options
     body: JSON.stringify({ generation }),
   })
   if (scope.owns()) await refreshProjectMemory(scope)
+}
+
+export async function listProjectRollouts(
+  query = "",
+  options: ProjectMemoryOptions & { signal?: AbortSignal; limit?: number } = {},
+): Promise<ExperimentalProjectMemoryRolloutListResponse> {
+  const scope = memoryScope(options)
+  const params = new URLSearchParams()
+  const trimmed = query.trim()
+  if (trimmed) params.set("query", trimmed)
+  if (options.limit) params.set("limit", String(options.limit))
+  const suffix = params.size > 0 ? `?${params.toString()}` : ""
+  return apiJson<ExperimentalProjectMemoryRolloutListResponse>(
+    projectScopedPath(`experimental/project-memory/rollouts${suffix}`, scope.directory),
+    {
+      authority: scope.authority,
+      signal: options.signal,
+    },
+  )
+}
+
+export async function readProjectRollout(
+  sessionID: string,
+  options: ProjectMemoryOptions & { signal?: AbortSignal } = {},
+): Promise<ProjectRolloutDetail> {
+  const scope = memoryScope(options)
+  return apiJson<ProjectRolloutDetail>(
+    projectScopedPath(`experimental/project-memory/rollouts/${encodeURIComponent(sessionID)}`, scope.directory),
+    {
+      authority: scope.authority,
+      signal: options.signal,
+    },
+  )
+}
+
+export async function deleteProjectRollout(
+  sessionID: string,
+  options: ProjectMemoryOptions = {},
+): Promise<{ deleted: boolean; sessionID: string }> {
+  const scope = memoryScope(options)
+  return apiJson<{ deleted: boolean; sessionID: string }>(
+    projectScopedPath(`experimental/project-memory/rollouts/${encodeURIComponent(sessionID)}`, scope.directory),
+    {
+      authority: scope.authority,
+      method: "DELETE",
+    },
+  )
+}
+
+export async function fetchGlobalUserMemory(options: { authority?: ApiAuthority; signal?: AbortSignal } = {}): Promise<GlobalUserMemoryDocument> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson<GlobalUserMemoryDocument>("global/user-memory", {
+    authority,
+    signal: options.signal,
+  })
+}
+
+export async function addGlobalUserMemoryNote(
+  content: string,
+  options: { authority?: ApiAuthority } = {},
+): Promise<{ note: GlobalUserMemoryNote; document: GlobalUserMemoryDocument }> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson<{ note: GlobalUserMemoryNote; document: GlobalUserMemoryDocument }>("global/user-memory/notes", {
+    authority,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ content }),
+  })
+}
+
+export async function deleteGlobalUserMemoryNote(
+  noteID: string,
+  options: { authority?: ApiAuthority } = {},
+): Promise<{ deleted: boolean; document: GlobalUserMemoryDocument }> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson<{ deleted: boolean; document: GlobalUserMemoryDocument }>(
+    `global/user-memory/notes/${encodeURIComponent(noteID)}`,
+    {
+      authority,
+      method: "DELETE",
+    },
+  )
+}
+
+export async function organizeGlobalUserMemory(
+  options: { authority?: ApiAuthority } = {},
+): Promise<{ document: GlobalUserMemoryDocument }> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  return apiJson<{ document: GlobalUserMemoryDocument }>("global/user-memory/organize", {
+    authority,
+    method: "POST",
+  })
 }

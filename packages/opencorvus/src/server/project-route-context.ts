@@ -36,6 +36,7 @@ const PROJECT_IDENTITY_ROUTE_KEYS = new Set([
   "GET /mission-skill/catalog",
   "POST /mission/draft",
   "GET /experimental/project-memory",
+  "GET /experimental/project-memory/rollouts",
   "POST /project/current/init-git",
   "GET /expert-squad/market",
   "GET /expert-squad/market/detail",
@@ -116,6 +117,7 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^(?:GET|POST) \/session\/[^/]+\/side-chat$/,
   /^POST \/session\/[^/]+\/fork$/,
   /^GET \/export\/session\/[^/]+$/,
+  /^(?:GET|DELETE) \/experimental\/project-memory\/rollouts\/[^/]+$/,
 ]
 
 /** Selects the least-capable Project authority required by the exact route. */

@@ -1,14 +1,28 @@
 import MEMORY_PROMPT from "../../src/agent/prompt/memory.txt"
+import { GLOBAL_CONSOLIDATION_PROMPT } from "../../src/memory/global-user-memory"
+import { STAGE_ONE_SYSTEM_PROMPT } from "../../src/memory/rollout-summary"
 import { SystemPrompt } from "../../src/session/system"
 import fs from "node:fs/promises"
 import path from "node:path"
 
-// These fixtures use the default helper. Its entire physical system prompt is
+// These fixtures use the default helpers. Their entire physical system prompts are
 // authoritative; ordinary agent guidance also mentions the Memory Organizer.
 const memorySystemPrompt = [MEMORY_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
+const rolloutStageOneSystemPrompt = [STAGE_ONE_SYSTEM_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
+const globalMemorySystemPrompt = [GLOBAL_CONSOLIDATION_PROMPT, SystemPrompt.requestLanguage()].join("\n\n")
+const memoryHelperSystemPrompts = new Set([
+  memorySystemPrompt,
+  rolloutStageOneSystemPrompt,
+  globalMemorySystemPrompt,
+])
 
 export function controlledProviderRequestKind(messages: Array<{ role?: string; content?: unknown }>) {
-  return messages.some((message) => message.role === "system" && message.content === memorySystemPrompt)
+  return messages.some(
+    (message) =>
+      message.role === "system" &&
+      typeof message.content === "string" &&
+      memoryHelperSystemPrompts.has(message.content),
+  )
     ? ("memory" as const)
     : ("prompt" as const)
 }
@@ -16,9 +30,23 @@ export function controlledProviderRequestKind(messages: Array<{ role?: string; c
 /** Reply to the current organizer protocol using its actual ordered input.
  * This is controlled qualification data, not a model-authored memory claim. */
 export function controlledMemoryReply(messages: Array<{ role?: string; content?: unknown }>) {
+  const systemMessage = messages.find((message) => message.role === "system" && typeof message.content === "string")
+  if (systemMessage?.content === rolloutStageOneSystemPrompt) {
+    return JSON.stringify({ noop: true })
+  }
+  if (systemMessage?.content === globalMemorySystemPrompt) {
+    const firstUser = messages.find((message) => message.role === "user" && typeof message.content === "string")
+    const match = typeof firstUser?.content === "string" ? /^baseRevision must be (\d+)\.$/mu.exec(firstUser.content) : null
+    const baseRevision = match ? Number(match[1]) : 0
+    return JSON.stringify({ baseRevision, disposition: "unchanged" })
+  }
   const users = messages.filter((message) => message.role === "user")
-  const [document, batch] = users
-  if (users.length !== 2 || typeof document?.content !== "string" || typeof batch?.content !== "string")
+  const [document, batch, rolloutSection] = users
+  if (
+    (users.length !== 2 && users.length !== 3) ||
+    typeof document?.content !== "string" ||
+    typeof batch?.content !== "string"
+  )
     throw new Error("Controlled Memory requires the project document and its ordered input batch")
   const label = "\n\nCURRENT PROJECT MEMORY.MD\n\n"
   const start = document.content.indexOf(label)
@@ -37,12 +65,21 @@ export function controlledMemoryReply(messages: Array<{ role?: string; content?:
   const baseRevision = Number(revision[1])
   const coveredOccurrenceIDs: unknown = JSON.parse(coverage[1]!)
   const evidence: unknown = JSON.parse(sections[1]!)
-  if (!Number.isSafeInteger(baseRevision) || baseRevision < 0 || !Array.isArray(coveredOccurrenceIDs)
-    || coveredOccurrenceIDs.length === 0
-    || !coveredOccurrenceIDs.every((id) => typeof id === "string" && id.length > 0)
-    || !Array.isArray(evidence) || evidence.length !== coveredOccurrenceIDs.length
-    || !evidence.every((item, index) => item?.occurrenceID === coveredOccurrenceIDs[index]))
+  const hasRolloutEvidence = typeof rolloutSection?.content === "string" && rolloutSection.content.length > 0
+  if (
+    !Number.isSafeInteger(baseRevision) ||
+    baseRevision < 0 ||
+    !Array.isArray(coveredOccurrenceIDs) ||
+    (coveredOccurrenceIDs.length === 0 && !hasRolloutEvidence) ||
+    !coveredOccurrenceIDs.every((id) => typeof id === "string" && id.length > 0) ||
+    !Array.isArray(evidence) ||
+    evidence.length !== coveredOccurrenceIDs.length ||
+    !evidence.every((item, index) => item?.occurrenceID === coveredOccurrenceIDs[index])
+  )
     throw new Error("Controlled Memory revision or ordered evidence is invalid")
+  if (coveredOccurrenceIDs.length === 0) {
+    return JSON.stringify({ baseRevision, coveredOccurrenceIDs: [], disposition: "unchanged" })
+  }
   const current = markdown === "(empty)" ? "" : markdown
   const qualification = `Controlled Provider fixture: organized input occurrences ${JSON.stringify(coveredOccurrenceIDs)} at base revision ${baseRevision}.`
   return JSON.stringify({ baseRevision, coveredOccurrenceIDs, disposition: "organized",

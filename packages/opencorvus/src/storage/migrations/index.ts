@@ -1,4 +1,5 @@
 import {
+  CROSS_SESSION_MEMORY_DDL,
   INBOX_CLOSING_DDL,
   INBOX_VARIANT_DDL,
   INBOX_WAKE_DDL,
@@ -23,4 +24,9 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 5, name: "Bind the executing input to its physical prompt generation", sql: PROMPT_ACTIVE_INPUT_DDL },
   { version: 6, name: "Index automatic permission replies by project and request", sql: PERMISSION_AUTO_REPLY_INDEX_DDL },
   { version: 7, name: "Preserve requested model variants in queued session turns", sql: INBOX_VARIANT_DDL },
+  {
+    version: 8,
+    name: "Add progressive cross-session rollout summaries and global user memory",
+    sql: CROSS_SESSION_MEMORY_DDL,
+  },
 ]

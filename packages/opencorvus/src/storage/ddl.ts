@@ -379,7 +379,10 @@ export function collectTables(
 }
 
 function generatedSchemaDdl() {
-  return collectTables().map(renderTable).join("\n\n")
+  return collectTables()
+    .filter((table) => !incrementalTables.has(table))
+    .map(renderTable)
+    .join("\n\n")
 }
 
 // FTS is Full-Text Search. Drizzle table declarations do not model SQLite FTS5
@@ -4823,6 +4826,11 @@ const inboxVariant = ApplicationSchema.SessionInboxItemTable.variant
 const incrementalColumns = new Set<Column>([
   promptOwner.inbox_wake_seq, promptOwner.inbox_closing, promptOwner.active_input_message_id, inboxVariant,
 ])
+const incrementalTables = new Set<AnySQLiteTable>([
+  ApplicationSchema.GlobalUserMemoryNoteTable,
+  ApplicationSchema.GlobalUserMemoryTable,
+  ApplicationSchema.MemoryRolloutSummaryTable,
+])
 
 export const OCV2_BASELINE_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
 
@@ -4843,7 +4851,19 @@ export const PERMISSION_AUTO_REPLY_INDEX_DDL = `CREATE INDEX IF NOT EXISTS permi
 
 export const INBOX_VARIANT_DDL = `ALTER TABLE "session_inbox_item" ADD COLUMN ${renderColumn(inboxVariant)};`
 
+export const CROSS_SESSION_MEMORY_DDL = [
+  renderTable(ApplicationSchema.GlobalUserMemoryNoteTable),
+  renderTable(ApplicationSchema.GlobalUserMemoryTable),
+  renderTable(ApplicationSchema.MemoryRolloutSummaryTable),
+  `CREATE TRIGGER IF NOT EXISTS memory_rollout_fts_delete
+AFTER DELETE ON memory_rollout_summary
+FOR EACH ROW
+BEGIN
+  DELETE FROM memory_rollout_fts WHERE session_id = OLD.session_id;
+END;`,
+].join("\n\n")
+
 export const SCHEMA_DDL = [
   OCV2_BASELINE_DDL, MESSAGE_ACTIVATION_INDEX_DDL, INBOX_WAKE_DDL, INBOX_CLOSING_DDL, PROMPT_ACTIVE_INPUT_DDL,
-  PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL,
+  PERMISSION_AUTO_REPLY_INDEX_DDL, INBOX_VARIANT_DDL, CROSS_SESSION_MEMORY_DDL,
 ].join("\n\n")

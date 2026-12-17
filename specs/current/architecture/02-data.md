@@ -114,10 +114,11 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 - **OCV2 第 3 版**对 `session_prompt_owner` 原表增加 `inbox_wake_seq`。该列仅标记当前持有代次获准唤醒时的队列序号，不改变持有代次或进程身份。历史行和普通持有者从 0 开始。由明确唤醒启动的队列执行者在取得持有权时登记本次请求的队列序号，旧代次的序号不继承。旧输入与事件原样保留。第 1 版基线不含该列，新库和升级共用同一增量语句。
 - **OCV2 第 4 版**对 `session_prompt_owner` 增加 `inbox_closing`。旧行默认未关闭，既有游标、进程身份和消息保留。关闭时将该代次的旧唤醒序号清零，关闭后的显式请求仍写入原列。按代次删除持有者并同时读出关闭状态和序号，避免先读后删漏掉其他进程已提交的请求。
 - **旧库零丢数据自动归档与原地重建**：当打开 `PRAGMA application_id = 0` 且存在旧表或 `user_version > 0` 的历史数据库（v0..v21）时，`migrateSchema` 在 `PRAGMA main.locking_mode = EXCLUSIVE` + `BEGIN IMMEDIATE` 独占事务内先将完整含 WAL 快照原子写入同目录 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`（rollback 头格式，独立可读），随后于同一事务内原地清表并按当前 `SCHEMA_DDL` 初始化 `OCV2` 当前版本，日志记为 `action: "rebuilt"`（附 `legacyVersion` 与 `backupPath`）；多进程并发开启同一旧库时后入者自动收敛至已完成重建的新库。`OCV2` 纪元内的既有库仍严格受 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_VERSION_AHEAD`、`SCHEMA_MIGRATION_REQUIRED` 与 WAL 独占 `migration-backups/` 自动备份保护。
-- **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts` 与 `conversation_user_fts` 及其删除触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
+- **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts`、`conversation_user_fts` 与 `memory_rollout_fts` 及其相关触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
 
 - **OCV2 第 6 版**增加部分表达式索引 `permission_auto_reply_idx`，仅收录 `permission.replied` 中 `autoReply` 为布尔真的发布。任务交互按项目和请求编号查找来源，再核对会话、决定与操作方。历史授权、发布内容和交互编号均原样保留。新建与升级使用同一条建索引语句。
 - **OCV2 第 7 版**为 `session_inbox_item` 追加可空文本列 `variant`，保存用户指定的模型变体。原有记录保留空值，按准入时的默认规则处理。模型标识和变体可以分别省略，队列事件及历史消息保持原样。
+- **OCV2 第 8 版**新增跨会话渐进式记忆事实表 `memory_rollout_summary`（按 `session_id` 主键与 `project_id` 级联归属保存单会话蒸馏摘要、租约水位与 `usage_count` 引用计数，附带删除后清理 `memory_rollout_fts` 触发器）、全局用户偏好表 `global_user_memory` 与显式全局偏好笔记表 `global_user_memory_note`。新表在 `ddl.ts` 通过 `incrementalTables` 与版本 1 基线隔离，新建与存量 `OCV2` 数据库升级共用同一增量 DDL。
 
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 

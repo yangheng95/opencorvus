@@ -1,6 +1,6 @@
 # Project memory architecture
 
-Project memory has three explicitly scoped authorities:
+Project memory has five explicitly scoped authorities:
 
 1. Session `MEMORY.MD` is a read-only continuation checkpoint produced by successful compaction. Its completed compaction-summary assistant owns the append-only checkpoint Part; the source user Message is never marked or mutated.
 
@@ -354,8 +354,10 @@ Project memory has three explicitly scoped authorities:
    fence and before moving files. A copy committed before the fence produces
    the existing typed unsettled/rollback result; a retry selects retention.
    There is no separate copy-evidence registry or replacement file path.
-2. Project `MEMORY.MD` is a read-only Project context maintained exclusively by the fixed hidden `memory` helper agent.
-3. Semantic memory (`note`, `episode`, `fact`, `lesson`, `profile`) is reusable main-agent-managed Project knowledge.
+2. Project `MEMORY.MD` is a read-only Project context and progressive-disclosure routing index maintained exclusively by the fixed hidden `memory` helper agent from pending user-input evidence and per-Session rollout summary diffs.
+3. Session Rollout Summaries (`memory_rollout_summary`) are distilled, secret-redacted per-Session handoff records extracted asynchronously from settled root interactive Sessions (`assistant`, `root`, `mission`), ranked by `usage_count` and recency, searchable via `memory_rollout_fts`, and automatically pruned after `max_unused_days`.
+4. Global `USER_MEMORY.MD` (`global_user_memory`) is a compact cross-project user profile and collaboration-preference document maintained in the background from durable cross-project preference signals and explicit user global notes (`global_user_memory_note`), strictly isolated from project-specific file paths, tasks, or workspace facts.
+5. Semantic memory (`note`, `episode`, `fact`, `lesson`, `profile`) is reusable main-agent-managed Project knowledge.
 
 Memory & Context settings select the Project directory from the complete Work
 Ledger project inventory, initially using the actual open Project. Selection is
@@ -903,3 +905,12 @@ text remains a bounded preview. Offsets refer to the current projection of
 the identified message and should be restarted after an edit.
 
 Search queries pass through the same shared sanitizer before FTS matching and response echo, while diagnostic logs record only structural query metrics (such as query length and token count). Canonical user messages and Tool invocation inputs retain their original identities and contents.
+
+## Two-phase progressive cross-session rollout memory and global user preferences
+
+Cross-session continuation combines a two-phase background extraction/consolidation pipeline with progressive disclosure and usage-driven decay:
+
+- **Phase 1 (Per-Session Rollout Extraction)**: Non-deleted, non-child root interactive Sessions (`kind` in `assistant`, `root`, `mission`, `parent_id IS NULL`) with no active `session_prompt_owner` row and no unfinished assistant Message are eligible once they contain at least one human request and one completed non-summary assistant reply and their latest activity timestamp exceeds `memory_rollout_summary.source_updated_at`. Input preparation strips host-injected static instruction/skill/memory blocks and inline binary payloads, applies `sanitizeMemoryText`, and budgets up to 70% of the active model's usable input window using six evidence tiers (`human` > `assistant_final` > `subagent` > `assistant_commentary` > `context` > `tool`) that retain the freshest items per tier before restoring chronological order. Streaming extraction runs under a database-persisted lease with retry backoff and a strict minimum-signal no-op gate (`extraction_status = "noop"`), producing `slug`, `title`, `outcome` (`completed`, `partial`, `failed`, `uncertain`), a one-sentence `handoff_summary`, a self-contained Markdown `rollout_summary`, `keywords`, verified `pointers`, and optional cross-project `global_preference_signals`. Re-extracting an evolving Session preserves its accumulated `usage_count` and `last_used_at`.
+- **Near-real-time handoff triggers**: Background coordination debounces extraction after a root Session turn settles (`rollout_idle_ms`, default 15 seconds), performs an immediate non-blocking catch-up scan of settled sibling root Sessions when a new interactive root Session is created in the same Project, and runs a catch-up/retention pass on Project open and explicit `project_organize` requests.
+- **Phase 2 (Diff-driven Project and Global Consolidation with Surgical Forgetting)**: Before consolidation, unused rollout summaries whose `COALESCE(last_used_at, time_updated)` exceeds `max_unused_days` (default 30 days) are pruned. `ProjectMemoryOrganizer` selects up to `max_rollouts_for_consolidation` (default 64) ready project rollout summaries ordered by `usage_count DESC, COALESCE(last_used_at, source_updated_at) DESC`, computes a deterministic diff (`added`, `updated`, `removed`) against `DocumentEnvelope.consolidatedRollouts`, and streams an update whenever pending `user_message` occurrences or rollout diffs exist. Removed rollout sources trigger surgical forgetting of claims supported solely by deleted rollouts while preserving shared or still-evidenced facts. The resulting `Project MEMORY.MD` serves as a compact progressive-disclosure routing index (`Active Goals & Handoffs`, `Project Conventions & Failure Shields`, and date-grouped `What's in Memory` entries carrying `rollout:<sessionID>` pointers). In parallel, `GlobalUserMemory` consolidates cross-project `global_preference_signals` and explicit `global_user_memory_note` entries against `consolidatedSources` into a compact `Global USER_MEMORY.MD` (`<= global_token_limit`, default 1,500 tokens) restricted to `User Profile`, `User Preferences`, and `General Workflow Tips`.
+- **Progressive Read Path and Usage Feedback Loop**: `MemoryInjection` injects non-empty `Global USER_MEMORY.MD` and `Project MEMORY.MD` within the frozen session prefix while keeping zero static context tax when stores are empty. Main and stage agents inspect distilled rollouts on demand through observation-only `memory` actions (`rollout_list`, `rollout_search`, `rollout_read`, `global_read`) and record explicit user cross-project preference updates through `global_note`. Calling `rollout_read` or citing a sibling `rollout:<sessionID>` in a completed assistant turn increments `usage_count` and updates `last_used_at` without injecting hidden tags or diverging model/UI message text. Settings -> Memory & Context displays Global `USER_MEMORY.MD`, Project `MEMORY.MD`, searchable/expandable/deletable Session Rollout Summaries, and Project semantic notes.

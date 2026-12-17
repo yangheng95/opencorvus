@@ -1930,6 +1930,54 @@ export namespace Config {
                 .optional()
                 .default(500)
                 .describe("Maximum pending occurrences retained while the Memory Organizer is unavailable"),
+              global_enabled: z
+                .boolean()
+                .optional()
+                .describe("Enable cross-project Global USER_MEMORY.MD user profile and collaboration preferences"),
+              global_token_limit: z
+                .number()
+                .int()
+                .min(100)
+                .max(4_000)
+                .optional()
+                .default(1_500)
+                .describe("Maximum estimated token count of Global USER_MEMORY.MD"),
+              rollout_extraction: z
+                .boolean()
+                .optional()
+                .describe("Enable asynchronous per-session rollout summary extraction"),
+              rollout_idle_ms: z
+                .number()
+                .int()
+                .min(1_000)
+                .max(86_400_000)
+                .optional()
+                .default(15_000)
+                .describe("Idle debounce duration in milliseconds before extracting a settled root session"),
+              max_rollout_age_days: z
+                .number()
+                .int()
+                .min(1)
+                .max(365)
+                .optional()
+                .default(14)
+                .describe("Maximum age in days of settled sessions eligible for background rollout extraction"),
+              max_unused_days: z
+                .number()
+                .int()
+                .min(1)
+                .max(365)
+                .optional()
+                .default(30)
+                .describe("Maximum days an unused session rollout summary is retained before decay pruning"),
+              max_rollouts_for_consolidation: z
+                .number()
+                .int()
+                .min(1)
+                .max(512)
+                .optional()
+                .default(64)
+                .describe("Maximum ranked session rollout summaries consolidated into Project MEMORY.MD"),
             })
             .superRefine((memory, ctx) => {
               const documentLimit = memory.document_token_limit ?? 10_000

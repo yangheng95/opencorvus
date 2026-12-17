@@ -43,5 +43,6 @@ export function projectScopedPath(path: string, directory: string): string {
   const cleanDirectory = directory.trim()
   if (!cleanDirectory) throw new Error("projectScopedPath: directory is required")
   const query = new URLSearchParams({ directory: cleanDirectory })
-  return `${cleanPath}?${query.toString()}`
+  const separator = cleanPath.includes("?") ? "&" : "?"
+  return `${cleanPath}${separator}${query.toString()}`
 }

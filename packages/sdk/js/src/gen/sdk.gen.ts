@@ -133,6 +133,10 @@ import type {
   ExperimentalProjectMemoryAcknowledgeNoticeResponses,
   ExperimentalProjectMemoryGetResponses,
   ExperimentalProjectMemoryOrganizeResponses,
+  ExperimentalProjectMemoryRolloutDeleteResponses,
+  ExperimentalProjectMemoryRolloutGetErrors,
+  ExperimentalProjectMemoryRolloutGetResponses,
+  ExperimentalProjectMemoryRolloutListResponses,
   ExperimentalResourceListErrors,
   ExperimentalResourceListResponses,
   ExperimentalTaskplanListErrors,
@@ -322,6 +326,11 @@ import type {
   GlobalSkillMarketSearchResponses,
   GlobalUsageErrors,
   GlobalUsageResponses,
+  GlobalUserMemoryAddNoteErrors,
+  GlobalUserMemoryAddNoteResponses,
+  GlobalUserMemoryDeleteNoteResponses,
+  GlobalUserMemoryGetResponses,
+  GlobalUserMemoryOrganizeResponses,
   GlobalWorkCreateErrors,
   GlobalWorkCreateResponses,
   GoalDeleteErrors,
@@ -3014,7 +3023,7 @@ export class ProjectMemory extends HeyApiClient {
   }
 
   /**
-   * Request Project MEMORY.MD organization
+   * Extract settled session rollouts and organize Project MEMORY.MD
    */
   public organize<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -3025,6 +3034,104 @@ export class ProjectMemory extends HeyApiClient {
     const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
     return (options?.client ?? this.client).post<ExperimentalProjectMemoryOrganizeResponses, unknown, ThrowOnError>({
       url: "/experimental/project-memory/organize",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * List or search session rollout handoff summaries for the active Project
+   */
+  public rolloutList<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+      query?: string
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "query" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<ExperimentalProjectMemoryRolloutListResponses, unknown, ThrowOnError>({
+      url: "/experimental/project-memory/rollouts",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Delete a session rollout summary and schedule surgical forgetting
+   */
+  public rolloutDelete<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<
+      ExperimentalProjectMemoryRolloutDeleteResponses,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/experimental/project-memory/rollouts/{sessionID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Read full Markdown content of a session rollout summary
+   */
+  public rolloutGet<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      offset?: number
+      limit?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "query", key: "offset" },
+            { in: "query", key: "limit" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<
+      ExperimentalProjectMemoryRolloutGetResponses,
+      ExperimentalProjectMemoryRolloutGetErrors,
+      ThrowOnError
+    >({
+      url: "/experimental/project-memory/rollouts/{sessionID}",
       ...options,
       ...params,
     })
@@ -7849,6 +7956,71 @@ export class Skill extends HeyApiClient {
   }
 }
 
+export class UserMemory extends HeyApiClient {
+  /**
+   * Get Global USER_MEMORY.MD and explicit cross-project user preference notes
+   */
+  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<GlobalUserMemoryGetResponses, unknown, ThrowOnError>({
+      url: "/global/user-memory",
+      ...options,
+    })
+  }
+
+  /**
+   * Add an explicit cross-project user preference note to Global USER_MEMORY.MD
+   */
+  public addNote<ThrowOnError extends boolean = false>(
+    parameters: {
+      content: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "body", key: "content" }] }])
+    return (options?.client ?? this.client).post<
+      GlobalUserMemoryAddNoteResponses,
+      GlobalUserMemoryAddNoteErrors,
+      ThrowOnError
+    >({
+      url: "/global/user-memory/notes",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+
+  /**
+   * Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD
+   */
+  public deleteNote<ThrowOnError extends boolean = false>(
+    parameters: {
+      noteID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "noteID" }] }])
+    return (options?.client ?? this.client).delete<GlobalUserMemoryDeleteNoteResponses, unknown, ThrowOnError>({
+      url: "/global/user-memory/notes/{noteID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes
+   */
+  public organize<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).post<GlobalUserMemoryOrganizeResponses, unknown, ThrowOnError>({
+      url: "/global/user-memory/organize",
+      ...options,
+    })
+  }
+}
+
 export class Work2 extends HeyApiClient {
   /**
    * Create Work in a temporary project
@@ -8088,6 +8260,11 @@ export class Global extends HeyApiClient {
   private _skill?: Skill
   get skill(): Skill {
     return (this._skill ??= new Skill({ client: this.client }))
+  }
+
+  private _userMemory?: UserMemory
+  get userMemory(): UserMemory {
+    return (this._userMemory ??= new UserMemory({ client: this.client }))
   }
 
   private _work?: Work2

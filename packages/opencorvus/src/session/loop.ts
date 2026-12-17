@@ -45,6 +45,7 @@ import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
 import { MemoryInjection } from "@/memory/injection"
+import { SessionRolloutMemory } from "@/memory/rollout-summary"
 import { Database } from "@/storage/db"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
@@ -1572,6 +1573,26 @@ export namespace SessionLoop {
           SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
         }
       }
+      const observeRolloutCitations = (candidate: Message.WithParts, mode: "reply" | "summary") => {
+        if (mode !== "reply" || session.parentID || candidate.info.role !== "assistant") return
+        const text = candidate.parts
+          .filter(
+            (part): part is Message.TextPart =>
+              part.type === "text" && part.kind !== "context" && part.kind !== "control" && part.source !== "system",
+          )
+          .map((part) => part.text)
+          .join("\n")
+        if (!text.includes("rollout:")) return
+        try {
+          SessionRolloutMemory.recordPassiveCitations({
+            projectID: session.projectID,
+            consumerSessionID: sessionID,
+            text,
+          })
+        } catch {
+          // Read-only citation telemetry must never interrupt prompt settlement.
+        }
+      }
       if (summary) {
         updateContinuingBeforeSettlement(summary.message, "summary", summary.controlID)
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
@@ -1585,12 +1606,14 @@ export namespace SessionLoop {
           await assertTaskRootCompletedReplyIntegrity({ sessionID, replyToMessageID })
           throw new Error(`Session ${sessionID} completed without a durable reply to ${replyToMessageID}`)
         }
+        observeRolloutCitations(reply, "reply")
         updateContinuingBeforeSettlement(reply, "reply")
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
         return publishTerminalResult(reply, "reply")
       }
       const selected = await resolvePromptFinalMessage({ sessionID, abort, resultMode })
       if (selected) {
+        observeRolloutCitations(selected.message, selected.resultMode)
         updateContinuingBeforeSettlement(selected.message, selected.resultMode, input.summary_control_id)
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
         return publishTerminalResult(selected.message, selected.resultMode, input.summary_control_id)

@@ -11,7 +11,8 @@ import { Project } from "../../project/project"
 import { TaskPlan } from "../../memory/task-plan"
 import { SessionMemory } from "../../memory/session-memory"
 import { ProjectMemory } from "../../memory/project-memory"
-import { ProjectMemoryOrganizer } from "../../memory/project-memory-organizer"
+import { CrossSessionMemoryCoordinator } from "../../memory/cross-session-coordinator"
+import { SessionRolloutMemory } from "../../memory/rollout-summary"
 import { EventService } from "../../scheduler/event-service"
 import { Session } from "../../session"
 import { zodToJsonSchema } from "zod-to-json-schema"
@@ -455,6 +456,7 @@ export const ExperimentalRoutes = lazy(() =>
                     tokenCount: z.number().int().nonnegative(),
                     status: z.string(),
                     pendingCount: z.number().int().nonnegative(),
+                    rolloutCount: z.number().int().nonnegative(),
                     unresolvedCount: z.number().int().nonnegative().optional(),
                     unresolvedOffset: z.number().int().nonnegative().optional(),
                     unresolvedNextOffset: z.number().int().nonnegative().nullable().optional(),
@@ -487,20 +489,199 @@ export const ExperimentalRoutes = lazy(() =>
     .post(
       "/project-memory/organize",
       describeRoute({
-        summary: "Request Project MEMORY.MD organization",
+        summary: "Extract settled session rollouts and organize Project MEMORY.MD",
         operationId: "experimental.projectMemory.organize",
         responses: {
           200: {
             description: "Memory Organizer result",
             content: {
-              "application/json": { schema: resolver(z.object({ result: z.unknown(), document: z.unknown() })) },
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    result: z.unknown(),
+                    extraction: z.unknown().optional(),
+                    document: z.unknown(),
+                  }),
+                ),
+              },
             },
           },
         },
       }),
       async (c) => {
-        const result = await ProjectMemoryOrganizer.run({ projectID: Instance.project.id })
-        return c.json({ result, document: ProjectMemory.read(Instance.project.id) })
+        const sync = await CrossSessionMemoryCoordinator.syncProject({
+          projectID: Instance.project.id,
+          minIdleMs: 0,
+        })
+        return c.json({
+          result: sync.projectMemory,
+          extraction: sync.extraction,
+          document: ProjectMemory.read(Instance.project.id),
+        })
+      },
+    )
+    .get(
+      "/project-memory/rollouts",
+      describeRoute({
+        summary: "List or search session rollout handoff summaries for the active Project",
+        operationId: "experimental.projectMemory.rolloutList",
+        responses: {
+          200: {
+            description: "Project session rollout summaries",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    query: z.string(),
+                    items: z.array(
+                      z.object({
+                        sessionID: z.string(),
+                        projectID: z.string(),
+                        directory: z.string(),
+                        gitBranch: z.string().nullable(),
+                        slug: z.string(),
+                        title: z.string(),
+                        outcome: z.enum(["completed", "partial", "failed", "uncertain"]),
+                        handoffSummary: z.string(),
+                        keywords: z.array(z.string()),
+                        pointers: z.array(z.string()),
+                        tokenCount: z.number().int().nonnegative(),
+                        sourceUpdatedAt: z.number(),
+                        usageCount: z.number().int().nonnegative(),
+                        lastUsedAt: z.number().nullable(),
+                        timeCreated: z.number(),
+                        timeUpdated: z.number(),
+                        citation: z.string(),
+                        excerpt: z.string().optional(),
+                        score: z.number().optional(),
+                      }),
+                    ),
+                  }),
+                ),
+              },
+            },
+          },
+        },
+      }),
+      validator(
+        "query",
+        z.object({
+          query: z.string().optional(),
+          limit: z.coerce.number().int().min(1).max(200).optional(),
+        }),
+      ),
+      async (c) => {
+        const { query, limit } = c.req.valid("query")
+        const trimmed = query?.trim() ?? ""
+        if (trimmed) {
+          const searched = SessionRolloutMemory.search(Instance.project.id, { query: trimmed, limit })
+          return c.json({ query: searched.query, items: searched.results })
+        }
+        const items = SessionRolloutMemory.list(Instance.project.id, { limit })
+        return c.json({ query: "", items })
+      },
+    )
+    .get(
+      "/project-memory/rollouts/:sessionID",
+      describeRoute({
+        summary: "Read full Markdown content of a session rollout summary",
+        operationId: "experimental.projectMemory.rolloutGet",
+        responses: {
+          200: {
+            description: "Session rollout summary detail",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    sessionID: z.string(),
+                    projectID: z.string(),
+                    directory: z.string(),
+                    gitBranch: z.string().nullable(),
+                    slug: z.string(),
+                    title: z.string(),
+                    outcome: z.enum(["completed", "partial", "failed", "uncertain"]),
+                    handoffSummary: z.string(),
+                    keywords: z.array(z.string()),
+                    pointers: z.array(z.string()),
+                    tokenCount: z.number().int().nonnegative(),
+                    sourceUpdatedAt: z.number(),
+                    usageCount: z.number().int().nonnegative(),
+                    lastUsedAt: z.number().nullable(),
+                    timeCreated: z.number(),
+                    timeUpdated: z.number(),
+                    citation: z.string(),
+                    content: z.string(),
+                    offset: z.number().int().nonnegative(),
+                    totalChars: z.number().int().nonnegative(),
+                    nextOffset: z.number().int().nonnegative().nullable(),
+                    truncated: z.boolean(),
+                  }),
+                ),
+              },
+            },
+          },
+          ...errors(404),
+        },
+      }),
+      validator("param", z.object({ sessionID: z.string().min(1) })),
+      validator(
+        "query",
+        z.object({
+          offset: z.coerce.number().int().nonnegative().optional(),
+          limit: z.coerce.number().int().min(200).max(20000).optional(),
+        }),
+      ),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        const { offset, limit } = c.req.valid("query")
+        const detail = SessionRolloutMemory.read(Instance.project.id, {
+          sessionID,
+          offset,
+          limit,
+          recordUsage: false,
+        })
+        if (!detail) {
+          throw new NotFoundError({ message: `Session rollout summary ${sessionID} not found` })
+        }
+        return c.json(detail)
+      },
+    )
+    .delete(
+      "/project-memory/rollouts/:sessionID",
+      describeRoute({
+        summary: "Delete a session rollout summary and schedule surgical forgetting",
+        operationId: "experimental.projectMemory.rolloutDelete",
+        responses: {
+          200: {
+            description: "Rollout deletion receipt",
+            content: {
+              "application/json": {
+                schema: resolver(
+                  z.object({
+                    deleted: z.boolean(),
+                    sessionID: z.string(),
+                  }),
+                ),
+              },
+            },
+          },
+        },
+      }),
+      validator("param", z.object({ sessionID: z.string().min(1) })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        const removed = SessionRolloutMemory.remove(Instance.project.id, sessionID)
+        if (removed) {
+          try {
+            CrossSessionMemoryCoordinator.scheduleBackgroundSync({
+              projectID: Instance.project.id,
+              minIdleMs: 0,
+            })
+          } catch {
+            // Identity-only inspection requests without a booted project runtime reconcile on next project open/organize.
+          }
+        }
+        return c.json({ deleted: Boolean(removed), sessionID })
       },
     )
     .post(

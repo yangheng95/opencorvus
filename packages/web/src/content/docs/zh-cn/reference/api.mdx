@@ -70,6 +70,10 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | POST | `/global/tasks` | Create a task in an implicit project 请求体: `attachments`, `budget`, `channelBinding`, `checks`, `expectedPackageDigest`, `model`, `priority`, `productPillar`, `promptProfile`, `request`, `requestID`, `source`, `title`; 错误: `AttachmentMediaTypeConflictError`, `BadRequestError`, `ExternalChildTaskLineageError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `GlobalTaskRequestIdentityRequiredError`, `LogFileNotFoundError`, `NotFoundError`, `PromptProfileNotFoundError`, `ProviderModelNotFoundError`, `TaskChannelBindingGlobalCreationConflictError`, `TaskChannelBindingProjectConflictError`, `TaskCreationContractConflictError`, `TaskCreationIdentityConflictError`, `TaskCreatorAuthorityError`, `TaskCreatorSessionError`, `TaskExpectedPackageDigestConflictError`, `TaskPackageRevisionBindingError`. | `task.global.create` |
 | POST | `/global/transport/stream` | Prepare a UI event stream | `global.prepareStream` |
 | GET | `/global/usage` | Get natural-period Provider usage 错误: `BadRequestError`. | `global.usage` |
+| GET | `/global/user-memory` | Get Global USER_MEMORY.MD and explicit cross-project user preference notes | `global.userMemory.get` |
+| POST | `/global/user-memory/notes` | Add an explicit cross-project user preference note to Global USER_MEMORY.MD 请求体: `content`; 错误: `BadRequestError`. | `global.userMemory.addNote` |
+| DELETE | `/global/user-memory/notes/{noteID}` | Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD | `global.userMemory.deleteNote` |
+| POST | `/global/user-memory/organize` | Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes | `global.userMemory.organize` |
 | POST | `/global/work` | Create Work in a temporary project 请求体: `model`, `requestID`; 错误: `BadRequestError`, `GlobalCreationAcceptedTargetConflictError`, `GlobalCreationAcceptedTargetUnavailableError`, `GlobalCreationAllocatedProjectUnavailableError`, `GlobalCreationAllocationConflictError`, `ProviderModelNotFoundError`. | `global.work.create` |
 | POST | `/instance/dispose` | Dispose instance 错误: `OwnedPromptControllersError`. | `instance.dispose` |
 | GET | `/lifecycle/{occurrenceID}` | Get a server lifecycle occurrence | `server.lifecycle` |
@@ -520,7 +524,10 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/experimental/memory` | Get the Session MEMORY.MD document 错误: `LogFileNotFoundError`, `NotFoundError`. | `experimental.memory.get` |
 | GET | `/experimental/project-memory` | Get the organized Project MEMORY.MD context | `experimental.projectMemory.get` |
 | POST | `/experimental/project-memory/notice/acknowledge` | Acknowledge a Project MEMORY.MD notice 请求体: `generation`. | `experimental.projectMemory.acknowledgeNotice` |
-| POST | `/experimental/project-memory/organize` | Request Project MEMORY.MD organization | `experimental.projectMemory.organize` |
+| POST | `/experimental/project-memory/organize` | Extract settled session rollouts and organize Project MEMORY.MD | `experimental.projectMemory.organize` |
+| GET | `/experimental/project-memory/rollouts` | List or search session rollout handoff summaries for the active Project | `experimental.projectMemory.rolloutList` |
+| DELETE | `/experimental/project-memory/rollouts/{sessionID}` | Delete a session rollout summary and schedule surgical forgetting | `experimental.projectMemory.rolloutDelete` |
+| GET | `/experimental/project-memory/rollouts/{sessionID}` | Read full Markdown content of a session rollout summary 错误: `LogFileNotFoundError`, `NotFoundError`. | `experimental.projectMemory.rolloutGet` |
 | GET | `/experimental/resource` | Get MCP resources 错误: `UnknownError`. | `experimental.resource.list` |
 | GET | `/experimental/task-plan` | List tasks for a session 错误: `LogFileNotFoundError`, `NotFoundError`. | `experimental.taskplan.list` |
 | GET | `/experimental/tool` | List tools 错误: `BadRequestError`. | `tool.list` |

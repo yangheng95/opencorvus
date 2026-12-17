@@ -4,7 +4,10 @@ import { splitsSurrogatePair } from "@/util/utf8"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, and, asc, desc, eq, gt, inArray, lt, lte, notInArray, or, sql } from "@/storage/db"
-import { MemoryChunkTable, MemoryFileTable } from "./memory.sql"
+import { MemoryChunkTable, MemoryFileTable, MemoryRolloutSummaryTable } from "./memory.sql"
+import { SessionRolloutMemory } from "./rollout-summary"
+import { GlobalUserMemory } from "./global-user-memory"
+import { sessionNotDeletedSql } from "@/session/retention-read"
 import { projectDocumentExcerpt } from "./search-text"
 import { UserInputProvenance } from "./user-input-provenance"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
@@ -77,6 +80,15 @@ const OrganizerStatus = z.enum([
 ])
 export type OrganizerStatus = z.infer<typeof OrganizerStatus>
 
+const ConsolidatedRolloutRef = z.object({
+  sessionID: z.string().min(1),
+  slug: z.string(),
+  title: z.string(),
+  sourceUpdatedAt: z.number().int().nonnegative(),
+  digest: z.string().min(1),
+})
+export type ConsolidatedRolloutRef = z.infer<typeof ConsolidatedRolloutRef>
+
 const DocumentEnvelope = z.object({
   version: z.literal(DOCUMENT_VERSION),
   revision: z.number().int().nonnegative(),
@@ -84,6 +96,7 @@ const DocumentEnvelope = z.object({
   tokenCount: z.number().int().nonnegative(),
   status: OrganizerStatus,
   recentCoveredOccurrenceIDs: z.array(z.string()).max(RECENT_COVERAGE_LIMIT),
+  consolidatedRollouts: z.array(ConsolidatedRolloutRef).default([]),
   droppedPendingCount: z.number().int().nonnegative(),
   availabilityGeneration: z.number().int().nonnegative(),
   organizerLease: z
@@ -150,11 +163,46 @@ function initialEnvelope(now = Date.now()): DocumentEnvelope {
     tokenCount: 0,
     status: "idle",
     recentCoveredOccurrenceIDs: [],
+    consolidatedRollouts: [],
     droppedPendingCount: 0,
     availabilityGeneration: 0,
     timeCreated: now,
     timeUpdated: now,
   })
+}
+
+export interface RolloutConsolidationDiff {
+  added: SessionRolloutMemory.ConsolidationSnapshotItem[]
+  updated: SessionRolloutMemory.ConsolidationSnapshotItem[]
+  removed: ConsolidatedRolloutRef[]
+  hasChanges: boolean
+}
+
+export function computeRolloutDiff(
+  previous: readonly ConsolidatedRolloutRef[],
+  current: readonly SessionRolloutMemory.ConsolidationSnapshotItem[],
+): RolloutConsolidationDiff {
+  const prevMap = new Map(previous.map((item) => [item.sessionID, item]))
+  const currMap = new Map(current.map((item) => [item.sessionID, item]))
+  const added: SessionRolloutMemory.ConsolidationSnapshotItem[] = []
+  const updated: SessionRolloutMemory.ConsolidationSnapshotItem[] = []
+  const removed: ConsolidatedRolloutRef[] = []
+
+  for (const item of current) {
+    const old = prevMap.get(item.sessionID)
+    if (!old) added.push(item)
+    else if (old.digest !== item.digest) updated.push(item)
+  }
+  for (const old of previous) {
+    if (!currMap.has(old.sessionID)) removed.push(old)
+  }
+
+  return {
+    added,
+    updated,
+    removed,
+    hasChanges: added.length > 0 || updated.length > 0 || removed.length > 0,
+  }
 }
 
 function storedEnvelope(db: Database.TxOrDb, projectID: string): DocumentEnvelope | undefined {
@@ -651,10 +699,30 @@ export namespace ProjectMemory {
         .groupBy(MemoryFileTable.id)
         .orderBy(asc(MemoryFileTable.id))
         .all()
+      const rollouts = db
+        .select({
+          sessionID: MemoryRolloutSummaryTable.session_id,
+          updated: MemoryRolloutSummaryTable.time_updated,
+          sourceUpdated: MemoryRolloutSummaryTable.source_updated_at,
+        })
+        .from(MemoryRolloutSummaryTable)
+        .where(
+          and(
+            eq(MemoryRolloutSummaryTable.project_id, projectID),
+            eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
+            sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
+          ),
+        )
+        .orderBy(asc(MemoryRolloutSummaryTable.session_id))
+        .all()
+      const globalDoc = GlobalUserMemory.readForPrompt()
+      const globalMarkdown = globalDoc.content.trim()
       return canonicalDigestSource("project-memory-change", {
         projectID,
         markdown: envelope.markdown.trim(),
         notes,
+        ...(rollouts.length > 0 ? { rollouts } : {}),
+        ...(globalMarkdown ? { globalMarkdown } : {}),
       }).sha256
     })
   }
@@ -688,12 +756,24 @@ export namespace ProjectMemory {
     const inbox = inboxRows(db, projectID)
     const unresolved = inbox.filter((row) => row.unresolved)
     const pendingCount = inbox.length - unresolved.length
+    const rolloutCount = db
+      .select({ count: sql<number>`count(*)` })
+      .from(MemoryRolloutSummaryTable)
+      .where(
+        and(
+          eq(MemoryRolloutSummaryTable.project_id, projectID),
+          eq(MemoryRolloutSummaryTable.extraction_status, "ready"),
+          sessionNotDeletedSql(MemoryRolloutSummaryTable.session_id),
+        ),
+      )
+      .get()?.count ?? 0
     return {
       filename,
       scope,
       ...promptDocument(envelope),
       status: envelope.status,
       pendingCount,
+      rolloutCount,
       ...(unresolved.length
         ? {
             unresolvedCount: unresolved.length,
@@ -718,11 +798,25 @@ export namespace ProjectMemory {
     return Database.transaction((db) => pendingEntries(db, projectID))
   }
 
-  export function readForOrganization(projectID: string) {
-    return withDocument(projectID, (db, snapshot) => ({
-      snapshot,
-      pending: pendingEntries(db, projectID),
-    }))
+  export function readForOrganization(
+    projectID: string,
+    options?: { maxRollouts?: number; maxUnusedDays?: number },
+  ) {
+    return withDocument(projectID, (db, snapshot) => {
+      const pending = pendingEntries(db, projectID)
+      const activeRollouts = SessionRolloutMemory.selectForConsolidationInTransaction(db, {
+        projectID,
+        maxRollouts: options?.maxRollouts,
+        maxUnusedDays: options?.maxUnusedDays,
+      })
+      const rolloutDiff = computeRolloutDiff(snapshot.consolidatedRollouts, activeRollouts)
+      return {
+        snapshot,
+        pending,
+        activeRollouts,
+        rolloutDiff,
+      }
+    })
   }
 
   /** Read the same protected inbox evidence without assigning an unknown old
@@ -760,7 +854,14 @@ export namespace ProjectMemory {
   }
 
   export function requestOrganizationInTransaction(db: Database.TxOrDb, input: { projectID: string }) {
-    if (pendingRows(db, input.projectID).length === 0) return false
+    if (pendingRows(db, input.projectID).length === 0) {
+      const stored = storedEnvelope(db, input.projectID)
+      const activeRollouts = SessionRolloutMemory.selectForConsolidationInTransaction(db, {
+        projectID: input.projectID,
+      })
+      const diff = computeRolloutDiff(stored?.consolidatedRollouts ?? [], activeRollouts)
+      if (!diff.hasChanges) return false
+    }
     Bus.publishOwnedInTransaction(OrganizationRequested, input)
     return true
   }
@@ -1009,18 +1110,24 @@ export namespace ProjectMemory {
       coveredOccurrenceIDs: string[]
       /** A null decision retains the committed document, including its initial empty state. */
       markdown: string | null
+      consolidatedRollouts?: ConsolidatedRolloutRef[]
+      allowEmptyMarkdown?: boolean
       documentTokenLimit?: number
       timeUpdated?: number
     },
   ) {
     const envelope = envelopeInTransaction(db, input.projectID)
-    const normalizedMarkdown = input.markdown === null ? envelope.markdown : input.markdown.trim() + "\n"
-    const replayedCoverage = input.coveredOccurrenceIDs.every(
-      (id, index) =>
-        envelope.recentCoveredOccurrenceIDs[
-          envelope.recentCoveredOccurrenceIDs.length - input.coveredOccurrenceIDs.length + index
-        ] === id,
-    )
+    const trimmedInput = input.markdown === null ? null : input.markdown.trim()
+    const normalizedMarkdown =
+      trimmedInput === null ? envelope.markdown : trimmedInput.length > 0 ? `${trimmedInput}\n` : ""
+    const replayedCoverage =
+      input.coveredOccurrenceIDs.length > 0 &&
+      input.coveredOccurrenceIDs.every(
+        (id, index) =>
+          envelope.recentCoveredOccurrenceIDs[
+            envelope.recentCoveredOccurrenceIDs.length - input.coveredOccurrenceIDs.length + index
+          ] === id,
+      )
     if (envelope.revision === input.baseRevision + 1 && replayedCoverage && envelope.markdown === normalizedMarkdown) {
       return {
         revision: envelope.revision,
@@ -1051,7 +1158,7 @@ export namespace ProjectMemory {
         fileID: documentFileID(input.projectID),
       })
     }
-    if (expected.length === 0) {
+    if (expected.length === 0 && input.consolidatedRollouts === undefined) {
       throw new ProjectMemoryInvariantError({
         message: "Project MEMORY.MD organization must cover a nonempty pending prefix",
         occurrenceID: "<empty-prefix>",
@@ -1059,12 +1166,13 @@ export namespace ProjectMemory {
       })
     }
     const markdown = normalizedMarkdown
-    const tokenCount = Token.estimate(markdown)
+    const tokenCount = markdown ? Token.estimate(markdown) : 0
     const limit = input.documentTokenLimit ?? DEFAULT_DOCUMENT_TOKEN_LIMIT
-    if ((input.markdown !== null && !markdown.trim()) || tokenCount > limit || sanitizeText(markdown) !== markdown) {
+    const emptyForbidden = input.markdown !== null && !markdown.trim() && !input.allowEmptyMarkdown
+    if (emptyForbidden || tokenCount > limit || sanitizeText(markdown) !== markdown) {
       throw new ProjectMemoryInvariantError({
         message: `Project MEMORY.MD candidate failed structural or safety validation`,
-        occurrenceID: input.coveredOccurrenceIDs[0]!,
+        occurrenceID: input.coveredOccurrenceIDs[0] ?? "<rollout-consolidation>",
         fileID: documentFileID(input.projectID),
       })
     }
@@ -1079,6 +1187,7 @@ export namespace ProjectMemory {
       recentCoveredOccurrenceIDs: [...envelope.recentCoveredOccurrenceIDs, ...input.coveredOccurrenceIDs].slice(
         -RECENT_COVERAGE_LIMIT,
       ),
+      consolidatedRollouts: input.consolidatedRollouts ?? envelope.consolidatedRollouts,
       notice: undefined,
       timeUpdated,
     })
@@ -1091,16 +1200,21 @@ export namespace ProjectMemory {
       })
     }
     const coveredFileIDs = expected.map((item) => item.fileID)
-    db.delete(MemoryChunkTable)
-      .where(and(eq(MemoryChunkTable.project_id, input.projectID), inArray(MemoryChunkTable.file_id, coveredFileIDs)))
-      .run()
-    db.delete(MemoryFileTable)
-      .where(and(eq(MemoryFileTable.project_id, input.projectID), inArray(MemoryFileTable.id, coveredFileIDs)))
-      .run()
+    if (coveredFileIDs.length > 0) {
+      db.delete(MemoryChunkTable)
+        .where(and(eq(MemoryChunkTable.project_id, input.projectID), inArray(MemoryChunkTable.file_id, coveredFileIDs)))
+        .run()
+      db.delete(MemoryFileTable)
+        .where(and(eq(MemoryFileTable.project_id, input.projectID), inArray(MemoryFileTable.id, coveredFileIDs)))
+        .run()
+    }
     // Startup and coalesced requests can represent more than one model window.
-    // Commit the next wake with the consumed prefix, including for unchanged documents.
+    // Commit the next wake with the consumed prefix, including for unchanged documents
+    // or when rollout diff consolidation was deferred behind a full user-input window.
     if (expected.length < pending.length) {
       Bus.publishOwnedInTransaction(OrganizationRequested, { projectID: input.projectID })
+    } else if (input.consolidatedRollouts === undefined) {
+      requestOrganizationInTransaction(db, { projectID: input.projectID })
     }
     return { revision: next.revision, tokenCount, coveredOccurrenceIDs: input.coveredOccurrenceIDs }
   }

@@ -11,9 +11,21 @@ import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/pr
 import { Provider } from "@/provider/provider"
 import { LLM } from "@/session/llm"
 import { Session } from "@/session"
-import { Database } from "@/storage/db"
+import { sessionNotDeletedSql } from "@/session/retention-read"
+import { SessionTable } from "@/session/session.sql"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { Database, and, desc, eq, isNull } from "@/storage/db"
 import { Log } from "@/util/log"
-import { ProjectMemory, type Entry } from "./project-memory"
+import {
+  ProjectMemory,
+  computeRolloutDiff,
+  type ConsolidatedRolloutRef,
+  type Entry,
+  type RolloutConsolidationDiff,
+} from "./project-memory"
+import { SessionRolloutMemory } from "./rollout-summary"
+import { sanitizeMemoryText } from "./sanitize-text"
+import { decodeUtf8Prefix } from "@/util/utf8"
 import { Bus } from "@/bus"
 import { withKeyedLock } from "@/util/lock"
 import { createInstanceState } from "@/project/instance-state"
@@ -44,10 +56,10 @@ const lifecycle = createInstanceState(
 
 const Coverage = z.strictObject({
   baseRevision: z.number().int().nonnegative(),
-  coveredOccurrenceIDs: z.array(z.string().min(1)).min(1),
+  coveredOccurrenceIDs: z.array(z.string().min(1)),
 })
 const Candidate = z.discriminatedUnion("disposition", [
-  Coverage.extend({ disposition: z.literal("organized"), markdown: z.string().trim().min(1) }),
+  Coverage.extend({ disposition: z.literal("organized"), markdown: z.string() }),
   Coverage.extend({
     disposition: z.literal("edited"),
     edits: z.array(z.strictObject({ oldString: z.string().regex(/\S/), newString: z.string() })).min(1),
@@ -55,13 +67,27 @@ const Candidate = z.discriminatedUnion("disposition", [
   Coverage.extend({ disposition: z.literal("unchanged") }),
 ])
 
-function candidateMarkdown(candidate: z.infer<typeof Candidate>, current: string): string | null {
-  if (candidate.disposition === "organized") return candidate.markdown
+function candidateMarkdown(
+  candidate: z.infer<typeof Candidate>,
+  current: string,
+  allowEmptyMarkdown: boolean,
+): string | null {
+  if (candidate.disposition === "organized") {
+    const cleaned = sanitizeMemoryText(candidate.markdown).trim()
+    if (!cleaned && !allowEmptyMarkdown) {
+      throw new Error("Project MEMORY.MD organized markdown must not be blank")
+    }
+    return cleaned
+  }
   if (candidate.disposition === "unchanged") return null
   if (!current.trim()) throw new Error("Project MEMORY.MD requires an initial document")
   let draft = current
   for (const edit of candidate.edits) draft = replaceExact(draft, edit.oldString, edit.newString)
-  return draft.trim()
+  const cleaned = sanitizeMemoryText(draft).trim()
+  if (!cleaned && !allowEmptyMarkdown) {
+    throw new Error("Project MEMORY.MD edited markdown must not be blank")
+  }
+  return cleaned
 }
 
 function usableInputTokens(model: Provider.Model) {
@@ -71,6 +97,101 @@ function usableInputTokens(model: Provider.Model) {
 
 function evidenceWeight(value: string) {
   return Token.weightCounts(Token.countScripts(value))
+}
+
+function formatUtcDate(timestampMs: number): string {
+  return new Date(timestampMs).toISOString().slice(0, 10)
+}
+
+function toConsolidatedRolloutRefs(
+  items: readonly SessionRolloutMemory.ConsolidationSnapshotItem[],
+): ConsolidatedRolloutRef[] {
+  return items.map((item) => ({
+    sessionID: item.sessionID,
+    slug: item.slug,
+    title: item.title,
+    sourceUpdatedAt: item.sourceUpdatedAt,
+    digest: item.digest,
+  }))
+}
+
+function formatDetailedRolloutBlock(
+  item: SessionRolloutMemory.ConsolidationSnapshotItem,
+  maxSummaryBytes: number,
+): string {
+  const truncatedSummary =
+    Buffer.byteLength(item.rolloutSummary, "utf8") <= maxSummaryBytes
+      ? item.rolloutSummary
+      : `${decodeUtf8Prefix(Buffer.from(item.rolloutSummary, "utf8"), maxSummaryBytes).trimEnd()}\n[... summary truncated ...]`
+  const lines = [
+    `### rollout:${item.sessionID} (${item.slug})`,
+    `- Date: ${formatUtcDate(item.sourceUpdatedAt)} | Outcome: ${item.outcome} | Usage count: ${item.usageCount}`,
+    `- Title: ${item.title}`,
+    `- Handoff trigger: ${item.handoffSummary}`,
+    ...(item.pointers.length > 0 ? [`- Pointers: ${item.pointers.join(", ")}`] : []),
+    ...(item.keywords.length > 0 ? [`- Keywords: ${item.keywords.join(", ")}`] : []),
+    `- Summary:\n${truncatedSummary}`,
+  ]
+  return lines.join("\n")
+}
+
+function formatRolloutConsolidationSection(input: {
+  activeRollouts: readonly SessionRolloutMemory.ConsolidationSnapshotItem[]
+  rolloutDiff: RolloutConsolidationDiff
+  tokenBudget: number
+}): string {
+  const parts: string[] = [
+    "SESSION ROLLOUT DIFF & ACTIVE INDEX",
+    "Use these verified post-turn session rollout summaries to keep MEMORY.MD accurate as a progressive-disclosure router.",
+    "Include `rollout:<sessionID>` pointers in `## What's in Memory` (grouped by `### YYYY-MM-DD`) and in active handoff notes so future sessions can inspect full details via `memory(action=\"rollout_read\", sessionId=\"<sessionID>\")`.",
+  ]
+
+  if (input.rolloutDiff.removed.length > 0) {
+    parts.push("\nREMOVED SESSION ROLLOUTS (SURGICAL FORGETTING):")
+    parts.push(
+      "Delete `rollout:<sessionID>` index entries and claims supported ONLY by these removed rollouts while preserving facts backed by remaining active rollouts or user commitments:",
+    )
+    for (const removed of input.rolloutDiff.removed) {
+      parts.push(`- rollout:${removed.sessionID} (${removed.slug}) — "${removed.title}"`)
+    }
+  }
+
+  parts.push(`\nACTIVE SESSION ROLLOUT RANKING (${input.activeRollouts.length} active, ranked by usage_count & recency):`)
+  if (input.activeRollouts.length === 0) {
+    parts.push("(none)")
+  } else {
+    for (const item of input.activeRollouts) {
+      const refs = item.pointers.length > 0 ? ` | refs: ${item.pointers.slice(0, 6).join(", ")}` : ""
+      parts.push(
+        `- [${formatUtcDate(item.sourceUpdatedAt)}] rollout:${item.sessionID} (${item.slug}) | outcome=${item.outcome} | uses=${item.usageCount} | ${item.title} — ${item.handoffSummary}${refs}`,
+      )
+    }
+  }
+
+  let currentText = parts.join("\n")
+  let remainingBudget = Math.max(0, input.tokenBudget - evidenceWeight(currentText))
+
+  const changedItems: Array<{ kind: "ADDED" | "UPDATED"; item: SessionRolloutMemory.ConsolidationSnapshotItem }> = [
+    ...input.rolloutDiff.added.map((item) => ({ kind: "ADDED" as const, item })),
+    ...input.rolloutDiff.updated.map((item) => ({ kind: "UPDATED" as const, item })),
+  ]
+
+  if (changedItems.length > 0 && remainingBudget > 250) {
+    const detailBlocks: string[] = ["\nCHANGED SESSION ROLLOUT DETAILS:"]
+    const perItemBytes = Math.max(800, Math.min(6_000, Math.floor((remainingBudget * 3) / changedItems.length)))
+    for (const entry of changedItems) {
+      const block = `[${entry.kind}]\n${formatDetailedRolloutBlock(entry.item, perItemBytes)}`
+      const weight = evidenceWeight(block) + 4
+      if (weight > remainingBudget && detailBlocks.length > 1) break
+      detailBlocks.push(block)
+      remainingBudget = Math.max(0, remainingBudget - weight)
+    }
+    if (detailBlocks.length > 1) {
+      currentText = `${currentText}\n${detailBlocks.join("\n\n")}`
+    }
+  }
+
+  return currentText
 }
 
 /** Only refer to literal text already present in this exact ordered request.
@@ -84,7 +205,8 @@ function serializeEvidence(entry: Entry, earlier: ReadonlyMap<string, Entry>) {
       source.projectID !== entry.projectID ||
       source.sessionID !== entry.sessionID ||
       source.text !== snapshot.text
-    ) return snapshot
+    )
+      return snapshot
     const { text, ...metadata } = snapshot
     const reference = { textFromOccurrenceID: source.occurrenceID }
     if (evidenceWeight(JSON.stringify(reference)) >= evidenceWeight(JSON.stringify({ text }))) return snapshot
@@ -95,6 +217,8 @@ function serializeEvidence(entry: Entry, earlier: ReadonlyMap<string, Entry>) {
 
 function selectPrefix(input: {
   pending: Entry[]
+  activeRollouts: readonly SessionRolloutMemory.ConsolidationSnapshotItem[]
+  rolloutDiff: RolloutConsolidationDiff
   documentTokens: number
   documentTokenLimit: number
   configuredInputBudget: number
@@ -104,25 +228,71 @@ function selectPrefix(input: {
   if (budget <= input.documentTokenLimit + PROTOCOL_RESERVE_TOKENS) {
     return { kind: "model_context_incompatible" as const, budget }
   }
-  const available = budget - input.documentTokens - PROTOCOL_RESERVE_TOKENS
-  if (available <= 0) return { kind: "model_context_incompatible" as const, budget }
-  const earlier = new Map<string, Entry>()
-  const occurrenceIDs: string[] = []
-  const evidence: string[] = []
-  // Account for both JSON arrays, including separators, without rounding each entry.
-  let used = evidenceWeight("[][]")
-  for (const entry of input.pending.slice(0, 500)) {
-    const row = serializeEvidence(entry, earlier)
-    const weight = evidenceWeight(row) + evidenceWeight(JSON.stringify(entry.occurrenceID)) +
-      (evidence.length ? evidenceWeight(",,") : 0)
-    if (used + weight > available) break
-    evidence.push(row)
-    occurrenceIDs.push(entry.occurrenceID)
-    if (entry.occurrenceKind === "message") earlier.set(entry.occurrenceID, entry)
-    used += weight
+  const totalAvailable = budget - input.documentTokens - PROTOCOL_RESERVE_TOKENS
+  if (totalAvailable <= 0) return { kind: "model_context_incompatible" as const, budget }
+
+  const wantsRolloutSection = input.activeRollouts.length > 0 || input.rolloutDiff.hasChanges
+  let rolloutSection: string | undefined
+  let availableForPending = totalAvailable
+
+  if (wantsRolloutSection) {
+    const rolloutBudget =
+      input.pending.length > 0
+        ? Math.max(600, Math.floor(totalAvailable * 0.45))
+        : Math.max(600, totalAvailable - 64)
+    const formatted = formatRolloutConsolidationSection({
+      activeRollouts: input.activeRollouts,
+      rolloutDiff: input.rolloutDiff,
+      tokenBudget: rolloutBudget,
+    })
+    const rolloutWeight = evidenceWeight(formatted)
+    if (rolloutWeight <= totalAvailable) {
+      rolloutSection = formatted
+      availableForPending = totalAvailable - rolloutWeight
+    }
   }
-  if (evidence.length === 0 && input.pending.length > 0) return { kind: "evidence_too_large" as const, budget }
-  return { kind: "selected" as const, budget, occurrenceIDs, evidence: `[${evidence.join(",")}]` }
+
+  const pickPending = (available: number) => {
+    const earlier = new Map<string, Entry>()
+    const occurrenceIDs: string[] = []
+    const evidence: string[] = []
+    // Account for both JSON arrays, including separators, without rounding each entry.
+    let used = evidenceWeight("[][]")
+    for (const entry of input.pending.slice(0, 500)) {
+      const row = serializeEvidence(entry, earlier)
+      const weight =
+        evidenceWeight(row) +
+        evidenceWeight(JSON.stringify(entry.occurrenceID)) +
+        (evidence.length ? evidenceWeight(",,") : 0)
+      if (used + weight > available) break
+      evidence.push(row)
+      occurrenceIDs.push(entry.occurrenceID)
+      if (entry.occurrenceKind === "message") earlier.set(entry.occurrenceID, entry)
+      used += weight
+    }
+    return { occurrenceIDs, evidence: `[${evidence.join(",")}]` }
+  }
+
+  let picked = pickPending(availableForPending)
+  if (picked.occurrenceIDs.length === 0 && input.pending.length > 0 && rolloutSection !== undefined) {
+    // Defer rollout consolidation behind an oversized pending user input so the FIFO never stalls.
+    rolloutSection = undefined
+    picked = pickPending(totalAvailable)
+  }
+
+  if (picked.occurrenceIDs.length === 0 && input.pending.length > 0) {
+    return { kind: "evidence_too_large" as const, budget }
+  }
+  if (picked.occurrenceIDs.length === 0 && rolloutSection === undefined && wantsRolloutSection) {
+    return { kind: "evidence_too_large" as const, budget }
+  }
+  return {
+    kind: "selected" as const,
+    budget,
+    occurrenceIDs: picked.occurrenceIDs,
+    evidence: picked.evidence,
+    rolloutSection,
+  }
 }
 
 function organizerMessages(input: {
@@ -133,6 +303,7 @@ function organizerMessages(input: {
   capacityExceeded: boolean
   occurrenceIDs: string[]
   evidence: string
+  rolloutSection?: string
 }): ModelMessage[] {
   const document = [
     "Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition.",
@@ -145,18 +316,24 @@ function organizerMessages(input: {
   ].join("\n")
   const batch = [
     "INPUT COVERAGE\n",
-    ...(input.capacityExceeded ? [
-      "A previous candidate for this revision exceeded the document limit. The current document and pending inputs were preserved. Consolidate the whole document to make room for future updates.",
-    ] : []),
+    ...(input.capacityExceeded
+      ? [
+          "A previous candidate for this revision exceeded the document limit. The current document and pending inputs were preserved. Consolidate the whole document to make room for future updates.",
+        ]
+      : []),
     `baseRevision must be ${input.baseRevision}.`,
     `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.occurrenceIDs)}.`,
     "\nORDERED USER INPUTS AT CAPTURE\n",
     input.evidence,
   ].join("\n")
-  return [
+  const messages: ModelMessage[] = [
     { role: "user", content: document },
     { role: "user", content: batch },
   ]
+  if (input.rolloutSection) {
+    messages.push({ role: "user", content: input.rolloutSection })
+  }
+  return messages
 }
 
 function parseCandidate(text: string) {
@@ -165,11 +342,18 @@ function parseCandidate(text: string) {
   return Candidate.parse(JSON.parse(raw))
 }
 
-function generation(input: { projectID: string; revision: number; pending: Entry[]; model?: Provider.Model }) {
+function generation(input: {
+  projectID: string
+  revision: number
+  pending: Entry[]
+  rolloutDigests?: string[]
+  model?: Provider.Model
+}) {
   return JSON.stringify({
     projectID: input.projectID,
     revision: input.revision,
     pending: input.pending.map((entry) => entry.occurrenceID),
+    ...(input.rolloutDigests && input.rolloutDigests.length > 0 ? { rollouts: input.rolloutDigests } : {}),
     model: input.model ? `${input.model.providerID}/${input.model.id}` : "unconfigured",
   })
 }
@@ -193,12 +377,33 @@ function unavailableGeneration(input: {
   })
 }
 
+function rolloutUnavailableGeneration(input: {
+  projectID: string
+  availabilityGeneration: number
+  rolloutDigests: string[]
+  reason: string
+  model?: string
+}) {
+  return JSON.stringify({
+    projectID: input.projectID,
+    availabilityGeneration: input.availabilityGeneration,
+    rollouts: input.rolloutDigests,
+    reason: input.reason,
+    model: input.model ?? null,
+  })
+}
+
 function unavailableMessage(error: unknown) {
   if (error instanceof MissingModelConfigError) return error.data.message
   return error instanceof Error ? error.message : String(error)
 }
 
-function organizerOwner(entry: Entry) {
+type OrganizerOwnerResolution = {
+  scope: { taskID?: string; sessionID?: string } | undefined
+  sessionID: string
+}
+
+function organizerOwner(entry: Entry): OrganizerOwnerResolution {
   if (entry.taskID) {
     const task = findTask(entry.taskID)
     if (!task) {
@@ -220,6 +425,66 @@ function organizerOwner(entry: Entry) {
   })
 }
 
+function rolloutOrganizerOwner(
+  projectID: string,
+  activeRollouts: readonly SessionRolloutMemory.ConsolidationSnapshotItem[],
+  rolloutDiff: RolloutConsolidationDiff,
+): OrganizerOwnerResolution {
+  const candidateSessionIDs = [
+    ...rolloutDiff.added.map((r) => r.sessionID),
+    ...rolloutDiff.updated.map((r) => r.sessionID),
+    ...activeRollouts.map((r) => r.sessionID),
+  ]
+  return Database.use((db) => {
+    for (const sessionID of candidateSessionIDs) {
+      const task = db
+        .select({ id: EngineTaskTable.id, sessionID: EngineTaskTable.session_id })
+        .from(EngineTaskTable)
+        .where(eq(EngineTaskTable.session_id, sessionID))
+        .get()
+      if (task?.sessionID) return { scope: { taskID: task.id }, sessionID: task.sessionID }
+      const session = db
+        .select({ id: SessionTable.id })
+        .from(SessionTable)
+        .where(
+          and(
+            eq(SessionTable.id, sessionID),
+            eq(SessionTable.project_id, projectID),
+            sessionNotDeletedSql(SessionTable.id),
+          ),
+        )
+        .get()
+      if (session) return { scope: { sessionID: session.id }, sessionID: session.id }
+    }
+
+    const latestRoot = db
+      .select({ id: SessionTable.id })
+      .from(SessionTable)
+      .where(
+        and(
+          eq(SessionTable.project_id, projectID),
+          isNull(SessionTable.parent_id),
+          sessionNotDeletedSql(SessionTable.id),
+        ),
+      )
+      .orderBy(desc(SessionTable.time_updated))
+      .limit(1)
+      .get()
+    if (latestRoot) {
+      const task = db
+        .select({ id: EngineTaskTable.id, sessionID: EngineTaskTable.session_id })
+        .from(EngineTaskTable)
+        .where(eq(EngineTaskTable.session_id, latestRoot.id))
+        .get()
+      if (task?.sessionID) return { scope: { taskID: task.id }, sessionID: task.sessionID }
+      return { scope: { sessionID: latestRoot.id }, sessionID: latestRoot.id }
+    }
+
+    // All sessions may have been deleted while surgical forgetting cleans MEMORY.MD; fall back to project base config.
+    return { scope: undefined, sessionID: `project-memory:${projectID}` }
+  })
+}
+
 export namespace ProjectMemoryOrganizer {
   export const protocolReserveTokens = PROTOCOL_RESERVE_TOKENS
 
@@ -238,8 +503,13 @@ export namespace ProjectMemoryOrganizer {
     const checkpoint = () => input.abort?.throwIfAborted()
     checkpoint()
     const projectID = input.projectID
-    const { snapshot, pending } = ProjectMemory.readForOrganization(projectID)
-    if (pending.length === 0) return { status: "idle" as const, revision: snapshot.revision }
+    const initial = ProjectMemory.readForOrganization(projectID)
+    const { snapshot, pending } = initial
+    let activeRollouts = initial.activeRollouts
+    let rolloutDiff = initial.rolloutDiff
+    if (pending.length === 0 && !rolloutDiff.hasChanges) {
+      return { status: "idle" as const, revision: snapshot.revision }
+    }
 
     const leaseID = randomUUID()
     checkpoint()
@@ -261,12 +531,15 @@ export namespace ProjectMemoryOrganizer {
     const releaseLease = () =>
       Database.immediateTransaction((db) => ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID }))
     try {
-      let owner!: ReturnType<typeof organizerOwner>
+      let owner!: OrganizerOwnerResolution
       let config: Awaited<ReturnType<typeof EffectiveConfig.effective>> | undefined
       let helper!: Awaited<ReturnType<typeof HelperAgentRegistry.get>>
       let model!: Provider.Model
       try {
-        owner = organizerOwner(pending[0]!)
+        owner =
+          pending.length > 0
+            ? organizerOwner(pending[0]!)
+            : rolloutOrganizerOwner(projectID, activeRollouts, rolloutDiff)
         config = await EffectiveConfig.effective(owner.scope)
         checkpoint()
         helper = await HelperAgentRegistry.get("memory", { config })
@@ -275,45 +548,132 @@ export namespace ProjectMemoryOrganizer {
       } catch (error) {
         if (!(error instanceof MissingModelConfigError)) throw error
         const message = unavailableMessage(error)
-        const unavailableKey = unavailableGeneration({
+        if (pending.length > 0) {
+          const unavailableKey = unavailableGeneration({
+            projectID,
+            availabilityGeneration: lease.availabilityGeneration,
+            head: pending[0]!,
+            reason: message,
+            model: config?.model,
+          })
+          const expectedOccurrenceIDs = pending.map((entry) => entry.occurrenceID)
+          const pendingAvailabilityLimit = config?.experimental?.memory?.pending_availability_limit ?? 500
+          checkpoint()
+          const unavailable = Database.immediateTransaction((db) =>
+            ProjectMemory.markUnavailableAndTrimInTransaction(db, {
+              projectID,
+              leaseID,
+              generation: unavailableKey,
+              expectedRevision: snapshot.revision,
+              expectedOccurrenceIDs,
+              pendingAvailabilityLimit,
+              allowTrim: snapshot.status === "unavailable" && snapshot.notice?.generation === unavailableKey,
+              message,
+            }),
+          )
+          if (!unavailable.applied) {
+            throw new Error("Project MEMORY.MD Organizer lost its lease before unavailable settlement")
+          }
+          return { status: "unavailable" as const, revision: snapshot.revision, ...unavailable }
+        }
+        const rolloutDigests = activeRollouts.map((r) => `${r.sessionID}:${r.digest}`)
+        const unavailableKey = rolloutUnavailableGeneration({
           projectID,
           availabilityGeneration: lease.availabilityGeneration,
-          head: pending[0]!,
+          rolloutDigests,
           reason: message,
           model: config?.model,
         })
-        const expectedOccurrenceIDs = pending.map((entry) => entry.occurrenceID)
-        const pendingAvailabilityLimit = config?.experimental?.memory?.pending_availability_limit ?? 500
         checkpoint()
-        const unavailable = Database.immediateTransaction((db) =>
-          ProjectMemory.markUnavailableAndTrimInTransaction(db, {
+        const applied = Database.immediateTransaction((db) =>
+          ProjectMemory.setStatusInTransaction(db, {
             projectID,
             leaseID,
+            status: "unavailable",
             generation: unavailableKey,
-            expectedRevision: snapshot.revision,
-            expectedOccurrenceIDs,
-            pendingAvailabilityLimit,
-            allowTrim: snapshot.status === "unavailable" && snapshot.notice?.generation === unavailableKey,
             message,
+            expectedRevision: snapshot.revision,
           }),
         )
-        if (!unavailable.applied) {
+        if (!applied) {
           throw new Error("Project MEMORY.MD Organizer lost its lease before unavailable settlement")
         }
-        return { status: "unavailable" as const, revision: snapshot.revision, ...unavailable }
+        return {
+          status: "unavailable" as const,
+          revision: snapshot.revision,
+          applied: true as const,
+          droppedOccurrenceIDs: [] as string[],
+        }
       }
+
       const memoryConfig = config.experimental?.memory
+      if (
+        (activeRollouts.length > 0 || rolloutDiff.hasChanges) &&
+        (memoryConfig?.max_rollouts_for_consolidation !== undefined || memoryConfig?.max_unused_days !== undefined)
+      ) {
+        activeRollouts = Database.use((db) =>
+          SessionRolloutMemory.selectForConsolidationInTransaction(db, {
+            projectID,
+            maxRollouts: memoryConfig?.max_rollouts_for_consolidation,
+            maxUnusedDays: memoryConfig?.max_unused_days,
+          }),
+        )
+        rolloutDiff = computeRolloutDiff(snapshot.consolidatedRollouts, activeRollouts)
+        if (pending.length === 0 && !rolloutDiff.hasChanges) {
+          Database.immediateTransaction((db) =>
+            ProjectMemory.setStatusInTransaction(db, {
+              projectID,
+              leaseID,
+              status: "idle",
+              generation: `idle:${projectID}:${snapshot.revision}`,
+              expectedRevision: snapshot.revision,
+            }),
+          )
+          return { status: "idle" as const, revision: snapshot.revision }
+        }
+      }
+
+      // Fast-path when all rollouts were removed, no pending user inputs exist, and MEMORY.MD is already empty.
+      if (
+        pending.length === 0 &&
+        activeRollouts.length === 0 &&
+        rolloutDiff.removed.length > 0 &&
+        !snapshot.markdown.trim()
+      ) {
+        const committed = Database.immediateTransaction((db) =>
+          ProjectMemory.commitOrganizationInTransaction(db, {
+            projectID,
+            leaseID,
+            baseRevision: snapshot.revision,
+            coveredOccurrenceIDs: [],
+            markdown: null,
+            consolidatedRollouts: [],
+            allowEmptyMarkdown: true,
+          }),
+        )
+        return { status: "idle" as const, ...committed }
+      }
+
       const documentTokenLimit = memoryConfig?.document_token_limit ?? ProjectMemory.documentTokenLimit
       const configuredInputBudget = memoryConfig?.organizer_input_token_budget ?? 32_000
       const selected = selectPrefix({
         pending,
+        activeRollouts,
+        rolloutDiff,
         documentTokens: snapshot.tokenCount,
         documentTokenLimit,
         configuredInputBudget,
         model,
       })
+      const rolloutDigests = activeRollouts.map((r) => `${r.sessionID}:${r.digest}`)
       if (selected.kind !== "selected") {
-        const statusGeneration = generation({ projectID, revision: snapshot.revision, pending, model })
+        const statusGeneration = generation({
+          projectID,
+          revision: snapshot.revision,
+          pending,
+          rolloutDigests,
+          model,
+        })
         const message =
           selected.kind === "model_context_incompatible"
             ? "The configured Memory Organizer model cannot fit the complete current MEMORY.MD plus one pending input. Configure a model with a larger context window or organize MEMORY.MD."
@@ -341,8 +701,11 @@ export namespace ProjectMemoryOrganizer {
         capacityExceeded: snapshot.notice?.status === "capacity_reached",
         occurrenceIDs: selected.occurrenceIDs,
         evidence: selected.evidence,
+        rolloutSection: selected.rolloutSection,
       })
       const sessionID = owner.sessionID
+      const requestID =
+        selected.occurrenceIDs[0] ?? `rollout-consolidate:${projectID}:r${snapshot.revision}`
       const external = input?.abort ?? new AbortController().signal
       const candidateText = await collectLLMText({
         context: { sessionID, provider: model.providerID, model: model.id },
@@ -352,7 +715,7 @@ export namespace ProjectMemoryOrganizer {
             activity: { id: run.id, attempt: run.attempt },
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent(helper),
-            requestID: selected.occurrenceIDs[0]!,
+            requestID,
             system: [],
             small: true,
             tools: {},
@@ -374,8 +737,10 @@ export namespace ProjectMemoryOrganizer {
       ) {
         throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
       }
-      const markdown = candidateMarkdown(candidate, snapshot.markdown)
-      const candidateTokens = markdown === null ? snapshot.tokenCount : Token.estimate(markdown + "\n")
+      const allowEmptyMarkdown = rolloutDiff.removed.length > 0 && selected.occurrenceIDs.length === 0
+      const markdown = candidateMarkdown(candidate, snapshot.markdown, allowEmptyMarkdown)
+      const candidateTokens =
+        markdown === null ? snapshot.tokenCount : markdown.length > 0 ? Token.estimate(markdown + "\n") : 0
       if (candidateTokens > documentTokenLimit) {
         checkpoint()
         const applied = Database.immediateTransaction((db) =>
@@ -383,7 +748,7 @@ export namespace ProjectMemoryOrganizer {
             projectID,
             leaseID,
             status: "capacity_reached",
-            generation: generation({ projectID, revision: snapshot.revision, pending, model }),
+            generation: generation({ projectID, revision: snapshot.revision, pending, rolloutDigests, model }),
             message:
               `Proposed project memory uses ${candidateTokens} estimated tokens. The limit is ${documentTokenLimit}. ` +
               `The saved document still uses ${snapshot.tokenCount}. Organize memory to consolidate older context.`,
@@ -394,6 +759,8 @@ export namespace ProjectMemoryOrganizer {
         return { status: "capacity_reached" as const, revision: snapshot.revision, tokenCount: candidateTokens }
       }
       checkpoint()
+      const consolidatedRollouts =
+        selected.rolloutSection !== undefined ? toConsolidatedRolloutRefs(activeRollouts) : undefined
       const committed = Database.immediateTransaction((db) =>
         ProjectMemory.commitOrganizationInTransaction(db, {
           projectID,
@@ -401,10 +768,17 @@ export namespace ProjectMemoryOrganizer {
           baseRevision: candidate.baseRevision,
           coveredOccurrenceIDs: candidate.coveredOccurrenceIDs,
           markdown,
+          consolidatedRollouts,
+          allowEmptyMarkdown,
           documentTokenLimit,
         }),
       )
-      log.info("Project MEMORY.MD organized", { projectID, disposition: candidate.disposition, ...committed })
+      log.info("Project MEMORY.MD organized", {
+        projectID,
+        disposition: candidate.disposition,
+        rolloutCount: consolidatedRollouts?.length,
+        ...committed,
+      })
       return { status: "idle" as const, ...committed }
     } catch (error) {
       releaseLease()

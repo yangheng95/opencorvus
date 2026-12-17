@@ -1366,6 +1366,15 @@
                     "expires_at": {
                       "type": "string"
                     },
+                    "external_ecosystem": {
+                      "enum": [
+                        "agents",
+                        "claude",
+                        "codex",
+                        "dsh"
+                      ],
+                      "type": "string"
+                    },
                     "license": {
                       "type": "string"
                     },
@@ -1381,6 +1390,12 @@
                     },
                     "market_id": {
                       "type": "string"
+                    },
+                    "merged_locations": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "metadata": {
                       "additionalProperties": {
@@ -2350,6 +2365,38 @@
                     "description": "Enable persistent memory store",
                     "type": "boolean"
                   },
+                  "global_enabled": {
+                    "description": "Enable cross-project Global USER_MEMORY.MD user profile and collaboration preferences",
+                    "type": "boolean"
+                  },
+                  "global_token_limit": {
+                    "default": 1500,
+                    "description": "Maximum estimated token count of Global USER_MEMORY.MD",
+                    "maximum": 4000,
+                    "minimum": 100,
+                    "type": "integer"
+                  },
+                  "max_rollout_age_days": {
+                    "default": 14,
+                    "description": "Maximum age in days of settled sessions eligible for background rollout extraction",
+                    "maximum": 365,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "max_rollouts_for_consolidation": {
+                    "default": 64,
+                    "description": "Maximum ranked session rollout summaries consolidated into Project MEMORY.MD",
+                    "maximum": 512,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "max_unused_days": {
+                    "default": 30,
+                    "description": "Maximum days an unused session rollout summary is retained before decay pruning",
+                    "maximum": 365,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "organizer_input_token_budget": {
                     "default": 32000,
                     "description": "Maximum estimated input tokens for one Memory Organizer run",
@@ -2362,6 +2409,17 @@
                     "description": "Maximum pending occurrences retained while the Memory Organizer is unavailable",
                     "maximum": 10000,
                     "minimum": 10,
+                    "type": "integer"
+                  },
+                  "rollout_extraction": {
+                    "description": "Enable asynchronous per-session rollout summary extraction",
+                    "type": "boolean"
+                  },
+                  "rollout_idle_ms": {
+                    "default": 15000,
+                    "description": "Idle debounce duration in milliseconds before extracting a settled root session",
+                    "maximum": 86400000,
+                    "minimum": 1000,
                     "type": "integer"
                   },
                   "token_budget": {
@@ -26378,6 +26436,15 @@
                     "expires_at": {
                       "type": "string"
                     },
+                    "external_ecosystem": {
+                      "enum": [
+                        "agents",
+                        "claude",
+                        "codex",
+                        "dsh"
+                      ],
+                      "type": "string"
+                    },
                     "license": {
                       "type": "string"
                     },
@@ -26393,6 +26460,12 @@
                     },
                     "market_id": {
                       "type": "string"
+                    },
+                    "merged_locations": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "metadata": {
                       "additionalProperties": {
@@ -33471,6 +33544,11 @@
                       "minimum": 0,
                       "type": "integer"
                     },
+                    "rolloutCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
                     "scope": {
                       "const": "project",
                       "type": "string"
@@ -33549,6 +33627,7 @@
                     "tokenCount",
                     "status",
                     "pendingCount",
+                    "rolloutCount",
                     "droppedPendingCount",
                     "timeCreated",
                     "timeUpdated"
@@ -33652,6 +33731,7 @@
                 "schema": {
                   "properties": {
                     "document": {},
+                    "extraction": {},
                     "result": {}
                   },
                   "required": [
@@ -33665,11 +33745,471 @@
             "description": "Memory Organizer result"
           }
         },
-        "summary": "Request Project MEMORY.MD organization",
+        "summary": "Extract settled session rollouts and organize Project MEMORY.MD",
         "x-codeSamples": [
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.experimental.projectMemory.organize({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/experimental/project-memory/rollouts": {
+      "get": {
+        "operationId": "experimental.projectMemory.rolloutList",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "citation": {
+                            "type": "string"
+                          },
+                          "directory": {
+                            "type": "string"
+                          },
+                          "excerpt": {
+                            "type": "string"
+                          },
+                          "gitBranch": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "handoffSummary": {
+                            "type": "string"
+                          },
+                          "keywords": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "lastUsedAt": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "outcome": {
+                            "enum": [
+                              "completed",
+                              "partial",
+                              "failed",
+                              "uncertain"
+                            ],
+                            "type": "string"
+                          },
+                          "pointers": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "projectID": {
+                            "type": "string"
+                          },
+                          "score": {
+                            "type": "number"
+                          },
+                          "sessionID": {
+                            "type": "string"
+                          },
+                          "slug": {
+                            "type": "string"
+                          },
+                          "sourceUpdatedAt": {
+                            "type": "number"
+                          },
+                          "timeCreated": {
+                            "type": "number"
+                          },
+                          "timeUpdated": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "tokenCount": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "usageCount": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "sessionID",
+                          "projectID",
+                          "directory",
+                          "gitBranch",
+                          "slug",
+                          "title",
+                          "outcome",
+                          "handoffSummary",
+                          "keywords",
+                          "pointers",
+                          "tokenCount",
+                          "sourceUpdatedAt",
+                          "usageCount",
+                          "lastUsedAt",
+                          "timeCreated",
+                          "timeUpdated",
+                          "citation"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "query": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "query",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Project session rollout summaries"
+          }
+        },
+        "summary": "List or search session rollout handoff summaries for the active Project",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.experimental.projectMemory.rolloutList({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/experimental/project-memory/rollouts/{sessionID}": {
+      "delete": {
+        "operationId": "experimental.projectMemory.rolloutDelete",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "sessionID": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deleted",
+                    "sessionID"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Rollout deletion receipt"
+          }
+        },
+        "summary": "Delete a session rollout summary and schedule surgical forgetting",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.experimental.projectMemory.rolloutDelete({\n  ...\n})"
+          }
+        ]
+      },
+      "get": {
+        "operationId": "experimental.projectMemory.rolloutGet",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 20000,
+              "minimum": 200,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "citation": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "directory": {
+                      "type": "string"
+                    },
+                    "gitBranch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "handoffSummary": {
+                      "type": "string"
+                    },
+                    "keywords": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "lastUsedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "nextOffset": {
+                      "anyOf": [
+                        {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "offset": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "outcome": {
+                      "enum": [
+                        "completed",
+                        "partial",
+                        "failed",
+                        "uncertain"
+                      ],
+                      "type": "string"
+                    },
+                    "pointers": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "projectID": {
+                      "type": "string"
+                    },
+                    "sessionID": {
+                      "type": "string"
+                    },
+                    "slug": {
+                      "type": "string"
+                    },
+                    "sourceUpdatedAt": {
+                      "type": "number"
+                    },
+                    "timeCreated": {
+                      "type": "number"
+                    },
+                    "timeUpdated": {
+                      "type": "number"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "tokenCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "totalChars": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "usageCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "sessionID",
+                    "projectID",
+                    "directory",
+                    "gitBranch",
+                    "slug",
+                    "title",
+                    "outcome",
+                    "handoffSummary",
+                    "keywords",
+                    "pointers",
+                    "tokenCount",
+                    "sourceUpdatedAt",
+                    "usageCount",
+                    "lastUsedAt",
+                    "timeCreated",
+                    "timeUpdated",
+                    "citation",
+                    "content",
+                    "offset",
+                    "totalChars",
+                    "nextOffset",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Session rollout summary detail"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "LogFileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "Read full Markdown content of a session rollout summary",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.experimental.projectMemory.rolloutGet({\n  ...\n})"
           }
         ]
       }
@@ -90943,6 +91483,632 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.usage({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/user-memory": {
+      "get": {
+        "operationId": "global.userMemory.get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "filename": {
+                      "const": "USER_MEMORY.MD",
+                      "type": "string"
+                    },
+                    "notes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "content": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "sourceProjectID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sourceSessionID": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "timeCreated": {
+                            "type": "number"
+                          },
+                          "timeUpdated": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "content",
+                          "sourceProjectID",
+                          "sourceSessionID",
+                          "timeCreated",
+                          "timeUpdated"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "pendingChanges": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "revision": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "scope": {
+                      "const": "global",
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "timeCreated": {
+                      "type": "number"
+                    },
+                    "timeUpdated": {
+                      "type": "number"
+                    },
+                    "tokenCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "filename",
+                    "scope",
+                    "content",
+                    "revision",
+                    "tokenCount",
+                    "status",
+                    "pendingChanges",
+                    "notes",
+                    "timeCreated",
+                    "timeUpdated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Global USER_MEMORY.MD document and explicit notes"
+          }
+        },
+        "summary": "Get Global USER_MEMORY.MD and explicit cross-project user preference notes",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.userMemory.get({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/user-memory/notes": {
+      "post": {
+        "operationId": "global.userMemory.addNote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "content": {
+                    "maxLength": 4000,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "content"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "document": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": "string"
+                        },
+                        "filename": {
+                          "const": "USER_MEMORY.MD",
+                          "type": "string"
+                        },
+                        "notes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "sourceProjectID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceSessionID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "timeCreated": {
+                                "type": "number"
+                              },
+                              "timeUpdated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "content",
+                              "sourceProjectID",
+                              "sourceSessionID",
+                              "timeCreated",
+                              "timeUpdated"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "pendingChanges": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "scope": {
+                          "const": "global",
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "timeCreated": {
+                          "type": "number"
+                        },
+                        "timeUpdated": {
+                          "type": "number"
+                        },
+                        "tokenCount": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "filename",
+                        "scope",
+                        "content",
+                        "revision",
+                        "tokenCount",
+                        "status",
+                        "pendingChanges",
+                        "notes",
+                        "timeCreated",
+                        "timeUpdated"
+                      ],
+                      "type": "object"
+                    },
+                    "note": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "sourceProjectID": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sourceSessionID": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "timeCreated": {
+                          "type": "number"
+                        },
+                        "timeUpdated": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "content",
+                        "sourceProjectID",
+                        "sourceSessionID",
+                        "timeCreated",
+                        "timeUpdated"
+                      ],
+                      "type": "object"
+                    },
+                    "organize": {
+                      "properties": {
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "revision"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "note",
+                    "organize",
+                    "document"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Created global preference note and updated document"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          }
+        },
+        "summary": "Add an explicit cross-project user preference note to Global USER_MEMORY.MD",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.userMemory.addNote({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/user-memory/notes/{noteID}": {
+      "delete": {
+        "operationId": "global.userMemory.deleteNote",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "noteID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "document": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": "string"
+                        },
+                        "filename": {
+                          "const": "USER_MEMORY.MD",
+                          "type": "string"
+                        },
+                        "notes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "sourceProjectID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceSessionID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "timeCreated": {
+                                "type": "number"
+                              },
+                              "timeUpdated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "content",
+                              "sourceProjectID",
+                              "sourceSessionID",
+                              "timeCreated",
+                              "timeUpdated"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "pendingChanges": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "scope": {
+                          "const": "global",
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "timeCreated": {
+                          "type": "number"
+                        },
+                        "timeUpdated": {
+                          "type": "number"
+                        },
+                        "tokenCount": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "filename",
+                        "scope",
+                        "content",
+                        "revision",
+                        "tokenCount",
+                        "status",
+                        "pendingChanges",
+                        "notes",
+                        "timeCreated",
+                        "timeUpdated"
+                      ],
+                      "type": "object"
+                    },
+                    "organize": {
+                      "properties": {
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "revision"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "deleted",
+                    "organize",
+                    "document"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Deletion receipt and updated Global USER_MEMORY.MD"
+          }
+        },
+        "summary": "Delete an explicit cross-project user preference note and reconcile Global USER_MEMORY.MD",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.userMemory.deleteNote({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/global/user-memory/organize": {
+      "post": {
+        "operationId": "global.userMemory.organize",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "document": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "content": {
+                          "type": "string"
+                        },
+                        "filename": {
+                          "const": "USER_MEMORY.MD",
+                          "type": "string"
+                        },
+                        "notes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "content": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "sourceProjectID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceSessionID": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "timeCreated": {
+                                "type": "number"
+                              },
+                              "timeUpdated": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "content",
+                              "sourceProjectID",
+                              "sourceSessionID",
+                              "timeCreated",
+                              "timeUpdated"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "pendingChanges": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "scope": {
+                          "const": "global",
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "timeCreated": {
+                          "type": "number"
+                        },
+                        "timeUpdated": {
+                          "type": "number"
+                        },
+                        "tokenCount": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "filename",
+                        "scope",
+                        "content",
+                        "revision",
+                        "tokenCount",
+                        "status",
+                        "pendingChanges",
+                        "notes",
+                        "timeCreated",
+                        "timeUpdated"
+                      ],
+                      "type": "object"
+                    },
+                    "result": {
+                      "properties": {
+                        "revision": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "revision"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "document"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Global USER_MEMORY.MD consolidation receipt"
+          }
+        },
+        "summary": "Consolidate Global USER_MEMORY.MD from active cross-project preference signals and notes",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.global.userMemory.organize({\n  ...\n})"
           }
         ]
       }

@@ -2,10 +2,11 @@ import z from "zod"
 import { Memory } from "@/memory"
 import { SessionMemory } from "@/memory/session-memory"
 import { ProjectMemory } from "@/memory/project-memory"
-import { ProjectMemoryOrganizer } from "@/memory/project-memory-organizer"
+import { GlobalUserMemory } from "@/memory/global-user-memory"
+import { SessionRolloutMemory } from "@/memory/rollout-summary"
 import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
-import { Instance } from "@/project/instance"
+import { Instance, runInstanceBackgroundWork } from "@/project/instance"
 import { Database } from "@/storage/db"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Tool } from "./tool"
@@ -15,9 +16,9 @@ const historySessionFilter = z.string().min(1).optional().describe(
   "Optional filter for one exact session. For project-wide lookup, omit this field or use null when the schema requires the key.",
 )
 
-const DESCRIPTION = `Session/Project MEMORY.MD, semantic notes, and redacted history search. Never store secrets (rules belong in AGENTS.md); verify \`authority="historical_evidence_only"\` against current files.
-Organizer updates Project MEMORY.MD automatically; \`write\` saves a separate semantic note.
-Actions: \`session_read\`, \`project_read\`, \`project_organize\`, \`search\`, \`get\`, \`write\`, \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
+const DESCRIPTION = `Session/Project MEMORY.MD, Global USER_MEMORY.MD, session rollout handoff summaries, semantic notes, and redacted history search. Never store secrets (rules belong in AGENTS.md); verify \`authority="historical_evidence_only"\` against current files.
+Organizer updates Project MEMORY.MD automatically; \`write\` saves a separate semantic note; \`rollout_read\` inspects verified cross-session rollout details; \`global_note\` records cross-project user preferences.
+Actions: \`session_read\`, \`project_read\`, \`project_organize\`, \`rollout_list\`, \`rollout_search\`, \`rollout_read\`, \`global_read\`, \`global_note\`, \`search\`, \`get\`, \`write\`, \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
 
 export const MemoryTool = Tool.define("memory", {
   description: DESCRIPTION,
@@ -34,6 +35,34 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_organize"),
+    }),
+    z.object({
+      action: z.literal("rollout_list"),
+      limit: z.coerce.number().int().min(1).max(100).optional(),
+    }),
+    z.object({
+      action: z.literal("rollout_search"),
+      query: z.string().min(1),
+      maxResults: z.coerce.number().int().min(1).max(50).optional(),
+    }),
+    z.object({
+      action: z.literal("rollout_read"),
+      sessionId: z
+        .string()
+        .min(1)
+        .describe("Session ID, rollout:<sessionID>, or rollout slug from Project MEMORY.MD"),
+      offset: z.coerce.number().int().nonnegative().optional(),
+      limit: z.coerce.number().int().min(200).max(20000).optional(),
+    }),
+    z.object({
+      action: z.literal("global_read"),
+    }),
+    z.object({
+      action: z.literal("global_note"),
+      content: z
+        .string()
+        .min(1)
+        .describe("Reusable cross-project user preference or workflow habit (never repo-specific paths or secrets)"),
     }),
     z.object({
       action: z.literal("search"),
@@ -118,13 +147,110 @@ export const MemoryTool = Tool.define("memory", {
       }
 
       case "project_organize": {
-        const result = await ProjectMemoryOrganizer.run({
+        const { CrossSessionMemoryCoordinator } = await import("@/memory/cross-session-coordinator")
+        const sync = await CrossSessionMemoryCoordinator.syncProject({
           projectID: projectId,
+          excludeSessionID: ctx.sessionID,
+          minIdleMs: 0,
           abort: ctx.abort,
         })
         return {
           title: "Project MEMORY.MD organization requested",
-          output: JSON.stringify({ scope: "project", result, document: ProjectMemory.read(projectId) }),
+          output: JSON.stringify({
+            scope: "project",
+            result: sync.projectMemory,
+            extraction: sync.extraction,
+            document: ProjectMemory.read(projectId),
+          }),
+          metadata: {},
+        }
+      }
+
+      case "rollout_list": {
+        const rollouts = SessionRolloutMemory.list(projectId, { limit: params.limit })
+        return {
+          title: `${rollouts.length} session rollout summaries`,
+          output: JSON.stringify({
+            scope: "project",
+            authority: "historical_evidence_only",
+            rollouts,
+          }),
+          metadata: {},
+        }
+      }
+
+      case "rollout_search": {
+        const response = SessionRolloutMemory.search(projectId, {
+          query: params.query,
+          limit: params.maxResults,
+        })
+        return {
+          title:
+            response.results.length > 0
+              ? `${response.results.length} session rollout matches`
+              : "No session rollout matches",
+          output: JSON.stringify({
+            scope: "project",
+            authority: "historical_evidence_only",
+            ...response,
+          }),
+          metadata: {},
+        }
+      }
+
+      case "rollout_read": {
+        const rollout = SessionRolloutMemory.read(projectId, {
+          sessionID: params.sessionId,
+          offset: params.offset,
+          limit: params.limit,
+          recordUsage: true,
+        })
+        if (!rollout) {
+          return {
+            title: "Rollout summary not found",
+            output: JSON.stringify({
+              error: `Session rollout summary ${params.sessionId} not found in this Project`,
+            }),
+            metadata: {},
+          }
+        }
+        return {
+          title: `Rollout: ${rollout.title}`,
+          output: JSON.stringify({
+            scope: "project",
+            authority: "historical_evidence_only",
+            rollout,
+          }),
+          metadata: {},
+        }
+      }
+
+      case "global_read": {
+        const document = GlobalUserMemory.read()
+        return {
+          title: GlobalUserMemory.filename,
+          output: JSON.stringify({ scope: "global", document }),
+          metadata: {},
+        }
+      }
+
+      case "global_note": {
+        const safeContent = redactInlinePayloads(params.content)
+        const note = GlobalUserMemory.addNote({
+          content: safeContent,
+          sourceProjectID: projectId,
+          sourceSessionID: ctx.sessionID,
+        })
+        void runInstanceBackgroundWork(`global-user-memory.note:${note.id}`, async (signal) => {
+          await GlobalUserMemory.organize({ sessionID: ctx.sessionID, abort: signal })
+        }).catch(() => undefined)
+        return {
+          title: "Saved global user preference note",
+          output: JSON.stringify({
+            scope: "global",
+            note,
+            document: GlobalUserMemory.read(),
+          }),
           metadata: {},
         }
       }

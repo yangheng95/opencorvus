@@ -43,7 +43,14 @@ import {
   ProjectTable,
 } from "../project/project.sql"
 import { WorkspaceLifecycleAdmissionTable, WorkspaceTable } from "../workspace/workspace.sql"
-import { MemoryFileTable, MemoryChunkTable, MemoryEmbeddingTable } from "../memory/memory.sql"
+import {
+  MemoryFileTable,
+  MemoryChunkTable,
+  MemoryEmbeddingTable,
+  MemoryRolloutSummaryTable,
+  GlobalUserMemoryTable,
+  GlobalUserMemoryNoteTable,
+} from "../memory/memory.sql"
 import {
   AutomationDefinitionTombstoneTable,
   AutomationDelaySettlementTable,
@@ -140,6 +147,9 @@ export {
   MemoryFileTable,
   MemoryChunkTable,
   MemoryEmbeddingTable,
+  MemoryRolloutSummaryTable,
+  GlobalUserMemoryTable,
+  GlobalUserMemoryNoteTable,
   AutomationProjectTargetTable,
   AutomationRunTable,
   AutomationRunReceiptTable,
@@ -233,6 +243,9 @@ export const ApplicationSchema = {
   MemoryFileTable,
   MemoryChunkTable,
   MemoryEmbeddingTable,
+  MemoryRolloutSummaryTable,
+  GlobalUserMemoryTable,
+  GlobalUserMemoryNoteTable,
   AutomationProjectTargetTable,
   AutomationRunTable,
   AutomationRunReceiptTable,

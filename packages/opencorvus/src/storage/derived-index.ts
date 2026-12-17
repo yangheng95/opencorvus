@@ -24,6 +24,13 @@ const MEMORY_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5
   title
 );`
 
+const MEMORY_ROLLOUT_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS memory_rollout_fts USING fts5(
+  content,
+  session_id UNINDEXED,
+  project_id UNINDEXED,
+  title
+);`
+
 const CONVERSATION_USER_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS conversation_user_fts USING fts5(
   content,
   part_id UNINDEXED,
@@ -124,6 +131,68 @@ function populateConversationUserFts(sqlite: SQLite): void {
  * automatic transactional self-healing on next database open without requiring
  * a database schema migration revision.
  */
+function populateMemoryRolloutFts(sqlite: SQLite): void {
+  const tableExists = queryAllFinalized<{ name: string }>(
+    sqlite,
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'memory_rollout_summary' LIMIT 1",
+  )
+  if (tableExists.length === 0) return
+  const rows = queryAllFinalized<{
+    session_id: string
+    project_id: string
+    slug: string
+    title: string
+    handoff_summary: string
+    rollout_summary: string
+    keywords: string
+    pointers: string
+  }>(
+    sqlite,
+    `SELECT
+       session_id,
+       project_id,
+       slug,
+       title,
+       handoff_summary,
+       rollout_summary,
+       keywords,
+       pointers
+     FROM memory_rollout_summary
+     WHERE extraction_status = 'ready'
+     ORDER BY rowid ASC`,
+  )
+  if (rows.length === 0) return
+  const insert = sqlite.query(
+    "INSERT INTO memory_rollout_fts(content, session_id, project_id, title) VALUES(?, ?, ?, ?)",
+  )
+  try {
+    for (const row of rows) {
+      const keywordsText = parseStringArrayJson(row.keywords).join(" ")
+      const pointersText = parseStringArrayJson(row.pointers).join(" ")
+      const body = [row.handoff_summary, row.rollout_summary, keywordsText, pointersText].filter(Boolean).join("\n")
+      const heading = [row.title, row.slug].filter(Boolean).join(" ")
+      insert.run(
+        memoryIndexTextV1(sanitizeConversationSearchText(body)),
+        row.session_id,
+        row.project_id,
+        memoryIndexTextV1(sanitizeConversationSearchText(heading)),
+      )
+    }
+  } finally {
+    insert.finalize()
+  }
+}
+
+function parseStringArrayJson(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === "string")
+  } catch {
+    return []
+  }
+}
+
 export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Object.freeze([
   Object.freeze({
     name: "memory_fts",
@@ -131,6 +200,13 @@ export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Obje
     ddl: MEMORY_FTS_DDL,
     dropSql: "DROP TABLE IF EXISTS memory_fts;",
     populate: populateMemoryFts,
+  }),
+  Object.freeze({
+    name: "memory_rollout_fts",
+    definitionVersion: "memory_rollout_fts@v1-han-rollout",
+    ddl: MEMORY_ROLLOUT_FTS_DDL,
+    dropSql: "DROP TABLE IF EXISTS memory_rollout_fts;",
+    populate: populateMemoryRolloutFts,
   }),
   Object.freeze({
     name: "conversation_user_fts",

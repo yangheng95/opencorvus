@@ -380,11 +380,13 @@ export type ChatCapabilitySettings = {
       description: string
       dir?: string
       expires_at?: string
+      external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
       license?: string
       location: string
       managed: boolean
       market_hash?: string
       market_id?: string
+      merged_locations?: Array<string>
       metadata?: {
         [key: string]: string
       }
@@ -704,6 +706,26 @@ export type Config = {
        */
       enabled?: boolean
       /**
+       * Enable cross-project Global USER_MEMORY.MD user profile and collaboration preferences
+       */
+      global_enabled?: boolean
+      /**
+       * Maximum estimated token count of Global USER_MEMORY.MD
+       */
+      global_token_limit?: number
+      /**
+       * Maximum age in days of settled sessions eligible for background rollout extraction
+       */
+      max_rollout_age_days?: number
+      /**
+       * Maximum ranked session rollout summaries consolidated into Project MEMORY.MD
+       */
+      max_rollouts_for_consolidation?: number
+      /**
+       * Maximum days an unused session rollout summary is retained before decay pruning
+       */
+      max_unused_days?: number
+      /**
        * Maximum estimated input tokens for one Memory Organizer run
        */
       organizer_input_token_budget?: number
@@ -711,6 +733,14 @@ export type Config = {
        * Maximum pending occurrences retained while the Memory Organizer is unavailable
        */
       pending_availability_limit?: number
+      /**
+       * Enable asynchronous per-session rollout summary extraction
+       */
+      rollout_extraction?: boolean
+      /**
+       * Idle debounce duration in milliseconds before extracting a settled root session
+       */
+      rollout_idle_ms?: number
       /**
        * Max tokens for auto-injected memory context
        */
@@ -7568,11 +7598,13 @@ export type WorkCapabilitySettings = {
       description: string
       dir?: string
       expires_at?: string
+      external_ecosystem?: "agents" | "claude" | "codex" | "dsh"
       license?: string
       location: string
       managed: boolean
       market_hash?: string
       market_id?: string
+      merged_locations?: Array<string>
       metadata?: {
         [key: string]: string
       }
@@ -10371,6 +10403,7 @@ export type ExperimentalProjectMemoryGetResponses = {
     notice?: unknown
     pendingCount: number
     revision: number
+    rolloutCount: number
     scope: "project"
     status: string
     timeCreated: number
@@ -10436,12 +10469,158 @@ export type ExperimentalProjectMemoryOrganizeResponses = {
    */
   200: {
     document: unknown
+    extraction?: unknown
     result: unknown
   }
 }
 
 export type ExperimentalProjectMemoryOrganizeResponse =
   ExperimentalProjectMemoryOrganizeResponses[keyof ExperimentalProjectMemoryOrganizeResponses]
+
+export type ExperimentalProjectMemoryRolloutListData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+    query?: string
+    limit?: number
+  }
+  url: "/experimental/project-memory/rollouts"
+}
+
+export type ExperimentalProjectMemoryRolloutListResponses = {
+  /**
+   * Project session rollout summaries
+   */
+  200: {
+    items: Array<{
+      citation: string
+      directory: string
+      excerpt?: string
+      gitBranch: string | null
+      handoffSummary: string
+      keywords: Array<string>
+      lastUsedAt: number | null
+      outcome: "completed" | "partial" | "failed" | "uncertain"
+      pointers: Array<string>
+      projectID: string
+      score?: number
+      sessionID: string
+      slug: string
+      sourceUpdatedAt: number
+      timeCreated: number
+      timeUpdated: number
+      title: string
+      tokenCount: number
+      usageCount: number
+    }>
+    query: string
+  }
+}
+
+export type ExperimentalProjectMemoryRolloutListResponse =
+  ExperimentalProjectMemoryRolloutListResponses[keyof ExperimentalProjectMemoryRolloutListResponses]
+
+export type ExperimentalProjectMemoryRolloutDeleteData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/experimental/project-memory/rollouts/{sessionID}"
+}
+
+export type ExperimentalProjectMemoryRolloutDeleteResponses = {
+  /**
+   * Rollout deletion receipt
+   */
+  200: {
+    deleted: boolean
+    sessionID: string
+  }
+}
+
+export type ExperimentalProjectMemoryRolloutDeleteResponse =
+  ExperimentalProjectMemoryRolloutDeleteResponses[keyof ExperimentalProjectMemoryRolloutDeleteResponses]
+
+export type ExperimentalProjectMemoryRolloutGetData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+    offset?: number
+    limit?: number
+  }
+  url: "/experimental/project-memory/rollouts/{sessionID}"
+}
+
+export type ExperimentalProjectMemoryRolloutGetErrors = {
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type ExperimentalProjectMemoryRolloutGetError =
+  ExperimentalProjectMemoryRolloutGetErrors[keyof ExperimentalProjectMemoryRolloutGetErrors]
+
+export type ExperimentalProjectMemoryRolloutGetResponses = {
+  /**
+   * Session rollout summary detail
+   */
+  200: {
+    citation: string
+    content: string
+    directory: string
+    gitBranch: string | null
+    handoffSummary: string
+    keywords: Array<string>
+    lastUsedAt: number | null
+    nextOffset: number | null
+    offset: number
+    outcome: "completed" | "partial" | "failed" | "uncertain"
+    pointers: Array<string>
+    projectID: string
+    sessionID: string
+    slug: string
+    sourceUpdatedAt: number
+    timeCreated: number
+    timeUpdated: number
+    title: string
+    tokenCount: number
+    totalChars: number
+    truncated: boolean
+    usageCount: number
+  }
+}
+
+export type ExperimentalProjectMemoryRolloutGetResponse =
+  ExperimentalProjectMemoryRolloutGetResponses[keyof ExperimentalProjectMemoryRolloutGetResponses]
 
 export type ExperimentalResourceListData = {
   body?: never
@@ -25037,6 +25216,184 @@ export type GlobalUsageResponses = {
 }
 
 export type GlobalUsageResponse = GlobalUsageResponses[keyof GlobalUsageResponses]
+
+export type GlobalUserMemoryGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/global/user-memory"
+}
+
+export type GlobalUserMemoryGetResponses = {
+  /**
+   * Global USER_MEMORY.MD document and explicit notes
+   */
+  200: {
+    content: string
+    filename: "USER_MEMORY.MD"
+    notes: Array<{
+      content: string
+      id: string
+      sourceProjectID: string | null
+      sourceSessionID: string | null
+      timeCreated: number
+      timeUpdated: number
+    }>
+    pendingChanges: number
+    revision: number
+    scope: "global"
+    status: string
+    timeCreated: number
+    timeUpdated: number
+    tokenCount: number
+  }
+}
+
+export type GlobalUserMemoryGetResponse = GlobalUserMemoryGetResponses[keyof GlobalUserMemoryGetResponses]
+
+export type GlobalUserMemoryAddNoteData = {
+  body: {
+    content: string
+  }
+  path?: never
+  query?: never
+  url: "/global/user-memory/notes"
+}
+
+export type GlobalUserMemoryAddNoteErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+}
+
+export type GlobalUserMemoryAddNoteError = GlobalUserMemoryAddNoteErrors[keyof GlobalUserMemoryAddNoteErrors]
+
+export type GlobalUserMemoryAddNoteResponses = {
+  /**
+   * Created global preference note and updated document
+   */
+  200: {
+    document: {
+      content: string
+      filename: "USER_MEMORY.MD"
+      notes: Array<{
+        content: string
+        id: string
+        sourceProjectID: string | null
+        sourceSessionID: string | null
+        timeCreated: number
+        timeUpdated: number
+      }>
+      pendingChanges: number
+      revision: number
+      scope: "global"
+      status: string
+      timeCreated: number
+      timeUpdated: number
+      tokenCount: number
+    }
+    note: {
+      content: string
+      id: string
+      sourceProjectID: string | null
+      sourceSessionID: string | null
+      timeCreated: number
+      timeUpdated: number
+    }
+    organize: {
+      revision: number
+      status: string
+    }
+  }
+}
+
+export type GlobalUserMemoryAddNoteResponse = GlobalUserMemoryAddNoteResponses[keyof GlobalUserMemoryAddNoteResponses]
+
+export type GlobalUserMemoryDeleteNoteData = {
+  body?: never
+  path: {
+    noteID: string
+  }
+  query?: never
+  url: "/global/user-memory/notes/{noteID}"
+}
+
+export type GlobalUserMemoryDeleteNoteResponses = {
+  /**
+   * Deletion receipt and updated Global USER_MEMORY.MD
+   */
+  200: {
+    deleted: boolean
+    document: {
+      content: string
+      filename: "USER_MEMORY.MD"
+      notes: Array<{
+        content: string
+        id: string
+        sourceProjectID: string | null
+        sourceSessionID: string | null
+        timeCreated: number
+        timeUpdated: number
+      }>
+      pendingChanges: number
+      revision: number
+      scope: "global"
+      status: string
+      timeCreated: number
+      timeUpdated: number
+      tokenCount: number
+    }
+    organize: {
+      revision: number
+      status: string
+    }
+  }
+}
+
+export type GlobalUserMemoryDeleteNoteResponse =
+  GlobalUserMemoryDeleteNoteResponses[keyof GlobalUserMemoryDeleteNoteResponses]
+
+export type GlobalUserMemoryOrganizeData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/global/user-memory/organize"
+}
+
+export type GlobalUserMemoryOrganizeResponses = {
+  /**
+   * Global USER_MEMORY.MD consolidation receipt
+   */
+  200: {
+    document: {
+      content: string
+      filename: "USER_MEMORY.MD"
+      notes: Array<{
+        content: string
+        id: string
+        sourceProjectID: string | null
+        sourceSessionID: string | null
+        timeCreated: number
+        timeUpdated: number
+      }>
+      pendingChanges: number
+      revision: number
+      scope: "global"
+      status: string
+      timeCreated: number
+      timeUpdated: number
+      tokenCount: number
+    }
+    result: {
+      revision: number
+      status: string
+    }
+  }
+}
+
+export type GlobalUserMemoryOrganizeResponse =
+  GlobalUserMemoryOrganizeResponses[keyof GlobalUserMemoryOrganizeResponses]
 
 export type GlobalWorkCreateData = {
   body?: {

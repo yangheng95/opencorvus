@@ -1,0 +1,839 @@
+import { Database as BunSQLite } from "bun:sqlite"
+import path from "node:path"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/context-tools"
+import { Config } from "../../src/config/config"
+import { EffectiveConfig } from "../../src/config/effective"
+import { Identifier } from "../../src/id/id"
+import { CrossSessionMemoryCoordinator } from "../../src/memory/cross-session-coordinator"
+import { GLOBAL_CONSOLIDATION_PROMPT, GlobalUserMemory } from "../../src/memory/global-user-memory"
+import { MemoryInjection } from "../../src/memory/injection"
+import { MemoryRolloutSummaryTable } from "../../src/memory/memory.sql"
+import { ProjectMemory } from "../../src/memory/project-memory"
+import {
+  STAGE_ONE_SYSTEM_PROMPT,
+  SessionRolloutMemory,
+  serializeTieredSessionRollout,
+} from "../../src/memory/rollout-summary"
+import { Instance } from "../../src/project/instance"
+import { Provider } from "../../src/provider/provider"
+import type { Provider as ProviderType } from "../../src/provider/provider"
+import { Server } from "../../src/server/server"
+import { Session } from "../../src/session"
+import type { Message } from "../../src/session/message"
+import { Database, eq } from "../../src/storage/db"
+import { SCHEMA_DDL } from "../../src/storage/ddl"
+import { reconcileDerivedIndexesInTransaction } from "../../src/storage/derived-index"
+import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
+import { DATABASE_APPLICATION_ID, migrateSchema } from "../../src/storage/schema-migration"
+import { MemoryTool } from "../../src/tool/memory"
+import { BUILTIN_TOOL_MANIFEST } from "../../src/tool/tool-manifest"
+import { memoryDirectory, memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
+
+const testModelRef = { providerID: "test", modelID: "codex-memory-v2" }
+
+function testModel(): ProviderType.Model {
+  return {
+    id: testModelRef.modelID,
+    providerID: testModelRef.providerID,
+    name: "Cross-Session Memory Test Model",
+    limit: { context: 128_000, input: 100_000, output: 12_000 },
+    cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
+    capabilities: {
+      toolcall: true,
+      attachment: false,
+      reasoning: false,
+      temperature: true,
+      interleaved: false,
+      input: { text: true, image: false, audio: false, video: false, pdf: false },
+      output: { text: true, image: false, audio: false, video: false, pdf: false },
+    },
+    api: { id: testModelRef.modelID, url: "https://memory.test.invalid", npm: "@ai-sdk/openai-compatible" },
+    options: {},
+    headers: {},
+    status: "active",
+    release_date: "2026-12-01",
+  } as ProviderType.Model
+}
+
+function textOnlyLLMStream(...deltas: string[]) {
+  const text = deltas.join("")
+  return {
+    text: Promise.resolve(text),
+    textStream: (async function* () {
+      yield* deltas
+    })(),
+    stream: (async function* () {
+      yield { type: "start" as const }
+      yield { type: "text-start" as const, id: "text-1" }
+      for (const delta of deltas) yield { type: "text-delta" as const, id: "text-1", text: delta }
+      yield { type: "text-end" as const, id: "text-1" }
+      yield { type: "finish-step" as const, finishReason: "stop" }
+      yield { type: "finish" as const }
+    })(),
+  } as never
+}
+
+function makeUserMessage(sessionID: string, text: string, createdAt: number): Message.WithParts {
+  const id = Identifier.ascending("message")
+  const info: Message.User = {
+    id,
+    sessionID,
+    role: "user",
+    author: "user",
+    agent: "assistant",
+    model: testModelRef,
+    time: { created: createdAt },
+    extra: ProjectMemory.userInputExtra({ surface: "test.cross-session", literalText: text }),
+  }
+  const part: Message.TextPart = {
+    id: Identifier.ascending("part"),
+    sessionID,
+    messageID: id,
+    type: "text",
+    text,
+  }
+  return { info, parts: [part] }
+}
+
+function makeCompletedAssistantMessage(
+  sessionID: string,
+  parentID: string,
+  directory: string,
+  text: string,
+  createdAt: number,
+  extraParts: Message.Part[] = [],
+): Message.WithParts {
+  const id = Identifier.ascending("message")
+  const info: Message.Assistant = {
+    id,
+    sessionID,
+    parentID,
+    role: "assistant",
+    author: "assistant",
+    agent: "assistant",
+    mode: "assistant",
+    modelID: testModelRef.modelID,
+    providerID: testModelRef.providerID,
+    path: { cwd: directory, root: directory },
+    cost: 0,
+    tokens: { total: 180, input: 100, output: 80, reasoning: 0, cache: { read: 0, write: 0 } },
+    finish: "stop",
+    time: { created: createdAt, completed: createdAt + 50 },
+  }
+  const mainPart: Message.TextPart = {
+    id: Identifier.ascending("part"),
+    sessionID,
+    messageID: id,
+    type: "text",
+    text,
+  }
+  const boundExtras = extraParts.map((part) => ({ ...part, sessionID, messageID: id }))
+  return { info, parts: [...boundExtras, mainPart] }
+}
+
+async function waitFor(check: () => boolean, message: string, timeoutMs = 6_000) {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error(message)
+    await Bun.sleep(25)
+  }
+}
+
+describe("Codex V2 progressive cross-session memory", () => {
+  afterEach(async () => {
+    await resetMemoryDatabase()
+  })
+
+  test("prioritizes human and final assistant evidence over bulky tool outputs and redacts secrets", () => {
+    const user1 = makeUserMessage(
+      "ses_tier_test",
+      "Fix SQLite migration drift in packages/opencorvus/src/storage/ddl.ts using token=synthetic_test_secret_123.",
+      1_000,
+    )
+    const heavyToolPart: Message.ToolPart = {
+      id: Identifier.ascending("part"),
+      sessionID: "ses_tier_test",
+      messageID: "msg_placeholder",
+      type: "tool",
+      callID: "call_heavy_grep",
+      tool: "search_code",
+      state: {
+        status: "completed",
+        input: { pattern: "OCV2_BASELINE_DDL" },
+        output: "verbose_tool_match_line_".repeat(900),
+        title: "search_code",
+        metadata: {},
+        time: { start: 1_100, end: 1_200 },
+      },
+    }
+    const assistant1 = makeCompletedAssistantMessage(
+      "ses_tier_test",
+      user1.info.id,
+      "/repo",
+      "Isolated incremental tables in ddl.ts and verified check:database-migrations passed.",
+      1_300,
+      [heavyToolPart],
+    )
+    const user2 = makeUserMessage(
+      "ses_tier_test",
+      "Correction: keep OCV2_BASELINE_DDL byte-identical and append CROSS_SESSION_MEMORY_DDL to v8.",
+      2_000,
+    )
+    const assistant2 = makeCompletedAssistantMessage(
+      "ses_tier_test",
+      user2.info.id,
+      "/repo",
+      "Done: v8 migration registered in src/storage/migrations/index.ts; remaining work is Overlay UI wiring.",
+      2_300,
+    )
+
+    const serialized = serializeTieredSessionRollout({
+      sessionID: "ses_tier_test",
+      sessionTitle: "Migration drift fix",
+      sessionKind: "assistant",
+      directory: "/repo",
+      messages: [user1, assistant1, user2, assistant2],
+      tokenBudget: 360,
+    })
+
+    expect(serialized.userTurnCount).toBe(2)
+    expect(serialized.completedAssistantCount).toBe(2)
+    expect(serialized.rendered).toContain("Correction: keep OCV2_BASELINE_DDL byte-identical")
+    expect(serialized.rendered).toContain("remaining work is Overlay UI wiring")
+    expect(serialized.rendered).toContain("<redacted>")
+    expect(serialized.rendered).toContain("[... intermediate steps omitted ...]")
+  })
+
+  test("records noop watermark idempotently and extracts structured rollout summaries with Han/Latin FTS5 search", async () => {
+    await using project = await memoryProject("rollout-phase1-fts")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const config = {
+          model: `${testModelRef.providerID}/${testModelRef.modelID}`,
+          experimental: { memory: { enabled: true, rollout_extraction: true, rollout_idle_ms: 1_000 } },
+        } as Config.Info
+        const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
+        const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
+
+        let stageOneMode: "noop" | "ready" = "noop"
+        let stageOneCalls = 0
+        const streamSpy = mockPreparedStream(async () => {
+          stageOneCalls += 1
+          if (stageOneMode === "noop") {
+            return textOnlyLLMStream(JSON.stringify({ noop: true }))
+          }
+          return textOnlyLLMStream(
+            JSON.stringify({
+              noop: false,
+              slug: "fts5-han-rollout-handoff",
+              title: "实现跨会话 FTS5 交接摘要索引",
+              outcome: "partial",
+              handoffSummary: "已完成 rollout-summary.ts 抽取与 FTS5 索引，待继续完成 MemoryContextPanel.tsx 界面。",
+              rolloutSummary:
+                "## Tasks & Status\n- 已完成 `src/memory/rollout-summary.ts` 与 `derived-index.ts`\n\n## Open Questions & Next Steps\n- 继续在 `MemoryContextPanel.tsx` 接入搜索与展开详情",
+              keywords: ["memory_rollout_fts", "跨会话接力", "MemoryContextPanel"],
+              pointers: ["packages/opencorvus/src/memory/rollout-summary.ts", "bun run check:database-migrations"],
+              globalPreferenceSignals: ["回复保持简洁直接，完成改动前先跑真实门禁校验"],
+            }),
+          )
+        })
+
+        try {
+          const session = await Session.create({ kind: "assistant", title: "Quick greeting" })
+          const u1 = makeUserMessage(session.id, "你好", 10_000)
+          await Session.persistMessage(u1)
+          await Session.persistMessage(
+            makeCompletedAssistantMessage(session.id, u1.info.id, Instance.directory, "你好！请问有什么可以帮您？", 10_100),
+          )
+
+          const firstPass = await SessionRolloutMemory.extractEligibleForProject({
+            projectID,
+            minIdleMs: 0,
+          })
+          expect(firstPass).toMatchObject({ claimed: 1, noop: 1, ready: 0 })
+          expect(stageOneCalls).toBe(1)
+
+          // Second pass at the exact same message watermark claims 0 sessions.
+          const repeatPass = await SessionRolloutMemory.extractEligibleForProject({
+            projectID,
+            minIdleMs: 0,
+          })
+          expect(repeatPass).toMatchObject({ claimed: 0, noop: 0, ready: 0 })
+          expect(stageOneCalls).toBe(1)
+
+          // Appending a substantive turn advances latestActivityAt past source_updated_at and extracts ready summary.
+          stageOneMode = "ready"
+          const u2 = makeUserMessage(session.id, "实现跨会话 FTS5 交接摘要索引并保留下一步接力指针", 20_000)
+          await Session.persistMessage(u2)
+          await Session.persistMessage(
+            makeCompletedAssistantMessage(
+              session.id,
+              u2.info.id,
+              Instance.directory,
+              "已完成 rollout-summary.ts 与 memory_rollout_fts，下一步升级 MemoryContextPanel.tsx。",
+              20_200,
+            ),
+          )
+
+          const secondPass = await SessionRolloutMemory.extractEligibleForProject({
+            projectID,
+            minIdleMs: 0,
+          })
+          expect(secondPass).toMatchObject({ claimed: 1, ready: 1, hasGlobalSignals: true })
+          expect(stageOneCalls).toBe(2)
+
+          const listed = SessionRolloutMemory.list(projectID)
+          expect(listed).toHaveLength(1)
+          expect(listed[0]).toMatchObject({
+            sessionID: session.id,
+            slug: "fts5-han-rollout-handoff",
+            outcome: "partial",
+            citation: `rollout:${session.id}`,
+            usageCount: 0,
+          })
+
+          const hanHits = SessionRolloutMemory.search(projectID, { query: "跨会话接力" })
+          expect(hanHits.results.map((hit) => hit.sessionID)).toEqual([session.id])
+
+          const symbolHits = SessionRolloutMemory.search(projectID, { query: "memory_rollout_fts" })
+          expect(symbolHits.results.map((hit) => hit.sessionID)).toEqual([session.id])
+        } finally {
+          streamSpy.mockRestore()
+          modelSpy.mockRestore()
+          effectiveSpy.mockRestore()
+          configGetSpy.mockRestore()
+        }
+      },
+    })
+  })
+
+  test("consolidates session rollouts into Project MEMORY.MD, tracks usage_count, prunes stale rollouts, and executes surgical forgetting", async () => {
+    await using project = await memoryProject("rollout-phase2-consolidation")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const config = {
+          model: `${testModelRef.providerID}/${testModelRef.modelID}`,
+          experimental: {
+            memory: {
+              enabled: true,
+              rollout_extraction: true,
+              rollout_idle_ms: 1_000,
+              max_unused_days: 30,
+            },
+          },
+        } as Config.Info
+        const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
+        const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
+        const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config)
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
+
+        const sessionA = await Session.create({ kind: "assistant", title: "Auth token refresh" })
+        const sessionB = await Session.create({ kind: "assistant", title: "SQLite v8 migration" })
+        const now = Date.now()
+
+        for (const [idx, s] of [sessionA, sessionB].entries()) {
+          const u = makeUserMessage(s.id, `Execute task ${idx + 1}: ${s.title}`, now - 5_000 + idx * 1_000)
+          await Session.persistMessage(u)
+          await Session.persistMessage(
+            makeCompletedAssistantMessage(
+              s.id,
+              u.info.id,
+              Instance.directory,
+              `Completed task ${idx + 1} with verified tests.`,
+              now - 4_500 + idx * 1_000,
+            ),
+          )
+        }
+
+        const organizerPrompts: string[] = []
+        const streamSpy = mockPreparedStream(async (input) => {
+          const agentPrompt = input.agent.prompt ?? ""
+          if (agentPrompt === STAGE_ONE_SYSTEM_PROMPT) {
+            const isA = input.sessionID === sessionA.id
+            return textOnlyLLMStream(
+              JSON.stringify({
+                noop: false,
+                slug: isA ? "auth-token-refresh" : "sqlite-v8-migration",
+                title: isA ? "Auth token refresh retry fix" : "SQLite OCV2 v8 migration",
+                outcome: isA ? "partial" : "completed",
+                handoffSummary: isA
+                  ? "Auth refresh mutex landed; session revocation edge case still open."
+                  : "OCV2 v8 migration and FTS5 derived index verified.",
+                rolloutSummary: isA
+                  ? "## Tasks & Status\n- Landed refresh mutex in `src/auth/refresh.ts`\n- Next: handle 401 revocation"
+                  : "## Verified Changes\n- Added `OCV2` v8 migration in `src/storage/migrations/index.ts`",
+                keywords: isA ? ["refreshMutex", "401"] : ["OCV2", "memory_rollout_fts"],
+                pointers: isA ? ["src/auth/refresh.ts"] : ["src/storage/migrations/index.ts"],
+                globalPreferenceSignals: isA ? ["Always verify database migrations before committing"] : [],
+              }),
+            )
+          }
+          if (agentPrompt === GLOBAL_CONSOLIDATION_PROMPT) {
+            const userText = String(input.messages[0]?.content ?? "")
+            const revMatch = /^baseRevision must be (\d+)\.$/mu.exec(userText)
+            const baseRevision = revMatch ? Number(revMatch[1]) : 0
+            return textOnlyLLMStream(
+              JSON.stringify({
+                baseRevision,
+                disposition: "organized",
+                markdown: "## User Preferences\n- Always verify database migrations before committing.",
+              }),
+            )
+          }
+
+          // Project MEMORY.MD Organizer
+          const batchMsg = String(input.messages[1]?.content ?? "")
+          const rolloutMsg = String(input.messages[2]?.content ?? "")
+          organizerPrompts.push(rolloutMsg)
+          const revMatch = /^baseRevision must be (\d+)\.$/mu.exec(batchMsg)
+          const covMatch = /^coveredOccurrenceIDs must be exactly (.+)\.$/mu.exec(batchMsg)
+          const baseRevision = Number(revMatch![1])
+          const coveredOccurrenceIDs = JSON.parse(covMatch![1]!) as string[]
+          const hasRemovedA = rolloutMsg.includes(`REMOVED SESSION ROLLOUTS`) && rolloutMsg.includes(`rollout:${sessionA.id}`)
+          const markdown = hasRemovedA
+            ? `# Project Context\n\n## What's in Memory\n### 2026-12-17\n- \`rollout:${sessionB.id}\`: OCV2 v8 migration and FTS5 derived index verified.`
+            : `# Project Context\n\n## Active Goals & Handoffs\n- Finish 401 revocation handling (\`rollout:${sessionA.id}\`).\n\n## What's in Memory\n### 2026-12-17\n- \`rollout:${sessionA.id}\`: Auth refresh mutex landed.\n- \`rollout:${sessionB.id}\`: OCV2 v8 migration verified.`
+          return textOnlyLLMStream(
+            JSON.stringify({
+              baseRevision,
+              coveredOccurrenceIDs,
+              disposition: "organized",
+              markdown,
+            }),
+          )
+        })
+
+        try {
+          const sync1 = await CrossSessionMemoryCoordinator.syncProject({
+            projectID,
+            minIdleMs: 0,
+          })
+          expect(sync1.extraction).toMatchObject({ claimed: 2, ready: 2 })
+          const doc1 = ProjectMemory.read(projectID)
+          expect(doc1.rolloutCount).toBe(2)
+          expect(doc1.content).toContain(`rollout:${sessionA.id}`)
+          expect(doc1.content).toContain(`rollout:${sessionB.id}`)
+
+          // Verify BUILTIN_TOOL_MANIFEST registers the new read actions as observation-only.
+          expect(BUILTIN_TOOL_MANIFEST.memory.observationOnlyActions).toEqual(
+            expect.arrayContaining(["rollout_list", "rollout_search", "rollout_read", "global_read"]),
+          )
+
+          // Active tool drill-down via MemoryTool(action="rollout_read") increments usage_count to 1.
+          const consumerSession = await Session.create({ kind: "assistant", title: "Handoff consumer" })
+          const toolInstance = await MemoryTool.init()
+          const readOut = await toolInstance.execute(
+            { action: "rollout_read", sessionId: `rollout:${sessionB.id}` },
+            {
+              sessionID: consumerSession.id,
+              messageID: Identifier.ascending("message"),
+              agent: "assistant",
+              abort: new AbortController().signal,
+              messages: [],
+              metadata: () => undefined,
+            },
+          )
+          const parsedRead = JSON.parse(readOut.output)
+          expect(parsedRead.rollout).toMatchObject({
+            sessionID: sessionB.id,
+            usageCount: 1,
+            pointers: ["src/storage/migrations/index.ts"],
+          })
+
+          // Stage-agent context tools and prefetchContext expose rollout handoffs.
+          const stageMemory = createAgentContextToolFactory().materializeExact("memory")!
+          const stageSearch = await stageMemory.execute!(
+            { action: "rollout_search", query: "OCV2", maxResults: 5 },
+            { toolCallId: "tc_1", messages: [] },
+          )
+          expect(String(stageSearch)).toContain(`rollout:${sessionB.id}`)
+          expect(prefetchContext("OCV2 schema", "Check memory_rollout_fts")).toContain("Auto-Recalled Session Handoffs")
+
+          // Passive citation observation from another session increments usage_count to 2.
+          const cited = SessionRolloutMemory.recordPassiveCitations({
+            projectID,
+            consumerSessionID: consumerSession.id,
+            text: `Continuing from rollout:${sessionB.id} with verified migration state.`,
+          })
+          expect(cited).toEqual([sessionB.id])
+          expect(
+            SessionRolloutMemory.list(projectID).find((item) => item.sessionID === sessionB.id)?.usageCount,
+          ).toBe(2)
+
+          // Surgical forgetting: removing sessionA rollout produces REMOVED diff and updates MEMORY.MD.
+          const removed = SessionRolloutMemory.remove(projectID, sessionA.id)
+          expect(removed?.sessionID).toBe(sessionA.id)
+          const preForget = ProjectMemory.readForOrganization(projectID)
+          expect(preForget.rolloutDiff.removed.map((r) => r.sessionID)).toEqual([sessionA.id])
+
+          const sync2 = await CrossSessionMemoryCoordinator.syncProject({
+            projectID,
+            minIdleMs: 0,
+          })
+          expect(sync2.projectMemory.status).toBe("idle")
+          expect(organizerPrompts.at(-1)).toContain("REMOVED SESSION ROLLOUTS")
+          const doc2 = ProjectMemory.read(projectID)
+          expect(doc2.rolloutCount).toBe(1)
+          expect(doc2.content).toBe(
+            `# Project Context\n\n## What's in Memory\n### 2026-12-17\n- \`rollout:${sessionB.id}\`: OCV2 v8 migration and FTS5 derived index verified.\n`,
+          )
+
+          // Retention decay: aging sessionB's last_used_at beyond 30 days prunes it cleanly.
+          const fortyDaysAgo = Date.now() - 40 * 86_400_000
+          Database.immediateTransaction((db) => {
+            db.update(MemoryRolloutSummaryTable)
+              .set({ last_used_at: fortyDaysAgo, time_updated: fortyDaysAgo })
+              .where(eq(MemoryRolloutSummaryTable.session_id, sessionB.id))
+              .run()
+          })
+          const pruned = Database.immediateTransaction((db) =>
+            SessionRolloutMemory.pruneStaleInTransaction(db, { projectID, maxUnusedDays: 30 }),
+          )
+          expect(pruned).toEqual([sessionB.id])
+          expect(SessionRolloutMemory.list(projectID)).toEqual([])
+        } finally {
+          streamSpy.mockRestore()
+          modelSpy.mockRestore()
+          baseSpy.mockRestore()
+          effectiveSpy.mockRestore()
+          configGetSpy.mockRestore()
+        }
+      },
+    })
+  })
+
+  test("shares Global USER_MEMORY.MD across projects while keeping Project MEMORY.MD and rollouts strictly project-isolated", async () => {
+    await using projectA = await memoryProject("dual-scope-project-a")
+    await using projectB = await memoryProject("dual-scope-project-b")
+
+    const config = {
+      model: `${testModelRef.providerID}/${testModelRef.modelID}`,
+      experimental: {
+        memory: {
+          enabled: true,
+          global_enabled: true,
+          global_token_limit: 1_500,
+          auto_inject: true,
+          rollout_extraction: true,
+          rollout_idle_ms: 1_000,
+        },
+      },
+    } as Config.Info
+    const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
+    const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
+    const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config)
+    const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
+
+    const streamSpy = mockPreparedStream(async (input) => {
+      const agentPrompt = input.agent.prompt ?? ""
+      if (agentPrompt === STAGE_ONE_SYSTEM_PROMPT) {
+        return textOnlyLLMStream(
+          JSON.stringify({
+            noop: false,
+            slug: "project-a-payment-webhook",
+            title: "Implement Project A Stripe webhook verifier",
+            outcome: "completed",
+            handoffSummary: "Project A webhook signature verifier completed in src/billing/webhook.ts.",
+            rolloutSummary: "## Verified Changes\n- Added `verifyWebhook` in `src/billing/webhook.ts`",
+            keywords: ["verifyWebhook"],
+            pointers: ["src/billing/webhook.ts"],
+            globalPreferenceSignals: ["Respond in concise Chinese and run typecheck before committing"],
+          }),
+        )
+      }
+      if (agentPrompt === GLOBAL_CONSOLIDATION_PROMPT) {
+        const userText = String(input.messages[0]?.content ?? "")
+        const revMatch = /^baseRevision must be (\d+)\.$/mu.exec(userText)
+        const baseRevision = revMatch ? Number(revMatch[1]) : 0
+        return textOnlyLLMStream(
+          JSON.stringify({
+            baseRevision,
+            disposition: "organized",
+            markdown:
+              "## User Preferences\n- Respond in concise Chinese.\n- Run typecheck and real verification gates before committing.",
+          }),
+        )
+      }
+      const batchMsg = String(input.messages[1]?.content ?? "")
+      const revMatch = /^baseRevision must be (\d+)\.$/mu.exec(batchMsg)
+      const covMatch = /^coveredOccurrenceIDs must be exactly (.+)\.$/mu.exec(batchMsg)
+      return textOnlyLLMStream(
+        JSON.stringify({
+          baseRevision: Number(revMatch![1]),
+          coveredOccurrenceIDs: JSON.parse(covMatch![1]!),
+          disposition: "organized",
+          markdown: "# Project A Memory\n\n- Billing webhook verifier lives in `src/billing/webhook.ts`.",
+        }),
+      )
+    })
+
+    try {
+      let projectASessionID = ""
+      await Instance.provide({
+        directory: projectA.path,
+        fn: async () => {
+          const s = await Session.create({ kind: "assistant", title: "Project A billing" })
+          projectASessionID = s.id
+          const u = makeUserMessage(s.id, "Implement webhook signature verifier; please reply concisely in Chinese.", 30_000)
+          await Session.persistMessage(u)
+          await Session.persistMessage(
+            makeCompletedAssistantMessage(s.id, u.info.id, Instance.directory, "已完成 webhook 验签实现。", 30_200),
+          )
+          GlobalUserMemory.addNote({
+            content: "Prefer root-cause fixes without fallback layers.",
+            sourceProjectID: Instance.project.id,
+            sourceSessionID: s.id,
+          })
+          await CrossSessionMemoryCoordinator.syncProject({ minIdleMs: 0 })
+          expect(SessionRolloutMemory.list(Instance.project.id).map((r) => r.sessionID)).toEqual([projectASessionID])
+        },
+      })
+
+      await Instance.provide({
+        directory: projectB.path,
+        fn: async () => {
+          const projectBID = Instance.project.id
+          const sessionB = await Session.create({ kind: "assistant", title: "Project B fresh start" })
+
+          // Project B has zero project rollouts and empty Project MEMORY.MD, preserving strict multi-project isolation.
+          expect(SessionRolloutMemory.list(projectBID)).toEqual([])
+          expect(SessionRolloutMemory.read(projectBID, { sessionID: projectASessionID })).toBeNull()
+          expect(ProjectMemory.read(projectBID)).toMatchObject({
+            content: "",
+            revision: 0,
+            rolloutCount: 0,
+          })
+
+          // Meanwhile Global USER_MEMORY.MD is available and injected into Project B's prompt prefix.
+          const globalRead = GlobalUserMemory.read()
+          expect(globalRead.revision).toBeGreaterThan(0)
+          expect(globalRead.notes).toHaveLength(1)
+          expect(globalRead.content).toContain("## User Preferences")
+
+          const promptSection = await MemoryInjection.systemPromptSection({
+            projectID: projectBID,
+            sessionID: sessionB.id,
+            memoryToolAvailable: true,
+            config,
+          })
+          expect(promptSection).toContain("## Global USER_MEMORY.MD")
+          expect(promptSection).toContain("Respond in concise Chinese.")
+        },
+      })
+    } finally {
+      streamSpy.mockRestore()
+      modelSpy.mockRestore()
+      baseSpy.mockRestore()
+      effectiveSpy.mockRestore()
+      configGetSpy.mockRestore()
+    }
+  })
+
+  test("triggers immediate background sibling catch-up on new root session creation and serves HTTP endpoints", async () => {
+    await using project = await memoryProject("near-real-time-handoff-routes")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const config = {
+          model: `${testModelRef.providerID}/${testModelRef.modelID}`,
+          experimental: {
+            memory: {
+              enabled: true,
+              rollout_extraction: true,
+              rollout_idle_ms: 60_000,
+            },
+          },
+        } as Config.Info
+        const configGetSpy = spyOn(Config, "get").mockResolvedValue(config)
+        const effectiveSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config)
+        const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config)
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel())
+
+        const streamSpy = mockPreparedStream(async (input) => {
+          const agentPrompt = input.agent.prompt ?? ""
+          if (agentPrompt === STAGE_ONE_SYSTEM_PROMPT) {
+            return textOnlyLLMStream(
+              JSON.stringify({
+                noop: false,
+                slug: "immediate-sibling-handoff",
+                title: "Near-real-time sibling handoff",
+                outcome: "partial",
+                handoffSummary: "Step 1 complete; resume step 2 in next session.",
+                rolloutSummary: "## Open Questions & Next Steps\n- Resume step 2 in `src/coordinator.ts`",
+                keywords: ["siblingHandoff"],
+                pointers: ["src/coordinator.ts"],
+                globalPreferenceSignals: [],
+              }),
+            )
+          }
+          if (agentPrompt === GLOBAL_CONSOLIDATION_PROMPT) {
+            return textOnlyLLMStream(JSON.stringify({ baseRevision: 0, disposition: "unchanged" }))
+          }
+          const batchMsg = String(input.messages[1]?.content ?? "")
+          const revMatch = /^baseRevision must be (\d+)\.$/mu.exec(batchMsg)
+          const covMatch = /^coveredOccurrenceIDs must be exactly (.+)\.$/mu.exec(batchMsg)
+          return textOnlyLLMStream(
+            JSON.stringify({
+              baseRevision: Number(revMatch![1]),
+              coveredOccurrenceIDs: JSON.parse(covMatch![1]!),
+              disposition: "organized",
+              markdown: "# Handoff Router\n\n- Resume step 2 via `src/coordinator.ts`.",
+            }),
+          )
+        })
+
+        try {
+          // Session 1 finishes just 100ms ago (well inside the 60s idle debounce window).
+          const session1 = await Session.create({ kind: "assistant", title: "Session 1" })
+          const now = Date.now()
+          const u1 = makeUserMessage(session1.id, "Start two-step refactor", now - 200)
+          await Session.persistMessage(u1)
+          await Session.persistMessage(
+            makeCompletedAssistantMessage(session1.id, u1.info.id, Instance.directory, "Finished step 1.", now - 100),
+          )
+
+          CrossSessionMemoryCoordinator.init()
+
+          // Opening Session 2 immediately triggers sibling catch-up with minIdleMs = 0!
+          await Session.create({ kind: "assistant", title: "Session 2 continuation" })
+          await waitFor(
+            () => SessionRolloutMemory.list(projectID).some((r) => r.sessionID === session1.id),
+            "Expected Session 2 creation to catch up Session 1 rollout summary immediately",
+          )
+          await waitFor(
+            () => ProjectMemory.read(projectID).content.includes("Handoff Router"),
+            "Expected Project MEMORY.MD to consolidate Session 1 rollout",
+          )
+
+          // Verify HTTP routes for project rollouts and global user memory.
+          Server.resetProjectRoutesAppForTest()
+          const app = Server.App()
+          const headers = { "x-opencorvus-directory": project.path }
+
+          const listRes = await app.request("/experimental/project-memory/rollouts?query=siblingHandoff", { headers })
+          expect(listRes.status).toBe(200)
+          const listJson = (await listRes.json()) as { items: Array<{ sessionID: string; slug: string }> }
+          expect(listJson.items.map((i) => i.sessionID)).toEqual([session1.id])
+
+          const detailRes = await app.request(`/experimental/project-memory/rollouts/${session1.id}`, { headers })
+          expect(detailRes.status).toBe(200)
+          const detailJson = (await detailRes.json()) as { sessionID: string; content: string; pointers: string[] }
+          expect(detailJson).toMatchObject({
+            sessionID: session1.id,
+            pointers: ["src/coordinator.ts"],
+          })
+          expect(detailJson.content).toContain("Resume step 2")
+
+          const noteRes = await app.request("/global/user-memory/notes", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ content: "Always run check:database-migrations after schema edits." }),
+          })
+          expect(noteRes.status).toBe(200)
+          const noteJson = (await noteRes.json()) as {
+            note: { id: string; content: string }
+            document: { notes: Array<{ id: string }> }
+          }
+          expect(noteJson.document.notes.map((n) => n.id)).toEqual([noteJson.note.id])
+        } finally {
+          streamSpy.mockRestore()
+          modelSpy.mockRestore()
+          baseSpy.mockRestore()
+          effectiveSpy.mockRestore()
+          configGetSpy.mockRestore()
+        }
+      },
+    })
+  })
+
+  test("migrates an OCV2 v7 database to v8 in-place while preserving existing project, session, and memory rows", async () => {
+    await using tempDir = await memoryDirectory()
+    const dbPath = path.join(tempDir.path, "ocv2-v7-upgrade.db")
+
+    // Build an authentic OCV2 v7 WAL database by replaying migrations 1..7.
+    const raw = new BunSQLite(dbPath, { create: true })
+    try {
+      raw.exec("PRAGMA journal_mode = WAL")
+      raw.exec("PRAGMA foreign_keys = ON")
+      for (const migration of DATABASE_MIGRATIONS.filter((m) => m.version <= 7)) {
+        if (migration.ddl) raw.exec(migration.ddl)
+        if (migration.sql) raw.exec(migration.sql)
+        migration.migrate?.(raw, { databasePath: dbPath })
+      }
+      reconcileDerivedIndexesInTransaction(raw)
+      raw.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}`)
+      raw.exec("PRAGMA user_version = 7")
+
+      raw
+        .query(
+          "INSERT INTO project (id, worktree, name, sandboxes, generation, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "proj_v7_1",
+          "/workspace/v7",
+          "Legacy V7 Project",
+          "[]",
+          "00000000-0000-4000-8000-000000000007",
+          1_000,
+          1_000,
+        )
+      raw
+        .query(
+          "INSERT INTO session (id, project_id, slug, directory, title, version, kind, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run("ses_v7_1", "proj_v7_1", "legacy-session", "/workspace/v7", "Legacy V7 Session", "1", "assistant", 1_100, 1_200)
+      raw
+        .query(
+          "INSERT INTO memory_file (id, project_id, title, source, kind, importance, confidence, time_created, time_updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run("mem_v7_1", "proj_v7_1", "Preserved Note", "user", "note", 80, 90, 1_300, 1_300)
+    } finally {
+      raw.close()
+    }
+
+    const upgraded = new BunSQLite(dbPath)
+    try {
+      upgraded.exec("PRAGMA foreign_keys = ON")
+      const receipt = migrateSchema({
+        sqlite: upgraded,
+        databasePath: dbPath,
+        migrations: DATABASE_MIGRATIONS,
+        currentDDL: SCHEMA_DDL,
+        applicationId: DATABASE_APPLICATION_ID,
+        reconcileDerivedIndexes: reconcileDerivedIndexesInTransaction,
+        validate: () => undefined,
+      })
+      expect(receipt).toMatchObject({
+        action: "migrated",
+        from: 7,
+        to: 8,
+      })
+
+      const userVersion = upgraded.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version
+      expect(userVersion).toBe(8)
+
+      const preservedNote = upgraded
+        .query<{ id: string; title: string }, [string]>("SELECT id, title FROM memory_file WHERE id = ?")
+        .get("mem_v7_1")
+      expect(preservedNote).toEqual({ id: "mem_v7_1", title: "Preserved Note" })
+
+      const newTables = upgraded
+        .query<{ name: string }, []>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('memory_rollout_summary', 'global_user_memory', 'global_user_memory_note') ORDER BY name ASC",
+        )
+        .all()
+        .map((row) => row.name)
+      expect(newTables).toEqual(["global_user_memory", "global_user_memory_note", "memory_rollout_summary"])
+    } finally {
+      upgraded.close()
+    }
+  })
+})

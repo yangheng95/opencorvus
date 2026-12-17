@@ -809,6 +809,11 @@ button.mission-skill-item:focus-visible {
   background: var(--surface);
 }
 
+.memory-global-document .oc-feedback,
+.memory-project-document .oc-feedback {
+  margin-bottom: var(--ui-gap-md);
+}
+
 .memory-project-content {
   margin: 0;
   max-height: calc(280px * var(--ui-scale));
@@ -822,6 +827,107 @@ button.mission-skill-item:focus-visible {
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-reading);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-global-notes-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-sm);
+  margin-top: var(--ui-gap-lg);
+  padding-top: var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
+}
+
+.memory-global-notes-title {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.memory-global-note-form {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-width: 0;
+}
+
+.memory-global-note-form .oc-text-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.memory-global-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+}
+
+.memory-global-note-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface);
+}
+
+.memory-global-note-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-reading);
+  overflow-wrap: anywhere;
+}
+
+.memory-rollouts-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-gap-md);
+  min-width: 0;
+}
+
+.memory-rollout-handoff {
+  color: var(--text);
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-reading);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.memory-rollout-citation {
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
+.memory-rollout-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.memory-rollout-chip-label {
+  color: var(--text-soft);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+}
+
+.memory-rollout-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
   overflow-wrap: anywhere;
 }
 
