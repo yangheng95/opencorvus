@@ -1372,9 +1372,9 @@ export namespace SessionLoop {
   }): Promise<void> {
     const messageID = SessionPromptState.latestMessageID(input.sessionID, input.owner)
     if (!messageID) return
-    let candidate: Message.WithParts
+    let candidate: Message.Info
     try {
-      candidate = await MessageStore.get({ sessionID: input.sessionID, messageID })
+      candidate = MessageStore.info({ sessionID: input.sessionID, messageID })
     } catch (readError) {
       if (NotFoundError.isInstance(readError as Error)) return
       throw new AggregateError(
@@ -1382,12 +1382,12 @@ export namespace SessionLoop {
         `Session ${input.sessionID} failed and its assistant message could not be read for terminalization`,
       )
     }
-    if (candidate.info.role !== "assistant" || candidate.info.time.completed !== undefined) return
-    candidate.info.error = Message.fromError(input.error, { providerID: candidate.info.providerID })
-    candidate.info.finish = "error"
-    candidate.info.time.completed = Date.now()
+    if (candidate.role !== "assistant" || candidate.time.completed !== undefined) return
+    candidate.error = Message.fromError(input.error, { providerID: candidate.providerID })
+    candidate.finish = "error"
+    candidate.time.completed = Date.now()
     try {
-      await Session.updateMessage(candidate.info)
+      await Session.updateMessage(candidate)
     } catch (persistenceError) {
       throw new AggregateError(
         [input.error, persistenceError],

@@ -20,6 +20,8 @@ import { SessionLoop } from "../../src/session/loop"
 import { ToolRegistry } from "../../src/tool/registry"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
+import { PartTable } from "../../src/session/session.sql"
+import { Database } from "../../src/storage/db"
 import { timelineMessageOrderKey } from "../../src/timeline/order"
 import { withStreamActivity } from "../../src/util/stream-activity"
 import { ProjectGitLock } from "../../src/worktree/git-lock"
@@ -289,6 +291,16 @@ test("a new owner can retry the same input after a terminal and publishes every 
   })
 }, 60_000)
 
+function controlProcessorStep(
+  run: (assistant: Message.Assistant, abort: AbortSignal) => ReturnType<ReturnType<typeof SessionProcessor.create>["process"]>,
+) {
+  const create = SessionProcessor.create
+  return spyOn(SessionProcessor, "create").mockImplementation(input => ({
+    ...create(input),
+    process: withPreparedProcessorStep(() => run(input.assistantMessage, input.abort)),
+  }))
+}
+
 test("SessionLoop binds each accepted user message to its streaming execution occurrence", async () => {
   await using project = await tmpdir({ git: true })
   try {
@@ -315,34 +327,25 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
           }
         })
         const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
-          const assistant = input.assistantMessage
-          return {
-            message: assistant,
-            partFromToolCall() {
-              return undefined
-            },
-            process: withPreparedProcessorStep(async () => {
-              const occurrence = SessionStatus.executionOccurrence(session.id)
-              expect(occurrence?.owner).toBe(input.abort)
-              expect(occurrence?.inputMessageID).toBe(assistant.parentID)
-              observedInsideProcessor.push({
-                inputMessageID: occurrence!.inputMessageID,
-                status: SessionStatus.get(session.id),
-              })
-              await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: assistant.id,
-                type: "text",
-                text: `completed ${observedInsideProcessor.length}`,
-              })
-              assistant.finish = "stop"
-              assistant.time.completed = Date.now()
-              await Session.updateMessage(assistant)
-              return "stop"
-            }),
-          } as any
+        const processorSpy = controlProcessorStep(async (assistant, abort) => {
+          const occurrence = SessionStatus.executionOccurrence(session.id)
+          expect(occurrence?.owner).toBe(abort)
+          expect(occurrence?.inputMessageID).toBe(assistant.parentID)
+          observedInsideProcessor.push({
+            inputMessageID: occurrence!.inputMessageID,
+            status: SessionStatus.get(session.id),
+          })
+          await Session.updatePart({
+            id: Identifier.ascending("part"),
+            sessionID: session.id,
+            messageID: assistant.id,
+            type: "text",
+            text: `completed ${observedInsideProcessor.length}`,
+          })
+          assistant.finish = "stop"
+          assistant.time.completed = Date.now()
+          await Session.updateMessage(assistant)
+          return "stop"
         })
 
         try {
@@ -354,8 +357,7 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
             parts: [{ type: "text", text: "first accepted input" }],
           })
           await SessionPrompt.waitForFinish(session.id, project.path)
-          expect(SessionPrompt.promptOwner(session.id)).toBeUndefined()
-          expect(SessionPrompt.hasGeneration(session.id)).toBe(false)
+          expect(SessionStatus.get(session.id)).toEqual({ type: "idle" })
           const lock = await ProjectGitLock.acquire(
             ProjectRuntimePaths.projectGitLock(Instance.project.worktree),
             Instance.project.id,
@@ -387,9 +389,12 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
             await lock.release()
           }
           await SessionPrompt.waitForFinish(session.id, project.path)
-          expect(SessionPrompt.promptOwner(session.id)).toBeUndefined()
-          expect(SessionPrompt.hasGeneration(session.id)).toBe(false)
-          awaitedIdleInputMessageID = third.info.parentID
+          const inputIDs = [first, second, third].map(reply => {
+            if (reply.info.role !== "assistant") throw new Error("Expected an admitted assistant reply")
+            return reply.info.parentID
+          })
+          expect(new Set(inputIDs).size).toBe(3)
+          awaitedIdleInputMessageID = inputIDs[2]
           if (
             lifecycle.some(
               (event) => event.inputMessageID === awaitedIdleInputMessageID && event.status.type === "idle",
@@ -404,28 +409,16 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
             }),
           ])
 
-          expect(observedInsideProcessor).toEqual([
-            { inputMessageID: first.info.parentID, status: { type: "streaming" } },
-            { inputMessageID: second.info.parentID, status: { type: "streaming" } },
-            { inputMessageID: third.info.parentID, status: { type: "streaming" } },
-          ])
-          expect(lifecycle).toEqual([
-            { inputMessageID: first.info.parentID!, status: { type: "streaming" } },
-            { inputMessageID: first.info.parentID!, status: { type: "idle" } },
-            { inputMessageID: second.info.parentID!, status: { type: "streaming" } },
-            { inputMessageID: second.info.parentID!, status: { type: "idle" } },
-            { inputMessageID: third.info.parentID!, status: { type: "streaming" } },
-            { inputMessageID: third.info.parentID!, status: { type: "idle" } },
-          ])
-          expect(first.info.parentID).not.toBe(second.info.parentID)
-          expect(second.info.parentID).not.toBe(third.info.parentID)
-          expect(SessionStatus.executionOccurrence(session.id)?.inputMessageID).toBe(third.info.parentID)
+          expect(observedInsideProcessor).toEqual(inputIDs.map(inputMessageID => ({
+            inputMessageID, status: { type: "streaming" },
+          })))
+          expect(lifecycle).toEqual(inputIDs.flatMap(inputMessageID => [
+            { inputMessageID, status: { type: "streaming" } },
+            { inputMessageID, status: { type: "idle" } },
+          ]))
+          expect(SessionStatus.executionOccurrence(session.id)?.inputMessageID).toBe(inputIDs[2])
           const inputParts = (
-            await Promise.all(
-              [first, second, third].map((reply) =>
-                MessageStore.get({ sessionID: session.id, messageID: reply.info.parentID! }),
-              ),
-            )
+            await Promise.all(inputIDs.map(messageID => MessageStore.get({ sessionID: session.id, messageID })))
           ).flatMap((message) => message.parts)
           expect(
             inputParts
@@ -522,44 +515,34 @@ test.each(["tool-calls", "stop"] as const)(
           if (properties.sessionID === sessionID) events.push([properties.inputMessageID, properties.status.type])
         })
         const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-        const processor = spyOn(SessionProcessor, "create").mockImplementation(
-          (input) =>
-            ({
-              message: input.assistantMessage,
-              partFromToolCall() {
-                return undefined
-              },
-              process: withPreparedProcessorStep(async () => {
-                const assistant = input.assistantMessage
-                steps.push(assistant)
-                if (steps.length === 1) {
-                  SessionInbox.enqueue({
-                    sessionID,
-                    lane: "next_step",
-                    model,
-                    parts: [{ type: "text", text: "Also include returns" }],
-                  })
-                  SessionInbox.enqueue({
-                    sessionID,
-                    lane: "next_turn",
-                    model,
-                    parts: [{ type: "text", text: "Round the rate separately" }],
-                  })
-                }
-                await Session.updatePart({
-                  id: Identifier.ascending("part"),
-                  sessionID,
-                  messageID: assistant.id,
-                  type: "text",
-                  text: "step " + steps.length,
-                })
-                assistant.finish = steps.length === 1 ? finish : "stop"
-                assistant.time.completed = Date.now()
-                await Session.updateMessage(assistant)
-                return steps.length < 3 ? "continue" : "stop"
-              }),
-            }) as ReturnType<typeof SessionProcessor.create>,
-        )
+        const processor = controlProcessorStep(async assistant => {
+          steps.push(assistant)
+          if (steps.length === 1) {
+            SessionInbox.enqueue({
+              sessionID,
+              lane: "next_step",
+              model,
+              parts: [{ type: "text", text: "Also include returns" }],
+            })
+            SessionInbox.enqueue({
+              sessionID,
+              lane: "next_turn",
+              model,
+              parts: [{ type: "text", text: "Round the rate separately" }],
+            })
+          }
+          await Session.updatePart({
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: assistant.id,
+            type: "text",
+            text: "step " + steps.length,
+          })
+          assistant.finish = steps.length === 1 ? finish : "stop"
+          assistant.time.completed = Date.now()
+          await Session.updateMessage(assistant)
+          return steps.length < 3 ? "continue" : "stop"
+        })
         try {
           const reply = await SessionPrompt.prompt({
             sessionID,
@@ -599,6 +582,44 @@ test.each(["tool-calls", "stop"] as const)(
   30_000,
 )
 
+test("a processor failure settles its admitted assistant even when a tool part has conflicting owners", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Failure after tool completion" })
+    const failure = new Error("Processor stopped after committed result")
+    const partID = Identifier.ascending("part")
+    let messageID = ""
+    using provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
+    using processor = controlProcessorStep(async assistant => {
+      messageID = assistant.id
+      const now = Date.now()
+      await Session.updatePart({
+        id: partID, sessionID: session.id, messageID, type: "tool", tool: "read", callID: "call_before_failure",
+        state: { status: "completed", input: { filePath: "result" }, output: "read", title: "Result",
+          metadata: {}, time: { start: now - 1, end: now } },
+      })
+      Database.immediateTransaction(db => db.insert(PartTable).values({
+        id: partID, message_id: messageID, time_created: now,
+        data: { type: "text", text: "Duplicate persisted owner" },
+      }).run())
+      throw failure
+    })
+    await expect(SessionPrompt.prompt({
+      sessionID: session.id, author: "user", agent: "chat", model,
+      parts: [{ type: "text", text: "Read the result" }],
+    })).rejects.toThrow(failure.message)
+    await SessionPrompt.waitForFinish(session.id, project.path)
+    await Database.awaitEffectIdle(30_000)
+    Database.close()
+    const target = { sessionID: session.id, messageID }
+    await expect(MessageStore.get(target)).rejects.toThrow(`Part ${partID} has conflicting persisted owners`)
+    expect(MessageStore.info(target)).toMatchObject({
+      role: "assistant", finish: "error", time: { completed: expect.any(Number) },
+      error: { data: { message: failure.toString() } },
+    })
+  } })
+}, 30_000)
+
 test("a queued mid-Turn input receives its own reply after the prior multi-step Turn settles", async () => {
   await using project = await tmpdir()
   try {
@@ -608,35 +629,32 @@ test("a queued mid-Turn input receives its own reply after the prior multi-step 
       let queuedReply: Promise<Message.WithParts> | undefined
       const parents: string[] = []
       const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-      const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => ({
-        message: input.assistantMessage,
-        partFromToolCall() { return undefined },
-        process: withPreparedProcessorStep(async () => {
-          const assistant = input.assistantMessage
-          parents.push(assistant.parentID)
-          if (parents.length === 1) {
-            queuedReply = SessionPrompt.prompt({ sessionID: session.id, messageID: queuedID,
-              author: "user", agent: "chat", model, parts: [{ type: "text", text: "queued while prior tools execute" }] })
-            void queuedReply.catch(() => undefined)
-            const deadline = Date.now() + 5_000
-            while (!MessageStore.hasPendingInput(session.id)) {
-              if (Date.now() >= deadline) throw new Error("Queued input did not persist")
-              await Bun.sleep(10)
-            }
+      const processor = controlProcessorStep(async assistant => {
+        parents.push(assistant.parentID)
+        if (parents.length === 1) {
+          queuedReply = SessionPrompt.prompt({ sessionID: session.id, messageID: queuedID,
+            author: "user", agent: "chat", model, parts: [{ type: "text", text: "queued while prior tools execute" }] })
+          void queuedReply.catch(() => undefined)
+          const deadline = Date.now() + 5_000
+          while (!MessageStore.hasPendingInput(session.id)) {
+            if (Date.now() >= deadline) throw new Error("Queued input did not persist")
+            await Bun.sleep(10)
           }
-          await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id,
-            messageID: assistant.id, type: "text", text: `accepted ${assistant.parentID}` })
-          assistant.finish = parents.length === 1 ? "tool-calls" : "stop"
-          assistant.time.completed = Date.now()
-          await Session.updateMessage(assistant)
-          return parents.length < 3 ? "continue" : "stop"
-        }),
-      }) as any)
+        }
+        await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id,
+          messageID: assistant.id, type: "text", text: `accepted ${assistant.parentID}` })
+        assistant.finish = parents.length === 1 ? "tool-calls" : "stop"
+        assistant.time.completed = Date.now()
+        await Session.updateMessage(assistant)
+        return parents.length < 3 ? "continue" : "stop"
+      })
       try {
-        const first = await SessionPrompt.prompt({ sessionID: session.id, author: "user", agent: "chat", model,
+        const firstID = Identifier.ascending("message")
+        const first = await SessionPrompt.prompt({ sessionID: session.id, messageID: firstID, author: "user", agent: "chat", model,
           parts: [{ type: "text", text: "complete the initial multi-step Turn" }] })
         const second = await Promise.race([queuedReply!, Bun.sleep(5_000).then(() => { throw new Error("Queued Turn was stranded") })])
-        expect(parents).toEqual([first.info.parentID!, first.info.parentID!, queuedID])
+        expect(first.info).toMatchObject({ role: "assistant", parentID: firstID, finish: "stop" })
+        expect(parents).toEqual([firstID, firstID, queuedID])
         expect(second.info).toMatchObject({ role: "assistant", parentID: queuedID, acceptedInputMessageIDs: [queuedID], finish: "stop" })
         await SessionPrompt.waitForFinish(session.id, project.path)
       } finally { processor.mockRestore(); provider.mockRestore(); await SessionPromptState.release(session.id, project.path) }
