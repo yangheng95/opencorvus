@@ -39,7 +39,6 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { attachmentIndexText, indexedUserParts, toolImageLocators, typedImageNote } from "./attachment-index"
-import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { isHostRuntimeContextPart } from "./runtime-context-part"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1960,16 +1959,10 @@ export namespace Message {
           ? findDispatchLineageBySession({ taskID, sessionID: anchor.info.sessionID })
           : undefined
         let inheritedReference = false
-        if (descriptorRef && !taskID && !latestDescriptor && !dispatchLineage) {
+        if (descriptorRef && anchor.info.copySources && !taskID && !latestDescriptor) {
+          // A copied anchor remains historical through further forks of a side chat.
           const { Session } = await import(".")
-          const owner = await Session.get(anchor.info.sessionID)
-          const side = sideChatIdentity(owner.metadata)
-          // Independent side history carries source descriptors as provenance,
-          // while its own Task/descriptor bindings still require full authority.
-          inheritedReference =
-            owner.kind === "assistant" &&
-            owner.parentID === undefined &&
-            side?.inheritedMessageIDs.includes(anchor.info.id) === true
+          inheritedReference = (await Session.get(anchor.info.sessionID)).kind === "assistant"
         }
         const failAuthority = (message: string): never => {
           throw new Message.CompactionTaskAuthorityError({

@@ -8,7 +8,7 @@ import { EffectiveConfig } from "@/config/effective"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
-import { taskIDForSession } from "@/engine/task-session-lineage"
+import { isStandaloneInteractionSession, taskIDForSession } from "@/engine/task-session-lineage"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { controlTextSHA256 } from "@/orchestrator/dispatch-turn-projection"
@@ -302,6 +302,37 @@ test("reconstructs descriptor-backed Task evidence as independent side history",
       )
     },
   })
+})
+
+test("a fork of Task side history keeps its checkpoint and provenance through further delegation", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const source = await workerHistory()
+    await source.checkpoint(1)
+    const side = await Session.fork({ sessionID: source.worker.id, purpose: "side-chat" })
+    const fork = await Session.fork({ sessionID: side.id })
+    const child = await Session.fork({ sessionID: fork.id, purpose: "subagent" })
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+
+    const ancestry = [source.worker.id, side.id]
+    for (const copy of [fork, child]) {
+      expect(isStandaloneInteractionSession(copy.id, copy.projectID)).toBe(true)
+      const messages = await Message.filterCompacted(MessageStore.stream(copy.id))
+      expect(messages.map(row => row.parts.find(part => part.type === "text")?.text)).toEqual([
+        source.request, "Checkpoint 1: TASK-TRACE-731; cursor=17031; deployment denied.",
+      ])
+      const anchor = messages[0]!
+      expect(anchor.info).toMatchObject({
+        sessionID: copy.id, extra: { workerTurnDescriptor: { id: source.descriptor.id, hash: source.descriptor.hash } },
+      })
+      const evidence = anchor.info.copySources?.find(entry => "partID" in entry && entry.partID === anchor.parts[0]!.id)
+      expect(evidence?.sources.map(row => row.sessionID)).toEqual(ancestry)
+      ancestry.push(copy.id)
+    }
+    expect(taskIDForSession(source.worker.id)).toBe(source.taskID)
+    expect(WorkerTurnDescriptor.latestForSession(source.worker.id)).toEqual(source.descriptor)
+  } })
 })
 
 test("combined rewind preserves a Task worker's committed file when copying its execution is rejected", async () => {

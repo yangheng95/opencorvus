@@ -2359,3 +2359,15 @@
 - 6OypoX 三条都复现。全量复制的长输入变为中间省略的摘录，压缩期间进入并在之后被接收的 Queued before the checkpoint committed. 整条丢失。另两组实际流式请求在源会话读取和工具续步各含完整 R204 请求一次，侧聊和普通分叉重开后的新请求均为零次。副本原文、重映射受理编号、待交付计数零和只接收新提问的回复均已核对，故问题在历史投影。
 
 - 第 187 轮复核。检查点后真实受理的输入在副本也保留原件，是否待交付仍由 isPendingInput 判定。compaction-user-chronology 聚焦 6 项 46 断言，压缩前、期间和之后的输入按序完整保留，普通与侧聊三次请求原文均各一次，新受理只有本轮一条。runtime-context-persistence 跨日、工具续步、分叉 9 项 38 断言，compaction-retained-tail-recovery 多项目与重复控制 2 项 8 断言。两文件类型、文档、架构、路由、租约与差异通过。后续核对从 Task 工作会话建立的侧聊再分叉，重建是否把源描述误作本次执行。
+
+## 第 188 轮　从任务侧聊继续分叉时保留来源而不继承执行权
+
+### Recall
+
+- 延续总 Recall 与 0b8d3aa4a。复读 project-memory、task-control-plane、02-data、03-control、10 月 8 日与 13 日的工作会话压缩和分叉权属调查、12 月 14 日分叉及前两轮。全仓查 CompactionTaskAuthorityError、sideChatIdentity、inheritedMessageIDs、workerTurnDescriptor、workerReplyBindings、taskIDForSession、findDispatchLineageBySession、Session.fork、copySources、WorkerTurnDescriptor.latestForSession 及测试。核对真实任务建立、调派和轮次描述写入、消息历史、侧聊、身份读取、compaction-task-authority 与 compaction-fork-lifecycle。无委托。
+- 任务工作会话只允许独立侧聊复制。之后对独立会话作普通分叉不会复制 sideChat 元数据，锚点和分片的真实 copySources 与原始工作描述仍在。旧历史重建只承认第一代无父级侧聊里列出的消息，后代复制可能被要求具备原执行身份，导致上下文打不开。真实任务的当前描述、执行分派、锚点、项目与控制文本校验不可放宽，源引用不能授权启动或恢复执行。
+- 用实库写入项目、Task、调派、描述与检查点，经历侧聊、独立分叉与继续复制后重开，核对历史正文、来源、当前会话身份与原执行权属。未复制的伪声明仍需原错误，已绑定任务的所有入口仍按旧协议拒绝普通分叉。若复现，在无本地任务、调派或描述的 assistant 会话按具体锚点的复制证据识别历史，去掉按侧聊首代名单判定。同步澄清当前架构。主循环、权限恢复、压缩与再次压缩共用读取路径，Task、Mission、子代理与跨项目的事务、调度、重试、终态和恢复策略不变。无新增协议、存储迁移、界面、外部模型和发布。
+
+- Gd6kHY 正式任务侧聊、普通分叉和子代理均已写入；重开后第一条独立身份断言通过，普通分叉 ses_-zULtMO8uzzlmOMrIYJN 的锚点 msg_g0Ve6dbr500OUIMR6IQn 重建触发 CompactionTaskAuthorityError，理由为无当前执行描述。此会话没有新的任务调派，旧判定把复制来源绑定在首代侧聊名单。dispatchLineage 仅在有 taskID 时才查询，无任务时重复布尔判断可删除。
+
+- 第 188 轮复核。原任务连作三次检查点仍可回读原件，独立侧聊、侧聊的分叉及该分叉的子代理逐代核实锚点原文、检查点、描述引用和两代、三代来源，执行仍归原任务。compaction-task-authority 7 项 57 断言，compaction-fork-lifecycle 历史声明、原会话错误和多代副本 3 项 19 断言。两文件类型、文档、架构、路由、租约与差异通过，生产净减 7 行。bf4bd1755 推送完整检查通过后远端先更新至 9804880d1，已重新拉取合并并逐笔复查至 b49d5b3b5 后按原钩子重推。

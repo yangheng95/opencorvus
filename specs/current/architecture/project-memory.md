@@ -304,9 +304,11 @@ Project memory has five explicitly scoped authorities:
    inputs were created after its assistant Message. The atomic copier writes
    complete user bundles before assistant bundles, preserving source creation
    times and canonical timeline order through the same persistence primitives.
-   In an unbound independent side Session, an inherited worker descriptor is
-   historical provenance; current Task or descriptor bindings still require the
-   full execution-authority checks. Model-authored citation text is unchanged.
+   In an assistant Session without its own Task or worker descriptor, a copied
+   anchor's worker descriptor records historical provenance. This follows the
+   Message through side chats, subsequent forks and delegated copies. Current
+   Task or descriptor bindings still require the full execution-authority
+   checks. Model-authored citation text is unchanged.
 
    Normal transcript forks are limited to standalone Session ancestry. A
    Task-bound root or worker returns `TaskBoundSessionForkError` (HTTP 409)
