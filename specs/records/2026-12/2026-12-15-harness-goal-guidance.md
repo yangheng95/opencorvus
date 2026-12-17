@@ -1702,3 +1702,11 @@
 - 修前真实同毫秒控制、保留尾部、原编号结算加 24 条唤醒，两次决定本身正确，但实际事件正文解码 56 条，期望两组各两条首次事件。后加结算使用原编号，重放必须仍以首次请求为准。已验证 855182e72、1076dcfe2 均在上游 1076dcfe2。
 - 修后同一快照内分别按当前会话、种类和引用取首行，两次决定共解码 4 条，精确匹配原控制创建、检查点、新控制创建和同一检查点。生产净增 4 行，删除两次内存查找，沿用现有过滤与快照。权限改动已由 1926bae97 独立提交，本轮三文件重审仅含目标差异。
 - 进程监督器下 `bun test --timeout 180000 ./test/compaction-retained-tail-recovery.test.ts ./test/memory/session-memory.test.ts -t "canonical event order distinguishes|reopening the actual database|renewed controls converge|pressure produces a new compaction control|two projects retain independent control|parks a contended compaction control|persists automatic compaction control"` 9 项 24 断言通过。另跑 `bun test --timeout 180000 ./test/server/session-prompt-cross-process-owner.test.ts ./test/session/failed-history-replay.test.ts -t "a standby owner settles a peer summarize request|real streamed Session replay and compaction"` 2 项 43 断言通过，含隔离后端跨进程重复控制、三份实际摘要、双项目六次本地流式请求、失败和后续交付。两文件类型、文档、路由、架构、租约与差异检查通过。
+
+## 第一百六十一轮 Recall 与方案，外部技能从正文推断说明
+
+- 按用户真实模型体验与轻量实现要求，继续 153–155 轮，未委托。已读 04-extensions、06-provider、外部技能发现、参数与伴随说明、目录投影、安装信息、前缀与流式测试。全仓查 inferDescriptionFromBody、skillCatalogSummary、inFence、Markdown 解析器、createMarkdownParser、ConfigMarkdown.files、外部来源与目录生成。通用 util 已提供使用 Marked 的块解析器，传输层已引入同模块。用本地实际依赖验证长围栏遇短围栏仍是代码，缩进代码、列表、标题和表格分别返回顶层块，段落的 text 保留路径、反引号、链接与换行。
+- 声明及伴随说明缺失时，当前逐行 trim 和布尔翻转把短围栏、不同字符围栏、缩进代码及列表续行误认为普通段落。将示例文字送进目录会影响模型判断，可能连带首次可见系统段、技能目录更新、安装与同名辨识。已明确声明的说明和伴随文件优先级、技能正文与授权不改。保留首个普通段落优先、其次首个标题、最后按名字、空白与 240 码元上限，不将格式渲染成预览文本。
+- 先用真实文件覆盖错误闭合、缩进、列表、表格和标题，给受控流式请求另设一项从正文推断的外部技能，核对首轮及下一次持久目录。若复现，复用本仓库的块语法删除逐行扫描，避免维护第二套围栏规则。不新增依赖或配置，不改历史回执、审批、队列、界面或交付包。
+- 修前真实发现把下划线式标题读成 “Schema_review =============”，本地流式首轮系统目录把四反引号内的示例命令 print_sample --all 当作实际说明。聚焦 2 项 8 断言失败。已重拉上游 1076dcfe2、合并并复核待推送七笔，重推至 1dbbd6998。
+- 复用通用包块解析器，在首次需要正文说明时初始化，选择首个非空顶层段落，否则用第一个标题，直接使用块的原始文字。删除逐行扫描及围栏布尔状态，生产净减 24 行。受控流式首轮和后续持久目录都保留 ledger_id、链接及目标路径。进程监督器下 `bun test --timeout 180000 ./test/skill/external-skill-discovery.test.ts ./test/conversation/capability-and-live-skills.test.ts ./test/capability/skill-reveal.test.ts` 12 项 123 断言通过，含多生态来源、显式说明与伴随数据、正文、冲突、目录更新、工具中变更与揭示回执。三文件类型、文档、架构、路由、租约、差异通过。

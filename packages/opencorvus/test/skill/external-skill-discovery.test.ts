@@ -110,7 +110,15 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
     await writeSkillFile(
       agentsRoot,
       "agents-plain-guide",
-      ["# Schema Guide", "", longParagraph, "", "More details below."].join("\n"),
+      [
+        "# Schema Guide", "", "    example_schema()", "", "- Example parameters", "  and their values", "",
+        "| Name |", "| ---- |", "| id |", "", longParagraph, "", "More details below.",
+      ].join("\r\n"),
+    )
+    await writeSkillFile(
+      agentsRoot,
+      "agents-heading-guide",
+      ["Schema_review", "=============", "", "~~~~json", "```", "Sample metadata", "~~~~"].join("\n"),
     )
 
     // 4. Project-level Claude skill with allowed-tools mapping + argument-hint + unknown MCP tool hint
@@ -156,6 +164,7 @@ describe.serial("External cross-ecosystem Skill, instruction, and command discov
         expect(codexLoaded?.compatibility).toContain("github_releases")
 
         const agentsLoaded = byName.get("agents-plain-guide")
+        expect(byName.get("agents-heading-guide")?.description).toBe("Schema_review")
         expect(agentsLoaded?.external_ecosystem).toBe("agents")
         expect(Array.from(agentsLoaded?.description ?? "").length).toBeLessThanOrEqual(240)
         expect(agentsLoaded?.description.startsWith("Automated schema migration checklist")).toBe(true)

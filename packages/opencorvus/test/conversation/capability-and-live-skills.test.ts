@@ -297,6 +297,13 @@ describe("Phase 2: independent capability configuration & live replacement skill
       "utf8",
     )
 
+    const inferredDir = path.join(project.path, ".codex", "skills", "ledger-review")
+    const inferredDescription = "Check `ledger_id` against [records](./ledger_files.md)."
+    await fs.mkdir(inferredDir, { recursive: true })
+    await fs.writeFile(path.join(inferredDir, "SKILL.md"), [
+      "# Review", "", "````md", "```sh", "print_sample --all", "```", "````", "", inferredDescription,
+    ].join("\n"))
+
     const boundary = "b".repeat(238)
     const pair = [[".codex", "external-boundary"], [".opencorvus", "native-boundary"]] as const
     for (const [root, name] of pair) {
@@ -364,6 +371,8 @@ describe("Phase 2: independent capability configuration & live replacement skill
           expect(turn1System).toContain("- research-report:")
           expect(turn1System).toContain("- custom-audit: Custom audit version one.")
           expect(turn1System).toContain(`- worker-audit: ${externalDescription}`)
+          expect(turn1System.split("\n").find(line => line.startsWith("- ledger-review: ")))
+            .toBe(`- ledger-review: ${inferredDescription}`)
           for (const [, name] of pair) {
             expect(turn1System.split("\n").find(line => line.startsWith(`- ${name}: `))).toBe(`- ${name}: ${boundary}…`)
           }
@@ -403,6 +412,7 @@ describe("Phase 2: independent capability configuration & live replacement skill
             ).snapshot,
           )
           expect(turn2Snap?.entries.find(entry => entry.name === "worker-audit")?.description).toBe(externalDescription)
+          expect(turn2Snap?.entries.find(entry => entry.name === "ledger-review")?.description).toBe(inferredDescription)
           for (const [, name] of pair) {
             expect(turn2Snap?.entries.find(entry => entry.name === name)?.description).toBe(boundary + "…")
           }

@@ -1,4 +1,5 @@
 import { digestFilesystemTree } from "@opencorvus-ai/util/durable-publication"
+import { createMarkdownParser } from "@opencorvus-ai/util/markdown-preview"
 import { readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { reservedCoreToolIDs } from "@/agent/tool-pool-data"
@@ -296,41 +297,16 @@ function parseExternalMarkdown(rawText: string, filePath: string): { data: Recor
   }
 }
 
+const skillMarkdown = lazy(createMarkdownParser)
+
 function inferDescriptionFromBody(markdownBody: string): string | undefined {
-  const lines = markdownBody.split(/\r?\n/)
-  let inFence = false
-  const paragraphLines: string[] = []
-  let firstHeading: string | undefined
-
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim()
-    if (/^(?:```|~~~)/.test(trimmed)) {
-      inFence = !inFence
-      if (paragraphLines.length > 0) break
-      continue
-    }
-    if (inFence) continue
-    if (!trimmed) {
-      if (paragraphLines.length > 0) break
-      continue
-    }
-    const heading = /^#{1,6}\s+(.+)$/.exec(trimmed)
-    if (heading) {
-      firstHeading ??= heading[1]!.trim()
-      if (paragraphLines.length > 0) break
-      continue
-    }
-    if (/^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed) || trimmed.startsWith(">") || trimmed.startsWith("|")) {
-      if (paragraphLines.length > 0) break
-      continue
-    }
-    paragraphLines.push(trimmed)
+  // Read top-level prose verbatim so paths, inline code and link targets survive.
+  let heading: string | undefined
+  for (const block of skillMarkdown().lexer(markdownBody)) {
+    if (block.type === "heading" && block.text.trim()) heading ??= block.text
+    if (block.type === "paragraph" && block.text.trim()) return skillCatalogSummary(block.text)
   }
-
-  const candidate = paragraphLines.length > 0 ? paragraphLines.join(" ") : firstHeading
-  if (!candidate) return undefined
-  const summary = skillCatalogSummary(candidate)
-  return summary || undefined
+  return heading && skillCatalogSummary(heading)
 }
 
 interface CompanionOpenAiYaml {
