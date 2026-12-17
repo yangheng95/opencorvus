@@ -66,7 +66,7 @@ function goalOwnerFromSession(input: ContinuousGoalOwner, session: typeof Sessio
 
 export function resolveGoalOwner(raw: GoalOwnerInput, options?: { includeArchived?: boolean }): GoalOwner {
   const input = ContinuousGoalOwner.parse({ kind: raw.kind, id: raw.id })
-  return Database.use((db) => {
+  return Database.readSnapshot((db) => {
     const task = input.kind === "task"
       ? db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.id)).get()
       : undefined
@@ -97,15 +97,17 @@ function taskGoalAuthority(sessionID: string, role = sessionRole(sessionID)) {
 }
 
 export function goalOwnerForAgent(sessionID: string): GoalOwner {
-  const session = Database.use((db) => ownerSession(db, Instance.project.id, sessionID))
-  if (!session || session.time_archived !== null)
-    return goalError("owner_unavailable", "Goal Tool Session is unavailable in the current Project.")
-  const task = taskGoalAuthority(sessionID, session.kind)
-  if (task) {
-    if (!task.canManage) return goalError("owner_forbidden", "Only the Task owner may change its continuous goal.")
-    return resolveGoalOwner({ kind: "task", id: task.id })
-  }
-  return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
+  return Database.readSnapshot(db => {
+    const session = ownerSession(db, Instance.project.id, sessionID)
+    if (!session || session.time_archived !== null)
+      return goalError("owner_unavailable", "Goal Tool Session is unavailable in the current Project.")
+    const task = taskGoalAuthority(sessionID, session.kind)
+    if (task) {
+      if (!task.canManage) return goalError("owner_forbidden", "Only the Task owner may change its continuous goal.")
+      return resolveGoalOwner({ kind: "task", id: task.id })
+    }
+    return goalOwnerFromSession({ kind: session.kind === "mission" ? "mission" : "chat", id: sessionID }, session)
+  })
 }
 
 /** One synchronous observation. Rebuild for delivery, admission and each new scan. */
@@ -179,7 +181,7 @@ function append(owner: GoalOwner, type: string, payload: Record<string, unknown>
 }
 
 export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): string | undefined {
-  return Database.use((db) => {
+  return Database.readSnapshot((db) => {
     const session = ownerSession(db, owner.projectID, owner.sessionID)
     if (!session || (owner.kind !== "task" && owner.id !== session.id))
       return "owner_unavailable"
@@ -224,19 +226,15 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
 export type GoalExecutionState = { goal: ContinuousGoalView; previous?: GoalContinuation }
 
 function project(owner: GoalOwner, rows: Event[], goalID?: string): GoalExecutionState | undefined {
-  const created = goalID
-    ? rows.find((event) => event.type === CREATED && event.id === goalID)
-    : rows.filter((event) => event.type === CREATED).at(-1)
+  const created = rows.findLast(event => event.type === CREATED && (!goalID || event.id === goalID))
   if (!created) return undefined
   const initial = ContinuousGoalCreate.parse(created.payload?.input)
   const updates = rows.filter((event) => event.type === UPDATED && event.payload?.goal_id === created.id)
   const last = updates.at(-1)
   const revisions = updates.map((event) => ContinuousGoalUpdate.parse(event.payload?.input))
   const update = revisions.at(-1)
-  const tokenBudget =
-    revisions.filter((value) => value.tokenBudget !== undefined).at(-1)?.tokenBudget ?? initial.tokenBudget
-  const turnBudget =
-    revisions.filter((value) => value.turnBudget !== undefined).at(-1)?.turnBudget ?? initial.turnBudget
+  const tokenBudget = revisions.findLast(value => value.tokenBudget !== undefined)?.tokenBudget ?? initial.tokenBudget
+  const turnBudget = revisions.findLast(value => value.turnBudget !== undefined)?.turnBudget ?? initial.turnBudget
   const tokensUsed = Database.use(
     (db) =>
       db.all<{ total: number }>(sql`
@@ -295,7 +293,7 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): GoalExecutio
 }
 
 export function readGoalExecutionState(owner: GoalOwner) {
-  return Database.use(() => project(owner, events(owner)))
+  return Database.readSnapshot(() => project(owner, events(owner)))
 }
 
 export function readContinuousGoal(owner: GoalOwner): ContinuousGoalView | undefined {
@@ -410,33 +408,33 @@ export function updateContinuousGoal(candidate: GoalOwnerInput, raw: z.input<typ
 }
 
 export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView | undefined {
-  const lineage = sessionLineageIdentity(sessionID)
-  if (!lineage || lineage.projectID !== Instance.project.id) return
-  // Mission tasks can have an independent root. Use the persisted binding to
-  // narrow candidates, then verify membership with the normal scope authority.
-  const ids = new Set(lineage.sessionIDs)
-  const tasks = Database.use((db) =>
-    db.select({ id: EngineTaskTable.id, source: EngineTaskTable.source, metadata: EngineTaskTable.metadata })
+  return Database.readSnapshot(db => {
+    const lineage = sessionLineageIdentity(sessionID)
+    if (!lineage || lineage.projectID !== Instance.project.id) return
+    // Mission tasks can have an independent root. Use the persisted binding to
+    // narrow candidates, then verify membership with the normal scope authority.
+    const ids = new Set(lineage.sessionIDs)
+    const tasks = db.select({ id: EngineTaskTable.id, source: EngineTaskTable.source, metadata: EngineTaskTable.metadata })
       .from(EngineTaskTable)
       .where(and(eq(EngineTaskTable.project_id, lineage.projectID), inArray(EngineTaskTable.session_id, lineage.sessionIDs)))
-      .all(),
-  )
-  for (const task of tasks) {
-    ids.add(task.id)
-    const mission = missionTaskBinding(task)
-    if (mission) ids.add(mission.missionSessionID)
-  }
-  const candidates = goalOwnersWhere(and(
-    inArray(ProtocolEventTable.aggregate_type, ["session", "task"]),
-    inArray(ProtocolEventTable.aggregate_id, [...ids]),
-  )!)
-  for (const candidate of candidates) {
-    const owner = availableOwner(candidate, true)
-    if (!owner) continue
-    const goal = readContinuousGoal(owner)
-    if (goal && goal.status !== "complete" && goalScopeSessionIDs(owner).includes(sessionID)) return goal
-  }
-  return undefined
+      .all()
+    for (const task of tasks) {
+      ids.add(task.id)
+      const mission = missionTaskBinding(task)
+      if (mission) ids.add(mission.missionSessionID)
+    }
+    const candidates = goalOwnersWhere(and(
+      inArray(ProtocolEventTable.aggregate_type, ["session", "task"]),
+      inArray(ProtocolEventTable.aggregate_id, [...ids]),
+    )!)
+    for (const candidate of candidates) {
+      const owner = availableOwner(candidate, true)
+      if (!owner) continue
+      const goal = readContinuousGoal(owner)
+      if (goal && goal.status !== "complete" && goalScopeSessionIDs(owner).includes(sessionID)) return goal
+    }
+    return undefined
+  })
 }
 
 /** Archiving is explicit owner control. Persist its pause atomically before the owner becomes unavailable. */
@@ -570,10 +568,12 @@ export function assertGoalContinuationInput(input: Message.Info, request: GoalCo
 export function completedControllerFrontier(input: Message.Info): string | undefined {
   const reason = controllerInputReason(input)
   if (!reason) return
-  const owner = goalOwnerForAgent(input.sessionID)
-  const prior = project(owner, events(owner), reason.goalID)
-  if (prior?.goal.status === "complete" && prior.previous && matchesGoalInput(reason, prior.previous))
-    return prior.goal.revision
+  return Database.readSnapshot(() => {
+    const owner = goalOwnerForAgent(input.sessionID)
+    const prior = project(owner, events(owner), reason.goalID)
+    if (prior?.goal.status === "complete" && prior.previous && matchesGoalInput(reason, prior.previous))
+      return prior.goal.revision
+  })
 }
 
 export function planGoalContinuation(goal: ContinuousGoalView, frontier: string): GoalContinuation {

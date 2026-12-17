@@ -33,6 +33,10 @@ try {
       if (!sessionID) throw new Error("Goal worker requires Session identity.")
       const owner = resolveGoalOwner({ kind: "chat", id: sessionID })
       const goal = readContinuousGoal(owner)!
+      if (mode === "archive") {
+        await Session.setArchived({ sessionID, time: Date.now() })
+        return readContinuousGoal(owner)
+      }
       if (mode === "admit")
         return { request: requestGoalContinuation(owner, goal, "settled-frontier"), goal: readContinuousGoal(owner) }
       if (mode === "pause")
