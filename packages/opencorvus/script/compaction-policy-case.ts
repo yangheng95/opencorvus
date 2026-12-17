@@ -440,7 +440,7 @@ export namespace CompactionPolicyCase {
       )
       const copy = await Session.get(pending.sessionID)
       assert.equal(path.resolve(copy.directory), path.resolve(input.project))
-      assert.equal(copy.parentID, session.id, "Resume the original independent probe copy")
+      assert.equal(Session.forkLineage(copy.metadata)?.sourceSessionID, session.id, "Resume the original independent probe copy")
       const failed = await MessageStore.get({ sessionID: copy.id, messageID: pending.assistantMessageID })
       assert.equal(failed.info.role, "assistant")
       assert.deepEqual((failed.info as Message.Assistant).error, pending.error)
